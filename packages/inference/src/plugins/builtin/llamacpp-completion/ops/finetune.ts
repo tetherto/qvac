@@ -241,20 +241,22 @@ export async function startFinetune(
   // Take a ref before the async begin() so an immediate getFinetuneState() poll
   // observes RUNNING, not IDLE, and a concurrent start is rejected above. Released
   // on a failed begin() or on scope unwind below.
-  registerRunningFinetune(request.modelId)
   // Under an invoke the job runs as the invoke's session, the owner included,
   // so the stop paths compare against that session and not one named inside
   // the params.
   const tracked = { requestId, sessionId: context ? context.sessionId : request.sessionId }
-  finetuneRequestIds.set(request.modelId, tracked)
   // The checkpoint read below comes before begin(), so announce the request:
-  // a broad cancel({ modelId, kind: 'finetune' }) meanwhile then reaches it.
+  // a broad cancel({ modelId, kind: 'finetune' }) or an unload meanwhile then
+  // reaches it. Taken first: it throws on a request id already in use.
   const unreserve = getRequestRegistry().reserve({
     requestId,
-    sessionId: request.sessionId,
+    // The session begin() runs as: the invoke's, when there is one.
+    sessionId: tracked.sessionId,
     modelId: request.modelId,
     kind: 'finetune'
   })
+  registerRunningFinetune(request.modelId)
+  finetuneRequestIds.set(request.modelId, tracked)
   const release = () => {
     unreserve()
     clearFinetuneRuntimeState(request.modelId)

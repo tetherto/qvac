@@ -120,6 +120,11 @@ export async function cleanupForTerminate(): Promise<void> {
     logger.info('✅ Pre-terminate cleanup completed')
   } catch (error) {
     logger.error('❌ Error during pre-terminate cleanup:', error)
+    // Unlike close(), nothing retries after a terminate: close the RPC servers a
+    // model that failed to unload kept open, before the isolate goes.
+    await closeRpcResources().catch((closeError: unknown) => {
+      logger.error('❌ Error closing RPC resources during pre-terminate cleanup:', closeError)
+    })
     throw error
   } finally {
     // The run folder's lock descriptors outlive the isolate; a next one in this
