@@ -14,6 +14,8 @@ class FakeWorker extends EventTarget {
   static nextInitDelayMs = 0
   static nextCloseDelayMs = 0
   static nextCloseFailures = 0
+  // While set, the worker answers a mount only once this settles.
+  static mountGate: Promise<void> | null = null
 
   readonly mounted = new Map<string, File>()
   readonly server: RPC
@@ -84,13 +86,14 @@ class FakeWorker extends EventTarget {
       for (const { path, file } of control.files) this.mounted.set(path, file)
     }
     if (control.type === 'qvac:mount-files') {
-      queueMicrotask(() =>
+      const answer = () =>
         this.dispatchEvent(
           new MessageEvent('message', {
             data: { type: 'qvac:control-result', id: control.id }
           })
         )
-      )
+      if (FakeWorker.mountGate) void FakeWorker.mountGate.then(answer)
+      else queueMicrotask(answer)
     }
     if (control.type === 'qvac:close') {
       if (this.closeFailures > 0) {
@@ -192,6 +195,36 @@ test('browser RPC mounts the FileList a file input gives, as well as an array', 
   t.is(paths.length, 2)
   t.is(worker.mounted.get(paths[0]!), files[0])
   t.is(worker.mounted.get(paths[1]!), files[1])
+  await close()
+})
+
+test('browser RPC waits for a busy worker to answer a mount, however long it takes', async (t) => {
+  await getRPC()
+  let release = () => {}
+  FakeWorker.mountGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  // Any long timer fires at once, as if the worker had been busy for minutes.
+  const realSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = ((callback: () => void, delay?: number) =>
+    realSetTimeout(callback, (delay ?? 0) >= 1000 ? 0 : delay)) as typeof setTimeout
+  t.teardown(() => {
+    globalThis.setTimeout = realSetTimeout
+    FakeWorker.mountGate = null
+  })
+
+  const file = new File(['slow'], 'slow.gguf')
+  let settled = false
+  const mounting = mountBrowserFile(file).finally(() => {
+    settled = true
+  })
+  for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => realSetTimeout(resolve, 0))
+  t.absent(settled, 'the mount is still waiting for the busy worker')
+
+  release()
+  const path = await mounting
+  t.is(FakeWorker.instances.at(-1)!.mounted.get(path), file)
+  globalThis.setTimeout = realSetTimeout
   await close()
 })
 

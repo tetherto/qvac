@@ -8,8 +8,7 @@ import {
   DEFAULT_WORKER_START_TIMEOUT_MS,
   rejectOnAbort,
   startDeadline,
-  workerStartupFailed,
-  WORKER_SHUTDOWN_GRACE_MS
+  workerStartupFailed
 } from '@/client/rpc/worker-failure'
 import { reconstructError } from '@/client/rpc/rpc-error'
 import {
@@ -159,22 +158,17 @@ interface ControlResponse {
   error?: ErrorResponse
 }
 
+// Control requests wait for the worker's answer, which it always sends; a
+// worker that crashes or is closed rejects them through `signal`. A busy worker,
+// such as one loading a large model on the CPU, may take a while to answer.
 async function sendControl(
   worker: Worker,
   signal: AbortSignal,
-  message: Record<string, unknown>,
-  timeoutMs: number | null = WORKER_SHUTDOWN_GRACE_MS
+  message: Record<string, unknown>
 ): Promise<void> {
   const id = ++controlId
 
   await new Promise<void>((resolve, reject) => {
-    const timer =
-      timeoutMs === null
-        ? undefined
-        : setTimeout(() => {
-            cleanup()
-            reject(new RPCConnectionFailedError('QVAC browser worker control request timed out'))
-          }, timeoutMs)
     const onAbort = () => {
       cleanup()
       reject(signal.reason instanceof Error ? signal.reason : new WorkerCrashedError(null, null))
@@ -191,7 +185,6 @@ async function sendControl(
       else resolve()
     }
     const cleanup = () => {
-      if (timer !== undefined) clearTimeout(timer)
       signal.removeEventListener('abort', onAbort)
       worker.removeEventListener('message', onMessage)
       worker.removeEventListener('error', onWorkerError)
@@ -240,7 +233,7 @@ export async function close(): Promise<void> {
     return
   } else {
     closePromise = (async () => {
-      await sendControl(worker, controller.signal, { type: 'qvac:close' }, null)
+      await sendControl(worker, controller.signal, { type: 'qvac:close' })
       if (workerInstance === worker) {
         generation++
         workerInstance = null
