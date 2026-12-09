@@ -1,6 +1,6 @@
 # @qvac/inference
 
-The Bare-only engine of the QVAC SDK. It runs inference directly on the [Bare runtime](https://bare.pears.com) in a single process without a worker or subprocess. Native GGML RPC is available as an opt-in distributed GPU path. You register the inference engines you need and call the same API surface as `@qvac/sdk`, in-process.
+The inference engine of the QVAC SDK. It runs directly on the [Bare runtime](https://bare.pears.com), and its browser entry runs in a Web Worker with browser-compatible addon packages. Native GGML RPC remains an opt-in Bare capability. You register the inference engines you need and call the same API surface as `@qvac/sdk`.
 
 > _Part of the **QVAC** ecosystem_
 >
@@ -11,13 +11,16 @@ The Bare-only engine of the QVAC SDK. It runs inference directly on the [Bare ru
 
 ## Why this exists
 
-`@qvac/inference` is the pure-Bare layer of the SDK, written in TypeScript: the client API, the request engine, and the plugin system, all running in one Bare process. `@qvac/sdk` builds on top of it to reach Node, Electron, Expo, and Pear by launching this engine as a worker; on Bare you use it directly. It replaces the deprecated `@qvac/bare-sdk` package (last release 0.18.2).
+`@qvac/inference` is the engine layer of the SDK, written in TypeScript: the client API, request engine, and plugin system. `@qvac/sdk` launches it in the runtime-specific worker used by Node, Electron, Expo, Pear, or a browser. It replaces the deprecated `@qvac/bare-sdk` package (last release 0.18.2).
 
 `@qvac/inference` ships no plugins by default and has no required model or RPC server addon dependencies. Model addons are optional peers; RPC serving uses an explicitly registered provider. You install only the addon packages your app registers, so the resulting binary scales with the engines and services you actually assemble.
 
 ## Requirements
 
-- A Bare runtime (see the `bare` version in `engines`). The package ships compiled JavaScript with type declarations; when working from source, run `npm run build` first.
+- Bare consumers need the `bare` version declared in `engines`.
+- Browser consumers need OPFS, Web Locks, `fetch`, and a Dedicated Worker. Call `prepareBrowserRuntime()` from `@qvac/inference/browser` before initializing the engine.
+
+The package ships compiled JavaScript with type declarations; when working from source, run `npm run build` first.
 
 ## Install
 
@@ -191,6 +194,8 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 `close()` also clears the plugin registry, so if you keep using the API afterward you must `registerPlugin` / `plugins([...])` again first — otherwise the next call throws `PluginsNotRegisteredError`.
 
+If a model fails to unload, for example because its state could not be saved, `close()` still releases everything and then rejects with that error. Pass `close({ keepFailedModels: true })` to keep that model loaded instead, along with the storage-root lock and its RPC servers, and call `close()` again to retry.
+
 ## Sessions in another process
 
 A process that runs the engine owns its runtime. `mintSessionToken({ grant })` returns a `descriptor` that lets one other process of the same user connect to that runtime as one session, limited to the grant:
@@ -211,7 +216,7 @@ const reply = await session.request({ type: 'embed', modelId, text: 'hello' })
 await session.close()
 ```
 
-`connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS or Android accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
+`connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS, Android or in a browser accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
 `mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
 

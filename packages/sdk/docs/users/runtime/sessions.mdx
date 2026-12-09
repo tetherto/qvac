@@ -141,8 +141,9 @@ await session.close()
 | Kotlin, desktop JVM | Owner and caller; a Unix domain socket needs JDK 16 or newer | `connectSession` |
 | Kotlin, Android | Neither | — |
 | Expo / React Native | Neither | — |
+| Browser with `@qvac/sdk` | Neither | — |
 
-A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, and Kotlin's `connectSession` throws `UnsupportedOperationException` on Android.
+A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, and Kotlin's `connectSession` throws `UnsupportedOperationException` on Android. In a browser, a page can neither listen on nor open a socket: `mintSessionToken()` fails with `SessionEndpointUnavailableError` and `connectSession()` rejects with `SessionConnectUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
 
 ## Runtime loss
 
@@ -215,5 +216,5 @@ The following script opens two sessions that share one model by lease, shows tha
 - `EndpointConnectFailedError` — `connectSession()` found nothing listening at the address or the connection closed during the handshake (`reason: 'unreachable'`), did not finish within its time limit (`timeout`), found the runtime at its [connection limit](#sessions-in-another-process) (`capacity`), or reached a process that is not the runtime the descriptor names (`wrong-runtime`).
 - `EndpointProtocolIncompatibleError` — the descriptor or the runtime speaks a protocol version this SDK does not.
 - `EndpointConnectionLostError` — a call in flight in a caller's process when its connection to the runtime ended.
-- `SessionConnectUnavailableError` — `connectSession()` of `@qvac/sdk` in React Native JavaScript or on Bare.
-- `SessionEndpointUnavailableError` — `mintSessionToken()` on iOS or Android, or when the runtime cannot open its socket.
+- `SessionConnectUnavailableError` — `connectSession()` of `@qvac/sdk` in React Native JavaScript, on Bare or in a browser.
+- `SessionEndpointUnavailableError` — `mintSessionToken()` on iOS, Android or in a browser, or when the runtime cannot open its socket.
