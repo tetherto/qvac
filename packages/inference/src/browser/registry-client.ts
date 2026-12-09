@@ -13,7 +13,7 @@ export async function getRegistryClient(
   _options: GetRegistryClientOptions = {}
 ): Promise<QVACRegistryClient> {
   throw new ModelLoadFailedError(
-    'The QVAC peer-to-peer registry is not available in a browser. Use an HTTPS-backed registry model, an HTTPS URL, or a browser file.'
+    'The QVAC peer-to-peer registry is not available in the browser yet. Use a registry model served from Hugging Face, an HTTPS URL, or a browser file.'
   )
 }
 

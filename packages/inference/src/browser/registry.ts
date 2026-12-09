@@ -104,7 +104,7 @@ export function huggingFaceUrl(registryPath: string): string {
 function assertBrowserSource(file: Pick<KnownFile, 'registryPath' | 'registrySource'>): void {
   if (file.registrySource !== 'hf') {
     throw new ModelLoadFailedError(
-      `${file.registryPath} is served only through the QVAC peer-to-peer registry, which is not available in a browser. Use an HTTPS URL, an HTTPS-backed registry model, or a browser file.`
+      `${file.registryPath} is served only through the QVAC peer-to-peer registry, which is not available in the browser yet. Use an HTTPS URL, a registry model served from Hugging Face, or a browser file.`
     )
   }
 }
