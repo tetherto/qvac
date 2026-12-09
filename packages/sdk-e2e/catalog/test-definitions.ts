@@ -47,6 +47,7 @@ import { worldTests } from './world-tests.js'
 import { audioGenTests } from './audio-gen-tests.js'
 import { finetuneTests } from './finetune-tests.js'
 import { lifecycleTests } from './lifecycle-tests.js'
+import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
@@ -684,6 +685,7 @@ const catalog: TestDefinition[] = [
   // Lifecycle tests (suspend/resume)
   ...rpcServerTests,
   ...lifecycleTests,
+  ...readinessTests,
 
   // Registry-download config tests (retries + stream timeout)
   ...configTests,

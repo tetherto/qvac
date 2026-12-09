@@ -1094,6 +1094,9 @@ export function createRequestRegistry(options?: {
       get overdue() {
         return ctx.overdue
       },
+      get deadlineError() {
+        return deadline?.error
+      },
       touch: ctx.touch,
       startLoadDeadline: ctx.startLoadDeadline,
       [Symbol.asyncDispose]: async () => {
