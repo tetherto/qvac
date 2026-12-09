@@ -1054,7 +1054,8 @@ void bindUnet(DiffusionPolicyInternal& m) {
 // CUDA and Vulkan only run CONV_TRANSPOSE_1D with an F32 kernel, so an F16
 // GGUF's upsample kernels get an F32 copy on the weight backend (exact),
 // instead of a cast node in every U-Net step or the op going to the CPU.
-void widenUpsampleKernels(DiffusionPolicyInternal& m) {
+// Returns false, with the F16 kernels still bound, when the copies do not fit.
+bool widenUpsampleKernels(DiffusionPolicyInternal& m) {
   std::vector<DpAffine*> narrow;
   for (DpUnetLevelWeights& lw : m.unet.up) {
     if (lw.resample.w->type == GGML_TYPE_F16) {
@@ -1062,7 +1063,7 @@ void widenUpsampleKernels(DiffusionPolicyInternal& m) {
     }
   }
   if (narrow.empty()) {
-    return;
+    return true;
   }
   ggml_init_params ip{};
   ip.mem_size = narrow.size() * ggml_tensor_overhead();
@@ -1079,9 +1080,9 @@ void widenUpsampleKernels(DiffusionPolicyInternal& m) {
   m.bufWide = ggml_backend_alloc_ctx_tensors_from_buft(
       m.ctxWide, ggml_backend_get_default_buffer_type(m.backend));
   if (m.bufWide == nullptr) {
-    throw std::runtime_error(
-        std::string(LOAD_WHO) + ": upsample kernel alloc failed on " +
-        m.backendName);
+    ggml_free(m.ctxWide);
+    m.ctxWide = nullptr;
+    return false;
   }
   ggml_backend_buffer_set_usage(m.bufWide, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
   std::vector<ggml_fp16_t> half;
@@ -1096,6 +1097,7 @@ void widenUpsampleKernels(DiffusionPolicyInternal& m) {
     ggml_backend_tensor_set(wide[i], full.data(), 0, ggml_nbytes(wide[i]));
     narrow[i]->w = wide[i];
   }
+  return true;
 }
 
 void bindWeights(DiffusionPolicyInternal& m) {
@@ -1610,7 +1612,9 @@ DiffusionPolicyModel::DiffusionPolicyModel(
   // Names and shapes only, so a bad file fails before the weights are read.
   bindWeights(m);
 
-  if (!loadWeights(m, ggufPath)) {
+  // The widened upsample kernels live in their own buffer on the same
+  // backend, so failing to fit them takes the same GPU-to-CPU fallback.
+  if (!loadWeights(m, ggufPath) || !widenUpsampleKernels(m)) {
     if (!m.hasGpu) {
       throw std::runtime_error(
           std::string(LOAD_WHO) + ": weight load failed on CPU");
@@ -1626,6 +1630,7 @@ DiffusionPolicyModel::DiffusionPolicyModel(
     QLOG_IF(
         Priority::WARNING,
         "DiffusionPolicyModel: GPU weight load failed, falling back to CPU");
+    // Frees the GPU weights when only the widen failed. After a failed load
     // loadWeightsAllocCopy already unwound; repeated so the CPU load never
     // starts from a tensor bound to a GPU buffer, and before the backend
     // that owns that buffer is freed.
@@ -1636,12 +1641,11 @@ DiffusionPolicyModel::DiffusionPolicyModel(
     m.hasGpu = false;
     const char* cpuName = ggml_backend_name(m.backendCpu);
     m.backendName = cpuName != nullptr ? cpuName : "CPU";
-    if (!loadWeights(m, ggufPath)) {
+    if (!loadWeights(m, ggufPath) || !widenUpsampleKernels(m)) {
       throw std::runtime_error(
           std::string(LOAD_WHO) + ": weight load failed on CPU");
     }
   }
-  widenUpsampleKernels(m);
   readNormalizers(m);
 
   const DiffusionPolicyHparams& hp = m.hp;
