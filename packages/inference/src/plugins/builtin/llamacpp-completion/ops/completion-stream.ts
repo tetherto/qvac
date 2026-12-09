@@ -150,8 +150,16 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   return transformed
 }
 
-async function runModel(model: AnyModel, prompt: ChatHistory[], opts?: CompletionRunOptions) {
-  return model.run(await resolveMediaContent(prompt), opts)
+async function runModel(
+  model: AnyModel,
+  prompt: ChatHistory[],
+  signal: AbortSignal,
+  opts?: CompletionRunOptions
+) {
+  const resolved = await resolveMediaContent(prompt)
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return model.run(resolved, opts)
 }
 
 export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHistory[] {
@@ -262,6 +270,7 @@ async function saveCacheFile(model: AnyModel, cachePath: string, log: Logger): P
 
 async function* processModelResponse(
   model: AnyModel,
+  signal: AbortSignal,
   messagesToSend: ChatHistory[],
   tools?: Tool[],
   generationParams?: NativeGenerationParams,
@@ -286,7 +295,12 @@ async function* processModelResponse(
   const hasRunOptions = Object.keys(runOptions).length > 0
 
   const modelStart = nowMs()
-  const response = await runModel(model, messagesToSend, hasRunOptions ? runOptions : undefined)
+  const response = await runModel(
+    model,
+    messagesToSend,
+    signal,
+    hasRunOptions ? runOptions : undefined
+  )
   // Hand the admitted response back so the caller can cancel just this job.
   onResponse?.(response)
 
@@ -440,6 +454,7 @@ export async function* completion(
     logMessagesToAddon(prompt, 'NO_CACHE')
     return yield* processModelResponse(
       model,
+      signal,
       prompt,
       toolsToRender,
       mergedGenerationParams,
@@ -517,6 +532,7 @@ export async function* completion(
   try {
     result = yield* processModelResponse(
       model,
+      signal,
       prompt,
       toolsToRender,
       mergedGenerationParams,

@@ -76,19 +76,24 @@ type BatchPromptRenderOptions = {
   modelConfig: unknown
 }
 
-async function runBatchModel(model: AnyModel, prompts: AddonBatchPrompt[]) {
+async function runBatchModel(
+  model: AnyModel,
+  prompts: AddonBatchPrompt[],
+  signal: { aborted: boolean }
+) {
   const run = model.run.bind(model) as unknown as (
     prompts: AddonBatchPrompt[]
   ) => Promise<AddonBatchResponse>
 
-  return run(
-    await Promise.all(
-      prompts.map(async (prompt) => ({
-        ...prompt,
-        prompt: await resolveMediaContent(prompt.prompt)
-      }))
-    )
+  const resolved = await Promise.all(
+    prompts.map(async (prompt) => ({
+      ...prompt,
+      prompt: await resolveMediaContent(prompt.prompt)
+    }))
   )
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return run(resolved)
 }
 
 function renderPromptHistory(
@@ -178,7 +183,7 @@ export async function* batchCompletion(
 
   const addonPrompts = prompts.map((prompt) => buildBatchPrompt(prompt, renderOptions))
   const modelStart = nowMs()
-  const response = await runBatchModel(model, addonPrompts)
+  const response = await runBatchModel(model, addonPrompts, signal)
   activeResponse = response
   if (signal.aborted) cancelActive()
   const ids = response.ids
