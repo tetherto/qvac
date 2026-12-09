@@ -41,6 +41,11 @@ arrays, and synchronous iterables default to one synthesis job per item. Set
 Parler description fields and Audio8 `referenceAudio` / `referenceText` may
 also be supplied in the options and remain fixed for the response.
 
+Pass `signal` to cancel the stream. An abort rejects the response with the
+signal's reason, cancels the sentence in flight, and stops reading the text
+stream: buffered text is dropped, the idle flush is cleared, and the source's
+`return()` is called.
+
 Full runnable demo (with streaming playback):
 `bare examples/chatterbox-sentence-stream-tts.js`
 

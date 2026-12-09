@@ -152,7 +152,10 @@ export interface GenerateOptions {
   timesignature?: string
   /** Append BPM/tempo, time signature and key to the internal conditioning caption. */
   augmentCaptionWithMetadata?: boolean
-  /** Target length in seconds; MiniMax converts it to 25 semantic frames per second. */
+  /**
+   * Target length in seconds. ACE-Step takes 0 to 600, where 0 lets the LM
+   * decide; MiniMax converts it to 25 semantic frames per second.
+   */
   duration?: number
   /** MiniMax semantic-frame cap. Cannot be combined with `duration`. */
   maxFrames?: number

@@ -271,7 +271,7 @@ git push -u upstream release-<package>-<x.y.z>
 
 > Maintainers create release targets. Contributors open PRs from separate working branches in the org repo or a personal fork.
 
-**Cut the documentation line at the same time**, for a package the documentation site versions — `@qvac/sdk` and `@qvac/cli` today. Run `qv-docs-cutoff` with the version being released, that one collection, and the release branch — the branch is what gives it the release base, since the cutoff publishes the tree the release was cut from and not `main`'s tip. It opens one PR into `main` that publishes the line written for this release and leaves the next one open; the documentation engineer reviews and merges it. Do not approve or merge it yourself, and do not promote it to production yet — that waits for step 3. The release train runs this same step for every collection it moves ([`docs/ci/RELEASE-TRAIN.md`](ci/RELEASE-TRAIN.md) step 6).
+**Cut the documentation line at the same time**, for a package the documentation site versions — `@qvac/sdk` and `@qvac/sdk-tools` today. Run `qv-docs-cutoff` with the version being released, that one collection, and the release branch — the branch is what gives it the release base, since the cutoff publishes the tree the release was cut from and not `main`'s tip. It opens one PR into `main` that publishes the line written for this release and leaves the next one open; the documentation engineer reviews and merges it. Do not approve or merge it yourself, and do not promote it to production yet — that waits for step 3. The release train runs this same step for every collection it moves ([`docs/ci/RELEASE-TRAIN.md`](ci/RELEASE-TRAIN.md) step 6).
 
 ### 2) Contributor opens a release PR into the upstream release branch
 
@@ -336,7 +336,7 @@ differ in major or minor, so the two cannot drift unnoticed.
 
 The flow above is one release branch per package, each waiting for the one
 below it to reach NPM. A **release train** releases `@qvac/inference`,
-`@qvac/sdk`, `@qvac/cli`, `@qvac/ai-sdk-provider` and the two plugins from one
+`@qvac/sdk`, `@qvac/sdk-tools`, `@qvac/ai-sdk-provider` and the two plugins from one
 `release-train-<train>-<x.y.z>` branch: one release PR, one backmerge, one npm
 approval. See `docs/ci/RELEASE-TRAIN.md`.
 

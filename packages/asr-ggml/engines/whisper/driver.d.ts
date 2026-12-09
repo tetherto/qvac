@@ -2,7 +2,7 @@ import type { QvacResponse } from "@qvac/infer-base";
 import { WhisperInterface, type StreamingConfig } from "./whisper";
 import { type WhisperConfigurationParams } from "./configChecker";
 import { type ByteFormat } from "../../lib/audio";
-import type { ASRRunOutput, AudioInput, BackendInfo } from "../../lib/types";
+import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo } from "../../lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrDriver, DriverContext, NormalizedAudioStream, StreamingSession } from "../types";
 export interface VadParams {
     threshold?: number;
@@ -80,10 +80,32 @@ export declare class WhisperDriver implements AsrDriver {
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
     run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    private _owns;
+    /**
+     * With `exclusiveRun: false` a new run replaces the active one. The
+     * replaced request's source may already have buffered audio that never
+     * reached native; the buffer is shared, so it would be submitted with the
+     * new request's end-of-input. Drop it before the new request starts.
+     */
+    private _dropReplacedBatchAudio;
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    private _abandonBatch;
     createStreamingSession(audio: NormalizedAudioStream, opts?: ASRStreamingOptions): Promise<StreamingSession>;
     _validateStreamingOptions(opts: ASRStreamingOptions): WhisperStreamingOptions;
-    _pumpBatchAudio(audio: NormalizedAudioStream): Promise<void>;
-    _pumpStreamingAudio(audio: NormalizedAudioStream, markClosing: () => void): Promise<void>;
+    _pumpBatchAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRRunOutput>): Promise<void>;
+    _pumpStreamingAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRStreamOutput>, markClosing: () => void): Promise<void>;
     _resolveVadModelPath(): string | null;
     /**
      * Maps the public `audio_format` config value onto the byte interpretation

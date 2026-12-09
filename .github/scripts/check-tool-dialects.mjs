@@ -152,6 +152,8 @@ async function mapLimit(items, limit, fn) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
+  // A branch name would put a `/` in the scratch file names.
+  if (args.base) args.base = git(['rev-parse', '--verify', `${args.base}^{commit}`]).trim()
   const scratch = mkdtempSync(join(tmpdir(), 'tool-dialects-'))
   try {
     const { models, added, base, scope } = await selectModels(args, scratch)

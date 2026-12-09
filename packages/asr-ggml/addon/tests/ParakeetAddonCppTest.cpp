@@ -2,7 +2,11 @@
 #include <any>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -137,6 +141,34 @@ TEST(ParakeetAddonCppTest, RunJobEmitsOutputAndRuntimeStats) {
   EXPECT_TRUE(hasStatKey(*maybeStats, "totalTime"));
   EXPECT_TRUE(hasStatKey(*maybeStats, "audioDurationMs"));
   EXPECT_TRUE(hasStatKey(*maybeStats, "totalSamples"));
+}
+
+// A failure inside the engine call must reach the job's error channel, not
+// complete the job with a placeholder transcript. process() only calls the
+// engine once it is loaded, hence the GGUF.
+TEST(ParakeetAddonCppTest, EngineFailureFailsTheJobIfGgufAvailable) {
+  const char* path = std::getenv("QVAC_TEST_GGUF");
+  if (path == nullptr || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  auto config = makeConfig();
+  config.modelPath = path;
+  auto model = std::make_unique<qvac::asrggml::parakeet::ParakeetModel>(
+      std::move(config));
+  ASSERT_NO_THROW(model->load());
+  model->setInferenceHookForTesting(
+      [] { throw std::runtime_error("engine exploded"); });
+
+  auto instance =
+      qvac::asrggml::addon_cpp::createParakeetInstance(std::move(model));
+  ASSERT_TRUE(instance.addon->runJob(std::any(makeInputSamples(1))));
+
+  auto error = instance.errorOutput->tryPop(std::chrono::seconds(10));
+  ASSERT_TRUE(error.has_value()) << "the engine failure was not reported";
+  EXPECT_NE(error->find("engine exploded"), std::string::npos) << *error;
+  EXPECT_FALSE(instance.transcriptOutput->tryPop(std::chrono::milliseconds(200))
+                   .has_value())
+      << "a failed decode must not produce a transcript";
 }
 
 TEST(ParakeetAddonCppTest, RejectsSecondRunWhileBusy) {

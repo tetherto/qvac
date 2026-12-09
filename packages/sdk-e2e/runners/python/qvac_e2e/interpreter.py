@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
+    SDK_LOG_ID,
     BciTranscribeRequest,
     CalcTokensRequest,
     DownloadAssetRequest,
@@ -25,6 +26,7 @@ from tetherto.qvac_sdk import (
     FinetuneRequest,
     GetLoadedModelInfoRequest,
     GetModelInfoRequest,
+    GetReadinessRequest,
     GetSystemResourcesRequest,
     HeartbeatRequest,
     QvacError,
@@ -44,6 +46,7 @@ from tetherto.qvac_sdk import (
     finetune,
     get_loaded_model_info,
     get_model_info,
+    get_readiness,
     get_system_resources,
     heartbeat,
     invoke_plugin,
@@ -197,13 +200,7 @@ def _logging_state(stream_id: str) -> dict[str, Any]:
 
 async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
     global _LOGGING_STREAM_SEQ
-    if not params.get("id"):
-        raise StepError(
-            "SDK-server log entries come from the client capturing the worker's stderr, "
-            "which this client does not do",
-            incomplete=True,
-        )
-    target_id = params["id"]
+    target_id = params.get("id") or SDK_LOG_ID
     _LOGGING_STREAM_SEQ += 1
     stream_id = f"logs-{_LOGGING_STREAM_SEQ}"
     state: dict[str, Any] = {"collected": [], "cutoffMs": 0, "done": False}
@@ -572,6 +569,37 @@ def _request(
     return invoke
 
 
+def _get_readiness(transport: Any, params: dict[str, Any]) -> Any:
+    """The readiness fields a test asserts on, flattened the way the JS bindings do."""
+
+    async def run() -> dict[str, Any]:
+        response = await get_readiness(transport, GetReadinessRequest(type="getReadiness"))
+        readiness = _jsonable(response)["readiness"]
+        capability = next(
+            (c for c in readiness["capabilities"] if c["id"] == params.get("capability")),
+            None,
+        )
+        model = next(
+            (m for m in readiness["models"] if m["modelId"] == params.get("modelId")),
+            None,
+        )
+        failures = sorted(
+            (m for m in readiness["models"] if m["state"] == "failed"),
+            key=lambda m: m["changedAt"],
+            reverse=True,
+        )
+        return {
+            "runtimeId": readiness["runtime"]["runtimeId"],
+            "runtimeState": readiness["runtime"]["state"],
+            "capabilityState": capability["state"] if capability else "absent",
+            "capabilityModelCount": len(capability["modelIds"]) if capability else 0,
+            "modelState": model["state"] if model else "absent",
+            "latestFailureReason": failures[0].get("reason") or "none" if failures else "none",
+        }
+
+    return run()
+
+
 def _load_model(transport: Any, params: dict[str, Any]) -> Any:
     """Loads a model, and optionally records what the loader reported."""
 
@@ -657,6 +685,7 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "suspend": _request(SuspendRequest, "suspend", suspend),
     "resume": _request(ResumeRequest, "resume", resume),
     "state": _request(StateRequest, "state", state),
+    "getReadiness": _get_readiness,
     # --- vector index, finetune ----------------------------------------------
     "createVectorIndex": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="create"
@@ -683,6 +712,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     ),
     "vectorIndexWrite": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="write"
+    ),
+    "vectorIndexSync": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="sync"
     ),
     "vectorIndexDispose": _vector_index_dispose,
     "vectorIndexSearch": _vector_index_search,

@@ -54,8 +54,9 @@ export interface DocumentedSoftware {
 
 /**
  * The SDK collection tracks `@qvac/sdk` and the CLI collection tracks
- * `@qvac/cli`. Each is named after the package its lines follow, so the thing
- * being versioned and the thing being named are the same.
+ * `@qvac/sdk-tools`, which took over the commands it documents from
+ * `@qvac/cli` and continues its versions. Each line is named after the
+ * release it documents.
  *
  * Only collections are listed while the inventory is unpublished. When a
  * package is listed again it publishes at least the two most recent releases
@@ -80,7 +81,7 @@ export const DOCUMENTED_SOFTWARE: readonly DocumentedSoftware[] = [
     ],
   },
   {
-    package: '@qvac/cli',
+    package: '@qvac/sdk-tools',
     kind: 'collection',
     path: '/cli',
     versions: [

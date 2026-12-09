@@ -50,23 +50,56 @@ async function* accumulateTextStream(source, options = {}) {
     const testEnd = buildSentenceEndTester(options);
     const queue = [];
     let notify = null;
-    function push(item) {
-        queue.push(item);
+    let stopped = false;
+    let buffer = "";
+    let idleTimer = null;
+    const iterator = source[Symbol.asyncIterator]();
+    const { signal } = options;
+    function clearIdle() {
+        if (idleTimer) {
+            clearTimeout(idleTimer);
+            idleTimer = null;
+        }
+    }
+    function wake() {
         if (notify) {
             const resolve = notify;
             notify = null;
             resolve();
         }
     }
-    void (async function pump() {
-        let buffer = "";
-        let idleTimer = null;
-        function clearIdle() {
-            if (idleTimer) {
-                clearTimeout(idleTimer);
-                idleTimer = null;
+    /**
+     * Ends the stream where it is. The producer pulls nothing more, and the
+     * source is asked to close so a live source can release what it holds.
+     */
+    function stop() {
+        if (stopped)
+            return;
+        stopped = true;
+        signal?.removeEventListener("abort", stop);
+        clearIdle();
+        buffer = "";
+        queue.length = 0;
+        queue.push({ kind: "done" });
+        wake();
+        if (typeof iterator.return === "function") {
+            try {
+                void Promise.resolve(iterator.return()).catch(() => { });
             }
+            catch { }
         }
+    }
+    function push(item) {
+        if (stopped)
+            return;
+        queue.push(item);
+        wake();
+    }
+    if (signal?.aborted)
+        stop();
+    else
+        signal?.addEventListener("abort", stop, { once: true });
+    void (async function pump() {
         function armIdle() {
             clearIdle();
             idleTimer = setTimeout(() => {
@@ -79,7 +112,11 @@ async function* accumulateTextStream(source, options = {}) {
             }, flushAfterMs);
         }
         try {
-            for await (const fragment of source) {
+            while (!stopped) {
+                const next = await iterator.next();
+                if (stopped || next.done)
+                    break;
+                const fragment = next.value;
                 clearIdle();
                 buffer += String(fragment);
                 while ((0, textChunker_1.countScalars)(buffer) >= maxScalars) {
@@ -96,28 +133,39 @@ async function* accumulateTextStream(source, options = {}) {
                 }
                 armIdle();
             }
+            if (stopped)
+                return;
             clearIdle();
             const tail = buffer.trim();
             if (tail)
                 push({ kind: "chunk", text: tail });
             push({ kind: "done" });
+            signal?.removeEventListener("abort", stop);
         }
         catch (error) {
             clearIdle();
             push({ kind: "err", error });
+            signal?.removeEventListener("abort", stop);
         }
     })();
-    while (true) {
-        while (queue.length === 0) {
-            await new Promise((resolve) => {
-                notify = resolve;
-            });
+    try {
+        while (true) {
+            while (queue.length === 0) {
+                await new Promise((resolve) => {
+                    notify = resolve;
+                });
+            }
+            const item = queue.shift();
+            if (!item || item.kind === "done")
+                return;
+            if (item.kind === "err")
+                throw item.error;
+            yield item.text;
         }
-        const item = queue.shift();
-        if (!item || item.kind === "done")
-            return;
-        if (item.kind === "err")
-            throw item.error;
-        yield item.text;
+    }
+    finally {
+        // The consumer stopped reading (or the stream ended): stop the producer
+        // too, so it does not keep pulling and buffering text nobody will read.
+        stop();
     }
 }

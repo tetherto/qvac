@@ -9,13 +9,13 @@ export interface ClassificationBinding {
     setLogger(callback: NativeLoggerCallback): void;
     createInstance(owner: ClassificationInterface, configurationParams: ClassificationConfigurationParams, outputCallback: ClassificationOutputCallback): object;
     activate(handle: unknown): void | Promise<void>;
-    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob): Promise<boolean>;
+    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob): Promise<boolean>;
     cancel(handle: unknown): Promise<void>;
     destroyInstance(handle: unknown): void;
 }
 export interface ClassificationConfigurationParams {
     path: string;
-    modelType?: "mobilenet" | "megaloc" | "bridgedepth";
+    modelType?: "mobilenet" | "megaloc" | "bridgedepth" | "cleanpose";
     config: {
         /** Directory of ggml backend modules; defaults to the ones @qvac/fabric ships. */
         backendsDir?: string;
@@ -45,6 +45,14 @@ export interface ClassificationJob {
     height?: number;
     channels?: 3;
     topK?: number;
+}
+export interface PoseJob {
+    type: "pose";
+    rgb: Float32Array;
+    points: Float32Array;
+    pixels: Int32Array;
+    category: number;
+    bankIndices?: Int32Array;
 }
 export type ClassificationOutputCallback = (addon: ClassificationInterface, event: unknown, data: unknown, error: unknown) => void;
 export interface ClassificationInterfaceOptions {
@@ -93,7 +101,7 @@ export declare class ClassificationInterface {
     private readonly logger;
     constructor(binding: ClassificationBinding, configurationParams: ClassificationConfigurationParams, outputCallback: ClassificationOutputCallback, logger?: AddonLogger | null, opts?: ClassificationInterfaceOptions);
     activate(): Promise<void>;
-    runJob(input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob): Promise<boolean>;
+    runJob(input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob): Promise<boolean>;
     cancel(): Promise<void>;
     unload(): Promise<void>;
 }
