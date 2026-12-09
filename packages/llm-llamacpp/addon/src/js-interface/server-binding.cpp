@@ -200,7 +200,8 @@ public:
     struct Output {
       const Prompt& prompt;
       std::exception_ptr error;
-    } output{prompt, {}};
+      std::string terminal;
+    } output{prompt, {}, {}};
     std::vector<qvac_fabric_server_media> media;
     media.reserve(prompt.media.size());
     for (const auto& bytes : prompt.media)
@@ -216,19 +217,29 @@ public:
         };
     if (prompt.finetune) {
       check(
-          qvac_fabric_server_finetune(
+          qvac_fabric_server_finetune_ex(
               server_,
               id,
               prompt.json.data(),
               prompt.json.size(),
               callback,
+              [](const char* data, size_t size, void* user) noexcept {
+                auto& out = *static_cast<Output*>(user);
+                try {
+                  out.terminal.assign(data, size);
+                } catch (...) {
+                  out.error = std::current_exception();
+                }
+              },
               &output,
               error,
               sizeof(error)),
           error);
       if (output.error)
         std::rethrow_exception(output.error);
-      return {};
+      if (output.terminal.empty())
+        throw std::runtime_error("Fabric returned no training result");
+      return JsonOutput{std::move(output.terminal)};
     }
     check(
         qvac_fabric_server_run(

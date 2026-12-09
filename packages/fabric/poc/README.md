@@ -92,8 +92,8 @@ into the addon.
 
 C ABI v2 carries borrowed media descriptors and complete per-request counters.
 Cache snapshots, file operations and rollback run on the context owner thread.
-An exclusive engine gate protects training's context reload. The existing JS
-sources, types and event schema remain unchanged, including batch streaming by
+An exclusive engine gate protects training's context reload. The existing public JS
+interface, types and event schema remain unchanged, including batch streaming by
 sequence ID, the empty terminal chunk, prefill statistics and context-overflow
 reporting.
 
@@ -162,7 +162,12 @@ parity. The IQ1 strict-repeat limitation remains outside the two conformance fix
 
 ## Limits before a production cutover
 
-The opt-in migration is still under validation. The clean installed release
+The opt-in migration is still under validation. A stricter installed training
+probe found completion reaching JS before the host released its job slot. The
+additive `finetune_ex` interface separates progress and terminal collection; the
+wrapper returns the terminal through the normal scheduler completion path. The
+regression test passes on published and fixed development packages. A fresh
+installed-release rerun is required for that fix. The clean installed release
 must repeat the development capability, cache-policy/interoperability and
 performance checks. Broader speculative/cancellation coverage remains required. Output buffering uses the existing
 generic addon queue; bounded service backpressure remains a review item.
