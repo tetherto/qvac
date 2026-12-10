@@ -35,6 +35,8 @@ declare class VlaModel {
     private _hparams;
     private _backendName;
     private _hasActiveResponse;
+    private _lastRunRefused;
+    private _lastDepthImage;
     private _nativeLoggerActive;
     private _packageName;
     private _packageVersion;
@@ -49,6 +51,8 @@ declare class VlaModel {
     private _load;
     get hparams(): VlaModel.VlaHparams | null;
     get backendName(): string | null;
+    lastDepthBins(): Int32Array | null;
+    lastDepthCache(): VlaModel.VlaDepthCache | null;
     setEmbodiment(embodiment: VlaModel.VlaEmbodimentSelector): Promise<VlaModel.VlaHparams>;
     private _setEmbodimentInternal;
     run(input: VlaModel.VlaRunInput): Promise<VlaModel.QvacResponse>;
@@ -73,16 +77,19 @@ declare namespace VlaModel {
     export import preprocessImage = addonModule.preprocessImage;
     export import padState = addonModule.padState;
     export import DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+    export import preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+    export import MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+    export import MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
     export import QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
     export import ERR_CODES = errorModule.ERR_CODES;
     interface VlaHparams {
         /**
          * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
-         * `'groot'`, `'diffusion_policy'`). Each loader sets this name itself, so
-         * it is not the raw GGUF `general.architecture` value: an older SmolVLA
-         * GGUF that falls back to `model_type`, or has no architecture key, still
-         * reports `'smolvla'`. Use it to tell models apart where the input-mode
-         * fields are not enough.
+         * `'groot'`, `'diffusion_policy'`, `'molmoact2'`). Each loader sets this
+         * name itself, so it is not the raw GGUF `general.architecture` value: an
+         * older SmolVLA GGUF that falls back to `model_type`, or has no
+         * architecture key, still reports `'smolvla'`. Use it to tell models
+         * apart where the input-mode fields are not enough.
          * Optional for back-compat, older addon builds omit it.
          */
         architecture?: string;
@@ -124,9 +131,10 @@ declare namespace VlaModel {
          */
         imagePatchElems?: number;
         /**
-         * GR00T only: the embodiment tag resolved at load, so a caller can confirm
-         * which embodiment a default selection picked. Absent for SmolVLA / π₀.₅,
-         * and for a GR00T GGUF that names no embodiment.
+         * GR00T and MolmoAct2: the embodiment tag (for MolmoAct2 the norm tag)
+         * resolved at load, so a caller can confirm which one a default selection
+         * picked. Absent for SmolVLA / π₀.₅, and for a GR00T GGUF that names no
+         * embodiment.
          *
          * Present is not the same as switchable: a single-embodiment GR00T GGUF
          * reports its baked tag here and still rejects every {@link
@@ -144,6 +152,18 @@ declare namespace VlaModel {
          * alias a tag-based selection was made with. The id is the stable identity.
          */
         selectedEmbodimentCatId?: number;
+        /**
+         * MolmoAct2-Think: run() decodes a depth map before the actions, read back
+         * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
+         * Think GGUF; omitted for every other model. See
+         * {@link VlaRunInput.adaptiveDepth} for how the map is decoded.
+         */
+        depthReasoning?: boolean;
+        /**
+         * MolmoAct2-Think: cells of the depth grid, one depth code each (100 for
+         * MolmoAct2-Think-LIBERO). Present only with `depthReasoning`.
+         */
+        depthCodes?: number;
     }
     /**
      * How an embodiment is named when selecting one: a tag string, its numeric
@@ -157,6 +177,10 @@ declare namespace VlaModel {
      * (`num_cameras` is a data-config property, not a checkpoint tensor), and it
      * also covers a rig whose view count differs from the stored one. Passing both
      * `tag` and `catId` is an error.
+     *
+     * MolmoAct2 selects a norm tag the same way, by tag only: a `catId` is
+     * rejected with `INVALID_CONFIG`. Its `numCameras` is a maximum, and a run
+     * takes `1..numCameras` images.
      */
     type VlaEmbodimentSelector = string | number | {
         tag?: string;
@@ -190,6 +214,42 @@ declare namespace VlaModel {
         tokens: Int32Array;
         mask: Uint8Array;
         noise?: Float32Array | null;
+        /**
+         * MolmoAct2-Think only. Adaptive depth, the reference `predict_action`'s
+         * `enable_adaptive_depth`, on by default as the checkpoint recommends.
+         * With a `depthCache` from an earlier run of the same camera stream, only
+         * the depth cells whose part of the first camera changed are decoded and
+         * the others are reused from the cache. `false` decodes the whole depth
+         * map greedily every run (the reference's depth mode 1).
+         */
+        adaptiveDepth?: boolean;
+        /**
+         * MolmoAct2-Think only: the first camera of this run as RGB bytes, the
+         * frame `images[0]` was preprocessed from. Needed to use a `depthCache`
+         * and to get one back from {@link VlaModel.lastDepthCache}.
+         */
+        depthImage?: VlaRgbImage | null;
+        /**
+         * MolmoAct2-Think only: {@link VlaModel.lastDepthCache} of the previous
+         * run of the same camera stream. Needs `depthImage`. Ignored when
+         * `adaptiveDepth` is `false`.
+         */
+        depthCache?: VlaDepthCache | null;
+    }
+    /** An RGB frame, row-major `height x width x 3` bytes. */
+    interface VlaRgbImage {
+        pixels: Uint8Array | Uint8ClampedArray;
+        width: number;
+        height: number;
+    }
+    /**
+     * The adaptive depth cache of one camera stream: a run's first camera and
+     * the depth codes it decoded, row-major over the depth grid. Owned by the
+     * caller, returned by {@link VlaModel.lastDepthCache}.
+     */
+    interface VlaDepthCache {
+        image: VlaRgbImage;
+        depthBins: Int32Array;
     }
     interface VlaRunStats {
         vision_ms: number;
@@ -206,6 +266,11 @@ declare namespace VlaModel {
         /** Architecture-neutral prefill total time (ms). */
         prefill_total_ms: number;
         ode_ms: number;
+        /**
+         * MolmoAct2-Think depth-token decode (ms), shorter when adaptive depth
+         * reuses cached cells; 0 for other models.
+         */
+        depth_ms: number;
         total_ms: number;
         /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */
         backendDevice: number;

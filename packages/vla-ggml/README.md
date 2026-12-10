@@ -6,7 +6,8 @@
 A vision-language-action (VLA) inference addon for the Bare runtime, running
 [SmolVLA](https://huggingface.co/HuggingFaceVLA/smolvla_libero), Physical
 Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05),
-NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), and the
+NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), Ai2
+[MolmoAct2](https://huggingface.co/allenai/MolmoAct2) and the
 [UMI](https://github.com/real-stanford/universal_manipulation_interface)
 Diffusion Policy on ggml. Given camera frames and, for the VLA models, a
 natural-language instruction, it produces a chunk of robot actions ready to
@@ -16,20 +17,25 @@ of them.
 
 ## Key Features
 
-- **Four policy architectures on ggml**: three VLAs, *SmolVLA* (SigLIP-B/16
+- **Five policy architectures on ggml**: four VLAs, *SmolVLA* (SigLIP-B/16
   vision encoder, SmolLM2 language tower, action expert, 10-step flow-matching
   ODE), *π₀.₅* (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same
-  flow-matching ODE) and *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a
-  32-layer AlternateVLDiT action head driven by a Euler flow-matching loop),
-  plus the UMI *Diffusion Policy* (CLIP ViT encoder + 1D conditional U-Net
-  driven by a DDIM loop, no instruction). The polymorphic `IVlaModel`
+  flow-matching ODE), *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a
+  32-layer AlternateVLDiT action head driven by a Euler flow-matching loop) and
+  *MolmoAct2* (SigLIP-class vision tower + Qwen3-shaped language model +
+  flow-matching action expert, with an optional depth-reasoning Think
+  variant), plus the UMI *Diffusion Policy* (CLIP ViT encoder + 1D conditional
+  U-Net driven by a DDIM loop, no instruction). The polymorphic `IVlaModel`
   interface dispatches on the GGUF `general.architecture` key; legacy weights
-  without the key load as SmolVLA. Every sub-graph of each VLA is
-  parity-tested against a PyTorch reference at cos > 0.999. For Diffusion
-  Policy, CI stages the f16 GGUFs and gates every stage at cos >= 0.99, the
-  final action at cos >= 0.999 and, on the cup checkpoint, at max abs error
-  <= 1e-2. The tighter f32 gates run only where the f32 GGUFs are present. On
-  Metal the f32 GGUF gives the same encoder output as f16, since fabric's
+  without the key load as SmolVLA. Every sub-graph of SmolVLA, π₀.₅ and GR00T
+  is parity-tested against a PyTorch reference at cos > 0.999. For MolmoAct2,
+  CI stages the f16 base GGUF and gates every stage at cos >= 0.99 and the
+  end-to-end action chunk at cos >= 0.999 and max abs error 0.02 in normalised
+  units; CI runs Think too, on the Linux and Windows rows. For Diffusion Policy, CI
+  stages the f16 GGUFs and gates every stage at cos >= 0.99, the final action
+  at cos >= 0.999 and, on the cup checkpoint, at max abs error <= 1e-2. The
+  tighter f32 gates run only where the f32 GGUFs are present. On Metal the f32
+  GGUF gives the same encoder output as f16, since fabric's
   `kernel_mul_mm_f32_f32` rounds both operands to half.
 - **Cross-platform GPU acceleration** — Vulkan on Linux/Windows/Android-Mali,
   Metal on Apple, OpenCL on Adreno 800+, CPU fallback everywhere else under
@@ -56,6 +62,7 @@ the GGUF `general.architecture` value, so callers can adapt.
 | **π₀.₅** | `pi05` | 3 | discrete — encoded as text in the prompt (`state` arg ignored) | `pi05_base.gguf` |
 | **GR00T N1.7** | `groot` | per embodiment (LIBERO 2, DROID 4) | continuous (`state` Float32Array) | `groot-q8_vf16.gguf`, ~3.76 GB |
 | **Diffusion Policy (UMI)** | `diffusion_policy` | one image per obs frame (cup ViT-L/14: 1) | continuous, exact length (cup: 32) | `diffusion-policy-umi-cup-vitl-f16.gguf`, ~764 MB |
+| **MolmoAct2** | `molmoact2` | 1 up to the norm tag's count (`franka_droid` 3) | discrete, written into the prompt (`state` arg ignored) | `molmoact2-f16.gguf`, ~10.5 GB |
 
 For π₀.₅ the prompt is **not** just the instruction: following the openpi /
 PaliGemma-VLA convention, the caller builds a templated prompt
@@ -161,6 +168,108 @@ cup checkpoint, so turn them into robot target poses with UMI's
 loop and the prefill timings are 0. For converting a UMI checkpoint, see
 [`scripts/README-diffusion-policy-converter.md`](./scripts/README-diffusion-policy-converter.md).
 
+MolmoAct2 is a SigLIP-class vision tower, a Qwen3-shaped language model and a
+flow-matching action expert. `hparams.architecture` is `'molmoact2'`. One GGUF
+carries several robots as **norm tags** (`franka_droid` is the default), each
+with its own action shape and statistics. Pick one with `config.embodiment` or
+`setEmbodiment`, by tag only:
+
+```js
+new VlaModel({ files, config: { embodiment: 'widowx_bridge' } })
+new VlaModel({ files, config: { embodiment: { tag: 'so100_so101_molmoact2', numCameras: 2 } } })
+await model.setEmbodiment('franka_droid')
+```
+
+A numeric `cat_id`, an unknown tag, or a tag that stores no camera count and
+gets no `numCameras` (`so100_so101_molmoact2` in the base checkpoint) rejects
+with `INVALID_CONFIG`. `hparams.selectedEmbodimentTag` reports the active tag,
+and `chunkSize`, `actionDim` and `numCameras` follow it.
+
+Its inputs:
+
+- `images`: 1 to `hparams.numCameras` patch buffers, each
+  `hparams.imagePatchElems` floats (729 patches of 588). Build one per camera
+  with `preprocessMolmoAct2Image(rgbBytes, width, height)`, which stretches the
+  frame to 378x378 (bilinear, no letterbox), maps it to `[-1, 1]` and cuts it
+  into 14x14 patches, as the checkpoint's image processor does.
+  `imgWidth`/`imgHeight` are `hparams.visionImageSize` (378).
+- `tokens`: the full prompt, tokenised by the caller with the checkpoint's
+  tokenizer; `mask` is the same length and not read. The prompt has one
+  `Image n<im_start><im_patch>x196<im_end>` block per camera, then the chat turn
+  with the task, the setup, the robot state and the control mode. The state is
+  quantile-normalised and written as 256-bin `<state_k>` tokens, so the `state`
+  argument is ignored (pass an empty `Float32Array`). The exact template and the
+  token ids are in
+  [`scripts/README-molmoact2-converter.md`](./scripts/README-molmoact2-converter.md).
+- The number of image blocks in the prompt must equal `images.length`. A
+  mismatch fails the run with `INFERENCE_FAILED` and a message naming both
+  counts; more images than `numCameras` is `INVALID_INPUT`.
+- `noise`: exactly `hparams.chunkSize * hparams.maxActionDim` floats, the start
+  of the flow. The model has no sampler of its own.
+
+`actions` comes back unnormalised, `n_action_steps x actionDim` row-major (15x8
+for `franka_droid`).
+
+**MolmoAct2-Think** is the same model with depth reasoning: before the actions,
+`run()` decodes a depth map as text tokens and the action expert reads it too.
+A Think GGUF sets `hparams.depthReasoning` to `true`; other models leave the key
+out. Inputs and outputs are as above. After awaiting a run, read the map with
+`model.lastDepthBins()`:
+
+```js
+const { actions, stats } = await (await model.run(input)).await()
+if (model.hparams.depthReasoning) {
+  const bins = model.lastDepthBins() // Int32Array, one depth code per cell
+  console.log(bins.length, stats.depth_ms)
+}
+```
+
+`lastDepthBins()` returns an `Int32Array` with one code per depth cell,
+row-major over the depth grid (100 codes, each in `0..127`, for the released
+checkpoint). It is empty before the first run and after a run that failed,
+and replaced by each later run.
+It returns `null` on a model without depth reasoning or before `load()`.
+`stats.depth_ms` is the time spent decoding the depth tokens (0 on other
+models). The converter writes the extra Think tensors and keys on its own, see
+[`scripts/README-molmoact2-converter.md`](./scripts/README-molmoact2-converter.md).
+
+Adaptive depth is on by default, as the checkpoint recommends: the reference
+`predict_action` with `enable_adaptive_depth=True`. To use it, pass the first
+camera's RGB frame as `depthImage`, and from the second run of a stream on,
+the previous run's `model.lastDepthCache()` as `depthCache`. The run then
+compares the frame with the cached one cell by cell over the depth grid and
+decodes only the depth codes of the cells that changed; the other cells reuse
+the cached codes, so `stats.depth_ms` drops with the share of the scene that
+stayed still. The cache belongs to the caller: keep one per camera stream,
+and start a stream with no cache.
+
+```js
+let cache = null // one per camera stream
+for (const frame of stream) {
+  const input = {
+    images: [preprocessMolmoAct2Image(frame.agentview, 256, 256), wrist],
+    depthImage: { pixels: frame.agentview, width: 256, height: 256 },
+    depthCache: cache,
+    tokens, mask, state: new Float32Array(0), noise
+  }
+  const { actions } = await (await model.run(input)).await()
+  cache = model.lastDepthCache() // { image, depthBins }, null if the run failed
+}
+```
+
+Without `depthImage` every cell is decoded and `lastDepthCache()` is `null`.
+`adaptiveDepth: false` decodes the whole depth map greedily on every run, the
+reference's `enable_adaptive_depth=False`. A cell counts as changed when the
+cosine similarity of its pixels, after both frames are resized to 320x320 as
+the reference does, is below 0.996. `depthCache` needs `depthImage`, and its
+`depthBins` must hold `hparams.depthCodes` codes; otherwise the run is
+`INVALID_INPUT`. These inputs are `INVALID_INPUT` on a model without depth
+reasoning.
+
+Only checkpoints with a per-layer depth gate convert, such as MolmoAct2-Think-LIBERO; the base
+MolmoAct2-Think checkpoint (`action_expert_depth_gate=false`) is rejected by
+the converter.
+
 ## Installation
 
 ```bash
@@ -225,9 +334,13 @@ runs by passing only the real views. Check `hparams.numCameras` /
 
 | Export | What |
 |---|---|
-| `VlaModel` | Async model wrapper. Constructor takes `{ files, config?, logger?, opts? }`. `config.embodiment` (GR00T only) selects a row from a multi-embodiment GGUF and takes the full `VlaEmbodimentSelector`: a tag string, a numeric `cat_id` (`0..31`), or `{ tag \| catId, numCameras }` where `numCameras` overrides the stored view count (`''` / omitted = GGUF default). Call `await model.load({ backend? })` then `await (await model.run(input)).await()`. `await model.setEmbodiment(selector)` takes the same shape, switches embodiment on a loaded GR00T model and returns the refreshed hparams. |
+| `VlaModel` | Async model wrapper. Constructor takes `{ files, config?, logger?, opts? }`. `config.embodiment` (GR00T, and MolmoAct2 by tag) selects a row from a multi-embodiment GGUF and takes the full `VlaEmbodimentSelector`: a tag string, a numeric `cat_id` (`0..31`), or `{ tag \| catId, numCameras }` where `numCameras` overrides the stored view count (`''` / omitted = GGUF default). Call `await model.load({ backend? })` then `await (await model.run(input)).await()`. `await model.setEmbodiment(selector)` takes the same shape, switches embodiment on a loaded GR00T or MolmoAct2 model and returns the refreshed hparams. |
 | `preprocessImage(pixels, w, h, { size, layout, scale })` | Resize + letterbox + normalize a camera frame to `(3, size, size)` Float32 in `[-1, 1]`. `scale` accepts `1` (already 0..1), `1/255` (input is 0..255), or `'auto'` (default heuristic). |
 | `padState(state, targetDim)` | Zero-pad a robot-state vector to the model's `maxStateDim`. |
+| `preprocessMolmoAct2Image(pixels, w, h)` | Turn one RGB `Uint8Array` frame (`h x w x 3`) into a MolmoAct2 patch buffer: stretch to 378x378, normalize to `[-1, 1]`, patchify to `729 x 588`. |
+| `MOLMOACT2_IMAGE_SIZE`, `MOLMOACT2_PATCH_SIZE` | MolmoAct2 input image side (378) and vision patch side (14), the sizes `preprocessMolmoAct2Image` uses. |
+| `model.lastDepthBins()` | MolmoAct2-Think only: the depth map the last `run()` decoded, an `Int32Array` of depth codes. Empty before the first run and after a failed run, `null` on other models or before `load()`. |
+| `model.lastDepthCache()` | MolmoAct2-Think only: `{ image, depthBins }`, the last run's `depthImage` and depth map, to pass as `depthCache` to the next run of the same camera stream. `null` when the last run had no `depthImage` or failed. |
 Full TypeScript types in [`index.d.ts`](./index.d.ts).
 
 ## Backend Selection
