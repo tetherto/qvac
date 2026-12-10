@@ -28,3 +28,4 @@ ternary-bonsai-2.5-27b
 
 - [#6108](https://github.com/tetherto/qvac/pull/6108) - Add friendly ids for ten more chat models and check models.dev daily
 - [#6212](https://github.com/tetherto/qvac/pull/6212) - Add VisionPsy2 model constants and export the catalog view
+- [#6261](https://github.com/tetherto/qvac/pull/6261) - Point the VisionPsy2 constants at the fixed chat template

@@ -34,6 +34,7 @@ Release Date: 2026-12-10
 
 - Add VisionPsy2 model constants and export the catalog view. (see PR [#6212](https://github.com/tetherto/qvac/pull/6212)) - See [API changes](./api.md), [model changes](./models.md)
   Added: VISIONPSY2_490M_MULTIMODAL_Q8_0, VISIONPSY2_490M_MULTIMODAL_Q4_K_M, MMPROJ_VISIONPSY2_490M_MULTIMODAL_Q8_0, VISIONPSY2_850M_MULTIMODAL_Q8_0, VISIONPSY2_850M_MULTIMODAL_Q4_K_M (and 2 more)
+- Point the VisionPsy2 constants at the fixed chat template. (see PR [#6261](https://github.com/tetherto/qvac/pull/6261)) - See [model changes](./models.md)
 
 ## 📘 Docs
 
