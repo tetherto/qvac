@@ -21,6 +21,11 @@ async function runBackendSelectionTest (options = {}) { // eslint-disable-line n
   return runIntegrationModule('../integration/backend-selection.test.js', options)
 }
 
+async function runDiffusionPolicyTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runDiffusionPolicyTest')) return __FILTERED
+  return runIntegrationModule('../integration/diffusion-policy.test.js', options)
+}
+
 async function runEsmNamedExportsTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runEsmNamedExportsTest')) return __FILTERED
   return runIntegrationModule('../integration/esm-named-exports.test.js', options)
@@ -29,6 +34,11 @@ async function runEsmNamedExportsTest (options = {}) { // eslint-disable-line no
 async function runGrootTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runGrootTest')) return __FILTERED
   return runIntegrationModule('../integration/groot.test.js', options)
+}
+
+async function runMolmoact2Test (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runMolmoact2Test')) return __FILTERED
+  return runIntegrationModule('../integration/molmoact2.test.js', options)
 }
 
 async function runPi05Test (options = {}) { // eslint-disable-line no-unused-vars

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -147,6 +148,21 @@ parseEmbodimentRequest(qvac_lib_inference_addon_cpp::JsArgsParser& args) {
   return req;
 }
 
+// Read the Diffusion Policy center-crop switch out of the createInstance
+// config map: "" = unset (the model default), else "true" or "false" as
+// index.js writes it.
+inline std::optional<bool> parseCenterCrop(const std::string& s) {
+  if (s.empty()) {
+    return std::nullopt;
+  }
+  if (s == "true" || s == "false") {
+    return s == "true";
+  }
+  throw qvac_errors::StatusError(
+      qvac_errors::general_error::InvalidArgument,
+      "centerCrop must be true or false, got '" + s + "'");
+}
+
 // Copy a JS Float32Array into a std::vector<float>. The framework runs
 // process() on a worker thread after the JS callback returns, so input
 // buffers must be owned copies — we cannot keep raw JS-side pointers like
@@ -231,6 +247,25 @@ inline VlaInput parseRunInput(js_env_t* env, js_value_t* inputVal) {
     in.noise = copyFloat32(env, *noiseOpt);
   }
 
+  if (auto adaptive =
+          obj.getOptionalPropertyAs<js::Boolean, bool>(env, "adaptiveDepth")) {
+    in.depth.adaptive = *adaptive;
+  }
+  auto readFrame = [&](const char* name, VlaRgbFrame& frame) {
+    if (auto f = obj.getOptionalProperty<js::Object>(env, name)) {
+      frame.pixels = copyUint8(
+          env, f->getProperty<js::TypedArray<uint8_t>>(env, "pixels"));
+      frame.width = f->getPropertyAs<js::Number, int32_t>(env, "width");
+      frame.height = f->getPropertyAs<js::Number, int32_t>(env, "height");
+    }
+  };
+  readFrame("depthFrame", in.depth.frame);
+  readFrame("depthCacheFrame", in.depth.cache_frame);
+  if (auto bins = obj.getOptionalProperty<js::TypedArray<int32_t>>(
+          env, "depthCacheBins")) {
+    in.depth.cache_bins = copyInt32(env, *bins);
+  }
+
   return in;
 }
 
@@ -272,17 +307,25 @@ inline js_value_t* hparamsToJs(js_env_t* env, const VlaHparamsGeneric& hp) {
       hp.image_input_mode == VlaHparamsGeneric::ImageInputMode::Patches
           ? "patches"
           : "pixels");
-  // GR00T only — omitted for models that resolve no embodiment (SmolVLA, π₀.₅,
-  // or a GR00T GGUF naming none), so the key's presence signals an embodiment
-  // was selected, NOT that it can be changed: a single-embodiment GGUF reports
-  // its baked tag here and still rejects every setEmbodiment(). The cat_id is
-  // the numeric form of the same selection, so a caller can round-trip either
-  // way.
+  // GR00T and MolmoAct2 (its norm tag) only. Omitted for models that resolve
+  // no embodiment (SmolVLA, π₀.₅, or a GR00T GGUF naming none), so the key's
+  // presence signals an embodiment was selected, NOT that it can be changed: a
+  // single-embodiment GGUF reports its baked tag here and still rejects every
+  // setEmbodiment(). The cat_id is the numeric form of the same selection, so
+  // a caller can round-trip either way; MolmoAct2 has none.
   if (!hp.selected_embodiment_tag.empty()) {
     setStr("selectedEmbodimentTag", hp.selected_embodiment_tag.c_str());
   }
   if (hp.selected_embodiment_cat_id >= 0) {
     setInt("selectedEmbodimentCatId", hp.selected_embodiment_cat_id);
+  }
+  // MolmoAct2-Think only; omitted like the embodiment keys above when it does
+  // not apply.
+  if (hp.depth_reasoning) {
+    js_value_t* depth = nullptr;
+    js_get_boolean(env, true, &depth);
+    js_set_named_property(env, obj, "depthReasoning", depth);
+    setInt("depthCodes", hp.depth_codes);
   }
   return obj;
 }
@@ -306,9 +349,12 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   const std::string backend =
       detail::normaliseBackendSelector(args.getMapEntry(1, "backend"));
   const std::string backendsDir = args.getMapEntry(1, "backendsDir");
-  // Embodiment selector for multi-embodiment GR00T GGUFs; all keys empty = the
-  // GGUF's default. index.js always sets them (empty when unconfigured).
+  // Embodiment selector for multi-embodiment GR00T GGUFs, or the norm tag of a
+  // MolmoAct2 GGUF; all keys empty = the GGUF's default. index.js always sets
+  // them (empty when unconfigured).
   const VlaEmbodimentRequest embodiment = detail::parseEmbodimentRequest(args);
+  const std::optional<bool> centerCrop =
+      detail::parseCenterCrop(args.getMapEntry(1, "centerCrop"));
   const bool forceCpu = (backend == "cpu");
   // 'cpu' is handled by forceCpu above and is not a GPU family name, so it
   // never reaches parseBackendRequest. 'auto' is the documented default from
@@ -319,7 +365,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
                    : vla_backend_selection::parseBackendRequest(backend);
 
   auto model = std::make_unique<VlaModel>(
-      ggufPath, forceCpu, backendsDir, embodiment, backendOverride);
+      ggufPath, forceCpu, backendsDir, embodiment, backendOverride, centerCrop);
 
   // VLA emits a single Float32Array (the action chunk) per job; runtime
   // stats and errors are added to the handler stack by OutputCallBackJs.
@@ -340,7 +386,11 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
 JSCATCH
 
 // runJob(instance, { type: 'vla', input: { images, imgWidth, imgHeight,
-//   state, tokens, mask, noise? } }) -> bool
+//   state, tokens, mask, noise?, adaptiveDepth?, depthFrame?,
+//   depthCacheFrame?, depthCacheBins? } }) -> bool
+//
+// The depth fields (MolmoAct2-Think) carry VlaDepthRequest: frames are
+// { pixels: Uint8Array, width, height } RGB bytes.
 //
 // Returns true if the job was accepted, false if a previous job is still
 // in flight. Output (Float32Array actions) and stats arrive asynchronously
@@ -415,11 +465,42 @@ getVlaBackendName(js_env_t* env, js_callback_info_t* info) try {
 }
 JSCATCH
 
+// getVlaDepthBins(instance) -> Int32Array | null
+//
+// Depth codes the last completed run decoded (MolmoAct2-Think), row-major over
+// the depth grid; empty before the first run. null for a model without depth
+// reasoning, so a caller can tell "no depth map" from "not run yet".
+inline js_value_t*
+getVlaDepthBins(js_env_t* env, js_callback_info_t* info) try {
+  using namespace qvac_lib_inference_addon_cpp;
+
+  JsArgsParser args(env, info);
+  VlaModel& model = detail::vlaFromInstance(env, args.get(0, "instance"));
+  js_value_t* result = nullptr;
+  if (!model.hparams().depth_reasoning) {
+    js_get_null(env, &result);
+    return result;
+  }
+  const std::vector<int32_t> bins = model.lastDepthBins();
+  void* data = nullptr;
+  js_value_t* buffer = nullptr;
+  if (js_create_arraybuffer(
+          env, bins.size() * sizeof(int32_t), &data, &buffer) != 0 ||
+      js_create_typedarray(
+          env, js_int32array, bins.size(), buffer, 0, &result) != 0) {
+    throw std::runtime_error("creating the depth bins Int32Array failed");
+  }
+  std::copy(bins.begin(), bins.end(), static_cast<int32_t*>(data));
+  return result;
+}
+JSCATCH
+
 // getVlaHparams(instance) -> { architecture, chunkSize, actionDim,
 //                              maxActionDim, maxStateDim, tokenizerMaxLength,
 //                              visionImageSize, numCameras, imagePatchElems,
 //                              stateInputMode, imageInputMode,
-//                              selectedEmbodimentTag? }
+//                              selectedEmbodimentTag?, depthReasoning?,
+//                              depthCodes? }
 //
 // `numCameras`, `stateInputMode`, and `imageInputMode` let JS-side input
 // validation tell the architectures apart: SmolVLA (2 cameras, continuous
@@ -453,6 +534,9 @@ JSCATCH
 // known camera count and no override, a single-embodiment model, or an
 // inference job still in flight (VlaModel::setEmbodiment enforces that last one
 // natively, so it holds for callers that never go through index.js).
+//
+// On MolmoAct2 it selects another norm tag stored in the GGUF, by tag only: a
+// cat_id is rejected, and `numCameras` sets the camera maximum.
 inline js_value_t*
 setVlaEmbodiment(js_env_t* env, js_callback_info_t* info) try {
   using namespace qvac_lib_inference_addon_cpp;

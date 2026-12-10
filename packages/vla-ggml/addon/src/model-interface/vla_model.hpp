@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace qvac_lib_infer_vla_ggml {
 
@@ -23,9 +24,9 @@ namespace qvac_lib_infer_vla_ggml {
 // fields that capture the SmolVLA vs π₀.₅ delta (see plan §3).
 struct VlaHparamsGeneric {
   // The architecture name the factory dispatched on ("smolvla", "pi05",
-  // "groot"), not always the raw GGUF `general.architecture` key. The two mode
-  // enums below cannot tell every model apart, so this lets the JS validator
-  // key model-specific input rules on it.
+  // "groot", "diffusion_policy", "molmoact2"), not always the raw GGUF
+  // `general.architecture` key. The two mode enums below cannot tell every
+  // model apart, so the JS validator keys model-specific input rules on this.
   std::string architecture;
   int chunk_size = 0;
   int action_dim = 0;
@@ -56,8 +57,9 @@ struct VlaHparamsGeneric {
   // `vision_image_size`, so the patch geometry is constant. The JS validator
   // uses this to reject a mis-sized patch buffer before the native memcpy.
   int image_patch_elems = 0;
-  // GR00T only: the embodiment tag actually resolved at load (lets a caller
-  // confirm which embodiment a '' default selected). Empty for SmolVLA / π₀.₅,
+  // GR00T and MolmoAct2 (its norm tag): the embodiment tag actually resolved
+  // at load (lets a caller confirm which embodiment a '' default selected).
+  // Empty for SmolVLA / π₀.₅,
   // and for a GR00T GGUF that names no embodiment at all. A single-embodiment
   // (v1) GGUF DOES report its baked tag here, so this is not a "can this model
   // switch embodiments" predicate — setEmbodiment() rejects such a model
@@ -68,6 +70,11 @@ struct VlaHparamsGeneric {
   // selected by tag can learn the id to use later. -1 when no embodiment was
   // resolved (SmolVLA / π₀.₅).
   int selected_embodiment_cat_id = -1;
+  // MolmoAct2-Think: infer() decodes a depth map before the actions, read
+  // back with IVlaModel::lastDepthBins().
+  bool depth_reasoning = false;
+  // Depth reasoning only: cells of the depth grid, one code each.
+  int depth_codes = 0;
 };
 
 // A caller's embodiment selection: by tag, by numeric id (`cat_id`), or neither
@@ -94,7 +101,33 @@ struct VlaTimingGeneric {
   double prefill_compute_ms = 0.0; // was smollm2_compute_ms in SmolVLA
   double prefill_total_ms = 0.0;   // was smollm2_total_ms
   double ode_ms = 0.0;
+  // Depth-token decode between the prefill and the expert
+  // (MolmoAct2-Think); 0 elsewhere.
+  double depth_ms = 0.0;
   double total_ms = 0.0;
+};
+
+// An RGB frame, row-major height x width x 3 bytes.
+struct VlaRgbFrame {
+  std::vector<uint8_t> pixels;
+  int width = 0;
+  int height = 0;
+
+  bool empty() const { return pixels.empty(); }
+};
+
+// How the next infer() of a depth reasoning model (MolmoAct2-Think) decodes
+// its depth map. Mirrors predict_action's enable_adaptive_depth and
+// depth_cache: the cache is the frame and depth codes of an earlier run of
+// the same stream, owned by the caller.
+struct VlaDepthRequest {
+  bool adaptive = true;
+  // The first camera of this run, before preprocessing. Needed to use a
+  // cache; without one every cell is decoded.
+  VlaRgbFrame frame;
+  // The cache: an earlier run's frame and its depth codes. Empty = none.
+  VlaRgbFrame cache_frame;
+  std::vector<int32_t> cache_bins;
 };
 
 // Common interface every backend model implementation must conform to.
@@ -120,6 +153,20 @@ public:
     throw std::runtime_error(
         "setEmbodiment: this model does not support embodiment selection");
   }
+
+  // Depth codes the last infer() decoded, row-major over the depth grid.
+  // Empty for models without depth reasoning (hparams().depth_reasoning),
+  // before the first run and after a run that failed.
+  virtual std::vector<int32_t> lastDepthBins() const { return {}; }
+
+  // Drops the last run's depth codes. VlaModel::runInternal calls it before
+  // validating the input, so a run refused there leaves no stale map.
+  virtual void clearLastDepthBins() {}
+
+  // Depth decode settings for the next infer(), which consumes them, so a
+  // later infer() without a new request runs with the defaults. VlaModel
+  // calls it before every infer(). Ignored by models without depth reasoning.
+  virtual void setDepthRequest(VlaDepthRequest /*request*/) {}
 
   // Run a single inference. Returns true on success. On failure, the
   // implementation should leave `actions_out`/`n_actions_out`/`timing_out`

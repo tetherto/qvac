@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -33,6 +34,8 @@ struct VlaInput {
   std::vector<int32_t> tokens; // length = nTokens
   std::vector<uint8_t> mask;   // length = nTokens
   std::vector<float> noise;    // empty if no noise was provided
+  // Depth reasoning models only (MolmoAct2-Think).
+  VlaDepthRequest depth;
 };
 
 // Floats one camera buffer must hold under the model's image contract, the
@@ -88,12 +91,15 @@ class VlaModel : public qvac_lib_inference_addon_cpp::model::IModel {
 public:
   // `forceCpu`: skip GPU device selection and run on the CPU backend only.
   // `backendsDir`: legacy argument, ignored; @qvac/fabric discovers modules.
+  // `centerCrop`: Diffusion Policy's center crop, see createVlaModelFromGguf.
   explicit VlaModel(
       const std::string& ggufPath, bool forceCpu = false,
       std::string backendsDir = {}, const VlaEmbodimentRequest& embodiment = {},
-      const std::vector<std::string>& backendOverride = {})
+      const std::vector<std::string>& backendOverride = {},
+      std::optional<bool> centerCrop = std::nullopt)
       : VlaModel(createVlaModelFromGguf(
-            ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {}
+            ggufPath, forceCpu, backendsDir, embodiment, backendOverride,
+            centerCrop)) {}
 
   // Wraps an already-built model. The GGUF constructor delegates here, and
   // unit tests use it to drive process() with a fake IVlaModel.
@@ -120,9 +126,11 @@ public:
   // tag each result with its execution provider. Implementation-specific
   // sentinel values ("none", "unknown") are passed through.
   std::string backendName() const { return model_->backendName(); }
+  std::vector<int32_t> lastDepthBins() const { return model_->lastDepthBins(); }
 
-  // Switch the active embodiment on the loaded model (multi-embodiment GR00T
-  // only; throws otherwise). Called from the JS thread.
+  // Switch the active embodiment on the loaded model (a multi-embodiment GR00T
+  // embodiment or a MolmoAct2 norm tag; throws otherwise). Called from the JS
+  // thread.
   //
   // Refuses while an inference is in flight, and that refusal — not the model's
   // embodiment mutex — is what makes the switch correct. The mutex SERIALIZES a
@@ -213,6 +221,7 @@ public:
         {"smollm2_compute_ms", lastTiming_.prefill_compute_ms},
         {"smollm2_total_ms", lastTiming_.prefill_total_ms},
         {"ode_ms", lastTiming_.ode_ms},
+        {"depth_ms", lastTiming_.depth_ms},
         {"total_ms", lastTiming_.total_ms},
         {"backendDevice", runtimeBackendDevice_}};
   }
@@ -235,6 +244,10 @@ private:
   // vector, copies the bool mask, runs IVlaModel::infer, and captures the
   // timing into lastTiming_ for runtimeStats().
   std::vector<float> runInternal(const VlaInput& in) {
+    model_->clearLastDepthBins();
+    // Before any check, so a refused run does not hand this request to the
+    // next one.
+    model_->setDepthRequest(in.depth);
     if (in.images.empty()) {
       throw std::invalid_argument("VlaModel::run: images must not be empty");
     }
@@ -244,6 +257,13 @@ private:
     }
     const auto& hp = model_->hparams();
     validateImageBuffers(in.images, in.imgWidth, in.imgHeight, hp);
+    if (!hp.depth_reasoning &&
+        (!in.depth.frame.empty() || !in.depth.cache_frame.empty() ||
+         !in.depth.cache_bins.empty())) {
+      throw std::invalid_argument(
+          "VlaModel::run: a depth frame or depth cache needs a depth reasoning "
+          "model");
+    }
     if (!in.noise.empty()) {
       const auto required =
           static_cast<size_t>(hp.chunk_size) * hp.max_action_dim;

@@ -7,5 +7,5 @@
     "smolvla": ["runAddonTest", "runEsmNamedExportsTest", "runRunInputCheckTest"],
     "groot":   ["runGrootTest"]
   },
-  "deferred": ["runPi05Test", "runBackendSelectionTest"]
+  "deferred": ["runPi05Test", "runBackendSelectionTest", "runDiffusionPolicyTest", "runMolmoact2Test"]
 }
