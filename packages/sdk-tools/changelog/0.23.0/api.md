@@ -32,7 +32,7 @@ curl -s localhost:11435/v1/chat/completions -H 'Content-Type: application/json' 
 PR: [#6093](https://github.com/tetherto/qvac/pull/6093)
 
 ```bash
-curl -X POST localhost:11435/v1/vector_stores -d '{"chunking_strategy":{"type":"static","static":{"max_chunk_size_tokens":400,"chunk_overlap_tokens":100}}}'
+curl -X POST localhost:11435/v1/vector_stores -H 'Content-Type: application/json' -d '{"chunking_strategy":{"type":"static","static":{"max_chunk_size_tokens":400,"chunk_overlap_tokens":100}}}'
 curl "localhost:11435/v1/vector_stores/vs_123/files?limit=10&order=asc"
 curl localhost:11435/v1/vector_stores/vs_123/files/file-abc
 curl -X DELETE localhost:11435/v1/vector_stores/vs_123/files/file-abc
