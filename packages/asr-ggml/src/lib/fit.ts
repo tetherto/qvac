@@ -10,6 +10,7 @@ interface AsrFitCommon {
   gpuLayers?: number
   /** Free memory that must remain for the projection to count as fitting. */
   marginBytes?: number
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 

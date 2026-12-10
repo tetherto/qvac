@@ -39,6 +39,7 @@ export const PACKAGES = [
   'llm-llamacpp',
   'embed-llamacpp',
   'classification-ggml',
+  'decision-ggml',
   'translation-nmtcpp',
   'ocr-ggml',
   'turbovec-ggml',
