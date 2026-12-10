@@ -281,6 +281,28 @@ test('molmoact2-think: run passes the depth request and lastDepthCache() returns
   t.is(model.lastDepthCache(), null, 'no depthImage, no cache')
 })
 
+// adaptiveDepth: false never reads the cache, so a stale or partial one left in
+// the input is neither checked nor sent to native.
+test('molmoact2-think: adaptiveDepth false ignores the depthCache', async (t) => {
+  const originalRun = binding.runJob
+  let job = null
+  binding.runJob = (handle, j) => {
+    job = j
+    return true
+  }
+  t.teardown(() => {
+    binding.runJob = originalRun
+  })
+
+  const model = fakeLoadedModel({ ...THINK_HPARAMS, depthCodes: DEPTH_CODES })
+  const partial = { ...cache(), depthBins: new Int32Array(DEPTH_CODES - 1) }
+  await model.run(thinkInput({ adaptiveDepth: false, depthCache: partial }))
+  t.is(job.input.adaptiveDepth, false)
+  t.is(job.input.depthCacheFrame, undefined)
+  t.is(job.input.depthCacheBins, undefined)
+  finishRun(model)
+})
+
 // Records the jobs runJob gets; getVlaDepthBins returns `stub.bins`.
 function stubDepthBinding(t, bins) {
   const originalRun = binding.runJob

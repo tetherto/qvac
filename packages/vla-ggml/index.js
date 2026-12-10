@@ -438,7 +438,9 @@ function validateDepthInput(input, hparams) {
     if (given(depthImage)) {
         validateRgbImage(depthImage, "input.depthImage");
     }
-    if (!given(depthCache)) {
+    // adaptiveDepth: false decodes the whole map and never reads the cache, so a
+    // caller may keep passing its last one.
+    if (!given(depthCache) || adaptiveDepth === false) {
         return;
     }
     if (!given(depthImage)) {
@@ -819,9 +821,9 @@ class VlaModel {
         const depthImage = input.depthImage ? copyRgbImage(input.depthImage) : null;
         // Copied as well because native reads a plain Uint8Array and rejects a
         // Uint8ClampedArray, which the public type allows.
-        const depthCacheFrame = input.depthCache
-            ? copyRgbImage(input.depthCache.image)
-            : null;
+        // Not sent at all when adaptiveDepth is false, where native ignores it.
+        const depthCache = input.adaptiveDepth === false ? null : input.depthCache;
+        const depthCacheFrame = depthCache ? copyRgbImage(depthCache.image) : null;
         this.logger.info("Starting inference");
         const response = this._job.start();
         // Per-job accumulator. Two events flow through _onAddonEvent: the
@@ -843,7 +845,7 @@ class VlaModel {
                     adaptiveDepth: input.adaptiveDepth ?? undefined,
                     depthFrame: depthImage ?? undefined,
                     depthCacheFrame: depthCacheFrame ?? undefined,
-                    depthCacheBins: input.depthCache?.depthBins ?? undefined,
+                    depthCacheBins: depthCache?.depthBins ?? undefined,
                 },
             });
         }
