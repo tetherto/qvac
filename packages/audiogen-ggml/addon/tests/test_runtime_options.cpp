@@ -2,6 +2,7 @@
 
 #include "model-interface/BackendUtils.hpp"
 #include "model-interface/EngineOptions.hpp"
+#include "model-interface/ModuleBackendsDir.hpp"
 
 namespace qvac::audiogenggml {
 namespace {
@@ -72,3 +73,9 @@ TEST(RuntimeOptions, BackendIdsMatchPublicNames) {
 
 } // namespace
 } // namespace qvac::audiogenggml
+
+TEST(RuntimeOptions, LegacyBackendsDirIsIgnored) {
+  EXPECT_EQ(
+      qvac::audiogenggml::resolveBackendsDir("untrusted/backends").string(),
+      std::string(qvac_fabric_backends_dir()));
+}
