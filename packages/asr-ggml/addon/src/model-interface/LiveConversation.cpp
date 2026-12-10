@@ -115,13 +115,26 @@ void runMicrophone(
   };
   auto duplex = app::open_voice_processing_audio(
       options.captureDevice, options.playbackDevice, playbackRate, notice);
-  app::AudioOutput output(true, options.playbackDevice, {}, stopped, duplex);
+  app::AudioOutput output(
+      true, options.playbackDevice, options.replyOutputPath, stopped, duplex);
+  app::AudioOutput captureRecording(
+      false, options.captureDevice, options.captureOutputPath, stopped);
+  std::function<void(const std::vector<float>&)> recordCapture;
+  if (!options.captureOutputPath.empty()) {
+    recordCapture = [&captureRecording](const std::vector<float>& audio) {
+      captureRecording.write(
+          audio.data(), audio.size(), app::capture_sample_rate);
+    };
+  }
+  std::function<void(float)> inputLevel;
+  if (options.emitInputLevel)
+    inputLevel = [&events](float level) { events.input_level(level); };
   app::PersistentAudioInput input(
       captureOptions(options),
       stopped,
       [&events] { events.set_microphone_active(true); },
       [&events] { events.notice("Please repeat in a shorter turn.", true); },
-      {},
+      std::move(inputLevel),
       notice,
       [&transcription](const app::CaptureUpdate& update) {
         return transcription.observe(update);
@@ -130,7 +143,7 @@ void runMicrophone(
   PlaybackReference reference(output, input);
   input.wait_ready();
   live_conversation::runTurns(
-      input, output, transcription, pipeline, events, session);
+      input, output, transcription, pipeline, events, session, recordCapture);
 }
 
 void runConversation(
@@ -184,6 +197,13 @@ void runConversation(
   runMicrophone(options, rate, *recognizer, pipeline, events, session, stopped);
 }
 } // namespace
+
+auto liveConversationDevices() -> std::string {
+  std::ostringstream output;
+  app::EventWriter events(true, output);
+  events.devices(app::audio_devices());
+  return output.str();
+}
 
 class LiveConversation::Impl {
 public:

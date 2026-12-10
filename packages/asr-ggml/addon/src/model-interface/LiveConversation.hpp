@@ -13,6 +13,7 @@ struct ConversationModels {
   conversation::RecognizerConfig asr;
   conversation::LanguageModelConfig llm;
   conversation::SynthesizerConfig tts;
+  bool useGpu = false;
 };
 
 struct LiveConversationOptions {
@@ -20,6 +21,9 @@ struct LiveConversationOptions {
   std::string speechVadModelPath;
   int captureDevice = -1;
   int playbackDevice = -1;
+  std::string captureOutputPath;
+  std::string replyOutputPath;
+  bool emitInputLevel = false;
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   bool delayModelLoad = false;
   bool waitForStop = false;
@@ -33,6 +37,7 @@ struct LiveConversationUpdate {
 };
 
 auto prepareConversationModels(ConversationModels models) -> ConversationModels;
+auto liveConversationDevices() -> std::string;
 
 class LiveConversation {
 public:

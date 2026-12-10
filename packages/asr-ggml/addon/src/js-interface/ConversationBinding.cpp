@@ -22,6 +22,7 @@ namespace js = qvac_lib_inference_addon_cpp::js;
 namespace conversation = qvac::conversation;
 
 constexpr int MAXIMUM_REPLY_SECONDS = 120;
+constexpr int DEFAULT_GPU_LAYERS = 999;
 std::atomic_flag g_recordedTurnActive;
 constexpr js_type_tag_t LIVE_CONVERSATION_TAG{
     0xdb29dd19bac046c5, 0x8f2e2d9f8c080c49};
@@ -126,13 +127,37 @@ auto readOptions(js_env_t* env, js_callback_info_t* info) -> js::Object {
   return js::Object::fromValue(args.front());
 }
 
+auto readLlmGpuLayers(js_env_t* env, js::Object& options, int defaultLayers)
+    -> int {
+  const auto value =
+      options.getOptionalPropertyAs<js::Number, double>(env, "llmGpuLayers");
+  if (!value)
+    return defaultLayers;
+  if (!std::isfinite(*value) || std::floor(*value) != *value || *value < 0 ||
+      *value > std::numeric_limits<int>::max()) {
+    invalidTurnRequest("llmGpuLayers must be a non-negative integer");
+  }
+  return static_cast<int>(*value);
+}
+
 auto readModels(js_env_t* env, js::Object& options) -> ConversationModels {
   ConversationModels models;
+  models.useGpu =
+      options.getOptionalPropertyAs<js::Boolean, bool>(env, "useGpu")
+          .value_or(false);
   models.asr.model_path = readModelPath(env, options, "asrModelPath");
   models.asr.backend = "cpu";
   models.llm.model_path = readModelPath(env, options, "llmModelPath");
+  models.llm.gpu_layers = readLlmGpuLayers(
+      env, options, models.useGpu ? DEFAULT_GPU_LAYERS : models.llm.gpu_layers);
+  if (models.useGpu && models.llm.gpu_layers == 0) {
+    invalidTurnRequest("useGpu requires a positive llmGpuLayers value");
+  }
   models.tts.model_path = readModelPath(env, options, "ttsModelPath");
   models.tts.backend = "cpu";
+  models.tts.pace =
+      options.getOptionalPropertyAs<js::String, std::string>(env, "ttsPace")
+          .value_or("");
   return models;
 }
 
@@ -177,21 +202,40 @@ auto appendAudio(
   return true;
 }
 
+auto getConversationGpuDevice() -> ggml_backend_dev_t {
+  const auto discrete = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+  return discrete ? discrete
+                  : ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU);
+}
+
 } // namespace
 
 auto prepareConversationModels(ConversationModels models)
     -> ConversationModels {
   qvac_fabric_load_backends();
+  const bool offloadLlm = models.llm.gpu_layers > 0;
 #ifdef _WIN32
   // Zero GPU layers still allows llama to schedule Vulkan operations.
   const auto vulkan = ggml_backend_reg_by_name("Vulkan");
-  if (vulkan && ggml_backend_reg_dev_count(vulkan) != 0) {
+  if (!offloadLlm && vulkan && ggml_backend_reg_dev_count(vulkan) != 0) {
     throw std::runtime_error(
         "The Windows conversation prototype requires Fabric without Vulkan. "
         "Set QVAC_FABRIC_BACKENDS_DIR to a CPU-only backend directory before "
         "starting Bare.");
   }
 #endif
+  if (offloadLlm) {
+    const auto gpu = getConversationGpuDevice();
+    if (!gpu)
+      throw std::runtime_error(
+          "Conversation GPU offload requires a Fabric GPU backend");
+    if (models.useGpu) {
+      models.asr.backend = ggml_backend_dev_name(gpu);
+      models.asr.gpu_layers = DEFAULT_GPU_LAYERS;
+      models.tts.backend = models.asr.backend;
+      models.tts.gpu_layers = DEFAULT_GPU_LAYERS;
+    }
+  }
   if (!ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
     throw std::runtime_error("Fabric did not register a CPU backend");
   }
@@ -287,7 +331,23 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
               env, "speechVadModelPath")
           .value_or(""),
       readDevice(env, options, "captureDevice"),
-      readDevice(env, options, "playbackDevice")};
+      readDevice(env, options, "playbackDevice"),
+      options
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "captureOutputPath")
+          .value_or(""),
+      options
+          .getOptionalPropertyAs<js::String, std::string>(
+              env, "replyOutputPath")
+          .value_or(""),
+      options.getOptionalPropertyAs<js::Boolean, bool>(env, "emitInputLevel")
+          .value_or(false)};
+  if (config.captureOutputPath.find('\0') != std::string::npos ||
+      config.replyOutputPath.find('\0') != std::string::npos ||
+      (!config.captureOutputPath.empty() &&
+       config.captureOutputPath == config.replyOutputPath)) {
+    invalidTurnRequest("Conversation recording requires distinct output paths");
+  }
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   config.delayModelLoad =
       options
@@ -322,6 +382,12 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
     throw;
   }
   return handle;
+}
+JSCATCH
+
+auto listLiveConversationDevices(js_env_t* env, js_callback_info_t*)
+    -> js_value_t* try {
+  return js::String::create(env, liveConversationDevices());
 }
 JSCATCH
 

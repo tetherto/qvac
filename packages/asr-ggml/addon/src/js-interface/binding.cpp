@@ -62,6 +62,7 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("openLiveConversation", qvac::asrggml::openLiveConversation)
   V("pollLiveConversation", qvac::asrggml::pollLiveConversation)
   V("stopLiveConversation", qvac::asrggml::stopLiveConversation)
+  V("listLiveConversationDevices", qvac::asrggml::listLiveConversationDevices)
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   V("testLiveConversationInterruption",
     qvac::asrggml::testLiveConversationInterruption)

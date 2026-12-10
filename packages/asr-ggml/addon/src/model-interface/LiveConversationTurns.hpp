@@ -1,8 +1,10 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include "events.h"
 #include "speech_outcome.h"
@@ -95,11 +97,15 @@ template <typename Input, typename Output, typename Transcription>
 void runTurns(
     Input& input, Output& output, Transcription& transcription,
     conversation::Pipeline& pipeline, app::EventWriter& events,
-    conversation::Cancellation& session) {
+    conversation::Cancellation& session,
+    const std::function<void(const std::vector<float>&)>& recordCapture = {}) {
   for (int turn = 1; !session.cancelled(); ++turn) {
     events.state("listening", "Ready. Listening now.", turn);
-    if (input.wait_turn().empty() || session.cancelled())
+    const auto audio = input.wait_turn();
+    if (audio.empty() || session.cancelled())
       break;
+    if (recordCapture)
+      recordCapture(audio);
     const auto start = std::chrono::steady_clock::now();
     Reply reply(input, output, events, session, turn);
     events.state("transcribing", {}, turn);

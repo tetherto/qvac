@@ -59,6 +59,31 @@ function requestWithMissingModels() {
   }
 }
 
+test('live conversation rejects invalid recording paths', (t) => {
+  const request = requestWithMissingModels()
+  const captureOutputPath = `${addonPath}.wav`
+  t.exception(
+    () =>
+      openLiveConversation({ ...request, captureOutputPath, replyOutputPath: captureOutputPath }),
+    /distinct output paths/
+  )
+  t.exception(
+    () => openLiveConversation({ ...request, captureOutputPath: 'invalid\0path.wav' }),
+    /distinct output paths/
+  )
+})
+
+test('recorded and live conversation reject invalid LLM GPU layer counts', (t) => {
+  for (const llmGpuLayers of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER]) {
+    const request = { ...requestWithMissingModels(), llmGpuLayers }
+    t.exception(() => runConversationTurn(request), /llmGpuLayers must be a non-negative integer/)
+    t.exception(() => openLiveConversation(request), /llmGpuLayers must be a non-negative integer/)
+  }
+  const incompatible = { ...requestWithMissingModels(), useGpu: true, llmGpuLayers: 0 }
+  t.exception(() => runConversationTurn(incompatible), /useGpu requires a positive llmGpuLayers/)
+  t.exception(() => openLiveConversation(incompatible), /useGpu requires a positive llmGpuLayers/)
+})
+
 test(
   'conversation reports model load failure asynchronously',
   { skip: expectVulkan },
@@ -264,6 +289,11 @@ test('conversation returns text and reply PCM for a recorded turn', fixtureOptio
     result.pcm.some((sample) => Math.abs(sample) > 0),
     'synthesized audible PCM'
   )
+
+  const fast = await runConversationTurn({ ...modelPaths, pcm, ttsPace: 'fast' })
+  t.is(fast.reply, result.reply, 'pace preserves reply text')
+  t.is(fast.sampleRate, result.sampleRate, 'pace preserves the output sample rate')
+  t.ok(fast.pcm.length > 0 && fast.pcm.length < result.pcm.length, 'fast pace shortens the audio')
 })
 
 test('conversation returns empty output for silence', fixtureOptions, async (t) => {
@@ -277,12 +307,12 @@ test('conversation returns empty output for silence', fixtureOptions, async (t) 
 const demoInput = env.QVAC_ASR_CONVERSATION_DEMO_WAV
 const DEMO_TIMEOUT_MS = 90_000
 
-function runBare(args, { timeout = DEMO_TIMEOUT_MS, cwd, childEnv = env } = {}) {
+function runBare(args, { timeout = DEMO_TIMEOUT_MS, cwd, childEnv = env, input } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       cwd,
       env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
     })
     let stdout = ''
     let stderr = ''
@@ -299,6 +329,7 @@ function runBare(args, { timeout = DEMO_TIMEOUT_MS, cwd, childEnv = env } = {}) 
     child.stderr.on('data', (chunk) => {
       stderr += chunk
     })
+    if (input !== undefined) child.stdin.end(input)
     child.on('error', (error) => {
       clearTimeout(timer)
       reject(error)
@@ -310,6 +341,36 @@ function runBare(args, { timeout = DEMO_TIMEOUT_MS, cwd, childEnv = env } = {}) 
     })
   })
 }
+
+test('desktop event script lists audio devices through the conversation addon', async (t) => {
+  const result = await runBare(['examples/conversation-events.js', '--list-devices'])
+  t.is(result.status, 0, result.stderr || 'listed devices')
+  const devices = JSON.parse(result.stdout)
+  t.is(devices.type, 'devices')
+  t.ok(Array.isArray(devices.capture))
+  t.ok(Array.isArray(devices.playback))
+})
+
+test(
+  'desktop event script stops an idle addon session over stdin',
+  { skip: !testLiveConversationFinished },
+  async (t) => {
+    const result = await runBare(
+      [
+        'examples/conversation-events.js',
+        '--session',
+        JSON.stringify({ ...requestWithMissingModels(), testWaitForStop: true })
+      ],
+      { input: 'stop\n', timeout: 5_000 }
+    )
+    t.is(result.status, 0, result.stderr || 'stopped the worker')
+    const events = result.stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line))
+    t.is(events.at(-1).state, 'stopped')
+  }
+)
 
 test('JavaScript conversation demo rejects a remote input URL', async (t) => {
   const result = await runBare([
@@ -324,10 +385,52 @@ test('JavaScript conversation demo rejects a remote input URL', async (t) => {
 test('JavaScript conversation demo sanitizes recorded text and errors', async (t) => {
   const result = await runBare([path.join(__dirname, 'fixtures', 'conversation-terminal-probe.js')])
   t.is(result.status, 1)
-  t.ok(result.stdout.includes('You: Captured [2Jspeech'))
-  t.ok(result.stdout.includes('Assistant: Model [31mreply'))
+  t.is(result.stdout.replace(/\r\n/g, '\n'), 'You: Captured [2Jspeech\nBot: Model [31mreply\n')
   t.ok(result.stderr.includes('Playback failed [0m'))
   t.absent(/\p{Cc}/u.exec((result.stdout + result.stderr).replace(/\r?\n/g, '')))
+})
+
+test('JavaScript live demo prints one readiness message and one line per speaker', async (t) => {
+  const result = await runBare([
+    path.join(__dirname, 'fixtures', 'conversation-terminal-probe.js'),
+    'live'
+  ])
+  t.is(result.status, 0)
+  t.is(result.stderr, '')
+  t.is(
+    result.stdout.replace(/\r\n/g, '\n'),
+    [
+      'Ready. Listening now.',
+      'You: First question',
+      'Bot: First answer. Still on the same line.',
+      'You: Second question',
+      'Bot: Second answer.',
+      ''
+    ].join('\n')
+  )
+})
+
+test('JavaScript live demo redraws partial transcripts and streams reply fragments in a terminal', async (t) => {
+  const result = await runBare(
+    [path.join(__dirname, 'fixtures', 'conversation-terminal-probe.js'), 'terminal'],
+    { childEnv: { ...env, TERM: 'xterm' } }
+  )
+  t.is(result.status, 0)
+  t.is(result.stderr, '')
+  t.is(
+    result.stdout,
+    [
+      'Ready. Listening now.\n',
+      'You: A wrong guess',
+      '\r\x1b[2KYou: First',
+      '\r\x1b[2KYou: First question\n',
+      'Bot: First answer.',
+      ' Still on the same line.\n',
+      'You: ...  a question',
+      '\r\x1b[2KYou: Second question\n',
+      'Bot: Second answer.\n'
+    ].join('')
+  )
 })
 
 test('conversation test child is terminated on timeout', async (t) => {
@@ -338,6 +441,38 @@ test('conversation test child is terminated on timeout', async (t) => {
 })
 
 const vulkanDll = env.QVAC_ASR_CONVERSATION_VULKAN_DLL
+const gpuBackendsDir = env.QVAC_ASR_CONVERSATION_GPU_BACKENDS_DIR
+
+test(
+  'conversation offloads LLM layers when requested',
+  { ...fixtureOptions, skip: fixtureOptions.skip || !gpuBackendsDir },
+  async (t) => {
+    const result = await runBare(
+      [path.join(__dirname, 'fixtures', 'conversation-backend-probe.js'), 'gpu'],
+      { childEnv: { ...env, QVAC_FABRIC_BACKENDS_DIR: gpuBackendsDir } }
+    )
+    t.is(result.status, 0, result.status === 0 ? 'completed the recorded turn' : result.stderr)
+    t.ok(/offloaded [1-9]\d*\/\d+ layers to GPU/i.test(result.stderr), 'offloaded LLM layers')
+  }
+)
+
+test(
+  'conversation runs recognition, generation and synthesis in GPU mode',
+  { ...fixtureOptions, skip: fixtureOptions.skip || !gpuBackendsDir },
+  async (t) => {
+    const result = await runBare(
+      [path.join(__dirname, 'fixtures', 'conversation-backend-probe.js'), 'speech-gpu'],
+      { childEnv: { ...env, QVAC_FABRIC_BACKENDS_DIR: gpuBackendsDir } }
+    )
+    t.is(result.status, 0, result.status === 0 ? 'generated a spoken reply' : result.stderr)
+    t.ok(
+      /parakeet: explicitly selected (?!CPU\b)\S+ backend/i.test(result.stderr),
+      'selected a GPU for recognition'
+    )
+    t.ok(/offloaded [1-9]\d*\/\d+ layers to GPU/i.test(result.stderr), 'offloaded LLM layers')
+  }
+)
+
 test(
   'Fabric CPU override beats Vulkan in the default search directory',
   {
@@ -371,11 +506,18 @@ test(
   'JavaScript conversation demo prints and plays a reply',
   { ...fixtureOptions, skip: fixtureOptions.skip || !demoInput },
   async (t) => {
-    const result = await runBare(['examples/conversation-mic.js', '--file', demoInput], {
-      childEnv: { ...env, SDL_AUDIODRIVER: 'dummy' }
+    const args = ['examples/conversation-mic.js', '--file', demoInput]
+    const result = await runBare(args, {
+      childEnv: { ...env, SDL_AUDIODRIVER: 'dummy', QVAC_ASR_CONVERSATION_TTS_PACE: 'fast' }
     })
     t.is(result.status, 0)
-    t.ok(/^You: \S/m.test(result.stdout?.toString()), 'printed the transcript')
-    t.ok(/^Assistant: \S/m.test(result.stdout?.toString()), 'printed the reply')
+    t.is(result.stderr, '')
+    t.ok(/^You: \S[^\n]*\nBot: \S[^\n]*\n$/.test(result.stdout.replace(/\r\n/g, '\n')))
+
+    const invalid = await runBare(args, {
+      childEnv: { ...env, QVAC_ASR_CONVERSATION_TTS_PACE: 'invalid' }
+    })
+    t.is(invalid.status, 1)
+    t.ok(invalid.stderr.includes('invalid pace'))
   }
 )

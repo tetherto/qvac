@@ -10,9 +10,15 @@ const SAMPLE_RATE = 16000
 const PCM_FORMAT = 'f32le'
 const MAX_RECORD_SECONDS = 30
 const POLL_INTERVAL_MS = 25
+const WORKER_FLAG = '--conversation-worker'
+const STOP_MESSAGE = 'stop'
+const YOU_LABEL = 'You: '
+const BOT_LABEL = 'Bot: '
+const ERASE_LINE = '\r\x1b[2K'
+const PREVIEW_ELLIPSIS = '... '
 
 function terminalText(text) {
-  return text.replace(/\p{Cc}/gu, ' ')
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
 }
 
 function localAudioFile(input) {
@@ -101,15 +107,21 @@ async function playReply({ pcm, sampleRate }) {
 }
 
 async function talk(binding, options, pcm) {
-  console.log('Thinking...')
   const result = await binding.runConversationTurn({ ...options, pcm })
-  if (!result.transcript) {
-    console.log('No speech recognized.')
-    return
-  }
+  if (!result.transcript) return
   console.log(`You: ${terminalText(result.transcript)}`)
-  console.log(`Assistant: ${terminalText(result.reply)}`)
+  console.log(`Bot: ${terminalText(result.reply)}`)
   if (result.pcm.length) await playReply(result)
+}
+
+function loadConversationBinding() {
+  require('@qvac/fabric')
+  const addon = process.env.QVAC_ASR_CONVERSATION_ADDON
+  const binding = addon ? require.addon(addon) : require('../binding.js')
+  if (typeof binding.openLiveConversation !== 'function') {
+    throw new Error('Use an ASR addon built with ASR_BUILD_CONVERSATION=ON.')
+  }
+  return binding
 }
 
 function loadConversation() {
@@ -125,47 +137,107 @@ function loadConversation() {
     )
   }
 
-  require('@qvac/fabric')
-  const binding = env.QVAC_ASR_CONVERSATION_ADDON
-    ? require.addon(env.QVAC_ASR_CONVERSATION_ADDON)
-    : require('../binding.js')
-  if (typeof binding.openLiveConversation !== 'function') {
-    throw new Error('Use an ASR addon built with ASR_BUILD_CONVERSATION=ON.')
+  const binding = loadConversationBinding()
+  const gpuLayers = env.QVAC_ASR_CONVERSATION_LLM_GPU_LAYERS
+  const options = {
+    ...modelPaths,
+    useGpu: env.QVAC_ASR_CONVERSATION_GPU === '1',
+    ttsPace: env.QVAC_ASR_CONVERSATION_TTS_PACE
   }
-  return { binding, options: modelPaths }
+  if (gpuLayers !== undefined) options.llmGpuLayers = Number(gpuLayers)
+  return { binding, options }
 }
 
-function createDisplay() {
-  let answering = false
+function fitPreview(text, columns) {
+  const bytes = Buffer.from(text)
+  if (bytes.length <= columns) return text
+  // Bound the preview to one terminal row and start at a UTF-8 character boundary.
+  let start = bytes.length - columns + PREVIEW_ELLIPSIS.length
+  while ((bytes[start] & 0xc0) === 0x80) start++
+  return PREVIEW_ELLIPSIS + bytes.subarray(start).toString()
+}
+
+function createDisplay(output) {
+  const interactive = output.isTTY && process.env.TERM !== 'dumb'
+  const printLine = interactive ? (line) => output.write(line + '\n') : (line) => console.log(line)
+  let ready = false
+  let preview
+  let previewVisible = false
+  let replyOpen = false
+  const replyParts = []
   let failure
-  function finishLine() {
-    if (answering) process.stdout.write('\n')
-    answering = false
+
+  function erasePreview() {
+    if (previewVisible) output.write(ERASE_LINE)
+    previewVisible = false
   }
+
+  function drawPreview() {
+    if (!interactive || replyOpen || !preview) return
+    // Leave the last column free so autowrap cannot move the cursor to another row.
+    const available = output.columns - YOU_LABEL.length - 1
+    if (available <= PREVIEW_ELLIPSIS.length) return
+    output.write(YOU_LABEL + fitPreview(preview.text, available))
+    previewVisible = true
+  }
+
+  function updatePreview(event) {
+    if (!interactive || (!event.text && preview?.turn !== event.turn)) return
+    erasePreview()
+    preview = event.text ? { turn: event.turn, text: terminalText(event.text) } : undefined
+    drawPreview()
+  }
+
+  function writeReply(text) {
+    if (interactive) {
+      erasePreview()
+      output.write((replyOpen ? ' ' : BOT_LABEL) + text)
+      replyOpen = true
+    } else {
+      replyParts.push(text)
+    }
+  }
+
+  function finishReply() {
+    if (replyOpen) output.write('\n')
+    if (replyParts.length) printLine(BOT_LABEL + replyParts.join(' '))
+    replyOpen = false
+    replyParts.length = 0
+  }
+
   return {
     show(event) {
       if (event.type === 'assistant_text') {
-        process.stdout.write((answering ? ' ' : 'Assistant: ') + terminalText(event.text))
-        answering = true
+        writeReply(terminalText(event.text))
+      } else if (event.type === 'transcript_partial') {
+        updatePreview(event)
       } else if (event.type === 'transcript') {
-        finishLine()
-        console.log(`You: ${terminalText(event.text)}`)
-      } else if (event.type === 'notice' || event.type === 'turn_end') {
-        finishLine()
-        if (event.type === 'notice') console.log(terminalText(event.message))
+        erasePreview()
+        finishReply()
+        if (preview?.turn === event.turn) preview = undefined
+        printLine(YOU_LABEL + terminalText(event.text))
+      } else if (event.type === 'turn_end') {
+        erasePreview()
+        finishReply()
+        if (preview?.turn === event.turn) preview = undefined
+        drawPreview()
       } else if (event.type === 'state') {
         if (event.state === 'error') failure = event.message
-        else if (event.message) console.log(terminalText(event.message))
+        else if (event.state === 'listening' && !ready) {
+          ready = true
+          printLine('Ready. Listening now.')
+        }
       }
     },
     finish() {
-      finishLine()
+      erasePreview()
+      finishReply()
       if (failure) throw new Error(failure)
     }
   }
 }
 
-async function runLive(binding, models) {
+async function runLive(binding, models, { parent, output = process.stdout } = {}) {
   const { env } = process
   const session = binding.openLiveConversation({
     ...models,
@@ -181,7 +253,9 @@ async function runLive(binding, models) {
   })
   const stop = () => binding.stopLiveConversation(session)
   process.on('SIGINT', stop)
-  const display = createDisplay()
+  parent?.once('message', stop)
+  parent?.once('disconnect', stop)
+  const display = createDisplay(output)
   try {
     for (;;) {
       const { events, done } = binding.pollLiveConversation(session)
@@ -192,12 +266,13 @@ async function runLive(binding, models) {
     display.finish()
   } finally {
     process.removeListener('SIGINT', stop)
+    parent?.removeListener('message', stop)
+    parent?.removeListener('disconnect', stop)
     stop()
   }
 }
 
-async function main() {
-  const args = process.argv.slice(2)
+async function main(args, parent) {
   if (args.length === 2 && args[0] === '--file') {
     const file = localAudioFile(args[1])
     const { binding, options } = loadConversation()
@@ -205,7 +280,7 @@ async function main() {
     await talk(binding, options, pcm)
   } else if (args.length === 0) {
     const { binding, options } = loadConversation()
-    await runLive(binding, options)
+    await runLive(binding, options, { parent })
   } else {
     throw new Error('Usage: bare examples/conversation-mic.js [--file audio-file]')
   }
@@ -216,6 +291,53 @@ function reportError(error) {
   process.exitCode = 1
 }
 
-module.exports = { talk, reportError }
+async function runWorker(args) {
+  const ParentChannel = require('bare-subprocess/parent')
+  const parent = new ParentChannel()
+  try {
+    await main(args, parent)
+  } catch (error) {
+    process.exitCode = 1
+    if (parent.connected) {
+      await new Promise((resolve) => {
+        parent.once('disconnect', resolve)
+        parent.send(error.message)
+      })
+    }
+  } finally {
+    parent.disconnect()
+  }
+}
 
-if (require.main === module) main().catch(reportError)
+function runDemo(args) {
+  return new Promise((resolve, reject) => {
+    // Fabric writes native diagnostics directly to stderr. Report demo errors over IPC.
+    const child = spawn(process.execPath, [__filename, WORKER_FLAG, ...args], {
+      stdio: ['ignore', 'inherit', 'ignore', 'ipc']
+    })
+    let failure
+    const stop = () => child.send(STOP_MESSAGE)
+    process.on('SIGINT', stop)
+    child.on('message', (message) => {
+      failure = message
+      child.disconnect()
+    })
+    child.once('error', (error) => {
+      process.removeListener('SIGINT', stop)
+      reject(error)
+    })
+    child.once('exit', (status, signal) => {
+      process.removeListener('SIGINT', stop)
+      if (status === 0) resolve()
+      else reject(new Error(failure || `Conversation worker exited with ${signal || status}`))
+    })
+  })
+}
+
+module.exports = { talk, runLive, reportError, loadConversationBinding }
+
+if (require.main === module) {
+  const args = process.argv.slice(2)
+  const run = args[0] === WORKER_FLAG ? runWorker(args.slice(1)) : runDemo(args)
+  run.catch(reportError)
+}

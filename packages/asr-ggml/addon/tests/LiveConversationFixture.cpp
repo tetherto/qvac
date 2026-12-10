@@ -119,8 +119,24 @@ auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t*)
   SimulatedCapture capture;
   SimulatedPlayback playback{capture};
   ScriptedTranscription transcription;
+  int recordedTurns = 0;
   live_conversation::runTurns(
-      capture, playback, transcription, pipeline, events, session);
+      capture,
+      playback,
+      transcription,
+      pipeline,
+      events,
+      session,
+      [&](const std::vector<float>& audio) {
+        if (audio != std::vector<float>{0.1f})
+          throw std::runtime_error(
+              "The microphone recording lost captured PCM");
+        ++recordedTurns;
+      });
+
+  if (recordedTurns != 2)
+    throw std::runtime_error(
+        "The microphone recording missed a completed turn");
 
   if (playback.dropped != 1 || playback.played != 2 || playback.writes != 3)
     throw std::runtime_error(

@@ -1,5 +1,6 @@
 'use strict'
 
+const fs = require('bare-fs')
 const process = require('bare-process')
 
 require('@qvac/fabric')
@@ -41,7 +42,25 @@ async function liveFailure(options) {
   return failure
 }
 
-async function main() {
+async function gpuTurn(useGpu) {
+  const bytes = fs.readFileSync(process.env.QVAC_ASR_CONVERSATION_PCM)
+  const pcm = new Float32Array(bytes.length / Float32Array.BYTES_PER_ELEMENT)
+  for (let i = 0; i < pcm.length; i++) {
+    pcm[i] = bytes.readFloatLE(i * Float32Array.BYTES_PER_ELEMENT)
+  }
+  const result = await binding.runConversationTurn({
+    ...request,
+    llmModelPath: process.env.QVAC_ASR_CONVERSATION_LLM,
+    ttsModelPath: process.env.QVAC_ASR_CONVERSATION_TTS,
+    ...(useGpu ? { useGpu } : { llmGpuLayers: 99 }),
+    pcm
+  })
+  if (!result.transcript || !result.reply || !result.pcm.some((sample) => sample !== 0)) {
+    throw new Error('Expected a transcript and a spoken reply from the GPU turn')
+  }
+}
+
+async function checkCpuBackendOverride() {
   const initialFailure = process.argv[2] === 'live' ? liveFailure : recordedFailure
   const initialError = await initialFailure(request)
   if (!initialError.includes('Failed to load language model')) throw new Error(initialError)
@@ -50,7 +69,12 @@ async function main() {
   if (!nextError.includes('failed to load GGUF')) throw new Error(nextError)
 }
 
-main().catch((error) => {
+const mode = process.argv[2]
+const run =
+  mode === 'gpu' || mode === 'speech-gpu'
+    ? gpuTurn(mode === 'speech-gpu')
+    : checkCpuBackendOverride()
+run.catch((error) => {
   console.error(error.message)
   process.exitCode = 1
 })

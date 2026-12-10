@@ -227,9 +227,9 @@ Run `npm run test:integration:conversation` from this package with
 `QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
 `.bare` file. On Windows, set `QVAC_FABRIC_BACKENDS_DIR` to a directory
 containing only the Fabric CPU backend DLLs before starting Bare. The
-prototype rejects a loaded Vulkan device because the LLM can schedule
-Vulkan work even with zero GPU layers. For a CPU round trip, set the following
-variables to local files.
+prototype rejects a loaded Vulkan device in CPU mode because the LLM can
+schedule Vulkan work even with zero GPU layers. For a CPU round trip, set the
+following variables to local files.
 
 | Variable | Input |
 | --- | --- |
@@ -241,21 +241,39 @@ variables to local files.
 The experimental native verb `runConversationTurn()` accepts a recorded turn
 and returns its transcript, reply, and synthesized PCM. This build flag is
 off by default. Recorded requests accept an ordinary `Float32Array` and
-reject additional requests while one recorded turn is pending.
+reject additional requests while one recorded turn is pending. Both recorded and
+live requests accept `useGpu: true` for GPU inference across the three models.
+The optional `llmGpuLayers` controls layer offload and must be positive in GPU
+mode. The default is zero for CPU mode and 999 for GPU mode.
+Both modes accept the optional `ttsPace` values `slow`, `moderate`, and `fast`.
 
 Build with `-D ASR_CONVERSATION_TEST_HOOKS=ON` to run the simulated interruption
 and delayed-startup lifecycle tests. On Windows, set
 `QVAC_ASR_CONVERSATION_VULKAN_DLL` to the path of the Fabric Vulkan backend DLL
 to also verify that the CPU override wins when Vulkan is visible in the
-working directory.
+working directory. Set `QVAC_ASR_CONVERSATION_GPU_BACKENDS_DIR` to a directory
+with the Fabric CPU and GPU backends to also test inference with the models above.
 
 #### Talk through the JavaScript binding
 
 With the addon, model and backend variables from the setup above, run
 `bare examples/conversation-mic.js`. Wait for **Ready. Listening now.**, then
-speak and pause. The addon detects the end of your turn and plays the reply
-as it is synthesized. Start speaking during a reply to interrupt it.
+speak and pause. In a terminal, `You:` updates while you speak and `Bot:` grows
+as the reply is generated. Redirected output contains the finished lines.
+The addon detects the end of your turn and plays the reply as it is synthesized.
+Start speaking during a reply to interrupt it.
 The models and conversation history stay loaded until you press Ctrl+C.
+
+Set `QVAC_ASR_CONVERSATION_TTS_PACE=fast` for quicker Supertonic speech. Use
+`slow` or `moderate` to change the cadence, or leave it unset for the model's
+default pace. The setting also applies to recorded audio.
+
+To use the GPU for speech recognition, language generation, and speech synthesis,
+set `QVAC_ASR_CONVERSATION_GPU=1` and point `QVAC_FABRIC_BACKENDS_DIR` to a directory
+with the Fabric CPU and GPU backends. Audio capture, playback, and voice activity
+detection run on the CPU. The model backends may also schedule unsupported
+operations on the CPU. For LLM-only offload, set
+`QVAC_ASR_CONVERSATION_LLM_GPU_LAYERS=99` with `QVAC_ASR_CONVERSATION_GPU` unset.
 
 The live session uses the default microphone and speakers. Set
 `QVAC_ASR_CONVERSATION_CAPTURE_DEVICE` and `QVAC_ASR_CONVERSATION_PLAYBACK_DEVICE`
@@ -265,6 +283,12 @@ GGML model to improve speech detection in noisy environments.
 For a separate recorded-audio smoke test, run
 `bare examples/conversation-mic.js --file speech.wav` with `ffmpeg` and
 `ffplay` on PATH. The input must be a local file.
+
+Desktop hosts can run `examples/conversation-events.js` under Bare for the live
+JSON event stream and device listing. `openLiveConversation()` accepts
+`emitInputLevel` and optional `captureOutputPath` and `replyOutputPath` WAV paths.
+The capture file contains accepted user turns. The reply file contains audio
+submitted for playback. Stop the session to finalize both files.
 
 ## License
 

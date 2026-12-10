@@ -12,6 +12,8 @@ auto pollLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
 auto stopLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
+auto listLiveConversationDevices(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t*;
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
 auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
