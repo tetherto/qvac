@@ -629,8 +629,6 @@ struct nmt_state* nmtInitState(nmt_context* ctx) {
                                   ? ctx->model.hparams.n_tgt_vocab
                                   : ctx->model.hparams.n_vocab;
   state->decoders[0].probs.reserve(targetVocab);
-  state->decoders[0].logits.reserve(targetVocab);
-  state->decoders[0].logprobs.reserve(targetVocab);
   state->decoders[0].sorted_probs.reserve(targetVocab);
   state->decoders[0].logits_id.resize(targetVocab);
 
