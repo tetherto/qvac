@@ -30,7 +30,7 @@ Add CLI TypeScript tests under `packages/sdk-tools/test/unit` when the behavior 
 
 Use `packages/sdk-tools/test/e2e/{core,default,openai}` with `useServer` / `app.inject` when the behavior needs wire-level request handling but can stay modelless. Each surface owns the directory named after its extension. This is the right home for endpoint validation, status codes, error codes, routing, CORS, multipart parsing, and HTTP behavior that `unit/core/server.test.ts` delegates to e2e coverage.
 
-Use `packages/sdk-tools/test/e2e/cli` with `runCli`, `startCliServer`, or `useSpawnedServer` when the test must prove the built `qvac-sdk` binary starts, listens on a real port, streams over a real socket, or emits useful diagnostics during failure and cleanup. If the test loads a model, put it under `packages/sdk-tools/test/e2e/model` so it runs in the serial model pass.
+Use `packages/sdk-tools/test/e2e/cli` with `runCli`, `startCliServer`, or `useSpawnedServer` when the test must prove the built `qvac-sdk` binary starts, listens on a real port, streams over a real socket, or emits useful diagnostics during failure and cleanup. If the test loads a model, put it under `packages/sdk-tools/test/e2e/model`.
 
 Use `packages/ai-sdk-provider/test/managed-integration.test.ts` for opt-in real managed-serve checks. Default unit tests must remain fast and must not download models unless an integration environment explicitly enables them.
 
