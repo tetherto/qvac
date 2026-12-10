@@ -83,8 +83,8 @@ test/e2e/
 
 ## Concurrency
 
-`test:e2e:js` runs every file in one pass, three at a time
-(`--test-concurrency=3`; node:test spawns a process per file). No file shares
+`test:e2e:js` runs every file in one pass, two at a time
+(`--test-concurrency=2`; node:test spawns a process per file). No file shares
 state with another: each builds its own in-process server or spawns its own
 process on a free port in its own temp dir; model-loading files (`model/`) share
 only the model cache in `~/.qvac`. The fixed concurrency caps how many models and
