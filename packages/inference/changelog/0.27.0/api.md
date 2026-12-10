@@ -111,11 +111,6 @@ const { embedding } = await session.embed({ modelId, text: 'hello' })
 await session.close()
 ```
 
-```typescript
-const session = await connectSession(descriptor)
-const reply = await session.request({ type: 'embed', modelId, text: 'hello' })
-```
-
 ```python
 access = await mint_session_token(client.transport, grant=["embedding/embed"])
 session = await connect_session(access["descriptor"])  # in the other process
