@@ -720,8 +720,32 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
-  constructor(fileName: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_VALIDATION_FAILED, [fileName], cause))
+  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
+        mismatch ? [source, mismatch.expected, mismatch.actual] : [source],
+        cause
+      )
+    )
+  }
+}
+
+export class ChecksumInvalidError extends QvacErrorBase {
+  constructor(source: string, value: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_INVALID, [source, value], cause))
+  }
+}
+
+export class ChecksumConflictError extends QvacErrorBase {
+  constructor(source: string, given: string, catalog: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_CONFLICT, [source, given, catalog], cause))
+  }
+}
+
+export class ChecksumUnsupportedSourceError extends QvacErrorBase {
+  constructor(source: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE, [source], cause))
   }
 }
 
