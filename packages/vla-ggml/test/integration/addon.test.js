@@ -742,6 +742,42 @@ test(
   }
 )
 
+// Same contract as `embodiment`: `centerCrop` is Diffusion Policy-only, so
+// setting it on another architecture fails the load instead of doing nothing.
+test(
+  'integration: config.centerCrop on a non-Diffusion Policy GGUF is rejected (needs GGUF)',
+  { timeout: 300000 },
+  async (t) => {
+    const modelPath = process.env.QVAC_VLA_MODEL
+    if (!modelPath || !fs.existsSync(modelPath)) {
+      t.comment(`skipping: set QVAC_VLA_MODEL to a valid GGUF (got "${modelPath ?? ''}")`)
+      t.pass()
+      return
+    }
+
+    for (const centerCrop of [true, false]) {
+      const model = new VlaModel({
+        files: { model: [path.resolve(modelPath)] },
+        config: { centerCrop }
+      })
+      let err = null
+      try {
+        await model.load({ backend: 'cpu' })
+      } catch (e) {
+        err = e
+      } finally {
+        await model.unload().catch(() => {})
+      }
+      t.ok(err, `centerCrop ${centerCrop} rejected on a SmolVLA GGUF`)
+      t.ok(
+        err && /Diffusion Policy-only/.test(err.message || ''),
+        `error names the architecture mismatch (got: ${err && err.message})`
+      )
+      t.is(err && err.code, ERR_CODES.INVALID_CONFIG, 'reported as INVALID_CONFIG')
+    }
+  }
+)
+
 test('integration: end-to-end inference runs (needs GGUF)', { timeout: 1800000 }, async (t) => {
   let modelPath = process.env.QVAC_VLA_MODEL
   if (_isMobile) {

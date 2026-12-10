@@ -6,6 +6,15 @@ interface VlaConfig {
     /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     embodiment?: VlaModel.VlaEmbodimentSelector;
+    /**
+     * Diffusion Policy only: center-crop every frame to the checkpoint's crop
+     * ratio (UMI's 0.95) and resize it back, the deterministic form of the crop
+     * UMI's encoder applies; a no-op for a checkpoint without a crop.
+     * Defaults to true, so pass full frames. Set false to feed frames that are
+     * already cropped. Setting it on any other architecture fails the load with
+     * INVALID_CONFIG.
+     */
+    centerCrop?: boolean;
     [key: string]: unknown;
 }
 interface VlaModelState {
@@ -69,22 +78,29 @@ declare namespace VlaModel {
     interface VlaHparams {
         /**
          * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
-         * `'groot'`). Each loader sets this name itself, so it is not the raw GGUF
-         * `general.architecture` value: an older SmolVLA GGUF that falls back to
-         * `model_type`, or has no architecture key, still reports `'smolvla'`. Use
-         * it to tell models apart where the input-mode fields are not enough.
+         * `'groot'`, `'diffusion_policy'`). Each loader sets this name itself, so
+         * it is not the raw GGUF `general.architecture` value: an older SmolVLA
+         * GGUF that falls back to `model_type`, or has no architecture key, still
+         * reports `'smolvla'`. Use it to tell models apart where the input-mode
+         * fields are not enough.
          * Optional for back-compat, older addon builds omit it.
          */
         architecture?: string;
         chunkSize: number;
         actionDim: number;
         maxActionDim: number;
+        /**
+         * Longest `state` the model takes. For Diffusion Policy it is the exact
+         * packed low-dim obs length, and `state` must have that length.
+         */
         maxStateDim: number;
         tokenizerMaxLength: number;
         visionImageSize: number;
         /**
          * Number of camera views the model accepts. 2 for SmolVLA, up to 3 for
-         * π₀.₅. Optional for back-compat — older addon builds may omit it.
+         * π₀.₅. For Diffusion Policy it is the number of image buffers, one per
+         * obs frame of every camera. Optional for back-compat, older addon builds
+         * may omit it.
          */
         numCameras?: number;
         /**

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -145,6 +146,21 @@ parseEmbodimentRequest(qvac_lib_inference_addon_cpp::JsArgsParser& args) {
       static_cast<int>(VLA_MAX_NUM_CAMERAS));
   req.num_cameras = cams > 0 ? cams : 0;
   return req;
+}
+
+// Read the Diffusion Policy center-crop switch out of the createInstance
+// config map: "" = unset (the model default), else "true" or "false" as
+// index.js writes it.
+inline std::optional<bool> parseCenterCrop(const std::string& s) {
+  if (s.empty()) {
+    return std::nullopt;
+  }
+  if (s == "true" || s == "false") {
+    return s == "true";
+  }
+  throw qvac_errors::StatusError(
+      qvac_errors::general_error::InvalidArgument,
+      "centerCrop must be true or false, got '" + s + "'");
 }
 
 // Copy a JS Float32Array into a std::vector<float>. The framework runs
@@ -309,6 +325,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   // Embodiment selector for multi-embodiment GR00T GGUFs; all keys empty = the
   // GGUF's default. index.js always sets them (empty when unconfigured).
   const VlaEmbodimentRequest embodiment = detail::parseEmbodimentRequest(args);
+  const std::optional<bool> centerCrop =
+      detail::parseCenterCrop(args.getMapEntry(1, "centerCrop"));
   const bool forceCpu = (backend == "cpu");
   // 'cpu' is handled by forceCpu above and is not a GPU family name, so it
   // never reaches parseBackendRequest. 'auto' is the documented default from
@@ -319,7 +337,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
                    : vla_backend_selection::parseBackendRequest(backend);
 
   auto model = std::make_unique<VlaModel>(
-      ggufPath, forceCpu, backendsDir, embodiment, backendOverride);
+      ggufPath, forceCpu, backendsDir, embodiment, backendOverride, centerCrop);
 
   // VLA emits a single Float32Array (the action chunk) per job; runtime
   // stats and errors are added to the handler stack by OutputCallBackJs.

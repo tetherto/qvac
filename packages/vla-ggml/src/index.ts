@@ -25,6 +25,15 @@ interface VlaConfig {
   /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   embodiment?: VlaModel.VlaEmbodimentSelector;
+  /**
+   * Diffusion Policy only: center-crop every frame to the checkpoint's crop
+   * ratio (UMI's 0.95) and resize it back, the deterministic form of the crop
+   * UMI's encoder applies; a no-op for a checkpoint without a crop.
+   * Defaults to true, so pass full frames. Set false to feed frames that are
+   * already cropped. Setting it on any other architecture fails the load with
+   * INVALID_CONFIG.
+   */
+  centerCrop?: boolean;
   [key: string]: unknown;
 }
 
@@ -38,6 +47,8 @@ interface VlaInstanceConfig {
   embodiment: string;
   embodimentCatId: string;
   embodimentNumCameras: string;
+  // "" = unset (the model default), else "true" or "false".
+  centerCrop: string;
 }
 
 // Normalized form of an embodiment selection: exactly one of `tag` / `catId`
@@ -125,6 +136,10 @@ const MAX_NUM_CAMERAS = 64;
 // to 0 — silently selecting a different embodiment instead of failing.
 const MAX_EMBODIMENT_CAT_ID = 31;
 
+// `hparams.architecture` of a Diffusion Policy GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const DIFFUSION_POLICY_ARCH = "diffusion_policy";
+
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -136,6 +151,8 @@ const NATIVE_ERR_MARKERS = Object.freeze({
   // An embodiment named on an architecture that has none — also a request
   // error, but raised by the factory before any model exists to resolve on.
   archMismatch: "config.embodiment is GR00T-only",
+  // config.centerCrop set on an architecture other than Diffusion Policy.
+  centerCropArch: "config.centerCrop is Diffusion Policy-only",
   // setEmbodiment refused because an inference job is dispatched but unawaited.
   inFlight: "an inference job is in flight",
   // parseBackendRequest rejected a `backend` family name. Raised by
@@ -157,6 +174,7 @@ function classifyNativeLoadError(err: Error) {
   if (
     message.includes(NATIVE_ERR_MARKERS.resolve) ||
     message.includes(NATIVE_ERR_MARKERS.archMismatch) ||
+    message.includes(NATIVE_ERR_MARKERS.centerCropArch) ||
     message.includes(NATIVE_ERR_MARKERS.badBackend)
   ) {
     return ERR_CODES.INVALID_CONFIG;
@@ -403,6 +421,34 @@ function validateRunInput(
         adds: `state.length (${input.state.length}) must be > 0 and <= hparams.maxStateDim (${hparams.maxStateDim})`,
       });
     }
+  }
+
+  // Diffusion Policy has a fixed obs layout: every frame of the obs history is
+  // one image, and encodeObs rejects any other count or a partial low-dim
+  // vector. It takes no language input, so empty tokens/mask are valid. The
+  // DDIM loop has no sampler of its own and starts from the caller's noise;
+  // natively a missing or short buffer is only an opaque INFERENCE_FAILED and a
+  // long one is silently truncated, so require the exact length here.
+  if (hparams && hparams.architecture === DIFFUSION_POLICY_ARCH) {
+    if (
+      Number.isInteger(hparams.numCameras) &&
+      input.images.length !== hparams.numCameras
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `diffusion_policy requires exactly ${hparams.numCameras} image buffers, one per obs frame (got ${input.images.length})`,
+      });
+    }
+    if (
+      Number.isInteger(hparams.maxStateDim) &&
+      input.state.length !== hparams.maxStateDim
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `diffusion_policy requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
+      });
+    }
+    requireNoise(input, DIFFUSION_POLICY_ARCH, "the DDIM loop starts from it");
   }
 
   // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
@@ -669,6 +715,14 @@ class VlaModel {
     // error rather than a native throw. Nothing named = the GGUF's own default
     // embodiment, which is also a no-op on single-embodiment / non-GR00T GGUFs.
     const embodimentSel = normalizeEmbodiment(this._config.embodiment, false);
+    const centerCrop = this._config.centerCrop;
+    if (centerCrop !== undefined && typeof centerCrop !== "boolean") {
+      this._releaseNativeLogger();
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_CONFIG,
+        adds: `centerCrop must be a boolean (got: ${String(centerCrop)})`,
+      });
+    }
     try {
       // Canonical instance lifecycle (mirrors LLM/embed/NMT):
       // createInstance(jsHandle, params, outputCb) — the framework's
@@ -687,6 +741,7 @@ class VlaModel {
             embodimentSel.numCameras > 0
               ? String(embodimentSel.numCameras)
               : "",
+          centerCrop: centerCrop === undefined ? "" : String(centerCrop),
         },
         (jsHandle, eventTypeName, outputData, errorData) => {
           this._onAddonEvent(jsHandle, eventTypeName, outputData, errorData);
@@ -964,22 +1019,29 @@ namespace VlaModel {
   export interface VlaHparams {
     /**
      * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
-     * `'groot'`). Each loader sets this name itself, so it is not the raw GGUF
-     * `general.architecture` value: an older SmolVLA GGUF that falls back to
-     * `model_type`, or has no architecture key, still reports `'smolvla'`. Use
-     * it to tell models apart where the input-mode fields are not enough.
+     * `'groot'`, `'diffusion_policy'`). Each loader sets this name itself, so
+     * it is not the raw GGUF `general.architecture` value: an older SmolVLA
+     * GGUF that falls back to `model_type`, or has no architecture key, still
+     * reports `'smolvla'`. Use it to tell models apart where the input-mode
+     * fields are not enough.
      * Optional for back-compat, older addon builds omit it.
      */
     architecture?: string;
     chunkSize: number;
     actionDim: number;
     maxActionDim: number;
+    /**
+     * Longest `state` the model takes. For Diffusion Policy it is the exact
+     * packed low-dim obs length, and `state` must have that length.
+     */
     maxStateDim: number;
     tokenizerMaxLength: number;
     visionImageSize: number;
     /**
      * Number of camera views the model accepts. 2 for SmolVLA, up to 3 for
-     * π₀.₅. Optional for back-compat — older addon builds may omit it.
+     * π₀.₅. For Diffusion Policy it is the number of image buffers, one per
+     * obs frame of every camera. Optional for back-compat, older addon builds
+     * may omit it.
      */
     numCameras?: number;
     /**
