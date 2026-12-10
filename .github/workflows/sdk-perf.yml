@@ -1,0 +1,131 @@
+name: SDK perf
+
+# SDK perf check (packages/sdk-e2e/perf/README.md): nightly A/B of main against @qvac/sdk@latest and an A/A of the
+# release.
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "ab: this ref against the baseline; aa: the baseline against itself"
+        type: choice
+        options: [ab, aa]
+        default: ab
+      baseline:
+        description: "@qvac/sdk version or dist-tag to compare against"
+        default: latest
+
+permissions:
+  contents: read
+
+# Restores the e2e model cache; saves nothing.
+cache-mode: read
+
+concurrency:
+  group: sdk-perf-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runner_names:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-runner-names.yml
+
+  perf:
+    needs: runner_names
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        check: ${{ fromJSON(inputs.check && format('["{0}"]', inputs.check) || '["ab","aa"]') }}
+    name: ${{ matrix.check }} (macos)
+    runs-on: ${{ needs.runner_names.outputs.macos_arm64_gpu }}
+    # Setup ~15 min, 12 rounds ~25 min.
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/packages/sdk-e2e
+    env:
+      # Where the e2e model cache keeps them, so its entries restore here.
+      QVAC_PERF_MODELS: ${{ github.workspace }}/src/packages/sdk-e2e/.qvac-cache
+      BASELINE: ${{ inputs.baseline || 'latest' }}
+    steps:
+      - name: Manual Workspace Cleanup
+        run: rm -rf "$GITHUB_WORKSPACE" && mkdir -p "$GITHUB_WORKSPACE"
+        working-directory: .
+        if: runner.environment != 'github-hosted'
+
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          path: src
+          persist-credentials: "false"
+
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          node-version: "22"
+
+      - name: Install both arms
+        env:
+          CANDIDATE: ${{ matrix.check == 'aa' && (inputs.baseline || 'latest') || 'local' }}
+        run: |
+          node perf/setup.mjs --baseline "$BASELINE" --candidate "$CANDIDATE"
+          node perf/models-plan.mjs --cache-root src/packages/sdk-e2e/.qvac-cache --out "$RUNNER_TEMP/perf-models.json"
+
+      # Restore only; a model the cache lacks downloads in the discarded warm-up round.
+      - name: Restore models
+        uses: ./src/.github/actions/sdk-e2e-model-cache
+        with:
+          mode: restore
+          plan: ${{ runner.temp }}/perf-models.json
+
+      # The A/A reports without floors or accepted ratios: its flags are false alarms, so only a failed process or
+      # report fails it.
+      - name: Measure
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          node perf/run.mjs
+          if [ "$CHECK" = aa ]; then node perf/report.mjs; else node perf/report.mjs --accepted perf/accepted.json; fi
+
+      - name: Summary
+        if: always()
+        run: cat perf-out/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload results
+        if: always()
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-${{ matrix.check }}-macos
+          path: |
+            src/packages/sdk-e2e/perf-out/*.json
+            src/packages/sdk-e2e/perf-out/*.ndjson
+            src/packages/sdk-e2e/perf-out/*.md
+          retention-days: "90"
+          if-no-files-found: warn
+
+  notify-on-failure:
+    name: Open or update tracking issue
+    needs: perf
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      # The A/A's summaries too (sdk-perf-aa-*): a night where only the A/A fails would otherwise read no regression.
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          pattern: sdk-perf-a?-*
+          path: summaries
+      - uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        env:
+          SUMMARIES: summaries
+        with:
+          script: await require('./scripts/ci/sdk-perf-notify.cjs')({ github, context, core })
