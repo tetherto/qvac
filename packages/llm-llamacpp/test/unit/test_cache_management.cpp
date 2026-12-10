@@ -4717,6 +4717,84 @@ bool visionModelsFound(const std::string& model, const std::string& mmproj) {
 
 } // namespace
 
+namespace {
+
+std::string partsCatalogue() {
+  std::string system = "Answer from this parts catalogue.\n";
+  for (int i = 0; i < 60; ++i) {
+    system += "Part " + std::to_string(1000 + i) + " is a bracket rated for " +
+              std::to_string(10 + i) + " kilograms.\n";
+  }
+  return system;
+}
+
+} // namespace
+
+// A model loaded with its projection runs every request through the vision
+// context, text-only ones included: keyless requests that share a long system
+// prompt reuse it there too.
+TEST(CachePrefixCheckpointTest, HybridVisionContextReusesASharedSystemPrompt) {
+  const test_common::TestModelPath modelPath = hybridModelPath();
+  if (!modelPath.found() ||
+      !visionModelsFound(modelPath.path, qwen35ProjectionPath())) {
+    GTEST_SKIP() << "Qwen3.5 model or projection not found";
+  }
+  auto model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
+  ASSERT_TRUE(model->isLoaded());
+  MtmdLlmContext& mtmd = visionContext(*model);
+
+  const std::string system = partsCatalogue();
+  const auto ask = [&](const std::string& question) {
+    LlamaModel::Prompt prompt;
+    prompt.input = chatInput({{"system", system}, {"user", question}});
+    return model->processPrompt(prompt);
+  };
+
+  ASSERT_FALSE(ask("Which part is rated for 12 kilograms?").empty());
+  ASSERT_FALSE(ask("Which part is rated for 40 kilograms?").empty());
+  EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
+
+  ASSERT_FALSE(ask("What is part 1007 rated for?").empty());
+  EXPECT_GE(mtmd.lastCacheReuseForTesting(), 256u)
+      << "the third request re-prefilled the shared system prompt";
+  EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
+}
+
+// Image questions that share only the system prompt: the mark sits before the
+// image, and a later question about another image starts from it.
+TEST(CachePrefixCheckpointTest, HybridImageRequestsReuseASharedSystemPrompt) {
+  const test_common::TestModelPath modelPath = hybridModelPath();
+  if (!modelPath.found() ||
+      !visionModelsFound(modelPath.path, qwen35ProjectionPath())) {
+    GTEST_SKIP() << "Qwen3.5 model or projection not found";
+  }
+  auto model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
+  ASSERT_TRUE(model->isLoaded());
+  MtmdLlmContext& mtmd = visionContext(*model);
+
+  const std::string system = partsCatalogue();
+  const auto ask = [&](const std::string& image, const std::string& question) {
+    nlohmann::json messages = nlohmann::json::array(
+        {{{"role", "system"}, {"content", system}},
+         {{"role", "user"}, {"type", "media"}, {"content", ""}},
+         {{"role", "user"}, {"content", question}}});
+    LlamaModel::Prompt prompt;
+    prompt.input = messages.dump();
+    prompt.media.push_back(readMediaFixture(image));
+    return model->processPrompt(prompt);
+  };
+
+  ASSERT_FALSE(ask("elephant.jpg", K_ANIMAL).empty());
+  ASSERT_FALSE(ask("news-paper.jpg", K_ANIMAL).empty());
+  EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
+
+  ASSERT_FALSE(ask("elephant.jpg", K_COLOUR).empty());
+  EXPECT_GE(mtmd.lastCacheReuseForTesting(), 256u)
+      << "the third request re-prefilled the shared system prompt";
+  EXPECT_GT(mtmd.getVisionEncodeTiles(), 0)
+      << "the image after the shared prefix was not encoded";
+}
+
 // A new key with the same image starts from the conversation set aside and
 // does not encode the image again; another image is encoded.
 TEST(CrossKeyMultimodalTest, NewKeyReusesTheImageSetAside) {

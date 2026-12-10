@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <optional>
@@ -175,6 +176,8 @@ public:
 
   void captureHistoryCheckpoint(llama_pos pos) override;
 
+  void capturePrefixCheckpoint(llama_pos pos);
+
   bool adoptResidentState(const std::vector<llama_token>& stateTokens) override;
   [[nodiscard]] std::vector<llama_token> residentStateTokens() const override;
 
@@ -213,6 +216,12 @@ public:
   /// Requests that started from another conversation's state.
   [[nodiscard]] size_t donorAdoptionsForTesting() const noexcept {
     return donorAdoptions_;
+  }
+  [[nodiscard]] size_t sharedPrefixCheckpointCountForTesting() const noexcept {
+    return static_cast<size_t>(std::count_if(
+        cacheCheckpoints_.begin(),
+        cacheCheckpoints_.end(),
+        [](const CacheCheckpoint& kept) { return kept.sharedPrefix; }));
   }
 
   [[nodiscard]] llama_pos getCacheTokens() const override;
@@ -630,6 +639,10 @@ private:
   size_t generationPromptTokens_ = 0;
   size_t historyCheckpointEntries_ = 0;
   bool historyEndsAtUserTurn_ = false;
+  // See TextLlmContext: the shared-prefix checkpoint of the request in flight
+  // and the ledger entries up to its mark (0 = none).
+  std::optional<CacheCheckpoint> pendingPrefixCheckpoint_;
+  size_t prefixCheckpointEntries_ = 0;
   qvac_lib_inference_addon_llama::cache::CheckpointPolicy
       cacheCheckpointPolicy_;
   size_t pendingReuseEntries_ = 0;
