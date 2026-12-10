@@ -35,6 +35,7 @@ import {
   workerStartupFailed,
   type WorkerProcess
 } from './worker-failure'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 interface Harness {
   start(...args: unknown[]): Promise<{ ipc: WorkerIPC }>
@@ -58,6 +59,8 @@ const STOWED_HARNESS = 'index.js'
 const STOWED_BUNDLE = 'index.bundle'
 
 let rpcInstance: RPC | null = null
+// Connections a close retired, so a call that took one before cannot send on it.
+const retiredConnections = new WeakSet<RPC>()
 let rpcPromise: Promise<RPC> | null = null
 let worker: WorkerIPC | null = null
 let closePromise: Promise<void> | null = null
@@ -485,6 +488,14 @@ export async function createDuplexSession(payload: string, commandId: number) {
   return { requestStream, responseStream }
 }
 
+export function mountBrowserFile(_file: File): never {
+  throw new Error('mountBrowserFile is only available in a browser.')
+}
+
+export function mountBrowserFiles(_files: BrowserFiles): never {
+  throw new Error('mountBrowserFiles is only available in a browser.')
+}
+
 export async function close() {
   if (closePromise) {
     await closePromise
@@ -492,6 +503,7 @@ export async function close() {
   }
 
   generation++
+  if (rpcInstance) retiredConnections.add(rpcInstance)
   closePromise = (async () => {
     const closing = worker
     if (!closing) {
@@ -517,6 +529,14 @@ export async function close() {
   } finally {
     closePromise = null
   }
+}
+
+/** Browser only: forget mounted files when close() finds no worker running. */
+export function releaseBrowserMounts(): void {}
+
+/** Whether a close retired this connection: a call holding it must not send on it. */
+export function isConnectionRetired(rpc: RPC): boolean {
+  return retiredConnections.has(rpc)
 }
 
 /** HMAC-SHA256 and random bytes for the handshake of `connectSession()`. */

@@ -405,15 +405,15 @@ curl -sS http://127.0.0.1:11435/v1/responses \
 ## `POST /v1/decisions`
 
 `qvac-sdk serve --openai` mounts `POST /v1/decisions`, backed by SDK `decide()`
-and a local Laya checkpoint. The request and response follow the
+and a local decision model. The request and response follow the
 [official OpenAI Decisions API reference](https://developers.openai.com/api/reference/resources/decisions/methods/create).
 See the [OpenAI Decisions guide](https://developers.openai.com/api/docs/guides/decisions)
 for question design and answer interpretation.
 
 ### Loaded model
 
-Requires an alias whose endpoint category is `decision`. Register a Laya decision
-checkpoint in `serve.models` with SDK model type `llamacpp-decision`. An
+Requires an alias whose endpoint category is `decision`. Register a decision
+model in `serve.models` with SDK model type `llamacpp-decision`. An
 embedding-only checkpoint cannot answer decision questions.
 
 ```bash
@@ -444,11 +444,13 @@ or configuration to run on CPU.
 The first request loads the model. Set `preload: true` or pass
 `--model laya-multilingual-322m-q8-0` to load it at startup.
 
-Choose another Laya checkpoint in interactive configuration. To use a local GGUF,
-replace `model` with `src` in the entry above and set it to the file path.
-Named model constants select their plugin from the canonical engine, including
-when added through "Search all models". An explicit `type` is needed for a local
-file path.
+Choose another Laya checkpoint in interactive configuration. Named model
+constants select their plugin from the canonical engine, including when added
+through "Search all models". To use another decision GGUF, replace `model` with
+`src` and set it to a file path or URL. The GGUF needs upstream decision
+metadata (laya, openjev, lev, and others), and `src` needs the explicit `type`.
+To send images, set `projectionModelSrc` in the entry's `config` to the model's
+projector GGUF.
 
 ### Request
 
@@ -456,10 +458,13 @@ Send JSON with `model`, `input`, and `questions`:
 
 - `model` is a configured decision model alias. Use your local alias in place of
   the hosted OpenAI model name.
-- `input` is a string or an ordered array of text conversation items. Messages
+- `input` is a string or an ordered array of conversation items. Messages
   support user, developer, system, and assistant roles. System messages become
   developer messages. Non-assistant messages use `input_text` parts; assistant
   messages use `output_text` or `refusal` parts. String content is also accepted.
+  User messages can also carry `input_image` parts with a base64 data URL in
+  `image_url`. The SDK sends every image with the whole input, so the model does
+  not see which message held it.
   Function and custom tool calls and their matching outputs can be supplied as
   evidence. Each output must refer to an earlier call of the same type.
 - `questions` is an array of 1 to 200 questions. Each has `instructions`, `type`,
@@ -474,17 +479,26 @@ Send JSON with `model`, `input`, and `questions`:
 
 ### Local model limits
 
-Laya accepts text only. Images, files, audio, and item references are rejected
-with HTTP 400 before model loading. Local models require nonempty instructions
-and at least two score levels. Tool items are evidence, and the server does not
-execute them.
+Images must be base64 data URLs on user messages. The server rejects remote
+image URLs, file IDs, files, audio, and item references with HTTP 400 before
+model loading. A model loaded without a projector that reads images rejects
+image input with HTTP 400 `unsupported_input` before inference. Local models
+require nonempty instructions and at least two score levels. Tool items are
+evidence, and the server does not execute them.
+
+Predicates need a model that answers with a probability. A model that answers
+with a rating instead, such as a LEV model, rejects predicate questions with HTTP
+400 `unsupported_question` before inference. A request the loaded model cannot
+take, such as more score levels than it supports or an image over its
+`imageMaxMegapixels` limit, returns HTTP 400 `invalid_question` with the model's
+reason.
 
 `safety_identifier` and `prompt_cache_key` are accepted as caller metadata and
 have no effect on local inference. Prompt caching is unavailable. Non-null
 `prompt_cache_options` and content `prompt_cache_breakpoint` fields are rejected.
 
 The route returns a complete JSON response. Streaming and batching are unsupported.
-Use SDK `decide()` directly for Laya token budgets or batch inputs.
+Use SDK `decide()` directly for batch inputs.
 
 ### Response
 
@@ -494,15 +508,14 @@ selected typed `choice`, `confidence`, and a `probabilities` array with each
 original `value`. Score answers contain `score`, `confidence`, and a
 `probabilities` array with each level's numeric `value` and original `label`.
 
-Confidence uses Laya's entropy-based confidence. These values come from the
-local checkpoint and are not calibrated to OpenAI's hosted model. The response
-schema includes OpenAI's `refusal` answer type, but Laya does not emit refusals.
+Confidence values come from the local model and are not calibrated to OpenAI's
+hosted model. The response schema includes OpenAI's `refusal` answer type, but
+local decision models do not emit refusals.
 
 `usage` contains `input_tokens`, `output_tokens`, `total_tokens`,
 `input_tokens_details` with `cached_tokens` and `cache_write_tokens`, and
 `output_tokens_details` with `reasoning_tokens`. Cache and reasoning counts are
-zero. Laya's internal truncation, option, action, and answer-confidence fields
-are not included in the OpenAI response.
+zero.
 
 A client disconnect cancels the SDK request. Each model runs one decision
 request at a time, with up to 64 requests waiting in a FIFO queue. Additional

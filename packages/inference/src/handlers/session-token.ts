@@ -15,7 +15,11 @@ export async function handleMintSessionToken(
   // The listener starts first: a token issued before a listener that fails to
   // start would stay redeemable for nothing.
   const address = await listenForSessions()
-  const issued = issueSessionToken({ name: request.name, grant: request.grant })
+  const issued = issueSessionToken({
+    name: request.name,
+    grant: request.grant,
+    limits: request.limits
+  })
   const runtimeId = getRuntimeId()
   return {
     type: 'mintSessionToken',

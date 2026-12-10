@@ -1,12 +1,22 @@
 import test from 'brittle'
 import http from 'bare-http1'
 import fs from 'bare-fs'
+import path from 'bare-path'
+import crypto from 'bare-crypto'
 import Buffer from 'bare-buffer'
-import { downloadModelFromHttp, isResumableTransferError } from '@/handlers/load-model/http'
+import AbortController from 'bare-abort-controller'
+import {
+  downloadHttpFileToPath,
+  downloadModelFromHttp,
+  transferEndedEarly,
+  parseContentRange,
+  isResumableTransferError
+} from '@/handlers/load-model/http'
 import { partialDownloadPath } from '@/handlers/load-model/download-lock'
 import {
   ChecksumUnavailableError,
   ChecksumValidationFailedError,
+  DownloadCancelledError,
   HTTPError,
   InsecureModelSourceError,
   PartialDownloadOfflineError
@@ -34,12 +44,16 @@ function bytesEqual(a: Buffer, b: Buffer): boolean {
 interface Server {
   base: string
   served206: () => boolean
+  requestedRange: () => boolean
+  shortRangeRequests: () => number
   served416: () => boolean
   close: () => Promise<void>
 }
 
 async function startServer(): Promise<Server> {
   let sent206 = false
+  let sawRange = false
+  let shortRangeRequests = 0
   let sent416 = false
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/'
@@ -67,6 +81,76 @@ async function startServer(): Promise<Server> {
       return
     }
     const range = req.headers['range']
+    if (range !== undefined) sawRange = true
+    if (url === '/ignore-range') {
+      res.writeHead(200, { 'content-length': String(CONTENT.length) })
+      res.end(CONTENT)
+      return
+    }
+    if (url === '/short-range-once' && range !== undefined) {
+      shortRangeRequests++
+      const match = /bytes=(\d+)-/.exec(String(range))
+      const start = match && match[1] ? parseInt(match[1]) : 0
+      // The first reply ends cleanly at half of what is left: its Content-Range
+      // still names the whole file, so the transfer is short of its total.
+      const end = shortRangeRequests === 1 ? start + (CONTENT.length - start) / 2 : CONTENT.length
+      res.writeHead(206, {
+        'content-range': `bytes ${start}-${end - 1}/${CONTENT.length}`,
+        'content-length': String(end - start)
+      })
+      res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/capped-range' && range !== undefined) {
+      // A cross-origin browser sees no Content-Range, and this range stops short.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      const end = start + (CONTENT.length - start) / 2
+      res.writeHead(206, { 'content-length': String(end - start) })
+      res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/unknown-total-range' && range !== undefined) {
+      // The start matches, but `*` does not say where the file ends, and this range stops short.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      const end = start + (CONTENT.length - start) / 2
+      res.writeHead(206, {
+        'content-range': `bytes ${start}-${end - 1}/*`,
+        'content-length': String(end - start)
+      })
+      res.end(CONTENT.subarray(start, end))
+      return
+    }
+    if (url === '/always-partial.gguf') {
+      // A 206 even to a request for the whole file.
+      res.writeHead(206, { 'content-length': String(CONTENT.length) })
+      res.end(CONTENT)
+      return
+    }
+    if (url === '/zero-total-range' && range !== undefined) {
+      // A start that matches, with a total no file can have.
+      const start = parseInt(/bytes=(\d+)-/.exec(String(range))![1]!)
+      res.writeHead(206, {
+        'content-range': `bytes ${start}-${start + 9}/0`,
+        'content-length': '10'
+      })
+      res.end(CONTENT.subarray(start, start + 10))
+      return
+    }
+    if (url === '/wrong-start-range' && range !== undefined) {
+      // A range that starts at the beginning, not where the partial ends.
+      res.writeHead(206, {
+        'content-range': `bytes 0-${CONTENT.length - 1}/${CONTENT.length}`,
+        'content-length': String(CONTENT.length)
+      })
+      res.end(CONTENT)
+      return
+    }
+    if (url === '/slow-cancel' && range === undefined) {
+      res.writeHead(200, { 'content-length': String(CONTENT.length) })
+      res.write(CONTENT.subarray(0, CONTENT.length / 2))
+      setTimeout(() => res.end(CONTENT.subarray(CONTENT.length / 2)), 100)
+      return
+    }
     if (range !== undefined) {
       const match = /bytes=(\d+)-/.exec(String(range))
       const start = match && match[1] ? parseInt(match[1]) : 0
@@ -93,9 +177,17 @@ async function startServer(): Promise<Server> {
   return {
     base: `http://127.0.0.1:${port}`,
     served206: () => sent206,
+    requestedRange: () => sawRange,
+    shortRangeRequests: () => shortRangeRequests,
     served416: () => sent416,
     close: () => new Promise<void>((resolve) => server.close(() => resolve()))
   }
+}
+
+function sha256(bytes: Uint8Array): string {
+  const hash = crypto.createHash('sha-256')
+  hash.update(Buffer.from(bytes))
+  return hash.digest('hex')
 }
 
 test('downloadModelFromHttp: follows a redirect and streams the body to disk intact', async (t) => {
@@ -137,6 +229,224 @@ test('downloadModelFromHttp: resumes a partial download via a Range/206 request'
     'resumed file is complete and correct'
   )
   t.absent(fs.existsSync(partialDownloadPath(modelPath)), 'the partial file was moved into place')
+})
+
+test('downloadModelFromHttp: replaces a partial when the server ignores Range with 200', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const url = `${server.base}/ignore-range`
+  const modelPath = await downloadModelFromHttp(url)
+  fs.rmSync(modelPath)
+  fs.writeFileSync(partialDownloadPath(modelPath), CONTENT.subarray(0, CONTENT.length / 2))
+  await downloadModelFromHttp(url)
+
+  t.ok(server.requestedRange(), 'the existing partial caused a Range request')
+  t.ok(
+    bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT),
+    'the 200 body replaced the partial'
+  )
+})
+
+test('downloadModelFromHttp: resumes a range reply that ends short of its total instead of publishing it', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const url = `${server.base}/short-range-once`
+  const modelPath = await downloadModelFromHttp(url)
+  fs.rmSync(modelPath)
+  fs.writeFileSync(partialDownloadPath(modelPath), CONTENT.subarray(0, 50_000))
+  await downloadModelFromHttp(url)
+
+  t.is(server.shortRangeRequests(), 2, 'the short reply was resumed with a second range request')
+  t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the whole file was published')
+})
+
+for (const [route, what] of [
+  ['/capped-range', 'without a Content-Range'],
+  ['/wrong-start-range', 'starting elsewhere than the partial ends'],
+  ['/unknown-total-range', 'with an unknown total'],
+  ['/zero-total-range', 'with an impossible total']
+] as const) {
+  test(`downloadModelFromHttp: a range reply ${what} restarts the download from the first byte`, async (t) => {
+    const cacheDir = useTestCacheDir()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+    const server = await startServer()
+    t.teardown(async () => {
+      await server.close()
+      fs.rmSync(cacheDir, { recursive: true, force: true })
+    })
+
+    const url = `${server.base}${route}`
+    const modelPath = await downloadModelFromHttp(url)
+    fs.rmSync(modelPath)
+    fs.writeFileSync(partialDownloadPath(modelPath), CONTENT.subarray(0, 50_000))
+    await downloadModelFromHttp(url)
+
+    t.ok(server.requestedRange(), 'the partial caused a Range request')
+    t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the whole file was published')
+    t.absent(fs.existsSync(partialDownloadPath(modelPath)))
+  })
+}
+
+test('downloadModelFromHttp: a 206 to a request for the whole file fails instead of looping', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+  await t.exception(downloadModelFromHttp(`${server.base}/always-partial.gguf`), /206|Partial/)
+})
+
+test('parseContentRange: reads the start and total of a byte range only', (t) => {
+  t.alike(parseContentRange('bytes 100-199/200'), { start: 100, total: 200 })
+  t.alike(parseContentRange('Bytes 100-199/200'), { start: 100, total: 200 }, 'units ignore case')
+  t.is(parseContentRange(undefined), null)
+  t.is(parseContentRange('bytes */200'), null)
+  t.is(parseContentRange('bytes 100-199/*'), null, 'an unknown total cannot be checked')
+  t.is(parseContentRange('bytes 100-109/0'), null, 'a total of zero')
+  t.is(parseContentRange('bytes 100-199/150'), null, 'a range past the total')
+  t.is(parseContentRange('bytes 200-100/300'), null, 'a range that ends before it starts')
+  t.is(parseContentRange('bytes 0-1/99999999999999999999'), null, 'a total beyond safe integers')
+})
+
+test('downloadHttpFileToPath: resumes a range reply that ends short of its declared total', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const finalPath = path.join(cacheDir, 'short-range.gguf')
+  fs.writeFileSync(partialDownloadPath(finalPath), CONTENT.subarray(0, 50_000))
+  await downloadHttpFileToPath({
+    url: `${server.base}/short-range-once`,
+    finalPath,
+    downloadKey: 'short-range',
+    expectedSize: CONTENT.length,
+    expectedChecksum: sha256(CONTENT)
+  })
+
+  t.is(server.shortRangeRequests(), 2, 'the short reply was resumed with a second range request')
+  t.ok(
+    bytesEqual(fs.readFileSync(finalPath) as Buffer, CONTENT),
+    'only the verified file was published'
+  )
+})
+
+test('downloadHttpFileToPath: rejects an invalid digest and publishes nothing', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const finalPath = path.join(cacheDir, 'invalid-digest.gguf')
+  let error: unknown
+  try {
+    await downloadHttpFileToPath({
+      url: `${server.base}/model.gguf`,
+      finalPath,
+      downloadKey: 'invalid-digest',
+      expectedSize: CONTENT.length,
+      expectedChecksum: '0'.repeat(64)
+    })
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof ChecksumValidationFailedError, 'the digest mismatch is typed')
+  t.absent(fs.existsSync(finalPath), 'the rejected file was never published')
+  t.absent(fs.existsSync(partialDownloadPath(finalPath)), 'the rejected partial was deleted')
+})
+
+test('downloadHttpFileToPath: cancellation publishes nothing and a later call resumes', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const finalPath = path.join(cacheDir, 'cancel-resume.gguf')
+  const controller = new AbortController()
+  let cancelled = false
+  await t.exception(
+    downloadHttpFileToPath({
+      url: `${server.base}/slow-cancel`,
+      finalPath,
+      downloadKey: 'cancel-resume',
+      expectedSize: CONTENT.length,
+      expectedChecksum: sha256(CONTENT),
+      signal: controller.signal,
+      progressCallback: () => {
+        if (cancelled) return
+        cancelled = true
+        // Cancel once the first bytes are on disk, so there is a partial to resume.
+        const partial = partialDownloadPath(finalPath)
+        const abortOnceWritten = () => {
+          if (fs.existsSync(partial) && fs.statSync(partial).size > 0) controller.abort(undefined)
+          else setTimeout(abortOnceWritten, 1)
+        }
+        abortOnceWritten()
+      }
+    }),
+    DownloadCancelledError
+  )
+  t.absent(fs.existsSync(finalPath), 'a cancelled partial is not published')
+
+  await downloadHttpFileToPath({
+    url: `${server.base}/slow-cancel`,
+    finalPath,
+    downloadKey: 'cancel-resume',
+    expectedSize: CONTENT.length,
+    expectedChecksum: sha256(CONTENT)
+  })
+  t.ok(server.requestedRange(), 'the later call resumed from the cancelled partial')
+  t.ok(bytesEqual(fs.readFileSync(finalPath) as Buffer, CONTENT))
+})
+
+test('downloadHttpFileToPath: streams, verifies, and publishes 20 times in one process', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const finalPath = path.join(cacheDir, `stress-${iteration}.gguf`)
+    await downloadHttpFileToPath({
+      url: `${server.base}/model.gguf`,
+      finalPath,
+      downloadKey: `stress-${iteration}`,
+      expectedSize: CONTENT.length,
+      expectedChecksum: sha256(CONTENT)
+    })
+    t.ok(bytesEqual(fs.readFileSync(finalPath) as Buffer, CONTENT))
+    t.absent(fs.existsSync(partialDownloadPath(finalPath)))
+  }
 })
 
 test('downloadModelFromHttp: offline with only a partial download fails as an offline partial', async (t) => {
@@ -369,4 +679,24 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   t.absent(isResumableTransferError(new HTTPError(404, 'Not Found')))
   t.ok(isResumableTransferError(new HTTPError(0, 'Connection failed')))
   t.ok(isResumableTransferError(new Error('socket hang up')))
+  // Full storage stays full; retrying only downloads again.
+  const quota = new Error('storage')
+  quota.name = 'QuotaExceededError'
+  t.absent(isResumableTransferError(quota), 'a full quota')
+  // OPFS reports a file another writer holds this way; that holder lets go.
+  const locked = new Error('locked')
+  locked.name = 'NoModificationAllowedError'
+  t.ok(isResumableTransferError(locked), 'a file locked by another writer')
+})
+
+test('transferEndedEarly: only a 206 is measured against its total', (t) => {
+  t.absent(transferEndedEarly({ status: 200 }, 100, 50), 'a cut 200 errors instead of ending')
+  t.absent(
+    transferEndedEarly({ status: 200 }, 51, 16384),
+    'a decoded browser body is not measured against an encoded length'
+  )
+  t.ok(transferEndedEarly({ status: 206 }, 200000, 125000), 'a 206 short of its total')
+  t.absent(transferEndedEarly({ status: 206 }, 200000, 200000))
+  t.absent(transferEndedEarly({ status: 206 }, 0, 50), 'no total, nothing to measure')
+  t.ok(transferEndedEarly({ status: 206 }, 200000, 125000))
 })

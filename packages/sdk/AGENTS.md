@@ -34,5 +34,11 @@ Source code and tests win over historical agent notes.
   and do not mirror the documentation website in package markdown. User-facing
   documentation belongs on the website (`docs/website`), release changes in the
   changelog, and contributor workflow in `CONTRIBUTING.md`.
+- The browser runtime has its own client transport and worker: the `#rpc`
+  browser client (`src/client/rpc/browser-rpc-client.ts`), `src/worker/browser.ts`,
+  the file-mount API (`mountBrowserFile`/`mountBrowserFiles`) and the examples in
+  `examples/browser/`. Changes to request framing, errors, cancellation or
+  shutdown also need a focused browser test (`test/browser-*.test.ts`). For the
+  engine's browser replacements, see [`../inference/AGENTS.md`](../inference/AGENTS.md).
 - Inspect `package.json` and run the narrowest relevant format, lint, type, unit,
   integration, and contract checks before handoff.

@@ -24,7 +24,12 @@ export {
   type DuplexReadable
 } from '@/dispatch'
 export { setConfig, setRuntimeContext } from '@/runtime/state'
-export { initialize, cleanupForTerminate, type InitializeOptions } from '@/runtime/lifecycle'
+export {
+  initialize,
+  cleanupForTerminate,
+  type CloseOptions,
+  type InitializeOptions
+} from '@/runtime/lifecycle'
 export { dispatchTransport } from '@/dispatch-transport'
 export { createWorkerRpc } from '@/endpoint/rpc-utils'
 export { handleRequest } from '@/endpoint/serve-request'
