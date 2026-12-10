@@ -20,6 +20,15 @@ describe('normalizeCorsOrigin', () => {
     assert.equal(normalizeCorsOrigin('http://Example.COM:8080/'), 'http://example.com:8080')
   })
 
+  it('keeps extension and desktop webview origins as the browser sends them', () => {
+    assert.equal(
+      normalizeCorsOrigin('Chrome-Extension://abcdefghijklmnop/'),
+      'chrome-extension://abcdefghijklmnop'
+    )
+    assert.equal(normalizeCorsOrigin('tauri://localhost'), 'tauri://localhost')
+    assert.equal(normalizeCorsOrigin('vscode-webview://x1'), 'vscode-webview://x1')
+  })
+
   it('rejects wildcard and path origins', () => {
     assert.throws(() => normalizeCorsOrigin('*'), /wildcard/i)
     assert.throws(() => normalizeCorsOrigin('https://example.com/path'), /origin/i)
@@ -27,6 +36,9 @@ describe('normalizeCorsOrigin', () => {
 
   it('rejects non-HTTP origins and URL components outside an origin', () => {
     assert.throws(() => normalizeCorsOrigin('file:///tmp/example'), /http/i)
+    assert.throws(() => normalizeCorsOrigin('null'), /origin/i)
+    assert.throws(() => normalizeCorsOrigin('data:text/html,x'), /http/i)
+    assert.throws(() => normalizeCorsOrigin('chrome-extension://abc/page.html'), /path/i)
     assert.throws(() => normalizeCorsOrigin('https://user@example.com'), /origin/i)
     assert.throws(() => normalizeCorsOrigin('https://example.com/?query=yes'), /origin/i)
     assert.throws(() => normalizeCorsOrigin('https://example.com/#fragment'), /origin/i)
@@ -74,6 +86,19 @@ describe('createCorsOriginMatcher', () => {
       assert.equal(error, null)
       assert.equal(allowed, true)
     })
+  })
+
+  it('matches a listed extension origin and no other extension', () => {
+    const matcher = createCorsOriginMatcher(['chrome-extension://abcdefghijklmnop'])
+    const results: Array<boolean | undefined> = []
+    for (const origin of [
+      'chrome-extension://abcdefghijklmnop',
+      'chrome-extension://zzzz',
+      'null'
+    ]) {
+      matcher(origin, (_error, allowed) => results.push(allowed))
+    }
+    assert.deepEqual(results, [true, false, false])
   })
 
   it('rejects origins outside the allowlist', () => {

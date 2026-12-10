@@ -78,7 +78,9 @@ describe('serve: browser origins on state-changing routes', () => {
       '/qvac/v1/audio/generations/job-1/content?format=mp3',
       '/qvac/v1/audio/edits/job-1/content?format=mp3',
       '/v1/vector_stores/store-1/files',
-      '/v1/vector_stores/store-1/files/file-1'
+      '/v1/vector_stores/store-1/files/file-1',
+      '/qvac/v1/registry/models',
+      '/qvac/v1/registry/models/lookup?registrySource=s&registryPath=p'
     ]
     for (const url of urls) {
       for (const headers of [
