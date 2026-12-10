@@ -20,7 +20,9 @@ loaded once and reused across every synthesis call.
   of it.
 - `await model.unload()` — release everything.  Idempotent.
 - `await model.reload(newConfig)` — re-create the engine with a new
-  config (`language`, `useGPU`, `outputSampleRate`, …).
+  config (`language`, `useGPU`, `outputSampleRate`, …).  Overlapping
+  reloads run one after another, in call order.  A reload that fails leaves
+  the model unloaded with the configuration that last loaded.
 - `await model.destroy()` — `unload()` + mark this instance dead.
 - `await model.cancel()` — best-effort cancel of any in-flight run.  It stops
   T3 decode on the next token; an in-flight S3Gen chunk runs to completion.
@@ -39,20 +41,22 @@ loaded once and reused across every synthesis call.
 - `model.run({ input, streamOutput: true })` → sentence-chunked
   synthesis driven by the JS-side sentence splitter (see
   `lib/textChunker.js`).  Equivalent to `runStream(input)`.
-- `model.run({ input, signal })` → pass an `AbortSignal` to cancel a
-  **non-streaming** run: when the signal aborts, `response.await()` rejects
-  with the abort reason.  An already-aborted signal rejects deterministically
-  without dispatching the engine (no native interrupt).  **Ignored when
-  `streamOutput: true`** (and on `runStream` / `runStreaming`) — the streaming
-  path does not thread the signal, so passing it there is a silent no-op.
-- `model.runStream(text, { locale?, maxChunkScalars? })` → same as
+- `model.run({ input, signal })` → pass an `AbortSignal` to cancel the
+  run, batch or `streamOutput: true`: when the signal aborts,
+  `response.await()` rejects with the abort reason and the native job in
+  flight is cancelled.  A streaming run dispatches no further sentence.  An
+  already-aborted signal rejects without dispatching the engine and without
+  touching any other request in flight.
+- `model.runStream(text, { locale?, maxChunkScalars?, signal? })` → same as
   above, but the options read more naturally for the "split this long
   string" use case.
 - `model.runStreaming(textStream, opts)` → streaming input + streaming
-  output. `opts` accepts `accumulateSentences`, `sentenceDelimiter`,
-  `sentenceDelimiterPreset`, `maxBufferScalars`, `flushAfterMs`, Parler
-  description fields, and Audio8 reference fields (see
-  [Sentence streaming](streaming.md#sentence-streaming)).
+  output. `opts` accepts `signal`, `accumulateSentences`,
+  `sentenceDelimiter`, `sentenceDelimiterPreset`, `maxBufferScalars`,
+  `flushAfterMs`, Parler description fields, and Audio8 reference fields (see
+  [Sentence streaming](streaming.md#sentence-streaming)).  An abort also stops
+  reading `textStream`: buffered text is dropped and the source's `return()`
+  is called.
 
 ## Response shape
 

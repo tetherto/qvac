@@ -4,7 +4,6 @@ import { getModelEntry } from '@/runtime/model-registry'
 interface HistoryMessage {
   role: string
   content: HistoryContent
-  attachments?: { path: string }[] | undefined
 }
 
 /**

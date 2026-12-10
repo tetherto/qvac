@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// asr's test:mobile, as main's asr mobile workflow prepared it: the advisory staleness check, the presigned
+// asr's test:mobile, as main's asr mobile workflow prepared it: the staleness check, the presigned
 // mobile model manifest from the US bucket and the Device Farm host's pre-stage block. A benchmarks.yml run picks one
 // on-device perf runner in BENCHMARK_ARGS (engine, model or model_type, use_gpu) and runs only that.
 
@@ -42,11 +42,9 @@ export function perfRunner(d, registered) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sh = (cmd, args) => execFileSync(cmd, args, { cwd: PKG, stdio: 'inherit' })
   const words = (process.env.BENCHMARK_ARGS ?? '').split(/\s+/).filter(Boolean)
-  try {
-    sh('npm', ['run', 'test:mobile:validate'])
-  } catch {
-    console.log('::warning::test:mobile:validate failed; the mobile tests may be stale')
-  }
+  // A stale bundle, or a runner in no device shard, fails here: Device Farm
+  // would otherwise run yesterday's tests and report them green.
+  sh('node', ['scripts/validate-mobile-tests.js'])
   sh('node', ['scripts/generate-mobile-model-manifest.js'])
   emitPrestage(PKG)
   if (words.length) {

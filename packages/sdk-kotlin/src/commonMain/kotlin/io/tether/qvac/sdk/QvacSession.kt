@@ -3,6 +3,7 @@ package io.tether.qvac.sdk
 import io.tether.qvac.sdk.generated.QvacMethods
 import io.tether.qvac.sdk.generated.schema.CloseSessionRequest
 import io.tether.qvac.sdk.generated.schema.OpenSessionRequest
+import io.tether.qvac.sdk.generated.schema.OpenSessionRequestLimits
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
@@ -34,15 +35,22 @@ import kotlin.concurrent.Volatile
  * (`suspend`, `resume`, `deleteCache`, `startRpcServer`, `stopRpcServer`) and
  * session management (`openSession`, `closeSession`) extend [QvacClient]
  * alone, so a session does not offer them.
+ *
+ * [QvacClient.openSession] opens a session on the runtime this process owns;
+ * [connectSession] opens one on a runtime another process owns.
  */
 class QvacSession internal constructor(
     val sessionId: String,
     val name: String?,
     /** The permissions the session was opened with; `null` when it is unrestricted. */
     val grant: List<String>?,
-    private val owner: QvacClient,
     private val transport: SessionTransport,
     json: Json,
+    // Stops tracking the handle where it was opened. Runs before the close reaches the runtime.
+    private val untrack: () -> Unit,
+    // Closes the session on the runtime: a `closeSession` from the owner client,
+    // or the end of the connection of a session from [connectSession].
+    private val closeOnRuntime: suspend () -> Unit,
 ) : QvacCaller(transport, json) {
     /** Completes once the worker registered the session. Calls wait for it on their own. */
     val opened: Deferred<Unit> get() = transport.opened
@@ -57,7 +65,8 @@ class QvacSession internal constructor(
     /**
      * Cancels this session's requests, disposes the vector indexes it opened,
      * releases its model leases and ends the handle. Throws [QvacSessionClosedException] when the session already
-     * ended, by its own close, the owner's close or the loss of the worker.
+     * ended, by its own close, the owner's close, the loss of the worker or the
+     * end of the connection of a session from [connectSession].
      *
      * Cancelling the caller does not stop the close half way: the handle is
      * already ended, so no retry could send the `closeSession` it skipped.
@@ -65,11 +74,11 @@ class QvacSession internal constructor(
     override suspend fun close() {
         transport.ended?.let { throw QvacSessionClosedException(sessionId, it) }
         transport.markEnded("closed")
-        owner.unregisterSession(transport)
+        untrack()
         try {
             withContext(NonCancellable) {
                 opened.await()
-                owner.closeSession(CloseSessionRequest(sessionId = sessionId))
+                closeOnRuntime()
             }
         } finally {
             scope.cancel()
@@ -105,8 +114,8 @@ internal class SessionTransport(
     fun isModelHeld(modelId: String): Boolean = modelId in heldModels.value
 
     // The handle's id replaces any id the payload carries, so a caller cannot send a
-    // request as another session. [QvacSession.close] sends its `closeSession`
-    // through the owner client, not through here.
+    // request as another session. [QvacSession.close] closes the session on the
+    // runtime outside this transport.
     private suspend fun stamp(payload: JsonObject): JsonObject {
         ended?.let { throw endedError(payload, it) }
         val type = payload["type"]?.jsonPrimitive?.content
@@ -169,7 +178,8 @@ internal fun heldModelChange(request: JsonObject, response: JsonObject): Pair<St
 /**
  * A call on a session handle after the session ended. Raised locally, before any
  * wire traffic. [reason] is `closed` after the handle's own close, `shutdown`
- * after the owner's close and `crashed` after the worker was lost.
+ * after the owner's close, `crashed` after the worker was lost and
+ * `disconnected` after the connection of a session from [connectSession] ended.
  */
 class QvacSessionClosedException(val sessionId: String, val reason: String = "closed") :
     QvacFeatureException("Session \"$sessionId\" is no longer usable ($reason); open a new session")
@@ -217,14 +227,22 @@ class QvacOwnerOnlyException(val operation: String, val sessionId: String) :
  * permission. The worker fails the open with `SESSION_GRANT_INVALID` for a
  * permission it does not have, and a call outside the grant with
  * `CAPABILITY_NOT_GRANTED`.
+ *
+ * [limits] caps how many of the session's requests may be active and waiting
+ * at once; `null` leaves them unlimited. The worker fails a request beyond
+ * them with `SESSION_LIMIT_EXCEEDED`.
  */
-fun QvacClient.openSession(name: String? = null, grant: List<String>? = null): QvacSession {
+fun QvacClient.openSession(
+    name: String? = null,
+    grant: List<String>? = null,
+    limits: OpenSessionRequestLimits? = null,
+): QvacSession {
     val sessionId = qvacRequestId()
     val granted = grant?.toList()
     // The handle is registered before the open starts, so a worker loss or an
     // owner close during the open ends it too.
     val opened = scope.async(start = CoroutineStart.LAZY) {
-        openSession(OpenSessionRequest(sessionId = sessionId, name = name, grant = granted))
+        openSession(OpenSessionRequest(sessionId = sessionId, name = name, grant = granted, limits = limits))
         Unit
     }
     val transport = SessionTransport(transportForSessions, sessionId, opened)
@@ -233,5 +251,13 @@ fun QvacClient.openSession(name: String? = null, grant: List<String>? = null): Q
     // for its later calls, and the client lets it go.
     opened.invokeOnCompletion { cause -> if (cause != null) unregisterSession(transport) }
     opened.start()
-    return QvacSession(sessionId, name, granted, this, transport, json)
+    return QvacSession(
+        sessionId = sessionId,
+        name = name,
+        grant = granted,
+        transport = transport,
+        json = json,
+        untrack = { unregisterSession(transport) },
+        closeOnRuntime = { closeSession(CloseSessionRequest(sessionId = sessionId)) },
+    )
 }

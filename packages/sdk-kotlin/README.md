@@ -71,7 +71,7 @@ are loaded one at a time and retained in the SDK cache after unload.
 | --- | --- | ---: | ---: |
 | LLM | `QWEN3_600M_INST_Q4` | 383 MB | 35.5 s |
 | Vision | `SMOLVLM2_500M_MULTIMODAL_Q8_0` + projection | 437 + 109 MB | 27.0 s |
-| OCR | `OCR_DOCTR` + derived detector | 5 + 9 MB | 6.2 s |
+| OCR | `OCR_DOCTR_RECOGNIZER` + derived detector | 5 + 9 MB | 6.2 s |
 | Transcription | `WHISPER_TINY_Q8_0` | 44 MB | 5.1 s |
 | TTS | `TTS_MULTILINGUAL_SUPERTONIC3_Q4_0` | 85 MB | 24.9 s |
 | Embeddings | `EMBEDDINGGEMMA_300M_Q4_0` | 278 MB | 15.5 s |
@@ -470,6 +470,49 @@ on their own:
 upstream VLA Zod schema. Unsupported schema constructs fail generation instead
 of silently degrading to an empty DTO. The generated schema namespace is large
 by design; edit the exporter/generator, never generated DTOs.
+
+### Sessions in another process
+
+The process that started the worker mints a descriptor for one session, and
+another process opens that session with it:
+
+```kotlin
+// In the owner process:
+val minted = client.mintSessionToken(
+    MintSessionTokenRequest(grant = listOf("runtime/loadModel", "transcription/transcribe")),
+)
+// Pass minted.descriptor to the other process on a channel only it reads,
+// such as its standard input: the descriptor holds the session's token.
+
+// In the other process, which starts no worker:
+val session = connectSession(descriptor, client = "indexer")
+try {
+    session.heartbeat()
+} finally {
+    session.close()
+}
+```
+
+- A descriptor opens one session, once, within 60 seconds of the mint. A used,
+  expired or unknown one fails with `QvacKnownException.ServerSessionTokenRejected`.
+- The session has the grant the owner chose. A call outside it fails with
+  `ServerCapabilityNotGranted`, and an owner-only operation with `ServerOwnerOnly`.
+- `session.close()` ends the connection, and the runtime closes the session. When
+  the connection ends otherwise, a call in progress fails with
+  `ServerEndpointConnectionLost` and later calls with `QvacSessionClosedException`
+  (reason `disconnected`).
+- Connecting fails with `ServerEndpointConnectFailed` when nothing listens at the
+  address or the connection closes during the handshake (`reason`
+  `unreachable`), when the runtime holds its maximum number of caller
+  connections (`capacity`, recoverable: the token is still unused), when the handshake takes longer than
+  `timeout` (5 seconds by default; `timeout`), or when the process at the address
+  does not hold the token (`wrong-runtime`).
+- The desktop JVM connects over a Unix domain socket, which needs JDK 16 or newer,
+  or over a named pipe on Windows. On Android only the app that owns a runtime
+  can reach it, so there `mintSessionToken` fails with
+  `ServerSessionEndpointUnavailable`, `connectSession` throws
+  `UnsupportedOperationException`, and the app uses `openSession` for a
+  limited handle.
 
 ## Bare-RPC
 

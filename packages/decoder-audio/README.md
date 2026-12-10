@@ -180,6 +180,9 @@ runtime stats, and [Configuration](docs/configuration.md) for decoder options.
 
 ## Development
 
+With a root pnpm install, the ASR decoding examples pick up this checkout of
+`decoder-audio`, including changes to its generated JavaScript after a rebuild.
+
 ```bash
 npm install
 npm run build

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
+    SDK_LOG_ID,
     BciTranscribeRequest,
     CalcTokensRequest,
     DownloadAssetRequest,
@@ -25,6 +26,7 @@ from tetherto.qvac_sdk import (
     FinetuneRequest,
     GetLoadedModelInfoRequest,
     GetModelInfoRequest,
+    GetReadinessRequest,
     GetSystemResourcesRequest,
     HeartbeatRequest,
     QvacError,
@@ -44,6 +46,7 @@ from tetherto.qvac_sdk import (
     finetune,
     get_loaded_model_info,
     get_model_info,
+    get_readiness,
     get_system_resources,
     heartbeat,
     invoke_plugin,
@@ -197,13 +200,7 @@ def _logging_state(stream_id: str) -> dict[str, Any]:
 
 async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
     global _LOGGING_STREAM_SEQ
-    if not params.get("id"):
-        raise StepError(
-            "SDK-server log entries come from the client capturing the worker's stderr, "
-            "which this client does not do",
-            incomplete=True,
-        )
-    target_id = params["id"]
+    target_id = params.get("id") or SDK_LOG_ID
     _LOGGING_STREAM_SEQ += 1
     stream_id = f"logs-{_LOGGING_STREAM_SEQ}"
     state: dict[str, Any] = {"collected": [], "cutoffMs": 0, "done": False}
@@ -250,12 +247,15 @@ async def _logging_stream_collect(transport: Any, params: dict[str, Any]) -> Any
     state = _logging_state(params["streamId"])
     target = int(params.get("target") or 1)
     deadline = time.monotonic() + (float(params.get("timeoutMs") or 5000) / 1000)
+    # With `containing`, only entries whose message holds that text count and are returned.
+    containing = params.get("containing")
 
     def since() -> list[Any]:
         return [
             entry
             for entry in state["collected"]
             if (entry or {}).get("timestamp", 0) >= state["cutoffMs"]
+            and (containing is None or str(containing) in str((entry or {}).get("message", "")))
         ]
 
     while len(since()) < target and time.monotonic() < deadline:
@@ -501,6 +501,7 @@ async def _vector_index_search(transport: Any, params: dict[str, Any]) -> Any:
             "queries": [params["query"]],
             "k": params["k"],
             **({"nProbe": params["nProbe"]} if "nProbe" in params else {}),
+            **({"allowedIds": params["allowedIds"]} if "allowedIds" in params else {}),
         }
     )
     response = await vector_index(transport, request)
@@ -566,6 +567,37 @@ def _request(
         return response
 
     return invoke
+
+
+def _get_readiness(transport: Any, params: dict[str, Any]) -> Any:
+    """The readiness fields a test asserts on, flattened the way the JS bindings do."""
+
+    async def run() -> dict[str, Any]:
+        response = await get_readiness(transport, GetReadinessRequest(type="getReadiness"))
+        readiness = _jsonable(response)["readiness"]
+        capability = next(
+            (c for c in readiness["capabilities"] if c["id"] == params.get("capability")),
+            None,
+        )
+        model = next(
+            (m for m in readiness["models"] if m["modelId"] == params.get("modelId")),
+            None,
+        )
+        failures = sorted(
+            (m for m in readiness["models"] if m["state"] == "failed"),
+            key=lambda m: m["changedAt"],
+            reverse=True,
+        )
+        return {
+            "runtimeId": readiness["runtime"]["runtimeId"],
+            "runtimeState": readiness["runtime"]["state"],
+            "capabilityState": capability["state"] if capability else "absent",
+            "capabilityModelCount": len(capability["modelIds"]) if capability else 0,
+            "modelState": model["state"] if model else "absent",
+            "latestFailureReason": failures[0].get("reason") or "none" if failures else "none",
+        }
+
+    return run()
 
 
 def _load_model(transport: Any, params: dict[str, Any]) -> Any:
@@ -653,6 +685,7 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "suspend": _request(SuspendRequest, "suspend", suspend),
     "resume": _request(ResumeRequest, "resume", resume),
     "state": _request(StateRequest, "state", state),
+    "getReadiness": _get_readiness,
     # --- vector index, finetune ----------------------------------------------
     "createVectorIndex": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="create"
@@ -679,6 +712,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     ),
     "vectorIndexWrite": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="write"
+    ),
+    "vectorIndexSync": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="sync"
     ),
     "vectorIndexDispose": _vector_index_dispose,
     "vectorIndexSearch": _vector_index_search,
@@ -922,10 +958,18 @@ async def _images_stream(run: Any, collect: str, method: str) -> Any:
     return {"all": outputs, "events": events, "stats": stats}
 
 
+# The catalog names reference images as the wire does; the SDK's diffusion helper
+# takes them by their Python names, which are the ones it base64-encodes.
+_DIFFUSION_IMAGE_ARGS = {"initImage": "init_image", "initImages": "init_images"}
+
+
 async def _diffusion_stream(
     transport: Any, params: dict[str, Any], collect: str
 ) -> Any:
     request_id, rest = _split_request_id(params, "modelId")
+    for wire_name, python_name in _DIFFUSION_IMAGE_ARGS.items():
+        if wire_name in rest:
+            rest[python_name] = rest.pop(wire_name)
     run = streams.diffusion(
         transport, model_id=params["modelId"], request_id=request_id, **rest
     )

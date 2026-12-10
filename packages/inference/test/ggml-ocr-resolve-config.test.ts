@@ -1,6 +1,11 @@
 import test from 'brittle'
 import { resolveOcrConfig } from '@/plugins/builtin/ggml-ocr/resolve-config'
-import { OCR_CRAFT, OCR_DOCTR, OCR_DOCTR_1, OCR_LATIN } from '@/models/registry/index'
+import {
+  OCR_CRAFT,
+  OCR_DOCTR_DETECTOR,
+  OCR_DOCTR_RECOGNIZER,
+  OCR_LATIN
+} from '@/models/registry/index'
 import type { ModelSrcInput, OCRConfig, ResolveContext } from '@/schemas/index'
 import { ModelLoadFailedError, PluginNotFoundError } from '@/errors/index'
 
@@ -44,7 +49,7 @@ const ONNX_DETECTOR_SRC =
 // ---------------------------------------------------------------------------
 
 test('resolveConfig: registry DocTR recognizer alone infers doctr pipeline + DBNet detector', async (t) => {
-  const { result, calls } = await resolve(OCR_DOCTR.src)
+  const { result, calls } = await resolve(OCR_DOCTR_RECOGNIZER.src)
 
   t.is(
     (result.config as OCRConfig).pipelineType,
@@ -54,8 +59,8 @@ test('resolveConfig: registry DocTR recognizer alone infers doctr pipeline + DBN
   t.is(calls.length, 1)
   t.is(
     calls[0]!.src,
-    OCR_DOCTR_1.src,
-    'detector auto-derived to db_mobilenet_v3_large.gguf (OCR_DOCTR_1)'
+    OCR_DOCTR_DETECTOR.src,
+    'detector auto-derived to db_mobilenet_v3_large.gguf (OCR_DOCTR_DETECTOR)'
   )
 })
 
@@ -73,16 +78,16 @@ test('resolveConfig: explicit pipelineType wins over inference', async (t) => {
   })
 
   t.is((result.config as OCRConfig).pipelineType, 'doctr')
-  t.is(calls[0]!.src, OCR_DOCTR_1.src, 'detector follows the explicit pipeline')
+  t.is(calls[0]!.src, OCR_DOCTR_DETECTOR.src, 'detector follows the explicit pipeline')
 })
 
 test('resolveConfig: explicit detectorModelSrc is honored unchanged', async (t) => {
-  const { calls } = await resolve(OCR_DOCTR.src, {
-    detectorModelSrc: OCR_DOCTR_1.src
+  const { calls } = await resolve(OCR_DOCTR_RECOGNIZER.src, {
+    detectorModelSrc: OCR_DOCTR_DETECTOR.src
   })
 
   t.is(calls.length, 1)
-  t.is(calls[0]!.src, OCR_DOCTR_1.src)
+  t.is(calls[0]!.src, OCR_DOCTR_DETECTOR.src)
 })
 
 test('resolveConfig: pear:// source derives pipeline-matched detector filename', async (t) => {
@@ -119,21 +124,24 @@ test('resolveConfig: local path without detectorModelSrc fails with pipeline-spe
 
 test('resolveConfig: .onnx detectorModelSrc rejected with actionable error (Case B)', async (t) => {
   try {
-    await resolve(OCR_DOCTR.src, {
+    await resolve(OCR_DOCTR_RECOGNIZER.src, {
       detectorModelSrc: ONNX_DETECTOR_SRC
     })
     t.fail('expected ModelLoadFailedError')
   } catch (err) {
     t.ok(err instanceof ModelLoadFailedError)
     t.ok((err as Error).message.includes('only loads GGUF'))
-    t.ok((err as Error).message.includes('OCR_DOCTR'), 'error names a supported configuration')
+    t.ok(
+      (err as Error).message.includes('OCR_DOCTR_RECOGNIZER'),
+      'error names a supported configuration'
+    )
   }
 })
 
 test('resolveConfig: .onnx detector descriptor object rejected too', async (t) => {
   await t.exception(
     async () =>
-      resolve(OCR_DOCTR.src, {
+      resolve(OCR_DOCTR_RECOGNIZER.src, {
         detectorModelSrc: {
           src: ONNX_DETECTOR_SRC,
           modelId: 'db_mobilenet_v3_large.onnx'

@@ -234,7 +234,7 @@ bool isOpenClDevice(ggml_backend_dev_t device) {
 } // namespace
 
 GgmlBackends::GgmlBackends(
-    const std::string& backend, const std::string& backendsDir, int threads,
+    const std::string& backend, const std::string& /*backendsDir*/, int threads,
     const std::string& who, OpenClPolicy openClPolicy) {
   const bool disallowOpenCl = openClPolicy == OpenClPolicy::Disallow;
   if (disallowOpenCl && isOpenClName(backend))
@@ -248,12 +248,7 @@ GgmlBackends::GgmlBackends(
     // mutex on the JS thread.
     const std::lock_guard<std::mutex> lock(backendRegistryMutex());
 #if defined(GGML_BACKEND_DL)
-    if (backendsDir.empty())
-      qvac_fabric_load_backends();
-    else
-      ggml_backend_load_all_from_path(backendsDir.c_str());
-#else
-    (void)backendsDir;
+    qvac_fabric_load_backends();
 #endif
     const auto selectGpu = [disallowOpenCl](enum ggml_backend_dev_type type) {
       if (!disallowOpenCl)

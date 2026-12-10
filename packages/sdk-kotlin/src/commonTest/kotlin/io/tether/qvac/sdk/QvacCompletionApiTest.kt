@@ -443,6 +443,41 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun reasoningEffortUsesContractValues() = runTest {
+        val transport = ApiTransport(
+            stream = flowOf(
+                completionFrame(
+                    done = true,
+                    event("contentDelta", 0) { put("text", "ok") },
+                    event("completionDone", 1) { put("stopReason", "eos") },
+                ),
+            ),
+        )
+        val client = QvacClient(transport)
+        try {
+            client.completion.run(
+                modelId = "model",
+                history = listOf(QvacMessage.user("hi")),
+                options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "xhigh")),
+            ).final.await()
+            assertEquals(
+                "xhigh",
+                transport.lastPayload?.get("generationParams")?.jsonObject?.get("reasoningEffort")?.jsonPrimitive?.content,
+            )
+
+            assertFailsWith<IllegalArgumentException> {
+                client.completion.run(
+                    modelId = "model",
+                    history = listOf(QvacMessage.user("hi")),
+                    options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "extreme")),
+                )
+            }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun orchestrationExecutesCallbackAndReturnsLastTurn() = runTest {
         var callbackReply = ""
         val transport = ApiTransport(
@@ -584,31 +619,13 @@ class QvacCompletionApiTest {
             },
             history[0]["content"],
         )
-        assertFalse("attachments" in history[0])
     }
 
     @Test
-    @Suppress("DEPRECATION")
-    fun deprecatedAttachmentsStillReachTheWire() = runTest {
-        val history = sentPayload(listOf(QvacMessage.user("what is this?", listOf(QvacAttachment("/a.jpg")))))
-            .getValue("history").jsonArray.single().jsonObject
-
-        assertEquals(JsonPrimitive("what is this?"), history["content"])
-        assertEquals(
-            buildJsonArray { add(buildJsonObject { put("path", "/a.jpg") }) },
-            history["attachments"],
-        )
-    }
-
-    @Test
-    @Suppress("DEPRECATION")
     fun invalidPartsAreRejected() {
         val parts = listOf(QvacContentPart.Text("hi"))
         assertFailsWith<IllegalArgumentException> { QvacMessage("assistant", "", parts = parts) }
         assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", parts = parts) }
-        assertFailsWith<IllegalArgumentException> {
-            QvacMessage("user", "", attachments = listOf(QvacAttachment("/a.jpg")), parts = parts)
-        }
     }
 
     private suspend fun sentPayload(history: List<QvacMessage>, tools: List<QvacTool> = emptyList()): JsonObject {

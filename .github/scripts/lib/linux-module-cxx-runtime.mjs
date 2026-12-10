@@ -7,7 +7,7 @@
  * C++ runtime symbol left undefined, makes a module load only in some
  * processes, and a GPU backend that fails to load falls back to CPU silently.
  *
- * Fabric consumers instead require versioned imports exported by their provider.
+ * Fabric consumers instead require versioned imports exported by their shared ggml-base.
  *
  * The standalone rule runs in qvac-registry-vcpkg's qvac-fabric port
  * (qvac-check-cxx-runtime.cmake); keep the two in step.
@@ -35,7 +35,7 @@ export const FORBIDDEN_SYMBOLS = [
   /^_Zd[la]/,
   /^__cxa_/,
   /^__gxx_personality_/,
-  /^__dynamic_cast$/,
+  /^__dynamic_cast$/
 ]
 
 /** NEEDED entries from `readelf -d` (GNU or LLVM). */
@@ -59,7 +59,7 @@ export function isForbiddenSymbol(symbol) {
 export function cxxRuntimeViolations({ needed, undefinedSymbols }) {
   return {
     needed: needed.filter((lib) => FORBIDDEN_NEEDED.test(lib)),
-    symbols: undefinedSymbols.filter(isForbiddenSymbol),
+    symbols: undefinedSymbols.filter(isForbiddenSymbol)
   }
 }
 
@@ -67,14 +67,16 @@ export function cxxRuntimeViolations({ needed, undefinedSymbols }) {
 export function xdnaRuntimeViolations({ needed, undefinedSymbols }) {
   return {
     needed: [
-      ...['libstdc++.so.6', 'libxrt_coreutil.so.2']
+      ...['libstdc++.so.6', 'libxrt_coreutil.so.2', 'libqvac-ggml-base-1.so']
         .filter((lib) => !needed.includes(lib))
         .map((lib) => `missing ${lib}`),
       ...needed.filter((lib) => /^libc\+\+(abi)?\.so/.test(lib))
     ],
-    // XDNA embeds ggml-base and must not bind to Fabric's libc++ objects.
+    // XDNA uses the shared core's C API while retaining XRT's GNU C++ ABI.
     symbols: undefinedSymbols.filter(
-      (symbol) => /^(ggml|gguf)_/.test(symbol) || /_ZNK?St3__1/.test(symbol)
+      (symbol) =>
+        /_ZNK?St3__1/.test(symbol) ||
+        (isForbiddenSymbol(symbol.split('@')[0]) && /@QVAC_GGML_BASE_ABI_/.test(symbol))
     )
   }
 }
@@ -103,14 +105,14 @@ export function fabricRuntimeViolations({ needed, undefinedSymbols, definedSymbo
   return {
     needed: [
       ...needed.filter((lib) => FORBIDDEN_NEEDED.test(lib)),
-      ...(!fabric.soname || !needed.includes(fabric.soname) ? ['missing Fabric DT_NEEDED'] : [])
+      ...(!fabric.soname || !needed.includes(fabric.soname) ? ['missing ggml-base DT_NEEDED'] : [])
     ],
     symbols: [
       ...imports.filter((symbol) => !symbol.includes('@') || !exports.has(symbol)),
       ...embedded.map((symbol) => `embedded C++ runtime: ${symbol}`),
       ...(!imports.length ? ['no shared C++ runtime imports'] : []),
       ...(!fabric.symbols.some((symbol) => /^__cxa_throw@@[^@]+$/.test(symbol))
-        ? ['Fabric has no versioned C++ runtime']
+        ? ['ggml-base has no versioned C++ runtime']
         : [])
     ]
   }

@@ -1,4 +1,5 @@
 import {
+  errorResponseSchema,
   transcribeResponseSchema,
   transcribeStreamResponseSchema,
   type TranscribeRequest,
@@ -19,6 +20,7 @@ import {
 import { stream, duplex, type DuplexReadable } from '@/client/rpc/rpc-client'
 import { getClientLogger } from '@/logging'
 import { TranscriptionFailedError } from '@/utils/errors-client'
+import { reconstructError } from '@/client/rpc/rpc-error'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 
@@ -98,7 +100,7 @@ export function createTranscribeCall(
 ): TranscribeCall<string | TranscribeSegment[]> {
   // Client-generated id surfaced synchronously on the returned promise
   // — same shape as `loadModel` / `downloadAsset` / `completion`. The
-  // CLI cancel bridge in `qvac serve` binds `req.on('close')` to
+  // cancel bridge in `qvac-sdk serve` binds `req.on('close')` to
   // `cancel({ requestId })` immediately after the call returns so a
   // client disconnect aborts the in-flight transcription.
   const requestId = generateClientRequestId()
@@ -519,6 +521,11 @@ function parseResponseLine(line: string): TranscribeStreamResponse | null {
 
   const obj = parsed as Record<string, unknown>
   if (obj['type'] === 'error') {
+    // The worker's error rides along as `cause` so its code survives.
+    const frame = errorResponseSchema.safeParse(parsed)
+    if (frame.success) {
+      throw new TranscriptionFailedError(frame.data.message, reconstructError(frame.data))
+    }
     throw new TranscriptionFailedError((obj['message'] as string) ?? 'Unknown server error')
   }
 

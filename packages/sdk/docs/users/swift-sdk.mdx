@@ -1,0 +1,230 @@
+---
+title: Swift SDK
+icon: SiSwift
+description: Build local AI apps for iOS and macOS with Swift concurrency.
+schemaType: TechArticle
+---
+
+## Overview
+
+The Swift SDK is the Swift client for QVAC. It drives the same worker contract
+as the JS/TS, Python, and Kotlin clients, and provides `async` calls,
+`AsyncThrowingStream` responses, structured completion runs, and generated
+request and response types.
+
+The worker runs inside the app as a [Bare Kit](https://github.com/holepunchto/bare-kit)
+worklet on the system's JavaScriptCore.
+
+## Requirements
+
+- iOS or macOS on Apple silicon, at the versions in
+  [Platform support](/sdk/platform-support).
+- Swift 6.1 or newer (Xcode 16.3), which Bare Kit's package needs.
+
+## Install
+
+The Swift SDK is a Swift package published from the QVAC repository. Each SDK
+release tags the repository with its version without the `sdk-v` prefix of the
+GitHub release, and that tag carries the ready-made workers as prebuilt
+frameworks attached to the release. Swift Package Manager resolves the whole repository, so the first
+resolve takes a while.
+
+An app adds three products: the client, `QvacSDK`; the worker host,
+`QvacBareKit`; and one worker profile, which bundles the worker and the native
+addons for one set of plugins:
+
+| Product | Plugins |
+| --- | --- |
+| `QvacWorkerAll` | every plugin |
+| `QvacWorkerAssistant` | completion, Parakeet transcription |
+| `QvacWorkerLLM` | completion, embeddings |
+| `QvacWorkerSpeech` | Whisper, BCI, and Parakeet transcription, translation, text-to-speech |
+| `QvacWorkerVision` | completion, OCR, image classification |
+| `QvacWorkerMedia` | audio generation, image generation |
+| `QvacWorkerRobotics` | vision-language-action |
+
+In Xcode, choose **File > Add Package Dependencies**, enter
+`https://github.com/tetherto/qvac-sdk-swift`, set the dependency rule to the exact SDK
+version, and add the three products to the app target. In a `Package.swift`:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/tetherto/qvac-sdk-swift", exact: "<version>"),
+],
+targets: [
+    .target(
+        name: "MyApp",
+        dependencies: [
+            .product(name: "QvacSDK", package: "qvac-sdk-swift"),
+            .product(name: "QvacBareKit", package: "qvac-sdk-swift"),
+            .product(name: "QvacWorkerLLM", package: "qvac-sdk-swift"),
+        ]
+    ),
+]
+```
+
+For a set of plugins no profile covers, bundle the worker yourself with
+`bundleSdk` from `@qvac/sdk/commands`, as the
+[package README](https://github.com/tetherto/qvac/blob/main/packages/sdk-swift/README.md#add-the-worker-to-an-app)
+describes.
+
+## Quickstart
+
+Start the worker of the profile the app links, load a model, and stream a
+completion:
+
+```swift
+import QvacBareKit
+import QvacSDK
+
+try await QvacClient.with(profile: .llm) { client in
+    let modelId = try await client.models.load(Models.QWEN3_600M_INST_Q4) { progress in
+        print("Downloading: \(Int(progress.percentage))%")
+    }
+
+    let run = try client.completion.run(modelId: modelId, prompt: "Name three colors of the rainbow in one sentence.")
+    for try await token in run { print(token, terminator: "") }
+
+    try await client.models.unload(modelId)
+}
+```
+
+`with(profile:)` shuts the worker down when the block returns or throws. To keep
+a client beyond one block, `start(profile:)` returns it, and `close()` shuts the
+worker down. `load` returns the model id, and throws when the worker loads no
+model. `run(modelId:prompt:)` sends a single user turn; pass `history:` for a
+conversation.
+
+`with(profile:)` and `start(profile:)` throw `QvacWorkerError` with code
+`WORKER_PROFILE_MISSING` when the app does not link that profile. The worker keeps models and caches in
+`Application Support/qvac` on iOS, and on macOS in `QVAC_HOME_DIR` when set,
+else the user's home directory; pass `homeDirectory:` to choose another. Each
+app keeps its links to models and its caches under its `appName`, which
+defaults to `QVAC_APP_NAME` when set, else the bundle identifier, else the
+process name.
+
+The [iOS example app](https://github.com/tetherto/qvac/tree/main/packages/sdk-swift/ios-example)
+is a SwiftUI app that does the same.
+
+## Completion and tools
+
+Iterating a run reads its `tokens`. A run also streams all `events`, and `final` gives the full result.
+`cancel()` stops it, and `final` then throws `QvacCompletionCancelledError` with
+what was generated. Options cover generation parameters, the KV cache, thinking
+capture, and a JSON response format.
+
+Tools need the model loaded with `"tools": true` in its config:
+
+```swift
+let weather = QvacTool(
+    name: "get_weather",
+    description: "Get the current weather for a city",
+    parameters: ["city": QvacToolParameter(.string)],
+    required: ["city"]
+) { arguments in ["condition": "sunny"] }
+
+let modelId = try await client.models.load(model, modelConfig: ["tools": true])
+let reply = try client.completion.orchestrate(modelId: modelId, history: history, tools: [weather])
+```
+
+`orchestrate` has the worker call each tool's handler and continue until the
+model answers. `run(..., tools:)` returns the model's tool calls for the app to
+`invoke()`. A `JSONValue`, such as a model config or a tool's result, can be
+written as a Swift literal.
+
+## API surface
+
+| Swift entry point | Purpose |
+| --- | --- |
+| `client.models` | load, unload, download, model info, and fit assessment, with progress |
+| `client.completion` | completion runs and tool orchestration |
+| `client.embeddings` | single and batch embeddings |
+| `client.translation` | translation runs and cancellation |
+| `client.speech` | transcription and text-to-speech, buffered and as streaming sessions |
+| `client.bci` | BCI transcription, buffered and as a streaming session |
+| `client.vision` | OCR and classification |
+| `client.media` | audio, diffusion, video, upscale, and world runs |
+| `client.vla` | vision-language-action hyperparameters, runs, and embodiments |
+| `client.training` | fine-tuning with progress, its state, pausing, and cancelling |
+| `client.registry` | model registry list, search, and lookup |
+| `client.plugins` | plugin handler calls, single and streaming |
+| `client.logs` | model, SDK server, and all worker logs |
+| `client.system` | pause, resume, state, system resources, runtime capabilities, and cache deletion |
+| `client.cancel` | cancellation by request id or by model |
+| `client.withDeadline` | a client whose requests carry deadlines |
+| `client.openSession` | caller sessions on a shared worker |
+| `QvacSession.connect` | a session on a worker another process owns, on macOS |
+| generated client methods | typed operation for every contract method |
+| `client.raw` | JSON call, stream, and duplex escape hatch |
+
+Audio, image, and neural inputs are a `QvacDataInput`: `.file(url)` or
+`.data(bytes)`. An image in a chat turn is `.media(url)`:
+
+```swift
+let text = try await client.speech.transcribe(modelId: whisperId, audio: .file(recording)).text
+let labels = try await client.vision.classify(modelId: classifierId, image: .data(jpeg))
+let turn = QvacMessage.user(parts: [.text("What is in this photo?"), .media(photo)])
+```
+
+A media run's `final` gives the bytes of each output frame as `Data`, and an
+audio run's `encoded` file when its request named an `outputFormat`.
+`synthesize` returns mono samples, and `pcmBuffer()` gives them as an
+`AVAudioPCMBuffer` to play. Its `text` holds the reply of a model that also
+answers in text, which can come with no audio, and `stopReason` is `.cancelled`
+when the synthesis was cancelled.
+
+A translation names its engine: `.nmt` for a translation model, which keeps the
+direction it was loaded with, or `.llm(to:from:context:)` for a language model:
+
+```swift
+let french = try await client.translation.run(modelId: llmId, text: "Hello", engine: .llm(to: "fr")).text()
+```
+
+A streaming session takes its input as it arrives: `write` each chunk, `end()`
+when there is no more, and iterate the session for its events. A transcription
+yields `.text` or `.segment`, and `.vad` and `.endOfTurn` when it asks for VAD
+events; a synthesis takes text and yields audio frames:
+
+```swift
+let session = client.speech.transcribeSession(modelId: whisperId, emitVadEvents: true)
+try session.write(audioChunk)
+session.end()
+for try await event in session {
+    if case .text(let text) = event { print(text) }
+}
+```
+
+`withDeadline(queueMs:idleMs:runMs:loadMs:)` returns a client whose requests
+carry deadlines; the worker fails a call whose deadline passes with a
+`QvacError` of kind `.serverDeadlineExceeded`. `openSession(name:grant:)` opens
+a caller session: requests through its `client` carry the session id, and
+`close()` ends the session without stopping the worker. On macOS,
+`QvacSession.connect(descriptor)` connects another process to the worker with
+a descriptor from `mintSessionToken`; see
+[Sessions in another process](/sdk/runtime/sessions#sessions-in-another-process).
+
+Every contract method is also a method on `QvacClient` that takes and returns
+the generated types. A single reply is `async throws`, a stream returns an
+`AsyncThrowingStream`, and a two-way call such as `transcribeStream` also takes
+its input as an `AsyncStream<Data>`. `Models` holds the model constants.
+
+## Errors
+
+- `QvacError` is an error the worker reported for a request; `kind` is the
+  matching `QvacErrorKind` from the contract, when there is one.
+- `QvacWorkerError` means the worker could not start, rejected its
+  configuration, or went away; `code` names the reason, such as
+  `WORKER_PROFILE_MISSING` or `WORKER_CLOSED`.
+- `QvacFeatureError` is a failure the high-level API reports, such as invalid
+  options, a generation that ended in an error, or a load or unload the worker
+  refused. `QvacCompletionCancelledError` means a completion was cancelled, and
+  carries what it generated.
+- `CancellationError` means the task awaiting a call was cancelled. A call that
+  returns one result, such as `transcribe` or `load`, stops with it. Awaiting a
+  run's `final` or `text()` stops waiting with it, and the run goes on until its
+  `cancel()`.
+- `QvacSessionClosedError`, `QvacModelHandleInvalidatedError`, and
+  `QvacOwnerOnlyError` are calls a caller session refuses before sending them.
+
+The [package README](https://github.com/tetherto/qvac/blob/main/packages/sdk-swift/README.md#errors)
+lists the rest.

@@ -1,6 +1,7 @@
 package io.tether.qvac.e2e.runner
 
 import io.tether.qvac.sdk.QvacException
+import io.tether.qvac.sdk.generated.SDK_LOG_ID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -47,6 +48,28 @@ class Calls(
 
     private fun Map<String, Any?>.withRequestId(): Map<String, Any?> =
         this + ("requestId" to (this["requestId"] ?: Wire.requestId()))
+
+    /** The readiness fields a test asserts on, flattened the way the JS bindings do. */
+    @Suppress("UNCHECKED_CAST")
+    private fun readinessView(readiness: Any?, params: Map<String, Any?>): Map<String, Any?> {
+        val state = readiness as Map<String, Any?>
+        val runtime = state["runtime"] as Map<String, Any?>
+        val capabilities = state["capabilities"] as List<Map<String, Any?>>
+        val models = state["models"] as List<Map<String, Any?>>
+        val capability = capabilities.firstOrNull { it["id"] == params["capability"] }
+        val model = models.firstOrNull { it["modelId"] == params["modelId"] }
+        val latestFailure = models
+            .filter { it["state"] == "failed" }
+            .maxByOrNull { (it["changedAt"] as Number).toDouble() }
+        return mapOf(
+            "runtimeId" to runtime["runtimeId"],
+            "runtimeState" to runtime["state"],
+            "capabilityState" to (capability?.get("state") ?: "absent"),
+            "capabilityModelCount" to ((capability?.get("modelIds") as List<*>?)?.size ?: 0),
+            "modelState" to (model?.get("state") ?: "absent"),
+            "latestFailureReason" to (latestFailure?.get("reason") ?: "none"),
+        )
+    }
 
     /** A stream up to and including the frame that says it is done. */
     private suspend fun frames(payload: Map<String, Any?>, type: String): List<Map<String, Any?>> =
@@ -695,8 +718,13 @@ class Calls(
         val state = logStream(params["streamId"])
         val target = asDouble(params["target"])?.toInt() ?: 1
         val deadline = System.currentTimeMillis() + (asDouble(params["timeoutMs"])?.toLong() ?: 5000L)
+        // With `containing`, only entries whose message holds that text count and are returned.
+        val containing = params["containing"]?.toString()
         fun since() = synchronized(state.collected) {
-            state.collected.filter { (asDouble(it["timestamp"]) ?: 0.0) >= state.cutoffMs }
+            state.collected.filter {
+                (asDouble(it["timestamp"]) ?: 0.0) >= state.cutoffMs &&
+                    (containing == null || it["message"]?.toString()?.contains(containing) == true)
+            }
         }
         while (since().size < target && System.currentTimeMillis() < deadline) delay(50)
         return mapOf("entries" to since())
@@ -794,10 +822,15 @@ class Calls(
         "suspend" to { _ -> wire.send(mapOf("type" to "suspend")); mapOf("suspended" to true) },
         "resume" to { _ -> wire.send(mapOf("type" to "resume")); mapOf("resumed" to true) },
         "state" to { _ -> mapOf("state" to wire.send(mapOf("type" to "state"))["state"]) },
+        "getReadiness" to { p -> readinessView(wire.send(mapOf("type" to "getReadiness"))["readiness"], p) },
         "createVectorIndex" to { p ->
-            describeIndex(vectorIndex("create", mapOf("dim" to p["dim"], "storage" to (p["storage"] ?: "turbovec-q4"))))
+            val threads = p["threads"]?.let { mapOf("threads" to it) } ?: emptyMap()
+            describeIndex(vectorIndex("create", mapOf("dim" to p["dim"], "storage" to (p["storage"] ?: "turbovec-q4")) + threads))
         },
-        "loadVectorIndex" to { p -> describeIndex(vectorIndex("load", mapOf("path" to p["path"]))) },
+        "loadVectorIndex" to { p ->
+            val threads = p["threads"]?.let { mapOf("threads" to it) } ?: emptyMap()
+            describeIndex(vectorIndex("load", mapOf("path" to p["path"]) + threads))
+        },
         "vectorIndexAdd" to { p ->
             val open = index(p["indexId"])
             val response = vectorIndex("add", mapOf("indexId" to p["indexId"], "ids" to p["ids"], "vectors" to p["vectors"]))
@@ -807,7 +840,8 @@ class Calls(
         "vectorIndexSearch" to { p ->
             index(p["indexId"])
             val nProbe = p["nProbe"]?.let { mapOf("nProbe" to it) } ?: emptyMap()
-            val response = vectorIndex("search", mapOf("indexId" to p["indexId"], "queries" to listOf(p["query"]), "k" to p["k"]) + nProbe)
+            val allowedIds = p["allowedIds"]?.let { mapOf("allowedIds" to it) } ?: emptyMap()
+            val response = vectorIndex("search", mapOf("indexId" to p["indexId"], "queries" to listOf(p["query"]), "k" to p["k"]) + nProbe + allowedIds)
             mapOf("results" to (asList(response["results"]).firstOrNull() ?: emptyList<Any?>()))
         },
         "vectorIndexSetIvf" to { p ->
@@ -830,7 +864,12 @@ class Calls(
         },
         "vectorIndexWrite" to { p ->
             index(p["indexId"])
-            mapOf("path" to vectorIndex("write", mapOf("indexId" to p["indexId"], "path" to p["path"]))["path"])
+            val durability = p["durability"]?.let { mapOf("durability" to it) } ?: emptyMap()
+            mapOf("path" to vectorIndex("write", mapOf("indexId" to p["indexId"], "path" to p["path"]) + durability)["path"])
+        },
+        "vectorIndexSync" to { p ->
+            index(p["indexId"])
+            mapOf("path" to vectorIndex("sync", mapOf("indexId" to p["indexId"], "path" to p["path"]))["path"])
         },
         "vectorIndexDispose" to { p ->
             val id = p["indexId"]?.toString()
@@ -873,9 +912,4 @@ class Calls(
         "transcribeStreamDrain" to ::transcribeStreamDrain,
         "invokePluginStream" to ::pluginStream,
     )
-
-    private companion object {
-        /** The SDK server's own log stream, as the JS client names it. */
-        const val SDK_LOG_ID = "__engine__"
-    }
 }

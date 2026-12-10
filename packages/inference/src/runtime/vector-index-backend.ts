@@ -3,7 +3,8 @@ import type {
   VectorIndexHit,
   VectorIndexIvfSettings,
   VectorIndexIvfState,
-  VectorIndexStorage
+  VectorIndexStorage,
+  VectorIndexWriteDurability
 } from '@/schemas/index'
 
 export interface VectorIndexState {
@@ -47,6 +48,18 @@ export interface OpenVectorIndex extends VectorIndexState {
     nProbe: number | undefined,
     signal?: AbortSignal
   ): Promise<VectorIndexHit[][]>
+  /**
+   * Like `search`, but only entries whose id is in `allowedIds` can be hits.
+   * It ignores IVF lists. Staged search, when on, still shortlists among the
+   * allowed entries. Unknown and repeated ids are ignored; an empty list
+   * yields empty hit lists.
+   */
+  searchFiltered(
+    queries: Float32Array,
+    k: number,
+    allowedIds: BigUint64Array,
+    signal?: AbortSignal
+  ): Promise<VectorIndexHit[][]>
   /** Answers the whole batch as one operation, so a concurrent add lands before or after it. */
   contains(ids: bigint[], signal?: AbortSignal): Promise<boolean[]>
   /**
@@ -54,7 +67,13 @@ export interface OpenVectorIndex extends VectorIndexState {
    * present to `removed`, so a failure part-way leaves the applied count there.
    */
   remove(ids: bigint[], removed: boolean[], signal?: AbortSignal): Promise<VectorIndexState>
-  write(path: string, signal?: AbortSignal): Promise<void>
+  write(
+    path: string,
+    durability: VectorIndexWriteDurability | undefined,
+    signal?: AbortSignal
+  ): Promise<void>
+  sync(path: string, signal?: AbortSignal): Promise<void>
+  setThreads(threads: number, signal?: AbortSignal): Promise<void>
   /** Waits for calls already made on the index, then frees it. */
   dispose(): Promise<void>
 }

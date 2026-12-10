@@ -13,9 +13,15 @@ function getBaseDir() {
 }
 
 function loadAsrGgml() {
-  // Defer the native addon until WER actually runs. Requiring it at module
-  // load would dlopen asr-ggml during TTS tests that only import this helper.
-  return require('@qvac/asr-ggml')
+  if (isMobile) throw new Error('WER needs the local ASR build and runs on desktop only')
+  // Resolve the staged checkout at runtime so bare-pack keeps ASR out of mobile bundles.
+  const workspaceAsr = path.resolve(
+    __dirname,
+    '../../../asr-ggml/build/tts-wer-asr',
+    `${platform}-${os.arch()}`,
+    'index.js'
+  )
+  return require(workspaceAsr)
 }
 
 async function loadWhisper(params = {}) {

@@ -16,5 +16,6 @@ index.js
 addon.js
 megaloc.js
 bridgedepth.js
+cleanpose.js
 ggml-model.js
 fit.js

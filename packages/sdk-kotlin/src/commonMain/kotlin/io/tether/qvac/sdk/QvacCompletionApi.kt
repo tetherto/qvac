@@ -6,12 +6,12 @@ import io.tether.qvac.sdk.generated.schema.CompletionOrchestrateRequest
 import io.tether.qvac.sdk.generated.schema.CompletionOrchestrateResponseToolCallback
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequest
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestGenerationParams
+import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestGenerationParamsReasoningEffort
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContent
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentItemMedia
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentItemText
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentVariant2Item
-import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemAttachmentsItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemToolCallsItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestKvCache
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestResponseFormat
@@ -49,9 +49,6 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.random.Random
 
-@Deprecated("Pass media as an ordered QvacContentPart.Media in QvacMessage.user(parts).")
-data class QvacAttachment(val path: String)
-
 /**
  * One ordered piece of a user turn. A [Media] part keeps its place next to the
  * text that refers to it.
@@ -67,12 +64,9 @@ sealed class QvacContentPart {
  * them in its own tool-call format. A user turn may send ordered text and media
  * [parts] in place of [content].
  */
-@Suppress("DEPRECATION")
 data class QvacMessage(
     val role: String,
     val content: String,
-    @Deprecated("Pass media as ordered parts with QvacMessage.user(parts).")
-    val attachments: List<QvacAttachment> = emptyList(),
     val toolCalls: List<QvacToolCall> = emptyList(),
     val toolCallId: String? = null,
     val toolName: String? = null,
@@ -80,9 +74,7 @@ data class QvacMessage(
 ) {
     init {
         require(parts.isEmpty() || role == "user") { "parts are only valid on a user message" }
-        require(parts.isEmpty() || (content.isEmpty() && attachments.isEmpty())) {
-            "pass either parts or content/attachments, not both"
-        }
+        require(parts.isEmpty() || content.isEmpty()) { "pass either parts or content, not both" }
         require(toolCalls.isEmpty() || role == "assistant") {
             "toolCalls is only valid on an assistant message"
         }
@@ -94,15 +86,6 @@ data class QvacMessage(
     companion object {
         fun system(content: String) = QvacMessage("system", content)
         fun user(content: String) = QvacMessage("user", content)
-
-        @Deprecated(
-            "Pass media as ordered parts.",
-            ReplaceWith(
-                "QvacMessage.user(attachments.map { QvacContentPart.Media(it.path) } + QvacContentPart.Text(content))",
-            ),
-        )
-        fun user(content: String, attachments: List<QvacAttachment> = emptyList()) =
-            QvacMessage("user", content, attachments)
         fun user(parts: List<QvacContentPart>) = QvacMessage("user", "", parts = parts)
         fun assistant(content: String, toolCalls: List<QvacToolCall> = emptyList()) =
             QvacMessage("assistant", content, toolCalls = toolCalls)
@@ -122,6 +105,11 @@ data class QvacGenerationOptions(
     val presencePenalty: Double? = null,
     val repeatPenalty: Double? = null,
     val reasoningBudget: Long? = null,
+    /**
+     * Reasoning effort level for this request: "minimal", "low", "medium", "high", "xhigh" or "max".
+     * Each model supports only some levels.
+     */
+    val reasoningEffort: String? = null,
 )
 
 sealed interface QvacResponseFormat {
@@ -612,7 +600,6 @@ private fun CompletionStreamResponseEventsItemCompletionStatsStats.toCompletionS
         raw = raw,
     )
 
-@Suppress("DEPRECATION")
 private fun QvacMessage.toStreamItem() = CompletionStreamRequestHistoryItem(
     role = role,
     content = if (parts.isEmpty()) {
@@ -620,8 +607,6 @@ private fun QvacMessage.toStreamItem() = CompletionStreamRequestHistoryItem(
     } else {
         CompletionStreamRequestHistoryItemContent.Variant2(parts.map { it.toWire() })
     },
-    attachments = attachments.takeIf { it.isNotEmpty() }
-        ?.map { CompletionStreamRequestHistoryItemAttachmentsItem(path = it.path) },
     toolCalls = toolCalls.takeIf { it.isNotEmpty() }?.map { call ->
         CompletionStreamRequestHistoryItemToolCallsItem(id = call.id, name = call.name, arguments = call.arguments)
     },
@@ -648,6 +633,9 @@ private fun QvacGenerationOptions.toStreamParams() = CompletionStreamRequestGene
     presencePenalty = presencePenalty,
     repeatPenalty = repeatPenalty,
     reasoningBudget = reasoningBudget,
+    reasoningEffort = reasoningEffort?.let {
+        wireEnum<CompletionStreamRequestGenerationParamsReasoningEffort>("reasoningEffort", it)
+    },
 )
 
 private fun QvacKvCache.toWire(): CompletionStreamRequestKvCache = when (this) {

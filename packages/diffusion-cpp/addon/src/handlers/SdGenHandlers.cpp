@@ -206,6 +206,16 @@ const SdGenHandlersMap SD_GEN_HANDLERS = {
     // -- img2img
     // -----------------------------------------------------------------
 
+    {"init_image_mode",
+     [](SdGenConfig& c, const picojson::value& v) {
+       const auto mode = requireStr(v, "init_image_mode");
+       if (mode != "initial" && mode != "reference")
+         throw StatusError(
+             general_error::InvalidArgument,
+             "init_image_mode must be 'initial' or 'reference'");
+       c.initImageMode = mode;
+     }},
+
     {"strength",
      [](SdGenConfig& c, const picojson::value& v) {
        c.strength = requireRange(v, "strength", 0.0f, 1.0f);

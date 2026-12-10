@@ -44,6 +44,7 @@ import { MobileTtsExecutor } from './executors/tts-executor.js'
 import { DownloadExecutor } from '../shared/executors/download-executor.js'
 import { MobileDownloadResilienceExecutor } from './executors/download-resilience-executor.js'
 import { LifecycleExecutor } from '../shared/executors/lifecycle-executor.js'
+import { ReadinessExecutor } from '../shared/executors/readiness-executor.js'
 import { SystemResourcesExecutor } from '../shared/executors/system-resources-executor.js'
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { MobileCancellationExecutor } from './executors/cancellation-executor.js'
@@ -186,6 +187,16 @@ async function resolveBatchMediaPath(inputPath: string) {
   return await resolveBundledAssetUri(assetModule)
 }
 
+async function createScratchDirectory(indexId: string) {
+  const { Directory, Paths } = await import('expo-file-system')
+  const directory = new Directory(Paths.cache, `qvac-e2e-${indexId}`)
+  directory.create()
+  return {
+    path: decodeURIComponent(directory.uri.replace(/^file:\/\//, '')),
+    remove: () => directory.delete()
+  }
+}
+
 export async function bootstrap(filteredTests?: TestDefinition[]) {
   await ensureMobileE2EConfig(isResilienceOnlyRun(filteredTests))
 
@@ -215,7 +226,7 @@ export const executor = createExecutor({
     new EmbeddingGemma2Executor(resources, resolveTableAsset),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
     new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
     new WrongModelExecutor(resources),
@@ -241,6 +252,7 @@ export const executor = createExecutor({
     new MobileDownloadResilienceExecutor(resolveBakedMqttHost()),
     new DownloadExecutor(),
     new LifecycleExecutor(resources),
+    new ReadinessExecutor(resources),
     new RpcServerExecutor(),
     new SystemResourcesExecutor(Platform.OS),
     new ConfigExecutor(),

@@ -65,7 +65,8 @@ runs:
         echo "Prebuild reuse hit: $HIT"
     - name: Re-publish reused prebuilds for downstream jobs
       if: steps.reuse.outputs.hit == 'true'
-      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
+        if-no-files-found: warn
         name: ${{ inputs.artifact-name }}
         path: cached-prebuilds

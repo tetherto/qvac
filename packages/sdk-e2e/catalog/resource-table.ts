@@ -83,8 +83,20 @@ export const RESOURCE_TABLE: ResourceTable = {
   'decision-parity': {
     constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision',
-    // Keep these short question/state sequences in separate forward passes for numerical parity.
-    config: { device: 'cpu', flashAttention: 'off', batchSize: 64 }
+    // One slot runs a batch's states one after another, as separate calls do.
+    config: { device: 'cpu', parallel: 1 }
+  },
+
+  // The registry has no causal decision model that takes images, so these tests
+  // pin openjev and its projector, as the addon's own image tests do.
+  'decision-image': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision',
+    config: {
+      projectionModelSrc:
+        'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf'
+    }
   },
 
   embeddings: {
@@ -179,6 +191,15 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { ctxSize: 4096, tools: true }
   },
 
+  // Pythonic tool calls (LFM2): the `llm-dspark` file, so no leg downloads more.
+  'tools-pythonic': {
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    type: 'llamacpp-completion',
+    config: { ctxSize: 4096, tools: true }
+  },
+
   'tools-gemma4': {
     on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
     constant: { $const: 'GEMMA4_2B_MULTIMODAL_Q4_K_M' },
@@ -213,7 +234,7 @@ export const RESOURCE_TABLE: ResourceTable = {
 
   doctr: {
     on: ['desktop', 'electron', 'snap'],
-    constant: { $const: 'OCR_DOCTR' },
+    constant: { $const: 'OCR_DOCTR_RECOGNIZER' },
     type: 'ggml-ocr'
   },
 
@@ -589,33 +610,33 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   vision: {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-batch': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 2048,
       parallel: 2,
       imageNoUpscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-upscale': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
       ctxSize: 4096,
       imageNoUpscale: 'off',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 

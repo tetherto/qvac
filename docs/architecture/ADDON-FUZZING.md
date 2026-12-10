@@ -137,9 +137,11 @@ Two consequences for fuzzing, both important:
   avoids the boundary entirely.
 - **Targets that genuinely need the runtime** (e.g. a GGUF loader that calls
   into ggml/gguf through fabric) pay the same limited-ASan cost as `addon-test`,
-  run with the same relaxed `ASAN_OPTIONS`, and give up leak findings — unless a
-  dedicated fuzz job builds an ASan-instrumented fabric
-  (`QVAC_FABRIC_ASAN=1` → shared libc++), which the npm prebuild does not ship.
+  run with the same relaxed `ASAN_OPTIONS`, and give up leak findings.
+  Fully ASan-instrumented Fabric/shared-core builds are currently unsupported;
+  `QVAC_FABRIC_ASAN=1` fails configuration. Use standalone targets for full
+  ASan + LSan coverage. Instrumenting the shared core and its runtime together
+  requires separate build and packaging support.
 
 ### 4. Toolchain and CI already favor clang + libFuzzer
 

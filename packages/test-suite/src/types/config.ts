@@ -172,7 +172,16 @@ const externalConsumerSchema = z.object({
     .describe(
       'bridge: the framework drives the client over stdin/stdout and owns MQTT. ' +
         'mqtt: the client speaks the consumer protocol to the broker itself (an app on a device); ' +
-        'the framework only starts it, with the run in its environment'
+        'the framework starts it with the run in its environment'
+    ),
+
+  memory: z
+    .enum(['process', 'client'])
+    .optional()
+    .describe(
+      'Who samples app memory. process: the framework samples the RSS of its process tree, client ' +
+        'included. client: the client publishes qvac/app-memory itself (mqtt mode only). ' +
+        'Defaults to process for bridge and client for mqtt'
     ),
 
   interpreter: z.string().describe('Executable that runs the client (e.g., ".venv/bin/python")'),
