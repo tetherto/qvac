@@ -14,7 +14,9 @@ numbers are free on both sides — `@qvac/sdk` 0.19.4 may depend on
 (`qvac-sdk-kotlin-runtime`) are both generated from `@qvac/sdk` at build time
 and track the SDK's version. Nothing generated is committed. The Python package
 reads its version from `packages/sdk/package.json`; the Kotlin runtime's
-`package.json` pins it and needs the bump in Step 3.
+`package.json` pins it and needs the bump in Step 3. `packages/sdk-swift` is
+generated the same way and has no version of its own: its release takes the
+SDK's version, so it needs no bump.
 
 ## The engine is published first
 
