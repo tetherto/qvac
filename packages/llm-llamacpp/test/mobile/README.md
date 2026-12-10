@@ -29,17 +29,21 @@ There is **no separate `test.cjs` file** and the addon no longer takes a `Loader
 (`mobile-tests.yml`, run by dispatch) reads **only** the `android` and `ios`
 keys, and every group under them runs.
 
-The sibling `androidWeekly` / `iosWeekly` keys are **not run by CI**. The
-heavier/slower tests (both OCR tests, the Elephant + HighResAurora image
-functional tests, and the full `vlmPerf{Gemma4,Qwen35}` perf groups) live
-there to keep the dispatched runs fast; to run one in CI, move its entry into
-the `android`/`ios` sections.
+The sibling `androidWeekly` / `iosWeekly` keys are run only by the weekend
+workflow (`weekend-mobile-test-llm-llamacpp.yml`). The heavier/slower tests
+(Unlimited OCR, the Elephant + HighResAurora image functional tests, and the
+`vlmPerf{Gemma4,Qwen35}` perf groups) live there to keep the dispatched runs
+fast; to run one on dispatch, move its entry into the `android`/`ios` sections.
+Tests that always skip on a phone stay out of every group, so the weekend
+report shows no expected skips.
 
 Every generated runner must appear in a group, and every group must name a
 generated runner. Coverage is pooled across each OS family's daily and weekly
 maps, but each platform must keep its own daily `android`/`ios` map because
-Device Farm reads only those keys. Benchmark shards are scheduled through their dedicated workflow, while
-the MoE finetuning test is desktop-only, so neither is required here. These
+Device Farm reads only those keys. Benchmark shards are scheduled through their dedicated workflow, and
+desktop-only runners (`DESKTOP_ONLY`, e.g. MoE finetuning, LightON OCR, the
+multi-image prompt test) and per-platform skips (`PLATFORM_SKIPS`, Android
+aurora perf) are not required here. These
 rules live in `scripts/lib/validate-test-groups.js` and are enforced by
 `npm run test:mobile:validate` through `npm run test:unit`; they are deliberately
 outside the generator because that also runs before desktop integration tests.
