@@ -1,0 +1,88 @@
+@qvac/llm-llamacpp 0.77.0, Inkling-2-Mini-UD-Q4_K_M.gguf
+
+What is the capital of Australia? Answer in one sentence.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 2  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 3  "What is the capital of Australia? Answer in one sentence."  (no text block)
+        raw: "{\"title\":\"What is the capital of Australia? Answer in one sentence.\"}"
+  PASS  grammar + opener seed 1  "Capital of Australia"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Capital of Australia\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "Capital of Australia Question"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Capital of Australia Question\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "Capital of Australia — One Sentence"
+        raw: "<|message_model|><|content_text|>{\"title\":\"Capital of Australia — One Sentence\"}<|end_message|>"
+
+Write a Python function that returns the n-th Fibonacci number iteratively, with a short docstring. Reply with only the code.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 2  "..."  (no text block, not about the message)
+        raw: "{\n\n  \"title\": \"...\"\n}"
+  FAIL  json_schema      seed 3  "title"  (no text block, not about the message)
+        raw: "{\"title\":\"title\"}"
+  PASS  grammar + opener seed 1  "Iterative Fibonacci Function"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Iterative Fibonacci Function\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "Iterative Fibonacci Function"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Iterative Fibonacci Function\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "Iterative Fibonacci Function Request"
+        raw: "<|message_model|><|content_text|>{\"title\":\"Iterative Fibonacci Function Request\"}<|end_message|>"
+
+Search the web for who won the 2026 Nobel Prize in Literature, and tell me in one sentence with the source.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\": \"...\"}"
+  FAIL  json_schema      seed 2  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 3  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  PASS  grammar + opener seed 1  "2026 Nobel Prize in Literature Search"
+        raw: "<|message_model|><|content_text|>{\"title\":\"2026 Nobel Prize in Literature Search\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "2026 Nobel Prize in Literature Search"
+        raw: "<|message_model|><|content_text|>{\"title\":\"2026 Nobel Prize in Literature Search\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "2026 Nobel Prize Literature Query"
+        raw: "<|message_model|><|content_text|>{\"title\":\"2026 Nobel Prize Literature Query\"}<|end_message|>"
+
+Count from 1 to 300, one number per line, nothing else.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\": \"...\"}"
+  FAIL  json_schema      seed 2  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 3  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  PASS  grammar + opener seed 1  "Counting from 1 to 300 Request"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Counting from 1 to 300 Request\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "Counting sequence request"
+        raw: "<|message_model|><|content_text|>{\"title\":\"Counting sequence request\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "Counting from 1 to 300"
+        raw: "<|message_model|><|content_text|>{\"title\":\"Counting from 1 to 300\"}<|end_message|>"
+
+Write a story of about 300 words about a lighthouse keeper who finds a message in a bottle.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\": \"...\"}"
+  FAIL  json_schema      seed 2  "metadata"  (no text block, not about the message)
+        raw: "{\"title\":\"metadata\"}"
+  FAIL  json_schema      seed 3  "name of the message"  (no text block, not about the message)
+        raw: "{\"title\":\"name of the message\"}"
+  PASS  grammar + opener seed 1  "Lighthouse Keeper Finds Message in Bottle"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Lighthouse Keeper Finds Message in Bottle\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "The Lighthouse Keeper's Bottle"
+        raw: "<|message_model|><|content_text|>{\"title\": \"The Lighthouse Keeper's Bottle\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "The Lighthouse Message"
+        raw: "<|message_model|><|content_text|>{\"title\":\"The Lighthouse Message\"}<|end_message|>"
+
+Plan a three-day trip to Kyoto in April for two people on a mid-range budget.
+  FAIL  json_schema      seed 1  "..."  (no text block, not about the message)
+        raw: "{\"title\":\"...\"}"
+  FAIL  json_schema      seed 2  "..."  (no text block, not about the message)
+        raw: "{\n  \"title\": \"...\"\n}"
+  FAIL  json_schema      seed 3  "string"  (no text block, not about the message)
+        raw: "{\"title\":\"string\" }"
+  PASS  grammar + opener seed 1  "Mid-Range Kyoto April Trip Planning"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Mid-Range Kyoto April Trip Planning\"}<|end_message|>"
+  PASS  grammar + opener seed 2  "Kyoto April Trip Planning"
+        raw: "<|message_model|><|content_text|>{\"title\": \"Kyoto April Trip Planning\"}<|end_message|>"
+  PASS  grammar + opener seed 3  "Three-Day Kyoto Itinerary for Two"
+        raw: "<|message_model|><|content_text|>{\"title\":\"Three-Day Kyoto Itinerary for Two\"}<|end_message|>"
+
+json_schema      opens a text block: 0 of 18   title about the message: 1 of 18
+grammar + opener opens a text block: 18 of 18   title about the message: 18 of 18
