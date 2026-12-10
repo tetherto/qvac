@@ -6,7 +6,13 @@
 
 import fs from 'bare-fs'
 import type Buffer from 'bare-buffer'
-import { registerPlugin, loadModel, classify, unloadModel } from '@qvac/inference'
+import {
+  registerPlugin,
+  loadModel,
+  classify,
+  unloadModel,
+  MOBILENETV3_3CLASS_V3_FP16
+} from '@qvac/inference'
 import { classificationPlugin } from '@qvac/inference/ggml-classification/plugin'
 
 registerPlugin(classificationPlugin)
@@ -16,7 +22,7 @@ if (!imagePath) {
   console.error('Usage: bare examples/classify.ts <image-file>')
 } else {
   try {
-    const modelId = await loadModel({ modelType: 'ggml-classification' })
+    const modelId = await loadModel({ modelSrc: MOBILENETV3_3CLASS_V3_FP16 })
     console.log(`▸ Model loaded: ${modelId}`)
 
     const image = fs.readFileSync(imagePath) as Buffer
