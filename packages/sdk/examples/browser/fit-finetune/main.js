@@ -103,7 +103,7 @@ function fillRegistryPicker(choices, onPick) {
   const select = $('#model-registry')
   const none = document.createElement('option')
   none.value = ''
-  none.textContent = `Choose one of ${choices.length} registry models up to 4 GB`
+  none.textContent = `Choose one of ${choices.length} trainable registry models up to 4 GB`
   select.append(none)
   for (const [index, choice] of choices.entries()) {
     const option = document.createElement('option')
@@ -116,8 +116,32 @@ function fillRegistryPicker(choices, onPick) {
   })
 }
 
+// The registry models finetune() can train, as the fine-tuning docs list them: most
+// others have a quantization or architecture the trainer refuses.
+const TRAINABLE = new Set([
+  'QWEN3_600M_INST_Q4',
+  'QWEN3_1_7B_INST_Q4',
+  'QWEN3_1_7B_INST_Q4_SHARD',
+  'QWEN3_4B_INST_Q4_SHARD',
+  'QWEN3_5_0_8B_MULTIMODAL_Q8_0',
+  'QWEN3_5_2B_MULTIMODAL_Q8_0',
+  'GEMMA4_2B_MULTIMODAL_Q8_0',
+  'MEDGEMMA_4B_IT_Q8_0',
+  'MEDGEMMA_4B_IT_Q8_0_SHARD',
+  'HEALTHCARE_1_7B_MEDICAL_Q8_0',
+  'HEALTHCARE_4B_MEDICAL_Q8_0',
+  'MOE_35B_INST_Q8_0',
+  'TRANSLATEPSY_AFRISLM_0_8B_TRANSLATION_Q8_0',
+  'TRANSLATEPSY_AFRISLM_2B_TRANSLATION_Q8_0',
+  'TRANSLATEPSY_AFRISLM_4B_TRANSLATION_Q8_0',
+  'BITNET_0_7B_BASE_TQ2_0',
+  'BITNET_1B_BASE_TQ2_0',
+  'BITNET_B1_58_3B_BASE_TQ2_0'
+])
+const isTrainable = (model) => TRAINABLE.has(model.name)
+
 const registryChoices = browserModels
-  .filter((model) => !isProjector(model) && !isDraft(model))
+  .filter((model) => !isProjector(model) && !isDraft(model) && isTrainable(model))
   .map((model) => ({
     label: `${model.name} · ${sizeLabel(model.expectedSize)}`,
     model: registrySource(model)
