@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,9 +22,23 @@ struct FitDevice {
   double totalBytes;
 };
 
+// The ACE-Step VAE decoder's Core ML route and verdict
+// (tts_cpp::acestep::FitCoreml). The top-level status and rows already follow
+// the route the engine will take: the Core ML-inclusive projection for a
+// generated decoder, the ggml one under memory-degrade.
+struct FitCoreml {
+  std::string route; // "generate" | "none"
+  bool fits;         // the Core ML-inclusive verdict
+  double bytes;      // the decoder's envelope, with its margin
+  bool validated;    // the envelope was measured for the resolved units
+  std::string disabledReason; // "memory" under memory-degrade, else empty
+  bool ggmlOnlyFits;
+};
+
 struct FitResult {
   std::string status;
   std::vector<FitDevice> devices;
+  std::optional<FitCoreml> coreml;
 };
 
 // The PCI bus ID when the backend reports one, so the same GPU matches across
@@ -75,9 +90,10 @@ inline FitDevice fitDevice(
 }
 
 // A load the fitter could not measure would still start, so it is unknown:
-// MiniMax with Core ML stages, which have no memory estimate, and a failed
-// measurement. A request or model file the fitter refuses rejects as an
-// invalid argument, and any other failure as an internal one.
+// MiniMax with Core ML stages and an ACE-Step VAE with a prebuilt Core ML
+// sidecar, which have no memory estimate, and a failed measurement. A request
+// or model file the fitter refuses rejects as an invalid argument, and any
+// other failure as an internal one.
 inline FitResult unsizedOrThrow(const std::string& reason) {
   if (reason == "coreml-memory-estimate-unavailable" ||
       reason == "measurement-failed") {
@@ -103,6 +119,16 @@ appendExtraDevices(FitResult& result, const tts_cpp::acestep::FitResult& fit) {
         pool.free_bytes,
         pool.total_bytes));
   }
+}
+
+inline FitCoreml toFitCoreml(const tts_cpp::acestep::FitCoreml& fit) {
+  return {
+      fit.route,
+      fit.fits,
+      static_cast<double>(fit.bytes),
+      fit.validated,
+      fit.disabled_reason,
+      fit.ggml_only_fits};
 }
 
 // One row per device pool the pipeline peaks on, then the host CPU, which holds

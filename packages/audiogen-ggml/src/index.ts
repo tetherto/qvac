@@ -38,6 +38,16 @@ import {
   type OutputFormat
 } from './lib/audio-format'
 import { ERR_CODES, QvacErrorAudioGen } from './error'
+import {
+  firstAcestepOnlyCoremlKey,
+  resolveCoremlOptions,
+  type AudiogenCoremlComputeUnits,
+  type AudiogenCoremlConfig,
+  type AudiogenCoremlGroupResult,
+  type AudiogenCoremlStatus,
+  type AudiogenVaeBackend,
+  type NativeCoremlOptions
+} from './lib/coreml'
 
 export const ENGINE_ACESTEP = 'acestep'
 export const ENGINE_MINIMAX = 'minimax'
@@ -85,8 +95,12 @@ export interface AudioGenFiles {
   vaeModel?: string
 }
 
-/** Runtime knobs handed to the native engine. */
-export interface AudioGenRuntimeConfig {
+/**
+ * Runtime knobs handed to the native engine. The `coreml*` keys of
+ * `AudiogenCoremlConfig` are the ACE-Step VAE decoder's Core ML sidecar;
+ * MiniMax rejects them, except `coremlComputeUnits`.
+ */
+export interface AudioGenRuntimeConfig extends Omit<AudiogenCoremlConfig, 'coremlComputeUnits'> {
   /** 0 = engine auto-picks per DiT architecture (turbo 8 / sft 50). */
   inferenceSteps?: number
   /** MiniMax flow classifier-free guidance scale; 0 uses the model default. */
@@ -107,8 +121,13 @@ export interface AudioGenRuntimeConfig {
   device?: AudiogenMinimaxDevice
   /** MiniMax only: compiled full Core ML profile directory on the inference host (macOS 15+). */
   coremlProfileDir?: string
-  /** MiniMax only: explicit Core ML device policy; requires coremlProfileDir. */
-  coremlComputeUnits?: AudiogenMinimaxCoreMLComputeUnits
+  /**
+   * ACE-Step: the VAE decoder's compute units (`all`, `cpu_and_ane`,
+   * `cpu_and_gpu`, `cpu_only`; default the template's `all`). MiniMax: the
+   * explicit Core ML device policy (`CPU_ONLY`, `CPU_AND_GPU`, `CPU_AND_NE`,
+   * `ALL`); requires coremlProfileDir.
+   */
+  coremlComputeUnits?: AudiogenCoremlComputeUnits | AudiogenMinimaxCoreMLComputeUnits
   /** MiniMax only: compiled conditioner .mlmodelc; the remaining stages use device/useGPU. */
   coremlConditionerPath?: string
   /** ACE-Step primary backend name or device name; empty/auto preserves native selection. */
@@ -518,6 +537,18 @@ export interface AudiogenStats {
    * (`AudiogenPcmChunk.metadata`). Absent for `understand()` and MiniMax.
    */
   metadata?: AudiogenGenerationMetadata
+  /**
+   * ACE-Step: what the run's VAE decode ran on: `ggml`, a Core ML label
+   * (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`), or `mixed` when
+   * the decodes of an edit plan differed. Absent for `understand()` and
+   * MiniMax.
+   */
+  vaeBackend?: AudiogenVaeBackend
+  /**
+   * ACE-Step: true when a decode ran on ggml only because the Core ML
+   * sidecar was not ready yet (still generating, compiling or loading).
+   */
+  coremlPending?: boolean
 }
 
 /** Options accepted by `understand()`. */
@@ -599,6 +630,8 @@ interface NativeAudiogenData {
   lyricsScore?: number
   lrc?: string
   metadata?: AudiogenGenerationMetadata
+  vaeBackend?: string
+  coremlPending?: boolean
   qualityScore?: number
   progressStage?: string
   progressStep?: number
@@ -945,14 +978,17 @@ function validateAcestepOptions(files: AudioGenFiles, config: AudioGenRuntimeCon
     throw invalidInput('ACE-Step does not accept device (use useGPU and nGpuLayers)')
   }
   validateRuntimeStrings(config)
-  if (
-    config.coremlConditionerPath !== undefined ||
-    config.coremlProfileDir !== undefined ||
-    config.coremlComputeUnits !== undefined
-  ) {
-    throw invalidInput(
-      'coremlConditionerPath, coremlProfileDir and coremlComputeUnits are MiniMax-only options'
-    )
+  if (config.coremlConditionerPath !== undefined || config.coremlProfileDir !== undefined) {
+    throw invalidInput('coremlConditionerPath and coremlProfileDir are MiniMax-only options')
+  }
+}
+
+/** The VAE decoder's native Core ML options; see `resolveCoremlOptions`. */
+function resolveAcestepCoreml(config: AudioGenRuntimeConfig): NativeCoremlOptions {
+  try {
+    return resolveCoremlOptions(config)
+  } catch (error) {
+    throw invalidInput(errorMessage(error))
   }
 }
 
@@ -985,6 +1021,12 @@ function validateMinimaxCoreMLConfig(config: AudioGenRuntimeConfig): void {
 
 function validateMinimaxConfig(config: AudioGenRuntimeConfig): void {
   validateRuntimeStrings(config)
+  const acestepKey = firstAcestepOnlyCoremlKey(config)
+  if (acestepKey !== undefined) {
+    throw invalidInput(
+      `${acestepKey} is an ACE-Step option (MiniMax takes coremlProfileDir, coremlComputeUnits and coremlConditionerPath)`
+    )
+  }
   if (
     config.backend !== undefined ||
     config.lmBackend !== undefined ||
@@ -1230,6 +1272,8 @@ export class AudioGen {
   private _cancelTerminalResolve: (() => void) | null
   private _lastUnderstand: AudiogenUnderstandResult | undefined
   private _lastMetadata: AudiogenGenerationMetadata | undefined
+  private _lastVaeBackend: AudiogenVaeBackend | undefined
+  private _lastCoremlPending: boolean | undefined
 
   constructor(options: AudioGenOptions = {}) {
     this._logger = new QvacLogger(options.logger)
@@ -1285,7 +1329,8 @@ export class AudioGen {
         dumpStagesDir: config.dumpStagesDir,
         nGpuLayers: requireFiniteNumber(config.nGpuLayers ?? 99, 'nGpuLayers', true),
         threads,
-        backendsDir
+        backendsDir,
+        ...resolveAcestepCoreml(config)
       }
     }
 
@@ -1464,6 +1509,8 @@ export class AudioGen {
     this._lastLrc = undefined
     this._lastUnderstand = undefined
     this._lastMetadata = undefined
+    this._lastVaeBackend = undefined
+    this._lastCoremlPending = undefined
     const response = this._job.start() as QvacResponse<AudiogenOutputChunk>
     let accepted: boolean
     try {
@@ -1689,6 +1736,37 @@ export class AudioGen {
     }
   }
 
+  /**
+   * The ACE-Step VAE decoder's Core ML status: the cache directory, whether
+   * this host and build can generate, and the decoder's state, route,
+   * compute units, label, warm hint, timings and error. `null` for MiniMax.
+   * Called during `load()`, it resolves once the load finishes. Throws when
+   * nothing is loaded.
+   */
+  async getCoremlStatus(): Promise<AudiogenCoremlStatus | null> {
+    return this._readCoremlJson<AudiogenCoremlStatus>((addon) => addon.coremlStatus())
+  }
+
+  /**
+   * The result of the Core ML group `load()` issued: with
+   * `coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the VAE
+   * decoder was generated (when needed), loaded and warmed before `load()`
+   * returned. `null` for MiniMax. Throws when nothing is loaded.
+   */
+  async getCoremlConstruction(): Promise<AudiogenCoremlGroupResult | null> {
+    return this._readCoremlJson<AudiogenCoremlGroupResult>((addon) =>
+      addon.coremlConstruction()
+    )
+  }
+
+  private async _readCoremlJson<T>(
+    read: (addon: AudioGenInterface) => Promise<string>
+  ): Promise<T | null> {
+    if (this._engineType === ENGINE_MINIMAX) return null
+    const json = await read(this._requireAddon())
+    return json.length === 0 ? null : (JSON.parse(json) as T)
+  }
+
   async unload(): Promise<void> {
     await this._stop(new QvacErrorAudioGen({ code: ERR_CODES.MODEL_UNLOADED }))
   }
@@ -1814,6 +1892,9 @@ export class AudioGen {
       this._lastLrc = typeof d.lrc === 'string' ? d.lrc : undefined
       this._lastMetadata =
         typeof d.metadata === 'object' && d.metadata !== null ? d.metadata : undefined
+      this._lastVaeBackend =
+        typeof d.vaeBackend === 'string' ? (d.vaeBackend as AudiogenVaeBackend) : undefined
+      this._lastCoremlPending = typeof d.coremlPending === 'boolean' ? d.coremlPending : undefined
       this._job.output({
         outputArray: d.outputArray,
         sampleRate: d.sampleRate ?? 0,
@@ -1859,7 +1940,11 @@ export class AudioGen {
         ...(this._lastLrc !== undefined ? { lrc: this._lastLrc } : {}),
         ...(typeof d.qualityScore === 'number' ? { qualityScore: d.qualityScore } : {}),
         ...(this._lastUnderstand !== undefined ? { understand: this._lastUnderstand } : {}),
-        ...(this._lastMetadata !== undefined ? { metadata: this._lastMetadata } : {})
+        ...(this._lastMetadata !== undefined ? { metadata: this._lastMetadata } : {}),
+        ...(this._lastVaeBackend !== undefined ? { vaeBackend: this._lastVaeBackend } : {}),
+        ...(this._lastCoremlPending !== undefined
+          ? { coremlPending: this._lastCoremlPending }
+          : {})
       }
       this._job.end(stats, stats)
     }
@@ -1906,6 +1991,7 @@ export { encodePcm, pcmToWav, SUPPORTED_FORMATS as OUTPUT_FORMATS } from './lib/
 export type { OutputFormat, EncodeOptions, EncodedAudio } from './lib/audio-format'
 export { assessFit } from './lib/fit'
 export type {
+  AudiogenFitCoreml,
   AudiogenFitRequest,
   AudiogenFitResult,
   AudiogenFitStatus,
@@ -1913,6 +1999,19 @@ export type {
   AudiogenFitStats
 } from './lib/fit'
 export { ERR_CODE_RANGE, ERR_CODES, QvacErrorAudioGen } from './error'
+export type {
+  AudiogenCoremlComputeUnits,
+  AudiogenCoremlConfig,
+  AudiogenCoremlGenerate,
+  AudiogenCoremlGroupResult,
+  AudiogenCoremlOptions,
+  AudiogenCoremlPrewarm,
+  AudiogenCoremlSlotStatus,
+  AudiogenCoremlStatus,
+  AudiogenCoremlUse,
+  AudiogenCoremlWait,
+  AudiogenVaeBackend
+} from './lib/coreml'
 export { AudioEditOperationType, RepaintMode } from './audiogen'
 
 export type {

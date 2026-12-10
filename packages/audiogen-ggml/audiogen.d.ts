@@ -1,4 +1,9 @@
-export interface AudioGenConfigurationParams {
+import type { NativeCoremlOptions } from './lib/coreml';
+/**
+ * ACE-Step adds the VAE decoder's resolved Core ML keys (see lib/coreml.js);
+ * `coremlComputeUnits` is either engine's.
+ */
+export interface AudioGenConfigurationParams extends Partial<Omit<NativeCoremlOptions, 'coremlComputeUnits'>> {
     engineType?: string;
     modelDir?: string;
     textEncModelPath?: string;
@@ -99,6 +104,10 @@ export interface AudioGenBinding {
     runJob(handle: object | null, data: AudioGenJobData): boolean | Promise<boolean>;
     cancel(handle: object | null): Promise<void>;
     destroyInstance(handle: object): Promise<void> | void;
+    /** ACE-Step VAE decoder Core ML status JSON; empty for MiniMax or before a load. */
+    coremlStatus(handle: object | null): Promise<string>;
+    /** ACE-Step construction-group result JSON; empty for MiniMax or before a load. */
+    coremlConstruction(handle: object | null): Promise<string>;
 }
 /** An interface between the Bare addon in C++ and the JS runtime. */
 export declare class AudioGenInterface {
@@ -108,5 +117,7 @@ export declare class AudioGenInterface {
     activate(): Promise<void>;
     runJob(data: AudioGenJobData): Promise<boolean>;
     cancel(): Promise<void>;
+    coremlStatus(): Promise<string>;
+    coremlConstruction(): Promise<string>;
     destroyInstance(): Promise<void>;
 }

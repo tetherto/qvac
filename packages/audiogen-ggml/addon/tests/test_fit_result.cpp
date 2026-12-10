@@ -66,6 +66,30 @@ TEST(FitResult, CoreMLWithoutAnEstimateRemainsUnknown) {
   const auto result = toFitResult(fit);
   EXPECT_EQ(result.status, "unknown");
   EXPECT_TRUE(result.devices.empty());
+  EXPECT_FALSE(result.coreml.has_value());
+}
+
+TEST(FitResult, CoreMLVerdictCarriesTheGeneratedRouteAndDegrade) {
+  tts_cpp::acestep::FitCoreml coreml;
+  coreml.route = "generate";
+  coreml.fits = false;
+  coreml.bytes = 512;
+  coreml.validated = true;
+  coreml.disabled_reason = "memory";
+  coreml.ggml_only_fits = true;
+  const FitCoreml result = toFitCoreml(coreml);
+  EXPECT_EQ(result.route, "generate");
+  EXPECT_FALSE(result.fits);
+  EXPECT_EQ(result.bytes, 512);
+  EXPECT_TRUE(result.validated);
+  EXPECT_EQ(result.disabledReason, "memory");
+  EXPECT_TRUE(result.ggmlOnlyFits);
+
+  const FitCoreml none = toFitCoreml(tts_cpp::acestep::FitCoreml{});
+  EXPECT_EQ(none.route, "none");
+  EXPECT_TRUE(none.fits);
+  EXPECT_EQ(none.bytes, 0);
+  EXPECT_TRUE(none.disabledReason.empty());
 }
 
 } // namespace
