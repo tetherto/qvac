@@ -35,6 +35,7 @@ export const PACKAGES = [
   'asr-ggml',
   'tts-ggml',
   'audiogen-ggml',
+  'diffusion-cpp',
   'bci-whispercpp',
   'llm-llamacpp',
   'embed-llamacpp',
