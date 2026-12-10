@@ -7,7 +7,7 @@ They cover the CLI commands and the served HTTP API — both in-process (Fastify
 ## Run
 
 ```bash
-npm run test:e2e:js            # full suite (serial — see Concurrency)
+npm run test:e2e:js            # full suite (see Concurrency)
 npm run test:e2e:js:coverage   # + node:test built-in coverage, scoped to src/
 ```
 
@@ -65,7 +65,7 @@ test/e2e/
   openai/             /v1/* route tests, in-process & modelless
     *-validation.test.ts, models, models-catalog, audio-*
   cli/                commands, serve lifecycle & flag behavior (spawned binary)
-  model/              everything that loads a real model — runs serially (see below)
+  model/              everything that loads a real model
     real-model.test.ts            in-process: LLM / embed / whisper
     model-lifecycle.test.ts       in-process: model unload
     streaming-transport.test.ts   spawned server: real-socket streaming + cancel
@@ -83,18 +83,16 @@ test/e2e/
 
 ## Concurrency
 
-Test files run in parallel by default (node:test spawns a process per file). The
-modelless validation, command, and spawned-binary tests have no shared state —
-each builds its own in-process server or spawns its own process on a free port in
-its own temp dir — so they run in parallel, as the first pass of `test:e2e:js`.
+`test:e2e:js` runs every file in one pass, three at a time
+(`--test-concurrency=3`; node:test spawns a process per file). No file shares
+state with another: each builds its own in-process server or spawns its own
+process on a free port in its own temp dir; model-loading files (`model/`) share
+only the model cache in `~/.qvac`. The fixed concurrency caps how many models and
+SDK workers load at once, the same on a developer machine as on a 4-vCPU CI
+runner, and lets one file's model download overlap another file's inference.
 
-The model-loading files (`model/`) run as a second, serial pass
-(`--test-concurrency=1`) as a precaution. Run in parallel they _may_ contend on
-the shared model cache in `~/.qvac` (cold on every CI run) or load several models
-
-- SDK workers at once; neither has been shown to actually break, so they're
-  serialized rather than risk flaky CI. If parallel model loads turn out to be
-  safe, the two passes can be merged into one.
+CI runs `test:e2e` alongside the unit tests (`parallel: true` on the nx
+`test:unit` target).
 
 Within a file, node:test runs tests in definition order, but no test depends on
 another's side effects — the destructive model-unload test has its own server, as
@@ -124,4 +122,4 @@ accepted trade-off for keeping zero coverage deps.
   if it needs inference). Reuse `assertError`, `multipart`, `collectSSE`, fixtures.
 - Exercising a command, an exit code, a real socket, or streaming-over-the-wire →
   spawned (`runCli` / `startCliServer` / `useSpawnedServer`).
-- If it loads a model, put it under `model/` so it runs in the serial pass.
+- If it loads a model, put it under `model/`.
