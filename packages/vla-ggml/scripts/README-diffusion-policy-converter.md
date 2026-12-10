@@ -112,7 +112,7 @@ diffusers 0.43.0, timm 1.0.31):
 
 The converter writes the `RandomCrop` ratio of `obs_encoder.transforms` as
 `vit.crop_ratio`, `0` when `transforms` is null (no crop), and refuses any other first
-transform. The dumps replace the transforms with Identity, so they feed the full frame
+transform or any later one other than `ColorJitter`. The dumps replace the transforms with Identity, so they feed the full frame
 to the ViT. UMI applies its `RandomCrop` (ratio 0.95, then `Resize(224,
 antialias=True)`) and `ColorJitter` at eval too. The port takes the crop from the
 center at `vit.crop_ratio`, `DP_CROP_RATIO` (0.95) for a GGUF converted before that key

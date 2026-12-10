@@ -93,6 +93,23 @@ NO_CROP_RATIO = 0.0
 # A first transform TimmObsEncoder would apply but the runtime does not.
 RESIZE_TRANSFORM = {"_target_": "torchvision.transforms.Resize", "size": 224}
 OUT_OF_RANGE_CROP_RATIO = 1.5
+# A deterministic transform TimmObsEncoder would run after the crop but the runtime does not.
+NORMALIZE_TRANSFORM = {"_target_": "torchvision.transforms.Normalize",
+                       "mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5]}
+# The UMI workspace's jitter, which the runtime skips on purpose.
+COLOR_JITTER_TRANSFORM = {"_target_": "torchvision.transforms.ColorJitter",
+                          "brightness": 0.3, "contrast": 0.4, "saturation": 0.5, "hue": 0.08}
+UMI_CROP_TRANSFORM = {"type": "RandomCrop", "ratio": UMI_CROP_RATIO}
+# Calls the converter's crop_ratio on argv[2] (JSON transforms) with no checkpoint.
+CALL_CROP_RATIO = """
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("converter", sys.argv[1])
+converter = importlib.util.module_from_spec(spec)
+# @dataclass looks its module up in sys.modules.
+sys.modules["converter"] = converter
+spec.loader.exec_module(converter)
+print(repr(converter.crop_ratio({"transforms": json.loads(sys.argv[2])})))
+"""
 
 VARIANTS = {
     "vitl": {
@@ -233,6 +250,23 @@ class ConvertDiffusionPolicyTests(unittest.TestCase):
                 res = self.convert_vitb_with_edits([["obs_encoder.transforms", transforms]])
                 self.assertEqual(res.returncode, CONVERTER_REFUSAL, res.stdout + "\n" + res.stderr)
                 self.assertIn("obs_encoder.transforms", res.stderr)
+
+    def call_crop_ratio(self, transforms):
+        if deps_missing():
+            self.skipTest(PYTHON + " lacks converter deps")
+        return subprocess.run([PYTHON, "-c", CALL_CROP_RATIO, str(CONVERTER), json.dumps(transforms)],
+                              capture_output=True, text=True)
+
+    def test_color_jitter_after_crop_is_skipped(self):
+        res = self.call_crop_ratio([UMI_CROP_TRANSFORM, COLOR_JITTER_TRANSFORM])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(float(res.stdout.strip()), UMI_CROP_RATIO)
+
+    def test_other_transform_after_crop_aborts_naming_it(self):
+        res = self.call_crop_ratio([UMI_CROP_TRANSFORM, COLOR_JITTER_TRANSFORM, NORMALIZE_TRANSFORM])
+        self.assertEqual(res.returncode, CONVERTER_REFUSAL, res.stdout + "\n" + res.stderr)
+        self.assertIn("obs_encoder.transforms[2]", res.stderr)
+        self.assertIn("Normalize", res.stderr)
 
     def test_missing_unet_keys_take_umi_defaults(self):
         res = self.convert_vitb_with_edits([[k, None] for k in UMI_DEFAULTED_KEYS],

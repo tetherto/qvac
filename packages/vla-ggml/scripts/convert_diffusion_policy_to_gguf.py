@@ -330,13 +330,19 @@ def check_runtime_support(down_dims: list[int], step_dim: int, kernel_size: int,
                          f"[1, noise_scheduler.num_train_timesteps]")
 
 
+# Transforms TimmObsEncoder may run after the crop that the runtime skips on
+# purpose: ColorJitter is random noise, so a deterministic port leaves it out.
+SKIPPED_TRANSFORMS = {"torchvision.transforms.ColorJitter"}
+
+
 def crop_ratio(enc: dict[str, Any]) -> float:
     """vit.crop_ratio from obs_encoder.transforms, as TimmObsEncoder reads it.
 
     TimmObsEncoder turns a leading {type: RandomCrop, ratio} entry into
-    RandomCrop(int(side * ratio)) + Resize(side) and applies it at eval too. A null
-    list means no crop (0). Any other first entry is a transform the runtime does not
-    apply, so the conversion stops instead of writing a model that sees other frames.
+    RandomCrop(int(side * ratio)) + Resize(side), runs the remaining entries after it,
+    and applies all of them at eval too. A null list means no crop (0). Any other first
+    entry, or a later entry outside SKIPPED_TRANSFORMS, is a transform the runtime does
+    not apply, so the conversion stops instead of writing a model that sees other pixels.
     """
     transforms = enc.get("transforms")
     if not transforms:
@@ -348,6 +354,12 @@ def crop_ratio(enc: dict[str, Any]) -> float:
     ratio = float(first["ratio"])
     if not 0.0 < ratio <= 1.0:
         raise SystemExit(f"obs_encoder.transforms[0].ratio={ratio} must be in (0, 1]")
+    for i, t in enumerate(transforms[1:], start=1):
+        target = t.get("_target_") if isinstance(t, dict) else None
+        if target not in SKIPPED_TRANSFORMS:
+            raise SystemExit(f"obs_encoder.transforms[{i}] is not supported, the runtime does not "
+                             f"apply it; only {sorted(SKIPPED_TRANSFORMS)} may follow the crop; "
+                             f"got {t!r}")
     return ratio
 
 
