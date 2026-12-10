@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.43.0] - 2026-12-10
+
+### Added
+
+- Diffusion Policy, the UMI `DiffusionUnetTimmPolicy`: a CLIP ViT encoder, a 1D
+  conditional U-Net and a DDIM loop, loaded from a GGUF with
+  `general.architecture = "diffusion_policy"`
+  ([#6178](https://github.com/tetherto/qvac/pull/6178)). It takes no
+  instruction, so `tokens` and `mask` are empty. Frames are center-cropped by
+  the checkpoint's `vit.crop_ratio` (0.95 for UMI, and for a GGUF without the
+  key); `config.centerCrop: false` turns that off for frames already
+  cropped, and setting it on another architecture is `INVALID_CONFIG`.
+  `scripts/convert_diffusion_policy_to_gguf.py` converts a UMI checkpoint and
+  refuses image transforms the runtime does not apply.
+- MolmoAct2 and MolmoAct2-Think, loaded from a GGUF with
+  `general.architecture = "molmoact2"`
+  ([#6179](https://github.com/tetherto/qvac/pull/6179)). One GGUF carries
+  several robots as norm tags, picked with `config.embodiment` or
+  `setEmbodiment` by tag. `preprocessMolmoAct2Image()` builds the image
+  patches as the checkpoint's image processor does. Think decodes a depth map
+  before the actions: `hparams.depthReasoning` and `hparams.depthCodes`,
+  `lastDepthBins()`, `lastDepthCache()`, the `adaptiveDepth`, `depthImage` and
+  `depthCache` run inputs, and `stats.depth_ms`.
+  `scripts/convert_molmoact2_to_gguf.py` converts both, and
+  `npm run test:converter` runs its synthetic checkpoint tests.
+- `hparams.architecture`, the architecture the GGUF was loaded as (`smolvla`,
+  `pi05`, `groot`, `diffusion_policy`, `molmoact2`)
+  ([#6177](https://github.com/tetherto/qvac/pull/6177)).
+
+### Changed
+
+- A `noise` buffer given to any model must be `chunkSize * maxActionDim`
+  floats; a wrong length is now `INVALID_INPUT` from `run()` instead of
+  `INFERENCE_FAILED` from native for SmolVLA. The native side also checks each
+  image buffer's length against the hparams before inference, so a direct
+  binding call with a short buffer is rejected instead of over-reading
+  ([#6177](https://github.com/tetherto/qvac/pull/6177)).
+- `config.backendsDir` is ignored; `@qvac/fabric` discovers the backend modules
+  ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+
 ## [0.42.0] - 2026-12-08
 
 ### Changed
