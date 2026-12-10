@@ -237,6 +237,29 @@ function normalizeEmbodiment(
   return out;
 }
 
+const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
+
+// For models whose native infer() starts from the caller's noise: a missing or
+// empty buffer is rejected. The length is checked for every model in
+// validateRunInput. `why` finishes the message, saying what the model needs
+// the noise for.
+function requireNoise(
+  input: VlaModel.VlaRunInput,
+  architecture: string,
+  why: string,
+): void {
+  if (
+    !input.noise ||
+    !(input.noise instanceof Float32Array) ||
+    input.noise.length === 0
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${architecture} requires input.noise (Float32Array), ${why}`,
+    });
+  }
+}
+
 function validateRunInput(
   input: VlaModel.VlaRunInput,
   hparams: VlaModel.VlaHparams | null,
@@ -349,6 +372,25 @@ function validateRunInput(
       adds: "input.noise must be a Float32Array when provided",
     });
   }
+  // Mirrors the native exact-length check in VlaModel::runInternal for every
+  // model, so a wrong length is INVALID_INPUT instead of INFERENCE_FAILED.
+  // Missing or empty noise stays legal here: models that need it reject that
+  // in requireNoise below.
+  if (
+    input.noise instanceof Float32Array &&
+    input.noise.length > 0 &&
+    hparams &&
+    Number.isInteger(hparams.chunkSize) &&
+    Number.isInteger(hparams.maxActionDim)
+  ) {
+    const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+    if (input.noise.length !== expectedNoise) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+      });
+    }
+  }
 
   if (
     hparams &&
@@ -393,31 +435,9 @@ function validateRunInput(
         adds: `groot requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "groot requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Exact length guards the native memcpy against an OOB read: GrootModel::infer
-    // copies chunkSize*maxActionDim floats blindly from this buffer (no source-length
-    // check), so a short array reads adjacent heap memory into the action prior.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // GrootModel::infer copies chunkSize*maxActionDim floats blindly from this
+    // buffer, so a short array would read adjacent heap memory into the prior.
+    requireNoise(input, "groot", FLOW_MATCHING_NOISE);
   }
 
   if (hparams && hparams.stateInputMode === "discrete") {
@@ -445,31 +465,9 @@ function validateRunInput(
         adds: `pi05 requires tokens.length === ${hparams.tokenizerMaxLength} (got ${input.tokens.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "pi05 requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Same native-memcpy OOB guard as the groot branch: pi05 xT is action_horizon *
-    // action_dim floats, surfaced as chunkSize * maxActionDim (max_action_dim maps
-    // to action_dim for pi05), copied blindly from this buffer.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // pi05 xT is action_horizon * action_dim floats, surfaced as chunkSize *
+    // maxActionDim (max_action_dim maps to action_dim for pi05), copied blindly.
+    requireNoise(input, "pi05", FLOW_MATCHING_NOISE);
   }
 
   return { imgWidth, imgHeight };
@@ -964,6 +962,15 @@ namespace VlaModel {
   export import ERR_CODES = errorModule.ERR_CODES;
 
   export interface VlaHparams {
+    /**
+     * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
+     * `'groot'`). Each loader sets this name itself, so it is not the raw GGUF
+     * `general.architecture` value: an older SmolVLA GGUF that falls back to
+     * `model_type`, or has no architecture key, still reports `'smolvla'`. Use
+     * it to tell models apart where the input-mode fields are not enough.
+     * Optional for back-compat, older addon builds omit it.
+     */
+    architecture?: string;
     chunkSize: number;
     actionDim: number;
     maxActionDim: number;
