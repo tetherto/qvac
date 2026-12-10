@@ -52,7 +52,7 @@ jobs:
       publish_release: ${{ startsWith(github.ref_name, 'release-') }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -76,7 +76,7 @@ jobs:
         project: ${{ fromJSON(needs.select.outputs.projects) }}
     steps:
       - name: Checkout source and actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -103,17 +103,17 @@ jobs:
         row: ${{ fromJSON(needs.select.outputs.matrices).verify }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
       - name: Checkout source
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           path: src
           persist-credentials: "false"
       # As pr-checks runs it: the newest Node LTS, a workspace install, and the target through Nx.
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
@@ -198,13 +198,13 @@ jobs:
     steps:
       - if: matrix.row.meta.publish.maxTarballBytes
         name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
       - if: matrix.row.meta.publish.maxTarballBytes
         name: Checkout source
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           path: src
           persist-credentials: "false"
@@ -222,7 +222,7 @@ jobs:
           workdir: ${{ env.WORKDIR }}
           extra-dirs: ${{ join(matrix.row.meta.prebuildExtraDirs, ' ') }}
       - if: matrix.row.meta.publish.maxTarballBytes
-        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - if: matrix.row.meta.publish.maxTarballBytes
@@ -276,12 +276,12 @@ jobs:
       NPM_CONFIG_IGNORE_SCRIPTS: ${{ matrix.row.jsBuild && 'true' || 'false' }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
       - name: Checkout source
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           path: src
           persist-credentials: "false"
@@ -317,7 +317,7 @@ jobs:
           version: ${{ steps.notes.outputs.version }}
       # A JavaScript build compiles against the committed ranges from npm, as main's release builds did.
       - if: matrix.row.jsBuild
-        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - if: matrix.row.jsBuild
@@ -337,7 +337,7 @@ jobs:
           pnpm install --frozen-lockfile --filter .
           node scripts/ci/checks-source.mjs check published "$DIR" "$PROJECT" build
       # npm 11.5 or newer for OIDC trusted publishing; the newest Node LTS ships it.
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
           registry-url: https://registry.npmjs.org/
@@ -459,10 +459,10 @@ jobs:
       matrix:
         row: ${{ fromJSON(needs.select.outputs.matrices)['publish:post'] }}
     steps:
-      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0

@@ -79,7 +79,7 @@ jobs:
             if [ -n "$trimmed" ]; then echo "::add-mask::$trimmed"; fi
           done
 
-      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
 
       - name: Validate required secrets
         working-directory: ${{ env.PKG_DIR }}
@@ -114,7 +114,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: 24
           check-latest: true

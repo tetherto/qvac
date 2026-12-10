@@ -85,7 +85,7 @@ jobs:
       kind: ${{ steps.kind.outputs.kind }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -166,7 +166,7 @@ jobs:
       run_verified_checks: ${{ steps.route.outputs.run_verified_checks }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -189,7 +189,7 @@ jobs:
       allowed: ${{ steps.trust.outputs.allowed }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -219,7 +219,7 @@ jobs:
       json: ${{ steps.impacted.outputs.impacted-json }}
     steps:
       - name: Checkout pull request
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           repository: ${{ needs.context.outputs.repository }}
           ref: ${{ needs.context.outputs.sha }}
@@ -231,7 +231,7 @@ jobs:
             packages/inference/src/registry.ts
           sparse-checkout-cone-mode: "false"
           persist-credentials: "false"
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: "22"
       - id: impacted
@@ -266,13 +266,13 @@ jobs:
       comments: ${{ steps.plan.outputs.comments }}
     steps:
       - name: Checkout actions and the report script
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: |
             .github/actions
             packages/sdk/ci
           persist-credentials: false
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - id: plan
@@ -362,21 +362,21 @@ jobs:
       QVAC_E2E_EXPO_BARE_KIT: ${{ inputs.expo-bare-kit && '1' || '' }}
     steps:
       - name: Checkout actions
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: |
             .github/actions
             .github/scripts
           persist-credentials: false
       - name: Checkout source
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           repository: ${{ needs.context.outputs.repository || github.repository }}
           ref: ${{ needs.context.outputs.sha }}
           allow-unsafe-pr-checkout: ${{ needs.context.outputs.fork == 'true' }}
           path: src
           persist-credentials: "false"
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: "22"
       - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
@@ -515,7 +515,7 @@ jobs:
       REPORTED: ${{ contains(fromJSON('["base","rerun"]'), needs.plan.outputs.mode) }}
     steps:
       - name: Checkout actions and the report script
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           sparse-checkout: |
             .github/actions
@@ -535,7 +535,7 @@ jobs:
           [ "$current" = true ] || echo "::notice::PR moved from $SHA to $head; not reporting this run on it"
           echo "current=$current" >> "$GITHUB_OUTPUT"
       - if: "!cancelled() && steps.head.outputs.current == 'true'"
-        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/setup-node@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           node-version: lts/*
       - if: "!cancelled() && steps.head.outputs.current == 'true'"

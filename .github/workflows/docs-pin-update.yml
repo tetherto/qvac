@@ -109,7 +109,7 @@ jobs:
       # main, and nothing from the release branch runs as a script. No
       # credentials are persisted: the build below renders the release
       # branch's content.
-      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           ref: main
           fetch-depth: 0
@@ -223,7 +223,7 @@ jobs:
       - name: Generate the docs pin App token
         id: app-token
         if: env.HAS_PIN_APP == 'true'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.QVAC_DOCS_PIN_APP_CLIENT_ID }}
           private-key: ${{ secrets.QVAC_DOCS_PIN_APP_PRIVATE_KEY }}
@@ -231,7 +231,7 @@ jobs:
       # The same main the pin job edited, so the patch applies as built. No
       # credentials are persisted: the untrusted patch is applied with no token
       # on disk, and only the push steps below are handed one.
-      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           ref: ${{ needs.pin.outputs.main }}
           persist-credentials: false

@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   license:
-    uses: tetherto/qvac-actions/.github/workflows/public-reusable-license.yml@bbb0740e2a16b94371c7439e0e06945c5b68e759 # 0.3.0
+    uses: tetherto/qvac-actions/.github/workflows/public-reusable-license.yml@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
     permissions:
       contents: read
       pull-requests: write
