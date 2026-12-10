@@ -26,6 +26,35 @@ export const STAGED_SUITES = [
     // Quality-line tags of the GPU runs: `auto`, and `<tagPrefix>/<backend>` per extra backend.
     autoTag: 'diffusion-policy/auto',
     tagPrefix: 'diffusion-policy'
+  },
+  {
+    // molmoact2.test.js prints this after its CPU parity run, which every host does.
+    name: 'MolmoAct2',
+    models: {
+      MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+      MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+      MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_TEST_GGUF',
+    required: /\[VLA QUALITY molmoact2\/cpu\]/,
+    missing: 'the MolmoAct2 parity test did not run',
+    // Quality-line tags of the GPU runs: `auto`, and `<tagPrefix>/<backend>` per extra backend.
+    autoTag: 'molmoact2/gpu',
+    tagPrefix: 'molmoact2'
+  },
+  {
+    // The Think case runs `auto` only, which is the CPU on hosts without a GPU, so either tag counts.
+    name: 'MolmoAct2-Think',
+    models: {
+      MOLMOACT2_THINK_TEST_GGUF: 'molmoact2-think-f16.gguf',
+      MOLMOACT2_THINK_TEST_FIXTURE: 'molmoact2-think-fixture.safetensors',
+      MOLMOACT2_THINK_TEST_ACTIVATIONS: 'molmoact2-think-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_THINK_TEST_GGUF',
+    required: /\[VLA QUALITY molmoact2-think\/(cpu|gpu)\]/,
+    missing: 'the MolmoAct2-Think depth cache test did not run',
+    autoTag: 'molmoact2-think/gpu',
+    tagPrefix: 'molmoact2-think'
   }
 ]
 

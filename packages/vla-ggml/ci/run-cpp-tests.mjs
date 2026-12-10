@@ -70,6 +70,32 @@ export const STAGED_SUITES = [
       /^\[ {2}SKIPPED \] AllVariants\/DiffusionPolicy\w+Parity\.(?!InferLatency\/)\w+\/vit[lb]_f16_cpu\b/,
     required: /^\[ {7}OK \] AllVariants\/DiffusionPolicy\w+Parity\.\w+\/vit[lb]_f16_cpu\b/,
     missing: 'no Diffusion Policy f16 CPU parity case passed'
+  },
+  {
+    // Timing cases skip unless MOLMOACT2_TEST_BENCH is set.
+    name: 'MolmoAct2',
+    models: {
+      MOLMOACT2_TEST_GGUF: 'molmoact2-f16.gguf',
+      MOLMOACT2_TEST_FIXTURE: 'molmoact2-fixture.safetensors',
+      MOLMOACT2_TEST_ACTIVATIONS: 'molmoact2-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2(Expert)?Parity\.(?!\w*Timing\b)/,
+    required: /^\[ {7}OK \] MolmoAct2ExpertParity\.EndToEndInferMatchesReference\b/,
+    missing: 'the MolmoAct2 end-to-end parity case did not pass'
+  },
+  {
+    // Not staged on macOS runners (disk), so the guard is off there; Metal is checked by hand.
+    name: 'MolmoAct2-Think',
+    models: {
+      MOLMOACT2_THINK_TEST_GGUF: 'molmoact2-think-f16.gguf',
+      MOLMOACT2_THINK_TEST_FIXTURE: 'molmoact2-think-fixture.safetensors',
+      MOLMOACT2_THINK_TEST_ACTIVATIONS: 'molmoact2-think-activations.safetensors'
+    },
+    stagedBy: 'MOLMOACT2_THINK_TEST_GGUF',
+    skipped: /^\[ {2}SKIPPED \] MolmoAct2Think(Parity|Adaptive)\.(?!\w*Timing\b)/,
+    required: /^\[ {7}OK \] MolmoAct2ThinkParity\.EndToEndInferMatchesReference\b/,
+    missing: 'the MolmoAct2-Think end-to-end parity case did not pass'
   }
 ]
 

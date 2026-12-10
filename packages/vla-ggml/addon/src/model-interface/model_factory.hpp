@@ -29,10 +29,11 @@ std::string sniffGgufArchitecture(const std::string& ggufPath);
 //   "pi05"             → Pi05Model
 //   "groot"            → GrootModel
 //   "diffusion_policy" → DiffusionPolicyModel
+//   "molmoact2"        → MolmoAct2Model
 // Any other value throws std::runtime_error with the offending arch name.
 // `embodiment` selects a multi-embodiment GR00T GGUF's embodiment by tag or
-// numeric cat_id, optionally overriding its camera count (unset = the GGUF's
-// default); ignored by the other architectures.
+// numeric cat_id, or a MolmoAct2 norm tag (tag only), optionally overriding
+// its camera count (unset = the GGUF's default). SmolVLA and pi05 reject one.
 // `backendOverride` lists GPU backend families in priority order, e.g.
 // {"cuda", "vulkan"}; empty means the default order. QVAC-23763.
 // `centerCrop` switches Diffusion Policy's center crop (dpCenterCropResize);

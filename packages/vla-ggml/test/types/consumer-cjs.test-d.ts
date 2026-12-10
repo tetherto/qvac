@@ -80,6 +80,24 @@ const plane: Float32Array = VlaModel.preprocessImage(
   4,
 );
 void plane;
+const molmoPatches: Float32Array = VlaModel.preprocessMolmoAct2Image(
+  new Uint8Array(3 * 4 * 4),
+  4,
+  4,
+);
+void molmoPatches;
+const molmoSide: number =
+  VlaModel.MOLMOACT2_IMAGE_SIZE / VlaModel.MOLMOACT2_PATCH_SIZE;
+void molmoSide;
+// MolmoAct2-Think: the depth map, its flag and its timing.
+const depthBins: Int32Array | null = model.lastDepthBins();
+void depthBins;
+const depthReasoning: boolean | undefined = hparams.depthReasoning;
+void depthReasoning;
+function readDepthMs(stats: VlaModel.VlaRunStats): number {
+  return stats.depth_ms;
+}
+void readDepthMs;
 const errCode: number = VlaModel.ERR_CODES.MISSING_REQUIRED_PARAMETER;
 void errCode;
 const err: VlaModel.QvacErrorAddonVla = new VlaModel.QvacErrorAddonVla({
