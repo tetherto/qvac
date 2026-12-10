@@ -8,9 +8,13 @@ final class FakeTransport: QvacTransport, @unchecked Sendable {
     private var sentPayloads: [Data] = []
     private var inputReaders: [Task<[Data], Never>] = []
     private var closeCount = 0
+    private let repliesAfterInput: Bool
 
-    init(replies: [[String]]) {
+    /// With `repliesAfterInput`, a two-way call sends its replies only once
+    /// its input ended, as a worker finishes a stream after its last chunk.
+    init(replies: [[String]], repliesAfterInput: Bool = false) {
         self.replies = replies
+        self.repliesAfterInput = repliesAfterInput
     }
 
     var sentBytes: [Data] { lock.withLock { sentPayloads } }
@@ -59,7 +63,16 @@ final class FakeTransport: QvacTransport, @unchecked Sendable {
             return chunks
         }
         lock.withLock { inputReaders.append(reader) }
-        return stream(payload)
+        guard repliesAfterInput else { return stream(payload) }
+        let frames = next(payload)
+        return AsyncThrowingStream { continuation in
+            let replying = Task {
+                _ = await reader.value
+                for frame in frames { continuation.yield(frame) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in replying.cancel() }
+        }
     }
 
     func close() async {
