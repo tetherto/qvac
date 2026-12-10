@@ -51,7 +51,7 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 
 | Skill | Purpose | Use when |
 |-------|---------|----------|
-| [`qv-sdk-pr-create`](../qv-sdk-pr-create/SKILL.md) | PR descriptions for SDK pod packages (`sdk`, `cli`, `rag`, `logging`, `error`). | Creating an SDK pod PR; may chain to backmerge. **Auto** |
+| [`qv-sdk-pr-create`](../qv-sdk-pr-create/SKILL.md) | PR descriptions for SDK pod packages (`sdk`, `sdk-tools`, `rag`, `logging`, `error`). | Creating an SDK pod PR; may chain to backmerge. **Auto** |
 | [`qv-sdk-pr-status`](../qv-sdk-pr-status/SKILL.md) | Team SDK pod PR dashboard. | SDK pod PR queue. **Manual:** `/qv-sdk-pr-status` |
 | [`qv-sdk-changelog`](../qv-sdk-changelog/SKILL.md) | Changelogs for SDK pod packages (tag-based GitFlow). | Release prep, `CHANGELOG_LLM.md`. **Auto** |
 | [`qv-sdk-backmerge`](../qv-sdk-backmerge/SKILL.md) | Open backmerge PR (release version bump + changelog → `main`). | After SDK release PR; often chained from `qv-sdk-pr-create`. **Auto** |
@@ -69,6 +69,17 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 | [`qv-addon-changelog`](../qv-addon-changelog/SKILL.md) | Changelog entries for a target add-on package. | Add-on release prep. **Auto** |
 | [`qv-addon-pr-create`](../qv-addon-pr-create/SKILL.md) | PR descriptions for non-SDK inference addons, decoder, OCR. | "Prepare PR description" for an addon. **Auto** |
 | [`qv-addon-release-notes`](../qv-addon-release-notes/SKILL.md) | Release notes for addon packages. | Addon release notes. **Auto** |
+
+---
+
+## Fabric rollout
+
+| Skill | Purpose | Use when |
+|-------|---------|----------|
+| [`qv-fabric-rollout`](../qv-fabric-rollout/SKILL.md) | Index of a qvac-fabric rollout: validate, tag and publish, release the consumers; shared rules for CI runs and the npm gate. | Landing a new qvac-fabric version or a `@qvac/fabric` rebuild; start here. **Manual:** `/qv-fabric-rollout` |
+| [`qv-fabric-1-validate`](../qv-fabric-1-validate/SKILL.md) | Overlay an untagged fabric ref (or a registry PR's port) on `packages/fabric`, run every consumer's desktop and mobile CI on that prebuild, check package sizes and chat formats. Offers to start from the commit the Fabric Nightly already tested. | Before a fabric version is tagged. **Manual:** `/qv-fabric-1-validate` |
+| [`qv-fabric-2-publish`](../qv-fabric-2-publish/SKILL.md) | Tag the validated commit, open the registry PR and the `@qvac/fabric` bump PR, watch the release to the npm gate, close the validation PR. | After Phase 1 is green, or for a `@qvac/fabric` patch. **Manual:** `/qv-fabric-2-publish` |
+| [`qv-fabric-3-release`](../qv-fabric-3-release/SKILL.md) | One PR moving every consumer's `@qvac/fabric` range, then watch the consumer releases to the npm gate. | After a new `@qvac/fabric` minor is public. **Manual:** `/qv-fabric-3-release` |
 
 ---
 
@@ -120,9 +131,7 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 
 | Skill | Purpose | Use when |
 |-------|---------|----------|
-| [`qv-docs-update`](../qv-docs-update/SKILL.md) | Updates the docs website after a change to the SDK or CLI. | You added or changed a feature and the docs need to catch up. **Manual:** `/qv-docs-update` |
-| [`qv-docs-cutoff`](../qv-docs-cutoff/SKILL.md) | Opens the one documentation PR of a release cutoff: it publishes the line of the version being released, per collection the release moves. | A release cutoff: `qv-release-train` invokes it at step 6 after cutting the train branch, `qv-sdk-changelog` at step 8 of a single-package release. **Manual:** `/qv-docs-cutoff` to redo a cutoff's PR. |
-| [`qv-docs-line-cut`](../qv-docs-line-cut/SKILL.md) | Publishes the documentation line of the version being released, in each collection the release moves. | Step 3 of a cutoff, invoked by `qv-docs-cutoff`. Manual invocation is the out-of-band exception. |
+| [`qv-docs-update`](../qv-docs-update/SKILL.md) | Updates a package's documentation after a change to its code, in the package's `docs/users/`. | You added or changed a feature and the docs need to catch up. **Manual:** `/qv-docs-update` |
 
 ---
 
@@ -156,6 +165,7 @@ Rule nudge: `.cursor/rules/qip-triage.mdc`
 | Write addon PR body | `qv-addon-pr-create` |
 | SDK release changelog | `qv-sdk-changelog` |
 | Addon release changelog | `qv-addon-changelog` |
+| Roll out a new qvac-fabric version | `qv-fabric-rollout` |
 | Backmerge after SDK release | `qv-sdk-backmerge` |
 | Release the packages of a release train together | `qv-release-train` |
 | Sync CLI/provider/OpenCode/OpenClaw to SDK | `qv-agent-stack-sync` |
@@ -165,9 +175,7 @@ Rule nudge: `.cursor/rules/qip-triage.mdc`
 | Holepunch stack help | `qv-holepunch-dev` |
 | Generate NOTICE files | `qv-notice-generate` |
 | Reserve or inspect error code ranges | `qv-error-code-reserve` |
-| Update the docs website after an SDK/CLI change | `qv-docs-update` |
-| Open the docs PR of a release cutoff | `qv-docs-cutoff` |
-| Publish the docs line of a release | `qv-docs-line-cut` (invoked by `qv-docs-cutoff`) |
+| Update a package's docs after a code change | `qv-docs-update` |
 | Check if a QIP is needed | `qv-qip-triage` |
 | Draft a QIP | `qv-qip-create` |
 | Review a QIP | `qv-qip-review` |

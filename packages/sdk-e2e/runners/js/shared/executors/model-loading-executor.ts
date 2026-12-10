@@ -5,7 +5,7 @@ import {
   LLAMA_3_2_1B_INST_Q4_0,
   GTE_LARGE_FP16,
   OCR_LATIN,
-  OCR_DOCTR,
+  OCR_DOCTR_RECOGNIZER,
   BERGAMOT_EN_FR
 } from '@qvac/sdk'
 import { ValidationHelpers, type TestResult } from '@qvac/test-suite'
@@ -126,7 +126,7 @@ export class ModelLoadingExecutor extends AbstractModelExecutor<typeof modelLoad
     // the doctr pipeline from the recognizer src and derive the DBNet
     // detector itself (QVAC-22514).
     const modelId = await loadModel({
-      modelSrc: OCR_DOCTR,
+      modelSrc: OCR_DOCTR_RECOGNIZER,
       modelType: 'ggml-ocr'
     })
     this.resources.register('doctr', modelId)

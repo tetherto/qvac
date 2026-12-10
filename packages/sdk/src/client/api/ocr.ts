@@ -24,7 +24,7 @@ import { generateClientRequestId } from '@/client/api/client-request-id'
  * // Load an OCR model first. Registry GGUF models resolve their pipeline
  * // and detector automatically:
  * //   EasyOCR (default): OCR_LATIN  (CRAFT detector auto-derived)
- * //   DocTR:             OCR_DOCTR  (DBNet detector auto-derived)
+ * //   DocTR:             OCR_DOCTR_RECOGNIZER  (DBNet detector auto-derived)
  * const modelId = await loadModel({
  *   modelSrc: OCR_LATIN.src,
  *   modelType: MODEL_TYPES.ggmlOcr,

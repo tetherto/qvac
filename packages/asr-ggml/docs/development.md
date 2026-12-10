@@ -71,10 +71,11 @@ correctness, streaming, validation, and lifecycle behavior. Accuracy,
 long-audio, cold-start, GPU, and C++ suites stay explicit because they need
 specialized models, hardware, timing conditions, or toolchains:
 `test:integration:accuracy`, `test:integration:long`,
-`test:integration:cold-start`, `test:integration:gpu` (Whisper),
-`test:integration:parakeet:gpu`, and `test:cpp`.
-The Parakeet GPU command is manual; ASR CI keeps
-`test:integration:gpu` Whisper-only.
+`test:integration:cold-start`, `test:integration:gpu` (both engines; also
+`test:integration:whisper:gpu` and `test:integration:parakeet:gpu`), and
+`test:cpp`. ASR CI runs each engine's GPU suite on every integration host;
+both assert the backend the run actually selected, and skip on hosts that
+export `NO_GPU=true`.
 On CPU the standard suites run only brief inference, one short transcription
 per test. Multi-run, long-audio and paced streaming tests run on the GPU and
 are skipped when `NO_GPU=true`, as on the CPU-only CI rows.

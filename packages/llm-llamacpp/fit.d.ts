@@ -29,11 +29,19 @@ export type LlamaFitStats = {
     ctxSize: number;
     gpuLayers: number;
 } | Record<string, never>;
+/**
+ * Why a load is `unknown`: it runs on the CPU, carries LoRA adapters or a
+ * projector, turns fitting off, or the breakdown or host device could not be
+ * measured.
+ */
+export type LlamaFitUnknownReason = 'cpu-load' | 'lora-adapter' | 'projector' | 'fit-disabled' | 'measurement-failed' | 'host-device-unavailable';
 export interface LlamaFitResult {
     status: LlamaFitStatus;
     /** One row per device the model is assigned to, then the host CPU. Empty when `unknown`. */
     devices: LlamaFitDevice[];
     stats: LlamaFitStats;
+    /** Set when `unknown`. */
+    reason?: LlamaFitUnknownReason;
 }
 /**
  * Projects one model against the memory free right now, reading GGUF metadata

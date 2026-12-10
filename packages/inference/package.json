@@ -1,6 +1,6 @@
 {
   "name": "@qvac/inference",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "description": "Bare-only in-process core of the QVAC SDK. Runs inference directly on the Bare runtime with explicit plugin assembly and no RPC, worker, or subprocess layer.",
   "license": "Apache-2.0",
   "repository": {
@@ -160,7 +160,38 @@
     "./ggml-stereo-depth/plugin": {
       "types": "./dist/plugins/builtin/ggml-stereo-depth/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-stereo-depth/plugin.js"
+    },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
     }
+  },
+  "browser": {
+    "bare-fs": "./dist/browser/fs.js",
+    "bare-path": "./dist/browser/path.js",
+    "bare-os": "./dist/browser/os.js",
+    "bare-env": "./dist/browser/env.js",
+    "bare-crypto": "./dist/browser/crypto.js",
+    "bare-buffer": "./dist/browser/buffer.js",
+    "bare-abort-controller": "./dist/browser/abort-controller.js",
+    "bare-url": "./dist/browser/url.js",
+    "./dist/handlers/load-model/safe-fetch.js": "./dist/browser/safe-fetch.js",
+    "./dist/handlers/load-model/download-lock.js": "./dist/browser/download-lock.js",
+    "./dist/runtime/cache-lock.js": "./dist/browser/cache-lock.js",
+    "./dist/utils/archive.js": "./dist/browser/archive.js",
+    "./dist/plugins/ops/translate.js": "./dist/browser/translate.js",
+    "./dist/model-fit/run/liveness.js": "./dist/browser/liveness.js",
+    "./dist/runtime/registry-client.js": "./dist/browser/registry-client.js",
+    "./dist/resources/native.js": "./dist/browser/resources.js",
+    "./dist/handlers/load-model/registry.js": "./dist/browser/registry.js",
+    "./dist/handlers/load-model/registry-blobs.js": "./dist/browser/registry-blobs.js",
+    "./dist/handlers/load-model/hyperdrive.js": "./dist/browser/hyperdrive.js",
+    "./dist/handlers/rpc-server.js": "./dist/browser/rpc-server.js",
+    "./dist/runtime/app-storage.js": "./dist/browser/app-storage.js",
+    "./dist/utils/cache/model-links.js": "./dist/browser/model-links.js",
+    "./dist/utils/cache/storage-cleanup.js": "./dist/browser/storage-cleanup.js",
+    "./dist/plugins/builtin/llamacpp-completion/ops/media-content.js": "./dist/browser/media-content.js",
+    "./dist/endpoint/listener.js": "./dist/browser/listener.js"
   },
   "files": [
     "dist/**/*",
@@ -188,6 +219,7 @@
     "bare": ">=1.32.0"
   },
   "dependencies": {
+    "@noble/hashes": "^2.0.1",
     "@qvac/error": "^0.1.1",
     "@qvac/logging": "^0.1.1",
     "@qvac/registry-client": "^0.8.0",
@@ -203,9 +235,12 @@
     "bare-net": "^2.3.2",
     "bare-os": "^3.9.3",
     "bare-path": "^3.1.1",
+    "bare-pipe": "^4.4.0",
+    "bare-rpc": "^2.1.0",
     "bare-stream": "^2.13.3",
     "bare-url": "^2.4.5",
     "bare-zlib": "^1.4.0",
+    "buffer": "^6.0.3",
     "compact-encoding": "^3.3.0",
     "corestore": "^7.11.0",
     "fast-safe-stringify": "^2.1.1",
@@ -213,27 +248,29 @@
     "hyperdrive": "^13.3.3",
     "hyperswarm": "^4.17.0",
     "jsonrepair": "^3.15.0",
+    "path-browserify": "^1.0.1",
     "semver": "^7.8.5",
     "tar-stream": "^3.2.0",
     "which-runtime": "^1.2.1",
     "zod": "4.6.5"
   },
   "peerDependencies": {
-    "@qvac/asr-ggml": "^0.14.1",
-    "@qvac/audiogen-ggml": "^0.12.1",
-    "@qvac/bci-whispercpp": "^0.17.1",
-    "@qvac/classification-ggml": "^0.43.1",
+    "@qvac/asr-ggml": "^0.17.0",
+    "@qvac/audiogen-ggml": "^0.15.0",
+    "@qvac/bci-whispercpp": "^0.20.0",
+    "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
-    "@qvac/diffusion-cpp": "^0.38.0",
-    "@qvac/embed-llamacpp": "^0.59.1",
+    "@qvac/diffusion-cpp": "^0.38.3",
+    "@qvac/embed-llamacpp": "^0.63.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "^0.74.1",
-    "@qvac/ocr-ggml": "^0.36.1",
-    "@qvac/translation-nmtcpp": "^0.28.1",
-    "@qvac/tts-ggml": "^0.17.2",
-    "@qvac/turbovec-ggml": "^0.8.1",
-    "@qvac/vla-ggml": "^0.39.1",
-    "@qvac/ggml-rpc-server": "^0.12.1"
+    "@qvac/llm-llamacpp": "0.79.0",
+    "@qvac/ocr-ggml": "^0.39.0",
+    "@qvac/translation-nmtcpp": "^0.32.0",
+    "@qvac/tts-ggml": "^0.20.0",
+    "@qvac/turbovec-ggml": "^0.12.0",
+    "@qvac/vla-ggml": "^0.42.0",
+    "@qvac/ggml-rpc-server": "^0.15.0"
   },
   "peerDependenciesMeta": {
     "@qvac/asr-ggml": {
@@ -246,6 +283,9 @@
       "optional": true
     },
     "@qvac/classification-ggml": {
+      "optional": true
+    },
+    "@qvac/decision-ggml": {
       "optional": true
     },
     "@qvac/decoder-audio": {
@@ -283,20 +323,21 @@
     }
   },
   "devDependencies": {
-    "@qvac/asr-ggml": "^0.14.1",
-    "@qvac/audiogen-ggml": "^0.12.1",
-    "@qvac/bci-whispercpp": "^0.17.1",
-    "@qvac/classification-ggml": "^0.43.1",
+    "@qvac/asr-ggml": "^0.17.0",
+    "@qvac/audiogen-ggml": "^0.15.0",
+    "@qvac/bci-whispercpp": "^0.20.0",
+    "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
-    "@qvac/diffusion-cpp": "^0.38.0",
-    "@qvac/embed-llamacpp": "^0.59.1",
+    "@qvac/diffusion-cpp": "^0.38.3",
+    "@qvac/embed-llamacpp": "^0.63.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "^0.74.1",
-    "@qvac/ocr-ggml": "^0.36.1",
-    "@qvac/translation-nmtcpp": "^0.28.1",
-    "@qvac/tts-ggml": "^0.17.2",
-    "@qvac/turbovec-ggml": "^0.8.1",
-    "@qvac/vla-ggml": "^0.39.1",
+    "@qvac/llm-llamacpp": "0.79.0",
+    "@qvac/ocr-ggml": "^0.39.0",
+    "@qvac/translation-nmtcpp": "^0.32.0",
+    "@qvac/tts-ggml": "^0.20.0",
+    "@qvac/turbovec-ggml": "^0.12.0",
+    "@qvac/vla-ggml": "^0.42.0",
     "@types/brittle": "^3.5.0",
     "bare": "1.34.1 || >=1.35.1",
     "bare-console": "*",
@@ -311,7 +352,7 @@
     "prettier-config-holepunch": "^2.0.0",
     "tsc-alias": "^1.8.17",
     "typescript": "^5.9.3",
-    "@qvac/ggml-rpc-server": "^0.12.1"
+    "@qvac/ggml-rpc-server": "^0.15.0"
   },
   "nx": {
     "includedScripts": [

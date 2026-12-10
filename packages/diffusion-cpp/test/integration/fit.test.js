@@ -7,6 +7,7 @@ const proc = require('bare-process')
 const test = require('brittle')
 
 const { assessFit } = require('../../index.js')
+const { toFilePaths } = require('../../file-paths.js')
 const { ensureModelPath, safeTest } = require('./utils')
 
 const MODEL_NAME = 'stable-diffusion-v2-1-Q8_0.gguf'
@@ -78,6 +79,21 @@ test('standalone ESRGAN projects a CPU load from headers without weights', async
   t.ok(host.id.length > 0 && host.name.length > 0)
   t.ok(host.usedBytes > 0, 'the weights and image buffers are charged')
   t.ok(host.freeBytes > 0 && host.totalBytes >= host.freeBytes)
+})
+
+test('native fit accepts a file map without the new Core ML paths', async (t) => {
+  const binding = require('../../binding.js')
+  const esrgan = esrganHeader(t)
+  const paths = toFilePaths({ model: esrgan, esrgan })
+  delete paths.coremlDiffusionPath
+  delete paths.coremlTextEncoderPath
+  const fit = await binding.assessFit({
+    ...paths,
+    mode: 'upscale',
+    config: { device: 'cpu', upscaler_tile_size: '16' },
+    request: { width: 128, height: 96 }
+  })
+  t.is(fit.status, 'fits')
 })
 
 test('standalone ESRGAN validates paths and workload numbers', async (t) => {

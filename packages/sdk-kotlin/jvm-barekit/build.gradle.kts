@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -58,13 +59,15 @@ tasks.named("processResources") { dependsOn(prepareQvacJvmRuntime) }
 
 tasks.test {
     useJUnit()
+    // These tests run a real worker; its error messages say what went wrong.
+    testLogging { exceptionFormat = TestExceptionFormat.FULL }
 }
 
 dependencies {
     api(project(":"))
-    // The dependencies of bare-stow's `bare-kit` harness module for Kotlin.
-    api("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.2")
-    api("com.github.holepunchto.bare-stow-host-kotlin:bare-stow-host-kotlin:v0.2.2")
+    // bare-stow's `bare-kit` harness deps, at its pins: the Bare the SDK checks the bundle against.
+    api("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.+")
+    api("com.github.holepunchto.bare-stow-host-kotlin:bare-stow-host-kotlin:v0.2.+")
 
     testImplementation(kotlin("test"))
 }

@@ -76,6 +76,7 @@ from ._api import (  # noqa: F401
     translate,
     unload_model,
 )
+from .session_endpoint import connect_session, mint_session_token  # noqa: F401
 from ._completion import (  # noqa: F401
     CompletionFinal,
     CompletionRun,
@@ -110,6 +111,8 @@ _ERGONOMIC = [
     "model_registry_search",
     "model_registry_get_model",
     "generate_client_request_id",
+    "connect_session",
+    "mint_session_token",
     "with_deadline",
     "DeadlineTransport",
     "completion",

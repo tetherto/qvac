@@ -259,7 +259,7 @@ export const ocrParagraphStreaming = createOcrTest(
 // DocTR pipeline coverage (QVAC-22514): every other OCR test runs the
 // EasyOCR `ocr` resource (OCR_LATIN), which was the only pipeline with e2e
 // coverage when the DocTR load path shipped broken in @qvac/sdk 0.15.0.
-// These run against the `doctr` resource — OCR_DOCTR with no explicit
+// These run against the `doctr` resource — OCR_DOCTR_RECOGNIZER with no explicit
 // pipelineType/detectorModelSrc — so the auto pipelineType inference and
 // DBNet detector derivation stay exercised end to end.
 export const ocrDoctrBasicPng = createOcrTest(

@@ -2,6 +2,7 @@ import env from 'bare-env'
 import { QVACRegistryClient } from '@qvac/registry-client'
 import { groupShardedModels } from './shards'
 import { groupCompanionSets } from './companions'
+import { keepNewestCoremlBuilds } from './coreml-builds'
 import { processRegistryModel } from './processing'
 import type { CollectOptions, ProcessedModel } from './types'
 import { DEFAULT_REGISTRY_CORE_KEY } from '../../surface'
@@ -31,7 +32,7 @@ export async function collectModels(options: CollectOptions = {}): Promise<Proce
     await client.close()
   }
 
-  const groupedModels = groupShardedModels(models)
+  const groupedModels = groupShardedModels(keepNewestCoremlBuilds(models))
   const withCompanions = groupCompanionSets(groupedModels)
 
   if (noDedup) {

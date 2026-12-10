@@ -196,6 +196,12 @@ public:
     loader_.waitForLoadInitialization();
   }
 
+  /// Embedding context settings, applied before the model is created. The load
+  /// and assessFit both apply them.
+  static void configureParams(
+      common_params& params, const ModelMetaData& metadata,
+      bool ctxSizeConfigured);
+
 private:
   /// @param prompts_size: Number of parsed prompts after splitting into lines.
   std::vector<std::vector<int32_t>>
@@ -207,10 +213,6 @@ private:
       std::size_t nPrompts) const;
 
   LlamaModelLoader::Hooks loadHooks();
-  /// Embedding context settings, applied before the model is created.
-  void configureParams(
-      common_params& params, const ModelMetaData& metadata,
-      bool ctxSizeConfigured);
   /// Caches the model handles and rejects models that cannot embed.
   void onLoaded(llama_model* model, llama_context* ctx);
 

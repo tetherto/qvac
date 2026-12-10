@@ -5,8 +5,8 @@
 // generate itself, and skips generate and lint when the change touched no C/C++ file in the package.
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const EXTENSIONS = 'c,cc,cpp,cxx,h,hh,hpp,hxx'
@@ -85,9 +85,17 @@ function runTidy() {
   const buildDir = (cmd.match(/^clang-tidy -p (\S+)/) || [])[1]
   const headerFilter = (cmd.match(/--header-filter='([^']+)'/) || [])[1]
   console.log(`Linting ${files.length} changed file(s):\n  ${files.join('\n  ')}`)
+  const resourceDir = tidyResourceDir()
   const r = spawnSync(
     'clang-tidy',
-    ['-p', buildDir, ...files, `--header-filter=${headerFilter}`, '--warnings-as-errors=*'],
+    [
+      '-p',
+      buildDir,
+      ...files,
+      `--header-filter=${headerFilter}`,
+      '--warnings-as-errors=*',
+      ...(resourceDir ? [`--extra-arg=-resource-dir=${resourceDir}`] : [])
+    ],
     {
       stdio: 'inherit'
     }
@@ -95,6 +103,30 @@ function runTidy() {
   if (r.status === 0) return true
   console.log('::error title=Static analysis failed::clang-tidy found issues.')
   return false
+}
+
+// compile_commands.json carries the bare toolchain's -resource-dir, llvm-runtime's builtin headers. They follow the
+// compiler's version, so a clang-tidy older than the compiler stops on builtins it does not know (avx512bmmintrin.h from
+// llvm-runtime 23.1.6-1, included by any source that includes immintrin.h). clang-tidy parses with its own builtin
+// headers instead, as the last -resource-dir wins. When it has none, the compile database's stay.
+function tidyResourceDir() {
+  const version = execFileSync('clang-tidy', ['--version'], { encoding: 'utf8' })
+  const major = (version.match(/LLVM version (\d+)/) || [])[1]
+  const exe = process.platform === 'win32' ? 'clang-tidy.exe' : 'clang-tidy'
+  const found = (process.env.PATH || '')
+    .split(delimiter)
+    .filter(Boolean)
+    .map((dir) => join(dir, exe))
+    .find((file) => existsSync(file))
+  const dir = major && found && join(dirname(realpathSync(found)), '..', 'lib', 'clang', major)
+  if (!dir || !existsSync(join(dir, 'include', 'stddef.h'))) {
+    console.log(
+      `clang-tidy ${major ?? '(unknown version)'} has no builtin headers of its own; using the build's.`
+    )
+    return null
+  }
+  console.log(`clang-tidy ${major} parses with its own builtin headers in ${dir}.`)
+  return dir
 }
 
 function git(args) {

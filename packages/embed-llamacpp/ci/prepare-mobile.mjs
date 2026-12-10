@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the mobile tests and benchmark shards, mirrors the manifest's models into the US bucket and presigns them with
-// the Laya model, then emits the host pre-stage commands that fetch them.
+// Checks the mobile tests and benchmark shards, mirrors the manifest's models into the US bucket and presigns them,
+// then emits the host pre-stage commands that fetch them.
 
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -34,15 +34,7 @@ seedAndPresign({
     .mobileModelNames(require('../test/integration/models.manifest.json'))
     .join(',')
 })
-// The Laya GGUF has no Hugging Face source, so it is presigned from the US bucket on its own.
-sh('bash', ['scripts/generate-laya-presigned-url.sh'], { ...process.env, OUTPUT_DIR: TEMP })
-emitPrestage(PKG, {
-  env: {
-    ...process.env,
-    PRESTAGE_URL_MAP: map,
-    PRESTAGE_S3_MODELS: join(TEMP, 'laya-model-urls.json')
-  }
-})
+emitPrestage(PKG, { env: { ...process.env, PRESTAGE_URL_MAP: map } })
 
 // A benchmarks.yml sweep run (BENCHMARK_ARGS) runs one of the sweep's mobile batches (batch=, else the first) instead
 // of the regular groups.

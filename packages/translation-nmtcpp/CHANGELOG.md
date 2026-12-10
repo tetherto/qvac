@@ -5,7 +5,100 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.32.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.31.0] - 2026-12-08
+
+### Changed
+
+- Beam search decodes all live beams in one decoder graph per step. The beams
+  share one self-attention KV cache: each cell records the sequences that use
+  it, so a beam that continues another shares its prefix instead of copying
+  it, and a mask keeps each beam to its own history. This replaces the pool
+  of `2 * beam_size` caches and the one-graph-per-beam loop.
+- Decoder weight matrices and the output projection are placed with
+  `GGML_OP_MUL_MAT`, so on CPU they use the repacked `CPU_REPACK` layout. A
+  model whose output projection is tied to the decoder embeddings gets a
+  repacked copy of them (about 34 MB for IndicTrans2 200M q4_0); the
+  embeddings stay in place for the token lookup.
+- IndicTrans2 en-indic 200M q4_0, 4 beams, FLORES-200 en->hin on CPU: 2.6x to
+  3.6x faster per sentence across Apple M1 and M2, Neoverse-N2, AMD EPYC,
+  Intel Xeon and Windows x64, with BLEU within 0.2. Greedy decoding is 1.2x to
+  1.8x faster. On Intel Xeon 6975P the 4-beam gain needs the x86 repack
+  `vzeroupper` fix in `qvac-fabric-llm.cpp`; without it the 4-beam time there
+  stays about the same.
+- `setBeamSize` rejects a beam width whose beam search KV cache would not fit,
+  and decoding returns an error for one instead of allocating. Beam scoring
+  threads are always joined, and a scoring error is reported after they finish
+  instead of ending the process.
+
+### Fixed
+
+- Loading a Bergamot model keeps the host process's `std::terminate` and Linux
+  `SIGSEGV`/`SIGFPE` handlers. Marian used to replace them, so a JVM host
+  (sdk-kotlin on Linux desktop) aborted on its own `SIGSEGV`. `bergamotInit`
+  now opts out of Marian's handlers explicitly; the `marian-dev` port this
+  package has required since 0.30.0 already leaves them alone by default.
+- Limit IndicTrans CPU compute to two threads on macOS to prevent excessive
+  latency when multiple translations compete for CPU time
+  ([#6134](https://github.com/tetherto/qvac/pull/6134)).
+- Buffer sizes and offsets computed from the model's hyperparameters and the
+  decode position are multiplied in `size_t`, so large values no longer
+  overflow `int` first ([#6096](https://github.com/tetherto/qvac/pull/6096)).
+
+## [0.30.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- This package needed no code change for the new fabric.
+- Use registry ports `bergamot-translator >= 1.0.2#1` and `marian-dev >= 1.0.0#3`
+  so both honor the shared Windows CRT selection. Remove the temporary port
+  overlays and the older Marian override while keeping registry baselines unchanged
+  ([#5882](https://github.com/tetherto/qvac/pull/5882)).
+
+## [0.29.0] - 2026-12-02
 
 ### Added
 
@@ -30,6 +123,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translations for the whole batch. Each blank entry now translates to `''` in
   its own place and the other entries are translated
   ([#6037](https://github.com/tetherto/qvac/pull/6037)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
 
 ## [0.28.1] - 2026-11-27
 

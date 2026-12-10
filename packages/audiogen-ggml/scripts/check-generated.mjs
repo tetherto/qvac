@@ -3,7 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const { npmCommand } = createRequire(import.meta.url)('./npm-cli.js')
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceRoot = path.join(packageRoot, 'src')
@@ -112,8 +115,8 @@ const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'audiogen-generated-'
 try {
   snapshotOutputs(snapshotRoot)
   removeOutputs()
-  const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const buildResult = run(npmCommand, ['run', 'build:ts'], { stdio: 'inherit' })
+  const [command, args] = npmCommand(['run', 'build:ts'])
+  const buildResult = run(command, args, { stdio: 'inherit' })
   if (buildResult.status !== 0) {
     process.exitCode = buildResult.status ?? 1
   } else {

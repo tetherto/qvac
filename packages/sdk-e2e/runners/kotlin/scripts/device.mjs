@@ -11,7 +11,7 @@
 // The run comes from the framework's env (QVAC_RUN_ID, QVAC_MQTT_BROKER_URL, ...); the device from
 // ANDROID_SERIAL when several are connected.
 
-import { execFile, spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
@@ -266,93 +266,6 @@ function run() {
     exit(1)
   }, 5000)
   undo.push(() => clearInterval(watch))
-
-  sampleMemory(serial, pid).catch((error) => {
-    console.error(`⚠️  Memory samples are not published: ${error.message}`)
-  })
-}
-
-/**
- * Publishes the app's memory on `qvac/app-memory`, as the JS mobile consumer does, for the
- * producer's per-test chart. Sampled through adb. QVAC_ANDROID_MEM_DISABLED=1 turns it off;
- * QVAC_ANDROID_MEM_INTERVAL_MS sets the period.
- */
-async function sampleMemory(serial, pid) {
-  if (process.env.QVAC_ANDROID_MEM_DISABLED === '1') return
-  // Lazy: `build` (CI) needs no MQTT client.
-  const { default: mqtt } = await import('mqtt')
-  const intervalMs = Number(process.env.QVAC_ANDROID_MEM_INTERVAL_MS) || 5000
-  // This machine's broker URL, not the device's reversed one.
-  const client = mqtt.connect(process.env.QVAC_MQTT_BROKER_URL, {
-    username: process.env.QVAC_MQTT_USERNAME,
-    password: process.env.QVAC_MQTT_PASSWORD,
-    clientId: `kotlin-android-mem-${process.env.QVAC_RUN_ID}`,
-    reconnectPeriod: 3000
-  })
-  let warned = false
-  client.on('error', (error) => {
-    if (warned) return
-    warned = true
-    console.error(`⚠️  Memory samples are not published: ${error.message}`)
-  })
-
-  let busy = false
-  const sample = () => {
-    if (busy) return
-    busy = true
-    execFile(
-      adbPath(),
-      ['-s', serial, 'shell', `cat /proc/${pid}/status; dumpsys meminfo ${pid}`],
-      { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout) => {
-        busy = false
-        if (error || !client.connected) return
-        const ts = Date.now()
-        for (const { metric, kb, peakKb } of memoryReadings(stdout)) {
-          const record = {
-            runId: process.env.QVAC_RUN_ID,
-            ts,
-            pid: Number(pid),
-            memoryKb: kb,
-            peakKb,
-            metric,
-            unit: 'kb',
-            platform: process.env.QVAC_TEST_PLATFORM ?? 'kotlin-android'
-          }
-          client.publish('qvac/app-memory', JSON.stringify(record), { qos: 0 })
-        }
-      }
-    )
-  }
-  sample()
-  const timer = setInterval(sample, intervalMs)
-  undo.push(() => {
-    clearInterval(timer)
-    client.end(true)
-  })
-  console.log(`📈 Sampling the app's memory every ${intervalMs}ms (qvac/app-memory)`)
-}
-
-/**
- * RSS from /proc/<pid>/status, plus PSS from `dumpsys meminfo` (what Android's memory killers
- * weigh) and the parts most likely to grow under inference.
- */
-function memoryReadings(text) {
-  const kb = (pattern) => {
-    const match = text.match(pattern)
-    return match ? Number(match[1]) : null
-  }
-  const readings = [
-    { metric: 'status.VmRSS', kb: kb(/^VmRSS:\s+(\d+)/m), peakKb: kb(/^VmHWM:\s+(\d+)/m) },
-    { metric: 'meminfo.totalPss', kb: kb(/TOTAL PSS:\s+(\d+)/) },
-    { metric: 'meminfo.swapPss', kb: kb(/TOTAL SWAP PSS:\s+(\d+)/) },
-    // The App Summary rows ("Native Heap:" with a colon), whose first column is PSS.
-    { metric: 'meminfo.nativeHeap', kb: kb(/^\s*Native Heap:\s+(\d+)/m) },
-    { metric: 'meminfo.graphics', kb: kb(/^\s*Graphics:\s+(\d+)/m) }
-  ]
-  return readings
-    .filter((reading) => reading.kb !== null)
-    .map((reading) => ({ ...reading, peakKb: reading.peakKb ?? null }))
 }
 
 const command = process.argv[2]

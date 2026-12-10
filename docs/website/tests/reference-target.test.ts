@@ -25,7 +25,7 @@ import { DOCUMENTED_SOFTWARE, getCurrentLine } from '../src/lib/versions';
  */
 
 const sdk = DOCUMENTED_SOFTWARE.find(
-  (software) => software.path === '/sdk' && software.kind === 'collection',
+  (software) => software.path === '/sdk' && software.kind === 'product',
 )!;
 const current = getCurrentLine(sdk)!;
 
@@ -40,14 +40,18 @@ const coming = (() => {
   return `${major}.${Number(minor) + 1}.0`;
 })();
 
-/** A root carrying the published lines, and the development line on request. */
+/**
+ * A monorepo whose website carries the published lines, and whose SDK package
+ * carries the development line on request. Returns the website directory.
+ */
 function treeWith(development: boolean): string {
-  const root = mkdtempSync(join(tmpdir(), 'reference-target-'));
+  const monorepo = mkdtempSync(join(tmpdir(), 'reference-target-'));
+  const root = join(monorepo, 'docs', 'website');
   mkdirSync(join(root, 'content', 'docs', 'sdk', current.folder, 'reference'), {
     recursive: true,
   });
   if (development) {
-    mkdirSync(join(root, 'content', '_unpublished', 'sdk', 'next', 'reference'), {
+    mkdirSync(join(monorepo, 'packages', 'sdk', 'docs', 'users', 'reference'), {
       recursive: true,
     });
   }
@@ -59,11 +63,11 @@ describe('a collection with a development line', () => {
   beforeAll(() => {
     root = treeWith(true);
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => rmSync(join(root, '..', '..'), { recursive: true, force: true }));
 
   it('resolves the version being written to the development line', () => {
     expect(referenceDirFor(coming, root)).toBe(
-      join(root, 'content', '_unpublished', 'sdk', 'next', 'reference'),
+      join(root, '..', '..', 'packages', 'sdk', 'docs', 'users', 'reference'),
     );
   });
 
@@ -121,7 +125,7 @@ describe('a collection with no development line', () => {
   beforeAll(() => {
     root = treeWith(false);
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => rmSync(join(root, '..', '..'), { recursive: true, force: true }));
 
   it('refuses every version, since there is nowhere to write', () => {
     expect(() => referenceDirFor(coming, root)).toThrow(/no development line/);

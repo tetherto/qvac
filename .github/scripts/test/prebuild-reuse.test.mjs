@@ -11,6 +11,15 @@ const row = {
   providers: []
 }
 
+test('changing the executing workflow invalidates a prebuild for the same source checkout', () => {
+  const tree = () => 'same PR source'
+  assert.notEqual(legKey(row, tree), legKey(row, tree, 'trusted workflow'))
+  assert.notEqual(
+    legKey(row, tree, 'old trusted workflow'),
+    legKey(row, tree, 'new trusted workflow')
+  )
+})
+
 const inputs = [
   'packages/llm-llamacpp/scripts/build-web.mjs',
   'packages/llm-llamacpp/scripts/validate-web-prebuild.mjs',
@@ -78,4 +87,14 @@ test("another addon's web CMake file remains a native prebuild input", () => {
 
   assert.doesNotMatch(input, WEB)
   assert.notEqual(legKey(otherRow, changedTree), legKey(otherRow, tree))
+})
+
+test('ASR native changes invalidate TTS desktop prebuilds', () => {
+  const desktop = { ...row, slug: 'tts-ggml', dir: 'packages/tts-ggml' }
+  const mobile = { ...desktop, config: 'ios-arm64' }
+  const asr = 'packages/asr-ggml'
+  const tree = (id) => (paths) => paths.includes(asr) ? `${id}\t${asr}/CMakeLists.txt` : ''
+
+  assert.notEqual(legKey(desktop, tree('old')), legKey(desktop, tree('new')))
+  assert.equal(legKey(mobile, tree('old')), legKey(mobile, tree('new')))
 })

@@ -30,12 +30,9 @@ namespace qvac_lib_inference_addon_sd {
  *
  * Optional audio: when `audio` is non-null and carries samples, a second
  * AVI stream (`auds` / WAVE_FORMAT_IEEE_FLOAT, 32-bit float) is added and the
- * decoded waveform is written as a single trailing `01wb` chunk. The engine
- * hands back PLANAR channel-major float (`data[c*sample_count + s]`); this
- * function de-planarizes it to the interleaved layout AVI requires. The
- * single-chunk (non-interleaved) layout is chosen for simplicity and is
- * played correctly by VLC (the target player). Passing `audio == nullptr`
- * (e.g. every Wan run) produces a byte-identical video-only AVI.
+ * engine's interleaved waveform (`data[s*channels + c]`) is written as a
+ * single trailing `01wb` chunk. Passing `audio == nullptr` produces a
+ * video-only AVI.
  *
  * @param frames       Pointer to contiguous sd_image_t array. Every frame
  *                     must share the same width / height / channel count;
@@ -45,7 +42,7 @@ namespace qvac_lib_inference_addon_sd {
  * @param fps          Frames per second written into the AVI main header and
  *                     stream header. Must be > 0.
  * @param jpegQuality  JPEG quality (1-100); 90 is a reasonable default.
- * @param audio        Optional LTX-2 audio waveform (48 kHz IEEE float).
+ * @param audio        Optional interleaved engine waveform (32-bit IEEE float).
  *                     Null / empty for video-only output.
  * @return             Encoded AVI as a byte vector.
  *

@@ -532,20 +532,20 @@ test('the capability baseline compares completionOrchestrate under completion', 
     'turnLimit'
   ]
   t.alike(findMajorProblems(baseline(), changed), [
-    'completion@1: completionOrchestrate request: field "turnLimit" became required'
+    'completion@2: completionOrchestrate request: field "turnLimit" became required'
   ])
 
   const input = baseline()
   const toolResult = defOf(input, 'completionOrchestrate.input')
   toolResult['required'] = [...(toolResult['required'] as string[]), 'error']
   t.alike(findMajorProblems(baseline(), input), [
-    'completion@1: completionOrchestrate input: field "error" became required'
+    'completion@2: completionOrchestrate input: field "error" became required'
   ])
 
   const removed = baseline()
   for (const contract of removed.capabilities.contracts) contract.runtimeOperations = []
   t.alike(findMajorProblems(baseline(), removed), [
-    'completion@1: runtime operation completionOrchestrate was removed'
+    'completion@2: runtime operation completionOrchestrate was removed'
   ])
 })
 
@@ -567,7 +567,7 @@ test('real schema changes are judged by the field rules', function (t) {
   t.alike(
     findMajorProblems(baseline(), strict),
     [
-      'completion@1: completionStream response: new field "language" is in a strict object, which clients reject unknown fields in'
+      'completion@2: completionStream response: new field "language" is in a strict object, which clients reject unknown fields in'
     ],
     'a new completionStream response field'
   )

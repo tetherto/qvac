@@ -21,8 +21,9 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"qwen35"`:   `<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`
  * - `"gemma4"`:   `<|tool_call>call:NAME{key:<|"|>val<|"|>,...}<tool_call|>`
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
- *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4)
+ *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4; V4.1 writes `<｜DSML｜ calls>` and `<｜DSML｜ invoke …>`)
  * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
+ * - `"glm"`:      `<tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>` (GLM 4.5+)
  */
 export const toolDialectSchema = z.enum([
   'hermes',
@@ -32,21 +33,13 @@ export const toolDialectSchema = z.enum([
   'qwen35',
   'gemma4',
   'dsml',
-  'inkling'
+  'inkling',
+  'glm'
 ])
-
-export const attachmentSchema = z.object({
-  path: z
-    .string()
-    .describe(
-      'Absolute or resolvable path to the attachment file (e.g., image for multimodal models).'
-    )
-})
 
 /**
  * One ordered piece of a message's `content`. A media part keeps its place in
- * the turn, so text that refers to "this image" sits next to it; `attachments`
- * cannot express that because every attachment is sent before the text.
+ * the turn, so text that refers to "this image" sits next to it.
  */
 export const historyContentPartSchema = z.discriminatedUnion('type', [
   z
@@ -77,6 +70,8 @@ const kvCacheSchema = z.union([
   z.string().min(1, 'KV cache key cannot be empty string')
 ])
 
+export const reasoningEffortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const generationParamsSchema = z
   .object({
     temperature: z.number().optional().describe('Sampling temperature (typically 0–2).'),
@@ -104,6 +99,11 @@ export const generationParamsSchema = z
       .optional()
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
+      ),
+    reasoningEffort: reasoningEffortSchema
+      .optional()
+      .describe(
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
       ),
     toolChoice: z
       .string()
@@ -237,15 +237,6 @@ const historyMessageObjectSchema = z.object({
     .describe(
       'Message content. May be `null` or omitted only on an `assistant` turn that carries `toolCalls`, as OpenAI histories send it; it then reads as an empty string. A user turn may instead pass an ordered array of text/media parts, so each image keeps its position in the turn.'
     ),
-  /**
-   * @deprecated Pass media as ordered `content` parts:
-   * `[{ type: 'text', text }, { type: 'media', path }]`.
-   */
-  attachments: z.array(attachmentSchema).optional().meta({
-    description:
-      "Deprecated. Pass media as ordered `content` parts instead: `[{ type: 'text', text }, { type: 'media', path }]`. Attachments are sent before the text, so the model cannot tell which image the text refers to.",
-    deprecated: true
-  }),
   toolCalls: z
     .array(historyToolCallSchema)
     .optional()
@@ -274,21 +265,12 @@ function refineHistoryMessage(
       path: ['content']
     })
   }
-  if (Array.isArray(message.content)) {
-    if (message.role !== 'user') {
-      ctx.addIssue({
-        code: 'custom',
-        message: '`content` parts are only valid on a user message.',
-        path: ['content']
-      })
-    }
-    if (message.attachments !== undefined && message.attachments.length > 0) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pass media either as `attachments` or as `content` parts, not both.',
-        path: ['attachments']
-      })
-    }
+  if (Array.isArray(message.content) && message.role !== 'user') {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`content` parts are only valid on a user message.',
+      path: ['content']
+    })
   }
   if (message.toolCalls !== undefined && message.role !== 'assistant') {
     ctx.addIssue({
@@ -316,18 +298,14 @@ export const historyMessageSchema = historyMessageObjectSchema
   .superRefine(refineHistoryMessage)
   .transform(normalizeHistoryMessage)
 
-export const historyMessageWithoutAttachmentsSchema = historyMessageObjectSchema
+export const calcTokensHistoryMessageSchema = historyMessageObjectSchema
   .extend({
     content: z
       .union([z.string(), z.array(historyContentPartSchema)])
       .nullish()
       .describe(
         'Message content to count; media parts are rejected with guidance to use completion().'
-      ),
-    attachments: z
-      .array(attachmentSchema)
-      .max(0, 'calcTokens does not support attachments; use completion() for attachments.')
-      .optional()
+      )
   })
   .superRefine((message, ctx) => {
     refineHistoryMessage(message, ctx)
@@ -558,6 +536,7 @@ export const toolCallbackResultSchema = z.object({
   error: z.string().optional()
 })
 
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>
 export type GenerationParams = z.infer<typeof generationParamsSchema>
 export type CompletionParams = z.infer<typeof completionParamsSchema>
 export type ToolDialect = z.infer<typeof toolDialectSchema>
@@ -570,4 +549,3 @@ export type CompletionStreamResponse = z.infer<typeof completionStreamResponseSc
 export type CompletionOrchestrateRequest = z.infer<typeof completionOrchestrateRequestSchema>
 export type CompletionOrchestrateResponse = z.infer<typeof completionOrchestrateResponseSchema>
 export type ToolCallbackResult = z.infer<typeof toolCallbackResultSchema>
-export type Attachment = z.infer<typeof attachmentSchema>

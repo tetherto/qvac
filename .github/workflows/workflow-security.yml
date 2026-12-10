@@ -127,14 +127,14 @@ jobs:
       ENFORCE: ${{ github.event.inputs.enforce || 'false' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # Read-only audit: no git operations after checkout (comments go through
           # the github-script token), so don't leave the token in .git/config.
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # 6.2.0
+        uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           python-version: "3.x"
 
@@ -232,7 +232,7 @@ jobs:
         if: always() && hashFiles('zizmor.sarif') != ''
         # Artifact upload is diagnostic-only; a hiccup must not block the merge.
         continue-on-error: true
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: zizmor-sarif
           path: zizmor.sarif
@@ -247,7 +247,7 @@ jobs:
         # A failed comment (transient API error, or a fork's read-only token) must
         # not block the merge in shadow mode.
         continue-on-error: true
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # 8.0.0
+        uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         env:
           # Pass dynamic values through env (read via process.env) instead of
           # interpolating ${{ }} into the script body — the latter is exactly the
@@ -375,7 +375,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           # Full history so a PR / push can be diffed against its base for the
           # changed-file set.
@@ -475,7 +475,7 @@ jobs:
         if: always() && steps.collect.outputs.count != '0'
         # A transient API error while commenting must not block the merge.
         continue-on-error: true
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # 8.0.0
+        uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -531,7 +531,7 @@ jobs:
         if: always() && hashFiles('workflow-security-agent-report.md') != ''
         # Diagnostic-only artifact; a hiccup must not block the merge.
         continue-on-error: true
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: workflow-security-agent-report
           path: workflow-security-agent-report.md

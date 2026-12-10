@@ -47,11 +47,13 @@ import { worldTests } from './world-tests.js'
 import { audioGenTests } from './audio-gen-tests.js'
 import { finetuneTests } from './finetune-tests.js'
 import { lifecycleTests } from './lifecycle-tests.js'
+import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
+import { sharedRuntimeTests } from './shared-runtime-tests.js'
 import { vlaTests } from './vla-tests.js'
 import { pluginTests } from './plugin-tests.js'
 import { qvacRagTests } from './qvac-rag-tests.js'
@@ -105,6 +107,7 @@ export const modelLoadLlmLoadModeNone: TestDefinition = {
   params: { loadMode: 'none' },
   expectation: { validation: 'type', expectedType: 'string' },
   steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, loadMode: '$params.loadMode' }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -183,6 +186,7 @@ export const modelLoadLlmPromptCacheKeys: TestDefinition = {
     cacheRamMib: '$params.cacheRamMib',
     cacheShareAcrossKeys: '$params.cacheShareAcrossKeys'
   }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -285,7 +289,7 @@ export const modelLoadOcr: TestDefinition = {
   }
 }
 
-// Loads OCR_DOCTR with no explicit pipelineType/detectorModelSrc — the
+// Loads OCR_DOCTR_RECOGNIZER with no explicit pipelineType/detectorModelSrc — the
 // gap that let QVAC-22514 ship: with only OCR_LATIN (EasyOCR) covered, the
 // plugin could assume the EasyOCR pipeline for every recognizer and no e2e
 // test noticed. This exercises the auto pipelineType: "doctr" inference and
@@ -684,6 +688,7 @@ const catalog: TestDefinition[] = [
   // Lifecycle tests (suspend/resume)
   ...rpcServerTests,
   ...lifecycleTests,
+  ...readinessTests,
 
   // Registry-download config tests (retries + stream timeout)
   ...configTests,
@@ -699,6 +704,9 @@ const catalog: TestDefinition[] = [
 
   // Caller sessions: scoped cancel, model leases, owner-only shutdown
   ...sessionTests,
+
+  // One runtime used by other processes through session tokens
+  ...sharedRuntimeTests,
 
   // VLA (SmolVLA + π₀.₅) — the π₀.₅ GGUF is too large for the Device Farm
   // infra, so the catalog keeps it off mobile; see catalog/platform-skips.ts.

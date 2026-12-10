@@ -13,6 +13,7 @@
 
 #include "handlers/SdCtxHandlers.hpp"
 #include "model-interface/SdModel.hpp"
+#include "sd_model_test_access.hpp"
 #include "test_common.hpp"
 
 using namespace qvac_lib_inference_addon_sd;
@@ -83,29 +84,6 @@ inline bool isAvi(const std::vector<uint8_t>& buf) {
 }
 
 } // namespace wan_helpers
-
-struct SdModelTestAccess {
-  static void setWan(SdModel& model) {
-    model.isLtxModel_ = false;
-    model.videoModelCapabilities_ = {};
-  }
-
-  static void setLtx(SdModel& model) {
-    model.isLtxModel_ = true;
-    model.videoModelCapabilities_ = {};
-    model.videoModelCapabilities_.spatialAlignment = 32;
-  }
-
-  static void setMiniMaxH3(SdModel& model) {
-    model.isLtxModel_ = false;
-    model.videoModelCapabilities_ = {};
-    model.videoModelCapabilities_.spatialAlignment = 32;
-    model.videoModelCapabilities_.frameCountStride = 17;
-    model.videoModelCapabilities_.frameCountOffset = 5;
-    model.videoModelCapabilities_.minimumVideoFrames = 5;
-    model.videoModelCapabilities_.isMiniMaxH3 = true;
-  }
-};
 
 // ---------------------------------------------------------------------------
 // Validation-only fixture

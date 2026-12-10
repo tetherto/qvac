@@ -33,7 +33,7 @@ from tetherto.qvac_sdk import (
 from tetherto.qvac_sdk.models import (
     CLIP_VISION_H,
     UMT5_XXL_FP16,
-    WAN2_1_I2V_14B_Q4_K_M,
+    WAN2_1_I2V_14B_480P_Q4_K_M,
     WAN_2_1_COMFYUI_REPACKAGED_VAE,
 )
 
@@ -57,7 +57,9 @@ async def main() -> int:
         else "the subject slowly turns and smiles, soft natural lighting, cinematic"
     )
     output_dir = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(".")
-    diffusion_model_src = sys.argv[4] if len(sys.argv) > 4 else WAN2_1_I2V_14B_Q4_K_M
+    diffusion_model_src = (
+        sys.argv[4] if len(sys.argv) > 4 else WAN2_1_I2V_14B_480P_Q4_K_M
+    )
     t5_xxl_model_src = sys.argv[5] if len(sys.argv) > 5 else UMT5_XXL_FP16
     vae_model_src = sys.argv[6] if len(sys.argv) > 6 else WAN_2_1_COMFYUI_REPACKAGED_VAE
     clip_vision_model_src = sys.argv[7] if len(sys.argv) > 7 else CLIP_VISION_H

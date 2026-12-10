@@ -50,6 +50,7 @@ test('vector index: native controls round trip through the adapter', async (t) =
     t.is(index.stagedSearch, true)
     await index.write({ path: snapshotPath })
     const loaded = await loadVectorIndex({ path: snapshotPath })
+    t.is(loaded.storage, 'turbovec-q4')
     t.is(loaded.calibrated, true, 'load reports calibration')
     t.is(loaded.stagedSearch, false, 'load reports the reset setting')
 
@@ -121,6 +122,114 @@ test('vector index: native IVF settings round trip through the adapter', async (
       t.is(rebuilt?.id, '3', `${storage}: search probes the rebuilt lists`)
       await index.dispose()
     }
+  } finally {
+    await disposeAllVectorIndexes()
+    await close()
+    clearPlugins()
+  }
+})
+
+test('vector index: a native filtered search matches the full ranking cut to the allowed ids', async (t) => {
+  const { IdMapIndex } = await import('@qvac/turbovec-ggml')
+  clearPlugins()
+  registerProviderPlugin('test-native-vector-index-filtered', {
+    create: (options) => new IdMapIndex(options),
+    load: (snapshotPath) => IdMapIndex.load(snapshotPath)
+  })
+  let seed = 11
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296 - 0.5
+  }
+  const vectors = Array.from({ length: 256 }, () => Array.from({ length: 32 }, random))
+  const ids = vectors.map((_row, i) => String(i))
+  // Every seventh entry, plus ids the index does not hold.
+  const allowed = ids.filter((_id, i) => i % 7 === 0)
+  const allowedIds = [...allowed, '5000', '5001']
+  const queries = [vectors[3]!, vectors[200]!]
+  const idsOf = (rows: { id: string }[][]) => rows.map((row) => row.map((hit) => hit.id))
+  try {
+    for (const storage of ['f32', 'turbovec-q4'] as const) {
+      const index = await createVectorIndex({ dim: 32, storage })
+      await index.add({ ids, vectors })
+      const everything = await index.search({ queries, k: vectors.length })
+      const expected = everything.map((row) =>
+        row.filter((hit) => allowed.includes(hit.id)).slice(0, 5)
+      )
+      t.alike(
+        idsOf(await index.search({ queries, k: 5, allowedIds })),
+        idsOf(expected),
+        `${storage}: the filtered hits are the allowed head of the full ranking`
+      )
+      const few = await index.search({ query: vectors[0]!, k: 5, allowedIds: ['0', '7', '7'] })
+      t.alike(
+        few.map((hit) => hit.id).sort(),
+        ['0', '7'],
+        `${storage}: fewer allowed entries than k return each entry once, unpadded`
+      )
+      t.alike(
+        await index.search({ query: vectors[0]!, k: 5, allowedIds: [] }),
+        [],
+        `${storage}: an empty allow-list returns no hits`
+      )
+
+      await index.setIvf({ nLists: 8, nProbe: 1 })
+      t.alike(
+        idsOf(await index.search({ queries, k: 5, allowedIds })),
+        idsOf(expected),
+        `${storage}: built IVF lists do not narrow a filtered search`
+      )
+      await index.dispose()
+    }
+  } finally {
+    await disposeAllVectorIndexes()
+    await close()
+    clearPlugins()
+  }
+})
+
+// Staged search applies from 32,768 entries at a dimension divisible by 32,
+// and it shortlists among the allowed entries too, so only membership is
+// asserted here, not the exact hits.
+test('vector index: a native filtered search with staged search on stays in the allow-list', async (t) => {
+  const { IdMapIndex } = await import('@qvac/turbovec-ggml')
+  clearPlugins()
+  registerProviderPlugin('test-native-vector-index-filtered-staged', {
+    create: (options) => new IdMapIndex(options),
+    load: (snapshotPath) => IdMapIndex.load(snapshotPath)
+  })
+  let seed = 23
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296 - 0.5
+  }
+  const vectors = Array.from({ length: 32768 }, () => Array.from({ length: 32 }, random))
+  const ids = vectors.map((_row, i) => String(i))
+  const allowed = ids.filter((_id, i) => i % 3 === 0)
+  const allowedSet = new Set(allowed)
+  try {
+    const index = await createVectorIndex({ dim: 32, storage: 'turbovec-q4' })
+    await index.add({ ids, vectors })
+    await index.setStagedSearch({ enabled: true })
+    t.is(index.stagedSearch, true)
+    const rows = await index.search({
+      queries: [vectors[3]!, vectors[30000]!],
+      k: 20,
+      allowedIds: allowed
+    })
+    for (const [row, hits] of rows.entries()) {
+      t.is(hits.length, 20, `row ${row}: k hits`)
+      t.ok(
+        hits.every((hit) => allowedSet.has(hit.id)),
+        `row ${row}: every hit is an allowed id`
+      )
+    }
+    // Staged search may reorder near neighbours, so only require the match, not its rank.
+    t.ok(
+      rows[0]?.some((hit) => hit.id === '3'),
+      'an allowed stored vector finds itself'
+    )
+    await index.dispose()
   } finally {
     await disposeAllVectorIndexes()
     await close()
@@ -274,6 +383,73 @@ test('vector index: a native IVF build cancelled while it runs finishes', async 
     const [probed] = await index.search({ query: vectors[3]!, k: 1, nProbe: 64 })
     t.is(probed?.id, '3', 'search probes the lists the cancelled call built')
   } finally {
+    await disposeAllVectorIndexes()
+    await close()
+    clearPlugins()
+  }
+})
+
+test('vector index: native threads, storage, sync and fast write round trip', async (t) => {
+  const { IdMapIndex } = await import('@qvac/turbovec-ggml')
+  clearPlugins()
+  // Keep the native indexes so the test can read back the thread count the
+  // handle does not report.
+  const opened: InstanceType<typeof IdMapIndex>[] = []
+  registerProviderPlugin('test-native-vector-index-snapshots', {
+    create: (options) => {
+      const index = new IdMapIndex(options)
+      opened.push(index)
+      return index
+    },
+    load: async (snapshotPath) => {
+      const index = await IdMapIndex.load(snapshotPath)
+      opened.push(index)
+      return index
+    }
+  })
+  const directory = path.join(os.tmpdir(), `qvac-vector-index-native-sync-${os.pid()}`)
+  const syncPath = path.join(directory, 'synced.tvim')
+  const fastPath = path.join(directory, 'fast.tvim')
+  const vector = new Array(8).fill(0.5)
+  try {
+    const threaded = await createVectorIndex({ dim: 8, storage: 'turbovec-q3', threads: 8 })
+    t.is(opened[0]?.threads, 8, 'create applies the thread count')
+    await threaded.add({ ids: ['1', '2'], vectors: [vector, vector] })
+    await threaded.sync({ path: syncPath })
+    const fullSync = fs.statSync(syncPath)
+    await threaded.remove({ ids: ['1'] })
+    await threaded.sync({ path: syncPath })
+    // A whole-file save replaces the file; a sync of only the changes
+    // updates it in place.
+    t.is(fs.statSync(syncPath).ino, fullSync.ino, 'the second sync updates the file in place')
+    await threaded.write({ path: fastPath, durability: 'fast' })
+
+    const fromSync = await loadVectorIndex({ path: syncPath, threads: 4 })
+    t.is(opened[1]?.threads, 4, 'load applies the thread count')
+    t.is(fromSync.storage, 'turbovec-q3', 'load reads the storage from the snapshot')
+    t.alike(await fromSync.contains({ ids: ['1', '2'] }), [false, true])
+    const fromFast = await loadVectorIndex({ path: fastPath })
+    t.is(fromFast.length, 1)
+
+    const generic = await createVectorIndex({ dim: 8, storage: 'q4' })
+    await generic.add({ ids: ['1'], vectors: [new Array(8).fill(0.5)] })
+    const genericPath = path.join(directory, 'generic.qvi')
+    await generic.write({ path: genericPath })
+    const reloadedGeneric = await loadVectorIndex({ path: genericPath })
+    t.is(reloadedGeneric.storage, 'q4', 'a generic 4-bit snapshot reports q4')
+    for (const [label, action] of [
+      ['fast write', () => generic.write({ path: genericPath, durability: 'fast' })],
+      ['sync', () => generic.sync({ path: path.join(directory, 'generic.tvim') })]
+    ] as const) {
+      try {
+        await action()
+        t.fail(`generic storage should reject ${label}`)
+      } catch (error) {
+        t.ok(error instanceof VectorIndexFailedError, `generic ${label} maps to a coded error`)
+      }
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
     await disposeAllVectorIndexes()
     await close()
     clearPlugins()

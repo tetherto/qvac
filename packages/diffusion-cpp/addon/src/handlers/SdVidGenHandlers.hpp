@@ -150,10 +150,9 @@ struct SdVidGenConfig {
   std::string vaeExtraTilingArgs;
 
   // -- Step-caching ----------------------------------------------------------
-  // Mapped to sd_vid_gen_params_t::cache. Same enum as image generation.
-  // Wan benefits from caching similarly to FLUX: 20-40% speed-up depending
-  // on preset.
-  sd_cache_mode_t cacheMode = SD_CACHE_DISABLED;
+  // Leave the engine's video cache mode in place unless the job sets a mode
+  // or a preset.
+  std::optional<sd_cache_mode_t> cacheMode;
   float cacheThreshold = 0.0f; // 0 = library default
 };
 
