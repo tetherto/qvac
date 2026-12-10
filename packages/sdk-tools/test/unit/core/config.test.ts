@@ -143,10 +143,10 @@ describe('resolveModelConstant', () => {
     assert.equal(r.endpointCategory, 'transcription')
   })
 
-  it('uses the decision engine when a constant shares the embedding addon category', () => {
+  it('uses the decision engine for a decision constant', () => {
     const r = resolveModelConstant('decision', { model: LAYA_MULTILINGUAL_322M_Q8_0.name })
     assert.equal(r.modelSrc, LAYA_MULTILINGUAL_322M_Q8_0)
-    assert.equal(LAYA_MULTILINGUAL_322M_Q8_0.addon, 'embeddings')
+    assert.equal(LAYA_MULTILINGUAL_322M_Q8_0.addon, 'decision')
     assert.equal(r.sdkType, 'llamacpp-decision')
     assert.equal(r.endpointCategory, 'decision')
   })

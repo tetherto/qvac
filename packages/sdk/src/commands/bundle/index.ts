@@ -338,12 +338,15 @@ async function stowBundle(options: StowBundleOptions): Promise<string> {
     hosts,
     language,
     languageOptions: options.languageOptions,
-    // Bare finds the names a CommonJS module exports by reading its source,
-    // and misses some in minified code: in `exports.a(b)},exports.c=d` it
-    // reads one name, not `c`. Only a bundle converted to CommonJS, which
-    // reads them as properties, is minified; one that keeps its ES modules
-    // imports them by name.
-    compress: options.targetOptions !== undefined,
+    // Bare finds the names a CommonJS module exports by reading its source.
+    // Before Bare 1.40 it misses some in minified code: in
+    // `exports.a(b)},exports.c=d` it reads one name, not `c`. A bundle
+    // converted to CommonJS reads them as properties, so it is minified. Of
+    // the bundles that keep their ES modules, `bare-kit` and `react-native`
+    // are minified: bare-stow pins bare-kit-kotlin `v0.2.+` (0.2.10 runs Bare
+    // 1.40) and bare-kit-swift `from: 2.6.0` (Bare 1.40). bare-sidecar 1.0.0
+    // runs Bare 1.39.
+    compress: target === 'bare-kit' || target === 'react-native',
     ...(options.targetOptions !== undefined && { targetOptions: options.targetOptions })
   }
 

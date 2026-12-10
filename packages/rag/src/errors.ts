@@ -176,4 +176,4 @@ export function toRagError(error: unknown): QvacErrorRAG {
   })
 }
 
-addCodes(definitions, { name: '@qvac/rag', version: '0.12.0' })
+addCodes(definitions, { name: '@qvac/rag', version: '0.13.0' })

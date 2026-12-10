@@ -38,11 +38,7 @@ export interface GGMLConfig {
 export interface AddonConfigurationParams {
     path: string;
     config: GGMLConfig;
-    /**
-     * Directory holding the ggml compute backend modules, overriding the ones
-     * @qvac/fabric ships. Empty (the default) lets fabric load its own, which
-     * it locates next to its runtime on every platform.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
      * Projection model (mmproj) that lets the model embed images and audio.
