@@ -29,7 +29,7 @@
 - [Decision 5: Batch Processing as Primary Use Case](#decision-5-batch-processing-as-primary-use-case)
 - [Decision 6: Exclusive Run Queue](#decision-6-exclusive-run-queue)
 - [Decision 7: TypeScript Definitions](#decision-7-typescript-definitions)
-- [Decision 8: Laya Decisions as a Separate Model Class](#decision-8-laya-decisions-as-a-separate-model-class)
+- [Decision 8: Laya Decisions as a Separate Model Class (superseded)](#decision-8-laya-decisions-as-a-separate-model-class-superseded)
 - [Decision 9: Reranking in the Addon, Not in Fabric](#decision-9-reranking-in-the-addon-not-in-fabric)
 - [Decision 10: Multimodal Embeddings in GGMLBert](#decision-10-multimodal-embeddings-in-ggmlbert)
 
@@ -50,7 +50,7 @@
 - Batch processing for high-throughput use cases
 - Vector embeddings for semantic search and similarity
 
-The package also runs Laya decision models (`LayaDecisions`): a ModernBERT or mmBERT encoder with a decision head that answers typed questions about a text (`choice`, `score`, `noul`) in one forward pass per question. They share the embedding path's runtime, loading and llama.cpp setup, and differ only in how the context is configured and read.
+Laya and other decision models run in `@qvac/decision-ggml`, not in this package.
 
 ## Key Features
 
@@ -62,7 +62,6 @@ The package also runs Laya decision models (`LayaDecisions`): a ModernBERT or mm
 - **Quantized models**: GGUF format (Q2-Q8, 1-bit variants)
 - **Sharded loading**: Caller passes the first shard; Fabric discovers and reads the other disk shards
 - **Encoder-only models**: Optimized for embedding generation
-- **Laya decisions**: `choice` / `score` / `noul` answers as probabilities over the question's options, through fabric's `common_laya` request handling (see [Decision 8](#decision-8-laya-decisions-as-a-separate-model-class))
 
 ## Target Platforms
 
@@ -232,11 +231,7 @@ classDiagram
 
 ---
 
-### Second Class: LayaDecisions
-
-`LayaDecisions` (`laya.js`) has the same lifecycle as `GGMLBert` — `load()`, `run()`, `cancel()`, `unload()`, one request at a time — over its own native instance (`createLayaInstance`, wrapped by `LayaInterface`). `run(request)` takes laya's request JSON (`{ state | states, questions }`) and resolves to laya's response, typed as `LayaResult` for `state` and `LayaResult[]` for `states`. `config` is an allowlist of load options with `device` required; see the README's Laya section for the request, response and options.
-
-### Third Class: Reranker
+### Second Class: Reranker
 
 `Reranker` (`rerank.js`) has the same lifecycle over its own native instance (`createRerankInstance`, wrapped by `RerankInterface`). `run({ query, documents })` resolves to `RerankScores`: one number per document, in the order given, higher meaning more relevant. `config` is an allowlist of load options with `device` required; see the README's Rerankers section.
 
@@ -251,7 +246,6 @@ graph TB
     subgraph "Layer 1: JavaScript API"
         APP["Application Code"]
         BERTCLASS["GGMLBert<br/>(index.js)"]
-        LAYACLASS["LayaDecisions<br/>(laya.js)"]
         RERANKCLASS["Reranker<br/>(rerank.js)"]
         MODELRUNNER["ModelRunner<br/>(modelRunner.js)"]
         JOB["createJobHandler<br/>(@qvac/infer-base)"]
@@ -261,7 +255,6 @@ graph TB
 
     subgraph "Layer 2: Bridge"
         BERTIF["BertInterface<br/>(addon.js)"]
-        LAYAIF["LayaInterface<br/>(laya.js)"]
         RERANKIF["RerankInterface<br/>(rerank.js)"]
         MODELIF["ModelInterface<br/>(modelRunner.js)"]
         BINDING["require.addon<br/>(binding.js)"]
@@ -275,10 +268,8 @@ graph TB
     subgraph "Layer 4: Model"
         BERTMODEL["BertModel<br/>(model-interface/BertModel.cpp)"]
         ENCODE["encodeHostF32<br/>encodeHostF32Sequences"]
-        LAYAMODEL["LayaModel<br/>(model-interface/LayaModel.cpp)"]
         RERANKMODEL["RerankModel<br/>(model-interface/RerankModel.cpp)"]
         LOADER["LlamaModelLoader<br/>(model-interface/LlamaModelLoader.cpp)"]
-        COMMONLAYA["common_laya_predict<br/>(fabric common)"]
     end
 
     subgraph "Layer 5: Backend"
@@ -288,15 +279,10 @@ graph TB
     end
 
     APP --> BERTCLASS
-    APP --> LAYACLASS
-    LAYACLASS --> LAYAIF
-    LAYAIF --> BINDING
     APP --> RERANKCLASS
     RERANKCLASS --> RERANKIF
     RERANKIF --> BINDING
-    LAYACLASS -. extends .-> MODELRUNNER
     RERANKCLASS -. extends .-> MODELRUNNER
-    LAYAIF -. extends .-> MODELIF
     RERANKIF -. extends .-> MODELIF
     MODELRUNNER --> JOB
     MODELRUNNER --> QUEUE
@@ -310,14 +296,10 @@ graph TB
 
     JSINTERFACE --> ADDON
     ADDON --> BERTMODEL
-    ADDON --> LAYAMODEL
     ADDON --> RERANKMODEL
     BERTMODEL --> LOADER
-    LAYAMODEL --> LOADER
     RERANKMODEL --> LOADER
     RERANKMODEL --> LLAMACPP
-    LAYAMODEL --> COMMONLAYA
-    COMMONLAYA --> LLAMACPP
     LOADER --> LLAMACPP
 
     BERTMODEL --> ENCODE
@@ -339,10 +321,10 @@ graph TB
 
 | Layer | Components | Responsibility | Language | Why This Layer |
 |-------|------------|----------------|----------|----------------|
-| 1. JavaScript API | GGMLBert (standalone), LayaDecisions and Reranker (on ModelRunner), `createJobHandler`, `exclusiveRunQueue` | High-level API, disk-path validation, job/queue composition | JS | Ergonomic API for npm consumers |
-| 2. Bridge | BertInterface, LayaInterface and RerankInterface (on ModelInterface), binding.js | JS↔C++ communication | JS wrapper | Lifecycle management, handle safety |
+| 1. JavaScript API | GGMLBert (standalone), Reranker (on ModelRunner), `createJobHandler`, `exclusiveRunQueue` | High-level API, disk-path validation, job/queue composition | JS | Ergonomic API for npm consumers |
+| 2. Bridge | BertInterface, RerankInterface (on ModelInterface), binding.js | JS↔C++ communication | JS wrapper | Lifecycle management, handle safety |
 | 3. C++ Addon | JsInterface, AddonCpp/AddonJs | Single-job runner, threading, callbacks | C++ | Performance, native integration |
-| 4. Model | BertModel, LayaModel, RerankModel, LlamaModelLoader | Inference logic, batch processing; shared model loading | C++ | Direct llama.cpp integration |
+| 4. Model | BertModel, RerankModel, LlamaModelLoader | Inference logic, batch processing; shared model loading | C++ | Direct llama.cpp integration |
 | 5. Backend | llama.cpp, GGML | Tensor ops, GPU kernels | C++ | Optimized inference |
 
 **Data Flow Through Layers:**
@@ -397,11 +379,7 @@ graph TB
 
 #### **ModelRunner / ModelInterface (modelRunner.js)**
 
-**Responsibility:** The lifecycle `LayaDecisions` and `Reranker` share, as base classes: path checks, loading from a disk path, one request at a time over `createJobHandler` and `exclusiveRunQueue`, output-event dispatch, cancel and unload, and the native handle's `activate` / `cancel` / `unload`. A subclass supplies how its native instance is created, how a request becomes the job's input and how its events map to outputs.
-
-#### **LayaDecisions / LayaInterface (laya.js)**
-
-**Responsibility:** The Laya counterpart of `GGMLBert` / `BertInterface`, on `ModelRunner` / `ModelInterface`, over the `createLayaInstance` binding. Sends the request as JSON (`runJob({ type: 'text', input })`) and parses the response JSON in `mapLayaEvent`, which recognizes the output event by its `LayaDecisionResult` type name.
+**Responsibility:** The `Reranker` lifecycle, as base classes: path checks, loading from a disk path, one request at a time over `createJobHandler` and `exclusiveRunQueue`, output-event dispatch, cancel and unload, and the native handle's `activate` / `cancel` / `unload`. A subclass supplies how its native instance is created, how a request becomes the job's input and how its events map to outputs.
 
 #### **Reranker / RerankInterface (rerank.js)**
 
@@ -427,24 +405,15 @@ graph TB
 
 #### **LlamaModelLoader (model-interface/LlamaModelLoader.cpp)**
 
-**Responsibility:** The disk-loading lifecycle shared by `BertModel`, `LayaModel` and `RerankModel`: config to `common_params` with backend and split-device selection, disk metadata, `common_init_from_params`, the backends handle and deferred `InitLoader` initialization. Fabric discovers and reads disk shards from the first path.
+**Responsibility:** The disk-loading lifecycle shared by `BertModel` and `RerankModel`: config to `common_params` with backend and split-device selection, disk metadata, `common_init_from_params`, the backends handle and deferred `InitLoader` initialization. Fabric discovers and reads disk shards from the first path.
 
 Each model owns a loader (composition, no base class) and customizes the load through two hooks: `configureParams(params, metadata, ctxSizeConfigured)` before the model is created, and `onLoaded(model, ctx)` once it exists, which rejects a model by throwing. The loader is the model's last member, so the llama context it owns is freed before the members its hooks write.
-
-#### **LayaModel (model-interface/LayaModel.cpp)**
-
-**Responsibility:** Laya decisions over fabric's `common_laya` library.
-
-- `checkConfig` (constructor): accepts only the Laya load options, and thread counts that are whole numbers up to the CPU count
-- `configureParams`: rejects a non-`laya` architecture from metadata, then sets the single-pass context of `llama-laya`: RANK pooling, `n_ctx = n_ubatch = n_batch`, up to `min(256, n_batch)` sequences in a unified KV cache, no generic warmup
-- `onLoaded`: `common_laya_init` (tokenizer and decision config), the abort callback, `common_laya_warmup`
-- `process(std::string)`: `common_laya_predict` on the request JSON; returns `LayaDecisionResult{json}`. Invalid JSON and `invalid_argument` map to `InvalidRequest`, `runtime_error` to `DecodeFailed`, a cancelled pass to `Job cancelled`. Job errors reach JS through addon-cpp's error event as a message only, so `InvalidRequest` and `DecodeFailed` appear in the message, not as an error `code`; load errors keep theirs
 
 #### **RerankModel (model-interface/RerankModel.cpp)**
 
 **Responsibility:** Relevance scores from reranker (cross-encoder) GGUFs, as llama-server's `/rerank`.
 
-- `checkConfig` (constructor): accepts only the rerank load options, with thread counts checked as for Laya
+- `checkConfig` (constructor): accepts only the rerank load options, and thread counts that are whole numbers up to the CPU count
 - `configureParams`: before the weights load, rejects a GGUF whose `<arch>.pooling_type` is anything but RANK (an embedding model; many converted rerankers omit the key), and one without a classifier head (`cls.weight` or `cls.output.weight`, read from disk shard headers with fabric's `gguf` API). Then sets RANK pooling and a single-pass context: `n_ctx = n_ubatch = n_batch`, up to `min(256, n_batch)` sequences in a unified KV cache
 - `onLoaded`: allocates the batch and sets the abort callback
 - `process(vector<string>)`: the query, then the documents. Each pair is tokenized as llama-server's `format_prompt_rerank` does: the model's `rerank` chat template when it has one, filled in one pass and tokenized with special tokens parsed (in the query and document too, as llama-server does), `[BOS]query[EOS][SEP]document[EOS]` otherwise. Whole pairs are packed into passes of up to `batch_size` tokens and the sequence limit; a pair longer than either `batch_size` (`InputTokensExceedBatchSize`) or the trained context (`ContextOverflow`) is rejected before any pass. The score is the first of the pair's `n_cls_out` outputs, unnormalized; returns `RerankScores{scores}`
@@ -791,41 +760,9 @@ Provide hand-written TypeScript definitions in `index.d.ts` alongside JavaScript
 
 ---
 
-## Decision 8: Laya Decisions as a Separate Model Class
+## Decision 8: Laya Decisions as a Separate Model Class (superseded)
 
-<details>
-<summary>⚡ TL;DR</summary>
-
-**Chose:** A separate `LayaModel` / `LayaDecisions` pair in this package, running fabric's `common_laya_predict`, sharing `LlamaModelLoader` with `BertModel`
-**Why:** Laya runs the same encoder loop as embeddings; fabric's request handling is already checked against the PyTorch reference
-**Cost:** C++ types (`nlohmann::json`, exceptions) cross the fabric boundary; a second JS class and native entry point
-
-</details>
-
-### Context
-
-Laya checkpoints are encoders read out through RANK pooling: packed sequences, one `llama_decode` per pass, per-sequence outputs. That is this package's embedding loop, not the LLM addon's generation loop. Fabric (qvac-fabric-llm.cpp #323, in 10549.5.1) ships the request handling as `common/laya.h`: validation, tokenization, sequence layout, batching, calibration and answer decoding.
-
-### Decision
-
-- **Separate class and native entry:** `LayaDecisions` over `createLayaInstance`, as diffusion-cpp exposes separate models. `GGMLBert` stays embeddings-only.
-- **Fabric does the Laya work:** `LayaModel` calls `common_laya_init` / `common_laya_predict` / `common_laya_warmup` rather than reimplementing them.
-- **laya's JSON unchanged:** the request and response are laya's own format, typed in TypeScript, so they compare one to one with `llama-laya` and laya's documentation.
-- **Shared loader by composition:** `LlamaModelLoader` with `configureParams` / `onLoaded` hooks, following the repo's pattern of composed helpers rather than a model base class.
-- **Allowlisted config:** only options that leave the single-pass context intact are accepted.
-
-### Rationale
-
-- The answers are identical to `llama-laya` at the same fabric version (measured on CPU and Metal), because the addon runs the same code with the same context.
-- Fabric fixes to Laya reach the addon through a fabric bump, with no second copy to keep in sync.
-- Rejecting other options fails loudly instead of letting a setting such as `pooling` or `ctx_size` silently break the decision head.
-
-### Trade-offs
-- ✅ One implementation of Laya's request handling, already checked against the reference
-- ✅ `BertModel` and `LayaModel` share the load path instead of duplicating it
-- ❌ The addon must compile against fabric's own `nlohmann/json.hpp`: `common_laya_predict`'s signature carries its ABI tag, so a different version fails at link time
-- ❌ laya's Python-only features (`Router`, `predict_long`, `decide`, hooks) are not available
-- ❌ Laya needs a fabric runtime with Laya (10549.5.1 or later). On an older one a Laya model fails at load with `UnableToLoadModel`, because llama.cpp does not know the architecture; embeddings keep working (measured on macOS)
+**Status:** Superseded. Laya moved to `@qvac/decision-ggml`, which runs it as an upstream llama.cpp decision model alongside the other decision models. This package no longer ships `LayaDecisions` or `LayaModel`.
 
 ---
 
