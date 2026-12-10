@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { useServer } from '../helpers/server.js'
-import { assertStatusAndError } from '../helpers/http.js'
+import { assertStatusAndError, multipart } from '../helpers/http.js'
 
 describe('serve: routing', () => {
   const server = useServer({})
@@ -41,6 +41,54 @@ describe('serve: CORS enabled', () => {
       headers: { origin: 'https://attacker.example' }
     })
     assert.equal(res.headers['access-control-allow-origin'], undefined)
+  })
+})
+
+describe('serve: browser origins on state-changing routes', () => {
+  const server = useServer({ corsOrigins: ['https://trusted.example'] })
+
+  function uploadFrom(origin?: string) {
+    const body = multipart([
+      { name: 'file', filename: 'a.txt', contentType: 'text/plain', data: Buffer.from('hi') },
+      { name: 'purpose', value: 'assistants' }
+    ])
+    return server().inject({
+      method: 'POST',
+      url: '/v1/files',
+      ...body,
+      headers: { ...body.headers, ...(origin === undefined ? {} : { origin }) }
+    })
+  }
+
+  it('refuses a cross-site multipart upload to /v1/files', async () => {
+    assertStatusAndError(await uploadFrom('https://attacker.example'), 403, 'origin_not_allowed')
+  })
+
+  it('stores an upload with no Origin or from an allowlisted origin', async () => {
+    for (const origin of [undefined, 'https://trusted.example']) {
+      const res = await uploadFrom(origin)
+      assert.equal(res.statusCode, 200, String(origin))
+    }
+  })
+
+  it('refuses cross-site GETs that load a model or run a transcode', async () => {
+    for (const url of ['/qvac/v1/vla/models/any-vla', '/v1/videos/video-1/content?format=mp4']) {
+      const res = await server().inject({
+        method: 'GET',
+        url,
+        headers: { origin: 'https://attacker.example' }
+      })
+      assertStatusAndError(res, 403, 'origin_not_allowed')
+    }
+  })
+
+  it('refuses a cross-site DELETE on /qvac/v1/kv_cache', async () => {
+    const res = await server().inject({
+      method: 'DELETE',
+      url: '/qvac/v1/kv_cache',
+      headers: { origin: 'https://attacker.example' }
+    })
+    assertStatusAndError(res, 403, 'origin_not_allowed')
   })
 })
 

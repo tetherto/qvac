@@ -265,6 +265,10 @@ qvac serve --openai --cors
 qvac serve --openai --cors --cors-origin https://app.example.com
 ```
 
+### Browser origins
+
+CORS controls whether a page can read a response, not whether the request runs. A form or multipart `POST` from any page reaches the server without a preflight. The server therefore refuses every `POST` and `DELETE`, every admin route and every WebSocket upgrade whose `Origin` header is outside `--cors-origin` / `serve.cors.origins` (plus the `--docs` loopback origins) with `403 origin_not_allowed`. Two `GET` routes are checked the same way because they start work: `GET /qvac/v1/vla/models/:model` loads the model when it is not loaded yet, and `GET /v1/videos/:id/content` transcodes and caches the MP4. Other `GET` requests are not checked. Clients that send no `Origin`, such as `curl`, the SDKs or agents, are unaffected. To call the server from a browser app, add that app's origin with `--cors-origin`.
+
 ### Host header
 
 CORS only governs cross-origin requests. A page that points its own domain at `127.0.0.1` (DNS rebinding) is same-origin with the server, so the server also checks the `Host` header. Requests are served only when it names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`), an IP address, the bind host, the `--public-base-url` host or an allowed host; the port is ignored. Anything else, `/openapi.json` included, gets `403 host_not_allowed`.
@@ -477,9 +481,8 @@ started with `--enable-admin` (or `"enableAdmin": true` under `serve`).
 `--enable-admin` on a non-loopback `--host` needs `--api-key` or `--api-key-file`;
 `--allow-unauthenticated` does not lift that. The API key is the same one every route uses.
 
-Admin routes also refuse a request whose `Origin` header is outside `--cors-origin` /
-`serve.cors.origins` with `403 origin_not_allowed`, so a web page cannot suspend a local server.
-Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
+Admin routes refuse a browser `Origin` outside the CORS allowlist on every method, `GET` included;
+see [Browser origins](#browser-origins).
 
 While the runtime is `suspending`, `suspended` or `resuming`, every route except
 `GET /qvac/v1/runtime/state`, `GET /qvac/v1/runtime/capabilities`, `suspend` and `resume` answers
