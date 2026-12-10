@@ -44,6 +44,12 @@ Changed default model config and changed packages are listed under the tables; s
 `SDK perf check failing on main` issue or opens one, with the summary. Each run keeps its records as the
 `sdk-perf-<check>-macos` artifact for 90 days. Dispatch the workflow to compare another ref or baseline.
 
+An SDK release PR, into `release-train-sdk-<x.y.z>`, `release-train-engine-<x.y.z>` or a `release-sdk-<x.y.z>` hotfix
+branch, gets one A/B once its desktop e2e has finished, passed or failed: `sdk-e2e.yml` dispatches it for the PR head
+against the newest release below `<x.y.z>`, and the result is the PR's `qvac/sdk-perf` status. A new push runs it again
+after its e2e, and so does re-running e2e on a head whose measurement was cancelled or inconclusive. To measure a head
+by hand, dispatch `sdk-perf.yml` with `pr`, `sha` and `baseline`.
+
 To accept a regression, the SDK pod lead adds its ratio to `accepted.json` under the baseline version, keyed
 `"<runtime> <metric>"`:
 
