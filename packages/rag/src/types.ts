@@ -138,7 +138,8 @@ export interface SnapshotErrorEvent {
 
 export interface CompactParams {
   // Also compacts the Corestore's storage once the last RAG on it closes, which
-  // is what returns the disk space. It covers every core in the Corestore.
+  // is what returns the disk space. It covers every core in the Corestore. If
+  // it fails, that close() rejects with DB_OPERATION_FAILED, the RAG closed.
   storage?: boolean
 }
 

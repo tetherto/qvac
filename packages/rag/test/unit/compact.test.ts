@@ -214,6 +214,36 @@ test('the storage is compacted on close only when a compaction asked for it', as
   t.is(ranges.length, 1, 'compacted once on close')
 })
 
+test('a storage compaction that fails rejects the close and leaves the store usable', async (t) => {
+  const store = await openStore(t)
+  let fail = true
+  const corestore = {
+    storage: {
+      db: {
+        closed: false,
+        compactRange: () => (fail ? Promise.reject(new Error('disk full')) : Promise.resolve())
+      }
+    },
+    ready: () => store.ready(),
+    get: (options: { name: string }) => store.get(options)
+  }
+  const rag = createRag({ corestore })
+  await rag.ready()
+  const { spaceId } = await rag.createNamespace({ name: 'ns', space: SPACE })
+  await churn(rag, spaceId, 2)
+  const before = await contents(rag, spaceId)
+  await rag.compact({ storage: true })
+
+  await rejectsWithCode(t, () => rag.close(), ERR_CODES.DB_OPERATION_FAILED, 'close')
+
+  fail = false
+  const reopened = createRag({ corestore })
+  await reopened.ready()
+  t.alike(await contents(reopened, spaceId), before)
+  await reopened.compact({ storage: true })
+  await settles(reopened.close(), 'the next close')
+})
+
 test('compact rejects options it does not know', async (t) => {
   const { rag } = await openRag(t, [])
   await rejectsWithCode(
@@ -406,17 +436,44 @@ test('searches run while a compaction does', async (t) => {
 })
 
 test('a search that writes an index snapshot does not wait for a compaction', async (t) => {
-  const dir = await tmp(t)
-  const { rag, spaceId } = await openRag(t, ['ns'], { dir, snapshotEvery: 1 })
-  await churn(rag, spaceId, 30)
-
-  let compacted = false
-  const compacting = rag.compact().then(() => {
-    compacted = true
+  const store = await openStore(t)
+  // Holds the compaction at its first cleared block until the search is back.
+  let reached = (): void => {}
+  let release = (): void => {}
+  const clearing = new Promise<void>((resolve) => (reached = resolve))
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const corestore = {
+    ready: () => store.ready(),
+    get: (options: { name: string }) => {
+      const core = store.get(options) as ReturnType<typeof store.get> & {
+        clear(...range: unknown[]): Promise<unknown>
+      }
+      const clear = core.clear.bind(core)
+      core.clear = async (...range) => {
+        reached()
+        await held
+        return clear(...range)
+      }
+      return core
+    }
+  }
+  const rag = createRag({
+    corestore,
+    index: { dir: await tmp(t), snapshotEvery: 1 }
   })
-  await rag.search({ scope: { namespace: 'ns' }, vector: [1, 0.5, 0.5], spaceId, k: 3 })
-  t.absent(compacted, 'the search settled first')
-  await settles(compacting, 'compact')
+  await rag.ready()
+  t.teardown(() => rag.close(), { order: -1 })
+  const { spaceId } = await rag.createNamespace({ name: 'ns', space: SPACE })
+  await churn(rag, spaceId, 3)
+
+  const compacting = rag.compact()
+  await settles(clearing, 'the compaction reaching its first block')
+  await settles(
+    rag.search({ scope: { namespace: 'ns' }, vector: [1, 0.5, 0.5], spaceId, k: 3 }),
+    'the search'
+  )
+  release()
+  await compacting
   const status = await rag.indexStatus({ namespace: 'ns' })
   t.is(status.mode === 'index' && status.snapshot, 'ok', 'and wrote its snapshot')
 })

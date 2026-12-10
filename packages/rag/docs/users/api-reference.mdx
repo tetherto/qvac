@@ -245,7 +245,7 @@ Returns nothing. Reads and search return the same results before and after.
 |---|---|---|
 | `storage` | `boolean` | Optional. Also compact the Corestore's storage when the last RAG on the store closes. Default `false`. |
 
-- Clearing alone does not shrink the files on disk. With `storage: true` the space is returned when the last RAG on the store closes, while the Corestore is still open. That close compacts the whole Corestore, so it takes longer on a store that also holds other data.
+- Clearing alone does not shrink the files on disk. With `storage: true` the space is returned when the last RAG on the store closes, while the Corestore is still open. That close compacts the whole Corestore, so it takes longer on a store that also holds other data. If it fails, that `close()` rejects with `DB_OPERATION_FAILED` and the RAG is closed all the same.
 - Writes wait while it runs, and so does an `exportNamespace` that is starting; searches and reads do not. Its time grows with the number of writes the store has seen.
 - A compacted store can no longer be replicated to another peer. `exportNamespace` and `importNamespace` still work.
 

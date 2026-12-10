@@ -241,13 +241,16 @@ async function releaseDatabase(key: object, entry: SharedDatabase): Promise<void
 // RocksDB keeps the files of cleared blocks while a snapshot can still read
 // them, and an open HyperDB always holds one, so this runs once it has closed.
 // The storage is the host's: one that can't be compacted keeps its size, and
-// one the host has closed is left alone, as RocksDB crashes when asked.
+// one the host has closed is left alone, as RocksDB crashes when asked. A
+// failure rejects the close, with the database already closed.
 async function compactStorage(corestore: Corestore): Promise<void> {
   const storage = corestore.storage?.db
   if (!storage || storage.closed) return
   try {
     await storage.compactRange?.(null, null, STORAGE_COMPACTION)
-  } catch {}
+  } catch (error) {
+    throw toRagError(error)
+  }
 }
 
 async function openDatabase(core: Hypercore): Promise<OpenDatabase> {
