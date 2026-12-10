@@ -1272,10 +1272,11 @@ parseWhisperStreamingConfig(js_env_t* env, js::Object& configObj) {
   auto maybeMaxSpeech =
       configObj.getOptionalProperty<js::Number>(env, "maxSpeechDurationS");
   if (maybeMaxSpeech.has_value()) {
-    config.maxSpeechDurationS =
-        static_cast<float>(maybeMaxSpeech.value().as<double>(env));
+    const double maxSpeechS = maybeMaxSpeech.value().as<double>(env);
     config.maxBufferSamples =
-        static_cast<int>(config.maxSpeechDurationS) * config.sampleRate;
+        whisper::StreamingProcessor::Config::maxSpeechSamples(
+            maxSpeechS, config.sampleRate);
+    config.maxSpeechDurationS = static_cast<float>(maxSpeechS);
   }
 
   auto maybeSpeechPad =

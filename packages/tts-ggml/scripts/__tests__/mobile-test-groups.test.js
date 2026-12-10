@@ -36,7 +36,9 @@ const EXPECTED_ASSIGNMENTS = {
     'runVoiceControlsTest',
     // Fit validation runs without the desktop-only inference model fixtures.
     'runMossFitTest',
-    'runMossSfxFitTest'
+    'runMossSfxFitTest',
+    // Model-free: native option parsing and the Pocket fitter's validation.
+    'runNativeOptionsTest'
   ]
 }
 
@@ -52,10 +54,12 @@ const EXCLUDED_RUNNERS = [
   // Pocket uses a standalone worklet and local converted bundles.
   'runPocketIntegrationTest',
   'runAudio8Test',
+  'runAudio8StreamingTest',
   'runMossTest',
   'runMossSfxTest',
   'runMossSpeechTest',
-  'runCosyvoice3CloneTest'
+  'runCosyvoice3CloneTest',
+  'runFabricControlsTest'
 ]
 
 function sorted(values) {

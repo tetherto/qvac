@@ -1,8 +1,12 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const { npmCommand } = createRequire(import.meta.url)('./npm-cli.js')
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceRoot = path.join(packageRoot, 'src')
@@ -67,13 +71,53 @@ const trackedGeneratedOutputs = trackedResult.stdout
 
 const generatedOutputs = [...new Set([...expectedOutputs, ...trackedGeneratedOutputs])].sort()
 
-for (const outputPath of generatedOutputs) {
-  fs.rmSync(path.join(packageRoot, outputPath), { force: true })
+// The outputs are rebuilt from scratch, so a stale file cannot pass for a
+// generated one. Every existing output is copied aside before any is removed;
+// if a copy fails, nothing has been deleted yet. An output that did not exist
+// before the build is recorded as absent, so a failed build that emitted it
+// anyway (tsc emits despite type errors) does not leave it behind, and a file
+// that merely lacks a copy is never mistaken for one.
+const snapshotRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-ggml-generated-'))
+const snapshotted = new Set()
+const absent = new Set()
+let removing = false
+let built = false
+try {
+  for (const outputPath of generatedOutputs) {
+    const outputFile = path.join(packageRoot, outputPath)
+    if (!fs.existsSync(outputFile)) {
+      absent.add(outputPath)
+      continue
+    }
+    const snapshotFile = path.join(snapshotRoot, outputPath)
+    fs.mkdirSync(path.dirname(snapshotFile), { recursive: true })
+    fs.copyFileSync(outputFile, snapshotFile)
+    snapshotted.add(outputPath)
+  }
+  removing = true
+  for (const outputPath of snapshotted) {
+    fs.rmSync(path.join(packageRoot, outputPath))
+  }
+  const [command, args] = npmCommand(['run', 'build:ts'])
+  const buildResult = run(command, args, { stdio: 'inherit' })
+  if (buildResult.status !== 0) process.exitCode = buildResult.status ?? 1
+  else built = true
+} finally {
+  if (removing && !built) restoreOutputs()
+  fs.rmSync(snapshotRoot, { recursive: true, force: true })
 }
+if (!built) process.exit(process.exitCode || 1)
 
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const buildResult = run(npmCommand, ['run', 'build:ts'], { stdio: 'inherit' })
-if (buildResult.status !== 0) process.exit(buildResult.status ?? 1)
+function restoreOutputs () {
+  for (const outputPath of absent) {
+    fs.rmSync(path.join(packageRoot, outputPath), { force: true })
+  }
+  for (const outputPath of snapshotted) {
+    const outputFile = path.join(packageRoot, outputPath)
+    fs.mkdirSync(path.dirname(outputFile), { recursive: true })
+    fs.copyFileSync(path.join(snapshotRoot, outputPath), outputFile)
+  }
+}
 
 const statusResult = run('git', [
   'status',

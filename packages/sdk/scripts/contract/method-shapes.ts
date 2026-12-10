@@ -35,11 +35,14 @@ export const methodShapes = {
   finetune: 'reply',
   getLoadedModelInfo: 'reply',
   getModelInfo: 'reply',
+  getReadiness: 'reply',
   getRuntimeCapabilities: 'reply',
+  getSessionUsage: 'reply',
   getSystemResources: 'reply',
   heartbeat: 'reply',
   loadModel: 'reply',
   loggingStream: 'stream',
+  mintSessionToken: 'reply',
   modelRegistryGetModel: 'reply',
   modelRegistryList: 'reply',
   modelRegistrySearch: 'reply',
@@ -59,6 +62,7 @@ export const methodShapes = {
   upscaleStream: 'stream',
   vectorIndex: 'reply',
   videoStream: 'stream',
+  watchReadiness: 'stream',
   worldSceneStream: 'stream',
   worldStepStream: 'stream'
 } as const

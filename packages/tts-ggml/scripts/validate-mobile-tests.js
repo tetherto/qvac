@@ -12,6 +12,8 @@ const path = require('path')
 const repoRoot = path.resolve(__dirname, '..')
 const integrationDir = path.join(repoRoot, 'test', 'integration')
 const mobileAutoFile = path.join(repoRoot, 'test', 'mobile', 'integration.auto.cjs')
+const testGroupsFile = path.join(repoRoot, 'test', 'mobile', 'test-groups.json')
+const SHARDED_PLATFORMS = ['ios', 'android']
 
 function getIntegrationTestFiles () {
   if (!fs.existsSync(integrationDir)) {
@@ -45,6 +47,41 @@ function printMismatchDetails (label, items) {
   items.forEach(item => console.error(`     - ${item}`))
 }
 
+function getGeneratedRunners (content) {
+  return Array.from(content.matchAll(/^async function (run[A-Za-z0-9]+)\s*\(/gm), match => match[1])
+}
+
+// Every generated runner is assigned to a shard on each platform or excluded
+// with a reason, so a new integration module cannot silently skip devices.
+function findShardProblems (groups, runners) {
+  const problems = []
+  const known = new Set(runners)
+  const excluded = groups.excluded || {}
+  for (const [runner, reason] of Object.entries(excluded)) {
+    if (!known.has(runner)) problems.push(`excluded runner ${runner} does not exist`)
+    if (typeof reason !== 'string' || reason.trim() === '') {
+      problems.push(`excluded runner ${runner} needs a reason`)
+    }
+  }
+  for (const platform of SHARDED_PLATFORMS) {
+    const assigned = Object.values(groups[platform] || {}).flat()
+    for (const runner of assigned) {
+      if (!known.has(runner)) problems.push(`${platform} shards name ${runner}, which does not exist`)
+      if (runner in excluded) problems.push(`${platform} shards name ${runner}, which is excluded`)
+    }
+    const duplicates = assigned.filter((runner, index) => assigned.indexOf(runner) !== index)
+    for (const runner of new Set(duplicates)) {
+      problems.push(`${platform} shards name ${runner} more than once`)
+    }
+    for (const runner of runners) {
+      if (!assigned.includes(runner) && !(runner in excluded)) {
+        problems.push(`${runner} is in no ${platform} shard and is not excluded`)
+      }
+    }
+  }
+  return problems.sort()
+}
+
 try {
   const integrationFiles = getIntegrationTestFiles()
   if (!fs.existsSync(mobileAutoFile)) {
@@ -75,6 +112,15 @@ try {
   if (integrationFiles.length === 0) {
     console.log('Mobile integration tests are up to date (no integration tests found)')
     process.exit(0)
+  }
+
+  const groups = JSON.parse(fs.readFileSync(testGroupsFile, 'utf8'))
+  const shardProblems = findShardProblems(groups, getGeneratedRunners(mobileAutoContent))
+  if (shardProblems.length > 0) {
+    console.error('test/mobile/test-groups.json does not account for every mobile runner')
+    printMismatchDetails('Problems', shardProblems)
+    console.error('   Assign each runner to a shard on every platform, or list it in `excluded` with the reason.')
+    process.exit(1)
   }
 
   console.log('Mobile integration tests are up to date')

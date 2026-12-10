@@ -26,6 +26,7 @@ function fakeHost({ dispatch } = {}) {
     async dispatchJob(job) {
       host.jobs.push(job)
       if (dispatch) await dispatch(job, host)
+      return true
     },
     endJob(stats) {
       host.ended.push(stats)

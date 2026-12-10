@@ -1,1 +1,4 @@
 src/db/hyperspec/*
+
+# User documentation: MDX for the docs site, checked by docs/website
+docs/users/

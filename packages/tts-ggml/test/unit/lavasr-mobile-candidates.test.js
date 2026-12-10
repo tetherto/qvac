@@ -8,22 +8,26 @@
 // scripts/generate-prestage-block.js.
 
 const test = require('brittle')
+const path = require('bare-path')
 const {
   lavasrCandidatePaths,
   androidLavasrCandidates,
   ANDROID_CANDIDATE_DIRS
 } = require('../utils/downloadModel')
 
+// The helper joins with the host's separator, so a Windows host expects
+// backslashes; on the Android device itself the paths are POSIX.
 test('lavasrCandidatePaths joins each models dir with the lavasr/ subdir', (t) => {
-  t.alike(lavasrCandidatePaths(['/data/local/tmp/qvac-tts-ggml/models'], 'lavasr-enhancer.gguf'), [
-    '/data/local/tmp/qvac-tts-ggml/models/lavasr/lavasr-enhancer.gguf'
+  const modelsDir = '/data/local/tmp/qvac-tts-ggml/models'
+  t.alike(lavasrCandidatePaths([modelsDir], 'lavasr-enhancer.gguf'), [
+    path.join(modelsDir, 'lavasr', 'lavasr-enhancer.gguf')
   ])
 })
 
 test('lavasrCandidatePaths preserves dir order for every candidate dir', (t) => {
   t.alike(lavasrCandidatePaths(['/a/models', '/b/models'], 'lavasr-denoiser.gguf'), [
-    '/a/models/lavasr/lavasr-denoiser.gguf',
-    '/b/models/lavasr/lavasr-denoiser.gguf'
+    path.join('/a/models', 'lavasr', 'lavasr-denoiser.gguf'),
+    path.join('/b/models', 'lavasr', 'lavasr-denoiser.gguf')
   ])
 })
 

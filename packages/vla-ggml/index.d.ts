@@ -3,6 +3,7 @@ import addonModule = require("./addon");
 import errorModule = require("./lib/error");
 interface VlaConfig {
     verbosity?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     embodiment?: VlaModel.VlaEmbodimentSelector;
     [key: string]: unknown;

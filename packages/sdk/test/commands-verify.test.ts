@@ -1810,7 +1810,7 @@ describe('formatVerifyBundleResult', () => {
         name: 'bare-os',
         version: '3.9.0',
         addon: true,
-        engines: { bare: '>=1.40.0' }
+        engines: { bare: '>=2.0.0' }
       })
       const result = await verifyBundle({
         projectRoot: dir,
@@ -1824,7 +1824,7 @@ describe('formatVerifyBundleResult', () => {
       assert.match(out, /Missing prebuild/)
       assert.match(out, /ABI mismatch/)
       assert.match(out, /bare-os@3\.9\.0 for ios-arm64-simulator/)
-      assert.match(out, /requires bare >=1\.40\.0, runtime is \d+\.\d+\.\d+ on ios-arm64-simulator/)
+      assert.match(out, /requires bare >=2\.0\.0, runtime is \d+\.\d+\.\d+ on ios-arm64-simulator/)
     })
   })
 

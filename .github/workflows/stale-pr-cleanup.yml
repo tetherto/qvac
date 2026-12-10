@@ -10,10 +10,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  pull-requests: write
-  contents: read
-  issues: read
+permissions: {}
 
 # This workflow mutates external state (labels, comments, closes PRs), so a
 # running instance is never cancelled. Real runs (scheduled or a manual
@@ -26,6 +23,10 @@ concurrency:
 jobs:
   stale:
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+      issues: read
     steps:
       - uses: actions/stale@b5d41d4e1d5dceea10e7104786b73624c18a190f # v10
         with:
@@ -39,9 +40,13 @@ jobs:
 
   stale-draft-prs:
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+      issues: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # 8.0.0
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
         with:

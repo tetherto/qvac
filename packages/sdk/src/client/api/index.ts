@@ -1,4 +1,5 @@
 export { loadModel } from './load-model'
+export { mountBrowserFile, mountBrowserFiles } from './mount-browser-file'
 export { downloadAsset } from './download-asset'
 export { batchCompletion } from './batch-completion'
 export { completion } from './completion-stream'
@@ -26,6 +27,7 @@ export { getModelInfo } from './get-model-info'
 export { getLoadedModelInfo } from './get-loaded-model-info'
 export { getSystemResources } from './get-system-resources'
 export { getRuntimeCapabilities } from './get-runtime-capabilities'
+export { getReadiness, watchReadiness } from './readiness'
 export { assessModelFit } from './assess-model-fit'
 export { ocr } from './ocr'
 export { invokePlugin, invokePluginStream } from './invoke-plugin'
@@ -50,6 +52,12 @@ export {
 export { suspend } from './suspend'
 export { resume } from './resume'
 export { state } from './state'
+export {
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess
+} from './mint-session-token'
+export { getSessionUsage, type SessionUsageReport } from './get-session-usage'
 export { vla, vlaHparams, vlaSetEmbodiment } from './vla'
 export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from './vla-helpers'
 export { audioGen } from '@/client/api/audio-gen'

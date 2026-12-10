@@ -3,7 +3,7 @@ import {
   IncompatibleProviderError,
   UntrustedUpstreamError
 } from './errors.js'
-import type { HostLogger } from './host-logger.js'
+import { formatUnknownError, type HostLogger } from './host-logger.js'
 import type { ManagedServeHostConfig } from './managed-serve-config.js'
 import { generateProxyToken, type HostListening } from './managed-serve-handshake.js'
 import {
@@ -12,6 +12,7 @@ import {
   startOpenAICompatibleProxy,
   type Upstream
 } from './openai-compatible-proxy.js'
+import type { ImageInput } from './shim.js'
 
 // The subset of `ManagedQvacProvider` the host needs. `apiKey` and `baseURL` are
 // live getters on the real provider, so they are read per request rather than
@@ -41,7 +42,9 @@ export interface HostRuntimeDeps {
   readonly config: ManagedServeHostConfig
   readonly logger: HostLogger
   readonly emitHandshake: (listening: HostListening) => void
-  readonly startManagedServe: () => Promise<PossiblyIncompatibleHandle>
+  readonly startManagedServe: (
+    config: ManagedServeHostConfig
+  ) => Promise<PossiblyIncompatibleHandle>
 }
 
 export interface RunningManagedServeHost {
@@ -49,6 +52,8 @@ export interface RunningManagedServeHost {
   readonly whenManaged: Promise<void>
   stop: (reason: string) => Promise<void>
 }
+
+const MODEL_STATE_TIMEOUT_MS = 5_000
 
 interface Deferred {
   readonly promise: Promise<void>
@@ -106,6 +111,26 @@ function assertCompatibleHandle(
   }
 }
 
+// serve starts listening even when a preloaded model failed to load, and then
+// answers each request for it with a 503. Its model entry says so; anything
+// else, including a serve that predates the `state` field, counts as loaded.
+async function modelLoadError(
+  managed: ManagedServeHandle,
+  modelId: string
+): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${managed.baseURL}/models/${encodeURIComponent(modelId)}`, {
+      headers: { authorization: `Bearer ${managed.apiKey}` },
+      signal: AbortSignal.timeout(MODEL_STATE_TIMEOUT_MS)
+    })
+    if (!res.ok) return undefined
+    const model = (await res.json()) as { state?: unknown } | null
+    return model?.state === 'error' ? 'serve reports the model in the error state' : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Bring the authenticated proxy up first and hand OpenCode its credentials as
 // soon as it listens, so a cold model download stays first-request work instead
 // of plugin-startup work. Requests that arrive early queue on `upstreamReady`.
@@ -117,6 +142,8 @@ export async function startManagedServeHost(
   const proxyToken = generateProxyToken()
   const live: { managed: ManagedServeHandle | undefined } = { managed: undefined }
   const upstreamReady = deferred()
+  let imageInput: ImageInput = config.projectionModel !== undefined ? 'on' : 'off'
+  let stopping = false
 
   // `baseURL` is a live getter: a crash-recovery respawn can move the serve, so
   // re-check the destination on every read rather than trusting the startup one.
@@ -136,6 +163,7 @@ export async function startManagedServeHost(
     getApiKey: () => live.managed?.apiKey,
     whenUpstream: upstreamReady.promise,
     openAICompatTransforms: config.openAICompatTransforms,
+    getImageInput: () => imageInput,
     upstreamTimeoutMs: config.upstreamTimeoutMs,
     logger
   })
@@ -145,28 +173,63 @@ export async function startManagedServeHost(
     proxyToken,
     baseURL: proxyBaseURL,
     modelId: config.modelId,
-    modelName: config.modelName
+    modelName: config.modelName,
+    imageInput: config.projectionModel !== undefined
   })
 
   logger.log(
-    `starting managed serve for ${config.modelId} (ctx_size=${config.ctxSize}, reasoning_budget=${config.reasoningBudget}, tools=${config.tools})...`
+    `starting managed serve for ${config.modelId} (ctx_size=${config.ctxSize}, reasoning_budget=${config.reasoningBudget}, tools=${config.tools}, projection=${config.projectionModel ?? 'none'})...`
   )
   logger.log('first run downloads the model - this can take a while.')
 
-  const whenManaged = (async () => {
-    let managed: PossiblyIncompatibleHandle
-    try {
-      managed = await deps.startManagedServe()
-    } catch (err) {
-      upstreamReady.reject(err)
-      throw err
-    }
+  async function startCompatible(attempt: ManagedServeHostConfig): Promise<ManagedServeHandle> {
+    const managed = await deps.startManagedServe(attempt)
     try {
       assertCompatibleHandle(managed)
     } catch (err) {
       await managed.close().catch(() => {})
+      throw err
+    }
+    return managed
+  }
+
+  // Text chat must not depend on the projection model: when the serve cannot
+  // load the model with it, start once more without it.
+  async function startServe(): Promise<ManagedServeHandle> {
+    if (config.projectionModel === undefined) return await startCompatible(config)
+    let failure: unknown
+    try {
+      const managed = await startCompatible(config)
+      const loadError = await modelLoadError(managed, config.modelId)
+      if (loadError === undefined) return managed
+      await managed.close().catch(() => {})
+      failure = new HostUnavailableError(`${config.modelId} failed to load: ${loadError}`)
+    } catch (err) {
+      if (err instanceof IncompatibleProviderError || err instanceof UntrustedUpstreamError) {
+        throw err
+      }
+      failure = err
+    }
+    if (stopping) throw failure
+    logger.error(
+      `managed serve could not start or load ${config.modelId} with ${config.projectionModel} (${formatUnknownError(failure)}); trying again without it, so without image input. Set \`images: false\` to skip the projection model.`
+    )
+    imageInput = 'unavailable'
+    return await startCompatible({ ...config, projectionModel: undefined })
+  }
+
+  const whenManaged = (async () => {
+    let managed: ManagedServeHandle
+    try {
+      managed = await startServe()
+    } catch (err) {
       upstreamReady.reject(err)
       throw err
+    }
+    // `stop` ran while the serve was starting and had nothing to close yet.
+    if (stopping) {
+      await managed.close().catch(() => {})
+      return
     }
     live.managed = managed
     upstreamReady.resolve()
@@ -176,7 +239,6 @@ export async function startManagedServeHost(
     )
   })()
 
-  let stopping = false
   async function stop(reason: string): Promise<void> {
     if (stopping) return
     stopping = true

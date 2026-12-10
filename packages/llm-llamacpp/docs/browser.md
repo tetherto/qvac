@@ -80,6 +80,76 @@ await response.await()
 await model.unload()
 ```
 
+## Finetuning files
+
+Browser finetuning dataset, chat-template, output, and checkpoint paths may be
+safe relative or absolute OPFS paths. Path segments must not be `.` or `..`;
+for example, use `checkpoints/run-1` or `/checkpoints/run-1`, not
+`./checkpoints/run-1`.
+NUL characters are rejected. Outputs and completed checkpoints are persisted
+in OPFS, so finetuning requires OPFS support. A dataset or chat template
+removed from OPFS is missing for the next run, as on native.
+
+A checkpoint is copied to OPFS as a whole: its files go to a new
+`.qvac-data-*` folder inside the step folder, and a `.qvac-complete` file
+written last names that folder. A copy that fails part-way leaves the previous
+one in use, and only complete pause checkpoints are restored. To read a
+checkpoint's files from OPFS, look in the folder `.qvac-complete` names, for
+example `checkpoints/checkpoint_step_00000002/.qvac-data-<id>/`.
+
+Without `checkpointSaveDir`, checkpoints go to `checkpoints` in the OPFS root,
+the browser equivalent of the native `./checkpoints`. Every page of the origin
+shares that directory, so a run can pick up or remove another run's pause
+checkpoint. Give each independent run its own `checkpointSaveDir`. When pages
+share a checkpoint directory, a pause checkpoint already in a loaded model's
+worker stays there after another page removed it.
+
+As on native, `finetune()` resumes from a `pause_checkpoint_step_*` directory
+it finds in `checkpointSaveDir`, also after a page reload. `cancel()` after a
+`finetune()` on the same model clears that pause checkpoint so the next run
+starts fresh, and `cancelJob()` leaves it in place. Unlike native, which logs a
+failed removal, `cancel()` rejects when the pause checkpoint cannot be removed
+from OPFS, and the removal is retried before the next `finetune()` and at
+`unload()`, so that run cannot resume from it. Removing it from OPFS directly
+does not reach the worker while any model there is loaded.
+
+## Cache files
+
+Non-ephemeral `cacheKey` runs and `saveCache()` require OPFS because their
+contract promises durable files. Inference without a cache key, an ephemeral
+cache, and a read-only `baseCacheKey` write no cache files, so they do not
+need OPFS.
+
+As on native, `unload()` writes the conversations with unsaved turns, except
+ephemeral ones, and logs a failed write. It then copies to OPFS the cache file
+of every key the model used; a failed copy fails the unload so that it can be
+retried. As natively, `discardCache()` drops the model's state for a key and
+leaves the cache file for later runs.
+
+A cache key must name a file. One that names a directory or sits under a file,
+in the worker's memory or in OPFS, is refused; natively such a request runs
+without its cache.
+
+Files stay in the worker's memory while any model there is loaded, so a cache
+file removed from OPFS meanwhile still reaches later runs in that worker. Once
+the last model has unloaded, the worker releases its engine and that memory,
+and the next load starts a fresh engine that reads its files from OPFS.
+
+With `cache_checkpoint_storage: 'disk'`, conversation snapshots go to a
+private `qvac_llamacpp_*` folder under `cache_checkpoint_dir` in the worker's
+memory, never to OPFS, so they are lost on reload and when the worker releases
+its engine. The directory must already exist in the worker's memory when the
+model loads; `/tmp` always does. It cannot be inside a
+`pause_checkpoint_step_*` folder, which restoring or clearing a pause
+checkpoint replaces. A cache key or finetune path inside that
+private folder is refused, and copying a finetune output or checkpoint
+directory around it to OPFS leaves the snapshots out.
+
+Copies of one cache, output or checkpoint path to OPFS take a Web Lock, so
+workers of the same origin do not interleave them. Writable cache, output and
+checkpoint paths must still not be shared by simultaneous model workers.
+Without Web Locks, copies are ordered only within one worker.
+
 ## Current browser binding scope
 
 Supported:
@@ -94,8 +164,20 @@ Supported:
   As on native, `cancel()` resolves once the cancelled work has stopped, so a
   following `run()` is not refused as busy
 - Runtime stats
-- `saveCache`/`discardCache` (cache files live in memory)
+- `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
 - `calcTokens` while the engine is idle
+- `finetune()`, including progress events, pausing to a checkpoint and resuming
+  from it, cancellation, and final adapter output persisted in OPFS. Operations
+  the WebGPU backend does not implement run on the CPU, single-threaded, so
+  browser training is much slower than native GPU training.
+- `assessFit()` returns `unknown`. The request is checked first. A CPU load
+  then returns `cpu-load` without reading the model, as natively. Any other
+  load also validates the complete GGUF metadata and normalized load
+  configuration; the reason is then the native one for a LoRA adapter (not
+  opened, as natively, so it need not be downloaded yet), a projector or `fit`
+  turned off, and `measurement-failed` for any other load:
+  WebGPU does not expose current free or total device memory, so the browser
+  cannot break the load down per device or produce a native-style verdict.
 - Single-file and sharded GGUF models
 - Mounting and forwarding projection, LoRA and external speculative model files
 - Load and unload
@@ -106,8 +188,6 @@ Supported:
 | RPC servers and native backend/cache directories | Rejected at load                                            |
 | `lora-scaled` and control vectors                | Rejected at load                                            |
 | Multiple LoRAs                                   | Not supported; a comma-separated `lora` is read as one path |
-| `finetune()`                                     | Throws: not exposed by the browser binding                  |
-| `assessFit()`                                    | Rejects                                                     |
 
 With `parallel: 1`, one request runs at a time in the Worker. With
 `parallel >= 2`, Fabric's continuous-batching scheduler advances multiple
