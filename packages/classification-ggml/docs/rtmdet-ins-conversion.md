@@ -7,6 +7,19 @@ each object and returns a pixel mask that follows its outline. It fills the
 same role as a COCO-trained YOLO segmentation model such as YOLO26m-seg.
 [RTMDet paper](https://arxiv.org/abs/2212.07784) · [YOLO segmentation guide](https://docs.ultralytics.com/tasks/segment/)
 
+## Get the model
+
+Download the published FP16 GGUF from QVAC's P2P Registry. The `s3`
+argument identifies the model's source in the registry.
+
+```sh
+npm exec --yes --package=@qvac/registry-client -- qvac-registry download \
+  qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf s3 \
+  --output ./rtmdet-ins-m-coco-f16.gguf --timeout 120000
+```
+
+Use the downloaded file as `modelPath` when constructing `RtmDetIns`.
+
 ## What inference returns
 
 `infer()` returns the original image `width` and `height` and an `instances`
@@ -39,7 +52,7 @@ and 4,096 pixels on either side. Use `scoreThreshold` to filter results
 
 ```js
 const { RtmDetIns } = require('@qvac/classification-ggml')
-const model = new RtmDetIns({ modelPath: 'rtmdet-ins-m-coco-f16.gguf' })
+const model = new RtmDetIns({ modelPath: './rtmdet-ins-m-coco-f16.gguf' })
 await model.load()
 try {
   const { width, height, instances } = await model.infer(imageBytes)
@@ -58,11 +71,14 @@ try {
 
 ## Performance
 
-On a Windows laptop with an Intel Core Ultra 7 155H, the original checkpoint
-in PyTorch FP32 took 391–411 ms per image. QVAC's FP16 GGML port took
-988–991 ms on the same CPU and 77–79 ms on an RTX 4050 Laptop GPU with CUDA.
-These are warmed median times for two synthetic images, with eight CPU
-threads and up to three returned masks. The GPU measurements cover QVAC.
+In desktop CI, warmed FP16 inference took about **1,000–2,800 ms on CPU**
+and **90–800 ms on GPU**. The tests used 640×640 packed RGB, four CPU
+threads, and up to three masks. Timings include preprocessing and mask
+generation.
+
+In a separate CPU comparison using eight threads on the same host, the
+original FP32 PyTorch checkpoint took about 400 ms and the FP16 GGML port
+took about 1,000 ms on the same two images.
 
 Use an available GPU backend when latency matters. If CPU speed matters,
 profile convolution and mask generation separately. The results can guide
@@ -93,9 +109,10 @@ copying results to JavaScript. The copied input is sized as packed RGB.
 Use additional margin for unusually large encoded images or for results
 your app keeps across calls. The default margin is 256 MiB.
 
-## Convert the checkpoint to GGUF
+## Optional conversion from the checkpoint
 
-The converter takes the official COCO checkpoint repackaged by LibreYOLO.
+Use the converter to reproduce the registry GGUF or build an FP32 reference.
+It takes the official COCO checkpoint repackaged by LibreYOLO.
 Its model card identifies the OpenMMLab source checkpoint, SHA-256, and
 Apache-2.0 license. The converter checks the input SHA-256 before loading it.
 [Checkpoint model card](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg)
@@ -120,4 +137,4 @@ with any redistributed conversion.
 The desktop integration test zero-fills a GGUF prefix with synthetic
 weights and three test biases. Regenerate the prefix with
 `python test/fixtures/generate-rtmdet-ins-fixture.py rtmdet-ins-m-coco-f16.gguf`.
-The generator takes tensor names and shapes from the conversion.
+The generator takes tensor names and shapes from the GGUF.

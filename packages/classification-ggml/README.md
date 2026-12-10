@@ -1,6 +1,8 @@
 # @qvac/classification-ggml
 
-GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. [RTMDet-M Instance Segmentation](docs/rtmdet-ins-conversion.md) uses `RtmDetIns` to return a label index, box, and pixel mask for each detected object. `@qvac/inference` downloads the default classifier from the registry when `modelSrc` is omitted.
+GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. `@qvac/inference` downloads the default classifier from the registry when `modelSrc` is omitted.
+
+`RtmDetIns` returns a label index, box, and pixel mask for each detected object. Its FP16 model is available from QVAC's P2P Registry. [Download and run RTMDet](docs/rtmdet-ins-conversion.md)
 
 ## MegaLoc image embeddings
 
