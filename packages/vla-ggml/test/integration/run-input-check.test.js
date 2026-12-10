@@ -4,7 +4,7 @@ const test = require('brittle')
 const VlaModel = require('../../index.js')
 const { ERR_CODES } = VlaModel
 
-// The run() noise check is JS-only (validateRunInput -> requireExactNoise), so
+// The run() noise check is JS-only (validateRunInput and requireNoise), so
 // these cases never reach the native side: a placeholder handle and hand-set
 // hparams stand in for a loaded model.
 const IMAGE_SIZE = 4

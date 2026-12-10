@@ -138,12 +138,11 @@ function normalizeEmbodiment(value, requireSelection) {
     return out;
 }
 const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
-// For models whose native infer() starts from the caller's noise and copies
-// chunkSize * maxActionDim floats from it with no source-length check: a
-// missing or empty buffer is rejected, and so is any other length, which
-// would otherwise read past the end of a short array. `why` finishes the
-// missing-noise message, saying what the model needs the noise for.
-function requireExactNoise(input, hparams, architecture, why) {
+// For models whose native infer() starts from the caller's noise: a missing or
+// empty buffer is rejected. The length is checked for every model in
+// validateRunInput. `why` finishes the message, saying what the model needs
+// the noise for.
+function requireNoise(input, architecture, why) {
     if (!input.noise ||
         !(input.noise instanceof Float32Array) ||
         input.noise.length === 0) {
@@ -151,16 +150,6 @@ function requireExactNoise(input, hparams, architecture, why) {
             code: ERR_CODES.INVALID_INPUT,
             adds: `${architecture} requires input.noise (Float32Array), ${why}`,
         });
-    }
-    if (Number.isInteger(hparams.chunkSize) &&
-        Number.isInteger(hparams.maxActionDim)) {
-        const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-        if (input.noise.length !== expectedNoise) {
-            throw new QvacErrorAddonVla({
-                code: ERR_CODES.INVALID_INPUT,
-                adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-            });
-        }
     }
 }
 function validateRunInput(input, hparams) {
@@ -273,7 +262,7 @@ function validateRunInput(input, hparams) {
     // Mirrors the native exact-length check in VlaModel::runInternal for every
     // model, so a wrong length is INVALID_INPUT instead of INFERENCE_FAILED.
     // Missing or empty noise stays legal here: models that need it reject that
-    // in requireExactNoise below.
+    // in requireNoise below.
     if (input.noise instanceof Float32Array &&
         input.noise.length > 0 &&
         hparams &&
@@ -318,7 +307,7 @@ function validateRunInput(input, hparams) {
                 adds: `diffusion_policy requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
             });
         }
-        requireExactNoise(input, hparams, DIFFUSION_POLICY_ARCH, "the DDIM loop starts from it");
+        requireNoise(input, DIFFUSION_POLICY_ARCH, "the DDIM loop starts from it");
     }
     // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
     // that does NOT sample noise internally — GrootModel::infer hard-rejects a
@@ -348,7 +337,7 @@ function validateRunInput(input, hparams) {
         }
         // GrootModel::infer copies chunkSize*maxActionDim floats blindly from this
         // buffer, so a short array would read adjacent heap memory into the prior.
-        requireExactNoise(input, hparams, "groot", FLOW_MATCHING_NOISE);
+        requireNoise(input, "groot", FLOW_MATCHING_NOISE);
     }
     if (hparams && hparams.stateInputMode === "discrete") {
         // pi05 takes 1..numCameras images, positionally the leading cameras. A
@@ -373,7 +362,7 @@ function validateRunInput(input, hparams) {
         }
         // pi05 xT is action_horizon * action_dim floats, surfaced as chunkSize *
         // maxActionDim (max_action_dim maps to action_dim for pi05), copied blindly.
-        requireExactNoise(input, hparams, "pi05", FLOW_MATCHING_NOISE);
+        requireNoise(input, "pi05", FLOW_MATCHING_NOISE);
     }
     return { imgWidth, imgHeight };
 }
