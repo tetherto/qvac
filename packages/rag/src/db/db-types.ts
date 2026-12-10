@@ -15,6 +15,7 @@ export interface Corestore {
   readonly storage?: {
     db?: {
       readonly closed?: boolean
+      flush?(): Promise<unknown>
       compactRange?(start: null, end: null, options: object): Promise<unknown>
     } | null
   } | null
@@ -46,7 +47,13 @@ export interface HyperDBInstance {
   // The core's session; `closing` is set once it, or its Corestore, closes.
   readonly core?: { closing?: unknown; closed?: boolean } | null
   // The Hyperbee the rows live in.
-  readonly db?: { clearUnlinked?(): Promise<unknown> } | null
+  readonly db?: {
+    core?: {
+      has(index: number): Promise<boolean>
+      clear(start: number, end?: number): Promise<unknown>
+    } | null
+    clearUnlinked?(): Promise<unknown>
+  } | null
   ready(): Promise<void>
   close(): Promise<void>
   snapshot(): HyperDBReader

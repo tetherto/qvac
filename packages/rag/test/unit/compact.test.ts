@@ -244,6 +244,32 @@ test('a storage compaction that fails rejects the close and leaves the store usa
   await settles(reopened.close(), 'the next close')
 })
 
+test('a compaction flushes the storage, and a flush that fails does not fail it', async (t) => {
+  const store = await openStore(t)
+  let flushes = 0
+  const corestore = {
+    storage: {
+      db: {
+        closed: false,
+        compactRange: () => Promise.resolve(),
+        flush: () => (++flushes === 1 ? Promise.resolve() : Promise.reject(new Error('disk full')))
+      }
+    },
+    ready: () => store.ready(),
+    get: (options: { name: string }) => store.get(options)
+  }
+  const rag = createRag({ corestore })
+  await rag.ready()
+  t.teardown(() => rag.close(), { order: -1 })
+  const { spaceId } = await rag.createNamespace({ name: 'ns', space: SPACE })
+  await churn(rag, spaceId, 2)
+
+  await rag.compact()
+  t.is(flushes, 1, 'flushed after the pass')
+  await rag.compact()
+  t.is(flushes, 2, 'and a failed flush is not an error')
+})
+
 test('compact rejects options it does not know', async (t) => {
   const { rag } = await openRag(t, [])
   await rejectsWithCode(
@@ -476,6 +502,43 @@ test('a search that writes an index snapshot does not wait for a compaction', as
   await compacting
   const status = await rag.indexStatus({ namespace: 'ns' })
   t.is(status.mode === 'index' && status.snapshot, 'ok', 'and wrote its snapshot')
+})
+
+test('a compaction clears blocks in runs, across the gaps an earlier one left', async (t) => {
+  const store = await openStore(t)
+  let calls = 0
+  let blocks = 0
+  const corestore = {
+    ready: () => store.ready(),
+    get: (options: { name: string }) => {
+      const core = store.get(options) as ReturnType<typeof store.get> & {
+        clear(start: number, end?: number): Promise<unknown>
+      }
+      const clear = core.clear.bind(core)
+      core.clear = (start, end = start + 1) => {
+        calls++
+        blocks += end - start
+        return clear(start, end)
+      }
+      return core
+    }
+  }
+  const rag = createRag({ corestore })
+  await rag.ready()
+  t.teardown(() => rag.close(), { order: -1 })
+  const { spaceId } = await rag.createNamespace({ name: 'ns', space: SPACE })
+
+  await churn(rag, spaceId, 6)
+  await rag.compact()
+  t.ok(calls * 4 < blocks, `first pass: ${blocks} blocks in ${calls} clears`)
+
+  // What this pass frees lies between the blocks the first one cleared.
+  calls = blocks = 0
+  await churn(rag, spaceId, 1)
+  const before = await contents(rag, spaceId)
+  await rag.compact()
+  t.ok(calls * 4 < blocks, `second pass: ${blocks} blocks in ${calls} clears`)
+  t.alike(await contents(rag, spaceId), before)
 })
 
 test('two RAGs on one store share a compaction', async (t) => {

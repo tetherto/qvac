@@ -408,15 +408,15 @@ bare scripts/bench-disk.ts /tmp/rag-disk --chunks 10400 --dims 768 --encoding f1
 bare scripts/bench-f16.ts  /tmp/rag-f16 --clusters 200 --noise 0.05   # recall@10 and score change against f32
 ```
 
-Replaced and deleted documents stay on disk until [`compact({ storage: true })`](#compact-storage-). The same 10,400 chunks as 104 documents, each replaced five times, measured with `scripts/bench-compact.ts` after a reopen:
+Replaced and deleted documents stay on disk until [`compact({ storage: true })`](#compact-storage-). The same 10,400 chunks as 104 documents, each replaced five times, measured with `scripts/bench-compact.ts` on Hypercore 11.41 after a reopen:
 
 | Store                         | `f32` vectors | `f16` vectors |
 | ----------------------------- | ------------- | ------------- |
 | Live content only             | 46.7 MB       | 30.4 MB       |
 | Every document replaced 5×    | 296.2 MB      | 198.1 MB      |
-| After `compact` and `close()` | 48.2 MB       | 31.9 MB       |
+| After `compact` and `close()` | 48.7 MB       | 32.4 MB       |
 
-`compact` took about 10 s for the 230,000 blocks those writes left and the close about 0.25 s; the process peaked at about 600 MB RSS.
+`compact` took about 8 s for the 230,000 blocks those writes left and the close about 0.2 s; the process peaked at about 600 MB RSS. On Hypercore before 11.39.6 it took about 5 s and left 70.0 MB and 53.6 MB: those versions keep the hashes of the blocks inside a cleared run.
 
 ```bash
 bare scripts/bench-compact.ts /tmp/rag-compact --chunks 10400 --dims 768 --replaces 5 --encoding f16

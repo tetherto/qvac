@@ -218,6 +218,7 @@ async function acquireDatabase(corestore: Corestore): Promise<AcquiredDatabase> 
       indexes,
       compact: async (storage) => {
         await clearUnlinked(db)
+        await flushStorage(acquired.host)
         if (storage) acquired.compactStorage = true
       },
       release: () => releaseDatabase(key, acquired)
@@ -251,6 +252,17 @@ async function compactStorage(corestore: Corestore): Promise<void> {
   } catch (error) {
     throw toRagError(error)
   }
+}
+
+// Each cleared run is a range delete, and RocksDB checks every one still in
+// memory on each read. Flushing them to a file keeps reads, and the next
+// compaction, as fast as before.
+async function flushStorage(corestore: Corestore | null): Promise<void> {
+  const storage = corestore?.storage?.db
+  if (!storage || storage.closed) return
+  try {
+    await storage.flush?.()
+  } catch {}
 }
 
 async function openDatabase(core: Hypercore): Promise<OpenDatabase> {

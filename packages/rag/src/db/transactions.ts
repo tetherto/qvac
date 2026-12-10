@@ -23,6 +23,22 @@ export async function withTransaction<T>(
   })
 }
 
+// Blocks collected before they are cleared.
+const CLEAR_BATCH = 4096
+
+// Whether any block of a range is still stored. A run of blocks to clear can
+// cross a range that holds none, such as one an earlier compaction cleared.
+async function holdsAny(
+  core: { has(index: number): Promise<boolean> },
+  start: number,
+  end: number
+): Promise<boolean> {
+  for (let block = start; block < end; block++) {
+    if (await core.has(block)) return true
+  }
+  return false
+}
+
 // Clears every block the current tree no longer references. It holds the write
 // queue, so no commit lands while the blocks are being told apart.
 export async function clearUnlinked(db: HyperDBInstance): Promise<void> {
@@ -41,10 +57,48 @@ export async function clearUnlinked(db: HyperDBInstance): Promise<void> {
         adds: 'the installed hyperbee cannot clear unlinked blocks'
       })
     }
+    const beeCore = bee.core
+    if (!beeCore) {
+      throw new QvacErrorRAG({
+        code: ERR_CODES.DB_OPERATION_FAILED,
+        adds: 'the installed hyperbee does not expose its core'
+      })
+    }
+    // Hyperbee clears one block per call, and each call is a storage write that
+    // newer Hypercores turn into a range delete: enough of those slow every read
+    // until the store is reopened. Its calls are collected and cleared as runs.
+    const clear = beeCore.clear
+    let pending: number[] = []
+    const flush = async (): Promise<void> => {
+      const blocks = pending.sort((a, b) => a - b)
+      pending = []
+      for (let at = 0; at < blocks.length;) {
+        const start = blocks[at] as number
+        let end = start + 1
+        for (at++; at < blocks.length; at++) {
+          const next = blocks[at] as number
+          if (next > end && (await holdsAny(beeCore, end, next))) break
+          end = Math.max(end, next + 1)
+        }
+        for (let from = start; from < end;) {
+          let size = 1
+          while (from % (size * 2) === 0 && from + size * 2 <= end) size *= 2
+          await clear.call(beeCore, from, from + size)
+          from += size
+        }
+      }
+    }
+    beeCore.clear = async (start, end = start + 1) => {
+      for (let block = start; block < end; block++) pending.push(block)
+      if (pending.length >= CLEAR_BATCH) await flush()
+    }
     try {
       await bee.clearUnlinked()
+      await flush()
     } catch (error) {
       throw toRagError(error)
+    } finally {
+      beeCore.clear = clear
     }
   })
 }
