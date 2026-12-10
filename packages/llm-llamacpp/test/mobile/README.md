@@ -29,8 +29,8 @@ There is **no separate `test.cjs` file** and the addon no longer takes a `Loader
 (`mobile-tests.yml`, run by dispatch) reads **only** the `android` and `ios`
 keys, and every group under them runs.
 
-The sibling `androidWeekly` / `iosWeekly` keys are run only by the weekend
-workflow (`weekend-mobile-test-llm-llamacpp.yml`). The heavier/slower tests
+The sibling `androidWeekly` / `iosWeekly` keys are run only by the weekly job in
+`mobile-tests.yml` (on Sundays or by dispatch with `weekly: true`). The heavier/slower tests
 (Unlimited OCR, the Elephant + HighResAurora image functional tests, and the
 `vlmPerf{Gemma4,Qwen35}` perf groups) live there to keep the dispatched runs
 fast; to run one on dispatch, move its entry into the `android`/`ios` sections.
