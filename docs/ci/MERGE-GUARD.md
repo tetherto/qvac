@@ -25,9 +25,9 @@ flowchart LR
 `pr-gate-merge.yml` runs from the default branch and checks out only `.github/merge-rules.yml` and `.github/scripts/merge-guard`. For a PR into `main`, `evaluate.mjs`:
 
 1. Lists the PR's changed files, and takes every rule with a pattern matching one of them.
-2. Finds each producer's runs for the PR head: `pull_request` runs by head commit, and `workflow_run` runs of the default branch's copy by the head commit in their title (`pr-build-test.yml` sets it in `run-name`). Only runs of the named workflow file count, so a lookalike workflow with the same name is ignored.
-3. Reads each required job's result. Per job name, the newest attempt that did not skip counts, so a label run of `PR checks` or an edit run of `SDK checks`, whose jobs skip, never hides the real result.
-4. Posts the status: `failure` naming the jobs that failed, `pending` naming the producers still running, or `success`. The run summary has the table: rule, check, result, the jobs with their failing step and links, and the files that brought each rule in.
+2. Finds each producer's runs for the PR head: `pull_request` runs by head commit, and `workflow_run` runs of the default branch's copy by the head commit in their title (`pr-build-test.yml` sets it in `run-name`). Only runs of the named workflow file count, so a lookalike workflow with the same name is ignored. A run that a newer run of the same commit cancelled, such as a build a label restarted, is ignored.
+3. Reads each required job's result. Per job name, the newest attempt that did not skip counts, so a label run of `PR checks` or an edit run of `SDK checks`, whose jobs skip, never hides the real result. A required job that never ran because an earlier job failed reports that earlier job.
+4. Posts the status: `failure` naming the jobs that failed, `pending` naming the producers still running or a fork's runs awaiting approval, or `success`. The run summary has the table: rule, check, result, the jobs with their failing step and links, and the files that brought each rule in.
 
 It never waits. A check whose producer has not finished is pending, and that producer's completion starts the guard again; the producer to finish last triggers the final result. One evaluation runs per head commit at a time (`cancel-in-progress`), and one started for a commit the PR has moved past posts nothing. A `/merge-guard` comment from someone with write access starts an evaluation of the PR head, for example if GitHub dropped an event. Comments from anyone else start nothing.
 
