@@ -18,9 +18,7 @@ export interface OriginGuardOptions {
 //
 // A browser omits Origin on a cross-site navigation or `<img>`/`<video>` GET,
 // but sends Sec-Fetch-Site, so a request without Origin passes only when that
-// header is absent (curl, SDKs, agents) or says the user typed the URL or the
-// request came from this server's own page.
-const BROWSER_SITES_ALLOWED_WITHOUT_ORIGIN = new Set(['none', 'same-origin'])
+// header is absent (curl, SDKs, agents) or says the user typed the URL.
 // lunte-disable-next-line require-await
 const plugin: FastifyPluginAsync<OriginGuardOptions> = async (app, opts) => {
   const matchOrigin = createCorsOriginMatcher(opts.origins)
@@ -39,16 +37,18 @@ const plugin: FastifyPluginAsync<OriginGuardOptions> = async (app, opts) => {
     if (READ_METHODS.has(req.method) && !req.ws && !checkAll) return
     const origin = req.headers.origin
     const site = req.headers['sec-fetch-site']
+    // A page served by this server, such as Swagger UI on a non-loopback host.
+    // A rebinding page also counts as same-origin; the Host check refuses it.
+    if (site === 'same-origin') return
     if (origin === undefined) {
-      if (site === undefined) return
-      if (typeof site === 'string' && BROWSER_SITES_ALLOWED_WITHOUT_ORIGIN.has(site)) return
+      if (site === undefined || site === 'none') return
     } else if (originAllowed(origin)) {
       return
     }
     throw new HttpError(
       403,
       'origin_not_allowed',
-      'Browser requests that change server state must come from an origin in --cors-origin or serve.cors.origins.'
+      'Browser requests to this route must come from an origin in --cors-origin or serve.cors.origins.'
     )
   })
 }

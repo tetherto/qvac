@@ -146,6 +146,21 @@ describe('origin guard', () => {
     }
   })
 
+  it('accepts an upload from a page the server itself serves, on an origin outside the allowlist', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: UPLOAD,
+      headers: {
+        host: '127.0.0.1:8080',
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        origin: 'http://10.0.0.5:8080',
+        'sec-fetch-site': 'same-origin'
+      },
+      payload: MULTIPART_BODY
+    })
+    assert.equal(res.statusCode, 200)
+  })
+
   it('refuses a cross-site DELETE that arrives without Origin', async () => {
     const res = await app.inject({
       method: 'DELETE',
