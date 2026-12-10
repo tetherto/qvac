@@ -161,9 +161,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Points the qvac-fabric overlay port at the fabric SHA on a short-lived
-  # branch and overlays it on every package manifest that pins qvac-fabric, the
-  # same way a fabric rollout Phase A PR does, then dispatches the build and
-  # tests on it.
+  # branch and overlays it on every vcpkg manifest under packages/ that pins
+  # qvac-fabric, as a fabric rollout Phase A PR does, then dispatches the build
+  # and tests on it.
   prepare:
     needs: gate
     if: needs.gate.outputs.run == 'true'
@@ -215,14 +215,15 @@ jobs:
             exit 1
           }
           mv "$port/portfile.cmake.new" "$port/portfile.cmake"
-          # Every package manifest that pins qvac-fabric builds it from this overlay: one
-          # linking fabric's server-context (decision-ggml) stops at configure unless its
-          # port matches the fabric prebuild's exactly.
-          for manifest in packages/*/vcpkg.json; do
-            jq -e '[.dependencies[]? | select(. == "qvac-fabric" or (objects | .name == "qvac-fabric"))] | length > 0' "$manifest" >/dev/null || continue
+          # Every vcpkg manifest under packages/ that mentions qvac-fabric (the lockstep
+          # action's test; git's * also matches nested directories, so fabric's
+          # test/native is included) builds it from this overlay. One linking fabric's
+          # server-context (decision-ggml) stops at configure unless its port matches
+          # the fabric prebuild's exactly.
+          for manifest in $(git ls-files -- 'packages/*/vcpkg.json'); do
+            jq -e '[.. | strings, (objects | .name?) | select(. == "qvac-fabric")] | length > 0' "$manifest" >/dev/null || continue
             dir=$(dirname "$manifest")
-            rel=../fabric/vcpkg-overlays/ports
-            [ "$dir" != packages/fabric ] || rel=./vcpkg-overlays/ports
+            rel=$(realpath --relative-to="$dir" packages/fabric/vcpkg-overlays/ports)
             cfg=$dir/vcpkg-configuration.json
             jq --arg p "$rel" '."overlay-ports" = ((."overlay-ports" // []) + [$p] | unique)' "$cfg" > "$cfg.tmp"
             mv "$cfg.tmp" "$cfg"
@@ -239,7 +240,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add packages
+          git add -- packages/fabric/vcpkg-overlays/ports/qvac-fabric 'packages/*/vcpkg-configuration.json'
           git commit -m "ci: fabric nightly overlay at $FABRIC_REPO@$SHA"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
