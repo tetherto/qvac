@@ -720,6 +720,8 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
+  readonly expected: string | undefined
+
   constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
     super(
       createErrorOptions(
@@ -728,6 +730,7 @@ export class ChecksumValidationFailedError extends QvacErrorBase {
         cause
       )
     )
+    this.expected = mismatch?.expected
   }
 }
 

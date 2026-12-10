@@ -36,8 +36,10 @@ export async function calculateFileChecksum(filePath: string): Promise<string> {
 
 // Process-local only: a new engine process must establish its own verification.
 // Bound retention so applications visiting many model paths do not grow forever.
-const checksumCache = new Map<string, { fingerprint: string; checksum: string }>()
+const checksumCache = new Map<string, CachedChecksum>()
 const MAX_CACHED_CHECKSUMS = 256
+// A file another load links while it is hashed changes its ctime but not its bytes.
+const HASH_ATTEMPTS = 3
 
 async function fileFingerprint(filePath: string): Promise<string | undefined> {
   const stats = await fs.promises.stat(filePath)
@@ -51,21 +53,26 @@ async function fileFingerprint(filePath: string): Promise<string | undefined> {
 export async function calculateCachedFileChecksum(filePath: string): Promise<string> {
   const key = path.resolve(filePath)
   try {
-    const before = await fileFingerprint(key)
-    const cached = checksumCache.get(key)
-    if (before !== undefined && cached?.fingerprint === before) return cached.checksum
+    for (let attempt = 1; ; attempt++) {
+      const before = await fileFingerprint(key)
+      const cached = checksumCache.get(key)
+      if (before !== undefined && cached?.fingerprint === before) return cached.checksum
 
-    checksumCache.delete(key)
-    const checksum = await calculateFileChecksum(key)
-    const after = await fileFingerprint(key)
-    if (before !== after) throw new Error(`File changed during checksum calculation: ${key}`)
-    if (after !== undefined) {
-      if (checksumCache.size >= MAX_CACHED_CHECKSUMS) {
-        checksumCache.delete(checksumCache.keys().next().value!)
+      checksumCache.delete(key)
+      const checksum = await calculateFileChecksum(key)
+      const after = await fileFingerprint(key)
+      if (before !== after) {
+        if (attempt < HASH_ATTEMPTS) continue
+        throw new Error(`File changed during checksum calculation: ${key}`)
       }
-      checksumCache.set(key, { fingerprint: after, checksum })
+      if (after !== undefined) {
+        if (checksumCache.size >= MAX_CACHED_CHECKSUMS) {
+          checksumCache.delete(checksumCache.keys().next().value!)
+        }
+        checksumCache.set(key, { fingerprint: after, checksum })
+      }
+      return checksum
     }
-    return checksum
   } catch (error) {
     checksumCache.delete(key)
     throw error
@@ -90,6 +97,43 @@ export async function renameWithCachedChecksum(fromPath: string, toPath: string)
   if (!unchanged) return
   const after = await fileFingerprint(to).catch(() => undefined)
   if (after !== undefined) checksumCache.set(to, { fingerprint: after, checksum: cached.checksum })
+}
+
+type CachedChecksum = { fingerprint: string; checksum: string }
+
+/** The file's cached digest, when it still describes the file. */
+export async function currentCachedChecksum(filePath: string): Promise<CachedChecksum | undefined> {
+  const key = path.resolve(filePath)
+  const cached = checksumCache.get(key)
+  if (!cached) return undefined
+  const fingerprint = await fileFingerprint(key).catch(() => undefined)
+  return fingerprint === cached.fingerprint ? cached : undefined
+}
+
+/**
+ * Keeps a digest taken by `currentCachedChecksum` for each of `names` after the file
+ * was given another name. A new link changes the file's ctime, but its identity,
+ * size and mtime must be unchanged.
+ */
+export async function keepCachedChecksum(
+  kept: CachedChecksum | undefined,
+  names: string[]
+): Promise<void> {
+  if (!kept) return
+  const first = path.resolve(names[0]!)
+  const after = await fileFingerprint(first).catch(() => undefined)
+  if (after === undefined || withoutCtime(after) !== withoutCtime(kept.fingerprint)) return
+  for (const name of names) {
+    checksumCache.delete(path.resolve(name))
+    if (checksumCache.size >= MAX_CACHED_CHECKSUMS) {
+      checksumCache.delete(checksumCache.keys().next().value!)
+    }
+    checksumCache.set(path.resolve(name), { fingerprint: after, checksum: kept.checksum })
+  }
+}
+
+function withoutCtime(fingerprint: string): string {
+  return fingerprint.slice(0, fingerprint.lastIndexOf(':'))
 }
 
 export async function measureChecksum(filePath: string, hooks?: DownloadHooks): Promise<string> {

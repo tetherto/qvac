@@ -273,25 +273,24 @@ export function startOrJoinDownload(
   })
   runningDownloads.add(downloadPromise)
 
+  // A finished transfer leaves the table before its subscribers hear the result, so a
+  // caller that starts again on that result never joins a transfer that is over.
+  const finish = (result: string | Error) => {
+    if (activeTransfers.get(downloadKey) === transfer) {
+      activeTransfers.delete(downloadKey)
+    }
+    for (const sub of transfer.subscribers.values()) {
+      settleSubscriber(sub, result)
+    }
+  }
+
   downloadPromise
     .then(
-      (path) => {
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, path)
-        }
-      },
-      (error) => {
-        const rejection = error instanceof Error ? error : new Error(String(error))
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, rejection)
-        }
-      }
+      (path) => finish(path),
+      (error) => finish(error instanceof Error ? error : new Error(String(error)))
     )
     .finally(() => {
       runningDownloads.delete(downloadPromise)
-      if (activeTransfers.get(downloadKey) === transfer) {
-        activeTransfers.delete(downloadKey)
-      }
     })
 
   return {
@@ -445,6 +444,7 @@ export function applyJoinedDownloadStats(
   hooks?: DownloadHooks
 ): Promise<string> {
   if (!result.joined) return result.promise
+  hooks?.onJoinedDownload?.()
 
   return result.promise.then((path) => {
     const cacheHit = result.getCacheHit()

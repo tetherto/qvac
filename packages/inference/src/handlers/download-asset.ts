@@ -23,8 +23,9 @@ export async function handleDownloadAsset(
   request: DownloadAssetRequest,
   progressCallback?: (update: ModelProgressUpdate) => void
 ): Promise<DownloadAssetResponse> {
-  const { assetSrc, seed, requireHttpChecksum, requireSecureTransport } = request
+  const { assetSrc, seed, sha256Checksum, requireHttpChecksum, requireSecureTransport } = request
   const security = { requireHttpChecksum, requireSecureTransport }
+  const source = sha256Checksum === undefined ? assetSrc : { src: assetSrc, sha256Checksum }
 
   const profilingMeta = (request as Record<string, unknown>)[PROFILING_KEY] as
     { enabled?: boolean; id?: string } | undefined
@@ -61,7 +62,7 @@ export async function handleDownloadAsset(
 
     if (profilingEnabled) {
       const result = await resolveModelPathWithStats(
-        assetSrc,
+        source,
         progressCallback,
         seed,
         ctx.signal,
@@ -72,15 +73,7 @@ export async function handleDownloadAsset(
       sourceType = result.sourceType
       downloadStats = result.downloadStats
     } else {
-      await resolveModelPath(
-        assetSrc,
-        progressCallback,
-        seed,
-        ctx.signal,
-        hooks,
-        undefined,
-        security
-      )
+      await resolveModelPath(source, progressCallback, seed, ctx.signal, hooks, undefined, security)
     }
 
     const response: DownloadAssetResponse = {

@@ -660,7 +660,8 @@ async function downloadVerifyAndPublish(
   requireChecksum: boolean,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
   signal: AbortSignal,
-  hooks?: DownloadHooks
+  hooks?: DownloadHooks,
+  appChecksum?: string
 ): Promise<void> {
   const partialPath = partialDownloadPath(finalPath)
   await fsPromises.unlink(completeMarkerPath(finalPath)).catch(() => {})
@@ -672,7 +673,7 @@ async function downloadVerifyAndPublish(
     progressCallback,
     signal
   )
-  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks)
+  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks, appChecksum)
   // Unchecked sources can end early without an error, so the size must match too.
   const { size } = await fsPromises.stat(partialPath)
   await publishDownload(finalPath)
@@ -723,7 +724,8 @@ export async function downloadModelFromHttp(
   url: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   hooks?: DownloadHooks,
-  security?: DownloadSecurityOptions
+  security?: DownloadSecurityOptions,
+  appChecksum?: string
 ) {
   const filename = extractFilenameFromUrl(url)
 
@@ -784,7 +786,8 @@ export async function downloadModelFromHttp(
           requireChecksum,
           ctx.broadcastProgress,
           ctx.signal,
-          hooks
+          hooks,
+          appChecksum
         )
 
         try {

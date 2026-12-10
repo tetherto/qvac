@@ -70,6 +70,29 @@ test('checksum cache: changes during hashing fail and are never retained', async
   t.is(await measureChecksum(file), await calculateFileChecksum(file))
 })
 
+test('checksum cache: a link made during hashing does not fail the hash', async (t) => {
+  const { file } = fixture(t)
+  const createReadStream = fs.createReadStream
+  let linked = false
+  fs.createReadStream = (...args: Parameters<typeof createReadStream>) => {
+    const stream = createReadStream(...args)
+    stream.on('end', () => {
+      if (linked) return
+      linked = true
+      // Wait for a distinct filesystem change time, even on millisecond clocks.
+      const until = Date.now() + 20
+      while (Date.now() < until);
+      fs.linkSync(file, `${file}.link`)
+    })
+    return stream
+  }
+  t.teardown(() => {
+    fs.createReadStream = createReadStream
+  })
+  t.is(await measureChecksum(file), await calculateFileChecksum(file))
+  t.ok(linked)
+})
+
 test('registry cache: warm reuse still rejects a changed expected checksum', async (t) => {
   const { validateCachedFile } = await import('@/handlers/load-model/cached-file')
   const { file, reads } = fixture(t)
