@@ -140,6 +140,12 @@ live in `tetherto.qvac_sdk.models`.
   `vla_pad_state`.
 - **Notebook facade**: `tetherto.qvac_sdk.notebook.SyncClient` — synchronous, numpy/pandas
   returns, live in-cell streaming.
+- **Sessions in another process**: `mint_session_token(client.transport, grant=[...])`
+  in the process that owns the worker returns a `descriptor`;
+  `connect_session(descriptor)` in another process of the same user returns a
+  session on that runtime, limited to the grant, without starting a worker. The
+  descriptor works once, within 60 seconds; pass it on the other process's
+  standard input.
 
 The raw generated method stubs are also in `tetherto.qvac_sdk.methods`, and the pydantic
 models in `tetherto.qvac_sdk.schemas`, if you prefer the explicit modules.

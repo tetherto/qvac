@@ -62,6 +62,12 @@ _CODE_OWNER_ONLY = _CODES["OWNER_ONLY"]
 _CODE_MODEL_RECONFIGURED = _CODES["MODEL_RECONFIGURED"]
 _CODE_CAPABILITY_NOT_GRANTED = _CODES["CAPABILITY_NOT_GRANTED"]
 _CODE_SESSION_GRANT_INVALID = _CODES["SESSION_GRANT_INVALID"]
+_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE = _CODES["ENDPOINT_PROTOCOL_INCOMPATIBLE"]
+_CODE_SESSION_TOKEN_REJECTED = _CODES["SESSION_TOKEN_REJECTED"]
+_CODE_SESSION_ENDPOINT_UNAVAILABLE = _CODES["SESSION_ENDPOINT_UNAVAILABLE"]
+_CODE_ENDPOINT_CONNECTION_LOST = _CODES["ENDPOINT_CONNECTION_LOST"]
+_CODE_ENDPOINT_CONNECT_FAILED = _CODES["ENDPOINT_CONNECT_FAILED"]
+_CODE_SESSION_LIMIT_EXCEEDED = _CODES["SESSION_LIMIT_EXCEEDED"]
 _CODE_SESSION_INVALIDATED = _CODES["SESSION_INVALIDATED"]
 _CODE_MODEL_HANDLE_INVALIDATED = _CODES["MODEL_HANDLE_INVALIDATED"]
 _CODE_MODEL_SRC_TYPE_MISMATCH = _CODES["MODEL_SRC_TYPE_MISMATCH"]
@@ -638,6 +644,138 @@ class SessionGrantInvalidError(QvacError):
         )
 
 
+# ---- Runtime endpoint ----
+#
+# `recoverable` tells a caller whether trying again can succeed without a new
+# session token. It says nothing about whether an interrupted request is safe
+# to send again.
+
+
+class EndpointProtocolIncompatibleError(QvacError):
+    """A descriptor or a runtime that uses a protocol version this SDK does
+    not speak. `offered` is what the other side named."""
+
+    recoverable = False
+
+    def __init__(
+        self,
+        offered: str,
+        supported: list[int],
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.offered = offered
+        self.supported = supported
+        super().__init__(
+            message
+            or (
+                f"Runtime endpoint protocol {offered} is not supported; "
+                f"this side supports {', '.join(str(v) for v in supported)}"
+            ),
+            name="ENDPOINT_PROTOCOL_INCOMPATIBLE",
+            code=_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE,
+            cause=cause,
+        )
+
+
+class SessionTokenRejectedError(QvacError):
+    """The runtime does not accept the token: unknown, expired, already used,
+    or a proof made without it. The cases are not told apart."""
+
+    recoverable = False
+
+    def __init__(self, *, cause: Any = None, message: str | None = None) -> None:
+        super().__init__(
+            message or "The session token is unknown, expired or already used",
+            name="SESSION_TOKEN_REJECTED",
+            code=_CODE_SESSION_TOKEN_REJECTED,
+            cause=cause,
+        )
+
+
+class SessionEndpointUnavailableError(QvacError):
+    """The runtime could not open the listener that accepts session connections."""
+
+    def __init__(
+        self, details: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.details = details
+        super().__init__(
+            message or f"The runtime cannot accept session connections: {details}",
+            name="SESSION_ENDPOINT_UNAVAILABLE",
+            code=_CODE_SESSION_ENDPOINT_UNAVAILABLE,
+            cause=cause,
+        )
+
+
+class EndpointConnectionLostError(QvacError):
+    """The connection of a session to a runtime in another process ended; the
+    runtime dropped the session with it."""
+
+    recoverable = False
+
+    def __init__(self, session_id: str, *, cause: Any = None) -> None:
+        self.session_id = session_id
+        super().__init__(
+            f'The connection of session "{session_id}" to the runtime ended; '
+            "the session is gone",
+            name="ENDPOINT_CONNECTION_LOST",
+            code=_CODE_ENDPOINT_CONNECTION_LOST,
+            cause=cause,
+        )
+
+
+class EndpointConnectFailedError(QvacError):
+    """Connecting failed. `reason` is "timeout" (the handshake did not finish
+    in time; recoverable), "capacity" (the runtime holds its maximum number
+    of caller connections; recoverable), "unreachable" (nothing listens at
+    the address, or the connection closed during the handshake) or
+    "wrong-runtime" (the process at the address did not prove that it holds
+    the token)."""
+
+    def __init__(self, reason: str, details: str, *, cause: Any = None) -> None:
+        self.reason = reason
+        self.recoverable = reason in ("timeout", "capacity")
+        super().__init__(
+            f"Could not connect to the runtime ({reason}): {details}",
+            name="ENDPOINT_CONNECT_FAILED",
+            code=_CODE_ENDPOINT_CONNECT_FAILED,
+            cause=cause,
+        )
+
+
+class SessionLimitExceededError(QvacError):
+    """A session's request would have to wait and the session may not queue
+    another one. A request waits when the session has "maxActiveRequests"
+    active or when the model it needs is busy with other requests. `limit` is
+    "maxActiveRequests" or "maxQueuedRequests" and `value` its setting. The
+    request was refused before it started; trying again can succeed once one of
+    the session's requests has ended or the model has a free slot."""
+
+    recoverable = True
+
+    def __init__(
+        self,
+        session_id: str,
+        limit: str,
+        value: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.limit = limit
+        self.value = value
+        super().__init__(
+            message
+            or f'Session "{session_id}" cannot start another request now: {limit} is {value}',
+            name="SESSION_LIMIT_EXCEEDED",
+            code=_CODE_SESSION_LIMIT_EXCEEDED,
+            cause=cause,
+        )
+
+
 class ModelReconfiguredError(QvacError):
     """A load whose configuration names a model that a reload has since
     reconfigured, from a session that holds no lease on it."""
@@ -975,6 +1113,59 @@ def _reconstruct_session_grant_invalid(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_endpoint_protocol_incompatible(
+    response: dict[str, Any],
+) -> QvacError:
+    fields = _typed_fields(response)
+    supported = fields.get("supported")
+    return EndpointProtocolIncompatibleError(
+        _str_field(fields, "offered") or "unknown",
+        (
+            [v for v in supported if isinstance(v, int)]
+            if isinstance(supported, list)
+            else []
+        ),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_token_rejected(response: dict[str, Any]) -> QvacError:
+    return SessionTokenRejectedError(
+        cause=response.get("cause"), message=_opt_str(response, "message")
+    )
+
+
+def _reconstruct_endpoint_connect_failed(response: dict[str, Any]) -> QvacError:
+    reason = _typed_fields(response).get("reason")
+    return EndpointConnectFailedError(
+        reason if isinstance(reason, str) else "unreachable",
+        "the runtime refused the connection",
+        cause=response.get("cause"),
+    )
+
+
+def _reconstruct_session_endpoint_unavailable(
+    response: dict[str, Any],
+) -> QvacError:
+    return SessionEndpointUnavailableError(
+        _str_field(_typed_fields(response), "details"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_limit_exceeded(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return SessionLimitExceededError(
+        _str_field(fields, "sessionId"),
+        _str_field(fields, "limit"),
+        _opt_num_field(fields, "value") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
     return ModelReconfiguredError(
         _str_field(_typed_fields(response), "modelId"),
@@ -990,6 +1181,11 @@ _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
     "OWNER_ONLY": _reconstruct_owner_only,
     "CAPABILITY_NOT_GRANTED": _reconstruct_capability_not_granted,
     "SESSION_GRANT_INVALID": _reconstruct_session_grant_invalid,
+    "ENDPOINT_PROTOCOL_INCOMPATIBLE": _reconstruct_endpoint_protocol_incompatible,
+    "SESSION_TOKEN_REJECTED": _reconstruct_session_token_rejected,
+    "ENDPOINT_CONNECT_FAILED": _reconstruct_endpoint_connect_failed,
+    "SESSION_ENDPOINT_UNAVAILABLE": _reconstruct_session_endpoint_unavailable,
+    "SESSION_LIMIT_EXCEEDED": _reconstruct_session_limit_exceeded,
     "MODEL_RECONFIGURED": _reconstruct_model_reconfigured,
     "INFERENCE_CANCELLED": _reconstruct_inference_cancelled,
     "REQUEST_ID_CONFLICT": _reconstruct_request_id_conflict,
@@ -1070,6 +1266,12 @@ __all__ = [
     "OwnerOnlyError",
     "CapabilityNotGrantedError",
     "SessionGrantInvalidError",
+    "EndpointProtocolIncompatibleError",
+    "SessionTokenRejectedError",
+    "SessionEndpointUnavailableError",
+    "EndpointConnectionLostError",
+    "EndpointConnectFailedError",
+    "SessionLimitExceededError",
     "SessionInvalidatedError",
     "ModelHandleInvalidatedError",
     "reconstruct_error",

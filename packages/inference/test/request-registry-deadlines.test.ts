@@ -310,3 +310,49 @@ test('load deadline: runs from startLoadDeadline, not from begin', async (t) => 
   unbind()
   clock.close()
 })
+
+test('a run deadline that passes while a request is only reserved aborts its begin, 20x', async (t) => {
+  for (let run = 0; run < 20; run++) {
+    const r = createRequestRegistry()
+    const requestId = `reserved-${run}`
+    for (const when of ['before', 'after'] as const) {
+      const id = `${requestId}-${when}`
+      const clock = clockFor(id, { runMs: 10 })
+      const unbind = r.bindDeadline(id, undefined, clock)
+      clock.start()
+      if (when === 'before') await expiryOf(clock)
+      const reservation = r.reserve({ requestId: id, modelId: 'm1', kind: 'finetune' })
+      if (when === 'after') await expiryOf(clock)
+      // Dispatch has answered with the timeout and unbinds the deadline.
+      unbind()
+      clock.close()
+      const ctx = await r.begin({
+        requestId: id,
+        reservation: reservation.token,
+        modelId: 'm1',
+        kind: 'finetune'
+      })
+      t.ok(ctx.signal.aborted, `run ${run}: expired ${when} the reservation, begin starts aborted`)
+      await ctx[Symbol.asyncDispose]()
+    }
+  }
+})
+
+test("another request's deadline on a reserved id does not cancel the reservation", async (t) => {
+  const r = createRequestRegistry()
+  const reservation = r.reserve({ requestId: 'shared', modelId: 'm1', kind: 'finetune' })
+  const other = clockFor('shared', { runMs: 10 })
+  const unbind = r.bindDeadline('shared', undefined, other)
+  other.start()
+  await expiryOf(other)
+  unbind()
+  other.close()
+  const ctx = await r.begin({
+    requestId: 'shared',
+    reservation: reservation.token,
+    modelId: 'm1',
+    kind: 'finetune'
+  })
+  t.absent(ctx.signal.aborted, 'the reserved request still runs')
+  await ctx[Symbol.asyncDispose]()
+})
