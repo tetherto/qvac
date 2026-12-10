@@ -11,6 +11,7 @@
  *   6. Frame dimension mismatch validation.
  *   7. Null data / null pointer validation.
  *   8. Round-trip: first embedded JPEG in the movi list decodes with stbi.
+ *   9. Interleaved stereo samples retain their channel and sample order.
  */
 
 #include <cstdint>
@@ -139,6 +140,30 @@ TEST(AviWriter, EncodesFiveRgbFramesWithValidRiffHeader) {
     pos += 4;
   }
   EXPECT_EQ(count, 10);
+}
+
+TEST(AviWriter, PreservesInterleavedStereoSamples) {
+  auto fixture = makeFrames(1, 8, 8, 3, 128);
+  float samples[] = {0.125f, -0.75f, 0.25f, -0.5f, 0.5f, -0.25f};
+  sd_audio_t audio{};
+  audio.sample_rate = 32000;
+  audio.channels = 2;
+  audio.sample_count = 3;
+  audio.data = samples;
+
+  const auto avi = encodeFramesToAvi(fixture.frames.data(), 1, 24, 90, &audio);
+  const auto movi = findFourCC(avi, "movi");
+  ASSERT_GE(movi, 0);
+  const auto videoChunk = static_cast<size_t>(movi) + 4;
+  ASSERT_LE(videoChunk + 8, avi.size());
+  ASSERT_EQ(std::memcmp(avi.data() + videoChunk, "00dc", 4), 0);
+  const auto jpegSize = readU32LE(avi, videoChunk + 4);
+  const auto audioChunk = videoChunk + 8 + jpegSize + jpegSize % 2;
+  ASSERT_LE(audioChunk + 8 + sizeof(samples), avi.size());
+  EXPECT_EQ(std::memcmp(avi.data() + audioChunk, "01wb", 4), 0);
+  EXPECT_EQ(readU32LE(avi, audioChunk + 4), sizeof(samples));
+  EXPECT_EQ(
+      std::memcmp(avi.data() + audioChunk + 8, samples, sizeof(samples)), 0);
 }
 
 TEST(AviWriter, FirstEmbeddedJpegDecodesToExpectedDimensions) {

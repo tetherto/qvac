@@ -40,7 +40,7 @@ Runtime knobs:
 | `dumpStagesDir`                           | ACE-Step existing directory for intermediate tensor dumps; omitted/empty disables dumps.                                                                                                                                         |
 | `coremlConditionerPath`                   | MiniMax compiled conditioner `.mlmodelc`; leaves other stages on the selected native device.                                                                                                                                     |
 | `threads`                                 | CPU thread count (0 / unset = hardware default).                                                                                                                                                                                 |
-| `backendsDir`                             | Advanced; directory scanned, as given, for dlopen'd ggml backend modules. Unset uses the directory the `@qvac/fabric` runtime loads its own backends from (its platform package, or next to the runtime in a `bare-link`ed app). |
+| `backendsDir`                             | Deprecated and ignored; native backend discovery is automatic. |
 
 ### `logger`
 
@@ -59,7 +59,7 @@ wrapped by a level-gated `QvacLogger`.
 | `keyscale`                                           | Key and scale, such as `C minor`.                                                                                                                                                         |
 | `timesignature`                                      | Time signature, such as `4/4`.                                                                                                                                                            |
 | `augmentCaptionWithMetadata`                         | Append BPM/tempo, time signature, and key guidance to the internal conditioning caption; defaults to `false`.                                                                             |
-| `duration`                                           | Target length in seconds; omit to let the LM decide.                                                                                                                                      |
+| `duration`                                           | ACE-Step: target length in seconds, up to `600`; `0` or omitted lets the LM decide. MiniMax: converted to 25 frames per second.                                                           |
 | `maxFrames`                                          | MiniMax semantic-frame cap; cannot be combined with `duration`.                                                                                                                           |
 | `inferenceSteps`                                     | Per-run diffusion steps (`0`–`1000`); omit to keep `config.inferenceSteps`.                                                                                                               |
 | `shift`                                              | ACE-Step per-run DiT timestep shift; omit to keep `config.shift`.                                                                                                                         |

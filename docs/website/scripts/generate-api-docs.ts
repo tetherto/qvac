@@ -2,10 +2,10 @@
 /**
  * Generate the API summary MDX for one SDK version's minor series.
  *
- * Output target: the API summary of the SDK's current documentation line,
- * `content/docs/sdk/<current line>/reference/api.mdx`, resolved from the
- * version manifest. A released line is never regenerated — it is what the
- * site already serves — so there is one target and no way to name another.
+ * Output target: the API summary of the SDK's development line,
+ * `packages/sdk/docs/users/reference/api.mdx`, resolved from the SDK's
+ * versions file. A released line is never regenerated — it is what the site
+ * already serves — so there is one target and no way to name another.
  *
  * Patches never re-render or relabel the API summary: the public API is
  * frozen at the minor boundary, so a patch by definition adds nothing
@@ -58,6 +58,7 @@ import {
   rewriteFrontmatterTitleLine,
   seriesName,
 } from "./lib/release-shared.js";
+import { retargetReleaseNotes } from "./lib/line-titles.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const API_DATA_PATH = path.join(SCRIPT_DIR, "api-docs", "api-data.json");
@@ -114,9 +115,32 @@ async function generateApiDocs(version: string, options: GenerateOptions) {
   });
 
   await smokeTest(outputFile);
+  await pointReleaseNotesAt(path.dirname(outputFile), `v${parsed.major}.${parsed.minor}`);
 
   console.log(`✅ API docs generation complete for ${versionLabel}`);
   console.log(`   Location: ${outputFile}`);
+}
+
+/**
+ * Point the line's `Release Notes` sidebar entry at its own minor's GitHub
+ * release (`sdk-v0.26.0`). The development line starts as a copy of the
+ * previous one, so without this it keeps advertising the previous release.
+ * The tag does not exist until the version publishes, which is also when the
+ * line reaches production.
+ */
+async function pointReleaseNotesAt(referenceDir: string, line: string): Promise<void> {
+  const meta = path.join(referenceDir, "meta.json");
+  let source: string;
+  try {
+    source = await fs.readFile(meta, "utf-8");
+  } catch {
+    return;
+  }
+  const retargeted = retargetReleaseNotes(source, "sdk", line);
+  if (retargeted !== null && retargeted !== source) {
+    await fs.writeFile(meta, retargeted);
+    console.log(`   Release notes link: sdk-${line}.0`);
+  }
 }
 
 /**

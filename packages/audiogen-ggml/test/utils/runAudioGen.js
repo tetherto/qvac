@@ -18,16 +18,19 @@ const NO_GPU = proc.env.NO_GPU === 'true'
 const INTEGRATION_TIMEOUT_MS = (Number(proc.env.INTEGRATION_TEST_TIMEOUT) || 1800) * 1000
 
 // Construct + load an AudioGen. `useGPU` is only honoured when the runner has a
-// GPU (NO_GPU !== 'true'); otherwise it is forced false.
+// GPU (NO_GPU !== 'true'); otherwise it is forced false. `backend` names the
+// device a GPU load must run on (see AudioGenRuntimeConfig.backend).
 async function loadAudioGen({
   modelDir,
   ditVariant = 'turbo-q4',
   useGPU = false,
+  backend,
   inferenceSteps,
   shift,
   threads
 } = {}) {
   const config = { useGPU: useGPU === true && !NO_GPU }
+  if (config.useGPU && typeof backend === 'string' && backend) config.backend = backend
   if (typeof inferenceSteps === 'number') config.inferenceSteps = inferenceSteps
   if (typeof shift === 'number') config.shift = shift
   if (typeof threads === 'number') config.threads = threads
@@ -132,6 +135,8 @@ function backendIdToName(id) {
       return 'Vulkan'
     case 4:
       return 'OpenCL'
+    case 5:
+      return 'WebGPU'
     default:
       return 'other-GPU'
   }

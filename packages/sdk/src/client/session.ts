@@ -2,7 +2,8 @@ import type {
   CloseSessionRequest,
   OpenSessionRequest,
   RPCOptions,
-  AbortableRPCOptions
+  AbortableRPCOptions,
+  SessionLimits
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
@@ -32,6 +33,12 @@ export interface OpenSessionOptions {
    * refuses an operation outside the grant with `CapabilityNotGrantedError`.
    */
   grant?: readonly string[]
+  /**
+   * How many of the session's requests may be active and waiting at once.
+   * Unlimited when omitted. The worker refuses a request beyond them with
+   * `SessionLimitExceededError`.
+   */
+  limits?: SessionLimits
 }
 
 type Api = typeof api
@@ -116,6 +123,8 @@ export interface QvacSession {
   getLoadedModelInfo: Api['getLoadedModelInfo']
   getSystemResources: Api['getSystemResources']
   getRuntimeCapabilities: Api['getRuntimeCapabilities']
+  getReadiness: Api['getReadiness']
+  watchReadiness: Api['watchReadiness']
   assessModelFit: Api['assessModelFit']
   heartbeat: Api['heartbeat']
   loggingStream: Api['loggingStream']
@@ -133,7 +142,8 @@ export interface QvacSession {
  * wait for it, so the handle is usable immediately.
  *
  * @param options - `name` labels the session in worker logs; `grant` limits
- *   the session to the listed permissions.
+ *   the session to the listed permissions; `limits` caps how many of its
+ *   requests may be active and queued at once.
  * @returns The session handle.
  * @throws {SessionIdConflictError} Through `session.opened` and every call,
  *   when the worker already has a session with the minted id.
@@ -159,7 +169,8 @@ export function openSession(options: OpenSessionOptions = {}): QvacSession {
     type: 'openSession',
     sessionId,
     ...(name && { name }),
-    ...(grant && { grant })
+    ...(grant && { grant }),
+    ...(options.limits && { limits: { ...options.limits } })
   })
   // Later calls surface the failure themselves; an unobserved rejection here
   // must not crash the host.
@@ -184,6 +195,14 @@ export async function closeSessionRecord(
     }
   }
   assertNotEnded()
+  // A session on another process's runtime ends with its connection: the
+  // runtime closes it when the connection ends. Waiting for the close means a
+  // connect made right after `close()` finds the connection's slot free.
+  if (record.connection) {
+    endSession(record, 'closed')
+    await record.connection.end()
+    return
+  }
   await record.opened
   // The owner's close can end the session during the wait. Sending then
   // would start a new worker only to close a session it never had.
@@ -200,7 +219,7 @@ export async function closeSessionRecord(
   }
 }
 
-function createSessionHandle(
+export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
   grant: readonly string[] | undefined
@@ -305,6 +324,8 @@ function createSessionHandle(
     getLoadedModelInfo: (params, options) => api.getLoadedModelInfo(params, withSession(options)),
     getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
     getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
+    getReadiness: (options) => api.getReadiness(withSession(options)),
+    watchReadiness: (options) => api.watchReadiness(withSession(options)),
     assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
     heartbeat: (options) => api.heartbeat(withSession(options)),
     loggingStream: (params, options) => api.loggingStream(params, withSession(options)),

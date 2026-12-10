@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -58,6 +59,8 @@ tasks.named("processResources") { dependsOn(prepareQvacJvmRuntime) }
 
 tasks.test {
     useJUnit()
+    // These tests run a real worker; its error messages say what went wrong.
+    testLogging { exceptionFormat = TestExceptionFormat.FULL }
 }
 
 dependencies {
