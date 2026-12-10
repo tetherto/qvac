@@ -415,7 +415,12 @@ class SyntheticCheckpointTests(unittest.TestCase):
         shard = sorted(set(index["weight_map"].values()))[0]
         moved = self.dir / "moved.safetensors"
         (self.ckpt / shard).rename(moved)
-        (self.ckpt / shard).symlink_to(moved)
+        try:
+            (self.ckpt / shard).symlink_to(moved)
+        except OSError as e:
+            # Windows refuses symlinks (WinError 1314) without Developer Mode or
+            # the create-symlink privilege; the check itself is not Windows-specific.
+            self.skipTest(f"cannot create a symlink here: {e}")
         with self.assertRaisesRegex(ValueError, "resolves outside"):
             converter.convert(self.ckpt, self.dir / "l.gguf", "f32")
 
