@@ -9,11 +9,13 @@ function(qvac_addon_diffusion_engine)
   include(CMakePushCheckState)
   cmake_push_check_state(RESET)
   set(CMAKE_REQUIRED_LIBRARIES qvac-fabric::headers)
-  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-  unset(QVAC_DIFFUSION_TENSOR_LAYOUT_COMPATIBLE CACHE)
-  check_cxx_source_compiles("#include <ggml.h>
-    static_assert(GGML_MAX_NAME >= 160, \"Diffusion requires matching 160-byte Fabric tensor names\");"
-    QVAC_DIFFUSION_TENSOR_LAYOUT_COMPATIBLE)
+  block()
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    unset(QVAC_DIFFUSION_TENSOR_LAYOUT_COMPATIBLE CACHE)
+    check_cxx_source_compiles("#include <ggml.h>
+      static_assert(GGML_MAX_NAME >= 160, \"Diffusion requires matching 160-byte Fabric tensor names\");"
+      QVAC_DIFFUSION_TENSOR_LAYOUT_COMPATIBLE)
+  endblock()
   cmake_pop_check_state()
   if(NOT QVAC_DIFFUSION_TENSOR_LAYOUT_COMPATIBLE)
     message(FATAL_ERROR "Rebuild Fabric and consuming addons with the diffusion-compatible tensor layout")

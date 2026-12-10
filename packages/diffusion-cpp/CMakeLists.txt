@@ -115,7 +115,6 @@ qvac_addon_link_fabric(${inference-addon-sd} ${qvac_fabric_target})
   )
 
 target_compile_features(${inference-addon-sd} PRIVATE cxx_std_20)
-target_compile_definitions(${inference-addon-sd} PUBLIC JS_LOGGER)
 target_compile_definitions(${inference-addon-sd} PRIVATE
   QVAC_ADDON_MODULE_NAME="${module_name}")
 
@@ -148,10 +147,6 @@ if(WIN32)
   endif()
 endif()
 
-if(GGML_BACKEND_DL)
-  target_compile_definitions(${inference-addon-sd} PRIVATE GGML_BACKEND_DL)
-endif()
-
 if(BUILD_TESTING)
   find_package(GTest CONFIG REQUIRED)
   include(GoogleTest)
@@ -161,14 +156,6 @@ if(BUILD_TESTING)
   add_subdirectory(test/unit)
 endif()
 
-# Symbol-export hygiene: hide this addon's statically linked ggml /
-# stable-diffusion symbols so they cannot interpose on another ggml addon
-# loaded into the same process (see
-# .github/actions/verify-prebuild-symbols/verify-prebuild-symbols.mjs). Matches
-# every other ggml addon, which all rely on --exclude-libs,ALL alone;
-# diffusion-cpp previously shipped nothing.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_link_options(${inference-addon-sd}_module PRIVATE -Wl,--exclude-libs,ALL)
-endif()
+qvac_addon_finalize(${inference-addon-sd})
 
 qvac_addon_add_fuzz_subdirectory()
