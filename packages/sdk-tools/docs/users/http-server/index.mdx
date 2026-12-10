@@ -267,7 +267,14 @@ qvac serve --openai --cors --cors-origin https://app.example.com
 
 ### Browser origins
 
-CORS controls whether a page can read a response, not whether the request runs. A form or multipart `POST` from any page reaches the server without a preflight. The server therefore refuses every `POST` and `DELETE`, every admin route and every WebSocket upgrade whose `Origin` header is outside `--cors-origin` / `serve.cors.origins` (plus the `--docs` loopback origins) with `403 origin_not_allowed`. Two `GET` routes are checked the same way because they start work: `GET /qvac/v1/vla/models/:model` loads the model when it is not loaded yet, and `GET /v1/videos/:id/content` transcodes and caches the MP4. Other `GET` requests are not checked. Clients that send no `Origin`, such as `curl`, the SDKs or agents, are unaffected. To call the server from a browser app, add that app's origin with `--cors-origin`.
+CORS controls whether a page can read a response, not whether the request runs. A form or multipart `POST` from any page reaches the server without a preflight. The server therefore refuses every `POST` and `DELETE`, every admin route and every WebSocket upgrade whose `Origin` header is outside `--cors-origin` / `serve.cors.origins` (plus the `--docs` loopback origins) with `403 origin_not_allowed`. `GET` routes that start work are checked the same way:
+
+- `GET /qvac/v1/vla/models/:model` loads the model when it is not loaded yet.
+- `GET /v1/videos/:id/content` transcodes and caches the MP4.
+- `GET /qvac/v1/audio/generations/:id/content` and `GET /qvac/v1/audio/edits/:id/content` transcode the audio.
+- `GET /v1/vector_stores/:id/files` and `GET /v1/vector_stores/:id/files/:file_id` load the embedding model to migrate an older store.
+
+Other `GET` requests are not checked. A browser leaves out `Origin` on a cross-site link or `<img>` request, so a request without `Origin` is also refused when its `Sec-Fetch-Site` header is `cross-site` or `same-site`. Clients that send neither header, such as `curl`, the SDKs or agents, are unaffected. To call the server from a browser app, add that app's origin with `--cors-origin`.
 
 ### Host header
 

@@ -72,13 +72,22 @@ describe('serve: browser origins on state-changing routes', () => {
   })
 
   it('refuses cross-site GETs that load a model or run a transcode', async () => {
-    for (const url of ['/qvac/v1/vla/models/any-vla', '/v1/videos/video-1/content?format=mp4']) {
-      const res = await server().inject({
-        method: 'GET',
-        url,
-        headers: { origin: 'https://attacker.example' }
-      })
-      assertStatusAndError(res, 403, 'origin_not_allowed')
+    const urls = [
+      '/qvac/v1/vla/models/any-vla',
+      '/v1/videos/video-1/content?format=mp4',
+      '/qvac/v1/audio/generations/job-1/content?format=mp3',
+      '/qvac/v1/audio/edits/job-1/content?format=mp3',
+      '/v1/vector_stores/store-1/files',
+      '/v1/vector_stores/store-1/files/file-1'
+    ]
+    for (const url of urls) {
+      for (const headers of [
+        { origin: 'https://attacker.example' },
+        { 'sec-fetch-site': 'cross-site' }
+      ]) {
+        const res = await server().inject({ method: 'GET', url, headers })
+        assertStatusAndError(res, 403, 'origin_not_allowed')
+      }
     }
   })
 

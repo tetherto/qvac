@@ -123,6 +123,38 @@ describe('origin guard', () => {
     }
   })
 
+  it('refuses a checkOrigin GET without Origin that a browser marks cross-site or same-site', async () => {
+    for (const site of ['cross-site', 'same-site']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: CHECKED_READ,
+        headers: { host: '127.0.0.1:8080', 'sec-fetch-site': site }
+      })
+      assert.equal(res.statusCode, 403, site)
+      assert.equal(errorCode(res), 'origin_not_allowed', site)
+    }
+  })
+
+  it('serves a checkOrigin GET without Origin that a browser marks typed or same-origin', async () => {
+    for (const site of ['none', 'same-origin']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: CHECKED_READ,
+        headers: { host: '127.0.0.1:8080', 'sec-fetch-site': site }
+      })
+      assert.equal(res.statusCode, 200, site)
+    }
+  })
+
+  it('refuses a cross-site DELETE that arrives without Origin', async () => {
+    const res = await app.inject({
+      method: 'DELETE',
+      url: UPLOAD,
+      headers: { host: '127.0.0.1:8080', 'sec-fetch-site': 'cross-site' }
+    })
+    assert.equal(res.statusCode, 403)
+  })
+
   it('serves a checkOrigin GET with no Origin or from an allowlisted origin', async () => {
     for (const origin of [undefined, 'https://trusted.example']) {
       const res = await app.inject({
