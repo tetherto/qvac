@@ -39,8 +39,45 @@ jobs:
       contents: read
     uses: ./.github/workflows/reusable-runner-names.yml
 
+  # Floors calibrated from the A/A history that scheduled runs keep as an artifact. Only scheduled runs' history is read:
+  # a dispatch may run PR code.
+  floors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      floors: ${{ steps.floors.outputs.floors }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: packages/sdk-e2e/perf
+          persist-credentials: false
+      # A dispatch measures without floors when the lookup fails; a scheduled run fails rather than start the history
+      # again.
+      - id: floors
+        continue-on-error: ${{ github.event_name != 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p history
+          runs=$(gh run list --workflow sdk-perf.yml --event schedule --branch main --limit 100 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=sdk-perf-history" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+            [ -z "$id" ] || { gh run download "$run" --name sdk-perf-history --dir history; break; }
+          done
+          floors=$(node packages/sdk-e2e/perf/calibrate.mjs --history history/history.ndjson)
+          echo "floors=$floors" >> "$GITHUB_OUTPUT"
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-history-before
+          path: history/
+          if-no-files-found: ignore
+
   perf:
-    needs: runner_names
+    needs: [runner_names, floors]
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +96,7 @@ jobs:
     concurrency:
       group: sdk-perf-${{ matrix.os }}-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
       cancel-in-progress: false
-    # Setup ~20 min, 12 rounds of Node, Bare and Python ~35 min.
+    # Setup ~20 min, 12 rounds of Node, Bare and Python ~35 min, and up to ~35 min more to confirm a regression.
     timeout-minutes: 120
     defaults:
       run:
@@ -69,6 +106,7 @@ jobs:
       # Where the e2e model cache keeps them, so its entries restore here.
       QVAC_PERF_MODELS: ${{ github.workspace }}/src/packages/sdk-e2e/.qvac-cache
       BASELINE: ${{ inputs.baseline || 'latest' }}
+      FLOORS: ${{ toJSON(fromJSON(needs.floors.outputs.floors || '{}')[matrix.os]) }}
     steps:
       - name: Manual Workspace Cleanup
         run: rm -rf "$GITHUB_WORKSPACE" && mkdir -p "$GITHUB_WORKSPACE"
@@ -103,14 +141,24 @@ jobs:
           mode: restore
           plan: ${{ runner.temp }}/perf-models.json
 
-      # The A/A reports without floors or accepted ratios: its flags are false alarms, so only a failed process or
-      # report fails it.
+      # The A/A reports without floors or accepted ratios: its flags are the false alarms calibration counts, so only a
+      # failed process or report fails it.
       - name: Measure
         env:
           CHECK: ${{ matrix.check }}
         run: |
           node perf/run.mjs --runtimes node,bare,python
-          if [ "$CHECK" = aa ]; then node perf/report.mjs; else node perf/report.mjs --accepted perf/accepted.json; fi
+          # An uncalibrated pool has no floors, so no regression turns the run red.
+          [ "$FLOORS" != null ] && echo "$FLOORS" > perf-out/floors.json || echo '{}' > perf-out/floors.json
+          if [ "$CHECK" = aa ]; then
+            node perf/report.mjs
+          elif ! node perf/report.mjs --accepted perf/accepted.json --floors perf-out/floors.json; then
+            # A regression turns the run red only when a second A/B of its runtimes, in fresh processes, finds it again.
+            flagged=$(node -p "require('./perf-out/verdict.json').flagged.join(',')")
+            [ -n "$flagged" ] || exit 1
+            node perf/run.mjs --runtimes "$flagged" --records confirm.ndjson
+            node perf/report.mjs --accepted perf/accepted.json --floors perf-out/floors.json --confirm confirm.ndjson
+          fi
 
       - name: Summary
         if: always()
@@ -146,6 +194,37 @@ jobs:
             Write-Host "::warning::Stopping leftover $($_.Name) (PID $($_.ProcessId)): $($_.CommandLine)"
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
           }
+
+  # Appends this night's A/A verdicts to the history the next runs calibrate from.
+  calibrate:
+    needs: perf
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: packages/sdk-e2e/perf
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          pattern: sdk-perf-*
+          path: artifacts
+      - run: |
+          mkdir -p history
+          cp artifacts/sdk-perf-history-before/history.ndjson history/ 2>/dev/null || true
+          node packages/sdk-e2e/perf/calibrate.mjs --history history/history.ndjson --run "$GITHUB_RUN_ID" \
+            --add macos=artifacts/sdk-perf-aa-macos/verdict.json \
+            --add linux=artifacts/sdk-perf-aa-linux/verdict.json \
+            --add windows=artifacts/sdk-perf-aa-windows/verdict.json
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-history
+          path: history/history.ndjson
+          retention-days: "90"
+          if-no-files-found: ignore
 
   status:
     needs: perf
@@ -186,7 +265,8 @@ jobs:
 
   notify-on-failure:
     name: Open or update tracking issue
-    needs: perf
+    # A failed calibration too: the night's A/A would be lost, and floors expire with the history after 90 days.
+    needs: [perf, calibrate]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
