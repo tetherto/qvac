@@ -517,6 +517,23 @@ test('FFmpegDecoder - rejects input without an audio stream', { skip: isMobile }
   }
 })
 
+test(
+  'FFmpegDecoder - a negative explicit streamIndex is out of bounds, not a missing stream',
+  { skip: isMobile },
+  async (t) => {
+    try {
+      await decodeFile(path.join(__dirname, '../../example/sample.wav'), { streamIndex: -1 })
+      t.fail('streamIndex -1 should not decode')
+    } catch (error) {
+      t.is(
+        error.code,
+        ERR_CODES.STREAM_INDEX_OUT_OF_BOUNDS,
+        'fails with STREAM_INDEX_OUT_OF_BOUNDS'
+      )
+    }
+  }
+)
+
 // Skip this test on mobile as it creates temp files in __dirname which may not be writable
 test('FFmpegDecoder - handles corrupted file', { skip: isMobile }, async (t) => {
   const decoder = await loadDecoder({

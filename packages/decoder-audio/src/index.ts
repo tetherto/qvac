@@ -673,10 +673,13 @@ class FFmpegDecoder {
       format = new ffmpegRuntime.InputFormatContext(io);
       this.logger.debug("[FFmpegDecoder] InputFormatContext created");
 
+      const explicitStreamIndex = this.config.streamIndex;
       const streamIndex =
-        this.config.streamIndex ??
+        explicitStreamIndex ??
         format.getBestStreamIndex(ffmpegRuntime.constants.mediaTypes.AUDIO);
-      if (streamIndex < 0) {
+      // Only automatic selection can find no audio stream; an invalid explicit
+      // index (negative included) keeps reporting STREAM_INDEX_OUT_OF_BOUNDS.
+      if (explicitStreamIndex === undefined && streamIndex < 0) {
         throw new QvacErrorDecoderAudio({ code: ERR_CODES.NO_AUDIO_STREAM });
       }
       const stream = format.streams[streamIndex] as ffmpeg.Stream | undefined;

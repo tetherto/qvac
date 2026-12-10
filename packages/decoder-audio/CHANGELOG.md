@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `streamIndex` set, a run now decodes the input's best audio stream, and only
   that stream's packets reach the decoder. An input without audio fails with
   the new `NO_AUDIO_STREAM` (11014). An explicit `streamIndex`, including `0`,
-  is still decoded as given.
+  is still decoded as given, and one with no matching stream, negative
+  included, still fails with `STREAM_INDEX_OUT_OF_BOUNDS`.
 
 ### Changed
 
