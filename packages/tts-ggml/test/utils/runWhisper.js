@@ -12,17 +12,16 @@ function getBaseDir() {
   return isMobile && global.testDir ? global.testDir : '.'
 }
 
-// WER runs on desktop only, and asr-ggml has no mobile addon. bare-pack bundles
-// every module a string-literal require names, and bare-link then fails the
-// mobile build with ADDON_NOT_FOUND, so the specifier is computed.
-const ASR_PACKAGE = ['@qvac', 'asr-ggml'].join('/')
-
 function loadAsrGgml() {
-  if (isMobile) throw new Error('WER needs @qvac/asr-ggml, which runs on desktop only')
-  // Defer the native addon until WER actually runs. Requiring it at module
-  // load would dlopen asr-ggml during TTS tests that only import this helper.
-  const workspaceAsr = os.getEnv('QVAC_TTS_ASR_PACKAGE')
-  return require(workspaceAsr ? path.join(workspaceAsr, 'index.js') : ASR_PACKAGE)
+  if (isMobile) throw new Error('WER needs the local ASR build and runs on desktop only')
+  // Resolve the staged checkout at runtime so bare-pack keeps ASR out of mobile bundles.
+  const workspaceAsr = path.resolve(
+    __dirname,
+    '../../../asr-ggml/build/tts-wer-asr',
+    `${platform}-${os.arch()}`,
+    'index.js'
+  )
+  return require(workspaceAsr)
 }
 
 async function loadWhisper(params = {}) {

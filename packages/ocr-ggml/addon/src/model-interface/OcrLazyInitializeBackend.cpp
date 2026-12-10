@@ -23,7 +23,6 @@ using Priority = qvac_lib_inference_addon_cpp::logger::Priority;
 
 std::mutex OcrLazyInitializeBackend::g_initMutex;
 bool OcrLazyInitializeBackend::g_initialized = false;
-std::string OcrLazyInitializeBackend::g_recordedBackendsDir;
 int OcrLazyInitializeBackend::g_refCount = 0;
 
 namespace {
@@ -140,23 +139,11 @@ static void installCallbacksInBackendSos() {
 
 } // namespace
 
-bool OcrLazyInitializeBackend::initialize(const std::string& backendsDir) {
+bool OcrLazyInitializeBackend::initialize(const std::string& /*backendsDir*/) {
   std::lock_guard<std::mutex> lock(g_initMutex);
 
   if (g_initialized) {
-    if (!backendsDir.empty() && !g_recordedBackendsDir.empty() &&
-        backendsDir != g_recordedBackendsDir) {
-      QLOG(
-          Priority::WARN,
-          "ocr-ggml: backend already initialized with a different backendsDir. "
-          "Previously: " +
-              g_recordedBackendsDir + ", requested: " + backendsDir);
-    }
     return false;
-  }
-
-  if (!backendsDir.empty()) {
-    g_recordedBackendsDir = backendsDir;
   }
 
   // Install callbacks in the main .bare copy BEFORE loading so that any
@@ -164,16 +151,11 @@ bool OcrLazyInitializeBackend::initialize(const std::string& backendsDir) {
   ggml_log_set(&ocrGgmlLogCallback, nullptr);
   ggml_set_abort_callback(&ocrGgmlAbortCallback);
 
-  if (!backendsDir.empty()) {
-    QLOG(Priority::INFO, "ocr-ggml: loading backends from " + backendsDir);
-    ggml_backend_load_all_from_path(backendsDir.c_str());
-  } else {
-    QLOG(
-        Priority::INFO,
-        std::string("ocr-ggml: loading @qvac/fabric backends from ") +
-            qvac_fabric_backends_dir());
-    qvac_fabric_load_backends();
-  }
+  QLOG(
+      Priority::INFO,
+      std::string("ocr-ggml: loading @qvac/fabric backends from ") +
+          qvac_fabric_backends_dir());
+  qvac_fabric_load_backends();
 
 #ifdef __ANDROID__
   // Patch callbacks into each backend .so's private ggml copy so that any

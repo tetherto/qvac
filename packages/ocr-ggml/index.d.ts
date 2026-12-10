@@ -60,24 +60,20 @@ export interface OcrGgmlParams {
      *   - `< 0`: leave GGML's CPU backend default unchanged
      */
     nThreads?: number;
-    /**
-     * Directory holding ggml backend shared libraries. Default: the ones
-     * @qvac/fabric ships, which it locates itself next to its runtime.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
      * Requested ggml backend device. Default: `'cpu'`.
      *   - `'cpu'`: run inference on the CPU backend (always available).
      *   - `'vulkan'`: opt in to GPU inference on a Vulkan-capable device
-     *     (Linux/Windows/Android). Requires the `libggml-vulkan` backend shared
-     *     library to be present in `backendsDir`.
+     *     (Linux/Windows/Android). Requires the Vulkan backend shipped by
+     *     `@qvac/fabric`.
      *   - `'metal'`: opt in to GPU inference on a Metal-capable device (Apple).
      *     The Metal backend is compiled into the addon, so no extra shared
      *     library is required.
      *   - `'opencl'`: opt in to GPU inference on an OpenCL-capable device
      *     (primarily Android/Adreno, where OpenCL is the sound GPU path).
-     *     Requires the `libggml-opencl` backend shared library to be present in
-     *     `backendsDir`.
+     *     Requires the OpenCL backend shipped by `@qvac/fabric`.
      * When the requested GPU device is not present the pipeline transparently
      * falls back to CPU and records the reason (see
      * {@link BackendInfo.fallbackReason}).

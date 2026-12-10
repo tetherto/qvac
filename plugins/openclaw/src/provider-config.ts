@@ -238,9 +238,21 @@ const OPENCLAW_CATALOG_OVERLAY: readonly QvacCatalogEntry[] = [
   { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' }
 ]
 
+// The models `openclaw.plugin.json` declares. The shared catalog lists more.
+const OPENCLAW_MODEL_IDS: ReadonlySet<string> = new Set([
+  'qwen3.5-0.8b',
+  'qwen3.5-2b',
+  'qwen3.5-4b',
+  'qwen3.5-9b',
+  'qwen3.6-27b',
+  'qwen3.6-35b-a3b',
+  'gpt-oss-20b',
+  'gemma4-31b'
+])
+
 function createOpenClawCatalog(): readonly QvacCatalogEntry[] {
-  const seen = new Set(sharedQvacCatalog.map((entry) => entry.id))
-  const entries: QvacCatalogEntry[] = [...sharedQvacCatalog]
+  const entries = sharedQvacCatalog.filter((entry) => OPENCLAW_MODEL_IDS.has(entry.id))
+  const seen = new Set(entries.map((entry) => entry.id))
   for (const entry of OPENCLAW_CATALOG_OVERLAY) {
     if (seen.has(entry.id)) continue
     seen.add(entry.id)
