@@ -27,23 +27,27 @@ runs:
     - id: detect
       shell: bash
       working-directory: ${{ inputs.workdir }}
+      env:
+        INPUT_CURRENT_VERSION: ${{ inputs.current_version }}
+        INPUT_PREV_SHA: ${{ inputs.prev_sha }}
+        INPUT_WORKDIR: ${{ inputs.workdir }}
       run: |
         set -euo pipefail
-        current_version="${{ inputs.current_version }}"
+        current_version="${INPUT_CURRENT_VERSION}"
         if [ -z "${current_version}" ]; then
           echo "Missing required input: current_version"
           exit 1
         fi
         echo "current=${current_version}" >> "${GITHUB_OUTPUT}"
 
-        prev_sha="${{ inputs.prev_sha }}"
+        prev_sha="${INPUT_PREV_SHA}"
         if [ -z "${prev_sha}" ]; then
           echo "previous=" >> "${GITHUB_OUTPUT}"
           echo "bumped=false" >> "${GITHUB_OUTPUT}"
           exit 0
         fi
 
-        workdir="${{ inputs.workdir }}"
+        workdir="${INPUT_WORKDIR}"
         if [ -z "${workdir}" ] || [ "${workdir}" = "." ]; then
           package_json_path="package.json"
         else

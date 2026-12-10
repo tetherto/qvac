@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Byte-compatible with vcpkg-toolchain-fingerprint, so existing cache keys still hit.
+// Hash the selected tools, including the pinned Windows CRT servicing version.
 
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -15,8 +15,9 @@ export function unixProbe({ os, clangVersion, sdkBuild, vcpkgVersion }) {
   return `${head}\nvcpkg=${vcpkgVersion}`
 }
 
-export const windowsProbe = ({ toolsVersion, sdkVersion, vcpkgVersion }) =>
-  `vctools=${toolsVersion} sdk=${sdkVersion} vcpkg=${vcpkgVersion.trim()}`
+export const windowsProbe = ({ toolsVersion, sdkVersion, vcpkgVersion, crtVersion }) =>
+  `vctools=${toolsVersion} sdk=${sdkVersion} vcpkg=${vcpkgVersion.trim()}` +
+  (crtVersion ? ` crt=${crtVersion}` : '')
 
 export const fingerprint = (probe) =>
   createHash('sha256').update(probe, 'utf8').digest('hex').slice(0, 16)
@@ -43,25 +44,29 @@ function probe(env) {
     })
   }
   const pf86 = env['ProgramFiles(x86)']
-  const vs = sh(join(pf86, 'Microsoft Visual Studio/Installer/vswhere.exe'), [
-    '-latest',
-    '-products',
-    '*',
-    '-property',
-    'installationPath'
-  ]).trim()
-  const toolsVersion = readFileSync(
-    join(vs, 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'),
-    'utf8'
-  ).trim()
+  const vs =
+    env.QVAC_MSVC_INSTALLATION ||
+    sh(join(pf86, 'Microsoft Visual Studio/Installer/vswhere.exe'), [
+      '-latest',
+      '-products',
+      '*',
+      '-property',
+      'installationPath'
+    ]).trim()
+  const toolsVersion =
+    env.QVAC_MSVC_VERSION ||
+    readFileSync(join(vs, 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'), 'utf8').trim()
   const sdks = readdirSync(join(pf86, 'Windows Kits/10/Include')).filter((d) =>
     /^\d+(\.\d+)+$/.test(d)
   )
-  const sdkVersion = sdks.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1)
+  const sdkVersion =
+    env.WindowsSDKVersion?.replace(/[\\/]+$/, '') ||
+    sdks.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1)
   if (!toolsVersion || !sdkVersion) throw new Error('could not fingerprint the toolchain')
   return windowsProbe({
     toolsVersion,
     sdkVersion,
+    crtVersion: env.QVAC_MSVC_CRT_VERSION,
     vcpkgVersion: vcpkgVersion(env, 'vcpkg.exe')
   })
 }

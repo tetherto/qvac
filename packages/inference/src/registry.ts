@@ -11,11 +11,13 @@ import { handleLoggingStream } from '@/handlers/logging-stream'
 import { cancelHandler } from '@/handlers/cancelHandler'
 import { handleVectorIndex } from '@/handlers/vector-index'
 import { handleDeleteCache } from '@/handlers/delete-cache'
+import { handleCleanupStorage } from '@/handlers/cleanup-storage'
 import { handleDownloadAsset } from '@/handlers/download-asset'
 import { handleGetModelInfo } from '@/handlers/get-model-info'
 import { handleGetLoadedModelInfo } from '@/handlers/get-loaded-model-info'
 import { handleGetSystemResources } from '@/handlers/get-system-resources'
 import { handleGetRuntimeCapabilities } from '@/handlers/get-runtime-capabilities'
+import { handleGetReadiness, handleWatchReadiness } from '@/handlers/readiness'
 import { handleAssessModelFit } from '@/handlers/assess-model-fit'
 import { handleHeartbeat } from '@/handlers/heartbeat'
 import { handleFinetune } from '@/handlers/finetune'
@@ -30,6 +32,8 @@ import { handleSuspend } from '@/handlers/suspend'
 import { handleResume } from '@/handlers/resume'
 import { handleState } from '@/handlers/state'
 import { handleOpenSession, handleCloseSession } from '@/handlers/session'
+import { handleMintSessionToken } from '@/handlers/session-token'
+import { handleGetSessionUsage } from '@/handlers/session-usage'
 import type {
   HandlerEntry,
   ReplyHandler,
@@ -69,6 +73,8 @@ export const registry: Record<string, HandlerEntry> = {
   },
   openSession: { type: 'reply', handler: handleOpenSession },
   closeSession: { type: 'reply', handler: handleCloseSession },
+  mintSessionToken: { type: 'reply', handler: handleMintSessionToken },
+  getSessionUsage: { type: 'reply', handler: handleGetSessionUsage },
   unloadModel: {
     type: 'reply',
     handler: handleUnloadModel
@@ -88,10 +94,12 @@ export const registry: Record<string, HandlerEntry> = {
     handler: cancelHandler
   },
   deleteCache: { type: 'reply', handler: handleDeleteCache },
+  cleanupStorage: { type: 'reply', handler: handleCleanupStorage },
   getModelInfo: { type: 'reply', handler: handleGetModelInfo },
   getLoadedModelInfo: { type: 'reply', handler: handleGetLoadedModelInfo },
   getSystemResources: { type: 'reply', handler: handleGetSystemResources },
   getRuntimeCapabilities: { type: 'reply', handler: handleGetRuntimeCapabilities },
+  getReadiness: { type: 'reply', handler: handleGetReadiness },
   assessModelFit: { type: 'reply', handler: handleAssessModelFit },
   pluginInvoke: { type: 'reply', handler: handlePluginInvoke },
   modelRegistryList: { type: 'reply', handler: handleModelRegistryList },
@@ -138,6 +146,7 @@ export const registry: Record<string, HandlerEntry> = {
   worldSceneStream: { type: 'stream', pluginOp: true, handler: pluginStream('worldSceneStream') },
   classify: { type: 'stream', pluginOp: true, handler: pluginStream('classify') },
   loggingStream: { type: 'stream', handler: handleLoggingStream, endsOnAbort: true },
+  watchReadiness: { type: 'stream', handler: handleWatchReadiness, endsOnAbort: true },
   pluginInvokeStream: { type: 'stream', handler: handlePluginInvokeStream },
 
   // Duplex

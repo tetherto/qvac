@@ -48,8 +48,7 @@ bool backendNameMatchesFamily(
 
 // Discover and register ggml backend plugins (Vulkan / Metal / OpenCL / …).
 // Thread-safe (std::call_once); safe to call from multiple model constructors.
-// `backendsDir` optionally names a directory holding the backend modules;
-// empty loads the ones @qvac/fabric ships (qvac_fabric_load_backends()).
+// The legacy `backendsDir` argument is ignored; @qvac/fabric discovers modules.
 void loadBackendsOnce(const std::string& backendsDir);
 
 // Pick the best GPU device available, applying the Adreno gate:
@@ -108,7 +107,7 @@ describeBackendOverride(const std::vector<std::string>& backendOverride);
 // Why a loader could not honour a strict override (backendOverrideIsStrict).
 enum class StrictGpuFailure { NoDevice, DeviceInitFailed, WeightLoadFailed };
 
-// Error text the three loaders share for a strict override they refuse to
+// Error text every loader shares for a strict override it refuses to
 // run on CPU. `deviceName` is used only for WeightLoadFailed.
 //
 // PUBLIC ERROR-CODE CONTRACT: the text must not contain "backend: "

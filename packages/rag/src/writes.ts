@@ -3,7 +3,6 @@ import qvacCrypto from '#crypto'
 
 import { QvacErrorRAG, ERR_CODES, toRagError } from './errors.js'
 import {
-  DEFAULT_VECTOR_ENCODING,
   encodingOf,
   F16_MAX,
   MAX_NATIVE_ID,

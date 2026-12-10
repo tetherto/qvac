@@ -123,19 +123,24 @@ export function getAddonFromEngine(engine: ModelRegistryEngine): ModelRegistryEn
 // codegen can group `lex.*`, `vocab.*`, and `metadata.json` files with it.
 export const BERGAMOT_MODEL_RE = /^(.+\/)model\.([a-z]+)\.intgemm\.alphas\.bin$/
 
+// Mirrors `BERGAMOT_MULTILINGUAL_MODEL_RE` from
+// packages/inference/src/schemas/translation-config.ts: a multilingual pack
+// (TranslatePsy Nano) whose model file names no language pair.
+export const BERGAMOT_MULTILINGUAL_MODEL_RE = /^(.+\/)model\.intgemm\.alphas\.bin$/
+
 // Mirrors `DEFAULT_REGISTRY_CORE_KEY` from packages/sdk/constants/registry.ts.
 // The Hyperdrive core key for the production QVAC model registry. Overridable
 // via the `QVAC_REGISTRY_CORE_KEY` env var when running `npm run update-models`.
 export const DEFAULT_REGISTRY_CORE_KEY = 'uf1fm44uzockp6azhcdiqt1esjgm65fwtimsh946e8kwysdes9ko'
 
 // Addon → OpenAI-style endpoint category. Mirrors `ENDPOINT_CATEGORY` from
-// packages/cli/src/serve/config.ts, restricted to the addon keys (the CLI map
-// also accepts the legacy engine aliases). `vad`, `bci`, and `other` have no
-// endpoint in the OpenAI-shaped surface today and are filtered out at codegen
-// time.
+// packages/sdk-tools/src/serve/core/config/endpoint-category.ts, restricted to
+// the addon keys (the sdk-tools map also accepts the legacy engine aliases).
+// `vad`, `bci`, and `other` have no endpoint in the OpenAI-shaped surface today
+// and are filtered out at codegen time.
 //
-// Update both this table and packages/cli/src/serve/config.ts together when a
-// new addon ships a new endpoint category.
+// Update both this table and endpoint-category.ts together when a new addon
+// ships a new endpoint category.
 export const ADDON_TO_ENDPOINT_CATEGORY = {
   llm: 'chat',
   whisper: 'transcription',

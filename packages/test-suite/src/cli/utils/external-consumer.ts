@@ -37,6 +37,11 @@ export function findExternalConsumer(
   throw new Error(`No external consumer named "${name}" (configured: ${available})`)
 }
 
+/** Whether the framework samples the client's memory; an app on a device samples itself. */
+export function frameworkSamplesMemory(entry: ExternalConsumerConfig): boolean {
+  return (entry.memory ?? (entry.mode === 'mqtt' ? 'client' : 'process')) === 'process'
+}
+
 /** The run, for an mqtt-mode client or a prepare step; bridge clients do not need it. */
 export function externalRunEnv(
   entry: ExternalConsumerConfig,

@@ -143,6 +143,11 @@ export function buildSliceManifest (metaManifest, definition) {
   if (definition.os) manifest.os = definition.os
   if (definition.cpu) manifest.cpu = definition.cpu
   if (definition.libc) manifest.libc = definition.libc
+  if (definition.os?.includes('win32')) {
+    // Bare collects an addon's companion directory automatically, but eager
+    // DLL dependencies beside the .bare must be declared as bundle assets.
+    manifest.assets = definition.hosts.map((host) => './prebuilds/' + host + '/*.dll')
+  }
   if (isFabricLinux(metaManifest, definition)) {
     manifest.dependencies = Object.fromEntries(FABRIC_BACKEND_DEFINITIONS.map((backend) => [
       slicePackageName(metaManifest.name, backend), metaManifest.version
@@ -368,19 +373,19 @@ export function slicePlatformPackages (options) {
 // package the meta's "#host-addon" names, so a workspace-linked meta resolves,
 // bundles and links exactly as an installed release does. Host dirs are linked
 // rather than moved, so the meta keeps its prebuilds and a rebuild is picked up
-// without re-running this. Only the hosts that were built are staged.
+// without re-running this. Pass a host to stage only that platform.
 export function linkLocalPlatformPackages (options) {
-  const { keepDirs = [], log = () => {} } = options
+  const { keepDirs = [], host: targetHost, log = () => {} } = options
   const workdir = path.resolve(options.workdir)
   const metaManifest = readManifest(path.join(workdir, 'package.json'))
   const prebuildsDir = path.join(workdir, 'prebuilds')
-  const hostDirs = listHostDirs(prebuildsDir, keepDirs)
+  const hostDirs = listHostDirs(prebuildsDir, keepDirs).filter((dir) => !targetHost || dir === targetHost)
   const known = new Set(collectKnownHosts())
   const unknown = hostDirs.filter((host) => !known.has(host))
   if (unknown.length > 0) {
     throw new Error('Unknown prebuild host dirs with no slice mapping: ' + unknown.join(', '))
   }
-  if (hostDirs.length === 0) throw new Error('No host prebuilds under ' + prebuildsDir)
+  if (hostDirs.length === 0) throw new Error('No host prebuilds under ' + path.join(prebuildsDir, targetHost ?? ''))
 
   if (metaManifest.name === '@qvac/fabric' && hostDirs.includes('linux-x64')) {
     assertFabricBackendPackages(prebuildsDir)

@@ -17,12 +17,6 @@
   "LoadModelSrcRequestLlamacppCompletionModelConfigPrefetchWeights": {
     "union": "LoadModelSrcRequestLlamacppCompletionModelConfigPrefetchweights"
   },
-  "LoadModelSrcRequestLlamacppDecisionModelConfigFlashAttention": {
-    "enum": "LoadModelSrcRequestLlamacppDecisionModelConfigFlashAttn"
-  },
-  "LoadModelSrcRequestLlamacppDecisionModelConfigMainGpu": {
-    "union": "LoadModelSrcRequestLlamacppDecisionModelConfigMaingpu"
-  },
   "LoadModelSrcRequestLlamacppRerankModelConfigFlashAttention": {
     "enum": "LoadModelSrcRequestLlamacppRerankModelConfigFlashAttn"
   },

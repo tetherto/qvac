@@ -2,7 +2,7 @@
 //
 // Stream SDK-server and per-model logs concurrently with inference.
 // `client.serverLogs(id)` is a cold `Flow` of log records; `id` is a model id,
-// `"__sdk__"` for the SDK server, or `"__all__"` (the default) for everything.
+// `SDK_LOG_ID` for the SDK server, or `SDK_ALL_LOG_ID` (the default) for everything.
 //
 // Each subscription is a child coroutine (`launch`) of the script's scope:
 // collecting the `Flow` opens the stream, and cancelling the `Job` closes it at
@@ -17,6 +17,7 @@ import io.tether.qvac.sdk.QvacGenerationOptions
 import io.tether.qvac.sdk.QvacMessage
 import io.tether.qvac.sdk.completion
 import io.tether.qvac.sdk.generated.Models
+import io.tether.qvac.sdk.generated.SDK_LOG_ID
 import io.tether.qvac.sdk.jvm.JvmBareKitTransport
 import io.tether.qvac.sdk.models
 import io.tether.qvac.sdk.run
@@ -28,9 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-/** The SDK server's own log stream id. */
-private const val SDK_LOG_ID = "__sdk__"
 
 fun main(): Unit = runBlocking {
     val client = QvacClient(JvmBareKitTransport.connect())

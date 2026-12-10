@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from './backends-dir'
 import { modelSrcInputSchema, type ModelSrcInput } from './model-src-utils'
 import { trackedRequestSchema } from './request-base'
 
@@ -219,21 +220,14 @@ const TTS_TOP_P_DESC =
   'Top-p (nucleus) sampling cutoff (0 < p ≤ 1); unset defers to the engine default.'
 const TTS_MAX_FRAMES_DESC =
   'Generation-length cap in decoder frames; 0 = engine default (Parler ≈86 frames/s, Audio8 ≈21.5).'
-// Same wording as the transcription and llama.cpp configs — these are the
-// generic ggml backend-loading knobs, not TTS-specific ones.
-const TTS_BACKENDS_DIR_DESC =
-  'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
 const TTS_OPENCL_CACHE_DIR_DESC =
   "Persistent directory for ggml-opencl's compiled-program cache (Android only)."
 const TTS_BACKEND_DESC =
   'Explicit native backend: `auto`, `cpu`, `opencl`, `webgpu`, or an exact registered device name such as `MTL0`, `CUDA0` or `Vulkan0` (device names depend on the host). An unavailable explicit backend fails the load; unset keeps the `useGpu` policy. WebGPU is available to Supertonic 3, Parler, CosyVoice3 and Audio8 only.'
 
-// The ggml backend knobs every engine honours. `openclCacheDir` is added only
-// on the three engines whose native config reads it (Parler and Audio8 build
-// their params through the addon's _assignBackendParams, which does not).
-const ttsBackendDirFieldsShape = {
+const ttsBackendFieldsShape = {
   backend: z.string().trim().min(1).optional().describe(TTS_BACKEND_DESC),
-  backendsDir: z.string().min(1).optional().describe(TTS_BACKENDS_DIR_DESC)
+  backendsDir: ignoredBackendsDirField
 }
 
 // Mirrors the addon's validateBackendOption: a WebGPU selector is accepted only
@@ -252,6 +246,8 @@ function refineNoWebgpuBackend(
   })
 }
 
+// Only the engines whose native config reads it. Parler and Audio8 build their
+// params through the addon's _assignBackendParams, which does not.
 const ttsOpenclCacheFieldShape = {
   openclCacheDir: z.string().min(1).optional().describe(TTS_OPENCL_CACHE_DIR_DESC)
 }
@@ -541,7 +537,7 @@ export const ttsChatterboxRuntimeConfigSchema = z
     threads: ttsPositiveInt32Schema.optional().describe(TTS_THREADS_DESC),
     nGpuLayers: ttsInt32Schema.optional().describe(TTS_NGPU_LAYERS_DESC),
     seed: ttsInt32Schema.optional().describe(TTS_SEED_DESC),
-    ...ttsBackendDirFieldsShape,
+    ...ttsBackendFieldsShape,
     ...ttsOpenclCacheFieldShape
   })
   .superRefine(refineChatterboxRuntimeConfig)
@@ -706,7 +702,7 @@ const ttsSupertonicRuntimeConfigShape = {
     .min(1)
     .optional()
     .describe('In-memory voice: the flattened `style_dp` tensor, paired with `voiceStyleTtl`.'),
-  ...ttsBackendDirFieldsShape,
+  ...ttsBackendFieldsShape,
   ...ttsOpenclCacheFieldShape
 }
 
@@ -764,7 +760,7 @@ const ttsParlerRuntimeConfigShape = {
     .describe(
       'macOS / iOS: `true` fails the load when a sidecar is unusable instead of falling back to ggml, `false` permits the fallback; unset inherits the engine’s strict mode.'
     ),
-  ...ttsBackendDirFieldsShape
+  ...ttsBackendFieldsShape
 }
 
 export const ttsParlerRuntimeConfigSchema = z
@@ -915,7 +911,7 @@ const ttsCosyvoice3RuntimeConfigShape = {
   threads: ttsPositiveInt32Schema.optional().describe(TTS_THREADS_DESC),
   nGpuLayers: ttsInt32Schema.optional().describe(TTS_NGPU_LAYERS_DESC),
   seed: ttsInt32Schema.optional().describe(TTS_SEED_DESC),
-  ...ttsBackendDirFieldsShape,
+  ...ttsBackendFieldsShape,
   ...ttsOpenclCacheFieldShape
 }
 
@@ -946,7 +942,7 @@ const ttsAudio8RuntimeConfigShape = {
   threads: ttsPositiveInt32Schema.optional().describe(TTS_THREADS_DESC),
   nGpuLayers: ttsInt32Schema.optional().describe(TTS_NGPU_LAYERS_DESC),
   seed: ttsInt32Schema.optional().describe(TTS_SEED_DESC),
-  ...ttsBackendDirFieldsShape
+  ...ttsBackendFieldsShape
 }
 
 export const ttsAudio8RuntimeConfigSchema = z
@@ -1080,7 +1076,7 @@ const ttsMossRuntimeConfigShape = {
       'Any non-zero value selects the GPU backend, 0 keeps MOSS on the CPU. Wins over `useGpu`; when both are set they must agree.'
     ),
   seed: ttsInt32Schema.optional().describe(TTS_SEED_DESC),
-  ...ttsBackendDirFieldsShape
+  ...ttsBackendFieldsShape
 }
 
 export const ttsMossRuntimeConfigSchema = z
@@ -1179,7 +1175,7 @@ const ttsBatchBackendShape = {
   threads: ttsPositiveInt32Schema.optional().describe(TTS_THREADS_DESC),
   nGpuLayers: ttsInt32Schema.optional().describe(TTS_NGPU_LAYERS_DESC),
   seed: ttsInt32Schema.optional().describe(TTS_SEED_DESC),
-  ...ttsBackendDirFieldsShape
+  ...ttsBackendFieldsShape
 }
 
 function refineMossBatchRuntimeConfig(

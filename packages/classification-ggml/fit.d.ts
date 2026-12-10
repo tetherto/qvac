@@ -5,23 +5,19 @@ export interface ClassificationFitWorkload {
     /** Input height in pixels. Default 720. */
     height?: number;
 }
-/** A MobileNet, MegaLoc or BridgeDepth GGUF and the placement load() would use. */
+/** A MobileNet, MegaLoc, BridgeDepth or CleanPose GGUF and the placement load() would use. */
 export interface ClassificationFitRequest {
     /** Absolute path to the GGUF. The model kind is read from the file. */
     modelPath: string;
     /**
-     * Exact ggml device name, as MegaLoc and BridgeDepth take it. Omitted picks
+     * Exact ggml device name, as MegaLoc, BridgeDepth and CleanPose take it. Omitted picks
      * a GPU, then an integrated GPU, then the CPU. MobileNet always runs on the
      * CPU and ignores it.
      */
     backend?: string;
-    /**
-     * Directory to load dynamic ggml backends from. Every library in it is
-     * loaded as native code, so it must be a trusted directory, as for
-     * `createInstance`.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
-    /** CPU threads the model will run with, 1 to 1024. Default 8, as MegaLoc and BridgeDepth. */
+    /** CPU threads the model will run with, 1 to 1024. Default 8. */
     threads?: number;
     /** Bytes to leave free on every memory pool the load uses. Default 256 MiB. */
     marginBytes?: number;

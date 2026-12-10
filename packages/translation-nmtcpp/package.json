@@ -1,6 +1,6 @@
 {
   "name": "@qvac/translation-nmtcpp",
-  "version": "0.28.1",
+  "version": "0.32.0",
   "description": "translation addon for qvac",
   "addon": true,
   "engines": {
@@ -39,6 +39,7 @@
     "test:cpp:build": "bare-make generate -D BUILD_TESTING=ON -D BUILD_FUZZING=OFF -D USE_BERGAMOT=ON && bare-make build --target addon-test",
     "test:cpp:run": "npm run test:scripts && node scripts/run-cpp-tests.js",
     "test:cpp": "npm run test:cpp:build && npm run test:cpp:run",
+    "test:cpp:models": "bare ci/cpp-models.js --fetch",
     "fuzz:build": "bare-make generate -b build-fuzz -D BUILD_FUZZING=ON -D BUILD_TESTING=OFF -D FUZZTEST_FUZZING_MODE=OFF && bare-make build -b build-fuzz --target nmt-weight-header-fuzz",
     "fuzz:build:continuous": "bare-make generate -b build-fuzz -D BUILD_FUZZING=ON -D BUILD_TESTING=OFF -D FUZZTEST_FUZZING_MODE=ON && bare-make build -b build-fuzz --target nmt-weight-header-fuzz",
     "fuzz:run": "node scripts/run-cpp-fuzz.js --build-dir build-fuzz",
@@ -91,8 +92,8 @@
     "llvm-runtime": "^23.1.0",
     "nasm-runtime": "^3.2.0",
     "ninja-runtime": "^1.13.1",
-    "@qvac/fabric-android-arm64": "^0.34.0",
-    "@qvac/fabric-ios": "^0.34.0",
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0",
     "@qvac/registry-client": "^0.6.1",
     "@types/node": "^24.2.1",
     "bare-fetch": "^3.0.1",
@@ -112,7 +113,7 @@
   },
   "dependencies": {
     "@qvac/error": "^0.1.0",
-    "@qvac/fabric": "^0.34.0",
+    "@qvac/fabric": "^0.38.0",
     "@qvac/infer-base": "^0.8.0",
     "@qvac/logging": "^0.1.0",
     "bare-fs": "^4.5.1",
@@ -122,16 +123,16 @@
     "bare-url": "^2.1.6"
   },
   "optionalDependencies": {
-    "@qvac/fabric-linux-x64": "^0.34.0",
-    "@qvac/fabric-linux-arm64": "^0.34.0",
-    "@qvac/fabric-darwin-arm64": "^0.34.0",
-    "@qvac/fabric-darwin-x64": "^0.34.0",
-    "@qvac/fabric-win32-x64": "^0.34.0"
+    "@qvac/fabric-linux-x64": "^0.38.0",
+    "@qvac/fabric-linux-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-x64": "^0.38.0",
+    "@qvac/fabric-win32-x64": "^0.38.0"
   },
   "peerDependencies": {
     "bare-fetch": "^3.0.1",
-    "@qvac/fabric-android-arm64": "^0.34.0",
-    "@qvac/fabric-ios": "^0.34.0"
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0"
   },
   "peerDependenciesMeta": {
     "bare-fetch": {

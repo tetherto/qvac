@@ -34,7 +34,8 @@ inputs:
     description: >-
       job exports the CUDA-compatible MSVC environment to every later step. file
       writes it to $RUNNER_TEMP/qvac-msvc.env and exports QVAC_MSVC_ENV_FILE, so
-      only the commands that load it compile with that toolset.
+      commands can explicitly reload it. Contract jobs already use the same
+      Microsoft toolset and CRT from the locked Bare toolchain installer.
     required: false
     default: "job"
   export:
@@ -75,7 +76,7 @@ runs:
         CUDA_VERSION: ${{ inputs.cuda-version }}
       run: |
         if [ "$RUNNER_OS" = "Windows" ]; then
-          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r1"
+          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r2"
         else
           key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-$RUNNER_ARCH-r5"
         fi
@@ -86,46 +87,27 @@ runs:
       if: runner.os == 'Windows'
       shell: powershell
       run: |
-        $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-        if (-not (Test-Path $vswhere)) {
-          throw "setup-cuda: vswhere.exe is required to select a CUDA-compatible MSVC toolset"
+        # The shared installer already selected the same tools for providers and
+        # consumers. Never reselect a different installed patch for CUDA.
+        if (-not $env:QVAC_MSVC_INSTALLATION -or -not $env:QVAC_MSVC_VERSION) {
+          throw "Install the locked Bare toolchain before setup-cuda on Windows"
         }
-
-        $candidates = @()
-        $installations = & $vswhere -all -products * -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        foreach ($installation in $installations) {
-          $toolsetRoot = Join-Path $installation "VC\Tools\MSVC"
-          if (-not (Test-Path $toolsetRoot)) {
-            continue
-          }
-          foreach ($directory in (Get-ChildItem -Path $toolsetRoot -Directory)) {
-            $version = $null
-            if ([version]::TryParse($directory.Name, [ref]$version) -and $version.Major -eq 14 -and $version.Minor -lt 50) {
-              $candidates += [PSCustomObject]@{
-                Installation = $installation
-                Version = $version
-              }
-            }
-          }
+        $version = [version]$env:QVAC_MSVC_VERSION
+        if ($version.Major -ne 14 -or $version.Minor -ge 50) {
+          throw "The pinned MSVC toolset is incompatible with CUDA 13.0"
         }
-
-        $selected = $candidates | Sort-Object Version -Descending | Select-Object -First 1
-        if ($null -eq $selected) {
-          throw "setup-cuda: CUDA 13.0 requires an MSVC toolset older than 14.50, but none is installed"
-        }
-
-        $hostCompiler = Join-Path $selected.Installation "VC\Tools\MSVC\$($selected.Version)\bin\Hostx64\x64\cl.exe"
+        $hostCompiler = Join-Path $env:QVAC_MSVC_INSTALLATION "VC\Tools\MSVC\$version\bin\Hostx64\x64\cl.exe"
         if (-not (Test-Path $hostCompiler)) {
           throw "setup-cuda: selected MSVC host compiler does not exist at $hostCompiler"
         }
 
-        "installation=$($selected.Installation)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-        "version=$($selected.Version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-        Write-Host "Selected MSVC $($selected.Version) for CUDA 13.0"
+        "installation=$env:QVAC_MSVC_INSTALLATION" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        Write-Host "Using pinned MSVC $version for CUDA 13.0"
 
     - name: Restore CUDA toolkit
       id: cache-cuda
-      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      uses: tetherto/qvac-actions/cache-restore@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/cuda/${{ inputs.cuda-target }}
         key: ${{ steps.cache-key.outputs.key }}
@@ -141,10 +123,9 @@ runs:
         # Jetson (supply-chain pin: a silent re-upload fails the sha256 check).
         # Each list below is the minimal set that compiles and links the ggml
         # CUDA backend for its target: nvcc, cudart, cccl and cublas, plus on
-        # 13.x libnvvm (cicc lives there in the 13.x split) and crt, plus
-        # culibos and nvrtc on Linux 13.x (nvrtc for qvac-fabric's
-        # GGML_CUDA_NVRTC_FUSION). The runtime-loaded module resolves CUDA
-        # libraries at run time.
+        # 13.x libnvvm (cicc lives there in the 13.x split), crt and nvrtc
+        # (for qvac-fabric's GGML_CUDA_NVRTC_FUSION), plus culibos on Linux
+        # 13.x. The runtime-loaded module resolves CUDA libraries at run time.
         #
         # NVIDIA publishes separate server ARM and Jetson distributions. CUDA
         # 13 is available for SBSA, while Orin is tied to CUDA 12 and needs the
@@ -205,6 +186,7 @@ runs:
         cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.0.88-archive.zip ff413c89dbd96ed3b3dcfac923437de78acea32fb90309277197c8a127588112
         cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.0.96-archive.zip a2ed875f9997aa24904fb70cc9db3acd9308433cde99bc8e63ec1271c9da31b4
         cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-13.0.85-archive.zip f4f5187f7976d8057d76e1e04e72c8b7d0a2a22793107a671ad709b1d8d3408d
+        cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-13.0.88-archive.zip 8c50a52467826167e0dbe99936140c52d62272bfc5849fe2d6587d050c8c5d29
         libcublas/windows-x86_64/libcublas-windows-x86_64-13.1.1.3-archive.zip d6dfb0f7ad09730bafa1fd948bc65472e28c8a6dc30b4a2b32191f2380f9282b"
 
         # An explicit case rather than an indirect expansion fails closed if a
@@ -270,7 +252,7 @@ runs:
         (github.event_name == 'push' ||
          github.event_name == 'workflow_dispatch' ||
          github.event_name == 'merge_group')
-      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      uses: tetherto/qvac-actions/cache-save@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/cuda/${{ inputs.cuda-target }}
         key: ${{ steps.cache-key.outputs.key }}
@@ -293,10 +275,9 @@ runs:
         }
         $selectedVersion = [version]$env:MSVC_VERSION
         $vcvars = Join-Path $env:MSVC_INSTALLATION "VC\Auxiliary\Build\vcvars64.bat"
-        $toolsetFamily = "$($selectedVersion.Major).$($selectedVersion.Minor)"
-        $environment = & cmd.exe /s /c "`"$vcvars`" -vcvars_ver=$toolsetFamily >nul && set"
+        $environment = & cmd.exe /s /c "`"$vcvars`" -vcvars_ver=$selectedVersion >nul && set"
         if ($LASTEXITCODE -ne 0) {
-          throw "setup-cuda: failed to activate MSVC $toolsetFamily"
+          throw "setup-cuda: failed to activate MSVC $selectedVersion"
         }
 
         $hostCompiler = Join-Path $env:MSVC_INSTALLATION "VC\Tools\MSVC\$env:MSVC_VERSION\bin\Hostx64\x64\cl.exe"

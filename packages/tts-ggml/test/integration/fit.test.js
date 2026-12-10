@@ -32,6 +32,14 @@ async function supertonicPath(t) {
 function projected(t, fit) {
   if (fit.status === 'unknown') {
     t.is(fit.devices.length, 0, 'an unknown carries no rows')
+    t.ok(
+      [
+        'compute-path-not-supported',
+        'coreml-memory-estimate-unavailable',
+        'measurement-failed'
+      ].includes(fit.reason),
+      `an unknown names why (${fit.reason})`
+    )
     return false
   }
   return true

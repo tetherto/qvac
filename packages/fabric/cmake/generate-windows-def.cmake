@@ -29,7 +29,12 @@
 #
 # Invoked at build time:
 #   cmake -DNM=<llvm-nm> -DOUTPUT=<def> "-DINPUTS=<lib>|<lib>|..." \
-#         -P generate-windows-def.cmake
+#         ["-DVENDOR_INPUTS=<lib>|..."] -P generate-windows-def.cmake
+#
+# VENDOR_INPUTS are the port's vendored helper archives (vendor-hash,
+# cpp-httplib), scanned only for the two functions upstream server-context
+# calls from them, so the general entries below export nothing else of theirs
+# (cpp-httplib has "string_" functions of its own).
 
 if(NOT NM)
   message(FATAL_ERROR "generate-windows-def.cmake: -DNM=<llvm-nm> is required")
@@ -41,23 +46,43 @@ endif()
 # Inputs are passed pipe-separated because a Windows path never contains '|',
 # whereas ';' would be re-split into separate command arguments.
 string(REPLACE "|" ";" _inputs "${INPUTS}")
+string(REPLACE "|" ";" _vendor_inputs "${VENDOR_INPUTS}")
 
 # Source-level name fragments to export. Keep in sync with symbols.map /
 # exports.txt. Matched as substrings of the decorated symbol name, so they catch
 # both C entry points (bare "llama_decode") and C++ members/free functions whose
 # decoration embeds the identifier (e.g. "?model@common_init_result@@...").
+# Entries are joined into one regular expression; all but the value-class entry
+# are plain text.
 set(_allow
   "llama_" "llava_" "mtmd_" "ggml_" "gguf_"
   "common_" "json_schema_to_grammar" "string_"
-  "set_process_priority" "postprocess_cpu_params" "metadata_handle_deleter")
+  "set_process_priority" "postprocess_cpu_params" "metadata_handle_deleter"
+  # For upstream server-context in @qvac/decision-ggml: the parts of libcommon's
+  # jinja engine it uses, and two libcommon helpers. The ELF and Mach-O lists
+  # name the exact symbols; MSVC decoration differs (vtables and RTTI are
+  # emitted in every module that needs them, and data is skipped below), so
+  # this matches the same functions and the value classes' members by their
+  # decorated scope instead of the whole namespace.
+  "global_from_json@" "@string@jinja@@" "@statement@jinja@@"
+  "@value_[a-z_]*t@jinja@@"
+  "fs_validate_filename" "glob_match")
 string(JOIN "|" _alt ${_allow})
 set(_pattern "(${_alt})")
+# For server-context in @qvac/decision-ggml: vendor-hash's hash_sha256 (not
+# hash_sha256_hex) and cpp-httplib's hosted_at overloads.
+set(_vendor_pattern "(hash_sha256@@|hosted_at@httplib@@)")
 
 set(_names "")
 
-foreach(_input IN LISTS _inputs)
+foreach(_input IN LISTS _inputs _vendor_inputs)
   if(NOT EXISTS "${_input}")
     continue()
+  endif()
+  if(_input IN_LIST _vendor_inputs)
+    set(_input_pattern "${_vendor_pattern}")
+  else()
+    set(_input_pattern "${_pattern}")
   endif()
 
   execute_process(
@@ -85,7 +110,7 @@ foreach(_input IN LISTS _inputs)
     if(NOT _type MATCHES "[TtWw]")
       continue()
     endif()
-    if(NOT _name MATCHES "${_pattern}")
+    if(NOT _name MATCHES "${_input_pattern}")
       continue()
     endif()
     list(APPEND _names "${_name}")

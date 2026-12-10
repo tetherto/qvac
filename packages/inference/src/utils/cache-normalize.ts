@@ -15,11 +15,11 @@ const UNCLOSED_TRAILING_THINK_RE = /<think>[\s\S]*$/i
 // with the text between blocks, reasoning and tool-call blocks are dropped.
 const INKLING_MESSAGE = '<|message_model|>'
 const INKLING_MARKUP_RE =
-  /<\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\|>([\s\S]*?)(?:<\|end_message\|>|$)|<\|message_model\|>(?:[^<]*(?=<\|content_invoke_tool_json\|>))?|<\|end_message\|>|<\|content_model_end_sampling\|>/g
+  /<\|content_(thinking|text|invoke_tool_text|tool_error)\|>([\s\S]*?)(?:<\|end_message\|>|(?=<\|message_model\|>)|$)|<\|content_invoke_tool_json\|>[\s\S]*?(?:<\|end_message\|>|$)|<\|message_model\|>(?:[^<]*(?=<\|content_invoke_tool_json\|>))?|<\|end_message\|>|<\|content_model_end_sampling\|>/g
 
 function inklingAnswer(raw: string): string {
   return raw.replace(INKLING_MARKUP_RE, (_match, kind: string | undefined, body: string) =>
-    kind === 'thinking' || kind === 'invoke_tool_json' || kind === undefined ? '' : body
+    kind === 'thinking' || kind === undefined ? '' : body
   )
 }
 

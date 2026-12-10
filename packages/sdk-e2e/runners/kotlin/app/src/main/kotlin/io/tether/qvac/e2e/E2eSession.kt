@@ -89,6 +89,7 @@ object E2eSession {
                 runner = E2eRunner(start = { startRuntime(app) }, log = ::log),
                 definitions = definitions,
                 log = ::log,
+                memory = AndroidMemory,
             )
             consumer.start()
             consumer.finished.await()

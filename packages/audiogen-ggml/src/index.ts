@@ -121,11 +121,7 @@ export interface AudioGenRuntimeConfig {
   nGpuLayers?: number
   /** 0 = engine auto-picks. */
   threads?: number
-  /**
-   * Directory the native engine scans, as given, for dlopen'd ggml backend
-   * modules. Unset scans the addon's own, next to its native module, which is
-   * where the platform package and bare-link put them.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 
@@ -152,7 +148,10 @@ export interface GenerateOptions {
   timesignature?: string
   /** Append BPM/tempo, time signature and key to the internal conditioning caption. */
   augmentCaptionWithMetadata?: boolean
-  /** Target length in seconds; MiniMax converts it to 25 semantic frames per second. */
+  /**
+   * Target length in seconds. ACE-Step takes 0 to 600, where 0 lets the LM
+   * decide; MiniMax converts it to 25 semantic frames per second.
+   */
   duration?: number
   /** MiniMax semantic-frame cap. Cannot be combined with `duration`. */
   maxFrames?: number

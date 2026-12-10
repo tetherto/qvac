@@ -655,8 +655,7 @@ test('ttsPlugin createModel: wires the MOSS constructor surface', async (t) => {
       useGpu: true,
       threads: 8,
       nGpuLayers: 99,
-      seed: 7,
-      backendsDir: '/opt/backends'
+      seed: 7
     }
   })
 
@@ -672,7 +671,7 @@ test('ttsPlugin createModel: wires the MOSS constructor surface', async (t) => {
   t.is(model._setup.settings.threads, 8)
   t.is(model._setup.settings.nGpuLayers, 99)
   t.is(model._setup.settings.seed, 7)
-  t.alike(model._setup.config, { language: 'zh', useGPU: true, backendsDir: '/opt/backends' })
+  t.alike(model._setup.config, { language: 'zh', useGPU: true })
 })
 
 test('ttsPlugin createModel: hands the MOSS-TTSD references to the addon in order', async (t) => {
@@ -728,7 +727,6 @@ test('ttsPlugin createModel: wires the Chatterbox options the addon gained', asy
       ttsSpeed: 1.25,
       nCtx: 1000,
       kvCacheType: 'q8_0',
-      backendsDir: '/opt/backends',
       openclCacheDir: '/cache/opencl'
     }
   })
@@ -741,7 +739,6 @@ test('ttsPlugin createModel: wires the Chatterbox options the addon gained', asy
   t.is(model._setup.outputSampleRate, 16000)
   t.is(model._setup.config?.language, 'en')
   t.is(model._setup.config?.outputSampleRate, 16000)
-  t.is(model._setup.config?.backendsDir, '/opt/backends')
   t.is(model._setup.config?.openclCacheDir, '/cache/opencl')
 })
 
@@ -758,8 +755,7 @@ test('ttsPlugin createModel: wires the Supertonic options the addon honours', as
       pace: 'fast',
       threads: 4,
       nGpuLayers: 99,
-      seed: 7,
-      backendsDir: '/opt/backends'
+      seed: 7
     }
   })
 
@@ -768,7 +764,6 @@ test('ttsPlugin createModel: wires the Supertonic options the addon honours', as
   t.is(model._setup.settings.threads, 4)
   t.is(model._setup.settings.nGpuLayers, 99)
   t.is(model._setup.settings.seed, 7)
-  t.is(model._setup.config?.backendsDir, '/opt/backends')
   t.is(model._setup.config?.useGPU, true, 'nGpuLayers alone states GPU intent')
 })
 

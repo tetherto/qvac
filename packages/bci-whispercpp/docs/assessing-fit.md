@@ -19,6 +19,7 @@ const fit = await assessFit({
 fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // [{ id, name, unified, usedBytes, freeBytes, totalBytes }]
 fit.stats // {}
+fit.reason // set when `unknown`, e.g. 'measurement-failed'
 ```
 
 ## Result
@@ -40,10 +41,10 @@ The projection covers the whisper model and the embedder. The embedder's share o
 | `gpuDevice` | As the load takes it. |
 | `decoders` | Worst-case resident decoders, the `best_of` or `beam_size` the run will use. The KV cache and decode graph grow with it. |
 | `marginBytes` | Free memory that must remain for the projection to count as fitting. Defaults to whisper's own headroom. |
-| `backendsDir` | Directory scanned as given for the dynamically-loaded ggml backends. Unset uses the backends the `@qvac/fabric` runtime ships, as a real load does, since the native side registers backends once per process. |
+| `backendsDir` | Deprecated and ignored; native backend discovery is automatic. |
 
 ## Behavior and errors
 
 `assessFit` returns a Promise. Concurrent calls run one at a time.
 
-`status` is `unknown`, with no rows, for a load the fitter cannot measure. A model or embedder the fitter cannot read, or a broken request, rejects with an `InvalidArgument` error, and a host with no native binding rejects as well.
+`status` is `unknown`, with no rows, for a load the fitter cannot measure, and `reason` carries the engine's reason: `coreml-memory-estimate-unavailable` for an active Core ML encoder whose memory cannot be estimated, `measurement-failed`, or `memory-capacity-unavailable` and `backend-memory-unavailable` when a device's memory cannot be read. A model or embedder the fitter cannot read, or a broken request, rejects with an `InvalidArgument` error, and a host with no native binding rejects as well.

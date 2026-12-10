@@ -182,7 +182,7 @@ runs:
 
     - name: Upload performance report artifact
       if: always() && steps.extract.outputs.extracted == 'true' && inputs.artifact-name != ''
-      uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # 4.6.1
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.extract.outputs.output_dir }}/

@@ -27,6 +27,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   WORKER_STARTUP_FAILED: 50207,
   SESSION_INVALIDATED: 50208,
   MODEL_HANDLE_INVALIDATED: 50209,
+  SESSION_CONNECT_UNAVAILABLE: 50210,
 
   // Build/Bundle Errors (50,600-50,799)
   SDK_NOT_FOUND_IN_NODE_MODULES: 50600,
@@ -48,6 +49,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   REACT_NATIVE_BARE_KIT_UNSUPPORTED: 50620,
   BUNDLE_FAILED: 50621,
   BUNDLE_TARGET_NOT_INSTALLED: 50622,
+  BUNDLE_TARGET_UNSUPPORTED: 50623,
 
   // Profiler Errors (50,800-50,899)
   PROFILER_INVALID_CAPACITY: 50800
@@ -134,6 +136,11 @@ const clientErrorDefinitions: ErrorCodesMap = {
     name: 'MODEL_HANDLE_INVALIDATED',
     message: (modelId: string, sessionId: string) =>
       `Model "${modelId}" is no longer loaded: the runtime or session that held it ("${sessionId}") is gone; load it again`
+  },
+  [SDK_CLIENT_ERROR_CODES.SESSION_CONNECT_UNAVAILABLE]: {
+    name: 'SESSION_CONNECT_UNAVAILABLE',
+    message: (host: string) =>
+      `connectSession() is not available on ${host}; a Bare program connects with connectSession of @qvac/inference, and an iOS or Android app uses openSession()`
   },
   [SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED]: {
     name: 'WORKER_STARTUP_FAILED',
@@ -237,6 +244,17 @@ const clientErrorDefinitions: ErrorCodesMap = {
     name: 'BUNDLE_TARGET_NOT_INSTALLED',
     message: (target: string, packageName: string) =>
       `The ${target} target needs ${packageName}, which the project does not have. Install it and run the bundle again.`
+  },
+  [SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_UNSUPPORTED]: {
+    name: 'BUNDLE_TARGET_UNSUPPORTED',
+    message: (
+      target: string,
+      packageName: string,
+      installedVersion: string,
+      requiredRange: string
+    ) =>
+      `The ${target} target needs ${packageName} ${requiredRange}; found ${installedVersion}. ` +
+      `Upgrade ${packageName} and run the bundle again.`
   },
 
   // Profiler Errors (50,800-50,899)

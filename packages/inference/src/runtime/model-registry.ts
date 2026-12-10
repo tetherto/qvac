@@ -3,6 +3,7 @@ import type { CanonicalModelType, ModelFitProbe, ToolDialect } from '@/schemas/i
 import { getEngineLogger } from '@/logging/index'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { canonicalConfigString } from '@/utils/formatting'
+import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 
 const logger = getEngineLogger()
 
@@ -227,8 +228,14 @@ export function getRegistryStats(): {
   }
 }
 
-export async function unloadAllModels(): Promise<void> {
+/**
+ * Unload every model, throwing the first failure once the others are done. With
+ * `keepFailed`, a model whose unload fails stays registered so a later call
+ * retries it; otherwise it is dropped with its file holds.
+ */
+export async function unloadAllModels(options: { keepFailed?: boolean } = {}): Promise<void> {
   const modelIds = getAllModelIds()
+  let failure: { error: unknown } | undefined
 
   for (const modelId of modelIds) {
     const entry = modelRegistry.get(modelId)
@@ -244,9 +251,13 @@ export async function unloadAllModels(): Promise<void> {
         `Error unloading model ${modelId}:`,
         error instanceof Error ? error.message : String(error)
       )
+      failure ??= { error }
+      if (options.keepFailed) continue
     }
     modelRegistry.delete(modelId)
+    releaseModelFileHolds(modelId)
   }
 
+  if (failure) throw failure.error
   logger.info(`Unloaded ${modelIds.length} models`)
 }

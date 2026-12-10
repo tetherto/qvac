@@ -7,7 +7,11 @@ import { startNodeMemoryPoller } from '../../core/node-memory-poller.js'
 import { loadConfig } from '../../utils/config-loader.js'
 import { loadTests } from '../../utils/test-loader.js'
 import { buildMqttConnectionConfig, createMqttClient } from '../../utils/mqtt-connection.js'
-import { externalRunEnv, runMqttClient } from '../utils/external-consumer.js'
+import {
+  externalRunEnv,
+  frameworkSamplesMemory,
+  runMqttClient
+} from '../utils/external-consumer.js'
 
 function readArg(args: string[], name: string): string | undefined {
   const prefix = `--${name}=`
@@ -46,6 +50,25 @@ async function main() {
     const mqttConfig = buildMqttConnectionConfig(config)
     if (mqttBrokerOverride) {
       mqttConfig.brokerUrl = mqttBrokerOverride
+    }
+    if (frameworkSamplesMemory(entry)) {
+      // Samples this process tree, which includes the client. No session expiry: a clean session,
+      // so nothing is left on the broker after exit.
+      const consumerId = `memory-${entry.platform}-${os.hostname()}-${Date.now()}`
+      const client = createMqttClient(
+        { ...mqttConfig, sessionExpiryInterval: undefined },
+        configDir
+      )
+      client.on('error', (error) => console.warn(`[node-mem] MQTT error: ${error.message}`))
+      const memoryPoller = startNodeMemoryPoller({
+        client,
+        runId,
+        consumerId,
+        platform: entry.platform
+      })
+      if (memoryPoller) {
+        console.log('📈 Memory poller enabled (publishing rss to qvac/app-memory)')
+      }
     }
     runMqttClient(configDir, entry, externalRunEnv(entry, runId, mqttConfig))
     return
@@ -86,12 +109,14 @@ async function main() {
 
   // The sampler sums RSS across the watched process tree. The client process is our child and it
   // spawns the worker as its own child, so the tree covers both.
-  const memoryPoller = startNodeMemoryPoller({
-    client,
-    runId,
-    consumerId,
-    platform: entry.platform
-  })
+  const memoryPoller = frameworkSamplesMemory(entry)
+    ? startNodeMemoryPoller({
+        client,
+        runId,
+        consumerId,
+        platform: entry.platform
+      })
+    : null
   if (memoryPoller) {
     console.log('📈 Memory poller enabled (publishing rss to qvac/app-memory)')
   }

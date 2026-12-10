@@ -125,6 +125,7 @@ export interface SdConfig {
   diffusion_conv_direct?: boolean
   vae_conv_direct?: boolean
   force_sdxl_vae_conv_scale?: boolean
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   tensor_type_rules?: string
   lora_apply_mode?: LoraApplyMode
@@ -150,9 +151,13 @@ export interface DiffusionFiles {
   vae?: string
   /** Replaces the full VAE for all encoding and decoding (SD/SDXL). */
   taesd?: string
-  /** Apple Core ML SD 1.x/2.x or SDXL UNet sidecar (.mlmodelc directory, or a folder of UNet chunks). */
+  /** Apple Core ML diffusion sidecar for FLUX.2-klein or an SD/SDXL UNet. */
+  coremlDiffusion?: string
+  /** Apple Core ML FLUX.2-klein text encoder sidecar. */
+  coremlTextEncoder?: string
+  /** Legacy alias for coremlDiffusion on SD 1.x/2.x and SDXL. */
   coremlUnet?: string
-  /** Apple Core ML tiny decoder sidecar; requires SDXS or taesd weights. */
+  /** Apple Core ML tiny decoder sidecar; requires SDXS or matching taesd/taef2 weights. */
   coremlTaeDecoder?: string
   esrgan?: string
   highNoiseDiffusionModel?: string
@@ -164,6 +169,7 @@ export interface EsrganFiles {
 }
 
 export interface EsrganUpscalerConfig {
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   threads?: NumericLike
   upscaler_tile_size?: NumericLike
@@ -224,6 +230,7 @@ export interface GenerationParams {
   img_cfg_scale?: number
   clip_skip?: number
   init_image?: Uint8Array
+  init_image_mode?: 'initial' | 'reference'
   init_images?: Uint8Array[]
   increase_ref_index?: boolean
   auto_resize_ref_image?: boolean
@@ -492,6 +499,15 @@ export class ImgStableDiffusion {
 
     if (params.init_image != null) {
       params.init_image = coerceToUint8('init_image', params.init_image)
+    }
+
+    if (params.init_image_mode !== undefined) {
+      if (params.init_image_mode !== 'initial' && params.init_image_mode !== 'reference') {
+        throw new TypeError("init_image_mode must be 'initial' or 'reference'")
+      }
+      if (params.init_image == null || params.init_image.length === 0) {
+        throw new TypeError('init_image_mode requires init_image')
+      }
     }
 
     if (
@@ -847,7 +863,7 @@ export function applyFluxImg2ImgDimDefaults(
 ): GenerationParams {
   void hasInitImages
   const isFlux = prediction === 'flux2_flow'
-  if (!isFlux) {
+  if (!isFlux || params.init_image_mode !== undefined) {
     return params
   }
 

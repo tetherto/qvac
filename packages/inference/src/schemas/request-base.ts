@@ -67,18 +67,23 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'cancel',
   'closeSession',
   'deleteCache',
+  'cleanupStorage',
   'getLoadedModelInfo',
   'getModelInfo',
+  'getReadiness',
   'getRuntimeCapabilities',
+  'getSessionUsage',
   'getSystemResources',
   'heartbeat',
   'loggingStream',
+  'mintSessionToken',
   'openSession',
   'resume',
   'state',
   'stopRpcServer',
   'suspend',
-  'unloadModel'
+  'unloadModel',
+  'watchReadiness'
 ])
 
 export type SessionScopedRequest = z.infer<typeof sessionScopedRequestSchema>

@@ -3,12 +3,10 @@ import { type QvacResponse } from "@qvac/infer-base";
 import { type Addon, type EmbedRunInput, type GGMLConfig } from "./addon";
 export type { GGMLConfig, NumericLike, AddonConfigurationParams, RuntimeStats, Addon, EmbedMediaPart, EmbedInputPart, EmbedMultimodalInput, EmbedBatchInput, EmbedRunInput, } from "./addon";
 export { BertInterface, validateModelPath } from "./addon";
-export { LayaDecisions, LayaInterface, mapLayaEvent } from "./laya";
-export type { LayaConfig, LayaRequest, LayaSingleRequest, LayaBatchRequest, LayaQuestion, LayaChoiceQuestion, LayaScoreQuestion, LayaNoulQuestion, LayaState, LayaCriterion, LayaResponse, LayaResult, LayaAnswer, LayaChoiceAnswer, LayaScoreAnswer, LayaNoulAnswer, LayaUsage, LayaDecisionsArgs, } from "./laya";
 export { Reranker, RerankInterface, mapRerankEvent } from "./rerank";
 export type { RerankConfig, RerankRequest, RerankScores, RerankerArgs, } from "./rerank";
 export { assessFit } from "./fit";
-export type { EmbedFitDevice, EmbedFitRequest, EmbedFitResult, EmbedFitStats, EmbedFitStatus } from "./fit";
+export type { EmbedFitDevice, EmbedFitKind, EmbedFitRequest, EmbedFitResult, EmbedFitStats, EmbedFitStatus, EmbedFitUnknownReason } from "./fit";
 export type { QvacResponse };
 export interface GGMLBertArgs {
     /**

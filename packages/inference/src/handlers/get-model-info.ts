@@ -5,13 +5,14 @@ import type {
   LoadedInstance,
   CacheFileInfo
 } from '@/schemas/index'
-import { models, type RegistryItem } from '@/models/registry/models'
+import { getModelByName, models, type RegistryItem } from '@/models/registry/models'
 import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
 import { generateShortHash } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import { getShardPath, getModelsCacheDir, getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { validateAndJoinPath } from '@/utils/path-security'
+import { sharedPathForLink } from '@/utils/cache/model-links'
 import { ModelNotFoundError } from '@/errors/index'
 import {
   findCoremlCompanionSet,
@@ -19,7 +20,7 @@ import {
   getCoremlSidecarSpec,
   getCoremlSetKey
 } from '@/handlers/load-model/coreml-sidecars'
-import { acquireRegistryClient } from '@/runtime/registry-client'
+import { getRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 
 type CacheStatusResult = {
@@ -35,7 +36,7 @@ export async function handleGetModelInfo(
 ): Promise<GetModelInfoResponse> {
   const { name } = request
 
-  const catalogEntry: RegistryItem | undefined = models.find((m) => m.name === name)
+  const catalogEntry = findCatalogEntry(name)
 
   if (!catalogEntry) {
     throw new ModelNotFoundError(
@@ -66,9 +67,12 @@ export async function handleGetModelInfo(
     const entry = getModelEntry(id)
     if (!entry) continue
 
-    const matchesByName = entry.local.name && entry.local.name === name
+    const matchesByName =
+      entry.local.name && (entry.local.name === name || entry.local.name === catalogEntry.name)
 
-    const matchesByPath = !!matchPath && entry.local.path === matchPath
+    // A model loads through this app's link to the shared file.
+    const loadedPath = sharedPathForLink(entry.local.path) ?? entry.local.path
+    const matchesByPath = !!matchPath && loadedPath === matchPath
 
     if (matchesByName || matchesByPath) {
       const instance: LoadedInstance = {
@@ -115,6 +119,17 @@ export async function handleGetModelInfo(
   }
 }
 
+// A deprecated constant name resolves to the catalog entry of the file it
+// loads. The alias constant omits companion and shard metadata, so the entry
+// is read back by path.
+function findCatalogEntry(name: string): RegistryItem | undefined {
+  const match = getModelByName(name)
+  if (!match) return undefined
+  return models.find(
+    (m) => m.registrySource === match.registrySource && m.registryPath === match.registryPath
+  )
+}
+
 async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStatusResult> {
   const platform = getRuntimeContext().platform
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
@@ -134,12 +149,8 @@ async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStat
         filename
       )
       await fsPromises.access(primaryPath)
-      let set: Awaited<ReturnType<typeof findCoremlCompanionSet>>
-      {
-        // A status check reports what is on disk rather than wait on another process.
-        await using lease = await acquireRegistryClient({ wait: 'status' })
-        set = await findCoremlCompanionSet(lease.client, model, platform)
-      }
+      const client = await getRegistryClient()
+      const set = await findCoremlCompanionSet(client, model, platform)
       if (set) {
         const status = await handleCompanionSetModel(set, model.registryPath, model.addon)
         if (status.isCached) return status

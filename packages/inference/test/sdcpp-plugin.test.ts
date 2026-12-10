@@ -8,6 +8,7 @@ import {
   diffusionStatsSchema,
   upscaleStatsSchema,
   modelInfoSchema,
+  videoRequestSchema,
   ModelType,
   ERROR_CODES,
   type DiffusionStreamResponse,
@@ -272,6 +273,16 @@ test('diffusionRequestSchema: rejects invalid scheduler', (t) => {
     scheduler: 'default'
   })
   t.is(result.success, false)
+})
+
+test('the flux scheduler is accepted for image requests only', (t) => {
+  const image = { modelId: 'model-1', prompt: 'a cat', scheduler: 'flux' }
+  t.is(diffusionRequestSchema.parse(image).scheduler, 'flux')
+  t.is(diffusionStreamRequestSchema.parse({ ...image, type: 'diffusionStream' }).scheduler, 'flux')
+
+  const video = { modelId: 'model-1', mode: 'txt2vid', prompt: 'a fox', videoFrames: 5 }
+  t.is(videoRequestSchema.safeParse({ ...video, scheduler: 'flux' }).success, false)
+  t.is(videoRequestSchema.safeParse({ ...video, highNoiseScheduler: 'flux' }).success, false)
 })
 
 test('diffusionRequestSchema: accepts img2img request with initImage and strength', (t) => {

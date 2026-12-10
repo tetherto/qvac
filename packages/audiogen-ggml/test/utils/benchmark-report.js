@@ -22,6 +22,7 @@ const BACKEND_NAMES = {
   2: 'cuda',
   3: 'vulkan',
   4: 'opencl',
+  5: 'webgpu',
   99: 'other-gpu'
 }
 

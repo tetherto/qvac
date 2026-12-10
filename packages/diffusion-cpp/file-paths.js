@@ -15,6 +15,8 @@ const COMPANION_FILE_KEYS = [
     'tokenizer',
     'vae',
     'taesd',
+    'coremlDiffusion',
+    'coremlTextEncoder',
     'coremlUnet',
     'coremlTaeDecoder',
     'esrgan',
@@ -44,11 +46,19 @@ function assertFilePaths(files, hostPlatform = os.platform()) {
         }
     }
     if (hostPlatform !== 'darwin' && hostPlatform !== 'ios') {
-        for (const key of ['coremlUnet', 'coremlTaeDecoder']) {
+        for (const key of [
+            'coremlDiffusion',
+            'coremlTextEncoder',
+            'coremlUnet',
+            'coremlTaeDecoder'
+        ]) {
             if (files[key] !== undefined) {
                 throw new TypeError(`files.${key} is supported only on macOS and iOS`);
             }
         }
+    }
+    if (files.coremlDiffusion && files.coremlUnet) {
+        throw new TypeError('files.coremlDiffusion and files.coremlUnet are aliases; provide only one');
     }
 }
 /**
@@ -75,6 +85,8 @@ function toFilePaths(files) {
         tokenizerPath: files.tokenizer || '',
         vaePath: files.vae || '',
         taesdPath: files.taesd || '',
+        coremlDiffusionPath: files.coremlDiffusion || '',
+        coremlTextEncoderPath: files.coremlTextEncoder || '',
         coremlUnetPath: files.coremlUnet || '',
         coremlTaeDecoderPath: files.coremlTaeDecoder || '',
         clipVisionPath: files.clipVision || '',

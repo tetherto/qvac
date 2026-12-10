@@ -13,7 +13,7 @@
 #define STBI_NO_PNM
 #define STBI_NO_GIF
 #define STBI_NO_BMP
-#define STBI_MAX_DIMENSIONS 16384
+#define STBI_MAX_DIMENSIONS image_codec::MAX_IMAGE_DIMENSION
 
 // clang-analyzer reports false-positive leaks inside STB implementation paths
 // that are not owned by this wrapper. Normal builds still compile the
