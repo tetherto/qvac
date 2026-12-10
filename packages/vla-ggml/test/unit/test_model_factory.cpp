@@ -198,9 +198,28 @@ TEST(VlaModelFactory, RejectsUnknownArchitecture) {
   cleanupTempFile(path);
 }
 
+TEST(VlaModelFactory, DispatchesDiffusionPolicyArchitecture) {
+  // The metadata-only GGUF has none of the diffusion_policy.* KVs, so the
+  // loader stops on the first required key: proof the factory picked
+  // DiffusionPolicyModel and that a missing key fails loudly.
+  const std::string path = writeTempGguf("diffusion_policy");
+  ASSERT_FALSE(path.empty());
+  try {
+    (void)createVlaModelFromGguf(path, /*forceCpu=*/true, /*backendsDir=*/"");
+    FAIL() << "diffusion_policy factory dispatch should have thrown (no KVs)";
+  } catch (const std::runtime_error& e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("diffusionPolicyLoadModel:"), std::string::npos)
+        << what;
+    EXPECT_NE(what.find("required GGUF key missing"), std::string::npos)
+        << what;
+  }
+  cleanupTempFile(path);
+}
+
 // ─── Backend override never lands on CPU ────────────────────────────────────
 
-// Backend selection runs before any of the three loaders reads the GGUF, so a
+// Backend selection runs before every loader reads the GGUF, so a
 // metadata-only file is enough to see which error comes first. An override
 // that matches no family falls back to the default GPU order, so only a host
 // with no usable GPU at all must refuse with "matched no usable GPU device"
@@ -210,7 +229,8 @@ TEST(VlaModelFactory, RejectsUnknownArchitecture) {
 // checks the tensor list, and ggml returns no buffer for a context with no
 // tensors on every backend, so pi05 and groot must hit the strict "weight
 // load failed" refusal. smolvla has no device weight load and stops on a
-// missing tensor, so for it only the absence is asserted. Both
+// missing tensor, and diffusion_policy stops on its first missing KV before
+// the weight load, so for them only the absence is asserted. Both
 // branches are asserted so the test means something on CPU-only CI runners
 // and on GPU dev boxes alike.
 namespace {
@@ -282,6 +302,10 @@ TEST(VlaModelFactory, SmolvlaBackendOverrideNeverFallsBackToCpu) {
   expectOverrideStrictness("smolvla", /*gpuReachesWeightLoad=*/false);
 }
 
+TEST(VlaModelFactory, DiffusionPolicyBackendOverrideNeverFallsBackToCpu) {
+  expectOverrideStrictness("diffusion_policy", /*gpuReachesWeightLoad=*/false);
+}
+
 TEST(VlaModelFactory, AutoBackendStillFallsBackToCpu) {
   // 'auto' keeps the fallback: with no override the only error is the missing
   // tensor, whatever the host has.
@@ -330,7 +354,7 @@ TEST(VlaModelFactory, AutoInBackendListKeepsCpuFallback) {
   // CPU included, so no loader may refuse it for lack of a GPU.
   const std::vector<std::string> override =
       vla_backend_selection::parseBackendRequest("cuda,auto");
-  for (const char* arch : {"pi05", "groot", "smolvla"}) {
+  for (const char* arch : {"pi05", "groot", "smolvla", "diffusion_policy"}) {
     const std::string path = writeTempGguf(arch);
     ASSERT_FALSE(path.empty());
     try {

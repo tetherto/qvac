@@ -37,6 +37,20 @@ const options: VlaModel.VlaModelOptions = {
 };
 void options;
 
+// Diffusion Policy's center crop switch is a boolean load option.
+const cropOff: VlaModel.VlaModelOptions = {
+  files: { model: ["/abs/dp.gguf"] },
+  config: { centerCrop: false },
+};
+void cropOff;
+
+const cropAsString: VlaModel.VlaModelOptions = {
+  files: { model: ["/abs/dp.gguf"] },
+  // @ts-expect-error - centerCrop is a boolean, not a string
+  config: { centerCrop: "false" },
+};
+void cropAsString;
+
 const runInput: VlaModel.VlaRunInput = {
   images: [new Float32Array(3 * 512 * 512)],
   state: new Float32Array(32),
