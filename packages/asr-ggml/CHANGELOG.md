@@ -12,6 +12,16 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Parakeet streaming segments now carry an `id` that numbers them from 0 in
+  emission order within each streaming session, partials included, on both
+  the duplex (`createStreamingSession`) and `streaming: true` paths;
+  previously every segment arrived as `id: 0`
+  ([#6173](https://github.com/tetherto/qvac/pull/6173)).
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed
