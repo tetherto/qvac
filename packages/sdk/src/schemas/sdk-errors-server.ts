@@ -87,6 +87,7 @@ export const SDK_SERVER_ERROR_CODES = {
   INVALID_SEED_FROM_PARAMS: 53204,
   KV_CACHE_SEED_SOURCE_NOT_FOUND: 53205,
   KV_CACHE_SEED_SHARING_DISABLED: 53206,
+  CLEANUP_STORAGE_FAILED: 53207,
 
   // Config Operations (53,350-53,499)
   SET_CONFIG_FAILED: 53350,
@@ -127,6 +128,12 @@ export const SDK_SERVER_ERROR_CODES = {
   MODEL_RECONFIGURED: 53624,
   CAPABILITY_NOT_GRANTED: 53625,
   SESSION_GRANT_INVALID: 53626,
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: 53627,
+  SESSION_TOKEN_REJECTED: 53628,
+  SESSION_ENDPOINT_UNAVAILABLE: 53629,
+  ENDPOINT_CONNECTION_LOST: 53630,
+  ENDPOINT_CONNECT_FAILED: 53631,
+  SESSION_LIMIT_EXCEEDED: 53632,
 
   // Security (53,900-53,949)
   PATH_TRAVERSAL: 53900,
@@ -135,6 +142,7 @@ export const SDK_SERVER_ERROR_CODES = {
   // Note: Registry client errors (19,001-20,000) are re-thrown directly
   QVAC_MODEL_REGISTRY_QUERY_FAILED: 53950,
   QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951,
+  /** @deprecated No longer raised: each app has its own registry store. */
   QVAC_MODEL_REGISTRY_BUSY: 53952
 } as const
 
@@ -472,6 +480,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'DELETE_CACHE_FAILED',
     message: (details?: string) => `Failed to delete cache${details ? `: ${details}` : ''}`
   },
+  [SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED]: {
+    name: 'CLEANUP_STORAGE_FAILED',
+    message: (details?: string) => `Failed to clean up storage${details ? `: ${details}` : ''}`
+  },
   [SDK_SERVER_ERROR_CODES.INVALID_DELETE_CACHE_PARAMS]: {
     name: 'INVALID_DELETE_CACHE_PARAMS',
     message: 'Invalid deleteCache parameters - provide either modelId or cacheKey'
@@ -641,6 +653,34 @@ const serverErrorDefinitions: ErrorCodesMap = {
     name: 'SESSION_GRANT_INVALID',
     message: (sessionId: string, details: string) =>
       `Session "${sessionId}" was not opened: its grant is invalid: ${details}`
+  },
+  [SDK_SERVER_ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE]: {
+    name: 'ENDPOINT_PROTOCOL_INCOMPATIBLE',
+    message: (offered: string, supported: string) =>
+      `Runtime endpoint protocol ${offered} is not supported; this side supports ${supported}`
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_TOKEN_REJECTED]: {
+    name: 'SESSION_TOKEN_REJECTED',
+    message: 'The session token is unknown, expired or already used'
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE]: {
+    name: 'SESSION_ENDPOINT_UNAVAILABLE',
+    message: (details: string) => `The runtime cannot accept session connections: ${details}`
+  },
+  [SDK_SERVER_ERROR_CODES.ENDPOINT_CONNECTION_LOST]: {
+    name: 'ENDPOINT_CONNECTION_LOST',
+    message: (sessionId: string) =>
+      `The connection of session "${sessionId}" to the runtime ended; the session is gone`
+  },
+  [SDK_SERVER_ERROR_CODES.ENDPOINT_CONNECT_FAILED]: {
+    name: 'ENDPOINT_CONNECT_FAILED',
+    message: (reason: string, details: string) =>
+      `Could not connect to the runtime (${reason}): ${details}`
+  },
+  [SDK_SERVER_ERROR_CODES.SESSION_LIMIT_EXCEEDED]: {
+    name: 'SESSION_LIMIT_EXCEEDED',
+    message: (sessionId: string, details: string) =>
+      `Session "${sessionId}" cannot start another request now: ${details}`
   },
 
   // Security (53,900-53,949)

@@ -12,12 +12,12 @@ Source code and tests win over historical agent notes.
   conventions. Shared client/server contracts use exported Zod schemas and inferred
   types.
 - Keep client and server error layers separate, use structured errors, and preserve
-  the original cause when translating failures. See [`docs/error-handling.md`](docs/error-handling.md).
+  the original cause when translating failures. See [`docs/contributors/error-handling.md`](docs/contributors/error-handling.md).
 - Treat exported constants, schemas, RPC shapes, streaming, cancellation, and model
   lifecycle behavior as public contracts. Update contract generation and focused
   tests when changing them.
-- Treat `qvac serve` and `qvac configure` as first-class SDK products. A
-  user-facing inference capability must include matching CLI support in the same
+- Treat `qvac-sdk serve` and `qvac-sdk configure` as first-class SDK products. A
+  user-facing inference capability must include matching `@qvac/sdk-tools` support in the same
   PR, or the PR must explicitly explain why it is library-only. Native-addon PRs
   remain native; apply this requirement in the follow-up SDK exposure PR.
 - Public schema keys are camelCase; see
@@ -34,5 +34,11 @@ Source code and tests win over historical agent notes.
   and do not mirror the documentation website in package markdown. User-facing
   documentation belongs on the website (`docs/website`), release changes in the
   changelog, and contributor workflow in `CONTRIBUTING.md`.
+- The browser runtime has its own client transport and worker: the `#rpc`
+  browser client (`src/client/rpc/browser-rpc-client.ts`), `src/worker/browser.ts`,
+  the file-mount API (`mountBrowserFile`/`mountBrowserFiles`) and the examples in
+  `examples/browser/`. Changes to request framing, errors, cancellation or
+  shutdown also need a focused browser test (`test/browser-*.test.ts`). For the
+  engine's browser replacements, see [`../inference/AGENTS.md`](../inference/AGENTS.md).
 - Inspect `package.json` and run the narrowest relevant format, lint, type, unit,
   integration, and contract checks before handoff.

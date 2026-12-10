@@ -9,6 +9,7 @@ import io.tether.qvac.e2e.runner.summarise
 import io.tether.qvac.e2e.runner.toJson
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
@@ -50,6 +51,7 @@ class Consumer(
     private val runner: TestRunner,
     definitions: List<Map<String, Any?>>,
     private val log: (String) -> Unit,
+    private val memory: MemorySampler? = null,
 ) : MqttLink.Listener {
     private val isWildcard = runId == "*"
     private val definitions = definitions.associateBy { it["testId"].toString() }
@@ -71,6 +73,8 @@ class Consumer(
     @Volatile private var testsRetriedPassed = 0
     private var heartbeat: Job? = null
     private var registration: Job? = null
+    private var memorySampling: Job? = null
+    private val memoryWarned = AtomicBoolean(false)
 
     val finished = CompletableDeferred<Unit>()
 
@@ -90,6 +94,7 @@ class Consumer(
             }
         }
         link.connect(this)
+        memory?.let(::startMemorySampling)
     }
 
     override fun connected(reconnect: Boolean) {
@@ -399,6 +404,46 @@ class Consumer(
         }
     }
 
+    private fun startMemorySampling(sampler: MemorySampler) {
+        memorySampling = scope.launch(Dispatchers.IO) {
+            while (isActive && !shutdownStarted.get()) {
+                // Offline, Paho buffers QoS 0 too, and a full buffer would block results.
+                if (link.connected) {
+                    try {
+                        publishMemory(sampler.read())
+                    } catch (error: Exception) {
+                        memoryFailed(error)
+                    }
+                }
+                delay(MEMORY_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun publishMemory(readings: List<MemoryReading>) {
+        val ts = System.currentTimeMillis()
+        for (reading in readings) {
+            val sample = buildMap {
+                put("runId", runId)
+                put("consumerId", consumerId)
+                put("ts", ts)
+                put("memoryKb", reading.kb)
+                reading.peakKb?.let { put("peakKb", it) }
+                put("metric", reading.metric)
+                put("unit", "kb")
+                put("platform", platform)
+            }
+            link.publish("qvac/app-memory", toJson(sample).toString().toByteArray(), 0) { error ->
+                if (error != null && !shutdownStarted.get()) memoryFailed(error)
+            }
+        }
+    }
+
+    /** Warns once; the run goes on without memory samples. */
+    private fun memoryFailed(error: Throwable) {
+        if (memoryWarned.compareAndSet(false, true)) log("⚠️  Memory samples are not published: ${error.message}")
+    }
+
     private suspend fun finalize() {
         finalizeLock.withLock { publishFinalProfiling() }
         shutdown()
@@ -442,6 +487,7 @@ class Consumer(
         log("\n👋 Consumer shutting down...")
         heartbeat?.cancel()
         registration?.cancel()
+        memorySampling?.cancel()
         try {
             // A worker wedged enough to have stopped the run must not keep the broker session open.
             withTimeoutOrNull(CLOSE_TIMEOUT_MS) { runner.close() }
@@ -462,6 +508,7 @@ class Consumer(
         const val MIN_TEST_TIMEOUT_MS = 120000L
         const val PROFILING_PUBLISH_TIMEOUT_MS = 10000L
         const val CLOSE_TIMEOUT_MS = 90000L
+        const val MEMORY_INTERVAL_MS = 2000L
     }
 }
 

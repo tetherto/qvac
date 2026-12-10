@@ -41,7 +41,7 @@ KV-cache behavior is owned by the llama.cpp completion plugin under
   the SDK always fills in, an omitted `verbosity` stays omitted, so a load that
   omits it and one that sends it get different folders. `openclCacheDir` and
   `cacheRamMib` are left out. A load whose folder name differs from its model
-  id records the mapping under `~/.qvac/kv-cache-dir-ids/`, so
+  id records the mapping under `~/.qvac/apps/<app>/kv-cache-dir-ids/`, so
   `deleteCache({ kvCacheKey, modelId })` finds the folder in a process that has
   not loaded the model.
 

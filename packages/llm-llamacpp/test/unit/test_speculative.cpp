@@ -447,7 +447,8 @@ TEST(SpeculativeConfigTest, FitCountsTheMtpContextLikeTheLoad) {
   const common_fit_extra_model* extra = fit->extra();
   // The MTP context runs on the target's own weights.
   EXPECT_TRUE(extra->shares_model);
-  EXPECT_STREQ(extra->path_model, "/models/target.gguf");
+  EXPECT_EQ(
+      extra->paths_model, std::vector<std::string>{"/models/target.gguf"});
   EXPECT_EQ(extra->cparams->ctx_type, LLAMA_CONTEXT_TYPE_MTP);
   EXPECT_EQ(extra->cparams->n_rs_seq, 0u);
 }
@@ -480,7 +481,8 @@ TEST(SpeculativeConfigTest, FitCountsTheDflashModelOnItsOwn) {
   const common_fit_extra_model* extra = fit->extra();
   // The draft model has weights of its own and a plain context.
   EXPECT_FALSE(extra->shares_model);
-  EXPECT_STREQ(extra->path_model, "/models/dflash.gguf");
+  EXPECT_EQ(
+      extra->paths_model, std::vector<std::string>{"/models/dflash.gguf"});
   EXPECT_NE(extra->cparams->ctx_type, LLAMA_CONTEXT_TYPE_MTP);
   EXPECT_FALSE(fit->isMtp());
   EXPECT_EQ(extra->cparams->n_rs_seq, 0u);
@@ -503,7 +505,8 @@ TEST(SpeculativeConfigTest, FitCountsTheDsparkModelOnItsOwn) {
   ASSERT_NE(fit, nullptr);
   const common_fit_extra_model* extra = fit->extra();
   EXPECT_FALSE(extra->shares_model);
-  EXPECT_STREQ(extra->path_model, "/models/dspark.gguf");
+  EXPECT_EQ(
+      extra->paths_model, std::vector<std::string>{"/models/dspark.gguf"});
   EXPECT_FALSE(fit->isMtp());
 }
 
@@ -524,7 +527,8 @@ TEST(SpeculativeConfigTest, FitCountsAnExternalMtpHeadOnItsOwn) {
   const common_fit_extra_model* extra = fit->extra();
   // An MTP context on the head's own weights, as fabric's load fits it.
   EXPECT_FALSE(extra->shares_model);
-  EXPECT_STREQ(extra->path_model, "/models/mtp-head.gguf");
+  EXPECT_EQ(
+      extra->paths_model, std::vector<std::string>{"/models/mtp-head.gguf"});
   EXPECT_EQ(extra->cparams->ctx_type, LLAMA_CONTEXT_TYPE_MTP);
   EXPECT_TRUE(fit->isMtp());
   EXPECT_EQ(extra->cparams->n_rs_seq, 0u);
@@ -604,6 +608,8 @@ common_speculative_type autoType(const char* name, const GgufFill& fill) {
 } // namespace
 
 TEST(SpeculativeAutoTest, ResolvesTheTypeBeforeTheLoad) {
+  // draft-dflash runs every DFlash family draft; the draft's head picks the
+  // DSpark driver at load.
   EXPECT_EQ(
       autoType(
           "auto-dspark.gguf",
@@ -611,7 +617,7 @@ TEST(SpeculativeAutoTest, ResolvesTheTypeBeforeTheLoad) {
             gguf_set_val_str(ctx, "general.architecture", "dflash");
             addTensor(ctx, m, "markov_w1.weight");
           }),
-      COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK);
+      COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
   EXPECT_EQ(
       autoType(
           "auto-dflash.gguf",
@@ -643,6 +649,21 @@ TEST(SpeculativeAutoTest, DetectedDflashTakesTheDflashDefault) {
   EXPECT_EQ(
       params.speculative.draft.n_max,
       common_params_speculative_draft::n_max_dflash);
+}
+
+TEST(SpeculativeAutoTest, DetectedDsparkKeepsTheGenericDefault) {
+  const std::string path = writeGguf(
+      "auto-dspark-n-max.gguf", [](gguf_context* ctx, ggml_context* m) {
+        gguf_set_val_str(ctx, "general.architecture", "dflash");
+        addTensor(ctx, m, "markov_w1.weight");
+      });
+  common_params params;
+  applySpeculativeConfig(
+      SpeculativeConfig{.autoDetect = true, .draftModelPath = path}, params);
+  std::filesystem::remove(path);
+  ASSERT_EQ(params.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
+  EXPECT_EQ(
+      params.speculative.draft.n_max, common_params_speculative_draft{}.n_max);
 }
 
 TEST(SpeculativeAutoTest, NoTypeFailsTheLoadInsteadOfAborting) {
@@ -724,6 +745,25 @@ TEST(SpeculativeFitMemoryTest, SharedWeightsAreLeftOut) {
   ASSERT_TRUE(addDraftMemory(devices, breakdown, devices, measured, false));
   expectRow(breakdown[0], 100, 14, 6);
   expectRow(breakdown[1], 300, 36, 10);
+}
+
+TEST(SpeculativeFitMemoryTest, DraftHostWeightsKeepTheirResidentParts) {
+  const std::vector<ggml_backend_dev_t> devices{fakeDevice(0)};
+  common_device_memory_data_vec breakdown{
+      memoryRow(100, 10, 1), memoryRow(300, 30, 3)};
+  breakdown[1].model_copied = 40;
+  breakdown[1].model_wrapped = 20;
+  common_device_memory_data_vec measured{
+      memoryRow(50, 4, 5), memoryRow(80, 6, 7)};
+  measured[1].model_copied = 8;
+  measured[1].model_wrapped = 2;
+  ASSERT_TRUE(addDraftMemory(devices, breakdown, devices, measured, true));
+  EXPECT_EQ(breakdown[1].model_copied, 48u);
+  EXPECT_EQ(breakdown[1].model_wrapped, 22u);
+  // Shared weights add none of them.
+  ASSERT_TRUE(addDraftMemory(devices, breakdown, devices, measured, false));
+  EXPECT_EQ(breakdown[1].model_copied, 48u);
+  EXPECT_EQ(breakdown[1].model_wrapped, 22u);
 }
 
 TEST(SpeculativeFitMemoryTest, RowsWithoutAHostRowAreRefused) {

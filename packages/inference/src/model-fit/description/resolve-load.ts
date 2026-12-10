@@ -15,13 +15,14 @@ import { getPlugin } from '@/plugins/registry'
 import { getConfiguredCacheDir, getRuntimeContext } from '@/runtime/state'
 import {
   acceptsLegacyFlatCache,
-  coremlBundleNameOf,
+  coremlDirectoryOf,
   getModelCacheLayout,
   getSingleFileCacheName
 } from '@/utils/cache/layout'
 import { hasFileOfSize } from '@/utils/cache/paths'
 import { findCachedLiveCoremlModelPath } from '@/handlers/load-model/coreml-sidecars'
 import { getDarwinMajor } from '@/utils/darwin-version'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { generateShortHash } from '@/utils/formatting'
 import { joinWithinBase } from '@/utils/path-security'
 import { formatZodError } from '@/utils/zod-error'
@@ -220,7 +221,7 @@ export async function resolveLoadFromStubs(
   const plugin = getPlugin(load.modelType)
   if (!plugin) throw new PluginNotFoundError(load.modelType)
 
-  const parsed = plugin.loadConfigSchema.safeParse(load.modelConfig ?? {})
+  const parsed = plugin.loadConfigSchema.safeParse(withoutBackendsDir(load.modelConfig ?? {}))
   if (!parsed.success) {
     throw new PluginLoadConfigValidationFailedError(load.modelType, formatZodError(parsed.error))
   }
@@ -236,9 +237,9 @@ export async function resolveLoadFromStubs(
     // Fitters take absolute paths only, while a load also takes one relative
     // to the working directory.
     if (location !== '' && fs.existsSync(location)) return fitModelPath(location)
-    // No fitter reads a compiled Core ML bundle: a plugin that takes one
-    // answers `unknown` for the load, so the bundle needs no description.
-    if (coremlBundleNameOf(location) !== undefined) return location
+    // No fitter reads a compiled Core ML bundle or folder of them: a plugin
+    // that takes one answers `unknown` for the load, so it needs no description.
+    if (coremlDirectoryOf(location) !== undefined) return location
 
     const entry = catalogEntryFor(src)
     const cached = entry === undefined ? undefined : await cachedCatalogPath(entry)

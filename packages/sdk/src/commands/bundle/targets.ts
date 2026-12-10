@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type stow from 'bare-stow'
-import { BundleTargetNotInstalledError } from '@/utils/errors-client'
+import semver from 'semver'
+import { BundleTargetNotInstalledError, BundleTargetUnsupportedError } from '@/utils/errors-client'
+
+/** The target package releases that work with the SDK's bare-stow. */
+export const BUNDLE_TARGET_PACKAGE_RANGE = '^0.4.0'
 
 export const BUNDLE_TARGETS = ['bare-sidecar', 'react-native', 'pear-runtime', 'bare-kit'] as const
 
@@ -23,11 +28,23 @@ export async function loadTargetPackage(
   projectRoot: string
 ): Promise<stow.Target> {
   for (const from of [path.join(projectRoot, 'package.json'), import.meta.url]) {
+    const requireFrom = createRequire(from)
     let resolved: string
     try {
-      resolved = createRequire(from).resolve(packageName)
+      resolved = requireFrom.resolve(packageName)
     } catch {
       continue
+    }
+    const { version } = JSON.parse(
+      readFileSync(requireFrom.resolve(`${packageName}/package`), 'utf8')
+    ) as { version?: unknown }
+    if (typeof version !== 'string' || !semver.satisfies(version, BUNDLE_TARGET_PACKAGE_RANGE)) {
+      throw new BundleTargetUnsupportedError(
+        target,
+        packageName,
+        String(version),
+        BUNDLE_TARGET_PACKAGE_RANGE
+      )
     }
     return ((await import(pathToFileURL(resolved).href)) as { default: stow.Target }).default
   }

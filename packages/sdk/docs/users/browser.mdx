@@ -1,0 +1,85 @@
+---
+title: Browser
+icon: Globe
+description: Run LLM completion in a web page with the JS/TS SDK, on WebGPU or the CPU.
+schemaType: TechArticle
+---
+
+## Overview
+
+In a browser, `@qvac/sdk` runs its worker as a Dedicated Worker and the LLM engine as WebAssembly, on WebGPU when the browser exposes a compatible adapter and on the CPU otherwise. You call the same API as on other platforms: `loadModel`, `completion`, `cancel`, `batchCompletion`, `assessModelFit`, `finetune` and `close`.
+
+The browser runtime supports the `llamacpp-completion` model type so far. Other model types, `translate()`, model archives (`.tar`, `.tar.gz`, `.tgz`), the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser yet. Until then, `translate()` rejects with `TranslationFailedError`, and an archive source fails to load before anything downloads.
+
+A page cannot connect to a runtime in another process, nor let another process connect to its own: `connectSession()` rejects with `SessionConnectUnavailableError` and `mintSessionToken()` fails with `SessionEndpointUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected, and `getReadiness()` and `watchReadiness()` work as on other platforms.
+
+## Requirements
+
+- A browser with the Origin Private File System (OPFS), Web Locks and module workers.
+- For the GPU, WebGPU with `shader-f16`. Without such an adapter, the engine runs on the CPU.
+- A bundler that serves the SDK's worker file, which the SDK loads with `new URL(..., import.meta.url)`. The SDK's browser examples use [Vite](https://vite.dev).
+
+No cross-origin isolation headers are needed.
+
+The SDK's worker splits into several files, so a Vite build has to output workers as ES modules:
+
+```js title="vite.config.js"
+export default {
+  worker: { format: 'es' }
+}
+```
+
+## Load a model
+
+A model source is one of:
+
+- An HTTPS URL. The file downloads into OPFS once and later loads reuse it.
+- A registry model served from Hugging Face. Models served only through the peer-to-peer registry fail to load with an error that says so.
+- An absolute path in OPFS, such as a LoRA adapter that `finetune` saved.
+- Files the user picks, mounted in the worker with `mountBrowserFile` or `mountBrowserFiles`. Mounted files are read in place, never copied.
+
+```js
+import { completion, loadModel, mountBrowserFiles } from '@qvac/sdk'
+
+const files = Array.from(document.querySelector('#model-files').files)
+const paths = await mountBrowserFiles(files)
+// A split GGUF loads from its first shard.
+const modelPath = paths.find((path) => /-0*1-of-\d+\.gguf$/.test(path)) ?? paths[0]
+const modelId = await loadModel({ modelSrc: modelPath, modelType: 'llamacpp-completion' })
+
+const result = completion({ modelId, history: [{ role: 'user', content: 'Hello' }], stream: true })
+for await (const token of result.tokenStream) console.log(token)
+```
+
+Mount related files in one call so that they stay siblings, such as every shard of a split GGUF. The paths `mountBrowserFiles` returns work for `modelSrc`, `projectionModelSrc`, `draftModelSrc`, `lora`, media parts and finetuning datasets. Mount paths are always under `/.qvac/mounted/`. After a worker crash, the SDK mounts the same files again under the same paths in the next worker. `close()` releases mounted files, so mount them again after it. There is no way to unmount a file yet.
+
+`mountBrowserFiles` rejects with `RequestValidationFailedError` when it gets no files, an invalid file name, or two files with the same name. A mount still waiting for the worker when `close()` begins rejects with `WorkerShutdownError`; a mount called after that waits for the close and starts a new worker.
+
+## Storage
+
+Every page of an origin shares one OPFS, so `appName` does not isolate apps in a browser: models, KV caches and partial downloads are shared by every app of the origin.
+
+This storage is best-effort: unless the app calls `navigator.storage.persist()` and the browser grants it, the browser can evict the origin's models and KV caches under storage pressure. The SDK does not ask for it; an app with multi-GB models likely should.
+
+- `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
+- `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in any tab or worker of the origin.
+- `unloadModel({ clearStorage: true })` removes a downloaded model's files unless a model loaded in any tab or worker of the origin uses them, and leaves partial downloads. For a model loaded from an OPFS path the app passed, it removes that file even when another tab has it loaded.
+- A downloaded model is protected only once it is loaded. If another tab removes its files while it is still downloading or being prepared to load, the load downloads them once more, and fails if they are removed again. Files the user picked are mounted in their own worker and not affected.
+- Saved KV caches (`kvCache`) persist across reloads. Snapshots kept with `cacheCheckpointStorage: 'disk'` stay in the worker's memory and are lost on reload.
+
+## Close
+
+When `close()` starts, calls still running reject with `WorkerShutdownError`, and calls made while it runs wait for it: after a successful close they start a new worker, and after a failed one they reject with its error. The worker gets 60 seconds to save its state, such as KV caches, and unload. If it does not finish by then, `close()` ends the worker and rejects, since its state may not be saved. If saving fails, `close()` rejects with that error and keeps the worker with the model whose state was not saved; call `close()` again to retry. Until a close succeeds, model calls on the kept worker fail, since closing already released its engines. A worker that fails while starting rejects with `WorkerStartupError`, and one that fails later with `WorkerCrashedError`.
+
+## Limitations
+
+- `assessModelFit` returns `unknown`, with a `reason` that depends on the source and the device. Treat it as "can't say", not as "does not fit".
+- Finetuning is much slower in a browser than natively.
+- The worker reads each media file, an image or audio clip, into memory, so one over 512 MiB is refused with `RequestValidationFailedError`.
+- OPFS keeps a download's bytes only once its file is closed, so a download interrupted by closing or reloading the tab restarts from the beginning. Resuming an interrupted download first copies what was already downloaded, which needs room for a second copy of the partial file.
+- A resumed download is appended only when the server's `Content-Range` starts where the partial download ends; otherwise it restarts from the first byte. A host must expose `Content-Range` to cross-origin pages (`Access-Control-Expose-Headers`), or every resume restarts from the beginning. Hugging Face does.
+- A download that runs out of storage quota fails at once instead of retrying.
+- A model file served compressed (`Content-Encoding`) downloads again on each load. A browser asks for an uncompressed answer when it resumes a download, so a server that answers with the whole compressed file, or a slice of it, fails the download.
+- Each load of a cached registry model checks the whole file's checksum again.
+- Vite's development server cannot run the SDK installed from npm: its dependency pre-bundling moves the SDK away from its worker file. Run a production build (`vite build`, then `vite preview`) instead.
+- `deleteCache` checks a model's files one group at a time. If a group it shares with a model loaded in another tab, such as a projection file, is refused, the groups checked before it are already removed.

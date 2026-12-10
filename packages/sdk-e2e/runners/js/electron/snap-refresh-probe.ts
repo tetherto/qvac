@@ -24,6 +24,15 @@ function listRelativeFiles(root: string, current: string = root): string[] {
   return files.sort()
 }
 
+// Each app keeps its registry store in its own run folder:
+// <home>/.qvac/apps/<app>/run/<n>/registry-corestore
+function listRegistryFiles(appsRoot: string): string[] {
+  return listRelativeFiles(appsRoot).filter((file) => {
+    const parts = file.split(path.sep)
+    return parts[1] === 'run' && parts[3] === 'registry-corestore'
+  })
+}
+
 function readMarker(markerPath: string): SnapRefreshMarker {
   return JSON.parse(fs.readFileSync(markerPath, 'utf8')) as SnapRefreshMarker
 }
@@ -43,7 +52,7 @@ export async function runSnapRefreshProbe(prepareConfig: () => void) {
 
   const runtimeDir = path.join(snapCommon, 'qvac-test-runtime')
   const markerPath = path.join(runtimeDir, 'snap-refresh-marker.json')
-  const registryRoot = path.join(snapCommon, '.qvac', 'registry-corestore')
+  const appsRoot = path.join(snapCommon, '.qvac', 'apps')
   const cacheLock = path.join(snapCommon, '.qvac', '.cache.lock')
 
   if (phase === 'before') {
@@ -57,10 +66,10 @@ export async function runSnapRefreshProbe(prepareConfig: () => void) {
 
     await modelRegistryList()
     await close()
-    const registryFiles = listRelativeFiles(registryRoot)
+    const registryFiles = listRegistryFiles(appsRoot)
     if (registryFiles.length === 0) {
       throw new Error(
-        `SDK registry did not create persistent Corestore files under ${registryRoot}`
+        `SDK registry did not create persistent Corestore files under ${appsRoot}/<app>/run/<n>/registry-corestore`
       )
     }
 
@@ -79,7 +88,7 @@ export async function runSnapRefreshProbe(prepareConfig: () => void) {
       )
     }
 
-    const registryFiles = listRelativeFiles(registryRoot)
+    const registryFiles = listRegistryFiles(appsRoot)
     const missingRegistryFiles = marker.registryFiles.filter(
       (fileName) => !registryFiles.includes(fileName)
     )
@@ -108,7 +117,7 @@ export async function runSnapRefreshProbe(prepareConfig: () => void) {
       revision,
       snapCommon,
       cacheLock,
-      registryFiles: listRelativeFiles(registryRoot)
+      registryFiles: listRegistryFiles(appsRoot)
     })
   )
 }

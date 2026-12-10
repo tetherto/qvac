@@ -28,6 +28,8 @@
 #include "model-interface/ModelFit.hpp"
 #include "model-interface/ModelFootprint.hpp"
 #include "model-interface/bridgedepth/BridgeDepthModel.hpp"
+#include "model-interface/cleanpose/CleanPoseModel.hpp"
+#include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
 
@@ -120,6 +122,31 @@ struct JsDisparityOutputHandler
             }) {}
 };
 
+struct JsPoseOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<cleanpose::PoseOutput> {
+  JsPoseOutputHandler()
+      : JsBaseOutputHandler<cleanpose::PoseOutput>(
+            [this](const cleanpose::PoseOutput& out) -> js_value_t* {
+              auto result = jsu::Object::create(this->env_);
+              auto add = [&](const char* name,
+                             const std::vector<float>& values) {
+                std::span<const float> data(values);
+                result.setProperty(
+                    this->env_,
+                    name,
+                    jsu::TypedArray<float>::create(this->env_, data));
+              };
+              add("rotation", out.rotation);
+              add("translation", out.translation);
+              add("size", out.size);
+              add("keypoints", out.keypoints);
+              add("nocs", out.nocs);
+              auto array = jsu::Array::create(this->env_);
+              array.set(this->env_, 0, result);
+              return array;
+            }) {}
+};
+
 inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
 
@@ -173,6 +200,9 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   } else if (modelType == "bridgedepth") {
     model = std::make_unique<bridgedepth::BridgeDepthModel>(bridgedepth::Config{
         modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+  } else if (modelType == "cleanpose") {
+    model = std::make_unique<cleanpose::CleanPoseModel>(cleanpose::Config{
+        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else {
     throw StatusError(
         InvalidArgument, "Unsupported vision modelType: " + modelType);
@@ -186,6 +216,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
       std::make_shared<
           addon_cpp::out_handl::JsTypedArrayOutputHandler<float>>());
   outHandlers.add(std::make_shared<JsDisparityOutputHandler>());
+  outHandlers.add(std::make_shared<JsPoseOutputHandler>());
 
   auto callback = std::make_unique<addon_cpp::OutputCallBackJs>(
       env,
@@ -215,6 +246,11 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
   if (dynamic_cast<bridgedepth::BridgeDepthModel*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
       dynamic_cast<bridgedepth::BridgeDepthModel&>(addon->model.get()).load();
+    });
+  }
+  if (dynamic_cast<cleanpose::CleanPoseModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<cleanpose::CleanPoseModel&>(addon->model.get()).load();
     });
   }
   return addon_cpp::JsInterface::activate(env, info);
@@ -319,10 +355,46 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   if (type == "stereo") {
     return instance.runJob(std::any(parseStereoInput(env, inputObj)));
   }
+  if (type == "pose") {
+    auto read = [&]<typename T>(const char* name, size_t count) {
+      const auto values =
+          inputObj.getPropertyAs<jsu::TypedArray<T>, std::span<const T>>(
+              env, name);
+      if (values.size() != count)
+        throw StatusError(
+            InvalidArgument,
+            std::string("CleanPose: invalid length for ") + name);
+      return std::vector<T>(values.begin(), values.end());
+    };
+    const double category =
+        inputObj.getProperty<jsu::Number>(env, "category").as<double>(env);
+    if (!std::isfinite(category) || category < 0 || category >= 10 ||
+        std::floor(category) != category)
+      throw StatusError(
+          InvalidArgument,
+          "CleanPose: category must be an integer between 0 and 9");
+    cleanpose::PoseInput pose{
+        read.operator()<float>(
+            "rgb", 3 * cleanpose::IMAGE_SIDE * cleanpose::IMAGE_SIDE),
+        read.operator()<float>("points", 3 * cleanpose::POINT_COUNT),
+        read.operator()<int32_t>("pixels", cleanpose::POINT_COUNT),
+        {},
+        static_cast<int>(category)};
+    if (auto bank = inputObj.getOptionalProperty<jsu::TypedArray<int32_t>>(
+            env, "bankIndices")) {
+      const auto values = bank->as<std::span<const int32_t>>(env);
+      if (values.size() != 12)
+        throw StatusError(
+            InvalidArgument, "CleanPose: expected 12 feature-bank indices");
+      pose.bankIndices.assign(values.begin(), values.end());
+    }
+    return instance.runJob(std::any(std::move(pose)));
+  }
   if (type != "image" && type != "embedding") {
     throw StatusError(
         InvalidArgument,
-        "Classification addon accepts only 'image', 'embedding' or 'stereo' "
+        "Classification addon accepts 'image', 'embedding', 'stereo', or "
+        "'pose' "
         "input types, got '" +
             type + "'");
   }

@@ -10,7 +10,7 @@
 > <a href="https://discord.com/channels/1425125849346216029/1445400675189264516" >Support</a> &nbsp;•&nbsp;
 > <a href="https://discord.com/invite/tetherdev" >Discord</a>
 
-**QVAC SDK** is the main entry point for developing applications with QVAC. It is type-safe and exposes all QVAC capabilities through a unified interface. It runs on Node.js and [Expo](https://expo.dev).
+**QVAC SDK** is the main entry point for developing applications with QVAC. It is type-safe and exposes QVAC capabilities through a unified interface. It runs on Node.js, [Expo](https://expo.dev), and web browsers. The browser runtime currently provides LLM inference through WebAssembly, on WebGPU with `shader-f16` when available and on the CPU otherwise; see the [browser examples](examples/browser/README.md).
 
 See [https://docs.qvac.tether.io/sdk/getting-started](https://docs.qvac.tether.io/sdk/getting-started) for the comprehensive QVAC documentation.
 
@@ -104,6 +104,9 @@ that bound the offline encoder window on long recordings.
 See the [transcription documentation](https://docs.qvac.tether.io/sdk/ai-capabilities/transcription)
 for the full TranscribePsy-250M-EU model (`PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0`)
 and its `language` routes.
+
+To share one runtime with other processes, each limited to its own session and
+grant, see [sessions](https://docs.qvac.tether.io/sdk/runtime/sessions).
 
 ## Examples
 

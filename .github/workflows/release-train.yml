@@ -18,6 +18,10 @@ on:
   push:
     branches:
       - release-train-*
+    # A documentation-only push moves no version: its line is published by
+    # moving a pin (docs-pin-update.yml).
+    paths-ignore:
+      - "packages/*/docs/users/**"
 
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -62,7 +66,7 @@ jobs:
       allowed: ${{ steps.auth.outputs.allowed }}
     steps:
       - name: Checkout authorize-pr (default branch)
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/actions/authorize-pr
@@ -91,16 +95,16 @@ jobs:
       release_name: ${{ steps.resolve.outputs.release_name }}
       dry_run: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "24.14.1"
 
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # 4.1.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -109,6 +113,24 @@ jobs:
       # creates a branch is checked too, and a fix PR into a train branch that
       # has not published checks the whole train again. On a PR, npm must not
       # have any moved version yet.
+      # A PR that changes only packages/*/docs/users/ corrects a released
+      # line: it moves no version, so it publishes nothing and is not checked
+      # as a release (npm already has the train's versions once it published).
+      # The pin update publishes it. The rule lives in .github/scripts/lib/docs-only.mjs.
+      - name: Classify documentation-only changes
+        id: docs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/docs-only.mjs "$BASE_SHA" "$HEAD_SHA"
+          if grep -q '^docs_only=true$' "$GITHUB_OUTPUT"; then
+            echo "::notice::Documentation-only change: the train is not resolved or checked, and nothing publishes."
+          fi
+
       - name: Resolve and check the train
         id: resolve
         shell: bash
@@ -117,8 +139,16 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           PR_BASE_REF: ${{ github.base_ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DOCS_ONLY: ${{ steps.docs.outputs.docs_only }}
         run: |
           set -euo pipefail
+          if [ "$DOCS_ONLY" = "true" ]; then
+            # Nothing moved: every job that builds, checks or publishes the
+            # train runs only when `moved` names a package.
+            echo "moved=[]" >> "$GITHUB_OUTPUT"
+            echo "checks=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           BASE_SHA=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
           if [ "$EVENT_NAME" = "pull_request" ]; then
             node .github/scripts/release-train.mjs resolve "$PR_BASE_REF" "$BASE_SHA" "$GITHUB_SHA" --check-npm
@@ -141,18 +171,18 @@ jobs:
       packages: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "24.14.1"
 
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # 4.1.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       # Train packages resolve each other from the workspace, so none waits for
       # the one below it to reach npm.
@@ -186,7 +216,7 @@ jobs:
         run: node .github/scripts/release-train.mjs pack "$TRAIN" "$RUNNER_TEMP/train-tarballs"
 
       - name: Upload train dist artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: dist-${{ needs.train.outputs.name }}
           # upload-artifact roots the artifact at the common parent of its
@@ -200,7 +230,7 @@ jobs:
           retention-days: 30
 
       - name: Upload train tarballs
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: tarballs-${{ needs.train.outputs.name }}
           path: ${{ runner.temp }}/train-tarballs
@@ -216,12 +246,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
 
@@ -288,18 +318,18 @@ jobs:
         working-directory: packages/sdk-python
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # 6.2.0
+      - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           python-version: "3.10"
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
 
@@ -323,7 +353,7 @@ jobs:
         run: .venv/bin/twine check dist/*
 
       - name: Upload python dist artifact
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: dist-sdk-python
           path: packages/sdk-python/dist/*
@@ -405,32 +435,32 @@ jobs:
       published: ${{ steps.publish.outputs.published }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "24.14.1"
           registry-url: https://registry.npmjs.org/
           scope: "@qvac"
 
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # 4.1.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Download train dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: dist-${{ needs.train.outputs.name }}
 
       # publish packs each package again and refuses to go on unless it gets
       # the bytes the checks ran on.
       - name: Download train tarballs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: tarballs-${{ needs.train.outputs.name }}
           path: ${{ runner.temp }}/train-tarballs
@@ -462,30 +492,30 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: "24.14.1"
 
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # 4.1.0
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Download train dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: dist-${{ needs.train.outputs.name }}
 
       # publish packs each package again and refuses to go on unless it gets
       # the bytes the checks ran on.
       - name: Download train tarballs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: tarballs-${{ needs.train.outputs.name }}
           path: ${{ runner.temp }}/train-tarballs
@@ -509,13 +539,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download train tarballs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+        uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: tarballs-${{ needs.train.outputs.name }}
           path: ${{ runner.temp }}/train-tarballs
@@ -584,7 +614,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: dist-sdk-python
           path: dist
@@ -615,7 +645,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0

@@ -11,10 +11,7 @@ export function stubClient(
   methods: Record<string, unknown>
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-registry-cache-'))
-  const argv = Bare.argv.slice()
-  Bare.argv.length = 0
-  Bare.argv.push('', '', JSON.stringify({ HOME_DIR: home }))
-  initEnv()
+  initEnv({ homeDir: home })
 
   const proto = QVACRegistryClient.prototype as unknown as Record<string, unknown>
   const names = ['ready', 'close', ...Object.keys(methods)]
@@ -28,8 +25,6 @@ export function stubClient(
   t.teardown(async () => {
     await closeRegistryClient()
     Object.assign(proto, original)
-    Bare.argv.length = 0
-    Bare.argv.push(...argv)
     initEnv()
     fs.rmSync(home, { recursive: true, force: true })
   })

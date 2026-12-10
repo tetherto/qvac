@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -41,11 +42,13 @@
 #include "addon/PayloadHandler.hpp"
 #include "handlers/FinetuneParamHandlers.hpp"
 #include "handlers/GenerationParamHandlers.hpp"
-#include "model-interface/ImagePixelLimit.hpp"
+#include "model-interface/FinetuneEventFields.hpp"
+#include "model-interface/FitLoadParams.hpp"
 #include "model-interface/LlamaFinetuningParams.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/SpeculativeRuntime.hpp"
 #include "utils/AppMemoryBudget.hpp"
+#include "utils/FitRowUsage.hpp"
 #include "utils/ParallelLimits.hpp"
 #include "utils/ParseUnsigned.hpp"
 
@@ -74,6 +77,18 @@ getLlamaModel(qvac_lib_inference_addon_cpp::AddonJs& instance) {
   return llamaModel;
 }
 
+// A finetuning stats field as JS: booleans as booleans, numbers as numbers.
+template <typename T>
+inline void
+setStatsField(js_env_t* env, js::Object& stats, const char* key, T value) {
+  if constexpr (std::is_same_v<T, bool>) {
+    stats.setProperty(env, key, js::Boolean::create(env, value));
+  } else {
+    stats.setProperty(
+        env, key, js::Number::create(env, static_cast<double>(value)));
+  }
+}
+
 struct JsFinetuneProgressOutputHandler
     : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
           llama_finetuning_helpers::FinetuneProgressStats> {
@@ -88,56 +103,10 @@ struct JsFinetuneProgressOutputHandler
                   "type",
                   js::String::create(this->env_, "finetune_progress"));
               js::Object statsObj = js::Object::create(this->env_);
-              statsObj.setProperty(
-                  this->env_,
-                  "is_train",
-                  js::Boolean::create(this->env_, stats.isTrain));
-              statsObj.setProperty(
-                  this->env_,
-                  "loss",
-                  js::Number::create(this->env_, stats.loss));
-              statsObj.setProperty(
-                  this->env_,
-                  "loss_uncertainty",
-                  js::Number::create(this->env_, stats.lossUncertainty));
-              statsObj.setProperty(
-                  this->env_,
-                  "accuracy",
-                  js::Number::create(this->env_, stats.accuracy));
-              statsObj.setProperty(
-                  this->env_,
-                  "accuracy_uncertainty",
-                  js::Number::create(this->env_, stats.accuracyUncertainty));
-              statsObj.setProperty(
-                  this->env_,
-                  "global_steps",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.globalSteps)));
-              statsObj.setProperty(
-                  this->env_,
-                  "current_epoch",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.currentEpoch)));
-              statsObj.setProperty(
-                  this->env_,
-                  "current_batch",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.currentBatch)));
-              statsObj.setProperty(
-                  this->env_,
-                  "total_batches",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.totalBatches)));
-              statsObj.setProperty(
-                  this->env_,
-                  "elapsed_ms",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.elapsedMs)));
-              statsObj.setProperty(
-                  this->env_,
-                  "eta_ms",
-                  js::Number::create(
-                      this->env_, static_cast<double>(stats.etaMs)));
+              llama_finetuning_helpers::visitFinetuneProgressFields(
+                  stats, [this, &statsObj](const char* key, auto value) {
+                    setStatsField(this->env_, statsObj, key, value);
+                  });
               payload.setProperty(this->env_, "stats", statsObj);
               return payload;
             }) {}
@@ -159,59 +128,11 @@ struct JsFinetuneTerminalOutputHandler
                   js::String::create(this->env_, result.status));
               if (result.stats.has_value()) {
                 js::Object statsObj = js::Object::create(this->env_);
-                statsObj.setProperty(
-                    this->env_,
-                    "train_loss",
-                    js::Number::create(this->env_, result.stats->trainLoss));
-                statsObj.setProperty(
-                    this->env_,
-                    "train_loss_uncertainty",
-                    js::Number::create(
-                        this->env_, result.stats->trainLossUncertainty));
-                statsObj.setProperty(
-                    this->env_,
-                    "val_loss",
-                    js::Number::create(this->env_, result.stats->valLoss));
-                statsObj.setProperty(
-                    this->env_,
-                    "val_loss_uncertainty",
-                    js::Number::create(
-                        this->env_, result.stats->valLossUncertainty));
-                statsObj.setProperty(
-                    this->env_,
-                    "train_accuracy",
-                    js::Number::create(
-                        this->env_, result.stats->trainAccuracy));
-                statsObj.setProperty(
-                    this->env_,
-                    "train_accuracy_uncertainty",
-                    js::Number::create(
-                        this->env_, result.stats->trainAccuracyUncertainty));
-                statsObj.setProperty(
-                    this->env_,
-                    "val_accuracy",
-                    js::Number::create(this->env_, result.stats->valAccuracy));
-                statsObj.setProperty(
-                    this->env_,
-                    "val_accuracy_uncertainty",
-                    js::Number::create(
-                        this->env_, result.stats->valAccuracyUncertainty));
-                statsObj.setProperty(
-                    this->env_,
-                    "learning_rate",
-                    js::Number::create(this->env_, result.stats->learningRate));
-                statsObj.setProperty(
-                    this->env_,
-                    "global_steps",
-                    js::Number::create(
-                        this->env_,
-                        static_cast<double>(result.stats->globalSteps)));
-                statsObj.setProperty(
-                    this->env_,
-                    "epochs_completed",
-                    js::Number::create(
-                        this->env_,
-                        static_cast<double>(result.stats->epochsCompleted)));
+                llama_finetuning_helpers::visitFinetuneTerminalFields(
+                    *result.stats,
+                    [this, &statsObj](const char* key, auto value) {
+                      setStatsField(this->env_, statsObj, key, value);
+                    });
                 payload.setProperty(this->env_, "stats", statsObj);
               }
               return payload;
@@ -730,58 +651,17 @@ inline FitResult runFit(FitRequest request) {
   }
 
   common_params loadParams;
+  std::optional<std::string> unknownReason;
   try {
-    // Addon-only keys, consumed before llama.cpp's parser sees them, as at
-    // load. image-max-megapixels only bounds decoding, so the fit just
-    // validates it.
-    static_cast<void>(image_pixel_limit::takeMaxPixels(configFilemap));
-    const auto speculativeConfig =
-        qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
-            configFilemap);
-    // Before `spec-type: "auto"` opens the draft model to read its type: a
-    // FIFO would block that open. The load checks it at the same point.
-    qvac_lib_inference_addon_llama::speculative::requireDraftModelFile(
-        speculativeConfig);
-    ModelMetaData metadata;
-    metadata.parse(modelPath, ADDON_ID);
-    auto normalized = load_fit_normalization::normalizeLoadForFit(
-        modelPath,
-        std::move(configFilemap),
-        metadata,
-        {},
-        load_fit_normalization::productionDependencies(
-            LlamaModel::llamaLogCallback));
-    loadParams = std::move(normalized.params);
-    qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
-        speculativeConfig, loadParams);
+    loadParams = normalizeFitLoad(modelPath, std::move(configFilemap));
+    loadParams.embedding = false;
+    unknownReason =
+        fitUnknownReason(loadParams, request.minCtxSize, request.marginBytes);
   } catch (const std::exception& e) {
     throwFitError(qvac_errors::general_error::InvalidArgument, e.what());
   }
-  // The draft model (DFlash or an MTP head) is a second file the fit reads;
-  // probed like the target above. The load requires a regular file, and
-  // `fopen` opens a directory on POSIX.
-  if (const std::string& draftPath = loadParams.speculative.draft.mparams.path;
-      !draftPath.empty()) {
-    std::error_code error;
-    std::FILE* file = std::filesystem::is_regular_file(draftPath, error)
-                          ? std::fopen(draftPath.c_str(), "rb")
-                          : nullptr;
-    if (file == nullptr) {
-      throwFitError(
-          qvac_errors::general_error::InvalidArgument,
-          "cannot open the draft model file");
-    }
-    std::fclose(file);
-  }
-  loadParams.embedding = false;
-
-  // Each is a second resident file the projection does not count, so a load
-  // carrying one would come back understated.
-  if (!loadParams.lora_adapters.empty()) {
-    return unknownResult("lora-adapter");
-  }
-  if (!loadParams.mmproj.path.empty()) {
-    return unknownResult("projector");
+  if (unknownReason.has_value()) {
+    return unknownResult(*unknownReason);
   }
 
   llama_model_params mparams = common_model_params_to_llama(loadParams);
@@ -789,40 +669,20 @@ inline FitResult runFit(FitRequest request) {
 
   // `fit-ctx 0` stores `UINT32_MAX` in the signed field to mean "do not
   // reduce", so the round trip through unsigned restores the sentinel.
-  const auto requestedMinCtx = request.minCtxSize;
-  if (requestedMinCtx.has_value() &&
-      (!std::isfinite(*requestedMinCtx) || *requestedMinCtx < 0)) {
-    throwFitError(
-        qvac_errors::general_error::InvalidArgument,
-        "minCtxSize must be a non-negative count");
-  }
   const uint32_t minCtx =
-      requestedMinCtx.has_value()
-          ? static_cast<uint32_t>(*requestedMinCtx)
+      request.minCtxSize.has_value()
+          ? static_cast<uint32_t>(*request.minCtxSize)
           : static_cast<uint32_t>(loadParams.fit_params_min_ctx);
-
-  const auto requestedMargin = request.marginBytes;
-  if (requestedMargin.has_value() &&
-      (!std::isfinite(*requestedMargin) || *requestedMargin < 0)) {
-    throwFitError(
-        qvac_errors::general_error::InvalidArgument,
-        "marginBytes must be a non-negative byte count");
-  }
 
   // In/out: the fitter rewrites only the entries still holding a llama
   // default, so a placement the load pinned survives into the projection.
   std::vector<float> tensorSplit(
       std::begin(loadParams.tensor_split),
       std::begin(loadParams.tensor_split) + llama_max_devices());
+  // Sized past the overrides fitUnknownReason allowed, so llama finds the
+  // `{nullptr, nullptr}` terminator it walks to.
   std::vector<llama_model_tensor_buft_override> buftOverrides(
       llama_max_tensor_buft_overrides());
-  // llama walks this array to its `{nullptr, nullptr}` terminator, so a list
-  // that does not fit with the terminator would be read past its end.
-  if (loadParams.tensor_buft_overrides.size() > buftOverrides.size()) {
-    throwFitError(
-        qvac_errors::general_error::InvalidArgument,
-        "the load sets more tensor buffer overrides than llama accepts");
-  }
   std::copy_n(
       loadParams.tensor_buft_overrides.begin(),
       loadParams.tensor_buft_overrides.size(),
@@ -832,16 +692,11 @@ inline FitResult runFit(FitRequest request) {
   // A caller's margin answers a different question — what the models already
   // resident need — so the stricter of the two binds.
   std::vector<size_t> margins = loadParams.fit_params_target;
-  if (requestedMargin.has_value()) {
-    const auto requested = static_cast<size_t>(*requestedMargin);
+  if (request.marginBytes.has_value()) {
+    const auto requested = static_cast<size_t>(*request.marginBytes);
     for (size_t& margin : margins) {
       margin = std::max(margin, requested);
     }
-  }
-
-  // Without the fitter the load places nothing, so there is no verdict.
-  if (!loadParams.fit_params) {
-    return unknownResult("fit-disabled");
   }
 
   // A draft context (MTP, or a DFlash or DSpark draft model) is fitted next
@@ -863,7 +718,7 @@ inline FitResult runFit(FitRequest request) {
   common_params_fit_status status{};
   try {
     status = common_fit_params(
-        modelPath.c_str(),
+        {modelPath},
         &mparams,
         &cparams,
         tensorSplit.data(),
@@ -894,16 +749,18 @@ inline FitResult runFit(FitRequest request) {
   // what the fit cost and only runs once a projection exists.
   std::vector<ggml_backend_dev_t> devices;
   uint32_t resolvedLayers = 0;
+  uint32_t skippedLayers = 0;
   uint32_t trainCtx = 0;
   uint32_t expertCount = 0;
   common_device_memory_data_vec breakdown;
   try {
     breakdown = common_get_device_memory_data(
-        modelPath.c_str(),
+        {modelPath},
         &mparams,
         &cparams,
         devices,
         resolvedLayers,
+        skippedLayers,
         trainCtx,
         expertCount,
         GGML_LOG_LEVEL_INFO);
@@ -936,9 +793,8 @@ inline FitResult runFit(FitRequest request) {
 
   // The probe returns one row per device the model was assigned to, then a
   // trailing host row: the CPU device is counted among the devices but its
-  // demand lands on the host. Weights mapped from the file under
-  // LLAMA_LOAD_MODE_MMAP are page cache the OS can evict, so the host row
-  // leaves them out, as fabric's own verdict does. A verdict always carries the
+  // demand lands on the host. The host row charges the host weights fabric's
+  // fit counts as resident (fitRowUsedBytes). A verdict always carries the
   // host row, so a probe without one, or a registry without a CPU device to
   // name it by, leaves the load unsized.
   ggml_backend_dev_t host =
@@ -946,21 +802,18 @@ inline FitResult runFit(FitRequest request) {
   if (host == nullptr || breakdown.size() <= devices.size()) {
     return unknownResult("host-device-unavailable");
   }
-  const bool hostModelEvictable = mparams.load_mode == LLAMA_LOAD_MODE_MMAP;
   FitResult result;
   result.status = statusName;
   for (size_t i = 0; i < breakdown.size(); ++i) {
     const auto& row = breakdown[i];
     const bool hostRow = i >= devices.size();
     ggml_backend_dev_t device = hostRow ? host : devices[i];
-    const double model =
-        hostRow && hostModelEvictable ? 0 : static_cast<double>(row.model);
     // Device handles are borrowed from the backend, so only owned values leave
     // this worker for the result.
     result.devices.push_back(fitDevice(
         device,
-        model + static_cast<double>(row.context) +
-            static_cast<double>(row.compute),
+        qvac_lib_inference_addon_llama::fitRowUsedBytes(
+            row, hostRow, mparams, devices),
         static_cast<double>(row.free),
         static_cast<double>(row.total)));
   }

@@ -82,12 +82,18 @@ endif()
 read_dyn_syms("${MODULE}" _dyn_sym_lines)
 
 # The C++ runtime surface ggml-base exports, by mangled prefix: cxxabi entry points,
-# the personality routine, typeinfo / typeinfo names / vtables, the operator
-# new/delete family, and the standard library itself. Mirrors
-# ggml/src/shared-core.map in qvac-fabric-llm.cpp.
+# the personality routine, typeinfo / typeinfo names / vtables / VTTs of std,
+# cxxabi and fundamental types, the operator new/delete family, and the standard
+# library itself. Mirrors ggml/src/shared-core.map in qvac-fabric-llm.cpp.
+# Typeinfo and vtables of any other class belong to the library that defines
+# the class, not to the runtime: @qvac/decision-ggml imports libcommon's
+# (common_json_error, the jinja value classes) from the fabric module, which
+# exports them unversioned. .github/scripts/lib/linux-module-cxx-runtime.mjs
+# draws the same line.
 set(_cxx_runtime_prefixes
   "__cxa_" "__gxx_personality" "__dynamic_cast"
-  "_ZT" "_Znw" "_Zna" "_Zdl" "_Zda"
+  "_ZT[IVST]N?K?S[tabiosd]" "_ZT[IVST]N10__cxxabiv1" "_ZT[IS]P?K?D?[a-z]"
+  "_Znw" "_Zna" "_Zdl" "_Zda"
   "_ZN[KVR]?St" "_ZSt" "_ZGVNSt")
 string(JOIN "|" _cxx_runtime_regex ${_cxx_runtime_prefixes})
 

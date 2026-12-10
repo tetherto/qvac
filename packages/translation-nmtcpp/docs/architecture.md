@@ -445,7 +445,7 @@ graph TB
 
 **Why C++:**
 - Defers backend initialization until model activation
-- Supports `backendsDir`, `openclCacheDir`, and optional OpenCL backend configuration
+- Supports `openclCacheDir` and optional OpenCL backend configuration; Fabric discovers backend modules
 
 ---
 

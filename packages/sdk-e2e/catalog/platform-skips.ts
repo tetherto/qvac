@@ -10,6 +10,11 @@ type Rule = {
   /** Test ids this applies to: a prefix pattern or an explicit list. */
   match: RegExp | string[]
   skip: SkipInfo
+  /**
+   * The skip belongs to the client its labels name, not to the device, so the legs that share
+   * that device (`SAME_DEVICE`) do not inherit it.
+   */
+  client?: true
 }
 
 const RULES: Rule[] = [
@@ -19,6 +24,15 @@ const RULES: Rule[] = [
       reason:
         'MegaLoc inference uses a shared JS executor; Python and Kotlin runners do not implement it.',
       platforms: ['desktop-python', 'kotlin-android', 'desktop-kotlin']
+    }
+  },
+  {
+    match:
+      /^translation-(indictrans|bergamot)-.+-(long-text|short-text|question|numbers|special-chars|empty-text|batch-multiple|batch-array|cache-reload)$/,
+    skip: {
+      reason:
+        'Input variants exercise the NMT engine, not the client or its packaging: the Python, Kotlin desktop, Electron and Snap legs keep the basic, streaming, stats, batch and pivot cases, and the JS desktop legs run the rest.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'electron', 'snap']
     }
   },
   {
@@ -97,7 +111,8 @@ const RULES: Rule[] = [
     skip: {
       reason: 'Step-based with no hand-written body: the React Native runner has no step bindings',
       platforms: ['mobile-ios', 'mobile-android']
-    }
+    },
+    client: true
   },
   {
     match: /^vla-/,
@@ -120,6 +135,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The packaged Electron pass, Snap included, skips the Gemma4 tool dialect: its 3.22 GiB model is desktop-only',
+      platforms: ['electron', 'snap']
+    }
+  },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS or the packaging',
       platforms: ['electron', 'snap']
     }
   },
@@ -160,13 +183,22 @@ const RULES: Rule[] = [
     match: ['kv-cache-shared-prefix-default-isolated', 'kv-cache-shared-prefix-opt-in'],
     skip: {
       reason:
-        'Defined only as steps, which the JS mobile consumer does not run; Kotlin inherits the skip because it shares the Android device. Covered by desktop and Python e2e',
-      platforms: ['mobile']
-    }
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
   },
   {
     match: /^tools-(?!simple-function$|no-function-match$)/,
     skip: { reason: 'Tools test disabled on mobile', platforms: ['mobile'] }
+  },
+  {
+    match: /^shared-runtime-/,
+    skip: {
+      reason:
+        'A runtime on iOS or Android refuses session tokens: only the app that owns it can reach it',
+      platforms: ['mobile', 'kotlin-android']
+    }
   },
   {
     match: /^(diffusion-|session-diffusion-|addon-logging-diffusion$)/,
@@ -507,6 +539,14 @@ const RULES: Rule[] = [
       platforms: ['desktop-macos', 'desktop-windows']
     }
   },
+  {
+    match: ['tools-simple-function-pythonic'],
+    skip: {
+      reason:
+        'The pythonic tool dialect is checked once per client (Linux JS, Python, Kotlin desktop): the parse does not depend on the OS',
+      platforms: ['desktop-macos', 'desktop-windows']
+    }
+  },
 
   {
     match: /^tts-moss-sfx-/,
@@ -546,9 +586,11 @@ const RULES: Rule[] = [
 /**
  * Legs that run on another leg's devices (same phones, memory and Device Farm budget) and inherit
  * its device skips. A skip that belongs to one client, not the device, goes under that client's
- * label.
+ * label, and a rule on the device leg's own label marks it `client`.
  */
 const SAME_DEVICE: Record<string, string> = { 'kotlin-android': 'mobile-android' }
+
+const CLIENT_REASONS = new Set(RULES.filter((rule) => rule.client).map((rule) => rule.skip.reason))
 
 const OPERATING_SYSTEMS = new Set(['macos', 'linux', 'windows', 'ios', 'android'])
 
@@ -572,15 +614,19 @@ function applySameDevice(test: TestDefinition): void {
     ...group,
     platforms: [...group.platforms]
   }))
+  const deviceGroups = groups.filter((group) => !CLIENT_REASONS.has(group.reason))
+  const deviceEntries = skip.reasons
+    ? deviceGroups.flatMap((group) => group.platforms)
+    : skip.platforms
   // A leg may already be listed by its own rule while a device reason group still lacks it.
   let changed = false
   for (const [leg, device] of Object.entries(SAME_DEVICE)) {
-    if (!skip.platforms.some((entry) => applies(entry, device))) continue
+    if (!deviceEntries.some((entry) => applies(entry, device))) continue
     if (!platforms.has(leg)) {
       platforms.add(leg)
       changed = true
     }
-    for (const group of groups) {
+    for (const group of deviceGroups) {
       if (
         group.platforms.some((entry) => applies(entry, device)) &&
         !group.platforms.includes(leg)

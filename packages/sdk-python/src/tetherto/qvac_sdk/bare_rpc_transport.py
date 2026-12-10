@@ -119,6 +119,23 @@ async def _iter_json_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[Any]:
         yield _json_or_raise(bytes(buffer))
 
 
+def default_app_name() -> str | None:
+    """The name this app's storage goes under when the config sets none:
+    ``QVAC_APP_NAME``, the module run with ``python -m``, or the entry
+    script's file name."""
+    from_env = os.environ.get("QVAC_APP_NAME", "").strip()
+    if from_env:
+        return from_env
+    spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+    module = getattr(spec, "name", None)
+    if module:
+        return module.removesuffix(".__main__")
+    script = sys.argv[0] if sys.argv else ""
+    if script and script not in ("-c", "-"):
+        return os.path.basename(script)
+    return None
+
+
 class BareRpcTransport:
     """Starts a QVAC SDK worker with `start` and speaks to it via
     `bare_rpc.RPC`, satisfying `tetherto.qvac_sdk._transport.Transport`'s async
@@ -152,6 +169,10 @@ class BareRpcTransport:
         cache_dir = os.environ.get("QVAC_CACHE_DIR")
         if cache_dir and "cacheDirectory" not in merged_config:
             merged_config["cacheDirectory"] = cache_dir
+        if "appName" not in merged_config:
+            app_name = default_app_name()
+            if app_name:
+                merged_config["appName"] = app_name
         self._config: dict[str, Any] = merged_config
         self._closing = False
         self._starting: asyncio.Future[IPC] | None = None

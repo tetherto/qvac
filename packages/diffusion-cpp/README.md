@@ -21,6 +21,7 @@ The package exposes four JS entry points:
 - [Platform packages](#platform-packages)
 - [Building From Source](#building-from-source)
 - [Core ML sidecars on Apple](#core-ml-sidecars-on-apple)
+- [Stable Diffusion on Android](#stable-diffusion-on-android)
 - [Downloading Models](#downloading-models)
 - [Examples](#examples)
 - [Image API](#image-api)
@@ -239,8 +240,7 @@ GGML_DISABLE_CUDA=1 GGML_DISABLE_VULKAN=1 QVAC_EXPECT_BACKEND=CPU bare test/inte
 ```
 
 Set `SD_TEST_MODEL_PATH` to an existing SD2 Q8_0 GGUF to avoid downloading it.
-Set `QVAC_TEST_BACKENDS_DIR` to test modules from a separate build, including
-a directory containing only Vulkan or a CUDA module incompatible with the GPU.
+These checks use the backend modules packaged beside the loaded diffusion addon.
 
 ## Core ML sidecars on Apple
 
@@ -326,6 +326,54 @@ for exporting compatible artifacts. The package's `test/integration/coreml.test.
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
 The on-device mobile suite does not currently stage these sidecars.
+
+## Stable Diffusion on Android
+
+These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
+512x512 on a Galaxy S25 (Adreno 830, OpenCL).
+
+- **Tiny autoencoder (`files.taesd`, opt-in).** The full SD VAE takes 8-12 s to
+  decode one image, longer than a whole one-step generation. The tiny
+  autoencoder decodes the same latent in about 0.7 s, with softer fine detail.
+  The model registry lists it as `taesd.safetensors`. For a direct download,
+  the same file is
+  [`diffusion_pytorch_model.safetensors`](https://huggingface.co/madebyollin/taesd/blob/614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors)
+  in madebyollin/taesd, not `taesd_decoder.safetensors`. The addon keeps the
+  full VAE unless you pass it.
+- **Flash attention for the diffusion model (`diffusion_fa`, default `true`).**
+  Keep it on: without it, CFG UNet steps are about 2.6x slower and SD 2.1 at
+  768x768 runs out of memory.
+- **Q8_0 rather than Q4_0.** Convolution weights stay F16 in both, so Q4_0 is
+  not faster. Q4_0 files that also quantize the normalization weights drift
+  from Q8_0 or produce noise.
+- **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
+  image at one step and CFG 1. The first image after `load()` takes about 13 s
+  on a Galaxy S25 Ultra while OpenCL compiles its kernels. The generation
+  defaults are 20 steps at CFG 7, so
+  pass `steps` and `cfg_scale` as in the example below. Models that need 20 CFG
+  steps take 1.5-2.5 minutes per image.
+
+```js
+const model = new ImgStableDiffusion({
+  files: { model: '/absolute/models/sdxs-512-tinySDdistilled_Q8_0.gguf' }
+})
+await model.load()
+try {
+  const response = await model.run({
+    prompt: 'a red fox in a snowy forest',
+    width: 512, height: 512, steps: 1, cfg_scale: 1, seed: 42
+  })
+  await response
+    .onUpdate((data) => {
+      if (data instanceof Uint8Array) {
+        // Save PNG bytes here.
+      }
+    })
+    .await()
+} finally {
+  await model.unload()
+}
+```
 
 ## Downloading Models
 
@@ -564,7 +612,7 @@ argument.
 | `flow_shift`            | number                                    | model default     | Flow-matching noise schedule shift                                        |
 | `diffusion_conv_direct` | boolean                                   | `true`            | Use direct convolution in diffusion model                                 |
 | `vae_conv_direct`       | boolean                                   | `true`            | Use direct convolution in VAE                                             |
-| `backendsDir`           | string                                    | beside the loaded module | Directory of ggml backend modules, scanned as given                  |
+| `backendsDir`           | string                                    | beside the loaded module | Deprecated; ignored. Native backend discovery is automatic. |
 | `lora_apply_mode`       | string                                    | auto              | LoRA application mode                                                     |
 | `upscaler_tile_size`    | number                                    | `128`             | ESRGAN tile size                                                          |
 | `max_image_pixels`      | positive integer                          | `67108864`        | Maximum decoded input or ESRGAN output pixels per image                  |
@@ -822,6 +870,9 @@ The default export from `@qvac/diffusion-cpp/video` and the named
 | `control_frames`, `vace_strength`                            | Optional VACE guidance                                             |
 | `temporal_tiling`                                            | LTX-only temporal VAE tiling to reduce peak VRAM                   |
 | `cache_mode`, `cache_preset`, `cache_threshold`              | Step-cache controls                                                |
+
+The engine selects the video cache mode when both `cache_mode` and
+`cache_preset` are omitted.
 
 Decoded `init_image`, `control_frames`, and `reference_images` together are
 limited to 128 Mi pixels per job by default; each image is limited to 64 Mi
@@ -1108,7 +1159,6 @@ const { assessFit } = require('@qvac/diffusion-cpp')
 
 const fit = await assessFit({
   files: { model: '/models/model.gguf' },
-  config: { backendsDir: '/opt/backends' },
   workload: { prompt: 'a lighthouse at dusk', width: 1024, height: 1024 }
 })
 
@@ -1154,7 +1204,7 @@ A malformed request, a model the engine cannot read, or an ESRGAN output above t
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within the addon.
 
-The projection runs in the calling process and shares its engine state: the GPU backend modules load once per process, so the first `config.backendsDir` any call supplies is the one every later load uses, and the native log callback is process-global like everywhere else.
+The projection runs in the calling process and shares its engine state: the GPU backend modules are discovered relative to the loaded diffusion module and load once per process. `config.backendsDir` is deprecated and ignored. The native log callback is process-global.
 
 ## Operational Notes
 

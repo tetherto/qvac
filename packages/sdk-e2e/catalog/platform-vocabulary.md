@@ -54,10 +54,12 @@ inherit its skips.
 ## Shared devices
 
 `kotlin-android` runs on the same phones as `mobile-android`, so
-`SAME_DEVICE` in `platform-skips.ts` adds it to every skip that applies there:
-a model too large for the device is too large whichever client loads it. A skip
-that belongs to one client rather than to the device goes under that client's
-label.
+`SAME_DEVICE` in `platform-skips.ts` adds it to every device skip that applies
+there: a model too large for the device is too large whichever client loads it.
+A skip that belongs to one client rather than to the device goes under that
+client's label. When that label is the device leg's own, as `mobile-android`
+is for the JS mobile consumer, the rule sets `client: true` and stays off the
+legs that share the device.
 
 ## Equivalence
 

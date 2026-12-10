@@ -3,13 +3,20 @@ const test = require('brittle')
 const TTSGgml = require('../../index')
 const process = require('bare-process')
 global.process = process
+const { requireFixture } = require('../utils/requiredFixtures')
 const bundle = process.env.QVAC_POCKET_MODEL_DIR
 const text = 'Hello! We can generate speech with Fabric.'
 
 // Opt in with QVAC_POCKET_MODEL_DIR pointing at the converted four-file bundle.
 module.exports = test(
   'Pocket native addon streams, cancels, recovers and resamples on reload',
-  { skip: !bundle },
+  {
+    skip: !requireFixture(
+      'pocket',
+      Boolean(bundle),
+      'set QVAC_POCKET_MODEL_DIR to the converted four-file bundle'
+    )
+  },
   async (t) => {
     const model = new TTSGgml({
       engine: 'pocket',

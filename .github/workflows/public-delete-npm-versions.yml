@@ -47,7 +47,7 @@ jobs:
       packages: write
     steps:
       - name: Setup Node.js
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+        uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           node-version: lts/*
           registry-url: "https://npm.pkg.github.com/"
@@ -65,15 +65,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_WORKDIR: ${{ inputs.workdir }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+          INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PATTERN: ${{ inputs.pattern }}
         run: |
           set -euo pipefail
 
           ORG="tetherto"
-          WORKDIR="${{ inputs.workdir }}"
+          WORKDIR="${INPUT_WORKDIR}"
 
           # Decide package list
-          if [ -n "${{ inputs.packages }}" ]; then
-            read -ra packages <<< "${{ inputs.packages }}"
+          if [ -n "${INPUT_PACKAGES}" ]; then
+            read -ra packages <<< "${INPUT_PACKAGES}"
           else
             # Monorepo default: use last segment of workdir (e.g. packages/foo -> foo)
             if [ -n "$WORKDIR" ] && [ "$WORKDIR" != "." ]; then
@@ -91,8 +96,8 @@ jobs:
             pr_number="${{ github.event.number }}"
             target_version="pr-$pr_number"
             echo "Target version (from event): $target_version"
-          elif [ -n "${{ inputs.pr-number }}" ]; then
-            target_version="pr-${{ inputs.pr-number }}"
+          elif [ -n "${INPUT_PR_NUMBER}" ]; then
+            target_version="pr-${INPUT_PR_NUMBER}"
             echo "Target version (from input): $target_version"
           fi
 
@@ -116,11 +121,11 @@ jobs:
             if [ -n "$target_version" ]; then
               delete_versions=$(echo "$response" | jq -c --arg ver "$target_version" \
                 '[.[] | select(.name | contains($ver)) | {name: .name, id: .id}]')
-            elif [ -n "${{ inputs.version }}" ]; then
-              delete_versions=$(echo "$response" | jq -c --arg ver "${{ inputs.version }}" \
+            elif [ -n "${INPUT_VERSION}" ]; then
+              delete_versions=$(echo "$response" | jq -c --arg ver "${INPUT_VERSION}" \
                 '[.[] | select(.name == $ver) | {name: .name, id: .id}]')
-            elif [ -n "${{ inputs.pattern }}" ]; then
-              delete_versions=$(echo "$response" | jq -c --arg re "${{ inputs.pattern }}" \
+            elif [ -n "${INPUT_PATTERN}" ]; then
+              delete_versions=$(echo "$response" | jq -c --arg re "${INPUT_PATTERN}" \
                 '[.[] | select(.name | test($re)) | {name: .name, id: .id}]')
             else
               delete_versions=$(echo "$response" | jq -c \
@@ -158,8 +163,9 @@ jobs:
           done
 
       - name: Upload version artifacts
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
+          if-no-files-found: warn
           name: package-versions
           path: |
             ${{ inputs.workdir }}/*_versions_before.json

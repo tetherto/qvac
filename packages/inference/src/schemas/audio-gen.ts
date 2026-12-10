@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 import { audioInputSchema, type AudioInput } from '@/schemas/transcription'
 import {
@@ -143,13 +144,7 @@ const commonAudioGenRuntimeConfigShape = {
     .nonnegative()
     .optional()
     .describe('CPU thread count; `0` (default) lets the engine auto-pick.'),
-  backendsDir: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Advanced: directory scanned as given for dlopen’d ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    )
+  backendsDir: ignoredBackendsDirField
 }
 
 /** Diffusion steps, 0..1000. `0` lets the engine pick its default. */

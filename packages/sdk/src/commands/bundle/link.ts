@@ -146,7 +146,7 @@ export async function stageAddons(
       const platformWritten: string[] = []
       try {
         for await (const { url } of link(
-          pathToFileURL(entryPath).href,
+          [pathToFileURL(entryPath).href],
           'bare-kit',
           pathToFileURL(scratch).href,
           {

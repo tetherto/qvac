@@ -196,7 +196,7 @@ def download_dataset(data_dir, dataset_name="flores-devtest"):
         tarball = data_dir_path / f"{config['folder']}.tar.gz"
         urllib.request.urlretrieve(url, tarball)
         with tarfile.open(tarball, "r:gz") as archive:
-            archive.extractall(data_dir)
+            archive.extractall(data_dir, filter="data")
         tarball.unlink()  # Remove tarball after extraction
     elif config["type"] == "json":
         # Download JSON dataset from S3

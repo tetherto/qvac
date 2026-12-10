@@ -11,6 +11,20 @@
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
+#include <array>
+#include <barrier>
+#include <cstdlib>
+#include <future>
+
+#include <unistd.h>
+
+#include "model-interface/nmt_utils.hpp"
+#endif
+#endif
+
 #include "../src/model-interface/TranslationModel.hpp"
 #include "NmtSharedTests.hpp"
 
@@ -57,6 +71,62 @@ std::any make_valid_input() { return std::string("Hello, my name is Bob."); }
 std::any make_empty_input() { return std::string(); }
 
 }; // namespace qvac_lib_inference_addon_nmt::test_indic
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+namespace {
+
+constexpr std::size_t CONCURRENT_MODEL_COUNT = 4;
+constexpr unsigned int TRANSLATION_DEADLINE_SECONDS = 120;
+constexpr int HARDWARE_DERIVED_THREAD_COUNT = 0;
+
+bool translateConcurrentlyOnCpu(const std::string& modelPath) {
+  std::array<TranslationModel, CONCURRENT_MODEL_COUNT> models;
+  for (TranslationModel& model : models) {
+    model.saveLoadParams(modelPath);
+    model.setUseGpu(false);
+    model.load();
+    if (model.getActiveBackendName() != "CPU") {
+      return false;
+    }
+  }
+
+  std::barrier start(CONCURRENT_MODEL_COUNT);
+  std::array<std::future<std::string>, CONCURRENT_MODEL_COUNT> translations;
+  for (std::size_t index = 0; index < models.size(); ++index) {
+    translations[index] =
+        std::async(std::launch::async, [&start, &model = models[index]] {
+          start.arrive_and_wait();
+          return std::any_cast<std::string>(model.process(
+              std::string("eng_Latn hin_Deva Hello, how are you today?")));
+        });
+  }
+  return std::ranges::all_of(translations, [](auto& translation) {
+    return !translation.get().empty();
+  });
+}
+
+} // namespace
+
+TEST(IndicTransCpuDeathTest, ConcurrentTranslationsMeetDeadline) {
+  const auto modelPath =
+      qvac_lib_inference_addon_nmt::test_indic::getValidModelPath();
+  if (!std::filesystem::exists(modelPath)) {
+    GTEST_SKIP() << "Missing IndicTrans model. See models/unit-test/README.md.";
+  }
+
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  // Run in a fresh process so a stalled worker cannot block the test suite.
+  ASSERT_EXIT(
+      {
+        alarm(TRANSLATION_DEADLINE_SECONDS);
+        nmtSetThreadCountForTesting(HARDWARE_DERIVED_THREAD_COUNT);
+        const bool translated = translateConcurrentlyOnCpu(modelPath);
+        std::_Exit(translated ? EXIT_SUCCESS : EXIT_FAILURE);
+      },
+      ::testing::ExitedWithCode(EXIT_SUCCESS),
+      "");
+}
+#endif
 
 using qvac_lib_inference_addon_nmt::test_shared::NmtCppModelWrapperTest;
 using qvac_lib_inference_addon_nmt::test_shared::NmtParamProvider;
