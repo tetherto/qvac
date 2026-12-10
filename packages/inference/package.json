@@ -259,6 +259,7 @@
     "@qvac/audiogen-ggml": "^0.15.0",
     "@qvac/bci-whispercpp": "^0.20.0",
     "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.3",
     "@qvac/embed-llamacpp": "^0.63.0",
@@ -282,6 +283,9 @@
       "optional": true
     },
     "@qvac/classification-ggml": {
+      "optional": true
+    },
+    "@qvac/decision-ggml": {
       "optional": true
     },
     "@qvac/decoder-audio": {
@@ -323,6 +327,7 @@
     "@qvac/audiogen-ggml": "^0.15.0",
     "@qvac/bci-whispercpp": "^0.20.0",
     "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.3",
     "@qvac/embed-llamacpp": "^0.63.0",

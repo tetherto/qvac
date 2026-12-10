@@ -149,8 +149,9 @@ function installDefaultPolicies(r: RequestRegistry): void {
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8
   })
-  // Laya owns one active job per model. Wait in the registry so cancelling a
-  // queued request never reaches the addon or interrupts the active job.
+  // The decision addon rejects a request while another runs. Wait in the
+  // registry so cancelling a queued request never reaches the addon or
+  // interrupts the active job.
   r.policy({
     kind: 'decision',
     maxConcurrentPerModel: 1,

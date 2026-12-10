@@ -10,6 +10,9 @@ runs upstream's `server-context` in-process, without an HTTP server, linked
 statically from its own build of the `qvac-fabric` port. Models load from a
 path and run on the shared `@qvac/fabric` runtime.
 
+Backend discovery is automatic through `@qvac/fabric`. The legacy per-model
+`backendsDir` option is deprecated and ignored.
+
 ## Supported platforms
 
 | Platform | Architecture | Min Version | Status | GPU Support |

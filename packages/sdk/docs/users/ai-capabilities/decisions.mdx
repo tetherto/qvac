@@ -7,11 +7,11 @@ schemaType: HowTo
 
 ## Overview
 
-Decisions currently use [`@qvac/embed-llamacpp`](https://github.com/tetherto/qvac/tree/main/packages/embed-llamacpp) with the Fabric LLM inference engine. Load a compatible decision model using `modelType: 'llamacpp-decision'` and `modelConfig: { device: 'cpu' }` or `{ device: 'gpu' }`.
+Decisions use [`@qvac/decision-ggml`](https://github.com/tetherto/qvac/tree/main/packages/decision-ggml), which runs upstream llama.cpp decision models such as `laya`, `openjev`, `lev`, `kev`, and `clef`. Load a decision model using `modelType: 'llamacpp-decision'` and `modelConfig: { device: 'cpu' }` or `{ device: 'gpu' }`.
 
-[`decide()`](/sdk/reference/api#decide) answers typed questions about a state. Pass `state` for one result, or `states` for an array of results in input order. A state can be text, a number, a boolean, structured JSON, or a conversation array. Top-level `null` is not accepted.
+[`decide()`](/sdk/reference/api#decide) answers typed questions about a state. Pass `state` for one result, or `states` for an array of results in input order. A state can be text, a number, a boolean, structured JSON, a conversation array, or `null`.
 
-The result contains `answers`, keyed by your question IDs, and `usage` with token counts and truncation information. Each answer includes confidence information. `action.actProbability` currently carries no usable signal and must not drive application actions. Decisions return one aggregate result without a token stream.
+The result contains `answers`, keyed by your question IDs, and `usage` with `inputTokens` and `outputTokens`. Choice and score answers include `confidence`. Decisions return one aggregate result without a token stream.
 
 ## Functions
 
@@ -25,27 +25,42 @@ For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
 ## Models
 
-Use a compatible decision checkpoint in GGUF format. The SDK exports these registry constants from `@qvac/sdk` and `@qvac/sdk/models`:
+The SDK exports these decision registry constants from `@qvac/sdk` and `@qvac/sdk/models`:
 
 - Laya: `LAYA_421M_F16` and `LAYA_421M_Q8_0`.
 - Laya multilingual: `LAYA_MULTILINGUAL_322M_F16` and `LAYA_MULTILINGUAL_322M_Q8_0`.
 - Laya typed decisions: `LAYA_TYPED_DECISIONS_421M_F16` and `LAYA_TYPED_DECISIONS_421M_Q8_0`.
 
-Pass a registry constant as `modelSrc` to `loadModel()`. Its `llamacpp-decision` engine selects the decision plugin automatically. The decision and embedding plugins share an addon package, but their descriptors are not interchangeable. The example below loads `LAYA_MULTILINGUAL_322M_Q8_0` by default.
+Pass a registry constant as `modelSrc` to `loadModel()`. Its `llamacpp-decision` engine selects the decision plugin automatically. The example below loads `LAYA_MULTILINGUAL_322M_Q8_0` by default.
 
-You can also pass a local GGUF path or another model source supported by [`loadModel()`](/sdk/reference/api#loadmodel) with explicit `modelType: 'llamacpp-decision'`. An embedding-only GGUF cannot answer decision questions. For checkpoints split into multiple GGUF files, see [Sharded models](/sdk/models/sharded-models).
+You can also pass a GGUF that carries upstream decision metadata as a local path, a URL, or another model source supported by [`loadModel()`](/sdk/reference/api#loadmodel), with explicit `modelType: 'llamacpp-decision'`. An embedding-only GGUF cannot answer decision questions. For checkpoints split into multiple GGUF files, see [Sharded models](/sdk/models/sharded-models).
 
-## Questions and token budgets
+Decision models that take images or audio also need their projector model. Pass it as `projectionModelSrc` in `modelConfig`.
 
-Each entry in `questions` has a `type` and `instructions`:
+## Questions and load options
 
-- `choice` selects a label from `criteria`, which can be an array of labels or an object mapping labels to descriptions. The answer contains `choice` and a probability per label.
-- `score` estimates an ordinal level from `criteria`, an array of descriptions ordered from lowest to highest. The answer contains the expected `score`, a `legend`, and probabilities.
-- `noul` estimates the probability that a statement holds. The answer contains `noul`. Optional `criteria` describe the true and false options, and `labels` change the text shown for them.
+Each entry in `questions` has a `type`, `instructions`, and `criteria`:
 
-`optionOrder` changes the order in which the model sees options. Answers still use the original option order. `maxLen` sets the token budget per sequence, and `headMaxLen` sets the budget for a question and its options. Omit them to use the checkpoint's budgets. Inspect `usage.truncated`, `usage.truncatedQuestions`, and `usage.stateTokensDropped` to detect truncation.
+- `choice` selects an option from `criteria`, an object that maps each option key to its description. A `null` description shows the key alone. The answer contains the chosen key as `choice`, a probability per option, and `confidence`.
+- `score` estimates an ordinal level from `criteria`, an array of descriptions ordered from lowest to highest. The answer contains `score`, a `legend`, probabilities, and `confidence`.
+- `noul` estimates whether a statement holds. The answer contains `noul`. Its `criteria` are optional and describe the true and false options.
 
-The load-time `batchSize` controls tokens per forward pass; each sequence must fit within it. `threads`, `threadsBatch`, `gpuLayers`, and `flashAttention` control execution. The decision backend fixes context size, pooling, and parallelism; these settings cannot be configured through the SDK.
+Most models require `instructions`. `vllm-d3` and `h2o-lightning` fall back to a default, and `openbmb-minicpm-ocr-jev` rejects it because its prompt carries one fixed question.
+
+To send images or audio, pass `files` as an array of data URLs. Every state in the request gets the same files. The model must be loaded with `projectionModelSrc`, and its `images` or `audio` capability must be true. The load-time `imageMaxMegapixels` (default 50) and `audioMaxSeconds` (default 600) limit each file, and both require `projectionModelSrc`.
+
+`ctxSize` sets the context size in tokens. Unset, the addon fits it to free device memory. `parallel` sets how many slots run a request's questions and a batch's states together. Unset, 4 slots share one KV cache. Set, each slot gets its own share of the context. `batchSize` sets tokens per forward pass. A non-causal model such as Laya reads each input in one micro-batch, so `ubatchSize` is its longest input. Unset, it follows `batchSize`, which is 2048 unless set. `threads` and `gpuLayers` control execution.
+
+## Model capabilities
+
+Decision models differ in the questions they take and in what their answers mean. After loading, read the `decision` field of [`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo), typed `DecisionInfo`:
+
+- `noul`: `probability` means a `noul` answer is the probability of true, and `expected_rating` means it is the expected rating normalized to 0..1. Treat `unknown` as neither.
+- `score` and `scoreLevels`: whether a score answer is the `expected_level` or the `median_level`, and the minimum and maximum number of levels a score question may have. Both are `null` when the model takes no score questions.
+- `images` and `audio`: whether requests may carry that media in `files`.
+- `maxJsonDepth` and `maxInputTokens`: the deepest nesting a state, instructions, or criterion may have, and the longest input a request can have, which is one state with one question and its options.
+
+`decision` is absent if the addon fails to report it. A request the loaded model rejects fails with the `REQUEST_VALIDATION_FAILED` error code. That covers more options or score levels than the model takes, nesting deeper than `maxJsonDepth`, an input longer than `maxInputTokens`, and a file over the media limits.
 
 ## Cancellation and concurrency
 
@@ -55,7 +70,7 @@ Each loaded model runs one decision request at a time. Concurrent calls wait in 
 
 ## Example
 
-The following script loads the default registry checkpoint, or a local GGUF path passed as its first argument, and answers choice, urgency-score, and refund-probability questions about a support ticket:
+The following script loads the default registry checkpoint, or a GGUF path passed as its first argument, and answers choice, urgency-score, and refund-probability questions about a support ticket:
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

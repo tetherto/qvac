@@ -6,6 +6,7 @@ import type { ModelProgressUpdate } from '@/schemas/index'
 import { models, type RegistryItem } from '@/models/registry/models'
 import { generateShortHash } from '@/utils/formatting'
 import { getModelsCacheDir } from '@/utils/cache/paths'
+import { SHA256_HEX } from '@/utils/checksum'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
@@ -48,7 +49,7 @@ const cachedFileSchema = z.object({
   registrySource: z.string(),
   targetName: z.string(),
   expectedSize: z.number().int().nonnegative(),
-  sha256Checksum: z.string().regex(/^[a-f0-9]{64}$/i),
+  sha256Checksum: z.string().regex(SHA256_HEX),
   blobCoreKey: z.string(),
   blobBlockOffset: z.number(),
   blobBlockLength: z.number(),

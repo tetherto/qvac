@@ -242,6 +242,7 @@ function generateBaseName(input: BaseNameInput): string {
     case 'llm':
       return generateLlmName(input)
     case 'embeddings':
+    case 'decision':
       return generateEmbeddingsName(input)
     case 'tts':
       return generateTtsName(input)

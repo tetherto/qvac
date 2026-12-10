@@ -71,6 +71,7 @@ shows explicit registration and cleanup with `@qvac/ggml-rpc-server`.
 | ----------------------------------------------------- | -------------------------------- |
 | `@qvac/inference/llamacpp-completion/plugin`          | `@qvac/llm-llamacpp`             |
 | `@qvac/inference/llamacpp-embedding/plugin`           | `@qvac/embed-llamacpp`           |
+| `@qvac/inference/llamacpp-decision/plugin`            | `@qvac/decision-ggml`            |
 | `@qvac/inference/whispercpp-transcription/plugin`     | `@qvac/transcription-whispercpp` |
 | `@qvac/inference/bci-whispercpp-transcription/plugin` | `@qvac/bci-whispercpp`           |
 | `@qvac/inference/parakeet-transcription/plugin`       | `@qvac/transcription-parakeet`   |

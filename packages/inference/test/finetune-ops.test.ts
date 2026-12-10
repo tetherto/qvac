@@ -11,6 +11,7 @@ import {
 } from '@/runtime/model-registry'
 import {
   cancelFinetune,
+  clearFinetuneRuntimeState,
   finetune as finetuneOp,
   getFinetuneState,
   getFinetuneStateFromCheckpoints,
@@ -1123,6 +1124,110 @@ test('startFinetune: an unload during the first checkpoint read stops it before 
       })
       t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
       t.is(finetuneCalls, 0, `round ${round}: the unloaded model was not trained`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+test('startFinetune: a finetune unloaded during its first checkpoint read cannot hide the next run on the model, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-stale-release-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finishTraining: () => void = () => {}
+    let training: () => void = () => {}
+    const trainingStarted = new Promise<void>((resolve) => {
+      training = resolve
+    })
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          training()
+          return {
+            on: () => {},
+            removeListener: () => {},
+            await: () =>
+              new Promise((resolve) => {
+                finishTraining = () => resolve({ status: 'COMPLETED', stats: {} })
+              })
+          }
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/stale-release-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    let second: Promise<unknown> | undefined
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      if (reads === 1) {
+        // An unload, as unloadModel runs it, while this first finetune has not begun;
+        // then the model is back and a second finetune starts training on it.
+        await getRequestRegistry().withModelDraining(modelId, async () => {
+          clearFinetuneRuntimeState(modelId)
+        })
+        second = startFinetune({
+          type: 'finetune',
+          modelId,
+          operation: 'resume',
+          options: stateOptions(checkpointDir)
+        })
+        await Promise.race([
+          trainingStarted,
+          second.then(
+            () => {},
+            (error: unknown) => {
+              throw error
+            }
+          )
+        ])
+      }
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const first = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(first.status, 'CANCELLED', `round ${round}: the unloaded finetune stopped`)
+      // A third start must be refused at once: the second finetune is still training.
+      const third = startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      const refused = await Promise.race([
+        third.then(
+          () => null,
+          (error: unknown) => error
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve('not refused'), 300))
+      ])
+      t.ok(
+        refused instanceof CompletionFailedError &&
+          /already has an active finetune/.test(String(refused)),
+        `round ${round}: the second finetune still counts as running`
+      )
+      finishTraining()
+      await second
+      if (refused === 'not refused') {
+        // It queued behind the second instead; let it finish too.
+        await new Promise<void>((resolve) => setTimeout(resolve, 50))
+        finishTraining()
+        await third.catch(() => {})
+      }
     } finally {
       fs.promises.readdir = readdir
       unregisterModel(modelId)
