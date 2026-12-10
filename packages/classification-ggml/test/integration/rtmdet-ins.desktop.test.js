@@ -6,7 +6,7 @@ const fs = require('bare-fs')
 const os = require('bare-os')
 const path = require('bare-path')
 const { assessFit, RtmDetIns } = require('../../index')
-const { TEST_TIMEOUT } = require('./utils')
+const { recordMetric, TEST_TIMEOUT } = require('./utils')
 
 test('RTMDet runs the segmentation graph and returns masks through Bare', async function (t) {
   t.timeout(TEST_TIMEOUT)
@@ -174,11 +174,13 @@ for (const backend of backends) {
         )
       }
       await model.load()
-      const result = await model.infer(referenceImage(), {
+      const image = referenceImage()
+      const inference = {
         rawRgb: { width: side, height: side, channels: 3 },
         scoreThreshold: 0.03,
         maxInstances: reference.length
-      })
+      }
+      const result = await model.infer(image, inference)
       t.is(result.width, side, 'original image width')
       t.is(result.height, side, 'original image height')
       t.alike(
@@ -203,6 +205,22 @@ for (const backend of backends) {
         fit.devices.reduce((total, row) => total + row.usedBytes, 0) >
           stats.weight_bytes + stats.compute_bytes,
         'the fit includes host staging'
+      )
+      const timings = []
+      for (let i = 0; i < 3; i++) {
+        await model.infer(image, inference)
+        timings.push(model.getRuntimeStats().total_time_ms)
+      }
+      t.ok(
+        timings.every((ms) => Number.isFinite(ms) && ms > 0),
+        'inference time recorded'
+      )
+      const median = timings.sort((a, b) => a - b)[1]
+      t.comment(`RTMDet ${backend} median inference ${median.toFixed(2)} ms`)
+      recordMetric(
+        `rtmdet-ins-m:${backend}`,
+        median,
+        `${side}x${side} RGB, ${reference.length} masks`
       )
     } finally {
       await model.destroy()
