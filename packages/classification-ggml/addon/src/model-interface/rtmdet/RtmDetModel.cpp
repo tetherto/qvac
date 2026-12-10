@@ -27,19 +27,19 @@ struct PreparedInput {
 
 uint64_t
 inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
-  constexpr uint64_t RGB_CHANNELS = 3;
-  constexpr uint64_t DECODE_PEAK_BYTES_PER_PIXEL = 16;
-  constexpr uint64_t INPUT_BYTES =
-      IMAGE_SIZE * IMAGE_SIZE * RGB_CHANNELS * sizeof(float);
+  constexpr uint64_t rgbChannels = 3;
+  constexpr uint64_t decodePeakBytesPerPixel = 16;
+  constexpr uint64_t inputBytes =
+      IMAGE_SIZE * IMAGE_SIZE * rgbChannels * sizeof(float);
   const uint64_t pixels = static_cast<uint64_t>(image.width) * image.height;
-  const uint64_t rgbBytes = RGB_CHANNELS * pixels;
+  const uint64_t rgbBytes = rgbChannels * pixels;
   const uint64_t resizedBytes =
-      image.resizedWidth * image.resizedHeight * RGB_CHANNELS * sizeof(float);
+      image.resizedWidth * image.resizedHeight * rgbChannels * sizeof(float);
   const uint64_t resizeTaps = (image.resizedWidth + image.resizedHeight) *
                               (2 * sizeof(uint32_t) + sizeof(float));
   const uint64_t prepareBytes = std::max(
-      pixels * DECODE_PEAK_BYTES_PER_PIXEL,
-      rgbBytes + resizedBytes + std::max(resizeTaps, INPUT_BYTES));
+      pixels * decodePeakBytesPerPixel,
+      rgbBytes + resizedBytes + std::max(resizeTaps, inputBytes));
 
   uint64_t outputValues = MASK_CHANNELS * MASK_SIDE * MASK_SIDE;
   for (const int stride : STRIDES) {
@@ -48,7 +48,7 @@ inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
   }
   const uint64_t maskBytes = packedMaskBytes(image);
   const uint64_t resultsBytes = maxInstances * (sizeof(Instance) + maskBytes);
-  const uint64_t inferBytes = INPUT_BYTES + outputValues * sizeof(float) +
+  const uint64_t inferBytes = inputBytes + outputValues * sizeof(float) +
                               maskWorkspaceBytes(image) + resultsBytes;
   const uint64_t copyBytes =
       resultsBytes + maxInstances * (maskBytes + sizeof(Instance::box));
