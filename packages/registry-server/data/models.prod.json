@@ -11172,7 +11172,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-Flash-GGUFs"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11183,7 +11183,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11194,7 +11194,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/mmproj-VisionPsy2-490M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/mmproj-VisionPsy2-490M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 490M",
     "quantization": "q8_0",
@@ -11205,7 +11205,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11216,7 +11216,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11227,7 +11227,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/mmproj-VisionPsy2-850M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/mmproj-VisionPsy2-850M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 850M",
     "quantization": "q8_0",

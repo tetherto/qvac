@@ -140,10 +140,12 @@ await session.close()
 | Python | Owner and caller | `connect_session` of `tetherto.qvac_sdk` |
 | Kotlin, desktop JVM | Owner and caller; a Unix domain socket needs JDK 16 or newer | `connectSession` |
 | Kotlin, Android | Neither | — |
+| Swift, macOS | Owner and caller | `QvacSession.connect` |
+| Swift, iOS | Neither | — |
 | Expo / React Native | Neither | — |
 | Browser with `@qvac/sdk` | Neither | — |
 
-A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, and Kotlin's `connectSession` throws `UnsupportedOperationException` on Android. In a browser, a page can neither listen on nor open a socket: `mintSessionToken()` fails with `SessionEndpointUnavailableError` and `connectSession()` rejects with `SessionConnectUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
+A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, Kotlin's `connectSession` throws `UnsupportedOperationException` on Android, and Swift's `QvacSession.connect` throws a `QvacError` of kind `.clientSessionConnectUnavailable` on iOS. In a browser, a page can neither listen on nor open a socket: `mintSessionToken()` fails with `SessionEndpointUnavailableError` and `connectSession()` rejects with `SessionConnectUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
 
 ## Runtime loss
 

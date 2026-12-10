@@ -50,6 +50,31 @@ phases:
           sleep 1
         done
 
+      # The crash reports already on the device, so only this run's are kept, and the script
+      # that keeps them: the test phase runs it when the app crashes, post_test after a full run.
+      - |-
+        unset SUDO_UID SUDO_GID SUDO_USER
+        BEFORE_DIR=$(mktemp -d)
+        pymobiledevice3 crash flush --udid "$DEVICEFARM_DEVICE_UDID" >/dev/null 2>&1 || true
+        if pymobiledevice3 crash pull --udid "$DEVICEFARM_DEVICE_UDID" "$BEFORE_DIR" >/dev/null 2>&1; then
+          find "$BEFORE_DIR" -type f -exec basename {} \; > "$HOME/crash-reports-before.txt"
+        fi
+        rm -rf "$BEFORE_DIR"
+        printf '%s\n' \
+          'unset SUDO_UID SUDO_GID SUDO_USER' \
+          'PULL_DIR=$(mktemp -d)' \
+          'CRASH_DIR="$DEVICEFARM_LOG_DIR/crash-reports"' \
+          'mkdir -p "$CRASH_DIR"' \
+          'pymobiledevice3 crash flush --udid "$DEVICEFARM_DEVICE_UDID" >/dev/null 2>&1 || true' \
+          'pymobiledevice3 crash pull --udid "$DEVICEFARM_DEVICE_UDID" "$PULL_DIR" >/dev/null 2>&1 || true' \
+          'find "$PULL_DIR" -type f | while read -r report; do' \
+          '  grep -qxF "$(basename "$report")" "$HOME/crash-reports-before.txt" || cp "$report" "$CRASH_DIR/"' \
+          'done' \
+          'rm -rf "$PULL_DIR"' \
+          'echo "=== Crash reports from this run: $(ls "$CRASH_DIR" | wc -l) ==="' \
+          'ls "$CRASH_DIR"' \
+          > "$HOME/pull-new-crash-reports.sh"
+
       # Create Appium session -- installs and launches the app on the device
       - echo "Creating Appium session to launch app..."
       - |-
@@ -133,6 +158,22 @@ phases:
             break
           fi
 
+          # A crashed app never logs its shutdown, and the run is stopped before post_test. A new
+          # report reaches the listed directory only once the crash report mover runs (flush). Only
+          # the app's own report, named after its process, ends the phase: other processes crash too.
+          if [ $((ELAPSED % 30)) -lt $CHECK_INTERVAL ] && [ -f "$HOME/crash-reports-before.txt" ]; then
+            if (unset SUDO_UID SUDO_GID SUDO_USER
+              pymobiledevice3 crash flush --udid "$DEVICEFARM_DEVICE_UDID" >/dev/null 2>&1
+              pymobiledevice3 crash ls --udid "$DEVICEFARM_DEVICE_UDID" 2>/dev/null) \
+              | while read -r entry; do basename "$entry"; done \
+              | grep -vxF -f "$HOME/crash-reports-before.txt" | grep -q '^QVACTestConsumer-'; then
+              echo ""
+              echo "The app's crash report appeared after ${ELAPSED}s; collecting it"
+              sh "$HOME/pull-new-crash-reports.sh"
+              break
+            fi
+          fi
+
           if [ $ELAPSED -ge $TIMEOUT ]; then
             echo ""
             echo "Timeout reached (${TIMEOUT}s). Producer should have results by now."
@@ -174,6 +215,15 @@ phases:
           ARCHIVE_LINES=$(wc -l < "$DEVICEFARM_LOG_DIR/testconsumer-logarchive.log" 2>/dev/null || echo 0)
           echo "=== log collect/show: ${ARCHIVE_LINES} lines ==="
           tail -50 "$DEVICEFARM_LOG_DIR/testconsumer-logarchive.log" 2>/dev/null || echo "(none)"
+        fi
+
+      # The crash reports this run created, with their backtraces. Without the snapshot of the
+      # reports before the launch, a leftover cannot be told from this run's, so none are kept.
+      - |-
+        if [ -f "$HOME/crash-reports-before.txt" ]; then
+          sh "$HOME/pull-new-crash-reports.sh"
+        else
+          echo "No crash-report snapshot from before the launch; skipping the pull"
         fi
 
       - echo "=== Full syslog summary ==="

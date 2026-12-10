@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <any>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <inference-addon-cpp/ModelInterfaces.hpp>
@@ -31,7 +34,53 @@ struct VlaInput {
   std::vector<int32_t> tokens; // length = nTokens
   std::vector<uint8_t> mask;   // length = nTokens
   std::vector<float> noise;    // empty if no noise was provided
+  // Depth reasoning models only (MolmoAct2-Think).
+  VlaDepthRequest depth;
 };
+
+// Floats one camera buffer must hold under the model's image contract, the
+// native mirror of validateRunInput in src/index.ts. index.js checks this
+// first, but binding.js is exported too, and every model's infer() reads this
+// many floats from each image pointer without knowing the real length. A new
+// image contract adds its case here.
+inline size_t
+expectedImageElems(const VlaHparamsGeneric& hp, int imgWidth, int imgHeight) {
+  // Pixel planes are RGB, CHW.
+  constexpr size_t kPixelChannels = 3;
+  switch (hp.image_input_mode) {
+  case VlaHparamsGeneric::ImageInputMode::Pixels:
+    if (imgWidth <= 0 || imgHeight <= 0) {
+      throw std::invalid_argument(
+          "VlaModel::run: imgWidth and imgHeight must be positive");
+    }
+    return kPixelChannels * static_cast<size_t>(imgWidth) *
+           static_cast<size_t>(imgHeight);
+  case VlaHparamsGeneric::ImageInputMode::Patches:
+    if (hp.image_patch_elems <= 0) {
+      throw std::invalid_argument(
+          "VlaModel::run: model did not report image_patch_elems, cannot "
+          "validate patch buffer length");
+    }
+    return static_cast<size_t>(hp.image_patch_elems);
+  }
+  throw std::invalid_argument("VlaModel::run: unknown image input mode");
+}
+
+// Throws std::invalid_argument, the same path as the other runInternal input
+// checks, unless every image buffer has exactly the expected length.
+inline void validateImageBuffers(
+    const std::vector<std::vector<float>>& images, int imgWidth, int imgHeight,
+    const VlaHparamsGeneric& hp) {
+  const size_t expected = expectedImageElems(hp, imgWidth, imgHeight);
+  for (size_t i = 0; i < images.size(); i++) {
+    if (images[i].size() != expected) {
+      throw std::invalid_argument(
+          "VlaModel::run: images[" + std::to_string(i) + "] has " +
+          std::to_string(images[i].size()) + " floats, expected " +
+          std::to_string(expected));
+    }
+  }
+}
 
 // Owns a loaded VLA model. Implements the canonical IModel interface so
 // it plugs into the framework's job runner / output dispatch (same as
@@ -42,12 +91,23 @@ class VlaModel : public qvac_lib_inference_addon_cpp::model::IModel {
 public:
   // `forceCpu`: skip GPU device selection and run on the CPU backend only.
   // `backendsDir`: legacy argument, ignored; @qvac/fabric discovers modules.
+  // `centerCrop`: Diffusion Policy's center crop, see createVlaModelFromGguf.
   explicit VlaModel(
       const std::string& ggufPath, bool forceCpu = false,
       std::string backendsDir = {}, const VlaEmbodimentRequest& embodiment = {},
-      const std::vector<std::string>& backendOverride = {})
-      : model_(createVlaModelFromGguf(
-            ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {
+      const std::vector<std::string>& backendOverride = {},
+      std::optional<bool> centerCrop = std::nullopt)
+      : VlaModel(createVlaModelFromGguf(
+            ggufPath, forceCpu, backendsDir, embodiment, backendOverride,
+            centerCrop)) {}
+
+  // Wraps an already-built model. The GGUF constructor delegates here, and
+  // unit tests use it to drive process() with a fake IVlaModel.
+  explicit VlaModel(std::unique_ptr<IVlaModel> model)
+      : model_(std::move(model)) {
+    if (!model_) {
+      throw std::invalid_argument("VlaModel: model must not be null");
+    }
     // Canonical `backendDevice` encoding used across the inference addons
     // (LlamaModel, BertModel): 0 = CPU, 1 = GPU. Captured at load time so
     // `runtimeStats()` can report it without re-querying ggml.
@@ -66,9 +126,11 @@ public:
   // tag each result with its execution provider. Implementation-specific
   // sentinel values ("none", "unknown") are passed through.
   std::string backendName() const { return model_->backendName(); }
+  std::vector<int32_t> lastDepthBins() const { return model_->lastDepthBins(); }
 
-  // Switch the active embodiment on the loaded model (multi-embodiment GR00T
-  // only; throws otherwise). Called from the JS thread.
+  // Switch the active embodiment on the loaded model (a multi-embodiment GR00T
+  // embodiment or a MolmoAct2 norm tag; throws otherwise). Called from the JS
+  // thread.
   //
   // Refuses while an inference is in flight, and that refusal — not the model's
   // embodiment mutex — is what makes the switch correct. The mutex SERIALIZES a
@@ -159,6 +221,7 @@ public:
         {"smollm2_compute_ms", lastTiming_.prefill_compute_ms},
         {"smollm2_total_ms", lastTiming_.prefill_total_ms},
         {"ode_ms", lastTiming_.ode_ms},
+        {"depth_ms", lastTiming_.depth_ms},
         {"total_ms", lastTiming_.total_ms},
         {"backendDevice", runtimeBackendDevice_}};
   }
@@ -181,6 +244,10 @@ private:
   // vector, copies the bool mask, runs IVlaModel::infer, and captures the
   // timing into lastTiming_ for runtimeStats().
   std::vector<float> runInternal(const VlaInput& in) {
+    model_->clearLastDepthBins();
+    // Before any check, so a refused run does not hand this request to the
+    // next one.
+    model_->setDepthRequest(in.depth);
     if (in.images.empty()) {
       throw std::invalid_argument("VlaModel::run: images must not be empty");
     }
@@ -189,12 +256,20 @@ private:
           "VlaModel::run: tokens and mask must be the same length");
     }
     const auto& hp = model_->hparams();
+    validateImageBuffers(in.images, in.imgWidth, in.imgHeight, hp);
+    if (!hp.depth_reasoning &&
+        (!in.depth.frame.empty() || !in.depth.cache_frame.empty() ||
+         !in.depth.cache_bins.empty())) {
+      throw std::invalid_argument(
+          "VlaModel::run: a depth frame or depth cache needs a depth reasoning "
+          "model");
+    }
     if (!in.noise.empty()) {
       const auto required =
           static_cast<size_t>(hp.chunk_size) * hp.max_action_dim;
-      if (in.noise.size() < required) {
+      if (in.noise.size() != required) {
         throw std::invalid_argument(
-            "VlaModel::run: noise buffer is shorter than chunk_size * "
+            "VlaModel::run: noise buffer length is not chunk_size * "
             "max_action_dim");
       }
     }
