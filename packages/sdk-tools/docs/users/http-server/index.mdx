@@ -39,7 +39,7 @@ exactly what you mounted.
 At the moment, the OpenAI-compatible extension supports the following QVAC AI capabilities:
 * Text generation — via [Chat](#chat) (`/v1/chat/completions`), [Responses](#responses) (`/v1/responses`, modern), or [Legacy completions](#legacy-completions) (`/v1/completions`).
 * [Text embeddings](#embeddings) — via `/v1/embeddings`.
-* [Decisions](#decisions) via `/v1/decisions`, for predicate, choice, and score questions about text.
+* [Decisions](#decisions) via `/v1/decisions`, for predicate, choice, and score questions about text and images.
 * RAG — via [Files](#files) (`/v1/files`) and [Vector stores](#vector-stores) (`/v1/vector_stores`).
 * [Image generation](#images) — via `/v1/images/generations` and `/v1/images/edits`.
 * [Video generation](#videos) — via `/v1/videos`.
@@ -2235,7 +2235,7 @@ Response:
 
 ### Decisions
 
-Answer typed questions about text using a local decision model. The endpoint uses the OpenAI Decisions request and response format, backed by the SDK's [`decide()`](/sdk/ai-capabilities/decisions) capability.
+Answer typed questions about text and images using a local decision model. The endpoint uses the OpenAI Decisions request and response format, backed by the SDK's [`decide()`](/sdk/ai-capabilities/decisions) capability.
 
 #### `POST /v1/decisions`
 
@@ -2243,7 +2243,7 @@ Evaluate one input against predicate, choice, and score questions. Body is JSON,
 
 ##### Loaded model
 
-Register a Laya decision checkpoint in `serve.models`. The recommended starter is available through `qvac configure`:
+Register a decision model in `serve.models`. The recommended starter is available through `qvac configure`:
 
 ```bash
 qvac configure --modality decision
@@ -2268,14 +2268,14 @@ This writes the following model entry:
 
 The first request loads the model. Set `preload: true` or pass `--model laya-multilingual-322m-q8-0` to load it at startup. The SDK defaults to GPU; add `config: { "device": "cpu" }` to run on CPU.
 
-Named decision model constants select the decision plugin automatically, including models added through "Search all models". For a local GGUF, replace `model` with `src` and set `type: "llamacpp-decision"`. An embedding-only checkpoint cannot answer decision questions.
+Named decision model constants select the decision plugin automatically, including models added through "Search all models". For another decision GGUF, replace `model` with `src`, set it to a file path or URL, and set `type: "llamacpp-decision"`. The GGUF needs upstream decision metadata, such as `laya`, `openjev`, or `lev`. An embedding-only checkpoint cannot answer decision questions. To send images, set `projectionModelSrc` in the entry's `config` to the model's projector GGUF.
 
 ##### Request
 
 | Field | Description | Required |
 | --- | --- | --- |
 | `model` | Configured decision model alias. | Yes |
-| `input` | Text string or a nonempty array of text conversation items. | Yes |
+| `input` | Text string or a nonempty array of conversation items. | Yes |
 | `questions` | Array of 1 to 200 questions, each with `type`, nonempty `instructions`, and an optional `name`. | Yes |
 | `safety_identifier` | Caller metadata, accepted without affecting local inference. | No |
 | `prompt_cache_key` | Caller metadata, accepted without enabling prompt caching. | No |
@@ -2286,7 +2286,7 @@ Each question has one of these types:
 - `choice` selects from `choices`, an array of 2 to 255 distinct string or boolean `value` fields with optional `description` fields. Boolean `true` and string `"true"` are distinct choices.
 - `score` takes `levels`, an ordered array of at least two entries, each with a `label` and optional `description`. Level values start at zero; the score is the probability-weighted level index.
 
-Conversation items support user, developer, system, and assistant messages. System messages become developer messages. Content can be a string; content arrays use `input_text` for non-assistant messages and `output_text` or `refusal` for assistant messages. Function and custom tool calls can be included with their matching outputs as evidence. Each output must refer to an earlier call of the same type. The server does not execute tools.
+Conversation items support user, developer, system, and assistant messages. System messages become developer messages. Content can be a string; content arrays use `input_text` for non-assistant messages and `output_text` or `refusal` for assistant messages. User messages can also carry `input_image` parts with a base64 data URL in `image_url`. The SDK sends every image with the whole input, so the model does not see which message held it. Function and custom tool calls can be included with their matching outputs as evidence. Each output must refer to an earlier call of the same type. The server does not execute tools.
 
 ```bash
 curl http://localhost:11435/v1/decisions \
@@ -2327,13 +2327,15 @@ curl http://localhost:11435/v1/decisions \
 - Choice answers contain the selected typed `choice`, `confidence`, and a `probabilities` array with each original `value`.
 - Score answers contain `score`, `confidence`, and a `probabilities` array with each level's numeric `value` and original `label`.
 
-Confidence comes from Laya's entropy-based confidence and is not calibrated to OpenAI's hosted model. The response schema includes `refusal`, but local Laya models do not emit refusal answers.
+Confidence comes from the local model and is not calibrated to OpenAI's hosted model. The response schema includes `refusal`, but local decision models do not emit refusal answers.
 
-`usage` contains `input_tokens`, `output_tokens`, and `total_tokens`, plus `input_tokens_details` with `cached_tokens` and `cache_write_tokens`, and `output_tokens_details` with `reasoning_tokens`. Cache and reasoning counts are zero. Internal truncation, option, action, and answer-confidence fields are not included.
+`usage` contains `input_tokens`, `output_tokens`, and `total_tokens`, plus `input_tokens_details` with `cached_tokens` and `cache_write_tokens`, and `output_tokens_details` with `reasoning_tokens`. Cache and reasoning counts are zero.
 
 ##### Local model limits
 
-Local decisions accept text only. Images, files, audio, item references, streaming, and batch inputs are rejected with HTTP 400. Prompt caching is unavailable; non-null `prompt_cache_options` and content `prompt_cache_breakpoint` fields are rejected. Use SDK [`decide()`](/sdk/ai-capabilities/decisions) for batch states or Laya-specific token budgets.
+Images must be base64 data URLs on user messages. The server rejects remote image URLs, file IDs, files, audio, item references, streaming, and batch inputs with HTTP 400. A model loaded without a projector that reads images rejects image input with HTTP `400` and code `unsupported_input` before inference. Prompt caching is unavailable; non-null `prompt_cache_options` and content `prompt_cache_breakpoint` fields are rejected. Use SDK [`decide()`](/sdk/ai-capabilities/decisions) for batch states.
+
+Predicates need a model that answers with a probability. A model that answers with a rating instead, such as a LEV model, rejects predicate questions with HTTP `400` and code `unsupported_question` before inference. A request the loaded model cannot take, such as more score levels than it supports or an image over its `imageMaxMegapixels` limit, returns HTTP `400` with code `invalid_question` and the model's reason.
 
 A client disconnect cancels the SDK request. Each model runs one decision request at a time, with up to 64 requests waiting in a FIFO queue. Additional requests return HTTP `429` with error type `rate_limit_error` and code `request_rejected_by_policy`.
 

@@ -2,6 +2,7 @@
 import type { ContextOverflowErrorSizes } from '@/index'
 import test from 'brittle'
 import { reconstructError, RPCError } from '@/client/rpc/rpc-error'
+import { RequestValidationFailedError } from '@/utils/errors-client'
 // The worker serializes @qvac/inference's error classes with @qvac/inference's
 // `createErrorResponse`; the client rebuilds the SDK's classes with `reconstructError`.
 // Constructing the originals from @qvac/inference's classes exercises that real
@@ -22,7 +23,8 @@ import {
   InvalidSeedFromParamsError as InferenceInvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError as InferenceKvCacheSeedSourceNotFoundError,
   KvCacheSeedSharingDisabledError as InferenceKvCacheSeedSharingDisabledError,
-  ModelReconfiguredError as InferenceModelReconfiguredError
+  ModelReconfiguredError as InferenceModelReconfiguredError,
+  RequestValidationFailedError as InferenceRequestValidationFailedError
 } from '@qvac/inference/surface'
 import {
   ContextOverflowError,
@@ -387,4 +389,14 @@ test('reconstructError: the session refusals keep their typed fields', (t) => {
   t.ok(reconfigured instanceof ModelReconfiguredError)
   t.is((reconfigured as ModelReconfiguredError).modelId, 'm-1')
   t.is((reconfigured as ModelReconfiguredError).code, 53624)
+})
+
+test('reconstructError: an engine validation failure becomes the SDK RequestValidationFailedError', (t) => {
+  const response = createErrorResponse(
+    new InferenceRequestValidationFailedError('Media file /a.wav is too large')
+  )
+  const rebuilt = reconstructError(response)
+  t.ok(rebuilt instanceof RequestValidationFailedError, 'catchable with instanceof')
+  t.is((rebuilt as Error).message, 'Invalid request:\nMedia file /a.wav is too large')
+  t.is((rebuilt as RequestValidationFailedError).code, response.code, 'the same code')
 })
