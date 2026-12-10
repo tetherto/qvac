@@ -1,6 +1,6 @@
 import { promises as fsPromises } from 'bare-fs'
-import { isHuggingFaceHost, measureChecksum } from '@/utils/index'
-import { ChecksumUnavailableError, ChecksumValidationFailedError } from '@/errors/index'
+import { isHuggingFaceHost, verifyFile } from '@/utils/index'
+import { ChecksumUnavailableError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 
@@ -45,11 +45,11 @@ export async function verifyHttpModelFile(
   hooks?: DownloadHooks
 ): Promise<void> {
   if (hubSha256) {
-    const actual = await measureChecksum(filePath, hooks)
-    if (actual !== hubSha256) {
+    try {
+      await verifyFile(filePath, hubSha256, url, hooks)
+    } catch (error) {
       await fsPromises.unlink(filePath).catch(() => {})
-      logger.error(`❌ SHA-256 mismatch for ${url} (expected Hub ${hubSha256}, got ${actual})`)
-      throw new ChecksumValidationFailedError(url)
+      throw error
     }
     logger.info(`✅ Verified ${url} against Hugging Face Hub SHA-256`)
     return

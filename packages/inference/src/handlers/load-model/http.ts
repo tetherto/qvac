@@ -49,7 +49,7 @@ import {
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { joinWithinBase } from '@/utils/path-security'
-import { measureChecksum } from '@/utils/checksum'
+import { verifyFile } from '@/utils/checksum'
 import type { DownloadHooks, DownloadSecurityOptions } from '@/handlers/load-model/types'
 
 const logger = getEngineLogger()
@@ -710,10 +710,11 @@ export async function downloadHttpFileToPath(options: HttpFileDownloadOptions): 
     )
   }
 
-  const actualChecksum = await measureChecksum(partialPath, options.hooks)
-  if (actualChecksum !== options.expectedChecksum) {
+  try {
+    await verifyFile(partialPath, options.expectedChecksum, options.url, options.hooks)
+  } catch (error) {
     await fsPromises.unlink(partialPath).catch(() => {})
-    throw new ChecksumValidationFailedError(options.url)
+    throw error
   }
   await publishDownload(options.finalPath)
 }

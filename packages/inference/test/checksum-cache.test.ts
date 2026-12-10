@@ -105,7 +105,7 @@ test('registry cache: an existing file that is not used is reported with the rea
   t.ok(warnings.pop()?.includes(`size ${size}, expected ${size + 1}`))
 
   t.is(await validateCachedFile(file, 'model.gguf', size, wrong), null)
-  t.ok(warnings.pop()?.includes(`checksum ${digest}, expected ${wrong}`))
+  t.ok(warnings.pop()?.includes(`expected ${wrong}, got ${digest}`))
 
   const underFile = path.join(file, 'model.gguf')
   t.is(await validateCachedFile(underFile, 'model.gguf', size, digest), null)

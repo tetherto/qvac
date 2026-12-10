@@ -4,6 +4,7 @@ import path from 'bare-path'
 import { nowMs } from '@/profiling/clock'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import { type Buffer } from 'bare-buffer'
+import { ChecksumInvalidError, ChecksumValidationFailedError } from '@/errors/index'
 
 /** A SHA-256 digest as hex, either case. */
 export const SHA256_HEX = /^[0-9a-f]{64}$/i
@@ -96,4 +97,22 @@ export async function measureChecksum(filePath: string, hooks?: DownloadHooks): 
   const checksum = await calculateCachedFileChecksum(filePath)
   hooks?.addChecksumValidationTimeMs?.(nowMs() - start)
   return checksum
+}
+
+/** The digest in the lower case `measureChecksum` returns. */
+export function parseExpectedChecksum(value: string, source: string): string {
+  if (!SHA256_HEX.test(value)) throw new ChecksumInvalidError(source, value)
+  return value.toLowerCase()
+}
+
+export async function verifyFile(
+  filePath: string,
+  expected: string,
+  source: string,
+  hooks?: DownloadHooks
+): Promise<void> {
+  const actual = await measureChecksum(filePath, hooks)
+  if (actual !== expected) {
+    throw new ChecksumValidationFailedError(source, { expected, actual })
+  }
 }
