@@ -12,6 +12,7 @@
 #include <tts-cpp/moss/sound_effect.h>
 
 #include "inference-addon-cpp/Errors.hpp"
+#include "model-interface/ModuleBackendsDir.hpp"
 #include "model-interface/moss/MossSoundEffectConfig.hpp"
 #include "model-interface/moss/MossSoundEffectModel.hpp"
 
@@ -190,11 +191,11 @@ TEST(MossSoundEffectEngineOptions, ZeroThreadsKeepsEngineDefault) {
       tts_cpp::moss::SoundEffectOptions{}.n_threads);
 }
 
-TEST(MossSoundEffectEngineOptions, BackendsDirIsResolved) {
+TEST(MossSoundEffectEngineOptions, LegacyBackendsDirIsIgnored) {
   auto cfg = stubConfig();
   cfg.backendsDir = BACKENDS_ROOT;
   const auto opts = MossSoundEffectModel::toEngineOptions(cfg);
-  EXPECT_EQ(opts.backends_dir.rfind(BACKENDS_ROOT, 0), 0u);
+  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::resolveBackendsDir("").string());
 }
 
 TEST(MossSoundEffectRequest, PromptOnlyUsesModelDefaults) {

@@ -52,6 +52,7 @@ const audio8_1 = require("./lib/engines/audio8");
 const parler_1 = require("./lib/engines/parler");
 const exclusiveQueue_1 = require("./lib/exclusiveQueue");
 const jobFields_1 = require("./lib/jobFields");
+const nativeJobs_1 = require("./lib/nativeJobs");
 const pocketLifecycle_1 = require("./lib/pocketLifecycle");
 const reload_1 = require("./lib/reload");
 const sentenceStream_1 = require("./lib/sentenceStream");
@@ -89,8 +90,19 @@ class TTSGgml {
     state;
     addon;
     _job;
-    _runExclusive;
-    _exclusiveStreams = new exclusiveQueue_1.ExclusiveResponseQueue();
+    /** The one slot every synthesis entry point takes under `exclusiveRun`. */
+    _exclusive = new exclusiveQueue_1.ExclusiveResponseQueue(() => this._nativeIdle());
+    /** The native cancel the last abort started; the exclusive slot waits for it. */
+    /**
+     * An abort's native cancel and the cancelled job's last report, or null.
+     * The cancel stops whatever native job is running and the late report goes
+     * to whichever response is active, so until both are done nothing is
+     * dispatched and native reports are not routed.
+     */
+    _abortSettling = null;
+    /** The last non-Pocket reload; the next one starts after it has settled. */
+    _reloading = Promise.resolve();
+    _nativeJobs = new nativeJobs_1.NativeJobTracker();
     /** Everything resolved from the constructor options; reload rewrites parts of it. */
     _setup;
     _sentenceStream;
@@ -111,12 +123,11 @@ class TTSGgml {
         this._job = (0, infer_base_1.createJobHandler)({
             cancel: () => this._pocket ? this.cancel() : this._optionalAddon()?.cancel(),
         });
-        this._runExclusive = (0, exclusiveQueue_1.resolveExclusiveRunner)(this.exclusiveRun);
         this._lazySessionLoading = (0, setup_1.resolveDefaultLazySessionLoading)(options.lazySessionLoading);
         this._setup = (0, setup_1.resolveEngineSetup)(options);
         this._sentenceStream = new sentenceStream_1.SentenceStreamer({
-            startJob: () => this._job.start(),
-            dispatchJob: (job) => this._dispatchJob(job),
+            startJob: (signal) => this._startJob(signal),
+            dispatchJob: (job, cancelled) => this._dispatchJob(job, cancelled),
             endJob: (stats) => this._events.endJob(stats),
             failJob: (error) => this._job.fail(error),
             // Audio8 and MOSS report `tokensPerSecond` as codec frames per second,
@@ -178,34 +189,39 @@ class TTSGgml {
         this.state.weightsLoaded = true;
     }
     async run(input) {
-        await this._pocket?.waitCancel();
+        // Only Pocket waits here, so the other engines queue in call order.
+        if (this._pocket)
+            await this._pocket.waitCancel();
         this._pocket?.checkReload();
         if (input?.streamOutput === true && this._setup.engineType !== engineIds_1.ENGINE_POCKET) {
             (0, streamingSupport_1.assertSentenceStreamingAllowed)(this._setup, "run with streamOutput");
             const text = (0, sentenceStream_1.requireStreamOutputText)(input.input);
             const jobFields = (0, jobFields_1.resolveJobFields)(this._setup, input, "run");
-            const { locale, maxChunkScalars } = input;
-            return this._startStream(() => this._runStreamOrchestrator(text, { locale, maxChunkScalars }, jobFields));
+            const { locale, maxChunkScalars, signal } = input;
+            return this._startExclusive(() => this._runStreamOrchestrator(text, { locale, maxChunkScalars, signal }, jobFields));
         }
-        return this._runExclusive(() => this._runInternal(input));
+        return this._startExclusive(() => this._runInternal(input));
     }
     /**
      * Chunked streaming synthesis. Equivalent to
      * `run({ input: text, streamOutput: true, ...options })`.
      */
     async runStream(text, options = {}) {
-        await this._pocket?.waitCancel();
+        // Only Pocket waits here, so the other engines queue in call order.
+        if (this._pocket)
+            await this._pocket.waitCancel();
         this._pocket?.checkReload();
         const normalized = options == null || typeof options !== "object" ? {} : options;
         (0, parler_1.assertNoPerCallParlerCoreml)(normalized, "runStream");
         if (this._setup.engineType === engineIds_1.ENGINE_POCKET) {
-            return this._startStream(() => this._runStreamOrchestrator(text, normalized, (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream")));
+            return this._startExclusive(() => this._runStreamOrchestrator(text, normalized, (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream")));
         }
         return this.run({
             input: text,
             streamOutput: true,
             locale: normalized.locale,
             maxChunkScalars: normalized.maxChunkScalars,
+            signal: normalized.signal,
             ...((0, parler_1.pickParlerDescFields)(normalized) ?? {}),
             ...((0, audio8_1.pickAudio8VoiceFields)(normalized) ?? {}),
             ...(normalized.instruct === undefined
@@ -221,7 +237,9 @@ class TTSGgml {
      * small streamed fragments are coalesced.
      */
     async runStreaming(textStream, options = {}) {
-        await this._pocket?.waitCancel();
+        // Only Pocket waits here, so the other engines queue in call order.
+        if (this._pocket)
+            await this._pocket.waitCancel();
         this._pocket?.checkReload();
         (0, streamingSupport_1.assertSentenceStreamingAllowed)(this._setup, "runStreaming");
         const jobFields = (0, jobFields_1.resolveJobFields)(this._setup, options, "runStreaming");
@@ -234,22 +252,76 @@ class TTSGgml {
                 flushAfterMs: streamOptions.flushAfterMs,
                 sentenceDelimiter: streamOptions.sentenceDelimiter,
                 language: this._setup.config.language,
+                // An abort stops the accumulator from pulling and buffering the source.
+                signal: options?.signal,
             });
         }
-        return this._startStream(() => {
+        return this._startExclusive(() => {
             this._pocket?.checkRequest();
-            return this._sentenceStream.streamText(normalized, jobFields);
+            return this._sentenceStream.streamText(normalized, jobFields, options?.signal);
         });
     }
-    /** Streams line up behind each other under `exclusiveRun`; otherwise they start at once. */
-    _startStream(run) {
-        return this.exclusiveRun ? this._exclusiveStreams.enqueue(run) : run();
+    /**
+     * Starts a request. Under `exclusiveRun` it waits for the slot and keeps it
+     * until its response settles; otherwise it starts at once.
+     */
+    async _startExclusive(start) {
+        if (!this.exclusiveRun)
+            return start();
+        return this._exclusive.enqueue(start);
+    }
+    /**
+     * Opens the job's response. An abort fails it with the signal's reason and
+     * stops the native work it started. An already-aborted request gets a
+     * response of its own, so it never replaces the active one.
+     */
+    _startJob(signal) {
+        if (signal?.aborted) {
+            // Nothing native ever runs for it, so its cancel has nothing to stop.
+            return new infer_base_1.QvacResponse({ cancelHandler: () => Promise.resolve(), signal });
+        }
+        if (!signal)
+            return this._job.start();
+        const opened = {};
+        // Registered before the response's own listener, so it still sees the
+        // response active; the cancel runs once the response has failed.
+        const onAbort = () => {
+            const { response } = opened;
+            if (response === undefined || this._job.active !== response)
+                return;
+            const settling = Promise.resolve()
+                .then(() => this.cancel())
+                .catch((error) => this._getLogger().error("Cancelling an aborted request failed", error))
+                .then(() => this._nativeJobs.idle())
+                .then(() => {
+                if (this._abortSettling === settling)
+                    this._abortSettling = null;
+            });
+            this._abortSettling = settling;
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        const response = this._job.start({ signal });
+        opened.response = response;
+        void response
+            .await()
+            .catch(() => { })
+            .finally(() => signal.removeEventListener("abort", onAbort));
+        return response;
+    }
+    async _nativeIdle() {
+        await this._abortSettled();
+        await this._nativeJobs.idle();
+    }
+    /** Waits out every abort still cancelling its native job. */
+    async _abortSettled() {
+        while (this._abortSettling !== null)
+            await this._abortSettling;
     }
     _runStreamOrchestrator(text, options, jobFields) {
         this._pocket?.checkRequest();
         const chunks = (0, sentenceStream_1.splitSentenceChunks)(text, options, this._setup.config.language);
         this._pocket?.checkRequest();
-        return this._sentenceStream.streamChunks(chunks, jobFields);
+        return this._sentenceStream.streamChunks(chunks, jobFields, options.signal);
     }
     async _load() {
         this._getLogger().info("[TTSGgml] Language:", this._setup.config.language || "en");
@@ -281,11 +353,27 @@ class TTSGgml {
         return new tts_1.TTSInterface(binding, configuration, outputCallback);
     }
     async unload() {
-        return this._withPocketLifecycle(() => this._unloadModel());
+        if (this._pocket)
+            return this._pocket.withLifecycle(() => this._unloadModel());
+        return this._serializeLifecycle(() => this._unloadModel());
+    }
+    /**
+     * Non-Pocket reload, unload and destroy run one at a time, in call order:
+     * a teardown that overlapped a reload could otherwise finish first and let
+     * the reload install a live addon on an unloaded or destroyed instance.
+     */
+    _serializeLifecycle(action) {
+        const next = this._reloading.then(action);
+        this._reloading = next.catch(() => { });
+        return next;
     }
     async _unloadModel() {
         await this.cancel();
         this._sentenceStream.fail("Model was unloaded");
+        await this._releaseAddon();
+    }
+    /** Destroys the native instance; the wrapper is unloaded from then on. */
+    async _releaseAddon() {
         const addon = this._optionalAddon();
         try {
             if (addon)
@@ -296,14 +384,18 @@ class TTSGgml {
                 this.addon = null;
                 this.state.configLoaded = false;
                 this.state.weightsLoaded = false;
+                this._nativeJobs.reset();
             }
         }
     }
     async destroy() {
-        return this._withPocketLifecycle(async () => {
+        const teardown = async () => {
             await this._unloadModel();
             this.state.destroyed = true;
-        });
+        };
+        if (this._pocket)
+            return this._pocket.withLifecycle(teardown);
+        return this._serializeLifecycle(teardown);
     }
     async _withPocketLifecycle(action) {
         return this._pocket ? this._pocket.withLifecycle(action) : action();
@@ -313,14 +405,15 @@ class TTSGgml {
         this._pocket?.checkRequest();
         const jobFields = (0, jobFields_1.resolveJobFields)(this._setup, input, "run");
         const signal = input?.signal;
+        if (signal?.aborted) {
+            return this._startJob(signal);
+        }
         // Pocket keeps the signal to itself: the abort fails the response with
         // the caller's reason and stops native work behind the completion barrier.
         const pocketSignal = this._pocket && signal && !signal.aborted ? signal : undefined;
-        const response = this._job.start({
-            signal: pocketSignal ? undefined : signal,
-        });
-        if (signal?.aborted)
-            return response;
+        const response = (this._pocket
+            ? this._job.start({ signal: pocketSignal ? undefined : signal })
+            : this._startJob(signal));
         if (pocketSignal)
             this._pocket?.attachAbort(response, pocketSignal);
         try {
@@ -328,7 +421,7 @@ class TTSGgml {
                 type: input.type || "text",
                 input: input.input,
                 ...(jobFields ?? {}),
-            });
+            }, () => signal?.aborted === true);
         }
         catch (error) {
             this._job.fail((0, sentenceStream_1.normalizeError)(error));
@@ -338,14 +431,37 @@ class TTSGgml {
     }
     _addonOutputCallback(_addon, event, data, error) {
         this._pocket?.onNativeEvent(data, error);
-        this._events.route(event, data, error);
+        // While an abort settles, reports come from the aborted job, whose
+        // response already failed with the abort's reason.
+        if (this._abortSettling === null)
+            this._events.route(event, data, error);
+        this._nativeJobs.observe(data, error);
     }
-    async _dispatchJob(input) {
-        const addon = this._requireAddon();
-        if (this._setup.engineType === engineIds_1.ENGINE_AUDIO8 && this._sentenceStream.ctx) {
-            return addon.runJob({ ...input, streamOutput: true });
+    /**
+     * Starts the native job unless `cancelled()` reports that its request was
+     * aborted while it waited. Resolves to whether the job was started.
+     */
+    async _dispatchJob(input, cancelled = () => false) {
+        // Without exclusiveRun a request can start before an earlier one's abort
+        // has cancelled its native job; the cancel must not reach this job.
+        if (this._abortSettling !== null) {
+            const owner = this._job.active;
+            await this._abortSettled();
+            // The request may have been aborted during the wait: its abort found no
+            // native job to cancel, so starting one now would run unstoppable. It
+            // may also have been replaced by a later request, which owns the addon
+            // now; dispatching would leave that one failing with "addon is busy".
+            if (cancelled() || this._job.active !== owner)
+                return false;
         }
-        return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);
+        const addon = this._requireAddon();
+        await this._nativeJobs.track(() => {
+            if (this._setup.engineType === engineIds_1.ENGINE_AUDIO8 && this._sentenceStream.ctx) {
+                return addon.runJob({ ...input, streamOutput: true });
+            }
+            return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);
+        });
+        return true;
     }
     async warmUp(text) {
         if (this._setup.engineType !== engineIds_1.ENGINE_SUPERTONIC) {
@@ -353,11 +469,11 @@ class TTSGgml {
         }
         if (typeof text !== "string")
             throw new Error("warmUp text must be a string");
-        await this._runExclusive(async () => {
+        const response = await this._startExclusive(async () => {
             await this._job.active?.await().catch(() => { });
-            const response = await this._runInternal({ input: text, type: "warmUp" });
-            await response.await();
+            return this._runInternal({ input: text, type: "warmUp" });
         });
+        await response.await();
     }
     async cancel() {
         if (this._pocket)
@@ -370,23 +486,46 @@ class TTSGgml {
         this._getLogger().debug("Reloading addon with new configuration", newConfig);
         if (this._pocket)
             return this._pocket.reload(newConfig);
-        const parameters = (0, reload_1.applyReloadableConfig)(this._setup, newConfig);
-        await this.cancel();
-        this._sentenceStream.fail("Model was reloaded");
-        const existingAddon = this._optionalAddon();
-        if (existingAddon)
-            await existingAddon.destroyInstance();
-        const addon = this._spawnAddon(parameters);
-        this.addon = addon;
+        // One reload at a time: each one releases the addon and installs its own,
+        // and a failed one rolls the configuration back to its own snapshot, which
+        // must not undo a reload that started after it.
+        return this._serializeLifecycle(() => this._reloadModel(newConfig));
+    }
+    async _reloadModel(newConfig) {
+        if (this.state.destroyed) {
+            throw new QvacErrorAddonTTSGgml({
+                code: ERR_CODES.FAILED_TO_LOAD,
+                adds: "instance was destroyed",
+            });
+        }
+        const { parameters, restore } = (0, reload_1.prepareReload)(this._setup, newConfig);
         try {
-            await addon.activate();
+            await this.cancel();
+            this._sentenceStream.fail("Model was reloaded");
+            await this._releaseAddon();
+            const addon = this._spawnAddon(parameters);
+            this.addon = addon;
+            try {
+                await addon.activate();
+            }
+            catch (error) {
+                if (this.addon === addon)
+                    this.addon = null;
+                try {
+                    await addon.destroyInstance();
+                }
+                catch { }
+                throw error;
+            }
         }
         catch (error) {
-            if (this.addon === addon)
-                this.addon = null;
-            await addon.destroyInstance();
+            // The instance stays unloaded with the configuration that last loaded,
+            // so load() brings that back.
+            restore();
             throw error;
         }
+        this.state.configLoaded = true;
+        this.state.weightsLoaded = true;
     }
     static getModelKey(_params) {
         void _params;

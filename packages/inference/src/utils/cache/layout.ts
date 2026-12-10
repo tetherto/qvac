@@ -60,6 +60,26 @@ export function coremlBundleNameOf(location: string): string | undefined {
     : undefined
 }
 
+/**
+ * The compiled Core ML directory a source or registry path names, or
+ * `undefined` when it names anything else: a `.mlmodelc` bundle, or a folder
+ * of them written with a trailing slash. A model too large for one Core ML
+ * program ships as such a folder of chunk bundles (SDXL's UNet, FLUX.2-klein's
+ * denoiser and Qwen3 text encoder), and the diffusion addon takes the folder.
+ */
+export function coremlDirectoryOf(
+  location: string
+): { name: string; kind: 'bundle' | 'folder' } | undefined {
+  const bundleName = coremlBundleNameOf(location)
+  if (bundleName !== undefined) return { name: bundleName, kind: 'bundle' }
+  if (!/[\\/]$/.test(location)) return undefined
+  const name = location
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop()
+  return name ? { name, kind: 'folder' } : undefined
+}
+
 type BundleSpec = {
   sourceName: string
   targetSuffix: string

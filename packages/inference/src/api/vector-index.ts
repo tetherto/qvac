@@ -18,6 +18,7 @@ import {
   type VectorIndexSetStagedSearchParams,
   type VectorIndexState,
   type VectorIndexStorage,
+  type VectorIndexSyncParams,
   type VectorIndexWriteParams
 } from '@/schemas/index'
 import {
@@ -46,9 +47,7 @@ export interface VectorIndex {
   /** Vector dimensionality every added vector and query must match. */
   readonly dim: number
   /**
-   * Storage mode. Known after `createVectorIndex`. After `loadVectorIndex` it
-   * is derived from the snapshot's bit width, so 4-bit snapshots (`q4` or
-   * `turbovec-q4`) report `undefined`.
+   * Storage mode, or undefined if the snapshot provider cannot identify it.
    */
   readonly storage: VectorIndexStorage | undefined
   /** Number of live entries as of the last call that changed or reported it. */
@@ -73,9 +72,10 @@ export interface VectorIndex {
   /**
    * Turns TurboVec staged search on or off. Off on every new or loaded index.
    * On supported hosts, dimensions divisible by 32 and at least 32,768 entries
-   * use a shortlist for faster searches with lower recall. Other dimensions
-   * and v3 snapshots retain the setting but scan in full. The setting is not
-   * saved in snapshots. Rejects non-TurboVec storage or unsupported providers.
+   * use a shortlist for faster searches with lower recall. Other dimensions,
+   * `turbovec-q3` storage, and v3 snapshots retain the setting but scan in
+   * full. The setting is not saved in snapshots. Rejects non-TurboVec storage
+   * or unsupported providers.
    */
   setStagedSearch(
     params: VectorIndexSetStagedSearchParams,
@@ -161,9 +161,18 @@ export interface VectorIndex {
    * Writes a checksummed snapshot to `path`, replacing any existing file.
    * An absolute path is used as given; a relative path resolves under the
    * QVAC data directory. Load it later with `loadVectorIndex`.
+   *
+   * TurboVec accepts `durability: 'fast'` to skip disk flushes at the risk
+   * of losing the snapshot after a power failure. The default is 'durable'.
    * @returns The resolved absolute path.
    */
   write(params: VectorIndexWriteParams, options?: RPCOptions): Promise<{ path: string }>
+
+  /**
+   * Saves changes to a TurboVec snapshot and returns its absolute path.
+   * Requires a provider and snapshot format that support incremental sync.
+   */
+  sync(params: VectorIndexSyncParams, options?: RPCOptions): Promise<{ path: string }>
 
   /** Releases worker memory. Safe to call more than once. */
   dispose(options?: RPCOptions): Promise<void>
@@ -338,7 +347,20 @@ export function createVectorIndexClient(transport: typeof send) {
       },
       async write(params: VectorIndexWriteParams, options?: RPCOptions) {
         const response = await call(
-          { type: 'vectorIndex', operation: 'write', indexId, path: params.path },
+          {
+            type: 'vectorIndex',
+            operation: 'write',
+            indexId,
+            path: params.path,
+            ...(params.durability !== undefined && { durability: params.durability })
+          },
+          options
+        )
+        return { path: response.path }
+      },
+      async sync(params: VectorIndexSyncParams, options?: RPCOptions) {
+        const response = await call(
+          { type: 'vectorIndex', operation: 'sync', indexId, path: params.path },
           options
         )
         return { path: response.path }
@@ -368,7 +390,8 @@ export function createVectorIndexClient(transport: typeof send) {
           type: 'vectorIndex',
           operation: 'create',
           dim: params.dim,
-          storage: params.storage ?? DEFAULT_VECTOR_INDEX_STORAGE
+          storage: params.storage ?? DEFAULT_VECTOR_INDEX_STORAGE,
+          ...(params.threads !== undefined && { threads: params.threads })
         },
         options
       )
@@ -379,7 +402,12 @@ export function createVectorIndexClient(transport: typeof send) {
       options?: RPCOptions
     ): Promise<VectorIndex> {
       const response = await call(
-        { type: 'vectorIndex', operation: 'load', path: params.path },
+        {
+          type: 'vectorIndex',
+          operation: 'load',
+          path: params.path,
+          ...(params.threads !== undefined && { threads: params.threads })
+        },
         options
       )
       return createHandle(response)
@@ -401,7 +429,8 @@ const client = createVectorIndexClient(send)
  *
  * @param params - Index parameters
  * @param params.dim - Vector dimensionality, for example 1024 for GTE Large. TurboVec storage needs a multiple of 8 no greater than 16384.
- * @param params.storage - Storage mode from `VectorIndexStorage`; defaults to `TURBOVEC_Q4`. `TURBOVEC_Q2` halves memory again at lower recall; `F32`, `Q8`, and `Q4` are exact or generically quantised stores for dimensions TurboVec cannot hold.
+ * @param params.storage - Storage mode from `VectorIndexStorage`; defaults to `TURBOVEC_Q4`. `TURBOVEC_Q3` and `TURBOVEC_Q2` use less memory at lower recall; `F32`, `Q8`, and `Q4` are exact or generically quantised stores for dimensions TurboVec cannot hold.
+ * @param params.threads - Threads for adds and searches, from 1 to 256. Defaults to 1.
  * @param options - Optional RPC options (timeout, profiling, force new connection, etc.).
  * @returns A handle whose methods add, search, remove, snapshot, and dispose the index.
  * @throws {VectorIndexProviderUnavailableError} When no registered plugin exposes a vector index provider
@@ -431,15 +460,16 @@ export function createVectorIndex(
 }
 
 /**
- * Loads a vector index snapshot written by `VectorIndex.write()` into worker
- * memory and returns a handle to it.
+ * Loads a vector index snapshot written by `VectorIndex.write()` or
+ * `VectorIndex.sync()` into worker memory and returns a handle to it.
  *
  * The snapshot records its dimension, storage mode, and entries, so nothing
  * else needs to be supplied. Loading copies the file into memory; later
- * changes are not written back until `write()` is called again.
+ * changes are not written back until `write()` or `sync()` is called again.
  *
  * @param params - Load parameters
  * @param params.path - Snapshot path. An absolute path is used as given; a relative path resolves under the QVAC data directory, the same rule `write()` applies.
+ * @param params.threads - Threads for the loaded index, as in `createVectorIndex`; defaults to 1. Snapshots do not save a thread count.
  * @param options - Optional RPC options (timeout, profiling, force new connection, etc.).
  * @returns A handle to the loaded index.
  * @throws {VectorIndexProviderUnavailableError} When no registered plugin exposes a vector index provider

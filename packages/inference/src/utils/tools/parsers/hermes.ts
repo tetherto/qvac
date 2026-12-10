@@ -53,7 +53,7 @@ export function parseHermesFormat(text: string, tools: Tool[]): ParserResult {
 
     let callItem: unknown
     try {
-      callItem = withObjectArguments(parseHermesJson(trimmedJson))
+      callItem = withObjectArguments(parseHermesJson(trimmedJson), tools)
     } catch (error) {
       errors.push({
         code: 'PARSE_ERROR',
@@ -94,7 +94,7 @@ function recoverIncompleteHermesFrame(text: string, tools: Tool[]): ParserResult
 
   let parsed: unknown
   try {
-    parsed = withObjectArguments(parseHermesJson(candidate))
+    parsed = withObjectArguments(parseHermesJson(candidate), tools)
   } catch {
     return { matched: false, toolCalls: [], errors: [] }
   }

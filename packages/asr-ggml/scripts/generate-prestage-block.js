@@ -32,6 +32,7 @@ const WHISPER_TEST_MODEL_NAMES = {
   runAudioCtxChunkingTest: ['ggml-tiny.bin'],
   runColdStartTimingTest: ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
   runCorruptedModelTest: ['ggml-tiny.bin'],
+  runFitTest: ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
   runGpuTest: ['ggml-tiny.bin'],
   runLiveStreamSimulationTest: [],
   runLongESTest: ['ggml-tiny.bin'],

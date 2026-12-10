@@ -84,7 +84,7 @@ export function transcribe(
 ): Promise<string | TranscribeSegment[]> & { requestId: string } {
   // Client-generated id surfaced synchronously on the returned promise
   // — same shape as `loadModel` / `downloadAsset` / `completion`. The
-  // CLI cancel bridge in `qvac serve` binds `req.on('close')` to
+  // cancel bridge in `qvac-sdk serve` binds `req.on('close')` to
   // `cancel({ requestId })` immediately after the call returns so a
   // client disconnect aborts the in-flight transcription.
   const requestId = generateRequestId()

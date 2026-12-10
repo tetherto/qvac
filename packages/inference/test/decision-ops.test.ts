@@ -3,54 +3,39 @@ import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-r
 import { getRequestRegistry } from '@/runtime/request-context'
 import { decide } from '@/plugins/builtin/llamacpp-decision/ops/decide'
 import { ModelType, type DecisionResult } from '@/schemas/index'
-import type { LayaResult } from '@qvac/embed-llamacpp'
+import type { DecisionEngineResult } from '@qvac/decision-ggml'
 import {
   InferenceCancelledError,
   RequestRejectedByPolicyError,
+  RequestValidationFailedError,
   InvalidResponseError
 } from '@/errors/index'
 
 const result: DecisionResult = {
-  model: 'laya',
+  model: 'openjev',
   answers: {
-    refund: {
-      type: 'noul',
-      noul: 0.99,
-      answerConfidence: 0.99,
-      confidence: 0.99,
-      action: { actProbability: 1 }
-    }
+    route: {
+      type: 'choice',
+      choice: 'billing',
+      probabilities: { support: 0.1, billing: 0.9 },
+      confidence: 0.8
+    },
+    refund: { type: 'noul', noul: 0.99 }
   },
-  usage: {
-    inputTokens: 20,
-    outputTokens: 0,
-    stateTokens: 10,
-    stateTokensDropped: 0,
-    truncated: false,
-    truncatedQuestions: [],
-    options: { refund: { total: 2, distinct: 2, tokensPerOption: null } }
-  }
+  usage: { inputTokens: 20, outputTokens: 0 }
 }
-const nativeResult: LayaResult = {
-  model: 'laya',
+const nativeResult: DecisionEngineResult = {
+  model: 'openjev',
   answers: {
-    refund: {
-      type: 'noul',
-      noul: 0.99,
-      answer_confidence: 0.99,
-      confidence: 0.99,
-      action: { act_probability: 1 }
-    }
+    route: {
+      type: 'choice',
+      choice: 'billing',
+      probabilities: { support: 0.1, billing: 0.9 },
+      confidence: 0.8
+    },
+    refund: { type: 'noul', noul: 0.99 }
   },
-  usage: {
-    input_tokens: 20,
-    output_tokens: 0,
-    state_tokens: 10,
-    state_tokens_dropped: 0,
-    truncated: false,
-    truncated_questions: [],
-    options: { refund: { total: 2, distinct: 2, tokens_per_option: null } }
-  }
+  usage: { input_tokens: 20, output_tokens: 0 }
 }
 const questions = { refund: { type: 'noul' as const, instructions: 'Refund requested.' } }
 
@@ -64,7 +49,7 @@ function fixture(
 ) {
   registerModel(id, {
     model: { run, cancel } as unknown as AnyModel,
-    path: '/tmp/laya.gguf',
+    path: '/tmp/decision.gguf',
     config: {},
     modelType: ModelType.llamacppDecision
   })
@@ -137,33 +122,15 @@ test('decisions omit undefined addon options while preserving explicit values', 
     choice: {
       type: 'choice' as const,
       instructions: 'Which?',
-      criteria: { a: null, b: false },
-      optionOrder: undefined
+      criteria: { a: null, b: false }
     },
-    score: {
-      type: 'score' as const,
-      instructions: 'How much?',
-      criteria: [false, 0, ''],
-      optionOrder: []
-    },
-    omitted: {
-      type: 'noul' as const,
-      instructions: 'Omitted?',
-      optionOrder: undefined,
-      criteria: undefined,
-      labels: undefined
-    },
-    defaults: {
-      type: 'noul' as const,
-      instructions: 'Defaults?',
-      criteria: null,
-      labels: { false: '', true: 'yes' }
-    },
+    score: { type: 'score' as const, instructions: 'How much?', criteria: [false, 0, ''] },
+    fixed: { type: 'noul' as const, criteria: undefined },
+    nullInstructions: { type: 'noul' as const, instructions: null, criteria: null },
     partial: {
       type: 'noul' as const,
       instructions: 'Partial?',
-      criteria: { true: undefined, false: null },
-      optionOrder: [1, 0]
+      criteria: { true: undefined, false: null }
     },
     empty: {
       type: 'noul' as const,
@@ -173,50 +140,59 @@ test('decisions omit undefined addon options while preserving explicit values', 
   }
   const expectedQuestions = {
     choice: { type: 'choice', instructions: 'Which?', criteria: { a: null, b: false } },
-    score: {
-      type: 'score',
-      instructions: 'How much?',
-      criteria: [false, 0, ''],
-      option_order: []
-    },
-    omitted: { type: 'noul', instructions: 'Omitted?' },
-    defaults: {
-      type: 'noul',
-      instructions: 'Defaults?',
-      criteria: null,
-      labels: { false: '', true: 'yes' }
-    },
-    partial: {
-      type: 'noul',
-      instructions: 'Partial?',
-      criteria: { false: null },
-      option_order: [1, 0]
-    },
+    score: { type: 'score', instructions: 'How much?', criteria: [false, 0, ''] },
+    fixed: { type: 'noul' },
+    nullInstructions: { type: 'noul', instructions: null, criteria: null },
+    partial: { type: 'noul', instructions: 'Partial?', criteria: { false: null } },
     empty: { type: 'noul', instructions: 'Empty?', criteria: {} }
   }
+  const files = ['data:image/png;base64,AAAA']
   for (const state of [
     { state: { text: 'Refund', nested: [null, false, 0] } },
-    { states: ['a', 'b'] }
+    { state: null },
+    { states: ['a', null] }
   ]) {
     await decide({
       type: 'decide',
       modelId: 'decision-options',
       ...state,
-      questions: requestQuestions,
-      maxLen: undefined,
-      headMaxLen: 128
+      questions: requestQuestions
     })
-    t.alike(input, { ...state, questions: expectedQuestions, head_max_len: 128 })
+    t.alike(input, { ...state, questions: expectedQuestions })
     await decide({
       type: 'decide',
       modelId: 'decision-options',
       ...state,
       questions: requestQuestions,
-      maxLen: 512,
-      headMaxLen: undefined
+      files
     })
-    t.alike(input, { ...state, questions: expectedQuestions, max_len: 512 })
+    t.alike(input, { ...state, questions: expectedQuestions, files })
   }
+})
+
+test('decisions report a request the model rejects as a validation failure', async (t) => {
+  let calls = 0
+  fixture(t, 'decision-rejected', async () => {
+    calls++
+    if (calls === 1) {
+      throw Object.assign(new Error('too many options'), { code: 'DECISION_INVALID_REQUEST' })
+    }
+    if (calls === 2) throw new Error('llama_decode failed')
+    return { await: async () => [nativeResult] }
+  })
+  const request = {
+    type: 'decide' as const,
+    modelId: 'decision-rejected',
+    state: 'Refund',
+    questions
+  }
+  const rejected = await decide(request).catch((error: unknown) => error)
+  t.ok(rejected instanceof RequestValidationFailedError, 'coded rejection maps to validation')
+  t.ok(String((rejected as Error).message).includes('too many options'), 'keeps the reason')
+  const failed = await decide(request).catch((error: unknown) => error)
+  t.absent(failed instanceof RequestValidationFailedError, 'other failures pass through')
+  t.is((failed as Error).message, 'llama_decode failed')
+  t.alike((await decide(request)).result, result, 'the model recovers after both failures')
 })
 
 test('decisions reject malformed addon responses and release the model slot after failure', async (t) => {
@@ -250,7 +226,7 @@ function gatedFixture(t: TestContext, id: string) {
       starts.push(input)
       return {
         await: () =>
-          new Promise<LayaResult[]>((resolve) => {
+          new Promise<DecisionEngineResult[]>((resolve) => {
             finish = () => resolve([nativeResult])
           })
       }
@@ -330,7 +306,7 @@ test('decisions bound the waiting queue without interrupting admitted requests',
       return {
         await: () =>
           starts === 1
-            ? new Promise<LayaResult[]>((resolve) => {
+            ? new Promise<DecisionEngineResult[]>((resolve) => {
                 finish = () => resolve([nativeResult])
               })
             : Promise.resolve([nativeResult])
@@ -367,7 +343,7 @@ test('decisions bound the waiting queue without interrupting admitted requests',
 })
 
 test('decisions cancel the owning job, admit the next queued call, and allow recovery', async (t) => {
-  let finish: (value: LayaResult[]) => void = () => {}
+  let finish: (value: DecisionEngineResult[]) => void = () => {}
   let started: () => void = () => {}
   const running = new Promise<void>((resolve) => {
     started = resolve
@@ -379,7 +355,7 @@ test('decisions cancel the owning job, admit the next queued call, and allow rec
     async () => ({
       await: () => {
         started()
-        return new Promise<LayaResult[]>((resolve) => {
+        return new Promise<DecisionEngineResult[]>((resolve) => {
           finish = resolve
         })
       }
@@ -415,7 +391,7 @@ test('decisions cancel the owning job, admit the next queued call, and allow rec
 })
 
 test('decisions hold the model slot until pending native cancellation settles', async (t) => {
-  let finishOutput: (value: LayaResult[]) => void = () => {}
+  let finishOutput: (value: DecisionEngineResult[]) => void = () => {}
   let rejectOutput: (error: Error) => void = () => {}
   let finishCancel: () => void = () => {}
   const cancellation = new Promise<void>((resolve) => {
@@ -436,7 +412,7 @@ test('decisions hold the model slot until pending native cancellation settles', 
     'decision-pending-cancel',
     async () => ({
       await: () =>
-        new Promise<LayaResult[]>((resolve, reject) => {
+        new Promise<DecisionEngineResult[]>((resolve, reject) => {
           finishOutput = resolve
           rejectOutput = reject
           starts++

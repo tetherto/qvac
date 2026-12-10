@@ -5,6 +5,7 @@ import path from 'bare-path'
 
 import { generateShortHash } from '@/utils/formatting'
 import { callEngineFit } from '@/model-fit/run/engine'
+import { processLiveness } from '@/model-fit/run/liveness'
 import type { AddonFit, FitProbeRequest } from '@/model-fit/run/engine'
 
 /**
@@ -94,23 +95,12 @@ function mark(file: string): void {
   fs.writeFileSync(file, '')
 }
 
-/**
- * A marker with this process's pid is from an earlier process that had the
- * same pid, since this one holds no fit of the request. `EPERM` means the
- * process exists under another user.
- */
-function isAlive(pid: number): boolean {
-  if (pid === os.pid()) return false
-  try {
-    os.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as { code?: unknown }).code === 'EPERM'
-  }
-}
-
 /** `.running` markers of this request whose process is gone or that have expired. */
-function unfinishedFits(stateDir: string, probe: FitProbeRequest): string[] {
+function unfinishedFits(
+  stateDir: string,
+  probe: FitProbeRequest,
+  isAlive: (pid: number) => boolean
+): string[] {
   let names: string[]
   try {
     names = fs.readdirSync(stateDir) as string[]
@@ -206,7 +196,9 @@ export async function runFit(
   probe: FitProbeRequest,
   options: RunFitOptions = {}
 ): Promise<FitRunResult> {
-  if (options.signal?.aborted === true) {
+  // Read afresh each time: the signal can abort across the awaits below.
+  const cancelled = () => options.signal?.aborted === true
+  if (cancelled()) {
     return unknown('cancelled', 'Fit was cancelled')
   }
 
@@ -216,6 +208,11 @@ export async function runFit(
   }
 
   const stateDir = await resolveStateDir(options.stateDir)
+  const isAlive = await processLiveness(stateDir)
+  // A cancel that lands while the markers are read must not start the fitter.
+  if (cancelled()) {
+    return unknown('cancelled', 'Fit was cancelled')
+  }
   const crashed = crashedMarkerPath(stateDir, probe)
   const suspect = suspectMarkerPath(stateDir, probe)
   const held = inFlight.get(key) ?? 0
@@ -225,7 +222,7 @@ export async function runFit(
       if (exists(marker) && expired(marker)) remove(marker)
     }
 
-    const unfinished = unfinishedFits(stateDir, probe)
+    const unfinished = unfinishedFits(stateDir, probe, isAlive)
     if (exists(crashed) || (unfinished.length > 0 && exists(suspect))) {
       try {
         // Rewriting an existing marker would restart its TTL on every load.

@@ -46,6 +46,10 @@ if(NOT BUILD_FUZZING)
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ModelFit.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseHead.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
   )
 
   target_sources(
