@@ -59,8 +59,8 @@ jobs:
     concurrency:
       group: sdk-perf-${{ matrix.os }}-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
       cancel-in-progress: false
-    # Setup ~15 min, 12 rounds ~25 min.
-    timeout-minutes: 90
+    # Setup ~20 min, 12 rounds of Node, Bare and Python ~35 min.
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -85,11 +85,15 @@ jobs:
         with:
           node-version: "22"
 
+      - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          python-version: "3.10"
+
       - name: Install both arms
         env:
           CANDIDATE: ${{ matrix.check == 'aa' && (inputs.baseline || 'latest') || 'local' }}
         run: |
-          node perf/setup.mjs --baseline "$BASELINE" --candidate "$CANDIDATE"
+          node perf/setup.mjs --baseline "$BASELINE" --candidate "$CANDIDATE" --python
           node perf/models-plan.mjs --cache-root src/packages/sdk-e2e/.qvac-cache --out "$RUNNER_TEMP/perf-models.json"
 
       # Restore only; a model the cache lacks downloads in the discarded warm-up round.
@@ -105,7 +109,7 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
         run: |
-          node perf/run.mjs
+          node perf/run.mjs --runtimes node,bare,python
           if [ "$CHECK" = aa ]; then node perf/report.mjs; else node perf/report.mjs --accepted perf/accepted.json; fi
 
       - name: Summary
