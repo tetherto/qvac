@@ -28,6 +28,15 @@ do {
     check("two-way stream on a missing model", error.kind != nil, "\(error.name)")
 }
 
+do {
+    let session = client.speech.transcribeSession(modelId: "missing")
+    session.end()
+    for try await _ in session {}
+    check("streaming session on a missing model", false, "ended without an error")
+} catch let error as QvacError {
+    check("streaming session on a missing model", error.kind != nil, "\(error.name)")
+}
+
 let capabilities = try await client.system.runtimeCapabilities()
 check("runtime capabilities", !capabilities.capabilities.isEmpty, "\(capabilities.capabilities.count) contracts")
 

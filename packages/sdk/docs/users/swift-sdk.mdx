@@ -140,10 +140,15 @@ written as a Swift literal.
 | `client.completion` | completion runs and tool orchestration |
 | `client.embeddings` | single and batch embeddings |
 | `client.translation` | translation runs and cancellation |
-| `client.speech` | transcription and text-to-speech, buffered and streaming |
-| `client.bci` | buffered and streaming BCI transcription |
+| `client.speech` | transcription and text-to-speech, buffered and as streaming sessions |
+| `client.bci` | BCI transcription, buffered and as a streaming session |
 | `client.vision` | OCR and classification |
 | `client.media` | audio, diffusion, video, upscale, and world runs |
+| `client.vla` | vision-language-action hyperparameters, runs, and embodiments |
+| `client.training` | fine-tuning with progress, its state, pausing, and cancelling |
+| `client.registry` | model registry list, search, and lookup |
+| `client.plugins` | plugin handler calls, single and streaming |
+| `client.logs` | model, SDK server, and all worker logs |
 | `client.system` | pause, resume, state, system resources, runtime capabilities, and cache deletion |
 | `client.cancel` | cancellation by request id or by model |
 | `client.withDeadline` | a client whose requests carry deadlines |
@@ -173,6 +178,20 @@ direction it was loaded with, or `.llm(to:from:context:)` for a language model:
 
 ```swift
 let french = try await client.translation.run(modelId: llmId, text: "Hello", engine: .llm(to: "fr")).text()
+```
+
+A streaming session takes its input as it arrives: `write` each chunk, `end()`
+when there is no more, and iterate the session for its events. A transcription
+yields `.text` or `.segment`, and `.vad` and `.endOfTurn` when it asks for VAD
+events; a synthesis takes text and yields audio frames:
+
+```swift
+let session = client.speech.transcribeSession(modelId: whisperId, emitVadEvents: true)
+try session.write(audioChunk)
+session.end()
+for try await event in session {
+    if case .text(let text) = event { print(text) }
+}
 ```
 
 `withDeadline(queueMs:idleMs:runMs:loadMs:)` returns a client whose requests

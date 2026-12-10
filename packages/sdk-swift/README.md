@@ -144,7 +144,9 @@ answers. A `JSONValue`, such as a model config or a tool's result, can be
 written as a Swift literal.
 
 The other groups are `client.embeddings`, `client.translation`, `client.speech`,
-`client.vision`, `client.bci`, `client.media`, `client.system` and `client.raw`.
+`client.vision`, `client.bci`, `client.media`, `client.vla`, `client.training`,
+`client.registry`, `client.plugins`, `client.logs`, `client.system` and
+`client.raw`.
 
 Audio, image and neural inputs are a `QvacDataInput`: `.file(url)` or
 `.data(bytes)`. The worker reads a file from disk, except for classification,
@@ -170,6 +172,33 @@ direction it was loaded with, or `.llm(to:from:context:)` for a language model:
 ```swift
 let french = try await client.translation.run(modelId: llmId, text: "Hello", engine: .llm(to: "fr")).text()
 ```
+
+## Streaming sessions
+
+`speech.transcribeSession`, `bci.transcribeSession` and `speech.synthesizeSession`
+open a two-way stream: `write` input as it arrives, `end()` when there is no more,
+and iterate the session for its events:
+
+```swift
+let session = client.speech.transcribeSession(modelId: whisperId, emitVadEvents: true)
+Task {
+    for await chunk in microphone { try session.write(chunk) }
+    session.end()
+}
+for try await event in session {
+    switch event {
+    case .text(let text): print(text)
+    case .vad(let vad): print("speaking: \(vad.speaking)")
+    case .endOfTurn, .segment: break
+    }
+}
+```
+
+A transcription yields `.text`, or `.segment` when it asks for `metadata`, and
+`.vad` and `.endOfTurn` when it asks for VAD events or a Parakeet streaming
+config. A synthesis takes text, such as a completion's tokens, and yields each
+audio frame, the final `done` frame included. `stats` holds the last stats the
+worker sent, `close()` stops both directions, and a session can be iterated once.
 
 ## Cancelling, deadlines and caches
 
@@ -316,7 +345,7 @@ the package.
 Run the unit tests with `swift test` from `packages/sdk-swift`.
 
 The smoke app in `Smoke/` starts a real worker on macOS with the default home
-directory, makes request-reply calls, a two-way stream, a call with a deadline
+directory, makes request-reply calls, two-way streams, a call with a deadline
 and calls through a caller session, and shuts the worker down. It needs
 `packages/sdk` built. From `packages/sdk-swift`:
 
