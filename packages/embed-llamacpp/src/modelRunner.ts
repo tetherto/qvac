@@ -21,6 +21,7 @@ export type MappedModelEvent<Output> =
 export interface ModelConfigurationParams<Config> {
   path: string;
   config: Config;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
 }
 
@@ -112,7 +113,7 @@ export abstract class ModelRunner<
   private readonly _run: RunExclusive;
   private _hasActiveResponse: boolean;
 
-  /** Names the model in log messages, e.g. "Laya". */
+  /** Names the model in log messages, e.g. "Rerank". */
   protected abstract readonly _modelName: string;
 
   constructor({ files, config = {} as Config, logger = null, opts = {} }: ModelRunnerArgs<Config>) {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
 import { sessionGrantSchema } from '@/schemas/session-grants'
+import { sessionLimitsSchema } from '@/schemas/session'
 
 export const mintSessionTokenRequestSchema = z
   .object({
@@ -15,7 +16,10 @@ export const mintSessionTokenRequestSchema = z
       'Permissions of the session the token opens, in the form `openSession` takes. Required: a ' +
         'token never opens an unrestricted session. An empty list allows only operations that ' +
         'need no permission.'
-    )
+    ),
+    limits: sessionLimitsSchema
+      .optional()
+      .describe('Limits on the requests of the session the token opens. Unlimited when omitted.')
   })
   .extend(sessionScopedRequestSchema.shape)
 

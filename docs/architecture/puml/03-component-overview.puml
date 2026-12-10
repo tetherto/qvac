@@ -6,7 +6,7 @@ skinparam wrapWidth 160
 title QVAC SDK Family - Internal Components
 
 Container_Boundary(host_side, "Host") {
-    Component(api, "Public API", "TypeScript / Python / Kotlin", "Model, inference, and vector index operations")
+    Component(api, "Public API", "TypeScript / Python / Kotlin / Swift", "Model, inference, and vector index operations")
     Component(rpc_client, "RPC Adapter", "bare-rpc / bare-stow host", "Connects over framed IPC")
 }
 

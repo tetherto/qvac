@@ -47,12 +47,13 @@ makes the files disagree.
 Step 2 when that floor is a patch.
 
 The SDK is the consumer-facing full notes. `--package=sdk` also scans
-`packages/inference`, `packages/sdk-python` and `packages/sdk-kotlin`
-(`CHANGELOG_EXTRA_SCAN_DIRS` in `scripts/sdk/package-paths.cjs`). The Python
-client (`tetherto-qvac-sdk`) and the Kotlin client (`io.tether:qvac-sdk-kotlin`
-and the `io.tether:qvac-sdk-android` AARs) ship at the SDK's version and have
-no changelog of their own; their PRs land in the SDK notes, and their release
-artifacts attach to the SDK's GitHub release, whose body is
+`packages/inference`, `packages/sdk-python`, `packages/sdk-kotlin` and
+`packages/sdk-swift` (`CHANGELOG_EXTRA_SCAN_DIRS` in
+`scripts/sdk/package-paths.cjs`). The Python client (`tetherto-qvac-sdk`), the
+Kotlin client (`io.tether:qvac-sdk-kotlin` and the `io.tether:qvac-sdk-android`
+AARs) and the Swift client (the `tetherto/qvac-sdk-swift` package) ship at the
+SDK's version and have no changelog of their own; their PRs land in the SDK
+notes, and their release artifacts attach to the SDK's GitHub release, whose body is
 `packages/sdk/CHANGELOG.md`. The inference changelog is the engine-only slice
 of that same set. A patch on either side is one release of its own.
 
@@ -203,20 +204,21 @@ source. Every user-facing add, remove, or rename in that diff must appear in
 `--update-root-changelog` only — do not re-run a full generate. New public
 exports under an older umbrella PR still get their own `api.md` example.
 
-**`--package=sdk` also audits the clients.** The Python and Kotlin clients are
+**`--package=sdk` also audits the clients.** The Python, Kotlin and Swift clients are
 built from the same commit as `@qvac/sdk`, so `$LAST` is their floor too. Their
 hand-written code is in git; their generated types are made at build time from
 the SDK's schemas, so the schemas' diff is theirs as well:
 
 ```bash
-git diff "$LAST" HEAD -- packages/sdk-python packages/sdk-kotlin
+git diff "$LAST" HEAD -- packages/sdk-python packages/sdk-kotlin packages/sdk-swift
 git diff "$LAST" HEAD -- packages/sdk/src/schemas packages/inference/src/schemas packages/sdk/scripts/contract
 ```
 
 Changes to a client's public surface (Python wrappers and literals, Kotlin
-client classes, and the generated types a schema change reshapes) go in
-`api.md` and `breaking.md` under a `### Python client` / `### Kotlin client`
-heading, with the example in that language. A generated type whose shape
+client classes, the Swift friendly API, and the generated types a schema change
+reshapes) go in `api.md` and `breaking.md` under a `### Python client` /
+`### Kotlin client` / `### Swift client` heading, with the example in that
+language. A generated type whose shape
 changes (an enum that becomes a string, a renamed request field) is breaking
 for that client even when the JS API only gained an option. Skip a client whose
 own diff is tests, CI or build files only and whose types no schema change
@@ -242,8 +244,9 @@ Skip backmerges, automated bumps, and entries that only repeat a previous
 release. Models body stays concise; the full constant lists live in `models.md`
 and in the LLM `### Added` / `### Removed` blocks.
 
-For `--package=sdk`, the Python and Kotlin client entries from the audit keep
-their `### Python client` / `### Kotlin client` headings under Breaking Changes
+For `--package=sdk`, the Python, Kotlin and Swift client entries from the audit
+keep their `### Python client` / `### Kotlin client` / `### Swift client`
+headings under Breaking Changes
 and New APIs, so a reader of one client finds its changes in one place.
 
 After writing the file, rebuild the root aggregate so
@@ -361,7 +364,7 @@ node .agents/skills/qv-sdk-inference-version/scripts/set-inference-version.mjs -
 
 `<x.y.z>` is the `@qvac/inference` version this release ships against, already
 published. Include the `packages/sdk-kotlin/package.json` repin in the release
-commit. The Python and Kotlin clients do not get their own changelogs — history
+commit. The Python, Kotlin and Swift clients do not get their own changelogs — history
 lives in `packages/sdk/CHANGELOG.md`.
 
 ### Step 8: Pin the documentation line of the version being released
@@ -488,7 +491,7 @@ Before completing:
 - [ ] Generated markdown is prettier-clean with **prettier-config-holepunch** resolved (never `--no-config`; do not `npm install` against unpublished lockstep deps)
 - [ ] announcement-post.txt generated (mandatory, gitignored)
 - [ ] Published-version audit done: `npm view "$PKG@<base-version>" gitHead` vs HEAD under `getPackageDir(<slug>)` (`$DIR`, not `package.json`) matches `api.md` / `breaking.md` / `models.md`
-- [ ] When `--package=sdk`: the same diff over `packages/sdk-python` and `packages/sdk-kotlin` is reflected under `### Python client` / `### Kotlin client` in `api.md` / `breaking.md` and in `CHANGELOG_LLM.md`; a client's first release gets a first-release section
+- [ ] When `--package=sdk`: the same diff over `packages/sdk-python`, `packages/sdk-kotlin` and `packages/sdk-swift` is reflected under `### Python client` / `### Kotlin client` / `### Swift client` in `api.md` / `breaking.md` and in `CHANGELOG_LLM.md`; a client's first release gets a first-release section
 - [ ] `models.md` is the full added/removed set (inline `CHANGELOG.md` may still use `(and N more)`); catalog-as-API removals are in `breaking.md`
 - [ ] NOTICE updated; JS section not emptied by a failed install
 - [ ] When `--package=sdk`: `qv-sdk-inference-version` run (engine version published, sdk version and `@qvac/inference` range sharing a major.minor, `packages/sdk-kotlin` repinned to the sdk version)

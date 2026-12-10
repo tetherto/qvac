@@ -84,7 +84,7 @@ export const CAPABILITY_CONTRACTS = Object.freeze({
   translation: contract('translation', ['translate']),
   embedding: contract('embedding', ['embed', 'embedBatch']),
   reranking: contract('reranking', ['rerank']),
-  decision: contract('decision', ['decide']),
+  decision: contract('decision', ['decide'], [], 2),
   classification: contract('classification', ['classify']),
   transcription: contract('transcription', ['transcribe'], ['transcribeStream']),
   bciTranscription: contract('bci-transcription', ['bciTranscribe'], ['bciTranscribeStream']),

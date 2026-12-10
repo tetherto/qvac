@@ -1206,6 +1206,9 @@ importers:
 
   packages/inference:
     dependencies:
+      '@noble/hashes':
+        specifier: ^2.0.1
+        version: 2.5.0
       '@qvac/error':
         specifier: ^0.1.1
         version: 0.1.1
@@ -1266,6 +1269,9 @@ importers:
       bare-zlib:
         specifier: ^1.4.0
         version: 1.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
       compact-encoding:
         specifier: ^3.3.0
         version: 3.3.0
@@ -1287,6 +1293,9 @@ importers:
       jsonrepair:
         specifier: ^3.15.0
         version: 3.15.0
+      path-browserify:
+        specifier: ^1.0.1
+        version: 1.0.1
       semver:
         specifier: ^7.8.5
         version: 7.8.5
@@ -1312,6 +1321,9 @@ importers:
       '@qvac/classification-ggml':
         specifier: ^0.46.0
         version: link:../classification-ggml
+      '@qvac/decision-ggml':
+        specifier: ^0.2.0
+        version: link:../decision-ggml
       '@qvac/decoder-audio':
         specifier: ^0.9.0
         version: link:../decoder-audio
@@ -1320,7 +1332,7 @@ importers:
         version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.63.0
-        version: link:../embed-llamacpp
+        version: 0.63.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/ggml-rpc-server':
         specifier: ^0.15.0
         version: link:../ggml-rpc-server
@@ -1328,7 +1340,7 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: ^0.79.0
+        specifier: 0.79.0
         version: link:../llm-llamacpp
       '@qvac/ocr-ggml':
         specifier: ^0.39.0
@@ -1344,7 +1356,7 @@ importers:
         version: link:../turbovec-ggml
       '@qvac/vla-ggml':
         specifier: ^0.42.0
-        version: link:../vla-ggml
+        version: 0.42.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@types/brittle':
         specifier: ^3.5.0
         version: 3.5.0
@@ -2125,6 +2137,9 @@ importers:
       '@qvac/classification-ggml':
         specifier: ^0.46.0
         version: link:../classification-ggml
+      '@qvac/decision-ggml':
+        specifier: ^0.2.0
+        version: link:../decision-ggml
       '@qvac/decoder-audio':
         specifier: ^0.9.0
         version: link:../decoder-audio
@@ -2133,7 +2148,7 @@ importers:
         version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.63.0
-        version: link:../embed-llamacpp
+        version: 0.63.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/error':
         specifier: ^0.1.1
         version: 0.1.1
@@ -2147,7 +2162,7 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: ^0.79.0
+        specifier: 0.79.0
         version: link:../llm-llamacpp
       '@qvac/logging':
         specifier: ^0.1.0
@@ -2166,7 +2181,7 @@ importers:
         version: link:../turbovec-ggml
       '@qvac/vla-ggml':
         specifier: ^0.42.0
-        version: link:../vla-ggml
+        version: 0.42.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-abort-controller:
         specifier: ^1.0.0
         version: 1.1.2
@@ -2230,6 +2245,9 @@ importers:
       corestore:
         specifier: ^7.4.5
         version: 7.11.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
+      events:
+        specifier: ^3.3.0
+        version: 3.3.0
       expo-build-properties:
         specifier: '>=58.0.0'
         version: 58.0.12(expo@58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3))
@@ -2312,9 +2330,9 @@ importers:
       chromadb:
         specifier: ^3.0.14
         version: 3.5.0
-      events:
-        specifier: ^3.3.0
-        version: 3.3.0
+      esbuild:
+        specifier: ^0.27.0
+        version: 0.27.7
       expo:
         specifier: ^58.0.23
         version: 58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1))(react@19.2.8)(supports-color@8.1.1)(typescript@5.9.3)
@@ -2376,7 +2394,7 @@ importers:
         specifier: ^8.5.2
         version: 8.5.2(@types/node@25.9.5)
       '@qvac/rag':
-        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0
+        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0 || ^0.14.0
         version: link:../rag
       '@qvac/sdk':
         specifier: ^0.26.0
@@ -5195,6 +5213,10 @@ packages:
       '@emnapi/core': ^1.7.1
       '@emnapi/runtime': ^1.7.1
 
+  '@noble/hashes@2.5.0':
+    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
+    engines: {node: '>= 20.19.0'}
+
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
     engines: {node: '>= 8'}
@@ -5778,6 +5800,19 @@ packages:
 
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
+    deprecated: '@qvac/diagnostics is no longer maintained and has been removed from the QVAC monorepo. QVAC packages no longer depend on it.'
+
+  '@qvac/embed-llamacpp@0.63.0':
+    resolution: {integrity: sha512-FcuYs+gy3dIA+tKf/51VA5XquDjKo2kCzKEEwy9zuW4XWMqe4geEs54IH9UMVLKTK2bOalp5E+5E58KTitEs6g==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.38.0
+      '@qvac/fabric-ios': ^0.38.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@qvac/error@0.1.1':
     resolution: {integrity: sha512-Xv7p1wnC/JmsKimGrkvXlcq+AHsG1r33f+uayANuEYe5ThFi+FR3txnN2UPjulwBdDorEnger9/+9ftShAFOAw==}
@@ -5829,6 +5864,18 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@qvac/fabric@0.38.0':
+    resolution: {integrity: sha512-nqalihngtjE12zl2EPhxwOnruorBWZjsJd3awqWCmjrA6WAdC2ScVOv9mKZJJPYe9ePcUJ+JzPcVvl4d41oyAg==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': 0.38.0
+      '@qvac/fabric-ios': 0.38.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
   '@qvac/infer-base@0.4.2':
     resolution: {integrity: sha512-Vm5V/3a0oMBdxjfUpZxXrV+xRMLHeXrnKjKwOJSh+y85nRi7Ux+8Iakj4QAsfbrsERWkSTxUQM34KlE9Rb4PdA==}
 
@@ -5868,6 +5915,18 @@ packages:
 
   '@qvac/registry-schema@0.3.0':
     resolution: {integrity: sha512-U5+oNXh34ngCnyTRCf1cjSjZcoacM3xixsPTwXv7jTQQUdvtEownb3mb+nClb7nEc/SlJDffPEy5kFj5D2Zxjg==}
+
+  '@qvac/vla-ggml@0.42.0':
+    resolution: {integrity: sha512-zDfEQNbCv69ZAmaz/SvrpPXlYcXhfy1klogeHfIZCnmx4rrvmwiPhYj4l+GmCMXRiBxD4Hb9H4c9pKgT62qf/Q==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.38.0
+      '@qvac/fabric-ios': ^0.38.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@react-native/asset-utils@0.88.1':
     resolution: {integrity: sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==}
@@ -9272,6 +9331,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
@@ -11280,6 +11340,9 @@ packages:
 
   passive-core-watcher@1.0.1:
     resolution: {integrity: sha512-Fv9xkrCp5a+ItfWg1qgFp1+WjEdnJ67CtX+1VwaifIVT+9fla/EXLVP7TjXAodsOa9TwJ0YCl5erN3ewGS9KMg==}
+
+  path-browserify@1.0.1:
+    resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
 
   path-exists@4.0.0:
     resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
@@ -15967,6 +16030,8 @@ snapshots:
       '@tybys/wasm-util': 0.10.3
     optional: true
 
+  '@noble/hashes@2.5.0': {}
+
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -16630,6 +16695,21 @@ snapshots:
       which-runtime: 1.4.0
     optional: true
 
+  '@qvac/embed-llamacpp@0.63.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)':
+    dependencies:
+      '@qvac/fabric': 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.38.0
+      '@qvac/fabric-darwin-arm64': 0.38.0
+      '@qvac/fabric-darwin-x64': 0.38.0
+      '@qvac/fabric-ios': 0.38.0
+      '@qvac/fabric-linux-arm64': 0.38.0
+      '@qvac/fabric-linux-x64': 0.38.0
+      '@qvac/fabric-win32-x64': 0.38.0
+
   '@qvac/error@0.1.1': {}
 
   '@qvac/fabric-android-arm64@0.38.0': {}
@@ -16657,6 +16737,16 @@ snapshots:
 
   '@qvac/fabric-win32-x64@0.38.0':
     optional: true
+
+  '@qvac/fabric@0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)':
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.38.0
+      '@qvac/fabric-darwin-arm64': 0.38.0
+      '@qvac/fabric-darwin-x64': 0.38.0
+      '@qvac/fabric-ios': 0.38.0
+      '@qvac/fabric-linux-arm64': 0.38.0
+      '@qvac/fabric-linux-x64': 0.38.0
+      '@qvac/fabric-win32-x64': 0.38.0
 
   '@qvac/infer-base@0.4.2(bare-abort-controller@1.1.2)':
     dependencies:
@@ -16834,6 +16924,27 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
+
+  '@qvac/vla-ggml@0.42.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.38.0
+      '@qvac/fabric-darwin-arm64': 0.38.0
+      '@qvac/fabric-darwin-x64': 0.38.0
+      '@qvac/fabric-ios': 0.38.0
+      '@qvac/fabric-linux-arm64': 0.38.0
+      '@qvac/fabric-linux-x64': 0.38.0
+      '@qvac/fabric-win32-x64': 0.38.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
 
   '@react-native/asset-utils@0.88.1': {}
 
@@ -25804,6 +25915,8 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
+
+  path-browserify@1.0.1: {}
 
   path-exists@4.0.0: {}
 
