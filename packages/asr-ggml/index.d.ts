@@ -2,10 +2,10 @@ import QvacLogger = require("@qvac/logging");
 import { type QvacResponse } from "@qvac/infer-base";
 import { QvacErrorAddonASRGgml } from "./lib/error";
 import { assessFit as assessFitImpl, type AsrFitDevice, type AsrFitRequest, type AsrFitResult, type AsrFitStats, type AsrFitStatus, type AsrFitUnknownReason, type MossTranscribeFitRequest, type ParakeetFitRequest, type WhisperFitRequest } from "./lib/fit";
-import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
+import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type CoremlPrewarmResult, type CoremlReport, type CoremlSidecarStatus, type CoremlStatus, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrNativeInterface, EngineType } from "./engines/types";
 import { type VadParams, type WhisperConfig, type WhisperEngineConfig, type WhisperStreamingOptions } from "./engines/whisper/driver";
-import { type ParakeetConfig, type ParakeetEngineConfig, type ParakeetStreamingRunConfig, type ParakeetSpeakerAttributionConfig as ParakeetSpeakerAttributionConfigShape } from "./engines/parakeet/driver";
+import { type CoremlPrewarmOptions, type ParakeetConfig, type ParakeetCoremlOptions, type ParakeetEngineConfig, type ParakeetStreamingRunConfig, type ParakeetSpeakerAttributionConfig as ParakeetSpeakerAttributionConfigShape } from "./engines/parakeet/driver";
 import { type MossTranscribeConfig, type MossTranscribeEngineConfig, type MossTranscribeRunOptions } from "./engines/moss/driver";
 type ASRGgmlConfig = WhisperEngineConfig | ParakeetEngineConfig | MossTranscribeEngineConfig;
 interface ASRGgmlOptions {
@@ -85,6 +85,21 @@ declare class ASRGgml {
     getEngineType(): EngineType;
     getBackendInfo(): BackendInfo | null;
     /**
+     * Parakeet: the Core ML status of the loaded model, and of its
+     * speaker-attribution diarizer when one is configured, as the engine
+     * reports it. `null` before `load()` resolves, after `unload()`, and on the
+     * Whisper and MOSS-Transcribe engines.
+     */
+    getCoremlStatus(): CoremlReport<CoremlStatus> | null;
+    /**
+     * Parakeet: requests Core ML sidecars as a prewarm group (`scope`, default
+     * `"all"`) and, with `wait`, settles once each is ready or has failed.
+     * Resolves with each engine's group result; `success` is true when every
+     * sidecar reached ready, or when there was nothing to prepare. Rejects with
+     * `NOT_SUPPORTED` on the Whisper and MOSS-Transcribe engines.
+     */
+    coremlPrewarm(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
+    /**
      * The native interface owned by the engine driver, or `undefined` before
      * `load()`. As in both pre-merge packages it is NOT cleared by `unload()` —
      * the interface object outlives its native instance and reports `IDLE`.
@@ -159,6 +174,12 @@ type AsrFitUnknownReasonShape = AsrFitUnknownReason;
 type MossTranscribeFitRequestShape = MossTranscribeFitRequest;
 type ParakeetFitRequestShape = ParakeetFitRequest;
 type WhisperFitRequestShape = WhisperFitRequest;
+type ParakeetCoremlOptionsShape = ParakeetCoremlOptions;
+type CoremlPrewarmOptionsShape = CoremlPrewarmOptions;
+type CoremlStatusShape = CoremlStatus;
+type CoremlSidecarStatusShape = CoremlSidecarStatus;
+type CoremlPrewarmResultShape = CoremlPrewarmResult;
+type CoremlReportShape<T> = CoremlReport<T>;
 declare namespace ASRGgml {
     type EngineType = EngineTypeShape;
     type ASRGgmlOptions = ASRGgmlOptionsShape;
@@ -202,6 +223,12 @@ declare namespace ASRGgml {
     type MossTranscribeFitRequest = MossTranscribeFitRequestShape;
     type ParakeetFitRequest = ParakeetFitRequestShape;
     type WhisperFitRequest = WhisperFitRequestShape;
+    type ParakeetCoremlOptions = ParakeetCoremlOptionsShape;
+    type CoremlPrewarmOptions = CoremlPrewarmOptionsShape;
+    type CoremlStatus = CoremlStatusShape;
+    type CoremlSidecarStatus = CoremlSidecarStatusShape;
+    type CoremlPrewarmResult = CoremlPrewarmResultShape;
+    type CoremlReport<T> = CoremlReportShape<T>;
     export import BackendId = BackendIdEnum;
     const assessFit: typeof assessFitImpl;
     type ParakeetSpeakerAttributionConfig = ParakeetSpeakerAttributionConfigShape;

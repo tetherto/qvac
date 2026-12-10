@@ -1,6 +1,7 @@
 #include "JSAdapter.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <sstream>
@@ -120,6 +121,52 @@ readStringElements(js::Array array, js_env_t* env, const char* name) {
     values.push_back(readArrayString(array, env, i, name));
   }
   return values;
+}
+
+// Number.MAX_SAFE_INTEGER: larger doubles are not exact integers.
+constexpr double MAX_SAFE_INTEGER = 9007199254740991.0;
+
+// A non-negative integer no larger than Number.MAX_SAFE_INTEGER.
+std::optional<int64_t>
+readCoremlInteger(js::Object& obj, js_env_t* env, const char* name) {
+  auto value = obj.getOptionalPropertyAs<js::Number, double>(env, name);
+  if (!value)
+    return std::nullopt;
+  if (!std::isfinite(*value) || *value < 0 || std::floor(*value) != *value ||
+      *value > MAX_SAFE_INTEGER) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument,
+        std::string(name) + " must be a non-negative integer");
+  }
+  return static_cast<int64_t>(*value);
+}
+
+// The `coreml` switch, `coremlCache` and the coreml* keys (Parakeet only).
+void readCoremlOptions(
+    js::Object& jsObject, js_env_t* env, ParakeetConfig& config) {
+  config.coreml =
+      jsObject.getOptionalPropertyAs<js::Boolean, bool>(env, "coreml");
+  readString(jsObject, env, "coremlCache", config.coremlCache);
+  auto readEnum = [&](const char* name) {
+    return jsObject.getOptionalPropertyAs<js::String, std::string>(env, name);
+  };
+  auto& options = config.coremlOptions;
+  if (auto value = readEnum("coremlUse"))
+    options.use = parakeet::parseCoremlUse(*value);
+  if (auto value = readEnum("coremlGenerate"))
+    options.generate = parakeet::parseCoremlGenerate(*value);
+  if (auto value = readEnum("coremlWait"))
+    options.wait = parakeet::parseCoremlWait(*value);
+  if (auto value = readEnum("coremlPrewarm"))
+    options.prewarm = parakeet::parseCoremlPrewarm(*value);
+  if (auto value = readEnum("coremlComputeUnits")) {
+    parakeet::validateCoremlComputeUnits(*value);
+    options.compute_units = *value;
+  }
+  options.strict_wait_ms =
+      readCoremlInteger(jsObject, env, "coremlStrictWaitMs");
+  options.memory_budget_bytes =
+      readCoremlInteger(jsObject, env, "coremlMemoryBudgetBytes");
 }
 
 std::vector<std::string>
@@ -339,6 +386,9 @@ auto JSAdapter::buildParakeetConfig(js::Object jsObject, js_env_t* env)
   // Dynamic-backend loading; empty -> leave the existing setting alone.
   readString(jsObject, env, "backendsDir", config.backendsDir);
   readString(jsObject, env, "openclCacheDir", config.openclCacheDir);
+
+  // Apple Core ML sidecars; ignored by builds without Core ML.
+  readCoremlOptions(jsObject, env, config);
 
   auto innerConfigOpt = jsObject.getOptionalProperty<js::Object>(env, "config");
   if (innerConfigOpt.has_value()) {

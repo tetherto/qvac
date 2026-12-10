@@ -555,6 +555,214 @@ TEST(ParakeetEngineOptions, ForwardPrewarmAndLongForm) {
   EXPECT_EQ(built.model_gguf_path, "model.gguf");
 }
 
+// ── Core ML options ────────────────────────────────────────────────────────
+
+using CoremlOptions = ::parakeet::CoremlOptions;
+
+TEST(ParakeetCoremlOptions, WithoutTheSwitchNothingIsGenerated) {
+  const ParakeetConfig cfg;
+  const CoremlOptions built =
+      ParakeetModel::buildEngineOptions(cfg, "model.gguf").coreml;
+  EXPECT_EQ(built.generate, CoremlOptions::Generate::never);
+  // A sidecar that is already there is still used, and the cache directory
+  // keeps the engine's QVAC_COREML_CACHE_DIR fallback.
+  EXPECT_EQ(built.use, CoremlOptions::Use::unset);
+  EXPECT_FALSE(built.cache_dir.has_value());
+  EXPECT_EQ(built.wait, CoremlOptions::Wait::unset);
+  EXPECT_EQ(built.prewarm, CoremlOptions::Prewarm::unset);
+  EXPECT_FALSE(built.compute_units.has_value());
+  EXPECT_FALSE(built.strict_wait_ms.has_value());
+  EXPECT_FALSE(built.memory_budget_bytes.has_value());
+}
+
+TEST(ParakeetCoremlOptions, SwitchOnGeneratesIntoTheCacheDir) {
+  ParakeetConfig cfg;
+  cfg.coreml = true;
+  cfg.coremlCache = "/tmp/coreml";
+  const CoremlOptions built = ParakeetModel::buildCoremlOptions(cfg);
+  EXPECT_EQ(built.generate, CoremlOptions::Generate::background);
+  EXPECT_EQ(built.use, CoremlOptions::Use::unset);
+  EXPECT_EQ(built.cache_dir, std::optional<std::string>("/tmp/coreml"));
+}
+
+TEST(ParakeetCoremlOptions, SwitchOnWithoutCacheDirKeepsTheEnvFallback) {
+  ParakeetConfig cfg;
+  cfg.coreml = true;
+  const CoremlOptions built = ParakeetModel::buildCoremlOptions(cfg);
+  EXPECT_EQ(built.generate, CoremlOptions::Generate::background);
+  EXPECT_FALSE(built.cache_dir.has_value());
+}
+
+TEST(ParakeetCoremlOptions, SwitchOffIsGgmlOnlyAndLeavesTheCacheAlone) {
+  ParakeetConfig cfg;
+  cfg.coreml = false;
+  cfg.coremlCache = "/tmp/coreml";
+  cfg.coremlOptions.wait = CoremlOptions::Wait::construct;
+  cfg.coremlOptions.memory_budget_bytes = 1024;
+  const CoremlOptions built = ParakeetModel::buildCoremlOptions(cfg);
+  EXPECT_EQ(built.use, CoremlOptions::Use::off);
+  EXPECT_EQ(built.generate, CoremlOptions::Generate::never);
+  EXPECT_FALSE(built.cache_dir.has_value());
+  // The other options have nothing to act on, and a budget would still make
+  // the engine run a fit, so none is passed on.
+  EXPECT_EQ(built.wait, CoremlOptions::Wait::unset);
+  EXPECT_FALSE(built.memory_budget_bytes.has_value());
+}
+
+TEST(ParakeetCoremlOptions, CacheDirWithoutTheSwitchIsOnlyLookedUp) {
+  ParakeetConfig cfg;
+  cfg.coremlCache = "/tmp/coreml";
+  const CoremlOptions built = ParakeetModel::buildCoremlOptions(cfg);
+  EXPECT_EQ(built.cache_dir, std::optional<std::string>("/tmp/coreml"));
+  EXPECT_EQ(built.generate, CoremlOptions::Generate::never);
+}
+
+TEST(ParakeetCoremlOptions, ExplicitGenerateNeverWinsOverTheSwitch) {
+  ParakeetConfig cfg;
+  cfg.coreml = true;
+  cfg.coremlOptions.generate = CoremlOptions::Generate::never;
+  EXPECT_EQ(
+      ParakeetModel::buildCoremlOptions(cfg).generate,
+      CoremlOptions::Generate::never);
+}
+
+TEST(ParakeetCoremlOptions, OtherOptionsPassThrough) {
+  constexpr int64_t strictWaitMs = 5000;
+  constexpr int64_t budgetBytes = int64_t{1} << 32;
+  ParakeetConfig cfg;
+  cfg.coreml = true;
+  cfg.coremlOptions.use = CoremlOptions::Use::require;
+  cfg.coremlOptions.wait = CoremlOptions::Wait::construct;
+  cfg.coremlOptions.prewarm = CoremlOptions::Prewarm::all;
+  cfg.coremlOptions.compute_units = "cpu_and_ane";
+  cfg.coremlOptions.strict_wait_ms = strictWaitMs;
+  cfg.coremlOptions.memory_budget_bytes = budgetBytes;
+  const CoremlOptions built = ParakeetModel::buildCoremlOptions(cfg);
+  EXPECT_EQ(built.use, CoremlOptions::Use::require);
+  EXPECT_EQ(built.wait, CoremlOptions::Wait::construct);
+  EXPECT_EQ(built.prewarm, CoremlOptions::Prewarm::all);
+  EXPECT_EQ(built.compute_units, std::optional<std::string>("cpu_and_ane"));
+  EXPECT_EQ(built.strict_wait_ms, std::optional<int64_t>(strictWaitMs));
+  EXPECT_EQ(built.memory_budget_bytes, std::optional<int64_t>(budgetBytes));
+}
+
+TEST(ParakeetCoremlOptions, ParsersAcceptTheDocumentedNames) {
+  EXPECT_EQ(parseCoremlUse("auto"), CoremlOptions::Use::automatic);
+  EXPECT_EQ(parseCoremlUse("off"), CoremlOptions::Use::off);
+  EXPECT_EQ(parseCoremlUse("require"), CoremlOptions::Use::require);
+  EXPECT_EQ(parseCoremlGenerate("never"), CoremlOptions::Generate::never);
+  EXPECT_EQ(
+      parseCoremlGenerate("background"), CoremlOptions::Generate::background);
+  EXPECT_EQ(parseCoremlWait("none"), CoremlOptions::Wait::none);
+  EXPECT_EQ(parseCoremlWait("construct"), CoremlOptions::Wait::construct);
+  EXPECT_EQ(parseCoremlWait("call"), CoremlOptions::Wait::call);
+  EXPECT_EQ(parseCoremlPrewarm("none"), CoremlOptions::Prewarm::none);
+  EXPECT_EQ(parseCoremlPrewarm("minimal"), CoremlOptions::Prewarm::minimal);
+  EXPECT_EQ(parseCoremlPrewarm("predicted"), CoremlOptions::Prewarm::predicted);
+  EXPECT_EQ(parseCoremlPrewarm("all"), CoremlOptions::Prewarm::all);
+  for (const char* units : {"all", "cpu_and_ane", "cpu_and_gpu", "cpu_only"}) {
+    EXPECT_NO_THROW(validateCoremlComputeUnits(units)) << units;
+  }
+}
+
+TEST(ParakeetCoremlOptions, ParsersRejectOtherNamesWithTheKey) {
+  auto message = [](auto parse) {
+    try {
+      parse();
+    } catch (const qvac_errors::StatusError& e) {
+      return std::string(e.what());
+    }
+    return std::string("no error");
+  };
+  EXPECT_NE(
+      message([] { (void)parseCoremlUse("automatic"); }).find("coremlUse"),
+      std::string::npos);
+  EXPECT_NE(
+      message([] {
+        (void)parseCoremlGenerate("always");
+      }).find("coremlGenerate"),
+      std::string::npos);
+  EXPECT_NE(
+      message([] { (void)parseCoremlWait(""); }).find("coremlWait"),
+      std::string::npos);
+  EXPECT_NE(
+      message([] { (void)parseCoremlPrewarm("true"); }).find("coremlPrewarm"),
+      std::string::npos);
+  EXPECT_NE(
+      message([] {
+        validateCoremlComputeUnits("ane");
+      }).find("coremlComputeUnits"),
+      std::string::npos);
+}
+
+TEST(ParakeetCoremlOptions, ConstructorAndSetConfigRejectInvalidCombinations) {
+  auto rejects = [](auto mutate) {
+    ParakeetConfig cfg;
+    mutate(cfg);
+    bool constructorThrew = false;
+    try {
+      const ParakeetModel model(cfg);
+    } catch (const std::exception&) {
+      constructorThrew = true;
+    }
+    ParakeetModel model{ParakeetConfig{}};
+    bool setConfigThrew = false;
+    try {
+      model.setConfig(cfg);
+    } catch (const std::exception&) {
+      setConfigThrew = true;
+    }
+    return constructorThrew && setConfigThrew;
+  };
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coremlOptions.generate = CoremlOptions::Generate::background;
+  }));
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coreml = false;
+    c.coremlOptions.generate = CoremlOptions::Generate::background;
+  }));
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coreml = false;
+    c.coremlOptions.use = CoremlOptions::Use::require;
+  }));
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coreml = false;
+    c.coremlOptions.use = CoremlOptions::Use::automatic;
+  }));
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coreml = true;
+    c.coremlOptions.strict_wait_ms = -1;
+  }));
+  EXPECT_TRUE(rejects([](ParakeetConfig& c) {
+    c.coreml = true;
+    c.coremlOptions.memory_budget_bytes = -1;
+  }));
+
+  ParakeetConfig accepted;
+  accepted.coreml = true;
+  accepted.coremlOptions.generate = CoremlOptions::Generate::background;
+  accepted.coremlOptions.strict_wait_ms = 0;
+  EXPECT_NO_THROW(ParakeetModel{accepted});
+
+  ParakeetConfig off;
+  off.coreml = false;
+  off.coremlOptions.use = CoremlOptions::Use::off;
+  off.coremlOptions.generate = CoremlOptions::Generate::never;
+  EXPECT_NO_THROW(ParakeetModel{off});
+}
+
+TEST(ParakeetCoremlOptions, FoldBackendLabelMarksDisagreementAsMixed) {
+  std::string job;
+  ParakeetModel::foldBackendLabel(job, "coreml-ane");
+  EXPECT_EQ(job, "coreml-ane");
+  ParakeetModel::foldBackendLabel(job, "coreml-ane");
+  EXPECT_EQ(job, "coreml-ane");
+  ParakeetModel::foldBackendLabel(job, "ggml");
+  EXPECT_EQ(job, "mixed");
+  ParakeetModel::foldBackendLabel(job, "coreml-ane");
+  EXPECT_EQ(job, "mixed");
+}
+
 // ── Streaming options ──────────────────────────────────────────────────────
 
 TEST(ParakeetStreamingOptions, ForwardAutomaticAndExplicitTdtChunkSizes) {
@@ -715,6 +923,16 @@ TEST(ParakeetFabricConfig, EqualityCoversNewFields) {
       differs([](ParakeetConfig& c) { c.streamingEnergyVadWindowMs = 10; }));
   EXPECT_TRUE(
       differs([](ParakeetConfig& c) { c.streamingEnergyVadHangoverMs = 10; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) { c.coreml = true; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) { c.coreml = false; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) { c.coremlCache = "/tmp"; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) {
+    c.coremlOptions.wait = ::parakeet::CoremlOptions::Wait::construct;
+  }));
+  EXPECT_TRUE(differs(
+      [](ParakeetConfig& c) { c.coremlOptions.compute_units = "cpu_only"; }));
+  EXPECT_TRUE(differs(
+      [](ParakeetConfig& c) { c.coremlOptions.memory_budget_bytes = 1; }));
 }
 
 TEST(ParakeetFabricConfig, ConstructorAndSetConfigRejectOutOfRangeValues) {

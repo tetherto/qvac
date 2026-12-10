@@ -1,14 +1,17 @@
 import type { QvacResponse } from "@qvac/infer-base";
-import { ParakeetInterface, type ParakeetConfigurationParams, type StreamingConfig } from "./parakeet";
-import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo } from "../../lib/types";
+import { ParakeetInterface, type CoremlPrewarmOptions, type ParakeetConfigurationParams, type StreamingConfig } from "./parakeet";
+import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo, CoremlPrewarmResult, CoremlReport, CoremlStatus } from "../../lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrDriver, DriverContext, NormalizedAudioStream, StreamingSession } from "../types";
-import { type ParakeetSpeakerAttributionConfig } from "./options";
-export type { ParakeetSpeakerAttributionConfig } from "./options";
+import { type ParakeetCoremlOptions, type ParakeetSpeakerAttributionConfig } from "./options";
+export type { ParakeetCoremlOptions, ParakeetSpeakerAttributionConfig, } from "./options";
+export type { CoremlPrewarmOptions } from "./parakeet";
 /**
  * Parakeet-specific configuration options. CTC, TDT, RNN-T, EOU, Nemotron,
- * and Sortformer are auto-detected from the loaded GGUF metadata.
+ * and Sortformer are auto-detected from the loaded GGUF metadata. The Apple
+ * Core ML keys (`coreml`, `coremlCache`, `coremlUse`, ...) come from
+ * `ParakeetCoremlOptions`.
  */
-export interface ParakeetConfig {
+export interface ParakeetConfig extends ParakeetCoremlOptions {
     /** Maximum CPU threads for inference (0 lets the engine pick). */
     maxThreads?: number;
     /** Enable the linked ggml GPU backend (Metal / Vulkan / OpenCL). */
@@ -98,7 +101,8 @@ export interface ParakeetConfig {
     diarizationMinSegmentMs?: number;
     /**
      * Run one synthetic encoder pass at load so the first request does not pay
-     * the GPU shader/kernel compile (default: false).
+     * the GPU shader/kernel compile (default: false). The pass runs on ggml;
+     * Core ML sidecars are requested through `coremlPrewarm`.
      */
     prewarm?: boolean;
     /**
@@ -162,6 +166,8 @@ export declare class ParakeetDriver implements AsrDriver {
     cancelActive(jobId?: number): Promise<void>;
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
+    getCoremlStatus(): CoremlReport<CoremlStatus> | null;
+    coremlPrewarm(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
     run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
     /**
      * True while `response` is still the job this driver is serving. A

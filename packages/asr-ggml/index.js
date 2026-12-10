@@ -228,6 +228,31 @@ class ASRGgml {
         return this._driver.getBackendInfo();
     }
     /**
+     * Parakeet: the Core ML status of the loaded model, and of its
+     * speaker-attribution diarizer when one is configured, as the engine
+     * reports it. `null` before `load()` resolves, after `unload()`, and on the
+     * Whisper and MOSS-Transcribe engines.
+     */
+    getCoremlStatus() {
+        return this._driver.getCoremlStatus?.() ?? null;
+    }
+    /**
+     * Parakeet: requests Core ML sidecars as a prewarm group (`scope`, default
+     * `"all"`) and, with `wait`, settles once each is ready or has failed.
+     * Resolves with each engine's group result; `success` is true when every
+     * sidecar reached ready, or when there was nothing to prepare. Rejects with
+     * `NOT_SUPPORTED` on the Whisper and MOSS-Transcribe engines.
+     */
+    async coremlPrewarm(options = {}) {
+        if (!this._driver.coremlPrewarm) {
+            throw new error_1.QvacErrorAddonASRGgml({
+                code: error_1.ERR_CODES.NOT_SUPPORTED,
+                adds: `coremlPrewarm on the ${this._engineType} engine`,
+            });
+        }
+        return await this._driver.coremlPrewarm(options);
+    }
+    /**
      * The native interface owned by the engine driver, or `undefined` before
      * `load()`. As in both pre-merge packages it is NOT cleared by `unload()` —
      * the interface object outlives its native instance and reports `IDLE`.

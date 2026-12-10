@@ -2,6 +2,7 @@ import type { QvacResponse } from "@qvac/infer-base";
 
 import {
   ParakeetInterface,
+  type CoremlPrewarmOptions,
   type ParakeetBinding,
   type ParakeetConfigurationParams,
   type StreamingConfig,
@@ -20,6 +21,9 @@ import type {
   ASRStreamOutput,
   AudioInput,
   BackendInfo,
+  CoremlPrewarmResult,
+  CoremlReport,
+  CoremlStatus,
   TranscriptionSegment,
 } from "../../lib/types";
 import type {
@@ -33,18 +37,28 @@ import type {
   StreamingSession,
 } from "../types";
 import {
+  COREML_CONFIG_KEYS,
+  pickCoremlConfig,
+  validateCoremlConfig,
   validateParakeetBackend,
   validateSpeakerAttribution,
+  type ParakeetCoremlOptions,
   type ParakeetSpeakerAttributionConfig,
 } from "./options";
 
-export type { ParakeetSpeakerAttributionConfig } from "./options";
+export type {
+  ParakeetCoremlOptions,
+  ParakeetSpeakerAttributionConfig,
+} from "./options";
+export type { CoremlPrewarmOptions } from "./parakeet";
 
 /**
  * Parakeet-specific configuration options. CTC, TDT, RNN-T, EOU, Nemotron,
- * and Sortformer are auto-detected from the loaded GGUF metadata.
+ * and Sortformer are auto-detected from the loaded GGUF metadata. The Apple
+ * Core ML keys (`coreml`, `coremlCache`, `coremlUse`, ...) come from
+ * `ParakeetCoremlOptions`.
  */
-export interface ParakeetConfig {
+export interface ParakeetConfig extends ParakeetCoremlOptions {
   /** Maximum CPU threads for inference (0 lets the engine pick). */
   maxThreads?: number;
   /** Enable the linked ggml GPU backend (Metal / Vulkan / OpenCL). */
@@ -134,7 +148,8 @@ export interface ParakeetConfig {
   diarizationMinSegmentMs?: number;
   /**
    * Run one synthetic encoder pass at load so the first request does not pay
-   * the GPU shader/kernel compile (default: false).
+   * the GPU shader/kernel compile (default: false). The pass runs on ggml;
+   * Core ML sidecars are requested through `coremlPrewarm`.
    */
   prewarm?: boolean;
   /**
@@ -214,6 +229,7 @@ const PARAKEET_CONFIG_KEYS: readonly string[] = [
   "longFormContextFrames",
   "backendsDir",
   "openclCacheDir",
+  ...COREML_CONFIG_KEYS,
 ];
 
 const PARAKEET_STREAMING_OPT_KEYS: readonly string[] = [
@@ -315,6 +331,7 @@ export class ParakeetDriver implements AsrDriver {
   validateConfig(params: ParakeetConfig = this.params): void {
     validateParakeetBackend(params.backend);
     validateSpeakerAttribution(params.speakerAttribution);
+    validateCoremlConfig(params);
     if (params.speakerAttribution && params.streaming) {
       throw new QvacErrorAddonASRGgml({
         code: ERR_CODES_PARAKEET.INVALID_CONFIG,
@@ -388,6 +405,16 @@ export class ParakeetDriver implements AsrDriver {
 
   getBackendInfo(): BackendInfo | null {
     return this.addon?.getBackendInfo?.() ?? null;
+  }
+
+  getCoremlStatus(): CoremlReport<CoremlStatus> | null {
+    return this.addon?.getCoremlStatus() ?? null;
+  }
+
+  async coremlPrewarm(
+    options: CoremlPrewarmOptions = {},
+  ): Promise<CoremlReport<CoremlPrewarmResult>> {
+    return await this._requireAddon().coremlPrewarm(options);
   }
 
   run(
@@ -636,6 +663,7 @@ export class ParakeetDriver implements AsrDriver {
       longFormContextFrames: this.params.longFormContextFrames,
       backendsDir: this.params.backendsDir,
       openclCacheDir: this.params.openclCacheDir,
+      ...pickCoremlConfig(this.params),
     };
   }
 
