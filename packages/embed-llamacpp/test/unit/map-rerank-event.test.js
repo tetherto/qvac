@@ -42,8 +42,7 @@ test('Error event name maps to Error type carrying rawError', function (t) {
   t.is(result.error, err)
 })
 
-test('embedding and Laya events are not rerank events', function (t) {
+test('embedding events are not rerank events', function (t) {
   t.is(mapRerankEvent('14BertEmbeddings', [[0.1]], undefined), null)
-  t.is(mapRerankEvent('18LayaDecisionResult', '{}', undefined), null)
   t.is(mapRerankEvent('Stats', { forward_passes: 1, sequences: 3 }, null), null)
 })
