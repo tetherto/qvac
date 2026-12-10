@@ -167,9 +167,13 @@ native addon's copy has no prebuilds, so the train never links one (see
       with `sdk-kotlin`, the Kotlin SDK's Maven zips (`publish-kotlin.yml`)
       and, with `sdk-swift`, the Swift worker profiles and the attested Swift
       package (`publish-swift.yml`), with the client generated from this
-      commit's SDK and a `Package.swift` that lists the profiles.
-      `tetherto/qvac-sdk-swift`'s release workflow then verifies the package
-      and publishes it under the plain `<version>` tag
+      commit's SDK and a `Package.swift` that lists the profiles. The Swift
+      package reaches users only through `tetherto/qvac-sdk-swift`, whose
+      `release.yml` runs by dispatch alone: once the package is attached,
+      dispatch it with the version,
+      `gh workflow run release.yml --repo tetherto/qvac-sdk-swift -f version=<version>`.
+      After the `release` approval it verifies the package and publishes it
+      under the plain `<version>` tag
 8. Merge the backmerge PR once the push run has published to npm. Before that,
    `main` would name versions that the checks of later PRs cannot install. If
    the run fails before publishing, fix it with a PR into the train branch
