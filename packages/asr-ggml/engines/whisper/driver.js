@@ -64,6 +64,19 @@ function errorMessage(err) {
 function isRecord(value) {
     return Boolean(value) && typeof value === "object";
 }
+/**
+ * Mirrors the native streaming check (`maxSpeechSamples`): the cap sizes the
+ * streaming buffer, so it must be a finite number of seconds above zero.
+ * Rejected here so the caller gets INVALID_CONFIG before a session opens.
+ */
+function assertMaxSpeechDuration(value) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0)
+        return;
+    throw new error_1.QvacErrorAddonASRGgml({
+        code: error_1.ERR_CODES.INVALID_CONFIG,
+        adds: `vad_params.max_speech_duration_s must be a finite number greater than 0 (got ${String(value)})`,
+    });
+}
 function bytesOf(chunk) {
     return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
 }
@@ -164,15 +177,50 @@ class WhisperDriver {
             type: "audio",
             input: new Uint8Array(),
         });
+        // No await between dropping the replaced request's audio and taking
+        // ownership: its source could otherwise refill the buffer in between.
+        this._dropReplacedBatchAudio();
         const response = this.ctx.job.start();
         const finalized = response.await();
         void finalized.catch(() => { });
         response.await = () => finalized;
-        void this._pumpBatchAudio(audio).catch((error) => {
-            this._pendingJobId = null;
-            this.ctx.job.fail(error);
+        void this._pumpBatchAudio(audio, response).catch((error) => {
+            this._abandonBatch(response, error);
         });
         return response;
+    }
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    _owns(response) {
+        return this.ctx.job.active === response;
+    }
+    /**
+     * With `exclusiveRun: false` a new run replaces the active one. The
+     * replaced request's source may already have buffered audio that never
+     * reached native; the buffer is shared, so it would be submitted with the
+     * new request's end-of-input. Drop it before the new request starts.
+     */
+    _dropReplacedBatchAudio() {
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
+    }
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    _abandonBatch(response, error) {
+        if (!this._owns(response))
+            return;
+        this._pendingJobId = null;
+        this.addon?.discardBufferedAudio();
+        this.ctx.job.fail(error);
     }
     createStreamingSession(audio, opts = {}) {
         const vadModelPath = this._resolveVadModelPath();
@@ -193,15 +241,31 @@ class WhisperDriver {
         });
         void finalized.catch(() => { });
         response.await = () => finalized;
-        void this._pumpStreamingAudio(audio, () => {
+        let teardown = null;
+        void this._pumpStreamingAudio(audio, response, () => {
             closing = true;
         }).catch((error) => {
+            // A source that fails after its session was cancelled must not fail
+            // a session opened since.
+            if (!this._owns(response))
+                return;
+            closing = true;
             this._pendingJobId = null;
+            // The native session outlives the JS response: close it before the
+            // response is released, or the next runStreaming() finds it still
+            // registered. The native session leaves the registry synchronously
+            // inside cancel(), so the source's error below is still the one the
+            // caller sees.
+            teardown = addon.cancel().catch((cancelError) => {
+                this.ctx.logger.error(`Failed to close the streaming session after its source failed: ${errorMessage(cancelError)}`);
+            });
             this.ctx.job.fail(error);
         });
         return Promise.resolve({
             response,
-            done: finalized.then(() => { }, () => { }),
+            // Settles once the native session is gone, so a waiting runStreaming()
+            // never opens on top of a session that is still being torn down.
+            done: finalized.then(() => teardown ?? undefined, () => teardown ?? undefined),
             get closing() {
                 return closing;
             },
@@ -218,16 +282,18 @@ class WhisperDriver {
         }
         return opts;
     }
-    async _pumpBatchAudio(audio) {
+    async _pumpBatchAudio(audio, response) {
         this.ctx.logger.debug("Start handling audio stream", {
             modelPath: this._files.model,
         });
         const addon = this._requiredAddon();
         for await (const chunk of audio) {
             // Teardown (cancel/unload/destroy/reload) runs on its own queue and can
-            // pre-empt an in-flight run: once the job is gone there is nothing to
-            // append to, and appending would hit a destroyed native instance.
-            if (!this.ctx.job.active) {
+            // pre-empt an in-flight run, and a newer run can start before this
+            // source yields again. Either way the chunk is no longer this
+            // request's to deliver: appending would feed another job's buffer, or
+            // a destroyed native instance.
+            if (!this._owns(response)) {
                 this.ctx.logger.debug("Job is no longer active; stopping audio pump");
                 return;
             }
@@ -236,19 +302,24 @@ class WhisperDriver {
             });
             await addon.append({ type: "audio", input: bytesOf(chunk) });
         }
-        if (!this.ctx.job.active)
+        if (!this._owns(response))
             return;
         this.ctx.logger.debug("Sending end-of-input signal");
         await addon.append({ type: constants_1.END_OF_INPUT });
     }
-    async _pumpStreamingAudio(audio, markClosing) {
+    async _pumpStreamingAudio(audio, response, markClosing) {
         this.ctx.logger.debug("Start handling streaming audio");
         const addon = this._requiredAddon();
         for await (const chunk of audio) {
+            // A cancelled session's source must not feed, or end, the next one.
+            if (!this._owns(response))
+                return;
             addon.appendStreamingAudio({ type: "audio", input: bytesOf(chunk) });
         }
-        this.ctx.logger.debug("Ending streaming session");
         markClosing();
+        if (!this._owns(response))
+            return;
+        this.ctx.logger.debug("Ending streaming session");
         addon.endStreaming();
     }
     _resolveVadModelPath() {
@@ -334,9 +405,18 @@ class WhisperDriver {
         if (!vadModelPath)
             return;
         whisperConfig.vad_model_path = vadModelPath;
-        whisperConfig.vadParams =
-            overrideWhisperConfig.vad_params ||
-                this.params.vad_params || { threshold: DEFAULT_VAD_THRESHOLD };
+        const vadParams = overrideWhisperConfig.vad_params ||
+            this.params.vad_params || { threshold: DEFAULT_VAD_THRESHOLD };
+        // `max_speech_duration_s: 0` means "use the default" (see
+        // _buildStreamingConfig); native rejects 0, so leave it to native's own.
+        if (vadParams.max_speech_duration_s === 0) {
+            const rest = { ...vadParams };
+            delete rest.max_speech_duration_s;
+            whisperConfig.vadParams = rest;
+        }
+        else {
+            whisperConfig.vadParams = vadParams;
+        }
     }
     _buildStreamingConfig(vadModelPath, streamingOpts) {
         const vadParams = this.params?.vad_params || {};
@@ -348,7 +428,12 @@ class WhisperDriver {
                 defaults.minSilenceDurationMs,
             minSpeechDurationMs: vadParams.min_speech_duration_ms ||
                 defaults.minSpeechDurationMs,
-            maxSpeechDurationS: vadParams.max_speech_duration_s || defaults.maxSpeechDurationS,
+            // Omitted or 0 means the default; NaN and other invalid values must
+            // reach assertMaxSpeechDuration() instead of turning into the default.
+            maxSpeechDurationS: vadParams.max_speech_duration_s === 0
+                ? defaults.maxSpeechDurationS
+                : (vadParams.max_speech_duration_s ??
+                    defaults.maxSpeechDurationS),
             speechPadMs: vadParams.speech_pad_ms || defaults.speechPadMs,
             samplesOverlap: vadParams.samples_overlap || defaults.samplesOverlap,
             emitVadEvents: Boolean(streamingOpts.emitVadEvents || streamingOpts.conversationMode),
@@ -358,6 +443,7 @@ class WhisperDriver {
         if (streamingOpts.vadRunIntervalMs !== undefined) {
             streamingConfig.vadRunIntervalMs = streamingOpts.vadRunIntervalMs;
         }
+        assertMaxSpeechDuration(streamingConfig.maxSpeechDurationS);
         return streamingConfig;
     }
     _createAddon(configurationParams) {

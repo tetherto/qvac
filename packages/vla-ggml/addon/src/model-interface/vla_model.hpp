@@ -24,9 +24,9 @@ namespace qvac_lib_infer_vla_ggml {
 // fields that capture the SmolVLA vs π₀.₅ delta (see plan §3).
 struct VlaHparamsGeneric {
   // The architecture name the factory dispatched on ("smolvla", "pi05",
-  // "groot", "molmoact2"), not always the raw GGUF `general.architecture` key.
-  // The two mode enums below cannot tell every model apart, so the JS
-  // validator keys model-specific input rules on this.
+  // "groot", "diffusion_policy", "molmoact2"), not always the raw GGUF
+  // `general.architecture` key. The two mode enums below cannot tell every
+  // model apart, so the JS validator keys model-specific input rules on this.
   std::string architecture;
   int chunk_size = 0;
   int action_dim = 0;

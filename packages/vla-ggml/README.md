@@ -6,29 +6,37 @@
 A vision-language-action (VLA) inference addon for the Bare runtime, running
 [SmolVLA](https://huggingface.co/HuggingFaceVLA/smolvla_libero), Physical
 Intelligence [π₀.₅](https://www.physicalintelligence.company/blog/pi05),
-NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), and Ai2
-[MolmoAct2](https://huggingface.co/allenai/MolmoAct2) on ggml. Given
-camera frames and a natural-language instruction, it produces a chunk of robot
-actions ready to dispatch to a manipulator. The model architecture is selected
-automatically from the GGUF `general.architecture` key, so the same `VlaModel`
-API serves all of them.
+NVIDIA [GR00T N1.7](https://huggingface.co/nvidia/GR00T-N1.7-3B), Ai2
+[MolmoAct2](https://huggingface.co/allenai/MolmoAct2) and the
+[UMI](https://github.com/real-stanford/universal_manipulation_interface)
+Diffusion Policy on ggml. Given camera frames and, for the VLA models, a
+natural-language instruction, it produces a chunk of robot actions ready to
+dispatch to a manipulator. The model architecture is selected automatically
+from the GGUF `general.architecture` key, so the same `VlaModel` API serves all
+of them.
 
 ## Key Features
 
-- **Four VLA architectures on ggml**: *SmolVLA* (SigLIP-B/16 vision encoder,
-  SmolLM2 language tower, action expert, 10-step flow-matching ODE), *π₀.₅*
-  (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same flow-matching
-  ODE), *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a 32-layer
-  AlternateVLDiT action head driven by a Euler flow-matching loop), and
+- **Five policy architectures on ggml**: four VLAs, *SmolVLA* (SigLIP-B/16
+  vision encoder, SmolLM2 language tower, action expert, 10-step flow-matching
+  ODE), *π₀.₅* (SigLIP vision + PaliGemma/Gemma-1 VLM + action expert, same
+  flow-matching ODE), *GR00T N1.7* (Qwen3-VL backbone + VL-fusion + a
+  32-layer AlternateVLDiT action head driven by a Euler flow-matching loop) and
   *MolmoAct2* (SigLIP-class vision tower + Qwen3-shaped language model +
   flow-matching action expert, with an optional depth-reasoning Think
-  variant). The polymorphic `IVlaModel` interface dispatches on the GGUF
-  `general.architecture` key; legacy weights without the key load as SmolVLA.
-  Every sub-graph of SmolVLA, π₀.₅ and GR00T is parity-tested against a
-  PyTorch reference at cos > 0.999. For MolmoAct2, CI stages the f16 base
-  GGUF and gates every stage at cos >= 0.99 and the end-to-end action chunk
-  at cos >= 0.999 and max abs error 0.02 in normalised units; Think is
-  parity-tested by hand, not in CI.
+  variant), plus the UMI *Diffusion Policy* (CLIP ViT encoder + 1D conditional
+  U-Net driven by a DDIM loop, no instruction). The polymorphic `IVlaModel`
+  interface dispatches on the GGUF `general.architecture` key; legacy weights
+  without the key load as SmolVLA. Every sub-graph of SmolVLA, π₀.₅ and GR00T
+  is parity-tested against a PyTorch reference at cos > 0.999. For MolmoAct2,
+  CI stages the f16 base GGUF and gates every stage at cos >= 0.99 and the
+  end-to-end action chunk at cos >= 0.999 and max abs error 0.02 in normalised
+  units; CI runs Think too, on the Linux and Windows rows. For Diffusion Policy, CI
+  stages the f16 GGUFs and gates every stage at cos >= 0.99, the final action
+  at cos >= 0.999 and, on the cup checkpoint, at max abs error <= 1e-2. The
+  tighter f32 gates run only where the f32 GGUFs are present. On Metal the f32
+  GGUF gives the same encoder output as f16, since fabric's
+  `kernel_mul_mm_f32_f32` rounds both operands to half.
 - **Cross-platform GPU acceleration** — Vulkan on Linux/Windows/Android-Mali,
   Metal on Apple, OpenCL on Adreno 800+, CPU fallback everywhere else under
   `'auto'`. On Adreno the backend selector picks OpenCL (the path
@@ -43,16 +51,17 @@ API serves all of them.
 
 ## Models
 
-Both architectures ship as a single unified GGUF (vision tower, language
-model, action expert, and flow-matching projections in one file) and are
-loaded through the same `VlaModel` API; `getVlaHparams()` reports the
-per-architecture shape so callers can adapt.
+Every architecture ships as a single unified GGUF (all towers, heads and
+scheduler metadata in one file) and is loaded through the same `VlaModel` API;
+`getVlaHparams()` reports the per-architecture shape, and `hparams.architecture`
+the GGUF `general.architecture` value, so callers can adapt.
 
 | Model | GGUF `general.architecture` | Cameras | Robot state | Default fixture |
 |---|---|---|---|---|
 | **SmolVLA** | `smolvla` (or no key — legacy) | 2 | continuous (`state` Float32Array) | `HuggingFaceVLA/smolvla_libero`, ~1.9 GB |
 | **π₀.₅** | `pi05` | 3 | discrete — encoded as text in the prompt (`state` arg ignored) | `pi05_base.gguf` |
 | **GR00T N1.7** | `groot` | per embodiment (LIBERO 2, DROID 4) | continuous (`state` Float32Array) | `groot-q8_vf16.gguf`, ~3.76 GB |
+| **Diffusion Policy (UMI)** | `diffusion_policy` | one image per obs frame (cup ViT-L/14: 1) | continuous, exact length (cup: 32) | `diffusion-policy-umi-cup-vitl-f16.gguf`, ~764 MB |
 | **MolmoAct2** | `molmoact2` | 1 up to the norm tag's count (`franka_droid` 3) | discrete, written into the prompt (`state` arg ignored) | `molmoact2-f16.gguf`, ~10.5 GB |
 
 For π₀.₅ the prompt is **not** just the instruction: following the openpi /
@@ -121,6 +130,43 @@ the response first. For the converter (`--embodiments` /
 `--default-embodiment` / `--embodiment-cameras`), the `groot.embodiment.*` GGUF
 metadata, and the quantization profiles, see
 [`scripts/README-groot-converter.md`](./scripts/README-groot-converter.md#multi-embodiment).
+
+Diffusion Policy is the UMI `DiffusionUnetTimmPolicy`: a CLIP ViT encoder
+(the CLS token after the final norm), a 1D conditional U-Net and a DDIM loop. It
+takes no instruction, so pass empty `tokens` and `mask` arrays. Its inputs are
+fixed by the checkpoint and checked before the native call:
+
+- `images`: exactly `hparams.numCameras` buffers, one per obs frame, camera-major
+  in sorted camera-key order, oldest frame first. Each is `3 * 224 * 224` floats,
+  CHW, RGB in `[0, 1]` with no mean/std normalisation. `preprocessImage` does not
+  fit this model, since it letterboxes and maps to `[-1, 1]`. Pass the full
+  frame: UMI's encoder crops every frame with `RandomCrop` (ratio 0.95, then
+  resize back to 224) even at eval, and the port takes that crop from the
+  center so the result is deterministic (crop 212, offset 6, bilinear resize
+  back to 224 as torchvision `Resize(antialias=True)` does). UMI's
+  `ColorJitter` is random noise and is not applied. The ratio comes from the
+  checkpoint's `obs_encoder.transforms`, stored in the GGUF; a checkpoint
+  without a crop is fed the frame as is. To feed frames you have already cropped, load
+  with `config: { centerCrop: false }`. `centerCrop` is Diffusion Policy-only:
+  setting it on another architecture fails the load with `INVALID_CONFIG`.
+- `state`: exactly `hparams.maxStateDim` unnormalised floats, packed in sorted
+  key order, each key `(horizon, dim)` row-major. These are not raw robot
+  poses: they are the low-dim entries UMI's `get_real_umi_obs_dict`
+  (`umi/real_world/real_inference_util.py`) builds from the robot obs with the
+  checkpoint's `task.pose_repr`, as UMI's `eval_real.py` does. For the cup
+  checkpoint that is `robot0_eef_pos` (2x3), `robot0_eef_rot_axis_angle` (2x6),
+  `robot0_eef_rot_axis_angle_wrt_start` (2x6), `robot0_gripper_width` (2x1), so
+  32 floats.
+- `noise`: exactly `hparams.chunkSize * hparams.maxActionDim` floats (16x10), the
+  DDIM start sample. The model has no sampler of its own.
+
+`actions` comes back unnormalised, `chunkSize x actionDim` row-major (16x10 for
+the cup checkpoint: position, 6D rotation, gripper). The poses are in the
+checkpoint's action pose representation, relative to the current pose for the
+cup checkpoint, so turn them into robot target poses with UMI's
+`get_real_umi_action`. `stats.ode_ms` is the DDIM
+loop and the prefill timings are 0. For converting a UMI checkpoint, see
+[`scripts/README-diffusion-policy-converter.md`](./scripts/README-diffusion-policy-converter.md).
 
 MolmoAct2 is a SigLIP-class vision tower, a Qwen3-shaped language model and a
 flow-matching action expert. `hparams.architecture` is `'molmoact2'`. One GGUF

@@ -76,9 +76,9 @@ native addon's copy has no prebuilds, so the train never links one (see
    ```
 
 5. Write a changelog section for each package (`qv-sdk-changelog`). The
-   `@qvac/sdk` section also carries the Python and Kotlin clients, which have
-   no changelog of their own. Both clients are generated from the SDK at build
-   time and the Python package takes the SDK's version. When the train moves
+   `@qvac/sdk` section also carries the Python, Kotlin and Swift clients, which
+   have no changelog of their own. The clients are generated from the SDK at
+   build time, and the Python and Swift packages take the SDK's version. When the train moves
    `@qvac/sdk`, bring `packages/sdk-kotlin/package.json`'s version and
    `@qvac/sdk` pin to its new version (the `sdk-kotlin` sync of
    `qv-sdk-inference-version`). The `sdk-kotlin` check fails on a Kotlin version
@@ -97,39 +97,57 @@ native addon's copy has no prebuilds, so the train never links one (see
    git add pnpm-workspace.yaml pnpm-lock.yaml
    ```
 
+   When the train moves `@qvac/sdk` to a new minor, regenerate its API summary,
+   `packages/sdk/docs/users/reference/api.mdx`, from the source the release
+   ships, and carry it in both the release PR and the backmerge. A patch keeps
+   the summary of its minor, and the generator refuses a line already released.
+
+   ```bash
+   cd docs/website && bun run scripts/generate-api-docs.ts <sdk x.y.z> --force-extract
+   git diff --stat -- ../../packages/sdk/docs/users/reference/api.mdx
+   ```
+
+   The diff must change the page body, not only its title: a one-line diff
+   means TypeDoc did not re-run. The generator also points the line's
+   `Release Notes` sidebar entry (`reference/meta.json`) at the new minor's
+   GitHub release. When the release PR merges, the documentation pin lands on
+   the merge commit (step 6), so the published line carries the new summary.
+
 6. Cut `release-train-<train>-<anchor version>` from `upstream/main`. Open the
    release PR into it from a head not named `release-*`, and the backmerge PR
    into `main` from `backmerge/release-train-<train>-<anchor version>`. The
    backmerge keeps `main`'s `pnpm-workspace.yaml` and regenerates
    `pnpm-lock.yaml` from it.
 
-   The documentation site has one step here. **Run `qv-docs-cutoff` right
-   after cutting the train branch**, passing the new version of each
-   collection's package and the train branch itself — `@qvac/sdk` and
-   `@qvac/cli` are the two documented today, and a train that moves neither
-   cuts nothing. The branch is what tells it the release base: the cutoff
-   publishes the tree the train was cut from, not `main`'s tip. It opens one PR
-   into `main` and reports its URL. The documentation engineer
-   reviews and merges it. That review is how the documentation side of the
-   release is verified — no CI check does it — so do not approve or merge it
-   yourself. The checks they run are in
-   [`docs/website/docs-workflow.md`](../website/docs-workflow.md), "Reviewing
-   the cutoff PR". It lands on `main`; the train branch is the release's
-   target, never documentation's. Nothing in steps 1 to 8 waits on it, and it
-   touches no package.
+   The documentation site has one step, and it starts on its own when the
+   release PR merges (step 7). That merge brings the new versions onto the
+   train branch and starts `docs-pin-update.yml`, which pins the line of each
+   package the train moves that has a versions file under
+   [`docs/website/versions/`](../website/versions/), and opens one PR into `main` with the edits:
+   - a minor release declares its line, `v<x.y>`, first in `lines`, with `ref`
+     the train branch and `sha` the merge commit;
+   - a patch release moves its minor's existing line to the train branch, and
+     declares no line.
 
-   What the PR does, per collection the train moves: regenerate the API
-   summary of the version being released, publish that version's line — the
-   line the sprint was written into, which until now sat outside the site at
-   `content/_unpublished/<collection>/next/` — and preserve the previously
-   published line at its versioned URLs. The development line stays where it
-   is and is now the next version's, which is where the coming sprint's
-   feature PRs write. No folder is renamed across versions and none is
-   deleted.
+   The pin lands on the commit the packages publish from, with the API summary
+   the release PR regenerated, and a release PR that is never merged opens no
+   pin PR. If the workflow did not run, dispatch it with the train branch.
+   Report the PR's URL. The workflow builds the site
+   with the new pins before it opens the PR, tags each pinned commit so it
+   outlives the train branch, and opens the PR as the docs pin GitHub App, so
+   the PR starts its own checks; merge it once approved. Without the App
+   configured it opens the PR with `GITHUB_TOKEN`, which starts no checks:
+   close and reopen the PR to start them, then merge it once approved.
 
-   Why here and not at step 7 or 8: the line has to be published from the tree
-   the release was cut from, and the development line has to be free for the
-   next sprint from the moment its development starts.
+   No documentation folder is copied, moved, or renamed: the site reads each
+   line's pages from its pinned commit at build, and the package's
+   documentation folder on `main` stays the next version's, where the coming
+   sprint's feature PRs write. The documentation engineer reviews and approves
+   the PR; that review is how the documentation side of the release is
+   verified, so do not approve or merge it yourself. It lands on `main`; the
+   train branch is the release's target, never documentation's. Nothing in
+   steps 7 and 8 waits on it, and it touches no package. A documentation fix
+   merged into the train branch later moves the pin the same way.
 
    Skipping this step is the one option that is not available: the version
    would ship with the previous version's documentation. If the documentation
@@ -147,6 +165,15 @@ native addon's copy has no prebuilds, so the train never links one (see
    6. tags each package, then creates the `githubRelease` package's GitHub
       release on its tag and, with `sdk-python`, attaches the fat wheels and,
       with `sdk-kotlin`, the Kotlin SDK's Maven zips (`publish-kotlin.yml`)
+      and, with `sdk-swift`, the Swift worker profiles and the attested Swift
+      package (`publish-swift.yml`), with the client generated from this
+      commit's SDK and a `Package.swift` that lists the profiles. The Swift
+      package reaches users only through `tetherto/qvac-sdk-swift`, whose
+      `release.yml` runs by dispatch alone: once the package is attached,
+      dispatch it with the version,
+      `gh workflow run release.yml --repo tetherto/qvac-sdk-swift -f version=<version>`.
+      After the `release` approval it verifies the package and publishes it
+      under the plain `<version>` tag
 8. Merge the backmerge PR once the push run has published to npm. Before that,
    `main` would name versions that the checks of later PRs cannot install. If
    the run fails before publishing, fix it with a PR into the train branch
@@ -198,6 +225,11 @@ Before npm publish:
   compiled for the JVM, and the generator, wire-vocabulary and JVM unit tests.
   `publish-kotlin.yml` builds every runtime profile's Maven zip and attaches
   them to the `@qvac/sdk` GitHub release, with no tests of its own.
+- **`sdk-swift`**: `sdk-checks.yml`'s sdk-swift checks on macOS against the
+  workspace `@qvac/sdk` and `@qvac/inference`: the generated client built, the
+  iOS example built for the simulator, and the client's unit tests.
+  `publish-swift.yml` builds the worker profiles and attaches them and the Swift
+  package to the `@qvac/sdk` GitHub release, with no tests of its own.
 - **`pear-e2e`**: `test-inference-pear-e2e.yml` on the train's
   `@qvac/inference` tarball, as `publish-npm.yml` runs it for an inference release. Pin upstream
   with the `PEAR_E2E_*_VERSION` repository variables.
@@ -205,8 +237,8 @@ Before npm publish:
   workspace.
 
 After npm publish, `package-checks` runs again with every package installed
-from npm. Tags, the GitHub release, PyPI, the wheels and the Maven zips wait
-for it.
+from npm. Tags, the GitHub release, PyPI, the wheels, the Maven zips and the
+Swift package wait for it.
 
 On the release PR, outside `release-train.yml`: when the PR touches the SDK or a
 client, `sdk-e2e.yml` runs the full e2e suite in every language on Linux, Mac,

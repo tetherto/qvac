@@ -200,6 +200,25 @@ TEST(VlaModelFactory, RejectsUnknownArchitecture) {
   cleanupTempFile(path);
 }
 
+TEST(VlaModelFactory, DispatchesDiffusionPolicyArchitecture) {
+  // The metadata-only GGUF has none of the diffusion_policy.* KVs, so the
+  // loader stops on the first required key: proof the factory picked
+  // DiffusionPolicyModel and that a missing key fails loudly.
+  const std::string path = writeTempGguf("diffusion_policy");
+  ASSERT_FALSE(path.empty());
+  try {
+    (void)createVlaModelFromGguf(path, /*forceCpu=*/true, /*backendsDir=*/"");
+    FAIL() << "diffusion_policy factory dispatch should have thrown (no KVs)";
+  } catch (const std::runtime_error& e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("diffusionPolicyLoadModel:"), std::string::npos)
+        << what;
+    EXPECT_NE(what.find("required GGUF key missing"), std::string::npos)
+        << what;
+  }
+  cleanupTempFile(path);
+}
+
 // ─── Embodiment selector per architecture ───────────────────────────────────
 
 namespace {
@@ -335,7 +354,8 @@ TEST(VlaModelFactory, MolmoAct2TagAtLoadSelectsTheNormTag) {
 // checks the tensor list, and ggml returns no buffer for a context with no
 // tensors on every backend, so pi05 and groot must hit the strict "weight
 // load failed" refusal. smolvla has no device weight load and stops on a
-// missing tensor, and molmoact2 stops on its first missing KV before
+// missing tensor, and diffusion_policy and molmoact2 stop on their first
+// missing KV before
 // the weight load, so for them only the absence is asserted. Both
 // branches are asserted so the test means something on CPU-only CI runners
 // and on GPU dev boxes alike.
@@ -408,6 +428,10 @@ TEST(VlaModelFactory, SmolvlaBackendOverrideNeverFallsBackToCpu) {
   expectOverrideStrictness("smolvla", /*gpuReachesWeightLoad=*/false);
 }
 
+TEST(VlaModelFactory, DiffusionPolicyBackendOverrideNeverFallsBackToCpu) {
+  expectOverrideStrictness("diffusion_policy", /*gpuReachesWeightLoad=*/false);
+}
+
 TEST(VlaModelFactory, MolmoAct2BackendOverrideNeverFallsBackToCpu) {
   expectOverrideStrictness("molmoact2", /*gpuReachesWeightLoad=*/false);
 }
@@ -460,7 +484,8 @@ TEST(VlaModelFactory, AutoInBackendListKeepsCpuFallback) {
   // CPU included, so no loader may refuse it for lack of a GPU.
   const std::vector<std::string> override =
       vla_backend_selection::parseBackendRequest("cuda,auto");
-  for (const char* arch : {"pi05", "groot", "smolvla", "molmoact2"}) {
+  for (const char* arch :
+       {"pi05", "groot", "smolvla", "diffusion_policy", "molmoact2"}) {
     const std::string path = writeTempGguf(arch);
     ASSERT_FALSE(path.empty());
     try {

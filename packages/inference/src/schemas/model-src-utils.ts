@@ -7,8 +7,9 @@ import {
 } from '@/schemas/model-types'
 import { resolveCanonicalEngine } from '@/schemas/engine-addon-map'
 
-// Addon field accepts model type inputs plus "vad"
-const addonSchema = z.union([modelTypeInputSchema, z.literal('vad')])
+// Addon field accepts model type inputs plus the registry categories that are
+// not model types ("vad", "decision")
+const addonSchema = z.union([modelTypeInputSchema, z.literal('vad'), z.literal('decision')])
 
 // Shared phrasing for the accepted model-source locations, reused by every
 // field-level `.describe()` that documents a model/asset source.

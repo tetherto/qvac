@@ -2,6 +2,33 @@ import { z } from 'zod'
 import { sessionIdSchema } from '@/schemas/request-base'
 import { sessionGrantSchema } from '@/schemas/session-grants'
 
+/**
+ * Limits the owner sets on a session's requests. The runtime counts every
+ * request the session starts, from the moment it is admitted until its native
+ * work has stopped. Requests the runtime starts on the session's behalf inside
+ * one of its requests count under that request, not on their own.
+ */
+export const sessionLimitsSchema = z
+  .object({
+    maxActiveRequests: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Most requests of the session that may be active at once. A request is active from the moment a model admits it until its native work has stopped; a request waiting for a model is queued.'
+      ),
+    maxQueuedRequests: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'Most requests of the session that may wait at once, either for one of its active places or for a model. A request beyond it is refused with SESSION_LIMIT_EXCEEDED.'
+      )
+  })
+  .strict()
+
 export const openSessionRequestSchema = z.object({
   type: z.literal('openSession'),
   sessionId: sessionIdSchema.describe(
@@ -13,7 +40,8 @@ export const openSessionRequestSchema = z.object({
     .max(128)
     .optional()
     .describe('Human-readable label for logs and diagnostics.'),
-  grant: sessionGrantSchema.optional()
+  grant: sessionGrantSchema.optional(),
+  limits: sessionLimitsSchema.optional()
 })
 
 export const openSessionResponseSchema = z.object({
@@ -46,12 +74,13 @@ export const closeSessionResponseSchema = z.object({
 })
 
 /**
- * Operations that change the shared runtime for every session: pausing and
- * resuming it, deleting its model storage, and starting or stopping its RPC
- * servers. Only the owner may call them; a session that tries is refused with
- * `OwnerOnlyError` before the handler runs. The SDK contract marks them, with
- * session management, as owner-only, so generated clients leave them off a
- * session handle.
+ * Operations only the owner may call. Most change the shared runtime for
+ * every session: pausing and resuming it, deleting its model storage,
+ * starting or stopping its RPC servers, and issuing tokens that open sessions
+ * on it. The usage report changes nothing but describes every session's work.
+ * A session that calls one is refused with `OwnerOnlyError` before the
+ * handler runs. The SDK contract marks them, with session management, as
+ * owner-only, so generated clients leave them off a session handle.
  */
 export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'suspend',
@@ -59,9 +88,12 @@ export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'deleteCache',
   'cleanupStorage',
   'startRpcServer',
-  'stopRpcServer'
+  'stopRpcServer',
+  'mintSessionToken',
+  'getSessionUsage'
 ])
 
+export type SessionLimits = z.infer<typeof sessionLimitsSchema>
 export type OpenSessionRequest = z.infer<typeof openSessionRequestSchema>
 export type OpenSessionResponse = z.infer<typeof openSessionResponseSchema>
 export type CloseSessionRequest = z.infer<typeof closeSessionRequestSchema>

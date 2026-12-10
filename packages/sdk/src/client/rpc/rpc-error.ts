@@ -22,8 +22,13 @@ import {
   ModelReconfiguredError,
   OwnerOnlyError,
   CapabilityNotGrantedError,
-  SessionGrantInvalidError
+  SessionGrantInvalidError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  SessionLimitExceededError
 } from '@/utils/errors-server'
+import { RequestValidationFailedError } from '@/utils/errors-client'
 
 export class RPCError extends Error {
   public readonly timestamp?: string
@@ -279,11 +284,40 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readOptionalStringField(response.typedFields, 'required') ?? null,
       response.cause
     ),
+  // The engine's message carries the SDK's own prefix, so it is not repeated.
+  REQUEST_VALIDATION_FAILED: (response) =>
+    new RequestValidationFailedError(
+      response.message.replace(/^Invalid request:\n/, ''),
+      response.cause
+    ),
   SESSION_GRANT_INVALID: (response) =>
     new SessionGrantInvalidError(
       readStringField(response.typedFields, 'sessionId', ''),
       readStringField(response.typedFields, 'permission', ''),
       readStringField(response.typedFields, 'details', ''),
+      response.cause
+    ),
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: (response) => {
+    const supported = response.typedFields?.['supported']
+    return new EndpointProtocolIncompatibleError(
+      readStringField(response.typedFields, 'offered', 'unknown'),
+      Array.isArray(supported) ? supported.filter((v): v is number => typeof v === 'number') : [],
+      response.cause
+    )
+  },
+  SESSION_TOKEN_REJECTED: (response) => new SessionTokenRejectedError(response.cause),
+  SESSION_ENDPOINT_UNAVAILABLE: (response) =>
+    new SessionEndpointUnavailableError(
+      readStringField(response.typedFields, 'details', response.message),
+      response.cause
+    ),
+  SESSION_LIMIT_EXCEEDED: (response) =>
+    new SessionLimitExceededError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      readStringField(response.typedFields, 'limit', '') === 'maxActiveRequests'
+        ? 'maxActiveRequests'
+        : 'maxQueuedRequests',
+      readOptionalNumberField(response.typedFields, 'value') ?? 0,
       response.cause
     )
 }

@@ -1,3 +1,5 @@
+const { isFatalWasmError } = require('./fatal-error.js')
+
 // Files handed over for in-place reads, keyed by their mounted path.
 const MOUNTED_FILES_KEY = Symbol.for('qvac.browser.mountedFiles')
 
@@ -182,8 +184,10 @@ async function mountModelFiles(module, mounts, mountpoint, path) {
   } catch (error) {
     try {
       module.FS.rmdir(mountpoint)
-    } catch {
+    } catch (cleanup) {
       mounts.push({ mountpoint, mounted: false })
+      // A dead engine outranks the failure that started the cleanup.
+      if (isFatalWasmError(cleanup)) throw cleanup
     }
     throw error
   }
@@ -203,7 +207,7 @@ function unmountModelFiles(module, mounts) {
         state.mounted = false
       } catch (error) {
         mounts.push(state)
-        firstError ??= error
+        if (!firstError || isFatalWasmError(error)) firstError = error
         continue
       }
     }
@@ -211,7 +215,7 @@ function unmountModelFiles(module, mounts) {
       module.FS.rmdir(state.mountpoint)
     } catch (error) {
       mounts.push(state)
-      firstError ??= error
+      if (!firstError || isFatalWasmError(error)) firstError = error
     }
   }
   if (firstError) throw firstError

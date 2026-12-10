@@ -7,6 +7,7 @@
 #include <ggml.h>
 #include <gguf.h>
 
+#include "model-interface/diffusion_policy.hpp"
 #include "model-interface/gguf_helpers.hpp"
 #include "model-interface/groot.hpp"
 #include "model-interface/molmoact2.hpp"
@@ -76,7 +77,8 @@ std::string sniffGgufArchitecture(const std::string& ggufPath) {
 std::unique_ptr<IVlaModel> createVlaModelFromGguf(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const VlaEmbodimentRequest& embodiment,
-    const std::vector<std::string>& backendOverride) {
+    const std::vector<std::string>& backendOverride,
+    std::optional<bool> centerCrop) {
   const std::string arch = sniffGgufArchitecture(ggufPath);
 
   // Fail closed on an explicit selector the architecture cannot honour. Only
@@ -97,6 +99,15 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
         arch + "': check the model file");
   }
 
+  // Same contract as above: the JS wrapper matches "config.centerCrop is
+  // Diffusion Policy-only" to report INVALID_CONFIG (NATIVE_ERR_MARKERS).
+  if (arch != "diffusion_policy" && centerCrop.has_value()) {
+    throw std::runtime_error(
+        "createVlaModelFromGguf: config.centerCrop is Diffusion Policy-only, "
+        "but this GGUF is '" +
+        arch + "', check the model file");
+  }
+
   if (arch == "smolvla") {
     return std::make_unique<SmolvlaModelAdapter>(
         ggufPath, forceCpu, backendsDir, backendOverride);
@@ -111,6 +122,14 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
         ggufPath, forceCpu, backendsDir, embodiment, backendOverride);
   }
 
+  if (arch == "diffusion_policy") {
+    return std::make_unique<DiffusionPolicyModel>(
+        ggufPath,
+        forceCpu,
+        backendsDir,
+        backendOverride,
+        centerCrop.value_or(DP_CENTER_CROP_DEFAULT));
+  }
   if (arch == "molmoact2") {
     // `embodiment` selects the norm tag (by tag only, MolmoAct2 has no cat_id).
     return std::make_unique<MolmoAct2Model>(
@@ -119,7 +138,8 @@ std::unique_ptr<IVlaModel> createVlaModelFromGguf(
 
   throw std::runtime_error(
       "createVlaModelFromGguf: unsupported general.architecture='" + arch +
-      "' (expected 'smolvla', 'pi05', 'groot', or 'molmoact2')");
+      "' (expected 'smolvla', 'pi05', 'groot', 'diffusion_policy' or "
+      "'molmoact2')");
 }
 
 } // namespace qvac_lib_infer_vla_ggml

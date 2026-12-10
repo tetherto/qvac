@@ -189,7 +189,10 @@ test('assessFit rejects invalid requests and files that are not models', async (
   // Tensor count and metadata count stay 0 (two little-endian uint64).
   fs.writeFileSync(empty, new Uint8Array(header.buffer))
   try {
-    await t.exception(assessFit({ modelPath: empty }), /not a MobileNet, MegaLoc or BridgeDepth/)
+    await t.exception(
+      assessFit({ modelPath: empty }),
+      /not a MobileNet, MegaLoc, BridgeDepth or CleanPose/
+    )
   } finally {
     fs.unlinkSync(empty)
   }

@@ -66,8 +66,11 @@ test('every standard integration test is included by an engine suite', () => {
     .forEach(assertStandardIntegrationFileIsReferenced)
 })
 
-test('GPU commands preserve separate CI handling', () => {
-  assert.equal(scripts['test:integration:gpu'], 'npm run test:integration:whisper:gpu')
+test('the GPU command covers both engines', () => {
+  assert.equal(
+    scripts['test:integration:gpu'],
+    'npm run test:integration:whisper:gpu && npm run test:integration:parakeet:gpu'
+  )
   assert.match(scripts['test:integration:parakeet:gpu'], /parakeet-gpu-smoke\.test\.js/)
   assert.match(scripts['test:integration:parakeet:gpu'], /parakeet-run-tests\.sh/)
 })

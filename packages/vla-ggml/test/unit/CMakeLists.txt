@@ -35,6 +35,11 @@ add_executable(
   test_pi05_m3_12_ode_loop.cpp
   test_pi05_m3_13_end_to_end.cpp
   test_pi05_integration.cpp
+  test_diffusion_policy_encoder.cpp
+  test_diffusion_policy_denoise.cpp
+  test_diffusion_policy_hparams.cpp
+  test_diffusion_policy_crop.cpp
+  test_diffusion_policy_two_camera.cpp
   test_molmoact2_prefill.cpp
   test_molmoact2_expert.cpp
   test_molmoact2_think.cpp
@@ -43,6 +48,7 @@ add_executable(
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/smolvla_adapter.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/pi05.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/groot.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/diffusion_policy.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/molmoact2.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/model_factory.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/BackendSelection.cpp

@@ -29,6 +29,11 @@ Before changing a package's CI, check whether its `project.json` carries the
 When editing workflows or composite actions:
 
 - Pin third-party actions to full commit SHAs and retain a readable version comment.
+- Use the `tetherto/qvac-actions` wrapper for an upstream action whenever one exists
+  (see its [README](https://github.com/tetherto/qvac-actions#readme)), pinned to the
+  same release as the repository's other `qvac-actions` references. Call the upstream
+  action directly only when no wrapper exists; if the wrapper lacks an input the step
+  needs, add the input to the wrapper first.
 - Declare the least permissions needed. Prefer OIDC to long-lived credentials.
 - Treat fork-controlled code and metadata as untrusted, and never expose secrets to
   untrusted pull-request execution.

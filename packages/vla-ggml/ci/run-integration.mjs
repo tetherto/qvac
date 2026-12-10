@@ -14,6 +14,20 @@ import { tee } from './tee.mjs'
 // staged-guard.mjs. Each entry's `required` is the line its test prints after a parity run.
 export const STAGED_SUITES = [
   {
+    name: 'Diffusion Policy',
+    models: {
+      DP_TEST_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
+      DP_TEST_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
+      DP_TEST_ACTIVATIONS: 'diffusion-policy-umi-cup-vitl-activations.safetensors'
+    },
+    stagedBy: 'DP_TEST_GGUF',
+    required: /\[VLA QUALITY diffusion-policy\/cpu\]/,
+    missing: 'the Diffusion Policy parity test did not run',
+    // Quality-line tags of the GPU runs: `auto`, and `<tagPrefix>/<backend>` per extra backend.
+    autoTag: 'diffusion-policy/auto',
+    tagPrefix: 'diffusion-policy'
+  },
+  {
     // molmoact2.test.js prints this after its CPU parity run, which every host does.
     name: 'MolmoAct2',
     models: {

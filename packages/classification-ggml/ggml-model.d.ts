@@ -1,4 +1,4 @@
-import { type ImageEmbeddingJob, type StereoDepthJob } from "./addon";
+import { type ImageEmbeddingJob, type PoseJob, type StereoDepthJob } from "./addon";
 import type { ImageClassifierLogger } from "./index";
 /** Options shared by the GGUF models loaded through the native addon. */
 export interface GgmlModelOptions {
@@ -7,6 +7,7 @@ export interface GgmlModelOptions {
     /** Exact GGML device name, such as CPU, CUDA0 or Vulkan0. Default: GPU, then CPU. */
     backend?: string;
     threads?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     logger?: ImageClassifierLogger;
 }
@@ -22,6 +23,7 @@ export interface GgmlRuntimeStats {
     backend_id?: number;
     cpu_fallback_nodes?: number;
     weight_bytes?: number;
+    compute_bytes?: number;
 }
 /**
  * Lifecycle shared by MegaLoc and BridgeDepth: option checks, lazy native load,
@@ -39,7 +41,7 @@ export declare abstract class GgmlModel {
     private stats;
     private readonly options;
     /** `name` starts every error message; `modelType` selects the native model. */
-    protected constructor(name: string, modelType: "megaloc" | "bridgedepth", options: GgmlModelOptions);
+    protected constructor(name: string, modelType: "megaloc" | "bridgedepth" | "cleanpose", options: GgmlModelOptions);
     getState(): {
         configLoaded: boolean;
         destroyed: boolean;
@@ -50,6 +52,7 @@ export declare abstract class GgmlModel {
         backend_id?: number;
         cpu_fallback_nodes?: number;
         weight_bytes?: number;
+        compute_bytes?: number;
     };
     load(): Promise<void>;
     /**
@@ -57,7 +60,7 @@ export declare abstract class GgmlModel {
      * `jobName` names the job in the rejection message; `extract` returns null
      * for an output of the wrong shape, which rejects with `invalidMessage`.
      */
-    protected runJob<T>(input: ImageEmbeddingJob | StereoDepthJob, jobName: string, extract: (collected: unknown) => T | null, invalidMessage: string): Promise<T>;
+    protected runJob<T>(input: ImageEmbeddingJob | StereoDepthJob | PoseJob, jobName: string, extract: (collected: unknown) => T | null, invalidMessage: string): Promise<T>;
     private onEvent;
     private release;
     unload(): Promise<void>;

@@ -3,6 +3,7 @@ export interface WhisperConfigurationParams {
   contextParams: Record<string, unknown>;
   miscConfig: Record<string, unknown>;
   audio_format?: string;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /** Unified native `createInstance` dispatch key; ignored by the checker. */
   engineType?: string;

@@ -3,7 +3,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { modelEnv, PKG } from './model-env.mjs'
@@ -14,6 +14,30 @@ const UNIT = join(PKG, 'build/test/unit')
 
 // A GR00T sweep row, also lifted into the step summary.
 const SWEEP_ROW = /\[GrootEmbodimentSweep\]/
+
+// The Diffusion Policy cases read DP_TEST_DIR (oracle dumps) and DP_TEST_GGUF_DIR (GGUFs), laid out as in
+// diffusion_policy_test_util.hpp; the manifest stages these files there.
+export const DP_MODELS = {
+  DP_TEST_VITL_GGUF: 'diffusion-policy-umi-cup-vitl-f16.gguf',
+  DP_TEST_VITL_FIXTURE: 'diffusion-policy-umi-cup-vitl-fixture.safetensors',
+  DP_TEST_VITL_ACTIVATIONS: 'diffusion-policy-umi-cup-vitl-activations.safetensors',
+  DP_TEST_VITB_GGUF: 'diffusion-policy-vitb-test-f16.gguf',
+  DP_TEST_VITB_FIXTURE: 'diffusion-policy-vitb-test-fixture.safetensors',
+  DP_TEST_VITB_ACTIVATIONS: 'diffusion-policy-vitb-test-activations.safetensors'
+}
+
+export function dpEnv(env, staged) {
+  if (env.DP_TEST_DIR !== undefined) {
+    return env.DP_TEST_GGUF_DIR !== undefined
+      ? { DP_TEST_DIR: env.DP_TEST_DIR, DP_TEST_GGUF_DIR: env.DP_TEST_GGUF_DIR }
+      : { DP_TEST_DIR: env.DP_TEST_DIR }
+  }
+  if (!Object.keys(DP_MODELS).every((k) => staged[k])) return {}
+  return {
+    DP_TEST_DIR: dirname(dirname(staged.DP_TEST_VITL_FIXTURE)),
+    DP_TEST_GGUF_DIR: dirname(staged.DP_TEST_VITL_GGUF)
+  }
+}
 
 // One entry per model, shape in staged-guard.mjs. Each GGUF is paired with the oracle dumped from the same checkpoint.
 export const STAGED_SUITES = [
@@ -35,6 +59,17 @@ export const STAGED_SUITES = [
     stagedBy: 'GROOT_TEST_SWEEP_GGUF',
     required: SWEEP_ROW,
     missing: 'the embodiment sweep produced no rows'
+  },
+  {
+    // Only f16 is staged, so the f16 CPU cases must run wherever DP_TEST_DIR is set; the GPU ones skip on CPU-only
+    // hosts and InferLatency skips unless DP_TEST_BENCH is set.
+    name: 'Diffusion Policy',
+    models: DP_MODELS,
+    stagedBy: 'DP_TEST_DIR',
+    skipped:
+      /^\[ {2}SKIPPED \] AllVariants\/DiffusionPolicy\w+Parity\.(?!InferLatency\/)\w+\/vit[lb]_f16_cpu\b/,
+    required: /^\[ {7}OK \] AllVariants\/DiffusionPolicy\w+Parity\.\w+\/vit[lb]_f16_cpu\b/,
+    missing: 'no Diffusion Policy f16 CPU parity case passed'
   },
   {
     // Timing cases skip unless MOLMOACT2_TEST_BENCH is set.
@@ -80,6 +115,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const binary = process.platform === 'win32' ? 'addon-test.exe' : 'addon-test'
   if (!existsSync(join(UNIT, binary))) throw new Error(`addon-test not built under ${UNIT}`)
   const env = { ...process.env, ...modelEnv(MODELS) }
+  Object.assign(env, dpEnv(process.env, modelEnv(DP_MODELS)))
   const { code, log } = await tee('npm', ['run', 'test:cpp:run'], {
     cwd: PKG,
     env,

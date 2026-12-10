@@ -747,6 +747,25 @@ TEST(SpeculativeFitMemoryTest, SharedWeightsAreLeftOut) {
   expectRow(breakdown[1], 300, 36, 10);
 }
 
+TEST(SpeculativeFitMemoryTest, DraftHostWeightsKeepTheirResidentParts) {
+  const std::vector<ggml_backend_dev_t> devices{fakeDevice(0)};
+  common_device_memory_data_vec breakdown{
+      memoryRow(100, 10, 1), memoryRow(300, 30, 3)};
+  breakdown[1].model_copied = 40;
+  breakdown[1].model_wrapped = 20;
+  common_device_memory_data_vec measured{
+      memoryRow(50, 4, 5), memoryRow(80, 6, 7)};
+  measured[1].model_copied = 8;
+  measured[1].model_wrapped = 2;
+  ASSERT_TRUE(addDraftMemory(devices, breakdown, devices, measured, true));
+  EXPECT_EQ(breakdown[1].model_copied, 48u);
+  EXPECT_EQ(breakdown[1].model_wrapped, 22u);
+  // Shared weights add none of them.
+  ASSERT_TRUE(addDraftMemory(devices, breakdown, devices, measured, false));
+  EXPECT_EQ(breakdown[1].model_copied, 48u);
+  EXPECT_EQ(breakdown[1].model_wrapped, 22u);
+}
+
 TEST(SpeculativeFitMemoryTest, RowsWithoutAHostRowAreRefused) {
   const std::vector<ggml_backend_dev_t> devices{fakeDevice(0)};
   common_device_memory_data_vec breakdown{

@@ -5,6 +5,9 @@ import { nowMs } from '@/profiling/clock'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import { type Buffer } from 'bare-buffer'
 
+/** A SHA-256 digest as hex, either case. */
+export const SHA256_HEX = /^[0-9a-f]{64}$/i
+
 export async function calculateFileChecksum(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     try {

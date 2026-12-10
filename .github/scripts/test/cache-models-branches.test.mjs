@@ -40,7 +40,7 @@ test('restore-keys is never suppressed by an empty-string ternary', () => {
 
 test('only the trusted branch can save', () => {
   const save = step(SAVE)
-  assert.match(save, /uses: actions\/cache@/, 'the save branch is the combined action')
+  assert.match(save, /uses: (actions|tetherto\/qvac-actions)\/cache@/, 'the save branch is the combined action')
   for (const evt of ['push', 'workflow_dispatch', 'merge_group', 'schedule']) {
     assert.ok(save.includes(`github.event_name == '${evt}'`), `save branch must list ${evt}`)
   }
@@ -50,8 +50,8 @@ test('only the trusted branch can save', () => {
   )
   // The other branch only ever restores.
   for (const s of [step(FORK)]) {
-    assert.match(s, /uses: actions\/cache\/restore@/)
-    assert.ok(!/uses: actions\/cache@/.test(s), 'restore steps must not use the saving action')
+    assert.match(s, /uses: (actions\/cache\/restore|tetherto\/qvac-actions\/cache-restore)@/)
+    assert.ok(!/uses: (actions|tetherto\/qvac-actions)\/cache@/.test(s), 'restore steps must not use the saving action')
   }
 })
 
