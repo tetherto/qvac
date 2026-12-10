@@ -30,4 +30,5 @@ LAYA_TYPED_DECISIONS_421M_Q8_0
 ### Related PRs
 
 - [#6212](https://github.com/tetherto/qvac/pull/6212) - Add VisionPsy2 model constants and export the catalog view
+- [#6261](https://github.com/tetherto/qvac/pull/6261) - Point the VisionPsy2 constants at the fixed chat template
 - [#6233](https://github.com/tetherto/qvac/pull/6233) - Run SDK decisions on @qvac/decision-ggml, with media input and model capabilities
