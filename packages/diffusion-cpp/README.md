@@ -198,8 +198,7 @@ GGML_DISABLE_CUDA=1 GGML_DISABLE_VULKAN=1 QVAC_EXPECT_BACKEND=CPU bare test/inte
 ```
 
 Set `SD_TEST_MODEL_PATH` to an existing SD2 Q8_0 GGUF to avoid downloading it.
-Set `QVAC_TEST_BACKENDS_DIR` to test modules from a separate build, including
-a directory containing only Vulkan or a CUDA module incompatible with the GPU.
+These checks use the backend modules packaged beside the loaded diffusion addon.
 
 ## Core ML sidecars on Apple
 
@@ -571,7 +570,7 @@ argument.
 | `flow_shift`            | number                                    | model default     | Flow-matching noise schedule shift                                        |
 | `diffusion_conv_direct` | boolean                                   | `true`            | Use direct convolution in diffusion model                                 |
 | `vae_conv_direct`       | boolean                                   | `true`            | Use direct convolution in VAE                                             |
-| `backendsDir`           | string                                    | beside the loaded module | Directory of ggml backend modules, scanned as given                  |
+| `backendsDir`           | string                                    | beside the loaded module | Deprecated; ignored. Native backend discovery is automatic. |
 | `lora_apply_mode`       | string                                    | auto              | LoRA application mode                                                     |
 | `upscaler_tile_size`    | number                                    | `128`             | ESRGAN tile size                                                          |
 | `max_image_pixels`      | positive integer                          | `67108864`        | Maximum decoded input or ESRGAN output pixels per image                  |
@@ -1118,7 +1117,6 @@ const { assessFit } = require('@qvac/diffusion-cpp')
 
 const fit = await assessFit({
   files: { model: '/models/model.gguf' },
-  config: { backendsDir: '/opt/backends' },
   workload: { prompt: 'a lighthouse at dusk', width: 1024, height: 1024 }
 })
 
@@ -1164,7 +1162,7 @@ A malformed request, a model the engine cannot read, or an ESRGAN output above t
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within the addon.
 
-The projection runs in the calling process and shares its engine state: the GPU backend modules load once per process, so the first `config.backendsDir` any call supplies is the one every later load uses, and the native log callback is process-global like everywhere else.
+The projection runs in the calling process and shares its engine state: the GPU backend modules are discovered relative to the loaded diffusion module and load once per process. `config.backendsDir` is deprecated and ignored. The native log callback is process-global.
 
 ## Operational Notes
 

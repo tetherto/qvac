@@ -95,6 +95,10 @@ import {
   getSystemResourcesResponseSchema
 } from '@/schemas/system-resources'
 import {
+  getSessionUsageRequestSchema,
+  getSessionUsageResponseSchema
+} from '@/schemas/session-usage'
+import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
 } from '@/schemas/assess-model-fit'
@@ -167,6 +171,7 @@ export const requestSchema = z.union([
   openSessionRequestSchema,
   closeSessionRequestSchema,
   mintSessionTokenRequestSchema,
+  getSessionUsageRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -227,6 +232,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   openSessionResponseSchema,
   closeSessionResponseSchema,
   mintSessionTokenResponseSchema,
+  getSessionUsageResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,

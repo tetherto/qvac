@@ -25,4 +25,4 @@ dispatches to the corresponding `audiogen-cpp` engine.
 
 Shared ggml logging belongs to Fabric. Speech initialization preserves its
 callback; Whisper and Parakeet retain their engine-local log forwarding.
-Explicit `backendsDir` overrides remain supported; an unset value uses Fabric.
+`backendsDir` is deprecated and ignored. Fabric discovers its own backend modules.

@@ -251,7 +251,9 @@ function resolveModelEntry(modelName, { manifest } = {}) {
   if (!entry) {
     throw new Error(`Model "${modelName}" is missing from required models.manifest.json`)
   }
-  if (!Array.isArray(entry.urls) || entry.urls.length === 0) {
+  const hasUrls = Array.isArray(entry.urls) && entry.urls.length > 0
+  const hasS3Path = typeof entry.s3Path === 'string' && entry.s3Path.length > 0
+  if (!hasUrls && !hasS3Path) {
     throw new Error(`Model "${modelName}" has no source URL in models.manifest.json`)
   }
   if (typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(entry.sha256)) {
@@ -393,6 +395,13 @@ const MODEL_CONFIGS = {
     downloadUrl:
       'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/main/mmproj-tinyopenjev-for-testing-Q8_0.gguf',
     projector: true
+  },
+  // A production Laya checkpoint for decision-engine.test.js to check the
+  // answers, not only their shape: convaiinnovations/laya-multilingual,
+  // converted as the README's "Laya models" describes. S3-only, so CI stages
+  // it for the desktop integration jobs and mobile never has it.
+  'laya-multilingual-Q8_0.gguf': {
+    decision: true
   }
 }
 
@@ -533,6 +542,15 @@ async function ensureModel({ modelName, modelDir: modelDirOverride, manifest, do
         `${how === 'link' ? 'hardlinked' : 'copied'} into writable modelDir)`
     )
     return [modelName, dir]
+  }
+
+  // S3-only entries are staged into test/model before the run by CI's
+  // models-download action.
+  if (!Array.isArray(urls) || urls.length === 0) {
+    throw new Error(
+      `[download] ${modelName} is S3-only (${entry.s3Path}) and was not staged; ` +
+        `copy it to ${modelPath}`
+    )
   }
 
   fs.mkdirSync(dir, { recursive: true })

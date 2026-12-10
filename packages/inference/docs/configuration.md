@@ -19,7 +19,7 @@ defaults are intentionally not duplicated here.
 
 The diffusion addon selects the performance profile. See the
 [diffusion config schema](../src/schemas/sdcpp-config.ts) for defaults and
-overrides and the [video generation guide](../../../docs/website/content/_unpublished/sdk/next/ai-capabilities/video-generation.mdx#performance-profiles)
+overrides and the [video generation guide](../../sdk/docs/users/ai-capabilities/video-generation.mdx#performance-profiles)
 for supported hardware and LTX output limits.
 
 Load-time fit checks and `assessModelFit` size bounded video at its declared
@@ -139,3 +139,12 @@ editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 and text encoder only while each runs; the default on iOS) are process-wide
 environment variables the engine reads at load time; neither has a per-load
 config field.
+
+Decision models (`llamacpp-decision`) take images or audio only when loaded with
+a projector. Pass it as `projectionModelSrc`: the plugin resolves it into the
+`projectionModelPath` artifact, which the addon loads as `mmproj`.
+`imageMaxMegapixels` and `audioMaxSeconds` cap the media a request may carry, and
+a load that sets either one without `projectionModelSrc` is refused. A request
+sends its media in `files`, and every state in a batch gets the same files. To
+see what a loaded model accepts, read `images` and `audio` in the `decision`
+field of its model info.

@@ -16,6 +16,7 @@
 import {
   documentedSoftwareOfKind,
   isCurrentLineFolder,
+  PREVIEW,
   type DocumentedSoftware,
 } from '../../src/lib/versions.js';
 
@@ -44,7 +45,7 @@ export type UrlClass =
 
 /** The collections published as documentation lines, from the manifest. */
 export function collectionsFromManifest(): Collection[] {
-  return documentedSoftwareOfKind('collection').map(
+  return documentedSoftwareOfKind('product').map(
     (software: DocumentedSoftware) => ({
       path: software.path,
       package: software.package,
@@ -70,8 +71,10 @@ const NAVIGATIONAL = ['/llms.txt', '/versions.json'];
 
 /**
  * Which line a URL belongs to. A path under a versioned collection carrying a
- * published version segment belongs to that line; one carrying none belongs to
- * the current line, because that is what the version-less paths serve.
+ * published version segment belongs to that line, and one carrying `preview`
+ * to the unreleased line a preview build materializes; one carrying none
+ * belongs to the current line, because that is what the version-less paths
+ * serve.
  */
 export function classifyUrl(url: string, collections: Collection[]): UrlClass {
   const path = normalize(url);
@@ -85,6 +88,9 @@ export function classifyUrl(url: string, collections: Collection[]): UrlClass {
   }
 
   const segment = path.slice(collection.path.length).split('/')[1] ?? '';
+  if (segment === PREVIEW) {
+    return { kind: 'line', collection: collection.path, version: PREVIEW };
+  }
   const explicit = collection.lines.find(
     (line) => line.version === segment && !line.current,
   );

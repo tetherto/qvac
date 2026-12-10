@@ -14,6 +14,7 @@ import * as path from "path";
 import { execSync } from "child_process";
 import { fileURLToPath } from "node:url";
 import {
+  declaredSoftware,
   getCurrentLine,
   getDocumentedSoftware,
 } from "../../src/lib/versions.js";
@@ -24,27 +25,22 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DOCS_WEBSITE_DIR = path.resolve(SCRIPT_DIR, "..", "..");
 
 /**
- * The folder holding the line a collection is still writing: the version under
- * development, outside the site, where nothing builds it and no URL reaches
- * it.
- *
- * It is addressed by a fixed name rather than by its number, which is what
- * keeps the path a feature PR writes to stable across a cutoff. A cut copies
- * this folder into the collection and leaves it in place, so a feature PR
- * opened before the cutoff and merged after it lands in the path it was
- * written to, with no rename for git to replay it through.
- *
- * That holds for this folder only. The outgoing group is renamed by the cut,
- * so a PR writing anywhere under `content/docs/` is still exposed to rename
- * detection — which is what the `Documentation lines` job fails on.
+ * The folder holding the line a software is still writing: its documentation
+ * root, the first of the paths its versions file declares
+ * (`packages/<package>/docs/users/`). `root` is the docs website directory;
+ * the documentation root is read relative to the monorepo around it.
  */
-export const DEVELOPMENT_LINE = "next";
-
 export function developmentLineDir(
   slug: string,
   root: string = DOCS_WEBSITE_DIR,
 ): string {
-  return path.join(root, "content", "_unpublished", slug, DEVELOPMENT_LINE);
+  const declared = declaredSoftware().find(
+    ({ declaration }) => declaration.path === `/${slug}`,
+  );
+  if (!declared) {
+    throw new Error(`No versions file declares /${slug}.`);
+  }
+  return path.join(root, "..", "..", declared.declaration.paths[0]);
 }
 
 /**
