@@ -173,7 +173,7 @@ class BCIWhispercpp {
         }
         // Optional override. When provided, the native side loads the embedder
         // weights from this exact path instead of resolving `bci-embedder.bin`
-        // next to the GGML model file. Mirrors the `backendsDir` override.
+        // next to the GGML model file.
         if (this._files.embedder) {
             configurationParams.embedderPath = this._files.embedder;
         }

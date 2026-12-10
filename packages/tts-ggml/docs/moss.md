@@ -124,9 +124,8 @@ text- and audio-channel sampling) are in
 
 MOSS runs on CPU by default.  `config.useGPU: true` (or a non-zero
 `nGpuLayers`) asks the engine for a GPU backend; when none is available it
-falls back to CPU and sets `response.stats.gpuUnsupported`.  `backendsDir`
-reaches MOSS like every other engine, so builds that load ggml backends at
-runtime find them.
+falls back to CPU and sets `response.stats.gpuUnsupported`. Fabric discovers
+the backend modules automatically; the legacy `backendsDir` option is ignored.
 
 The same controls apply to MOSS-TTSD and MOSS-Speech. `nGpuLayers` is a
 boolean GPU request for these engines (zero = CPU, non-zero = GPU), not a

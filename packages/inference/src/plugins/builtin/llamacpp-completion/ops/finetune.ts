@@ -99,25 +99,28 @@ interface FinetuneCapableModel extends AnyModel {
   cancel(): Promise<void>
 }
 
-// Ref-count, not a Set: with an exclusive writer a second finetune queues behind
-// the first, and both register before admission. A Set let the first's cleanup
-// clear the key while the second was still training, so getFinetuneState()
-// reported IDLE mid-run. Each call owns one ref and releases exactly one.
-const finetuneRuntimeState = new Map<string, number>()
+// The model's one running finetune (a second start is refused while it runs),
+// by a token of its own call. An unload forgets it without waiting for a call
+// still reading its first checkpoint; that call's cleanup then finds another
+// token or none, and cannot clear a run started on the reloaded model.
+const finetuneRuntimeState = new Map<string, object>()
 
 function getRunningFinetuneState(modelId: string) {
-  return (finetuneRuntimeState.get(modelId) ?? 0) > 0
+  return finetuneRuntimeState.has(modelId)
 }
 
-function registerRunningFinetune(modelId: string) {
-  finetuneRuntimeState.set(modelId, (finetuneRuntimeState.get(modelId) ?? 0) + 1)
+function registerRunningFinetune(modelId: string): () => void {
+  const run = {}
+  finetuneRuntimeState.set(modelId, run)
+  return () => {
+    if (finetuneRuntimeState.get(modelId) === run) finetuneRuntimeState.delete(modelId)
+  }
 }
 
+/** Forget the model's finetune, as its unload does. */
 export function clearFinetuneRuntimeState(modelId: string) {
-  const count = finetuneRuntimeState.get(modelId)
-  if (count === undefined) return
-  if (count <= 1) finetuneRuntimeState.delete(modelId)
-  else finetuneRuntimeState.set(modelId, count - 1)
+  finetuneRuntimeState.delete(modelId)
+  finetuneRequestIds.delete(modelId)
 }
 
 // modelIds whose single in-flight finetune currently HOLDS the exclusive lane
@@ -255,11 +258,11 @@ export async function startFinetune(
     modelId: request.modelId,
     kind: 'finetune'
   })
-  registerRunningFinetune(request.modelId)
+  const releaseRun = registerRunningFinetune(request.modelId)
   finetuneRequestIds.set(request.modelId, tracked)
   const release = () => {
     reservation.release()
-    clearFinetuneRuntimeState(request.modelId)
+    releaseRun()
     if (finetuneRequestIds.get(request.modelId) === tracked) {
       finetuneRequestIds.delete(request.modelId)
     }

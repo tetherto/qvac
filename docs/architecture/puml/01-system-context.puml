@@ -4,9 +4,9 @@ HIDE_STEREOTYPE()
 
 title QVAC SDK Family - System Context
 
-Person(dev, "Application Developer", "Builds JS, Python, Kotlin, and Bare apps for desktop and mobile")
+Person(dev, "Application Developer", "Builds JS, Python, Kotlin, Swift, and Bare apps for desktop and mobile")
 
-System(sdk, "QVAC SDK Family", "Local-first inference. JS, Python, Kotlin, and Bare entry points share one engine")
+System(sdk, "QVAC SDK Family", "Local-first inference. JS, Python, Kotlin, Swift, and Bare entry points share one engine")
 
 System_Ext(registry, "QVAC Model Registry", "Catalog, search, and blob download")
 System_Ext(http, "HTTP / CDN", "Direct model file downloads")
