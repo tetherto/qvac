@@ -219,13 +219,21 @@ jobs:
           # action's test; git's * also matches nested directories, so fabric's
           # test/native is included) builds it from this overlay. One linking fabric's
           # server-context (decision-ggml) stops at configure unless its port matches
-          # the fabric prebuild's exactly.
+          # the fabric prebuild's exactly. jq exits 1 for no match; anything else is an
+          # unreadable manifest.
           for manifest in $(git ls-files -- 'packages/*/vcpkg.json'); do
-            jq -e '[.. | strings, (objects | .name?) | select(. == "qvac-fabric")] | length > 0' "$manifest" >/dev/null || continue
+            rc=0
+            jq -e '[.. | strings, (objects | .name?) | select(. == "qvac-fabric")] | length > 0' "$manifest" >/dev/null || rc=$?
+            [ "$rc" != 1 ] || continue
+            if [ "$rc" != 0 ]; then
+              echo "::error::jq could not read $manifest (exit $rc)"
+              exit 1
+            fi
             dir=$(dirname "$manifest")
             rel=$(realpath --relative-to="$dir" packages/fabric/vcpkg-overlays/ports)
             cfg=$dir/vcpkg-configuration.json
-            jq --arg p "$rel" '."overlay-ports" = ((."overlay-ports" // []) + [$p] | unique)' "$cfg" > "$cfg.tmp"
+            # vcpkg takes the first overlay that has the port, so this one goes first.
+            jq --arg p "$rel" '."overlay-ports" = [$p] + ((."overlay-ports" // []) - [$p])' "$cfg" > "$cfg.tmp"
             mv "$cfg.tmp" "$cfg"
             echo "overlay $rel in $cfg"
           done
