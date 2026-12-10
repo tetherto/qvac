@@ -12,9 +12,9 @@
 
 #include <gtest/gtest.h>
 
-#include <fabric-indictrans/nmt.hpp>
-#include <fabric-indictrans/nmt_beam_search.hpp>
-#include <fabric-indictrans/nmt_state_backend.hpp>
+#include <qvac-fabric/translation/indictrans/nmt.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_beam_search.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_state_backend.hpp>
 
 class Nmt : public ::testing::Test {
 protected:

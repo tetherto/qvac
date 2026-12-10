@@ -5,7 +5,7 @@
 
 #include <gtest/gtest.h>
 
-#include <fabric-indictrans/nmt_loader.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_loader.hpp>
 
 namespace {
 

@@ -31,7 +31,7 @@ if(USE_BERGAMOT)
 endif()
 
 add_executable(addon-test ${TEST_SOURCES})
-link_fabric_indictrans(addon-test)
+link_fabric_translation(addon-test)
 
 target_compile_options(
   addon-test

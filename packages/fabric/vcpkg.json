@@ -31,7 +31,8 @@
     {
       "name": "qvac-lint-cpp",
       "version>=": "1.4.5"
-    }
+    },
+    "sentencepiece"
   ],
   "features": {
     "cuda-jetson": {

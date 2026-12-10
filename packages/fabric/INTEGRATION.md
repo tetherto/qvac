@@ -29,6 +29,12 @@ build against the forked llama.cpp + ggml runtime:
 - **ggml compute backends** — on **Linux, Android, and Windows**, shipped as
   shared libraries under `prebuilds/<host>/<module>/` in the platform package,
   or the CUDA backend package on Linux x64
+- **Translation engines** — starting in Fabric 0.38.1, the meta package ships
+  the headers and each host package ships the Bergamot and IndicTrans static
+  archives under `prebuilds/<host>/<module>/translation/`. The
+  `qvac_fabric_import_translation_engines()` helper imports them from the
+  same platform package that supplies GGML. See
+  [translation-nmtcpp](../translation-nmtcpp) for the addon integration.
 
 ### Platform packages
 

@@ -7,7 +7,7 @@
 #include <ggml.h>
 #include <qvac-fabric.h>
 
-#include <fabric-indictrans/nmt_utils.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 #include "inference-addon-cpp/Logger.hpp"
 
