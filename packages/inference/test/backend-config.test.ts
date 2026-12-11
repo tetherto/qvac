@@ -112,3 +112,20 @@ test('VLA plugin joins backend arrays, preserves auto, and propagates load failu
     VlaModel.prototype.load = originalLoad
   }
 })
+
+test('VLA plugin forwards centerCrop to the addon config only when set', (t) => {
+  for (const centerCrop of [false, true]) {
+    const { model } = vlaPlugin.createModel({
+      modelId: 'test-vla-center-crop',
+      modelPath: '/tmp/model.gguf',
+      modelConfig: { centerCrop }
+    })
+    t.is((model as unknown as { _config: { centerCrop?: boolean } })._config.centerCrop, centerCrop)
+  }
+  const { model } = vlaPlugin.createModel({
+    modelId: 'test-vla-center-crop',
+    modelPath: '/tmp/model.gguf',
+    modelConfig: {}
+  })
+  t.absent((model as unknown as { _config: { centerCrop?: boolean } })._config.centerCrop)
+})

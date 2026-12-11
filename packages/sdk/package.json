@@ -263,7 +263,7 @@
     "@qvac/translation-nmtcpp": "^0.32.0",
     "@qvac/tts-ggml": "^0.20.0",
     "@qvac/turbovec-ggml": "^0.12.0",
-    "@qvac/vla-ggml": "^0.42.0",
+    "@qvac/vla-ggml": "^0.43.0",
     "bare-abort-controller": "^1.0.0",
     "bare-bundle": "^1.11.0",
     "bare-cpu-info": "^0.1.1",
