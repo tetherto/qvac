@@ -15,6 +15,8 @@
 #include <nlohmann/json.hpp>
 
 #include "addon/LlmErrors.hpp"
+#include "common/json-schema-to-grammar.h"
+#include "common/json-schema.h"
 #include "utils/LogSafeString.hpp"
 #include "utils/LoggingMacros.hpp"
 
@@ -100,6 +102,23 @@ std::optional<std::string> getModelArchitecture(const ::llama_model* model) {
 
 bool isMedPsyBasename(std::string_view basename) {
   return !basename.empty() && toLower(basename) == MEDPSY_BASENAME_LOWER;
+}
+
+namespace {
+// Inkling's answer block, as fabric's Inkling handler writes it.
+constexpr const char* INKLING_MODEL_HEADER = "<|message_model|>";
+constexpr const char* INKLING_CONTENT_TEXT = "<|content_text|>";
+constexpr const char* INKLING_END_MESSAGE = "<|end_message|>";
+} // namespace
+
+bool templateFramesResponseFormat(const struct common_chat_templates* tmpls) {
+  if (tmpls == nullptr) {
+    return false;
+  }
+  // Same markers fabric's `is_inkling_template` keys its handler on.
+  const std::string src = common_chat_templates_source(tmpls);
+  return src.find("<|message_user|>") != std::string::npos &&
+         src.find("<|content_image|>") != std::string::npos;
 }
 
 bool isGemma4Basename(std::string_view basename) {
@@ -457,6 +476,57 @@ void applyReasoningEffort(
   inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
+namespace {
+
+// Marks a render that was given the request's `json_schema`. With thinking
+// off, an Inkling grammar is replaced by `textBlockResponseGrammar`: fabric's
+// admits thinking blocks before the text block, and Inkling thinks even when
+// the template is told not to, so it spends `predict` on thinking and never
+// reaches the JSON. A zero reasoning cap does not help either: the model
+// keeps opening empty thinking blocks.
+void markResponseFormat(
+    PromptRenderResult& out, const struct common_chat_templates* tmpls,
+    const common_chat_templates_inputs& inputs) {
+  out.responseFormatRendered = inputs.use_jinja && !inputs.json_schema.empty();
+  if (out.responseFormatRendered && !inputs.enable_thinking &&
+      templateFramesResponseFormat(tmpls)) {
+    // fabric's render already converted this schema, so a throw here is not
+    // expected; keep fabric's grammar rather than fail a render that worked.
+    try {
+      out.grammar = textBlockResponseGrammar(inputs.json_schema);
+      out.grammarLazy = false;
+      out.grammarTriggers.clear();
+    } catch (const std::exception& e) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format(
+              "[ChatTemplateUtils] could not build the text-block json_schema "
+              "grammar; keeping the template's: %s\n",
+              forLogMessage(e.what(), K_MAX_LOG_DIAGNOSTIC).c_str()));
+    }
+  }
+}
+
+} // namespace
+
+std::string textBlockResponseGrammar(const std::string& jsonSchema) {
+  const common_chat_schema_document schema =
+      common_chat_schema_from_json(common_json::parse(jsonSchema));
+  return build_grammar([&](const common_grammar_builder& builder) {
+    const std::string body =
+        builder.add_schema("response-format", *schema.root);
+    // GBNF string literals. fabric's `gbnf_format_literal` is not exported,
+    // and these markers hold no character that needs escaping.
+    const auto literal = [](const char* text) {
+      return "\"" + std::string(text) + "\"";
+    };
+    builder.add_rule(
+        "root",
+        literal(INKLING_MODEL_HEADER) + " " + literal(INKLING_CONTENT_TEXT) +
+            " " + body + " " + literal(INKLING_END_MESSAGE));
+  });
+}
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {
@@ -495,10 +565,12 @@ PromptRenderResult getPrompt(
       // grammar being applied for tools the model cannot have read.
       inputs.tools.clear();
     }
-    return exportParams(
+    PromptRenderResult out = exportParams(
         std::move(params),
         /* renderedByJinja = */ inputs.use_jinja,
         /* toolDefinitionsDropped = */ droppedTools);
+    markResponseFormat(out, tmpls, inputs);
+    return out;
   } catch (const std::exception& e) {
     firstError = e.what();
   } catch (...) {
@@ -525,10 +597,12 @@ PromptRenderResult getPrompt(
               "definitions; rendering without tools. Error: %s\n",
               forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC).c_str()));
       inputs.tools.clear();
-      return exportParams(
+      PromptRenderResult out = exportParams(
           std::move(params),
           /* renderedByJinja = */ inputs.use_jinja,
           /* toolDefinitionsDropped = */ true);
+      markResponseFormat(out, tmpls, withoutTools);
+      return out;
     } catch (...) {
       // Falls through: the template rejects this conversation with or
       // without tools, so tools were not the cause.
@@ -1177,6 +1251,22 @@ bool configureTemplateDerivedSampling(
   next.grammar_lazy = false;
   next.grammar_triggers.clear();
   next.preserved_tokens.clear();
+
+  // The template built the response-format grammar for the request's
+  // json_schema (see `templateFramesResponseFormat`): it replaces the bare
+  // OUTPUT_FORMAT grammar `applyGenerationOverridesToSampling` installed, so
+  // the answer may open its block before the JSON. Eager only: a lazy
+  // response-format grammar would leave the schema unenforced.
+  if (rendered.responseFormatRendered && rendered.renderedByJinja &&
+      !rendered.grammar.empty() && !rendered.grammarLazy &&
+      next.grammar.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT) {
+    next.grammar =
+        common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, rendered.grammar);
+    next.preserved_tokens =
+        preservedTokenIds(tokenize, rendered.preservedTokens);
+    // The grammar sampler must skip the assistant prefix already in the prompt.
+    next.generation_prompt = rendered.generationPrompt;
+  }
 
   bool toolGrammarApplied = false;
   if (toolsRequested && rendered.renderedByJinja && !rendered.grammar.empty() &&

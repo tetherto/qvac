@@ -77,7 +77,8 @@ inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
   return RenderOverrides{
       .toolChoice = p.tool_choice,
       .parallelToolCalls = p.parallel_tool_calls,
-      .reasoningEffort = p.reasoning_effort};
+      .reasoningEffort = p.reasoning_effort,
+      .jsonSchema = p.json_schema};
 }
 
 struct CommonSamplerDeleter {

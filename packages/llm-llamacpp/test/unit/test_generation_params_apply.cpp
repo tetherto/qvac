@@ -119,6 +119,92 @@ TEST(TemplateDerivedSamplingTest, EagerToolGrammarCarriesGenerationPrompt) {
   EXPECT_EQ(params.sampling.generation_prompt, "<|im_start|>assistant\n");
 }
 
+namespace {
+
+// A json_schema request after `applyGenerationOverridesToSampling`: the bare
+// OUTPUT_FORMAT grammar is installed and its companions cleared.
+common_params paramsWithBareJsonGrammar() {
+  common_params params = paramsWithoutReasoningBudget();
+  params.sampling.grammar =
+      common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, "root ::= \"{}\"");
+  return params;
+}
+
+PromptRenderResult responseFormatRender() {
+  PromptRenderResult rendered;
+  rendered.prompt = "<|message_user|><|content_text|>hi<|end_message|>";
+  rendered.grammar = "root ::= \"<tool_call>\" \"{}\" \"</tool_call>\"";
+  rendered.preservedTokens = {"<tool_call>", "</tool_call>", "multi"};
+  rendered.renderedByJinja = true;
+  rendered.responseFormatRendered = true;
+  return rendered;
+}
+
+} // namespace
+
+TEST(
+    TemplateDerivedSamplingTest, ResponseFormatGrammarReplacesBareJsonGrammar) {
+  common_params params = paramsWithBareJsonGrammar();
+  EXPECT_TRUE(configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      responseFormatRender(),
+      /* toolsRequested = */ false,
+      std::nullopt));
+  EXPECT_EQ(params.sampling.grammar.type, COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT);
+  EXPECT_EQ(params.sampling.grammar.grammar, responseFormatRender().grammar);
+  EXPECT_FALSE(params.sampling.grammar_lazy);
+  EXPECT_EQ(
+      params.sampling.preserved_tokens,
+      preservedTokenIds(
+          stubTokenizer(), responseFormatRender().preservedTokens));
+}
+
+// Not every template builds an eager response-format grammar; a lazy one
+// would leave the schema unenforced until a trigger that may never come.
+TEST(
+    TemplateDerivedSamplingTest,
+    LazyResponseFormatGrammarKeepsBareJsonGrammar) {
+  common_params params = paramsWithBareJsonGrammar();
+  PromptRenderResult rendered = responseFormatRender();
+  rendered.grammarLazy = true;
+  configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      rendered,
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(params.sampling.grammar.grammar, "root ::= \"{}\"");
+}
+
+// Every template but Inkling's renders without the schema, and a USER grammar
+// is the caller's own: neither is replaced.
+TEST(
+    TemplateDerivedSamplingTest,
+    BareJsonGrammarKeptWithoutResponseFormatRender) {
+  common_params params = paramsWithBareJsonGrammar();
+  PromptRenderResult rendered = responseFormatRender();
+  rendered.responseFormatRendered = false;
+  configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      rendered,
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(params.sampling.grammar.grammar, "root ::= \"{}\"");
+
+  common_params user = paramsWithoutReasoningBudget();
+  user.sampling.grammar =
+      common_grammar(COMMON_GRAMMAR_TYPE_USER, "root ::= \"x\"");
+  configureTemplateDerivedSampling(
+      user,
+      stubTokenizer(),
+      responseFormatRender(),
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(user.sampling.grammar.grammar, "root ::= \"x\"");
+}
+
 TEST(TemplateDerivedSamplingTest, LegacyRenderedGrammarNeverTaggedToolCalls) {
   common_params params = paramsWithoutReasoningBudget();
   PromptRenderResult rendered = toolRender();

@@ -16,4 +16,9 @@ struct RenderOverrides {
   // Unset keeps fabric's default of one call per response.
   std::optional<bool> parallelToolCalls;
   std::optional<std::string> reasoningEffort;
+  // The request's JSON Schema text. Handed to the render only for a template
+  // whose answer must open a block before the JSON (see
+  // `templateFramesResponseFormat`); every other template gets the
+  // sampler-side OUTPUT_FORMAT grammar alone.
+  std::optional<std::string> jsonSchema;
 };

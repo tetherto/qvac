@@ -703,6 +703,105 @@ TEST_F(ChatTemplateUtilsTest, TemplateResponseFormatExcludesToolCalls) {
       << "a response format must replace the tool-call grammar, not extend it";
 }
 
+namespace {
+
+// Selects fabric's Inkling handler (`<|message_user|>` and
+// `<|content_image|>`): every block, thinking or not, ends with
+// `<|end_message|>`.
+constexpr const char* INKLING_STYLE_TEMPLATE =
+    "{%- for m in messages -%}"
+    "{%- if m.role == 'user' -%}<|message_user|>"
+    "{%- else -%}<|message_model|>{%- endif -%}"
+    "{%- if m.content is string -%}"
+    "<|content_text|>{{ m.content }}<|end_message|>"
+    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+    "{%- endfor -%}";
+
+} // namespace
+
+constexpr const char* TITLE_SCHEMA =
+    R"({"type":"object","properties":{"title":{"type":"string"}},"required":["title"]})";
+
+TEST_F(ChatTemplateUtilsTest, TemplateFramesResponseFormatOnlyForInkling) {
+  common_chat_templates_ptr inkling =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(inkling, nullptr);
+  EXPECT_TRUE(templateFramesResponseFormat(inkling.get()));
+
+  common_chat_templates_ptr qwen = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(qwen, nullptr);
+  EXPECT_FALSE(templateFramesResponseFormat(qwen.get()));
+  EXPECT_FALSE(templateFramesResponseFormat(nullptr));
+}
+
+// The template's response-format grammar must let the answer open its text
+// block before the JSON, or the JSON lands outside it and fills with junk.
+TEST_F(ChatTemplateUtilsTest, InklingResponseFormatGrammarOpensTextBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_TRUE(rendered.responseFormatRendered);
+  EXPECT_FALSE(rendered.grammarLazy);
+  EXPECT_NE(rendered.grammar.find("<|content_text|>"), std::string::npos)
+      << rendered.grammar;
+  EXPECT_NE(rendered.grammar.find("title"), std::string::npos)
+      << "the schema must still constrain the reply";
+}
+
+// With thinking off the grammar must not admit a thinking block: Inkling
+// thinks anyway and spends `predict` before it reaches the JSON.
+TEST_F(
+    ChatTemplateUtilsTest,
+    InklingResponseFormatWithoutThinkingHasNoThinkingBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = false;
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_TRUE(rendered.responseFormatRendered);
+  EXPECT_EQ(rendered.grammar, textBlockResponseGrammar(TITLE_SCHEMA));
+  EXPECT_EQ(rendered.grammar.find("<|content_thinking|>"), std::string::npos)
+      << rendered.grammar;
+  EXPECT_NE(
+      rendered.grammar.find(
+          "root ::= \"<|message_model|>\" \"<|content_text|>\""),
+      std::string::npos)
+      << rendered.grammar;
+}
+
+// Other templates keep fabric's render untouched, thinking off or not.
+TEST_F(ChatTemplateUtilsTest, NonInklingResponseFormatGrammarNotReplaced) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = false;
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_EQ(rendered.grammar.find("<|content_text|>"), std::string::npos);
+}
+
+TEST_F(ChatTemplateUtilsTest, RenderWithoutJsonSchemaIsNotResponseFormat) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  EXPECT_FALSE(getPrompt(tmpls.get(), inputs).responseFormatRendered);
+}
+
 TEST_F(ChatTemplateUtilsTest, GetPromptWithoutToolsExportsNoGrammar) {
   common_chat_templates_ptr tmpls = common_chat_templates_init(
       nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
@@ -1275,22 +1374,6 @@ TEST_F(ChatTemplateUtilsTest, HistoryReasoningTagsComeFromTheTemplate) {
       common_chat_templates_init(nullptr, HARMONY_STYLE_TEMPLATE);
   EXPECT_FALSE(historyReasoningTags(harmony.get(), nullptr, true).has_value());
 }
-
-namespace {
-
-// Selects fabric's Inkling handler (`<|message_user|>` and
-// `<|content_image|>`): every block, thinking or not, ends with
-// `<|end_message|>`.
-constexpr const char* INKLING_STYLE_TEMPLATE =
-    "{%- for m in messages -%}"
-    "{%- if m.role == 'user' -%}<|message_user|>"
-    "{%- else -%}<|message_model|>{%- endif -%}"
-    "{%- if m.content is string -%}"
-    "<|content_text|>{{ m.content }}<|end_message|>"
-    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
-    "{%- endfor -%}";
-
-} // namespace
 
 // Inkling frames thinking, text and tool calls with special tokens. The
 // render reports them as preserved without tools too, so generation can

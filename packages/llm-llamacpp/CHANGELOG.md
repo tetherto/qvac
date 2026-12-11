@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- A `json_schema` reply from Inkling 1 or 2 now opens its text block before
+  the JSON, as `<|message_model|><|content_text|>{...}<|end_message|>`. The
+  JSON grammar used to start at the first generated token, so the reply could
+  not open that block and its string fields filled with `...` or words copied
+  from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
+  thinking block, since Inkling thinks even when told not to and would spend
+  `predict` before the JSON; with reasoning on it may think first. Other
+  models' `json_schema` grammar is unchanged.
+
 - A `ctx_size: 0` load starts from the model's trained context and, when that
   does not fit, the fit shortens it down to `fit-ctx` (default 4096). Such a
   load used to keep the full trained context, so `loadModel` failed and

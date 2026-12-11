@@ -346,11 +346,11 @@ void TextLlmContext::tokenizeChat(
 
   // `tool_choice` may narrow the tool list (named function) and decides
   // whether the template emits an eager, lazy or no tool grammar. A
-  // per-request `json_schema` is deliberately NOT handed to the template:
-  // fabric's handlers return a response-format-only parser and exclude tool
-  // calls, so composing gains nothing over the sampler-side OUTPUT_FORMAT
-  // grammar and silently yields a never-arming lazy grammar on several
-  // model families.
+  // per-request `json_schema` is NOT handed to the template, except below
+  // for one that must open a block first: fabric's handlers return a
+  // response-format-only parser and exclude tool calls, so composing gains
+  // nothing over the sampler-side OUTPUT_FORMAT grammar and silently yields
+  // a never-arming lazy grammar on several model families.
   // Not const: `tools` is moved into `inputs` below. Only `.choice` is read
   // afterwards.
   ResolvedToolChoice toolChoice =
@@ -364,6 +364,12 @@ void TextLlmContext::tokenizeChat(
   }
   applyReasoningEffort(
       reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  // A template whose answer opens a block before the JSON builds the
+  // response-format grammar itself; see `templateFramesResponseFormat`.
+  if (renderOverrides_.jsonSchema &&
+      templateFramesResponseFormat(tmpls_.get())) {
+    inputs.json_schema = *renderOverrides_.jsonSchema;
+  }
 
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
