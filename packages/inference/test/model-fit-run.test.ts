@@ -3,6 +3,7 @@ import fs from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import { AbortController } from 'bare-abort-controller'
+import { spawn } from 'bare-subprocess'
 
 import type { AddonFit, FitProbeRequest } from '@/model-fit/run/engine'
 import {
@@ -312,4 +313,83 @@ test('runFit: a fitter that does not return times out and is not called again', 
 
   const after = await runFit(probe, { stateDir, callFit: async () => FIT_RESULT })
   t.alike(after, { status: 'completed', fit: FIT_RESULT }, 'fits resume once it returns')
+})
+
+const BARE = Bare.argv[0] ?? 'bare'
+const EXIT_CHILD = path.resolve(os.cwd(), 'test/dist/test/fixtures/fit-exit-child.js')
+
+function fitThenEnd(
+  stateDir: string,
+  probe: FitProbeRequest,
+  ending: 'exit' | 'exit-hung' | 'kill'
+) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(BARE, [EXIT_CHILD, stateDir, ending, JSON.stringify(probe)], {
+      stdio: ['ignore', 'ignore', 'inherit']
+    })
+    child.on('exit', (code: number | null, signal: string | null) => {
+      const expected = ending === 'kill' ? signal === 'SIGKILL' : code === 0
+      if (expected) resolve()
+      else reject(new Error(`the ${ending} child ended with code ${code}, signal ${signal}`))
+    })
+  })
+}
+
+function runningMarkers(stateDir: string): string[] {
+  return (fs.readdirSync(stateDir) as string[]).filter((name) => name.endsWith('.running'))
+}
+
+test('runFit: a process that exits mid-fit leaves no running marker, so its fit is not a crash', async (t) => {
+  const stateDir = tempDir()
+  const probe: FitProbeRequest = {
+    ...PROBE,
+    request: { ...REQUEST, modelPath: '/models/exit.gguf' }
+  }
+
+  await fitThenEnd(stateDir, probe, 'exit')
+  await fitThenEnd(stateDir, probe, 'exit')
+  t.alike(runningMarkers(stateDir), [], 'each exit removed its own marker')
+
+  const { state, callFit } = countingFit()
+  const result = await runFit(probe, { stateDir, callFit })
+  t.alike(result, { status: 'completed', fit: FIT_RESULT })
+  t.is(state.calls, 1)
+  t.absent(exists(suspectMarkerPath(stateDir, probe)))
+  t.absent(exists(crashedMarkerPath(stateDir, probe)))
+})
+
+test('runFit: a process that exits with a hung fit keeps its marker, so the hang still counts', async (t) => {
+  const stateDir = tempDir()
+  const probe: FitProbeRequest = {
+    ...PROBE,
+    request: { ...REQUEST, modelPath: '/models/hung-exit.gguf' }
+  }
+
+  await fitThenEnd(stateDir, probe, 'exit-hung')
+  t.is(runningMarkers(stateDir).length, 1, 'the exit kept the hung fit marker')
+  await fitThenEnd(stateDir, probe, 'exit-hung')
+  t.ok(exists(suspectMarkerPath(stateDir, probe)), 'the second hang in a row is suspect')
+
+  const { state, callFit } = countingFit()
+  const skipped = await runFit(probe, { stateDir, callFit })
+  t.is(skipped.status === 'unknown' && skipped.reason, 'crashed')
+  t.is(state.calls, 0)
+})
+
+test('runFit: a process killed mid-fit keeps its marker, so its fit still counts as unfinished', async (t) => {
+  const stateDir = tempDir()
+  const probe: FitProbeRequest = {
+    ...PROBE,
+    request: { ...REQUEST, modelPath: '/models/kill.gguf' }
+  }
+
+  await fitThenEnd(stateDir, probe, 'kill')
+  t.is(runningMarkers(stateDir).length, 1, 'the killed process left its marker')
+  await fitThenEnd(stateDir, probe, 'kill')
+  t.ok(exists(suspectMarkerPath(stateDir, probe)), 'the second kill in a row is suspect')
+
+  const { state, callFit } = countingFit()
+  const skipped = await runFit(probe, { stateDir, callFit })
+  t.is(skipped.status === 'unknown' && skipped.reason, 'crashed')
+  t.is(state.calls, 0)
 })
