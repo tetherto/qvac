@@ -23,7 +23,7 @@ Serving requires `@qvac/ggml-rpc-server` and a worker rebuilt with this setting 
 }
 ```
 
-Rebuild the worker with `qvac bundle sdk`. See [Configuration](/sdk/configuration) for the config file format.
+Rebuild the worker with `qvac-sdk bundle sdk`. See [Configuration](/sdk/configuration) for the config file format.
 
 On Linux, the server uses TCP when libibverbs or an RDMA device is unavailable. RDMA requires `libibverbs.so.1` and your NIC's provider package. On Debian or Ubuntu, install them with `sudo apt install -y libibverbs1 ibverbs-providers`.
 
@@ -45,7 +45,7 @@ Unload models using the endpoint before calling `stopRpcServer({ serverId })`. T
 
 `rdmaAvailable` describes the server's advertised RDMA availability. Actual transport depends on client support and negotiation.
 
-Discovery accepts only RPC protocol `113.0.x` and rejects incompatible servers with a diagnostic containing the received and supported versions. Native inference also requires matching protocol major versions. Keep the Fabric versions used by your model addon and RPC servers compatible.
+Discovery accepts only servers on RPC protocol 122, which `@qvac/ggml-rpc-server` 0.15.0 and later speak, and rejects incompatible servers with a diagnostic containing the received and supported versions. A remote host running an older server cannot serve this SDK: upgrade it with the client. Native inference also requires matching protocol major versions. Keep the Fabric versions used by your model addon and RPC servers compatible.
 
 Choose and order the endpoints before calling `getRpcDeviceMap(selected)`. Pass those same endpoints, in the same order, as the comma-separated `modelConfig.rpcServers` value to [`loadModel()`](/sdk/reference/api#loadmodel). The map assigns `RPC0`, `RPC1`, and subsequent aliases across every device in endpoint order. Aliases start at `RPC0` for each model load, including when you reuse a worker.
 
