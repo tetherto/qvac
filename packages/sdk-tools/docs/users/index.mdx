@@ -9,20 +9,30 @@ schemaType: TechArticle
 
 ## Overview
 
-QVAC CLI is provided through the `@qvac/cli` npm package. The CLI is installed globally so the `qvac` command is available on your `PATH`. At the moment, it provides the following functionality:
+QVAC CLI is provided through the `@qvac/sdk-tools` npm package. The CLI is installed globally so the `qvac-sdk` command is available on your `PATH`. At the moment, it provides the following functionality:
 - OpenAI-compatible HTTP server
 - System requirements check
 - Interactive `qvac.config.json` generator
 - SDK bundling
 
+<Callout type="warn">
+Until 0.22, these commands shipped in `@qvac/cli` as `qvac`. `@qvac/cli` 0.23 still runs every command under `qvac` (`serve`, `bundle sdk`, `doctor`, `fit`, `configure`, `verify`, `storage`, `openai`) by forwarding it to `@qvac/sdk-tools` with a deprecation warning on stderr. A later release removes them from `@qvac/cli`, so switch your scripts to `qvac-sdk`.
+
+`qvac` runs as the app `@qvac/cli` and `qvac-sdk` as the app `@qvac/sdk-tools`, so each keeps its own model links and KV caches. To keep using the ones `qvac` saved, set `QVAC_APP_NAME=@qvac/cli` when you run `qvac-sdk`:
+
+```bash
+QVAC_APP_NAME=@qvac/cli qvac-sdk serve --openai
+```
+</Callout>
+
 ## Usage
 
 <Steps>
 <Step>
-Install the CLI globally so the `qvac` command is available on your `PATH`:
+Install the CLI globally so the `qvac-sdk` command is available on your `PATH`:
 
 ```bash
-npm install -g @qvac/cli
+npm install -g @qvac/sdk-tools
 ```
 
 </Step>
@@ -40,7 +50,7 @@ Create a `qvac.config.*` file in the root of your project and add the configurat
 Run a command:
 
 ```bash
-qvac --help
+qvac-sdk --help
 ```
 </Step>
 
@@ -50,7 +60,7 @@ qvac --help
 **Tip:** if you cannot install the CLI globally, you can run it with `npx` instead:
 
 ```bash
-npx --package "@qvac/cli" qvac --help
+npx @qvac/sdk-tools --help
 ```
 </Callout>
 
@@ -59,7 +69,7 @@ npx --package "@qvac/cli" qvac --help
 QVAC CLI provides an HTTP server that internally translates HTTP requests into
 SDK calls, with an optional extension compatible with the
 [OpenAI REST API](https://developers.openai.com/api/reference/overview), enabling
-broad integration with the AI ecosystem. Run it with `qvac serve --openai` and
+broad integration with the AI ecosystem. Run it with `qvac-sdk serve --openai` and
 any system compatible with the OpenAI REST API can point to
 `http://localhost:11435/v1/` and work without changes.
 
@@ -79,52 +89,52 @@ This is what makes QVAC usable as a local model provider: any tool that already 
 
 ## Interactive config generator
 
-The `qvac configure` command assembles a valid `qvac.config.json` for you — search the models the SDK provides, pick by capability, and inject entries with sensible defaults, without hand-writing `serve.models` or memorizing model constant names. Runs interactively by default; also has a non-interactive mode (`--yes` / `--modality`) for scripting.
+The `qvac-sdk configure` command assembles a valid `qvac.config.json` for you — search the models the SDK provides, pick by capability, and inject entries with sensible defaults, without hand-writing `serve.models` or memorizing model constant names. Runs interactively by default; also has a non-interactive mode (`--yes` / `--modality`) for scripting.
 
-<Card href="#qvac-configure" title="qvac configure">
+<Card href="#qvac-sdk-configure" title="qvac-sdk configure">
   See the reference for options, behavior notes, and examples.
 </Card>
 
 ## SDK bundling
 
-The `qvac bundle sdk` command allows you to select only the plugins you need in your project and reduce your application's final bundle size. See [Plugin system](/sdk/configuration/plugins) to learn how to use it.
+The `qvac-sdk bundle sdk` command allows you to select only the plugins you need in your project and reduce your application's final bundle size. See [Plugin system](/sdk/configuration/plugins) to learn how to use it.
 
 ## System requirements check
 
-The `qvac doctor` command validates that the current host can run `@qvac/sdk` and `@qvac/cli` before you hit runtime errors. It prints a human-readable report by default and exits `1` when any required check fails.
+The `qvac-sdk doctor` command validates that the current host can run `@qvac/sdk` and `@qvac/sdk-tools` before you hit runtime errors. It prints a human-readable report by default and exits `1` when any required check fails.
 
-The `qvac` CLI itself runs on desktops only. The SDK additionally targets Android and iOS via Expo/BareKit; those appear in the report as **deploy targets** with host-toolchain checks (`adb`, `xcodebuild`) but never cause a non-zero exit.
+The `qvac-sdk` CLI itself runs on desktops only. The SDK additionally targets Android and iOS via Expo/BareKit; those appear in the report as **deploy targets** with host-toolchain checks (`adb`, `xcodebuild`) but never cause a non-zero exit.
 
-See [`qvac doctor`](#qvac-doctor) for every check, the exit codes, and the JSON schema. For what QVAC requires from each platform, see [Platform support](/sdk/platform-support).
+See [`qvac-sdk doctor`](#qvac-sdk-doctor) for every check, the exit codes, and the JSON schema. For what QVAC requires from each platform, see [Platform support](/sdk/platform-support).
 
 ## Model fit check
 
-The `qvac fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/cli/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
+The `qvac-sdk fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/cli/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
 
 ```bash
-qvac fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
+qvac-sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 ```
 
-See [`qvac fit`](#qvac-fit) for the options, the output, and the exit codes.
+See [`qvac-sdk fit`](#qvac-sdk-fit) for the options, the output, and the exit codes.
 
 ## Storage cleanup
 
-Model files are shared by every QVAC app on a machine. Each app links the models it uses, and a model leaves the disk only once no app links it. `qvac storage` lists every app with the models it links and when it last ran, then the models no app links, such as those downloaded by SDK 0.24 and earlier. It removes an app's storage, a model for every app, or partial downloads nobody is writing. A model in an app's custom models folder is listed with that folder; pass it to `remove-model` as `--models-dir`. A running app is skipped unless you pass `--force`, a loaded model always stays, and nothing is removed while any app is downloading a model. It wraps the SDK's `cleanupStorage()`.
+Model files are shared by every QVAC app on a machine. Each app links the models it uses, and a model leaves the disk only once no app links it. `qvac-sdk storage` lists every app with the models it links and when it last ran, then the models no app links, such as those downloaded by SDK 0.24 and earlier. It removes an app's storage, a model for every app, or partial downloads nobody is writing. A model in an app's custom models folder is listed with that folder; pass it to `remove-model` as `--models-dir`. A running app is skipped unless you pass `--force`, a loaded model always stays, and nothing is removed while any app is downloading a model. It wraps the SDK's `cleanupStorage()`.
 
-Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and `corestore/`. `qvac storage` does not list them; delete those folders by hand once no app on those versions is left.
+Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and `corestore/`. `qvac-sdk storage` does not list them; delete those folders by hand once no app on those versions is left.
 
 ```bash
-qvac storage
-qvac storage remove-app my-old-app
-qvac storage remove-model <model>
-qvac storage remove-partials
+qvac-sdk storage
+qvac-sdk storage remove-app my-old-app
+qvac-sdk storage remove-model <model>
+qvac-sdk storage remove-partials
 ```
 
 ## Reference
 
-Run `qvac --help` to see all available commands and `qvac <command> --help` for command-specific options.
+Run `qvac-sdk --help` to see all available commands and `qvac-sdk <command> --help` for command-specific options.
 
-### `qvac bundle sdk`
+### `qvac-sdk bundle sdk`
 
 Generate a tree-shaken Bare worker bundle with selected plugins.
 
@@ -144,10 +154,10 @@ Generate a tree-shaken Bare worker bundle with selected plugins.
 
 The bundle is written to `qvac/worker/`, with the worker entry at `qvac/worker.entry.mjs`. A bundle that fails leaves the previous `qvac/worker/` in place. Run the command again after upgrading `@qvac/sdk`; a Node.js app warns at startup when its bundle comes from another SDK version.
 
-### `qvac serve`
+### `qvac-sdk serve`
 
-Start the HTTP server. `qvac serve openai` is a deprecated alias for
-`qvac serve --openai --no-default`.
+Start the HTTP server. `qvac-sdk serve openai` is a deprecated alias for
+`qvac-sdk serve --openai --no-default`.
 
 | Option | Description |
 | --- | --- |
@@ -178,23 +188,23 @@ Scripts that previously relied on wildcard CORS must name every trusted browser 
 
 ```bash
 # Before: allowed every browser origin
-qvac serve --openai --cors
+qvac-sdk serve --openai --cors
 
 # After: optionally retain validation and repeat once per trusted origin
-qvac serve --openai --cors \
+qvac-sdk serve --openai --cors \
   --cors-origin https://app.example.com \
   --cors-origin http://localhost:3000
 ```
 
-### `qvac configure`
+### `qvac-sdk configure`
 
-Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go straight to [`qvac serve --openai`](#qvac-serve). It searches the models the SDK provides by name or by capability, including role, addon, and quantization. On a wide terminal, it previews the exact `serve.models` entry for the highlighted result. Pick a model, rename its alias, and set config parameters. The parameter editor shows types and descriptions and validates entries against the SDK's config schema, currently for llama.cpp chat, embedding, and decision models. Use `$EDITOR` to tweak the entry and review it before adding it. Press `Esc` or choose `Back` to step back one menu; `Ctrl+C` aborts without writing. Existing entries are preserved; re-running is idempotent per model.
+Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go straight to [`qvac-sdk serve --openai`](#qvac-sdk-serve). It searches the models the SDK provides by name or by capability, including role, addon, and quantization. On a wide terminal, it previews the exact `serve.models` entry for the highlighted result. Pick a model, rename its alias, and set config parameters. The parameter editor shows types and descriptions and validates entries against the SDK's config schema, currently for llama.cpp chat, embedding, and decision models. Use `$EDITOR` to tweak the entry and review it before adding it. Press `Esc` or choose `Back` to step back one menu; `Ctrl+C` aborts without writing. Existing entries are preserved; re-running is idempotent per model.
 
 ```bash
-qvac configure                 # interactive
-qvac configure --yes           # non-interactive: write a chat + transcription starter
-qvac configure --modality chat --modality image
-qvac configure --modality decision
+qvac-sdk configure                 # interactive
+qvac-sdk configure --yes           # non-interactive: write a chat + transcription starter
+qvac-sdk configure --modality chat --modality image
+qvac-sdk configure --modality decision
 ```
 
 | Option | Description |
@@ -209,11 +219,11 @@ The picker includes MOSS-SoundEffect and MOSS-Speech starters. MOSS-SoundEffect 
 
 Single-artifact modalities, including chat, embedding, transcription, image, and decision, are runnable as written. Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder. Set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for non-TTY use `--yes` / `--modality`.
 
-The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac serve --openai` and use the [Decisions endpoint](/cli/http-server#decisions) to answer predicate, choice, and score questions about text.
+The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac-sdk serve --openai` and use the [Decisions endpoint](/cli/http-server#decisions) to answer predicate, choice, and score questions about text.
 
 See [HTTP server — Configuration](/cli/http-server#configuration) for the shape of the `serve.models` entries this command writes.
 
-### `qvac openai spec`
+### `qvac-sdk openai spec`
 
 Emit the OpenAPI 3.1.0 spec for the OpenAI-compatible HTTP server to stdout or a file, without starting the server. Useful for piping into offline doc generators (Redocly, Widdershins, etc.) or wiring API clients.
 
@@ -225,13 +235,13 @@ Emit the OpenAPI 3.1.0 spec for the OpenAI-compatible HTTP server to stdout or a
 Examples:
 
 ```bash
-qvac openai spec                       # JSON → stdout (pipe-safe)
-qvac openai spec -o spec.json          # write JSON to file
-qvac openai spec --yaml                # YAML → stdout
-qvac openai spec --yaml -o spec.yaml   # write YAML to file
+qvac-sdk openai spec                       # JSON → stdout (pipe-safe)
+qvac-sdk openai spec -o spec.json          # write JSON to file
+qvac-sdk openai spec --yaml                # YAML → stdout
+qvac-sdk openai spec --yaml -o spec.yaml   # write YAML to file
 ```
 
-### `qvac doctor`
+### `qvac-sdk doctor`
 
 Run a preflight check of host system requirements.
 
@@ -243,7 +253,7 @@ Run a preflight check of host system requirements.
 | `-v, --verbose` | Print each check's details, including bounded worker stdout/stderr when the deep check fails. |
 | `--offline` | Skip GitHub and npm registry lookups in the `engines.bare` check. |
 
-Run `qvac doctor --deep` from a project where `@qvac/sdk` is installed to check
+Run `qvac-sdk doctor --deep` from a project where `@qvac/sdk` is installed to check
 worker startup without loading a model. The probe is bounded to 75 seconds and
 closes the worker afterwards. A missing SDK, failed heartbeat, or failed cleanup
 causes exit code `1`; use `--verbose` to inspect failure details. On Windows, a
@@ -253,7 +263,7 @@ failed deep check can leave a Bare worker process running; end it manually.
 
 | Requirement | Notes |
 | --- | --- |
-| Node.js `^22.21.0 \|\| >=24.9.0` | Bundling (`qvac bundle sdk`) needs Node 22.21+ on the 22 line or 24.9+. Matches `engines.node` of `@qvac/cli`. |
+| Node.js `^22.21.0 \|\| >=24.9.0` | Bundling (`qvac-sdk bundle sdk`) needs Node 22.21+ on the 22 line or 24.9+. Matches `engines.node` of `@qvac/sdk-tools`. |
 | Supported CLI host | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`. `darwin-x64` passes this check, but QVAC no longer supports Intel Macs; see [Platform support](/sdk/platform-support). The CLI cannot run on mobile; those are deploy targets only. |
 | Total RAM `>= 2 GB` (recommended `>= 4 GB`) | Below 4 GB, most LLMs will fail to load. |
 
@@ -267,7 +277,7 @@ failed deep check can leave a Bare worker process running; end it manually.
 
 #### Deploy target checks
 
-These checks are informational. They never cause `qvac doctor` to exit non-zero. What is checked here is the host toolchain needed to install/deploy to each target class.
+These checks are informational. They never cause `qvac-sdk doctor` to exit non-zero. What is checked here is the host toolchain needed to install/deploy to each target class.
 
 | Target | Check | Status when missing |
 | --- | --- | --- |
@@ -278,7 +288,7 @@ These checks are informational. They never cause `qvac doctor` to exit non-zero.
 #### Optional tools
 
 <Callout type="info">
-  This section applies to the JS/TS client — the tools listed here are checked by `qvac doctor`, which today only covers the JS/TS stack. Python users can ignore it unless they also run the JS/TS SDK.
+  This section applies to the JS/TS client — the tools listed here are checked by `qvac-sdk doctor`, which today only covers the JS/TS stack. Python users can ignore it unless they also run the JS/TS SDK.
 </Callout>
 
 Only required if you use the corresponding feature. The checker warns when they are missing but does not fail.
@@ -335,12 +345,12 @@ interface DoctorReport {
 - `skip` — the check could not be executed on this host (missing Node API and no fallback, etc.).
 - `info` — informational row with no pass/fail judgment (e.g. iOS deploy target on a non-macOS host).
 
-### `qvac fit`
+### `qvac-sdk fit`
 
 Judge whether models fit this machine's memory, loaded together, before anything is downloaded.
 
 ```bash
-qvac fit [options] [models...]
+qvac-sdk fit [options] [models...]
 ```
 
 Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a `serve.models` alias from the config file. A model already downloaded is judged against its own files; any other against the registry's weightless description of it.
@@ -375,11 +385,11 @@ What to pass:
 
 ```bash
 # One model at 8K context
-qvac fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
+qvac-sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # A translation model with its language pair
-qvac fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
+qvac-sdk fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac fit --catalog --set llamacpp-completion:ctxSize=0 --json
+qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```

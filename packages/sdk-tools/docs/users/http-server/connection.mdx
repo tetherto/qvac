@@ -12,7 +12,7 @@ For OpenCode, use the published [`@qvac/opencode-plugin`](https://www.npmjs.com/
 
 For OpenClaw, use the published [`@qvac/openclaw-plugin`](https://www.npmjs.com/package/@qvac/openclaw-plugin). The plugin registers the `qvac` provider, exposes the QVAC model catalog, and starts its own `qvac serve --openai` on a free port when the local provider is used. It requires `@qvac/cli` 0.16.0 or newer.
 
-Manual HTTP-server setup is still available for other OpenAI-compatible tools, or for users who want to run `qvac serve --openai` themselves. In that mode, the model name requested by the tool must match an alias declared in `serve.models`, and the tool's base URL must point to the running server (`http://localhost:11435/v1` by default).
+Manual HTTP-server setup is still available for other OpenAI-compatible tools, or for users who want to run `qvac-sdk serve --openai` themselves. In that mode, the model name requested by the tool must match an alias declared in `serve.models`, and the tool's base URL must point to the running server (`http://localhost:11435/v1` by default).
 
 ## OpenCode quickstart
 
@@ -179,7 +179,7 @@ For example:
 }
 ```
 
-Start `qvac serve --openai` with that config, register an OpenClaw custom provider whose model id is `gemma4-2b`, and select `qvac/gemma4-2b` in OpenClaw. The raw SDK constant belongs in `qvac.config.json`; the OpenClaw-facing model name should use the alias.
+Start `qvac-sdk serve --openai` with that config, register an OpenClaw custom provider whose model id is `gemma4-2b`, and select `qvac/gemma4-2b` in OpenClaw. The raw SDK constant belongs in `qvac.config.json`; the OpenClaw-facing model name should use the alias.
 
 ## Compatible tools
 
@@ -239,7 +239,7 @@ Consult your tool's documentation for where it stores custom-provider settings (
 
 ### OpenCode manual provider
 
-If you are not using the plugin, configure `opencode.json` with a full `qvac` provider block and point it at the `qvac serve --openai` instance you started yourself. This is the OpenCode 2.x config shape:
+If you are not using the plugin, configure `opencode.json` with a full `qvac` provider block and point it at the `qvac-sdk serve --openai` instance you started yourself. This is the OpenCode 2.x config shape:
 
 ```json title="opencode.json"
 {
@@ -283,9 +283,9 @@ The chat endpoint accepts text and images and returns text. An image is an `imag
 
 In OpenCode, set `capabilities.input` to `["text", "image"]` only for an alias whose model is multimodal, and keep `["text"]` for every other model. Declaring `"image"` for a text-only model lets the tool send images the model cannot use.
 
-### `@qvac/sdk` must be resolvable next to the CLI running `qvac serve`
+### `@qvac/sdk` must be resolvable next to the CLI running the server
 
-If `qvac` is launched from a global install that cannot resolve `@qvac/sdk`, the serve config loader builds an **empty** model-constant registry and rejects every valid constant with `serve.models.<alias>: unknown model constant "QWEN3_8B_INST_Q4_K_M"`. Run `qvac serve` from a project where `@qvac/cli` and `@qvac/sdk` are installed together (or otherwise make `@qvac/sdk` resolvable from the CLI).
+If `qvac-sdk`, or the `qvac` command a plugin starts, is launched from a global install that cannot resolve `@qvac/sdk`, the serve config loader builds an **empty** model-constant registry and rejects every valid constant with `serve.models.<alias>: unknown model constant "QWEN3_8B_INST_Q4_K_M"`. Run the server from a project where `@qvac/sdk` is installed next to `@qvac/sdk-tools`, or next to `@qvac/cli` for a plugin (or otherwise make `@qvac/sdk` resolvable from the CLI).
 
 ### Same-model requests queue
 
