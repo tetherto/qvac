@@ -754,8 +754,9 @@ TEST_F(ChatTemplateUtilsTest, InklingResponseFormatGrammarOpensTextBlock) {
       << "the schema must still constrain the reply";
 }
 
-// With thinking off the grammar must not admit a thinking block: Inkling
-// thinks anyway and spends `predict` before it reaches the JSON.
+// With thinking off fabric's grammar must not admit a thinking block: the
+// Inkling templates ask for thinking anyway, and the model would spend
+// `predict` before it reaches the JSON.
 TEST_F(
     ChatTemplateUtilsTest,
     InklingResponseFormatWithoutThinkingHasNoThinkingBlock) {
@@ -769,13 +770,10 @@ TEST_F(
   const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
 
   EXPECT_TRUE(rendered.responseFormatRendered);
-  EXPECT_EQ(rendered.grammar, inklingTextBlockGrammar(TITLE_SCHEMA));
+  EXPECT_FALSE(rendered.grammarLazy);
   EXPECT_EQ(rendered.grammar.find("<|content_thinking|>"), std::string::npos)
       << rendered.grammar;
-  EXPECT_NE(
-      rendered.grammar.find(
-          "root ::= \"<|message_model|>\" \"<|content_text|>\""),
-      std::string::npos)
+  EXPECT_NE(rendered.grammar.find("<|content_text|>"), std::string::npos)
       << rendered.grammar;
 }
 

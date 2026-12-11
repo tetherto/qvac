@@ -138,8 +138,9 @@ bool isGemma4Basename(std::string_view basename);
  * `<|end_message|>`. A bare JSON grammar active from the first generated
  * token forces `{` before that opener, and the string fields fill with junk.
  * fabric's Inkling handler builds the response-format grammar inside the text
- * block, so the addon takes that grammar instead, or `inklingTextBlockGrammar`
- * with thinking off.
+ * block, so the addon takes that grammar instead. With thinking off it admits
+ * no thinking block, since the templates ask for thinking whatever
+ * `enable_thinking` says.
  *
  * Matches the way fabric's `is_inkling_template` selects that handler. Every
  * other template keeps the bare OUTPUT_FORMAT grammar: several of fabric's
@@ -147,17 +148,6 @@ bool isGemma4Basename(std::string_view basename);
  * a reasoning prefix), which would change what callers receive.
  */
 [[nodiscard]] bool isInklingTemplate(const struct common_chat_templates* tmpls);
-
-/**
- * @brief The grammar for a json_schema reply in Inkling's text block with no
- * thinking: `<|message_model|><|content_text|>` JSON `<|end_message|>`.
- * Inkling only; another model needs its own markers.
- *
- * Used instead of fabric's response-format grammar when thinking is off; see
- * `isInklingTemplate`. Throws on a schema fabric cannot convert.
- */
-[[nodiscard]] std::string
-inklingTextBlockGrammar(const std::string& jsonSchema);
 
 /**
  * @brief Everything a chat-template render produces besides the prompt text.
@@ -209,8 +199,7 @@ struct PromptRenderResult {
   /// True when the Jinja render was given the request's `json_schema`, so
   /// `grammar` is the template's response-format grammar rather than a tool
   /// grammar. `configureTemplateDerivedSampling` then installs it in place of
-  /// the bare OUTPUT_FORMAT grammar. With thinking off on Inkling, `grammar`
-  /// is `inklingTextBlockGrammar` instead of fabric's.
+  /// the bare OUTPUT_FORMAT grammar.
   bool responseFormatRendered = false;
 };
 

@@ -30,7 +30,6 @@
 namespace fs = std::filesystem;
 using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
 using qvac_lib_inference_addon_llama::utils::getPrompt;
-using qvac_lib_inference_addon_llama::utils::inklingTextBlockGrammar;
 using qvac_lib_inference_addon_llama::utils::isInklingTemplate;
 using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
 using qvac_lib_inference_addon_llama::utils::Tokenizer;
@@ -746,18 +745,53 @@ TEST_F(ToolGrammarModelTest, ToolGrammarRejectsOptionalDeclaredBeforeRequired) {
       << "rejected after: " << verdict.acceptedPrefix;
 }
 
-// The Inkling json_schema grammar with reasoning off, run on what it accepts:
+namespace {
+
+// Minimal Inkling templates: the markers fabric detects. Inkling 1 also ends
+// its generation prompt with the first header; Inkling 2 leaves it to the
+// reply.
+std::string inklingTemplate(const bool headerInPrompt) {
+  return std::string(
+             "{%- for m in messages -%}"
+             "{%- if m.role == 'user' -%}<|message_user|>"
+             "{%- else -%}<|message_model|>{%- endif -%}"
+             "{%- if m.content is string -%}"
+             "<|content_text|>{{ m.content }}<|end_message|>"
+             "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+             "{%- endfor -%}") +
+         (headerInPrompt
+              ? "{%- if add_generation_prompt -%}<|message_model|>{%- endif -%}"
+              : "");
+}
+
+const char* const TITLE_SCHEMA_JSON =
+    R"({"type":"object","properties":{"title":{"type":"string"}},)"
+    R"("required":["title"]})";
+
+} // namespace
+
+// Inkling 2's json_schema grammar with reasoning off, run on what it accepts:
 // the text block around schema-valid JSON, and nothing else. The markers are
 // plain text in Qwen3's vocab, which the grammar matches the same way.
 TEST_F(
-    ToolGrammarModelTest, InklingTextBlockGrammarAcceptsOnlyFramedSchemaJson) {
+    ToolGrammarModelTest, InklingResponseFormatGrammarAcceptsOnlyFramedJson) {
   if (!hasQwen3Model()) {
     GTEST_SKIP() << qwen3Model_.missingMessage();
   }
   auto model = createModel();
-  const std::string gbnf = inklingTextBlockGrammar(
-      R"({"type":"object","properties":{"title":)"
-      R"({"type":"string"}},"required":["title"]})");
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, inklingTemplate(/* headerInPrompt = */ false));
+  ASSERT_NE(tmpls, nullptr);
+  common_chat_templates_inputs inputs;
+  inputs.use_jinja = true;
+  inputs.enable_thinking = false;
+  inputs.add_generation_prompt = true;
+  inputs.messages = {common_chat_msg{
+      /* role = */ "user",
+      /* content = */ "Name this chat",
+  }};
+  inputs.json_schema = TITLE_SCHEMA_JSON;
+  const std::string gbnf = getPrompt(tmpls.get(), inputs).grammar;
   const std::string open = "<|message_model|><|content_text|>";
   const std::string end = "<|end_message|>";
 
@@ -785,8 +819,7 @@ TEST_F(
 // Inkling 1's prompt ends with the first `<|message_model|>`, so the addon
 // hands that header to the sampler as the grammar prefill. The grammar must
 // accept the header from the prompt followed by the reply, with thinking off
-// (the addon's grammar) and on (fabric's). A minimal Inkling 1 template: the
-// markers fabric detects, plus the generation prompt Inkling 1 renders.
+// and on.
 TEST_F(ToolGrammarModelTest, InklingOneGrammarAcceptsReplyAfterPromptHeader) {
   if (!hasQwen3Model()) {
     GTEST_SKIP() << qwen3Model_.missingMessage();
@@ -797,15 +830,7 @@ TEST_F(ToolGrammarModelTest, InklingOneGrammarAcceptsReplyAfterPromptHeader) {
     return common_tokenize(qwenVocab, text, false, true);
   };
   common_chat_templates_ptr tmpls = common_chat_templates_init(
-      nullptr,
-      "{%- for m in messages -%}"
-      "{%- if m.role == 'user' -%}<|message_user|>"
-      "{%- else -%}<|message_model|>{%- endif -%}"
-      "{%- if m.content is string -%}"
-      "<|content_text|>{{ m.content }}<|end_message|>"
-      "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
-      "{%- endfor -%}"
-      "{%- if add_generation_prompt -%}<|message_model|>{%- endif -%}");
+      nullptr, inklingTemplate(/* headerInPrompt = */ true));
   ASSERT_NE(tmpls, nullptr);
   ASSERT_TRUE(isInklingTemplate(tmpls.get()));
 
@@ -818,9 +843,7 @@ TEST_F(ToolGrammarModelTest, InklingOneGrammarAcceptsReplyAfterPromptHeader) {
         /* role = */ "user",
         /* content = */ "Name this chat",
     }};
-    inputs.json_schema =
-        R"({"type":"object","properties":{"title":{"type":"string"}},)"
-        R"("required":["title"]})";
+    inputs.json_schema = TITLE_SCHEMA_JSON;
     const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
     ASSERT_EQ(rendered.generationPrompt, "<|message_model|>")
         << "thinking=" << thinking;
