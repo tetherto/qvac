@@ -111,7 +111,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -254,7 +254,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -373,7 +373,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -489,7 +489,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -633,7 +633,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -931,7 +931,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -1110,7 +1110,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       bare-net:
         specifier: ^2.3.2
         version: 2.3.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -1432,7 +1432,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -1585,7 +1585,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       bare-fs:
         specifier: ^4.5.1
         version: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -1698,7 +1698,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2517,7 +2517,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2642,7 +2642,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2773,7 +2773,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
     devDependencies:
       '@qvac/fabric-android-arm64':
         specifier: ^0.38.0
@@ -2889,7 +2889,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.38.0
-        version: link:../fabric
+        version: 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
