@@ -178,6 +178,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   app.get(
     `${MODELS}/:model`,
     {
+      config: { checkOrigin: true },
       schema: {
         params: vlaModelParams,
         response: {

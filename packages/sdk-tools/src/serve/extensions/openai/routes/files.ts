@@ -1,10 +1,22 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
+import type { FastifyReply } from 'fastify'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { HttpError } from '@/serve/lib/http-error'
 import { multipartToBody } from '@/serve/lib/multipart'
 import { filesUploadBody, fileIdParams } from '@/serve/extensions/openai/schemas/files'
 import type { FileEntry } from '@/serve/core/stores/ephemeral-files'
+
+// Uploads keep the content type the client sent, so an HTML or SVG upload
+// would otherwise run its scripts as this server's own origin and pass the
+// origin guard's same-origin rule. The sandbox gives the document an opaque
+// origin instead; images and media still display.
+function untrustedContent(reply: FastifyReply, contentType: string): FastifyReply {
+  return reply
+    .type(contentType)
+    .header('Content-Security-Policy', 'sandbox')
+    .header('X-Content-Type-Options', 'nosniff')
+}
 
 function toOpenAIFile(id: string, record: FileEntry): Record<string, unknown> {
   return {
@@ -151,8 +163,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           app.qvac.files.remove(id)
           throw new HttpError(404, 'file_not_found', `File "${id}" not found.`)
         }
-        return reply
-          .type(record.contentType)
+        return untrustedContent(reply, record.contentType)
           .header('Content-Length', size.toString())
           .header('Cache-Control', 'private, no-store')
           .send(createReadStream(record.path))
@@ -162,8 +173,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         const remainingSec = Math.max(0, Math.floor((record.expiresAtMs - Date.now()) / 1000))
         cacheControl = `private, max-age=${remainingSec}`
       }
-      return reply
-        .type(record.contentType)
+      return untrustedContent(reply, record.contentType)
         .header('Content-Length', record.data.length.toString())
         .header('Cache-Control', cacheControl)
         .send(record.data)
