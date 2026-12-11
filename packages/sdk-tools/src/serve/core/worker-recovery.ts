@@ -131,7 +131,7 @@ export function createWorkerRecovery(opts: WorkerRecoveryOptions): WorkerRecover
     try {
       for (;;) {
         const next = await iterator.next()
-        if (next.done === true) break
+        if (next.done === true || watch !== opened) break
         if (next.value.runtime.state !== 'stopped') continue
         if (next.value.runtime.reason === 'runtime-crashed') lose(opened.generation, true)
         break
@@ -145,12 +145,16 @@ export function createWorkerRecovery(opts: WorkerRecoveryOptions): WorkerRecover
     }
   }
 
+  function stopWatch(): void {
+    watch?.controller.abort()
+    watch = null
+  }
+
   function lose(lostGeneration: number, reset: boolean): void {
     if (lostGeneration !== generation || stopped()) return
     const runtime = watch?.runtimeId === undefined ? '' : ` (runtime ${watch.runtimeId})`
     generation++
-    watch?.controller.abort()
-    watch = null
+    stopWatch()
 
     const at = now()
     if (at - lastLossAt > BACKOFF_RESET_MS) consecutive = 0
@@ -220,6 +224,13 @@ export function createWorkerRecovery(opts: WorkerRecoveryOptions): WorkerRecover
       } catch (err) {
         if (err instanceof LoadSkippedError) continue
         if (isLifecycleBlockedError(err)) return
+        if (isWorkerShutdown(err)) {
+          // DELETE of the last loaded model can close the worker under this
+          // preload. Its watch may not have received the shutdown event yet.
+          stopWatch()
+          pending = true
+          continue
+        }
         if (err instanceof WorkerBackoffError || isWorkerLoss(err)) {
           pending = true
           continue
@@ -243,8 +254,7 @@ export function createWorkerRecovery(opts: WorkerRecoveryOptions): WorkerRecover
     begin,
     stop: () => {
       stopController.abort()
-      watch?.controller.abort()
-      watch = null
+      stopWatch()
     }
   }
 }

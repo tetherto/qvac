@@ -378,6 +378,61 @@ describe('worker recovery', () => {
     }
   })
 
+  describe('orderly shutdown during a background preload', () => {
+    const shutdown = Object.assign(new Error('worker shut down'), {
+      code: SDK_CLIENT_ERROR_CODES.WORKER_SHUTDOWN
+    })
+
+    async function holdReload() {
+      const t = setup()
+      await t.loadReady('b')
+      t.hold('b')
+      t.recovery.begin()
+      t.watches.last().send(CRASHED)
+      await flush()
+      t.watches.last().send(ACTIVE)
+      await flush()
+      return t
+    }
+
+    for (const first of ['watch', 'load'] as const) {
+      it(`reloads without extra backoff and detects the next crash (${first} reports first)`, async () => {
+        const t = await holdReload()
+        const oldWatch = t.watches.last()
+        const before = t.env.clock
+        if (first === 'watch') {
+          oldWatch.send(SHUTDOWN)
+          await flush()
+        }
+        t.held('b').reject(shutdown)
+        await flush()
+        if (first === 'load') oldWatch.send(SHUTDOWN)
+        t.watches.last().send(ACTIVE)
+        await flush()
+
+        assert.equal(t.registry.getEntry('b')?.state, t.registry.STATES.READY)
+        assert.equal(t.env.clock, before)
+
+        t.watches.last().send(CRASHED)
+        await flush()
+        assert.equal(t.recovery.isLost('b'), true)
+        t.watches.last().send(ACTIVE)
+        await flush()
+        assert.equal(t.registry.getEntry('b')?.state, t.registry.STATES.READY)
+      })
+    }
+
+    it('does not start another worker when the server itself closes', async () => {
+      const t = await holdReload()
+      const before = t.watches.opened.length
+      t.recovery.stop()
+      t.held('b').reject(shutdown)
+      await flush()
+      assert.equal(t.watches.opened.length, before)
+      assert.deepEqual(t.sdkLoads, ['b', 'b'])
+    })
+  })
+
   for (const action of ['forget', 'stop'] as const) {
     it(`loads nothing after a ${action} during the backoff wait`, async () => {
       const wake = deferred<void>()

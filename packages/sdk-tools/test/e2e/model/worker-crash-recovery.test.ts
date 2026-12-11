@@ -38,15 +38,21 @@ const crashPlugin = {
   addonPackage: '@qvac/crash-plugin',
   loadConfigSchema: z.object({
     counterFile: z.string().optional(),
-    exitOnLoads: z.array(z.number()).optional()
+    exitOnLoads: z.array(z.number()).optional(),
+    blockNextLoadFile: z.string().optional()
   }),
   skipPrimaryModelPathValidation: true,
   createModel({ modelConfig }) {
-    const { counterFile, exitOnLoads = [] } = modelConfig ?? {}
+    const { counterFile, exitOnLoads = [], blockNextLoadFile } = modelConfig ?? {}
     return {
       model: {
         load: async function () {
           if (counterFile && exitOnLoads.includes(countLoad(counterFile))) Bare.exit(1)
+          if (blockNextLoadFile && fs.existsSync(blockNextLoadFile)) {
+            fs.unlinkSync(blockNextLoadFile)
+            // Stay in load, not yet registered, until SDK auto-close stops this worker.
+            await new Promise(() => {})
+          }
         },
         unload: async function () {}
       }
@@ -222,6 +228,34 @@ describe('worker crash with lazy loading off', () => {
     await waitFor(async () => (await api().states())['b'] === 'ready', 'b to be reloaded')
     assert.equal((await api().states())['a'], 'idle')
     assert.equal(errorCode(await api().invoke('a', 'echo')), 'model_not_loaded')
+  })
+})
+
+describe('last-model DELETE during background recovery', () => {
+  const block = join(workerDir, 'block-next-b-load')
+  const server = useModelServer(
+    {
+      serve: {
+        load: { lazy: false },
+        models: { a: model('a'), b: { ...model('b'), config: { blockNextLoadFile: block } } }
+      }
+    },
+    { enableAdmin: true }
+  )
+
+  it('leaves A idle and restores B without inference traffic', async () => {
+    const api = client((opts) => server().inject(opts))
+    writeFileSync(block, '')
+    assert.equal((await api.invoke('a', 'crash')).statusCode, 503)
+    await waitFor(async () => {
+      const states = await api.states()
+      return states['a'] === 'ready' && states['b'] === 'loading' && !existsSync(block)
+    }, 'B to enter its reload after A recovered')
+
+    assert.equal((await api.unload('a')).statusCode, 200)
+    await waitFor(async () => (await api.states())['b'] === 'ready', 'B to recover from auto-close')
+    assert.equal((await api.states())['a'], 'idle')
+    assert.equal((await api.invoke('b', 'echo')).statusCode, 200)
   })
 })
 
