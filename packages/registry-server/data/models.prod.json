@@ -12518,7 +12518,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "deprecationReason": "Replaced by the unsloth UD-Q4_K_M build, which ships with the updated official MTP head"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf",
@@ -12529,7 +12532,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "mtp", "qwen4", "draft"],
     "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "deprecationReason": "MTP head from before the official Qwen4 MTP update; the updated head accepts more draft tokens"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf",
@@ -12541,6 +12547,39 @@
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
     "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 1/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 2/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Q8_0 external MTP draft head for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "35B-A3B",
+    "tags": ["generation", "mtp", "qwen4", "draft"],
+    "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
