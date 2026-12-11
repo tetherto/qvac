@@ -8,6 +8,18 @@ const path = require('bare-path')
 const { assessFit, RtmDetIns } = require('../../index')
 const { recordMetric, TEST_TIMEOUT } = require('./utils')
 
+const checkpointPath = path.join(__dirname, '../fixtures/rtmdet-ins-m-coco-f16.gguf')
+const side = 640
+// The synthetic GGUF omits provenance metadata. The fixture generator reports
+// the full zero-filled size for its own header and tensor layout.
+const SYNTHETIC_GGUF_BYTES = 57830976
+const syntheticImage = { width: 9, height: 5, channels: 3 }
+// generate-rtmdet-ins-fixture.py sets the class logit and stride-8 box bias.
+const syntheticClassId = 7
+const syntheticScore = 1 / (1 + Math.exp(-4))
+const syntheticBoxEdge = 160
+const syntheticResizedHeight = Math.round((syntheticImage.height * side) / syntheticImage.width)
+
 test('RTMDet runs the segmentation graph and returns masks through Bare', async function (t) {
   t.timeout(TEST_TIMEOUT)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-rtmdet-'))
@@ -23,27 +35,31 @@ test('RTMDet runs the segmentation graph and returns masks through Bare', async 
     )
     const fd = fs.openSync(modelPath, 'r+')
     try {
-      fs.ftruncateSync(fd, 57830976)
+      fs.ftruncateSync(fd, SYNTHETIC_GGUF_BYTES)
     } finally {
       fs.closeSync(fd)
     }
 
-    const image = new Uint8Array(9 * 5 * 3)
-    const rawRgb = { width: 9, height: 5, channels: 3 }
+    const rawRgb = syntheticImage
+    const image = new Uint8Array(rawRgb.width * rawRgb.height * rawRgb.channels)
     await model.load()
     await t.exception(model.infer(image, { rawRgb, maxInstances: 0 }), /maxInstances/)
     await t.exception(model.infer(image, { rawRgb, scoreThreshold: 1 }), /scoreThreshold/)
     await t.exception(model.infer(image.subarray(1), { rawRgb }), /RGB|rgb|length|size/)
     const result = await model.infer(image, { rawRgb, scoreThreshold: 0.9, maxInstances: 1 })
-    t.is(result.width, 9)
-    t.is(result.height, 5)
+    t.is(result.width, syntheticImage.width)
+    t.is(result.height, syntheticImage.height)
     t.is(result.instances.length, 1)
     const [instance] = result.instances
-    t.is(instance.classId, 7)
-    t.ok(Math.abs(instance.score - 0.9820138) < 1e-6)
+    t.is(instance.classId, syntheticClassId)
+    t.ok(Math.abs(instance.score - syntheticScore) < 1e-6)
     t.ok(instance.box instanceof Float32Array)
-    t.is(instance.box[2], 2.25)
-    t.ok(Math.abs(instance.box[3] - (160 * 5) / 356) < 1e-6)
+    t.is(instance.box[2], (syntheticBoxEdge * syntheticImage.width) / side)
+    t.ok(
+      Math.abs(
+        instance.box[3] - (syntheticBoxEdge * syntheticImage.height) / syntheticResizedHeight
+      ) < 1e-6
+    )
     t.alike([...instance.mask], [255, 255, 255, 255, 255, 31])
     t.is(model.getRuntimeStats().backend_id, 0)
 
@@ -55,7 +71,22 @@ test('RTMDet runs the segmentation graph and returns masks through Bare', async 
   }
 })
 
-const side = 640
+test('RTMDet rejects OpenCL when loading or estimating memory', async function (t) {
+  t.timeout(TEST_TIMEOUT)
+  const unsupported = /RTMDet-Ins-m does not support OpenCL.*CPU/i
+  for (const backend of ['opencl', 'GPUOpenCL']) {
+    const options = { modelPath: checkpointPath, backend }
+    const model = new RtmDetIns(options)
+    try {
+      await t.exception.all(() => model.load(), unsupported, `${backend} load rejects`)
+      t.is(model.getState().configLoaded, false)
+      await t.exception.all(() => assessFit(options), unsupported, `${backend} assessFit rejects`)
+    } finally {
+      await model.destroy()
+    }
+  }
+})
+
 const pixels = side * side
 const fullMask = [[0, pixels]]
 const backendIds = { CPU: 0, MTL0: 1, CUDA0: 2, Vulkan0: 3, Vulkan1: 3 }
@@ -92,6 +123,16 @@ const reference = [
   }
 ]
 
+// FP32 PyTorch outputs from the pinned checkpoint on the CC0 photo in NOTICE.
+// The 385x257 PNG resizes to 640x427 before bottom padding. Both masks are from
+// stride-32 anchors, with one box clipped at the right image edge.
+const photoWidth = 385
+const photoHeight = 257
+const photoReference = [
+  { classId: 16, score: 0.818342, box: [134.97993, 95.14247, 210.66336, 167.85274] },
+  { classId: 16, score: 0.748736, box: [203.58667, 91.54243, 385, 181.06207] }
+]
+
 function referenceImage() {
   const image = new Uint8Array(pixels * 3)
   for (let y = 0; y < side; y++) {
@@ -119,6 +160,20 @@ function maskIoU(mask, ranges) {
   return intersection / union
 }
 
+function packedMaskIoU(actual, expected) {
+  let intersection = 0
+  let union = 0
+  for (let byte = 0; byte < actual.length; byte++) {
+    const shared = actual[byte] & expected[byte]
+    const either = actual[byte] | expected[byte]
+    for (let bit = 0; bit < 8; bit++) {
+      intersection += (shared >> bit) & 1
+      union += (either >> bit) & 1
+    }
+  }
+  return intersection / union
+}
+
 const backends = new Set([
   'CPU',
   ...(env.QVAC_RTMDET_TEST_BACKENDS || '').split(',').filter(Boolean)
@@ -126,8 +181,7 @@ const backends = new Set([
 for (const backend of backends) {
   test(`RTMDet COCO checkpoint on ${backend} matches PyTorch`, async function (t) {
     t.timeout(TEST_TIMEOUT)
-    const modelPath = path.join(__dirname, '../fixtures/rtmdet-ins-m-coco-f16.gguf')
-    const options = { modelPath, backend, threads: 4 }
+    const options = { modelPath: checkpointPath, backend, threads: 4 }
     const model = new RtmDetIns(options)
     try {
       const workload = { width: side, height: side, maxInstances: reference.length }
@@ -166,7 +220,7 @@ for (const backend of backends) {
         t.is(reserved.status, 'does-not-fit', 'respects the free memory margin')
         await t.exception(
           assessFit({ ...options, workload: { ...workload, width: 4097 } }),
-          /RTMDet image dimensions/
+          /RTMDet-Ins-m image dimensions/
         )
         await t.exception(
           assessFit({ ...options, workload: { ...workload, maxInstances: 101 } }),
@@ -206,6 +260,32 @@ for (const backend of backends) {
           stats.weight_bytes + stats.compute_bytes,
         'the fit includes host staging'
       )
+
+      const photo = fs.readFileSync(path.join(__dirname, '../fixtures/rtmdet-ins-two-dogs.png'))
+      const photoMasks = fs.readFileSync(
+        path.join(__dirname, '../fixtures/rtmdet-ins-two-dogs-masks.bin')
+      )
+      const maskBytes = Math.ceil((photoWidth * photoHeight) / 8)
+      const photoResult = await model.infer(photo, { scoreThreshold: 0.5 })
+      t.is(photoResult.width, photoWidth, 'original photo width')
+      t.is(photoResult.height, photoHeight, 'original photo height')
+      t.is(photoResult.instances.length, photoReference.length, 'confident objects in the photo')
+      t.is(photoMasks.length, photoReference.length * maskBytes, 'complete PyTorch reference masks')
+      // Match the dogs by their left box edge without depending on score order.
+      const dogs = [...photoResult.instances].sort((a, b) => a.box[0] - b.box[0])
+      for (const [i, expected] of photoReference.entries()) {
+        const instance = dogs[i]
+        t.is(instance?.classId, expected.classId, `photo dog ${i} class`)
+        t.ok(Math.abs(instance?.score - expected.score) < 0.02, `photo dog ${i} score`)
+        t.ok(
+          instance?.box.every((value, j) => Math.abs(value - expected.box[j]) < 2),
+          `photo dog ${i} box within 2 pixels`
+        )
+        const expectedMask = photoMasks.subarray(i * maskBytes, (i + 1) * maskBytes)
+        const overlap = instance ? packedMaskIoU(instance.mask, expectedMask) : 0
+        t.ok(overlap >= 0.95, `photo dog ${i} mask IoU ${overlap.toFixed(5)}`)
+      }
+
       const timings = []
       for (let i = 0; i < 3; i++) {
         await model.infer(image, inference)

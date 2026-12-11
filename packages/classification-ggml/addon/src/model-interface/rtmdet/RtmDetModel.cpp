@@ -57,9 +57,10 @@ inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
 
 PreparedInput prepare(const ImageInput& input) {
   std::span<const uint8_t> rgb(input.data);
-  if (rgb.empty() || rgb.size() > 16 * MAX_PIXELS)
+  if (rgb.empty() || rgb.size() > MAX_ENCODED_BYTES)
     throw StatusError(
-        InvalidArgument, "RTMDet image buffer exceeds the supported limits");
+        InvalidArgument,
+        "RTMDet-Ins-m image buffer exceeds the supported limits");
   std::vector<uint8_t> decoded;
   ImageGeometry geometry{};
   if (input.rawRgb) {
@@ -80,7 +81,7 @@ PreparedInput prepare(const ImageInput& input) {
         width <= 0 || height <= 0)
       throw StatusError(
           InvalidArgument,
-          "RTMDet expects JPEG/PNG or raw RGB with dimensions");
+          "RTMDet-Ins-m expects JPEG/PNG or raw RGB with dimensions");
     inputGeometry(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     uint32_t decodedWidth = 0;
     uint32_t decodedHeight = 0;
@@ -120,7 +121,8 @@ PreparedInput prepare(const ImageInput& input) {
 struct RtmDetModel::Impl {
   explicit Impl(const Config& config)
       : backends(
-            config.backend, config.backendsDir, config.threads, "RTMDet-Ins-m"),
+            config.backend, config.backendsDir, config.threads, "RTMDet-Ins-m",
+            GgmlBackends::OpenClPolicy::Disallow),
         graph(config.modelPath, backends.device(), backends.cpu()) {}
 
   GgmlBackends backends;
@@ -135,9 +137,14 @@ MeasuredBuffers RtmDetModel::measure(
     uint32_t maxInstances) {
   const auto image = inputGeometry(width, height);
   if (!maxInstances || maxInstances > MAX_INSTANCES)
-    throw StatusError(InvalidArgument, "Invalid RTMDet inference options");
+    throw StatusError(
+        InvalidArgument, "Invalid RTMDet-Ins-m inference options");
   GgmlBackends backends(
-      config.backend, config.backendsDir, config.threads, "RTMDet-Ins-m");
+      config.backend,
+      config.backendsDir,
+      config.threads,
+      "RTMDet-Ins-m",
+      GgmlBackends::OpenClPolicy::Disallow);
   return RtmDetGraph::measure(
       config.modelPath,
       backends.device(),
@@ -165,7 +172,7 @@ std::any RtmDetModel::process(const std::any& input) {
   std::scoped_lock lock(mutex_);
   const auto* job = std::any_cast<SegmentationInput>(&input);
   if (!job)
-    throw StatusError(InvalidArgument, "Invalid RTMDet inference input");
+    throw StatusError(InvalidArgument, "Invalid RTMDet-Ins-m inference input");
   if (!impl_)
     throw StatusError(InternalError, "RTMDet-Ins-m is not loaded");
   const auto start = std::chrono::steady_clock::now();

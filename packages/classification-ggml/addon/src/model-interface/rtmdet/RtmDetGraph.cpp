@@ -229,7 +229,7 @@ void RtmDetGraph::Impl::build() {
        true}));
   if (!graphContext)
     throw StatusError(
-        InternalError, "Could not allocate RTMDet graph metadata");
+        InternalError, "Could not allocate RTMDet-Ins-m graph metadata");
   auto* ctx = graphContext.get();
   graph = ggml_new_graph_custom(ctx, GRAPH_CAPACITY, false);
   input = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, IMAGE_SIZE, IMAGE_SIZE, 3);
@@ -322,7 +322,7 @@ void RtmDetGraph::Impl::makeScheduler(
       false,
       true));
   if (!scheduler)
-    throw StatusError(InternalError, "Could not create RTMDet scheduler");
+    throw StatusError(InternalError, "Could not create RTMDet-Ins-m scheduler");
 }
 
 void RtmDetGraph::Impl::load(
@@ -333,7 +333,7 @@ void RtmDetGraph::Impl::load(
   build();
   weightBuffer.reset(ggml_backend_alloc_ctx_tensors(weights.get(), device));
   if (!weightBuffer)
-    throw StatusError(InternalError, "Could not allocate RTMDet weights");
+    throw StatusError(InternalError, "Could not allocate RTMDet-Ins-m weights");
   ggml_backend_buffer_set_usage(
       weightBuffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
   std::vector<uint8_t> bytes(maxTensorBytes);
@@ -353,7 +353,8 @@ void RtmDetGraph::Impl::load(
   }
   makeScheduler(device, cpu);
   if (!ggml_backend_sched_alloc_graph(scheduler.get(), graph))
-    throw StatusError(InternalError, "Could not allocate RTMDet compute graph");
+    throw StatusError(
+        InternalError, "Could not allocate RTMDet-Ins-m compute graph");
 }
 
 RtmDetGraph::RtmDetGraph(
@@ -371,7 +372,7 @@ GraphOutput RtmDetGraph::infer(std::span<const float> planar) {
   ggml_backend_tensor_set(impl_->input, planar.data(), 0, planar.size_bytes());
   if (ggml_backend_sched_graph_compute(impl_->scheduler.get(), impl_->graph) !=
       GGML_STATUS_SUCCESS)
-    throw StatusError(InternalError, "RTMDet graph execution failed");
+    throw StatusError(InternalError, "RTMDet-Ins-m graph execution failed");
   GraphOutput out;
   for (size_t i = 0; i < out.levels.size(); ++i) {
     const auto& head = impl_->heads[i];
@@ -407,7 +408,7 @@ MeasuredBuffers RtmDetGraph::measure(
   state.makeScheduler(device, cpu);
   if (!measureSchedulerBuffers(
           state.scheduler.get(), state.graph, device, cpu, result.buffers))
-    throw StatusError(InternalError, "RTMDet graph measurement failed");
+    throw StatusError(InternalError, "RTMDet-Ins-m graph measurement failed");
   result.hostStagingBytes =
       ggml_get_mem_size(state.weights.get()) +
       ggml_get_mem_size(state.graphContext.get()) +

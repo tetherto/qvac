@@ -45,7 +45,8 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MobileNet;
   throw StatusError(
       InvalidArgument,
-      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose or RTMDet GGUF: " +
+      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose or RTMDet-Ins-m "
+      "GGUF: " +
           path +
           (architecture.empty()
                ? std::string()
@@ -72,7 +73,7 @@ ModelFootprint measureFootprint(
   } else if (result.kind == ModelKind::RtmDetIns) {
     if (width <= 0 || height <= 0)
       throw StatusError(
-          InvalidArgument, "RTMDet: width and height are required");
+          InvalidArgument, "RTMDet-Ins-m: width and height are required");
     measured = rtmdet::RtmDetModel::measure(
         {path, backendsDir, backend, threads},
         static_cast<uint32_t>(width),

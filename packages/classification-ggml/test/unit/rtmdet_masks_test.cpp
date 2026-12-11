@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <limits>
 
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
@@ -90,6 +91,53 @@ TEST(RtmDetMasks, DynamicKernelUsesCoordinatesAndMaskFeatures) {
   EXPECT_EQ(mask[79], 0);
   EXPECT_EQ(mask[mask.size() - 80], 255);
   EXPECT_EQ(mask.back(), 0);
+}
+
+TEST(RtmDetMasks, DynamicKernelScalesCoordinatesForCoarseAnchors) {
+  constexpr size_t x = IMAGE_SIZE / 2;
+  for (size_t level = 1; level < STRIDES.size(); ++level) {
+    auto graph = emptyGraph();
+    const auto stride = static_cast<size_t>(STRIDES[level]);
+    const auto side = IMAGE_SIZE / stride;
+    const auto anchor = side / 2 * side + x / stride;
+    const auto cells = side * side;
+    auto& head = graph.levels[level];
+    head.classes[anchor] = 3.F;
+    head.kernels[anchor] = 1.F;
+    head.kernels[80 * cells + anchor] = 1.F;
+    head.kernels[144 * cells + anchor] = 1.F;
+    head.kernels[168 * cells + anchor] = -0.25F;
+
+    const auto result =
+        decode(graph, inputGeometry(IMAGE_SIZE, IMAGE_SIZE), 0.05F, 1);
+    ASSERT_EQ(result.instances.size(), 1U);
+    const auto& mask = result.instances.front().mask;
+    // The feature-space zero is at x - 2 * stride. Bilinear upsampling
+    // places that sample between pixels offset by three and four.
+    const auto edge = x - 2 * stride + 4;
+    EXPECT_NE(mask[(edge - 1) / 8] & (1U << ((edge - 1) % 8)), 0U);
+    EXPECT_EQ(mask[edge / 8] & (1U << (edge % 8)), 0U);
+  }
+}
+
+TEST(RtmDetMasks, NonFiniteMaskDoesNotSuppressAnOverlappingValidCandidate) {
+  auto graph = emptyGraph();
+  constexpr size_t area = MASK_SIDE * MASK_SIDE;
+  constexpr size_t anchor = 10 * MASK_SIDE + 10;
+  auto& fine = graph.levels.front();
+  fine.classes[anchor] = 4.F;
+  fine.classes[anchor + 1] = 3.F;
+  fine.kernels[152 * area + anchor] = std::numeric_limits<float>::max();
+  fine.kernels[80 * area + anchor] = 2.F;
+  fine.kernels[144 * area + anchor] = 1.F;
+  fine.kernels[168 * area + anchor + 1] = 1.F;
+
+  const auto result = decode(graph, inputGeometry(9, 5), 0.05F, 1);
+  ASSERT_EQ(result.instances.size(), 1U);
+  EXPECT_NEAR(result.instances.front().score, 0.9525741F, 1e-6F);
+  EXPECT_EQ(
+      result.instances.front().mask,
+      (std::vector<uint8_t>{255, 255, 255, 255, 255, 31}));
 }
 
 } // namespace

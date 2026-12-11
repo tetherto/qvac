@@ -79,7 +79,7 @@ float sample(
       y.weight);
 }
 
-void decodeMask(
+bool decodeMask(
     std::span<const float> features,
     const std::array<float, KERNEL_PARAMS>& kernel, int stride, float x,
     float y, std::span<float> logits) {
@@ -111,11 +111,11 @@ void decodeMask(
             kernel[(first + second) * MASK_CHANNELS + i] * std::max(0.F, sum);
       }
       if (!std::isfinite(logit))
-        throw StatusError(
-            InternalError, "RTMDet produced a non-finite mask logit");
+        return false;
       logits[pixel] = logit;
     }
   }
+  return true;
 }
 
 } // namespace
@@ -124,7 +124,8 @@ ImageGeometry inputGeometry(uint32_t width, uint32_t height) {
   if (!width || !height || width > MAX_SIDE || height > MAX_SIDE ||
       static_cast<uint64_t>(width) * height > MAX_PIXELS)
     throw StatusError(
-        InvalidArgument, "RTMDet image dimensions exceed the supported limits");
+        InvalidArgument,
+        "RTMDet-Ins-m image dimensions exceed the supported limits");
   const auto side = std::max(width, height);
   const auto scale = [&](uint32_t length) {
     return std::max(1U, (length * IMAGE_SIZE + side / 2) / side);
@@ -140,7 +141,8 @@ size_t packedMaskBytes(const ImageGeometry& image) {
 size_t maskWorkspaceBytes(const ImageGeometry& image) {
   return (STRIDES.size() + 1) * MAX_CANDIDATES * sizeof(Candidate) +
          (IMAGE_SIZE + image.width + image.height) * sizeof(Tap) +
-         (MASK_AREA + IMAGE_SIZE * IMAGE_SIZE) * sizeof(float);
+         (MASK_AREA + IMAGE_SIZE * IMAGE_SIZE + 2 * image.width) *
+             sizeof(float);
 }
 
 SegmentationOutput decode(
@@ -148,13 +150,15 @@ SegmentationOutput decode(
     uint32_t maxInstances) {
   if (!(scoreThreshold > 0.F && scoreThreshold < 1.F) || !maxInstances ||
       maxInstances > MAX_INSTANCES)
-    throw StatusError(InvalidArgument, "Invalid RTMDet inference options");
+    throw StatusError(
+        InvalidArgument, "Invalid RTMDet-Ins-m inference options");
   if (graph.maskFeatures.size() != MASK_CHANNELS * MASK_AREA ||
       !std::all_of(
           graph.maskFeatures.begin(),
           graph.maskFeatures.end(),
           [](float value) { return std::isfinite(value); }))
-    throw StatusError(InternalError, "Invalid RTMDet mask feature tensor");
+    throw StatusError(
+        InternalError, "Invalid RTMDet-Ins-m mask feature tensor");
   const float threshold = std::log(scoreThreshold / (1.F - scoreThreshold));
   std::vector<Candidate> candidates;
   candidates.reserve(STRIDES.size() * MAX_CANDIDATES);
@@ -167,7 +171,8 @@ SegmentationOutput decode(
     if (head.classes.size() != CLASS_COUNT * cells ||
         head.distances.size() != 4 * cells ||
         head.kernels.size() != KERNEL_PARAMS * cells)
-      throw StatusError(InternalError, "Invalid RTMDet detection tensor shape");
+      throw StatusError(
+          InternalError, "Invalid RTMDet-Ins-m detection tensor shape");
     top.clear();
     for (uint32_t classId = 0; classId < CLASS_COUNT; ++classId) {
       for (size_t anchor = 0; anchor < cells; ++anchor) {
@@ -206,8 +211,12 @@ SegmentationOutput decode(
       IMAGE_SIZE,
       static_cast<size_t>(std::ceil(IMAGE_SIZE * scaleY)),
       image.height);
+  const auto columns = xTaps.back().high + 1;
+  const auto rows = yTaps.back().high + 1;
   std::vector<float> logits(MASK_AREA);
-  std::vector<float> enlarged(IMAGE_SIZE * IMAGE_SIZE);
+  std::vector<float> enlarged(columns * rows);
+  std::array<std::vector<float>, 2> horizontal{
+      std::vector<float>(image.width), std::vector<float>(image.width)};
   for (const auto& candidate : candidates) {
     const int stride = STRIDES[candidate.level];
     const auto side = static_cast<size_t>(IMAGE_SIZE / stride);
@@ -243,17 +252,38 @@ SegmentationOutput decode(
     if (!std::ranges::all_of(
             kernel, [](float value) { return std::isfinite(value); }))
       continue;
-    decodeMask(graph.maskFeatures, kernel, stride, x, y, logits);
-    for (size_t row = 0; row < IMAGE_SIZE; ++row) {
-      for (size_t col = 0; col < IMAGE_SIZE; ++col)
-        enlarged[row * IMAGE_SIZE + col] =
+    if (!decodeMask(graph.maskFeatures, kernel, stride, x, y, logits))
+      continue;
+    for (size_t row = 0; row < rows; ++row) {
+      for (size_t col = 0; col < columns; ++col)
+        enlarged[row * columns + col] =
             sample(logits, MASK_SIDE, maskTaps[col], maskTaps[row]);
     }
+    // Adjacent source rows use different slots and may serve several output
+    // rows.
+    std::array<size_t, 2> cachedRows{rows, rows};
+    const auto horizontalRow = [&](size_t row) -> std::span<const float> {
+      const auto slot = row % horizontal.size();
+      auto& values = horizontal[slot];
+      if (cachedRows[slot] != row) {
+        const auto* source = enlarged.data() + row * columns;
+        for (size_t col = 0; col < image.width; ++col) {
+          const auto& tap = xTaps[col];
+          values[col] =
+              std::lerp(source[tap.low], source[tap.high], tap.weight);
+        }
+        cachedRows[slot] = row;
+      }
+      return values;
+    };
     std::vector<uint8_t> mask(packedMaskBytes(image));
     for (size_t row = 0; row < image.height; ++row) {
+      const auto& tap = yTaps[row];
+      const auto low = horizontalRow(tap.low);
+      const auto high = horizontalRow(tap.high);
       for (size_t col = 0; col < image.width; ++col) {
         const auto pixel = row * image.width + col;
-        if (sample(enlarged, IMAGE_SIZE, xTaps[col], yTaps[row]) > 0.F)
+        if (std::lerp(low[col], high[col], tap.weight) > 0.F)
           mask[pixel / 8] |= static_cast<uint8_t>(1U << (pixel % 8));
       }
     }

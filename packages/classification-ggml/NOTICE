@@ -60,6 +60,11 @@ The LibreYOLO checkpoint preserves the upstream EMA parameters. QVAC folds
 batch normalization into convolutions when converting the checkpoint to GGUF.
 Model weights are not included in this package.
 
+The test photo rtmdet-ins-two-dogs.png is a resized copy of "Two dogs" by
+Karen Arnold, released under CC0 1.0.
+Source: https://commons.wikimedia.org/wiki/File:Two_dogs.jpg
+License: https://creativecommons.org/publicdomain/zero/1.0/
+
 --------------------------------------------------------------------------------
 ggml — a tensor library for machine learning
 Copyright (c) 2022-2025 Georgi Gerganov

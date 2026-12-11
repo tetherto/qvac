@@ -50,6 +50,10 @@ The addon accepts JPEG, PNG, or packed RGB with
 and 4,096 pixels on either side. Use `scoreThreshold` to filter results
 (default 0.05) and `maxInstances` to cap the result count (default 100).
 
+Automatic backend selection skips OpenCL. An explicit OpenCL request is
+rejected by both `load()` and `assessFit()`. You can select `CPU` or
+an available Metal, CUDA, or Vulkan backend.
+
 ```js
 const { RtmDetIns } = require('@qvac/classification-ggml')
 const model = new RtmDetIns({ modelPath: './rtmdet-ins-m-coco-f16.gguf' })
@@ -111,8 +115,8 @@ your app keeps across calls. The default margin is 256 MiB.
 
 ## Optional conversion from the checkpoint
 
-Use the converter to reproduce the registry GGUF or build an FP32 reference.
-It takes the official COCO checkpoint repackaged by LibreYOLO.
+Use the converter to reproduce the registry GGUF or build an offline FP32
+reference. It takes the official COCO checkpoint repackaged by LibreYOLO.
 Its model card identifies the OpenMMLab source checkpoint, SHA-256, and
 Apache-2.0 license. The converter checks the input SHA-256 before loading it.
 [Checkpoint model card](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg)
@@ -128,9 +132,10 @@ python scripts/convert-rtmdet-ins.py LibreRTMDetm-seg.pt rtmdet-ins-m-coco-f16.g
 
 The converter folds batch normalization into convolution weights and biases.
 It stores the shared classification and box prediction tower once. It stores
-kernels in FP16 and biases in FP32. Use `--precision f32` for a
-full-precision reference. The resulting GGUF records the checkpoint and source
-revision, image size, class count, and tensor format version. Keep the
+kernels in FP16 and biases in FP32. The addon loads only the FP16 variant.
+Use `--precision f32` for offline full-precision comparisons. The GGUF records
+the checkpoint and source revision, image size, class count, and tensor
+format version. Keep the
 [license and notices](https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c)
 with any redistributed conversion.
 

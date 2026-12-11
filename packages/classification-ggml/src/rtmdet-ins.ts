@@ -1,6 +1,9 @@
 import type { SegmentationJob } from "./addon";
 import { GgmlModel, withRawRgb, type GgmlModelOptions, type RawRgbOptions } from "./ggml-model";
 
+const MODEL_NAME = "RTMDet-Ins-m";
+const COCO_CLASS_COUNT = 80;
+
 export interface SegmentationOptions {
   rawRgb?: RawRgbOptions;
   /** Confidence threshold in (0, 1). Defaults to 0.05. */
@@ -30,7 +33,7 @@ function isInstance(value: unknown, maskBytes: number): value is SegmentedInstan
   const instance = value as Partial<SegmentedInstance>;
   return (
     typeof instance.classId === "number" && Number.isInteger(instance.classId) &&
-    instance.classId >= 0 && instance.classId < 80 &&
+    instance.classId >= 0 && instance.classId < COCO_CLASS_COUNT &&
     typeof instance.score === "number" && instance.score >= 0 && instance.score <= 1 &&
     instance.box instanceof Float32Array && instance.box.length === 4 &&
     instance.mask instanceof Uint8Array && instance.mask.length === maskBytes
@@ -54,7 +57,7 @@ function extractSegmentation(collected: unknown) {
 /** Instance segmentation from a local FP16 RTMDet-Ins-m GGUF. */
 export class RtmDetIns extends GgmlModel {
   constructor(options: GgmlModelOptions) {
-    super("RTMDet-Ins-m", "rtmdet-ins", options);
+    super(MODEL_NAME, "rtmdet-ins", options);
   }
 
   /** Accepts JPEG, PNG, or packed RGB with `options.rawRgb`. */
@@ -62,6 +65,6 @@ export class RtmDetIns extends GgmlModel {
     const input = withRawRgb<SegmentationJob>({ type: "segment", content: image }, options?.rawRgb);
     if (options?.scoreThreshold !== undefined) input.scoreThreshold = options.scoreThreshold;
     if (options?.maxInstances !== undefined) input.maxInstances = options.maxInstances;
-    return this.runJob(input, "Segmentation job", extractSegmentation, "RTMDet returned an invalid result");
+    return this.runJob(input, "Segmentation job", extractSegmentation, `${MODEL_NAME} returned an invalid result`);
   }
 }

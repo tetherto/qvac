@@ -2,12 +2,14 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RtmDetIns = void 0;
 const ggml_model_1 = require("./ggml-model");
+const MODEL_NAME = "RTMDet-Ins-m";
+const COCO_CLASS_COUNT = 80;
 function isInstance(value, maskBytes) {
     if (!value || typeof value !== "object")
         return false;
     const instance = value;
     return (typeof instance.classId === "number" && Number.isInteger(instance.classId) &&
-        instance.classId >= 0 && instance.classId < 80 &&
+        instance.classId >= 0 && instance.classId < COCO_CLASS_COUNT &&
         typeof instance.score === "number" && instance.score >= 0 && instance.score <= 1 &&
         instance.box instanceof Float32Array && instance.box.length === 4 &&
         instance.mask instanceof Uint8Array && instance.mask.length === maskBytes);
@@ -31,7 +33,7 @@ function extractSegmentation(collected) {
 /** Instance segmentation from a local FP16 RTMDet-Ins-m GGUF. */
 class RtmDetIns extends ggml_model_1.GgmlModel {
     constructor(options) {
-        super("RTMDet-Ins-m", "rtmdet-ins", options);
+        super(MODEL_NAME, "rtmdet-ins", options);
     }
     /** Accepts JPEG, PNG, or packed RGB with `options.rawRgb`. */
     infer(image, options) {
@@ -40,7 +42,7 @@ class RtmDetIns extends ggml_model_1.GgmlModel {
             input.scoreThreshold = options.scoreThreshold;
         if (options?.maxInstances !== undefined)
             input.maxInstances = options.maxInstances;
-        return this.runJob(input, "Segmentation job", extractSegmentation, "RTMDet returned an invalid result");
+        return this.runJob(input, "Segmentation job", extractSegmentation, `${MODEL_NAME} returned an invalid result`);
     }
 }
 exports.RtmDetIns = RtmDetIns;

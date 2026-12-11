@@ -413,14 +413,15 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   if (type == "segment") {
     rtmdet::SegmentationInput job;
     job.image.rawRgb =
-        parseRawRgbDims(env, inputObj, "RTMDet", rtmdet::MAX_SIDE, false);
+        parseRawRgbDims(env, inputObj, "RTMDet-Ins-m", rtmdet::MAX_SIDE, false);
     const auto data =
         inputObj
             .getPropertyAs<jsu::TypedArray<uint8_t>, std::span<const uint8_t>>(
                 env, "content");
-    if (data.empty() || data.size() > 16 * rtmdet::MAX_PIXELS)
+    if (data.empty() || data.size() > rtmdet::MAX_ENCODED_BYTES)
       throw StatusError(
-          InvalidArgument, "RTMDet image buffer exceeds the supported limits");
+          InvalidArgument,
+          "RTMDet-Ins-m image buffer exceeds the supported limits");
     if (job.image.rawRgb) {
       const auto& dims = *job.image.rawRgb;
       rtmdet::inputGeometry(dims.width, dims.height);
@@ -432,7 +433,7 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
       if (!(job.scoreThreshold > 0.F && job.scoreThreshold < 1.F))
         throw StatusError(
             InvalidArgument,
-            "RTMDet scoreThreshold must be between 0 and 1, exclusive");
+            "RTMDet-Ins-m scoreThreshold must be between 0 and 1, exclusive");
     }
     if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
             env, "maxInstances")) {
@@ -441,7 +442,7 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
             std::floor(value) == value))
         throw StatusError(
             InvalidArgument,
-            "RTMDet maxInstances must be an integer from 1 to 100");
+            "RTMDet-Ins-m maxInstances must be an integer from 1 to 100");
       job.maxInstances = static_cast<uint32_t>(value);
     }
     job.image.data.assign(data.begin(), data.end());

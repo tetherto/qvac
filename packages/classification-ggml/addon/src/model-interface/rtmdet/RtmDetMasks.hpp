@@ -10,6 +10,8 @@ namespace classification_ggml::rtmdet {
 
 inline constexpr uint32_t MAX_SIDE = 4096;
 inline constexpr uint32_t MAX_PIXELS = 1920 * 1080;
+// Allow up to 16 encoded bytes per supported pixel for image data and metadata.
+inline constexpr size_t MAX_ENCODED_BYTES = 16 * MAX_PIXELS;
 inline constexpr uint32_t MAX_INSTANCES = 100;
 
 struct ImageGeometry {
