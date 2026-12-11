@@ -491,7 +491,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       }
       const model: EmbeddingModelRef = {
         ...embeddingModelRef(embedding),
-        maxInputTokens: await embedInputLimit(embedding)
+        maxInputTokens: await embedInputLimit(embedding, openai.embedBatchOverride ?? embedBatch)
       }
       let attached: VectorStoreFileInfo
       try {
@@ -878,12 +878,15 @@ export function embedInputTokenLimit(
   return ctxSize === undefined ? batch : Math.min(ctxSize, batch)
 }
 
-async function embedInputLimit(embedding: EmbeddingResolutionOk): Promise<number> {
+async function embedInputLimit(
+  embedding: EmbeddingResolutionOk,
+  embed: typeof embedBatch
+): Promise<number> {
   const cached = inputLimits.get(embedding.sdkModelId)
   if (cached !== undefined) return cached
   let ctxSize: number | undefined
   try {
-    const { stats } = await embedBatch({ modelId: embedding.sdkModelId, inputs: ['probe'] })
+    const { stats } = await embed({ modelId: embedding.sdkModelId, inputs: ['probe'] })
     ctxSize = stats?.ctxSize
   } catch {
     // The attach itself reports a model that cannot embed.

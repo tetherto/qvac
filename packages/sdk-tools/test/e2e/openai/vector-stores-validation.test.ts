@@ -236,14 +236,21 @@ describe('serve: vector store operations interrupted by a worker crash', () => {
     const { id } = created.json() as { id: string }
     const data = Buffer.from('The moon orbits.')
     const fileId = app.qvac.files.put({ data, fileName: 'moon.txt', purpose: 'assistants' })
-    openaiState(app.qvac).ragBackend.attach = () =>
-      Promise.reject(new Error('embedding failed', { cause: crashed }))
+    const state = openaiState(app.qvac)
+    state.embedBatchOverride = () =>
+      Object.assign(Promise.resolve({ embedding: [[0]] }), { requestId: 'probe' })
+    let ingested = false
+    state.ragBackend.attach = () => {
+      ingested = true
+      return Promise.reject(new Error('embedding failed', { cause: crashed }))
+    }
 
     const res = await app.inject({
       method: 'POST',
       url: `/v1/vector_stores/${id}/files`,
       payload: { file_id: fileId }
     })
+    assert.equal(ingested, true)
     assertStatusAndError(res, 503, 'worker_restarting')
     assert.equal(res.headers['retry-after'], '1')
     assert.deepEqual(app.qvac.files.get(fileId)?.data, data)
