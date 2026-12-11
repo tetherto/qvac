@@ -95,6 +95,35 @@ function mark(file: string): void {
   fs.writeFileSync(file, '')
 }
 
+const heldMarkers = new Map<string, string>()
+
+let releasingOnExit = false
+
+type ExitEmitter = { on(event: 'exit', listener: () => void): unknown }
+
+/** A hung fit keeps its marker, so a fitter that hangs every launch still reaches `.crashed`. */
+function releaseHeld(): void {
+  for (const [file, key] of heldMarkers) {
+    if (!hung.has(key)) remove(file)
+  }
+  heldMarkers.clear()
+}
+
+function hold(file: string, key: string): void {
+  if (!releasingOnExit) {
+    releasingOnExit = true
+    const bare = (globalThis as { Bare?: ExitEmitter }).Bare
+    bare?.on('exit', releaseHeld)
+  }
+  mark(file)
+  heldMarkers.set(file, key)
+}
+
+function release(file: string): void {
+  heldMarkers.delete(file)
+  remove(file)
+}
+
 /** `.running` markers of this request whose process is gone or that have expired. */
 function unfinishedFits(
   stateDir: string,
@@ -135,7 +164,7 @@ async function settle(
     if (remaining === 0) {
       inFlight.delete(key)
       hung.delete(key)
-      remove(runningMarkerPath(stateDir, probe))
+      release(runningMarkerPath(stateDir, probe))
       remove(suspectMarkerPath(stateDir, probe))
     } else {
       inFlight.set(key, remaining)
@@ -175,10 +204,13 @@ function bounded(
 /**
  * Runs one engine's fitter in this process.
  *
- * A fitter that aborts takes the process with it, as does a process that quits
- * or is killed mid-fit. Each process marks its fit with a `.running` file named
- * by its pid, so a marker whose process is gone is a fit that never finished,
- * while one whose process is alive is a fit still running there. The first
+ * A fitter that aborts takes the process with it, as does a kill mid-fit. Each
+ * process marks its fit with a `.running` file named by its pid, so a marker
+ * whose process is gone is a fit that never finished, while one whose process
+ * is alive is a fit still running there. A process that exits removes its
+ * markers, except those of fits that timed out and have not returned. A fit
+ * still in its fitter at exit loses its marker, so an abort while Bare waits
+ * for it on exit goes unrecorded. The first
  * unfinished fit of a request leaves `.suspect` and the fit runs again. A
  * second one in a row leaves `.crashed`, and the request skips the fitter
  * until that marker expires.
@@ -241,7 +273,7 @@ export async function runFit(
         mark(suspect)
         unfinished.forEach(remove)
       }
-      mark(runningMarkerPath(stateDir, probe))
+      hold(runningMarkerPath(stateDir, probe), key)
     } catch (error) {
       return unknown('marker-error', `Fit marker could not be written: ${describe(error)}`)
     }
