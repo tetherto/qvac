@@ -95,6 +95,7 @@ interface ChatHistory {
   name?: string
   description?: string
   parameters?: unknown
+  reasoning_content?: string
   tool_calls?: { id?: string; name: string; arguments: Record<string, unknown> }[]
   tool_call_id?: string
 }
@@ -136,6 +137,7 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   transformed.push({
     role: msg.role,
     content: msg.content,
+    ...(msg.role === 'assistant' && msg.reasoning && { reasoning_content: msg.reasoning }),
     ...(msg.toolCalls && {
       tool_calls: msg.toolCalls.map((call) => ({
         ...(call.id !== undefined && { id: call.id }),
@@ -170,7 +172,9 @@ export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHisto
   return transformed
 }
 
-type HistoryMsg = CacheMessage
+// `reasoning` reaches the model but never the cache key, which `toCacheMessage`
+// builds without it.
+type HistoryMsg = CacheMessage & { reasoning?: string | null | undefined }
 
 // The fields that identify a turn, so two tool turns with equal `content`
 // never share a cache key.

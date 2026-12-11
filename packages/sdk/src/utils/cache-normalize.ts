@@ -36,3 +36,26 @@ export function normalizeAssistantCacheContent(content: string): string {
   if (content.trimStart().startsWith(INKLING_MESSAGE)) content = inklingAnswer(content)
   return content.replace(THINK_BLOCK_RE, '').replace(UNCLOSED_TRAILING_THINK_RE, '').trim()
 }
+
+const THINK_BODY_RE = /<think>([\s\S]*?)(?:<\/think>|$)/gi
+const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
+
+/**
+ * The reasoning of a raw assistant turn: the bodies of its `<think>` blocks
+ * (or Inkling thinking blocks), in order. Sent back as a history turn's
+ * `reasoning`, it never changes the auto-cache key. `closedOnly` leaves out an
+ * unclosed trailing block, which can hold tool calls or the promoted answer.
+ */
+export function extractAssistantReasoning(content: string, closedOnly = false): string {
+  const parts: string[] = []
+  if (content.trimStart().startsWith(INKLING_MESSAGE)) {
+    for (const match of content.matchAll(INKLING_MARKUP_RE)) {
+      if (match[1] === 'thinking' && match[2]) parts.push(match[2].trim())
+    }
+  } else {
+    for (const match of content.matchAll(closedOnly ? CLOSED_THINK_BODY_RE : THINK_BODY_RE)) {
+      if (match[1]) parts.push(match[1].trim())
+    }
+  }
+  return parts.filter(Boolean).join('\n\n')
+}

@@ -184,6 +184,69 @@ test('buildFinalFromEvents: cacheableAssistantContent strips think blocks and tr
   t.is(final.cacheableAssistantContent, 'Paris.')
 })
 
+test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-call turns included', (t) => {
+  const done = (fullText: string): CompletionEvent => ({
+    type: 'completionDone',
+    seq: 9,
+    raw: { fullText }
+  })
+  const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
+
+  const plain = buildFinalFromEvents([done('<think>\nplan\n</think>\n\nParis.')], new Map())
+  t.is(plain.final.assistantReasoning, 'plan')
+
+  const inkling = buildFinalFromEvents(
+    [
+      done(
+        '<|message_model|><|content_thinking|>Recall.<|end_message|><|message_model|><|content_text|>Paris<|end_message|>'
+      )
+    ],
+    new Map()
+  )
+  t.is(inkling.final.assistantReasoning, 'Recall.')
+
+  const toolTurn = buildFinalFromEvents(
+    [{ type: 'toolCall', seq: 0, call }, done('<think>Need the tool.</think>')],
+    new Map()
+  )
+  t.is(toolTurn.final.assistantReasoning, 'Need the tool.')
+  t.absent(toolTurn.final.cacheableAssistantContent)
+
+  const none = buildFinalFromEvents([done('Paris.')], new Map())
+  t.absent('assistantReasoning' in none.final)
+})
+
+test('buildFinalFromEvents: assistantReasoning leaves out a block left open by calls or the answer', (t) => {
+  const done = (fullText: string): CompletionEvent => ({
+    type: 'completionDone',
+    seq: 9,
+    raw: { fullText }
+  })
+  const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
+  const markup =
+    '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
+
+  const openCall = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Need weather.' },
+      { type: 'toolCall', seq: 1, call },
+      done(`<think>\nNeed weather.\n${markup}`)
+    ],
+    new Map()
+  )
+  t.is(openCall.final.assistantReasoning, 'Need weather.')
+
+  const promoted = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'The capital is Paris.' },
+      { type: 'contentDelta', seq: 1, text: 'The capital is Paris.' },
+      done('<think>\nThe capital is Paris.')
+    ],
+    new Map()
+  )
+  t.absent('assistantReasoning' in promoted.final)
+})
+
 test('buildFinalFromEvents: cacheableAssistantContent is the Inkling answer', (t) => {
   const think = '<|message_model|><|content_thinking|>Recall.<|end_message|>'
   const answer = (text: string) => `<|message_model|><|content_text|>${text}<|end_message|>`

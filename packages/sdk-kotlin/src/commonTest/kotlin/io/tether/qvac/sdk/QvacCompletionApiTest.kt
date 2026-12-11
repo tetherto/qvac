@@ -585,6 +585,35 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun assistantReasoningReachesTheWire() = runTest {
+        val history = sentPayload(
+            listOf(
+                QvacMessage.user("capital of France?"),
+                QvacMessage.assistant("Paris.", reasoning = "France, capital."),
+                QvacMessage.assistant("Berlin."),
+            ),
+        )["history"]!!.jsonArray.map { it.jsonObject }
+
+        assertEquals("France, capital.", history[1]["reasoning"]?.jsonPrimitive?.content)
+        assertFalse("reasoning" in history[2])
+        assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", reasoning = "r") }
+    }
+
+    @Test
+    fun reasoningIsReadFromRawText() {
+        assertEquals("plan", "<think>\nplan\n</think>\n\nParis.".extractAssistantReasoning())
+        assertEquals("a\n\nb", "<think>a</think>x<THINK> b </THINK>y".extractAssistantReasoning())
+        assertEquals("cut off", "<think>cut off".extractAssistantReasoning())
+        assertEquals("a", "<think>a</think><think>open".extractAssistantReasoning(closedOnly = true))
+        assertEquals("", "Paris.".extractAssistantReasoning())
+        assertEquals(
+            "Recall.",
+            ("<|message_model|><|content_thinking|>Recall.<|end_message|>" +
+                "<|message_model|><|content_text|>Paris<|end_message|>").extractAssistantReasoning(),
+        )
+    }
+
+    @Test
     fun toolFieldsOnTheWrongRoleAreRejected() {
         val call = QvacToolCall("call_1", "weather", buildJsonObject {})
         assertFailsWith<IllegalArgumentException> {

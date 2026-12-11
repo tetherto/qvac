@@ -67,6 +67,7 @@ export interface OpenAIMessage {
     function: { name: string; arguments: string }
   }>
   tool_call_id?: string
+  reasoning_content?: string | null
 }
 
 interface ImageAttachment {
@@ -79,6 +80,7 @@ type DecodedContentPart = { type: 'text'; text: string } | { type: 'media'; imag
 interface TextHistoryItem extends ToolTurnFields {
   role: string
   content: string
+  reasoning?: string
 }
 
 interface PartsHistoryItem extends ToolTurnFields {
@@ -93,6 +95,7 @@ type ChatHistoryItem = TextHistoryItem | PartsHistoryItem
 interface SdkHistoryItem extends ToolTurnFields {
   role: string
   content: HistoryContent
+  reasoning?: string
 }
 
 // Past tool calls and results go to the SDK as structured fields, so the model's
@@ -110,6 +113,10 @@ export function openaiMessagesToHistory(messages: OpenAIMessage[]): ChatHistoryI
             name: call.function.name,
             arguments: parseToolCallArguments(call.function.arguments)
           }))
+        }
+        // An assistant turn always decodes to text, never to parts.
+        if (msg.role === 'assistant' && msg.reasoning_content) {
+          ;(item as TextHistoryItem).reasoning = msg.reasoning_content
         }
         if (msg.role === 'tool' && msg.tool_call_id !== undefined) {
           item.toolCallId = msg.tool_call_id

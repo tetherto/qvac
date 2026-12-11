@@ -7,7 +7,7 @@ import type {
   ToolCall,
   ToolCallError
 } from '@/schemas/index'
-import { normalizeAssistantCacheContent } from '@/utils/cache-normalize'
+import { extractAssistantReasoning, normalizeAssistantCacheContent } from '@/utils/cache-normalize'
 import { attachHandlersToToolCalls, type ToolHandlerMap } from '@/utils/tool-helpers'
 
 export type AggregatedEvents = {
@@ -109,6 +109,13 @@ export function buildFinalFromEvents(
   const fullText = rawFullText ?? contentText
   const cacheableAssistantContent =
     attachedToolCalls.length === 0 ? normalizeAssistantCacheContent(fullText) : undefined
+  // A turn that ends inside an open `<think>` has its calls or its answer in
+  // that block (the answer is promoted to content), so only closed blocks count.
+  const madeCalls = attachedToolCalls.length > 0
+  const promotedAnswer = cacheableAssistantContent === '' && contentText.trim() !== ''
+  const assistantReasoning =
+    extractAssistantReasoning(fullText, madeCalls || promotedAnswer) ||
+    (promotedAnswer ? undefined : thinkingText)
 
   const final: CompletionFinal = {
     contentText,
@@ -120,6 +127,7 @@ export function buildFinalFromEvents(
     ...(cacheableAssistantContent !== undefined && {
       cacheableAssistantContent
     }),
+    ...(assistantReasoning && { assistantReasoning }),
     ...(stopReason !== undefined && { stopReason })
   }
 
