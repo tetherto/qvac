@@ -13,9 +13,9 @@
 
 #include <ggml-backend.h>
 #include <inference-addon-cpp/Errors.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 #include "inference-addon-cpp/Logger.hpp"
-#include "nmt_utils.hpp"
 
 namespace qvac_lib_inference_addon_nmt {
 
@@ -271,6 +271,7 @@ void TranslationModel::
   params.gpu_device = gpuDevice_;
   params.main_gpu = mainGpu_;
   params.legacy_gpu_selection = legacyGpuSelection_;
+  params.allow_default_opencl = QVAC_NMTCPP_USE_OPENCL;
   params.op_offload_min_batch = opOffloadMinBatch_;
 
   std::ostringstream oss;

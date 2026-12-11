@@ -19,9 +19,8 @@
 #include <cstdlib>
 #include <future>
 
+#include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 #include <unistd.h>
-
-#include "model-interface/nmt_utils.hpp"
 #endif
 #endif
 
