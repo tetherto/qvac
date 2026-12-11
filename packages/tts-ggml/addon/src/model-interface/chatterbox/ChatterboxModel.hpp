@@ -7,13 +7,14 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
-
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/chatterbox/ChatterboxConfig.hpp"
 
 namespace tts_cpp::chatterbox {
@@ -55,7 +56,8 @@ tts_cpp::chatterbox::EngineOptions engineOptionsForTests(
 class ChatterboxModel
     : public qvac_lib_inference_addon_cpp::model::IModel,
       public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+      public ICoremlModel {
 public:
   using Input = std::string;
   using InputView = std::string_view;
@@ -91,6 +93,10 @@ public:
   // the next iteration.  S3Gen + HiFT is not yet cancellable mid-chunk;
   // that lands with the streaming milestone.
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();
@@ -170,6 +176,10 @@ private:
   double t3Ms_ = 0.0;
   double s3genMs_ = 0.0;
   int64_t t3Tokens_ = 0;
+  // Where the last synthesis ran S3Gen (encoder, CFM, HiFT): "ggml", a Core
+  // ML label or "mixed" (SynthesisResult::s3gen_backend).
+  std::string s3genBackend_ = "ggml";
+  bool coremlPending_ = false;
 
   int backendDevice_ = 0;
   int backendId_ = 0;

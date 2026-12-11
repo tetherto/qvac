@@ -94,6 +94,7 @@ MossSoundEffectModel::toEngineOptions(const MossSoundEffectConfig& cfg) {
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.use_gpu = wantsGpu(cfg);
+  assignCoremlOptions(opts, cfg.coreml);
   return opts;
 }
 
@@ -257,6 +258,15 @@ std::any MossSoundEffectModel::process(const std::any& input) {
 
   cancelRequested_.store(false, std::memory_order_relaxed);
   return std::any(generate(anyInput));
+}
+
+std::optional<std::string> MossSoundEffectModel::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> MossSoundEffectModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats

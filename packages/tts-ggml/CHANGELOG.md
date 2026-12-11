@@ -7,8 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Core ML options on every engine except Pocket, as flat keys named like the
+  LLM addon's: `coreml`, `coremlCache` and the advanced `coremlUse`,
+  `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`,
+  `coremlStrictWaitMs` and `coremlMemoryBudgetBytes`, set in the constructor
+  or `reload()` and passed to tts-cpp's shared Core ML runtime.
+  `coreml: true` uses a prebuilt sidecar and generates a missing one into
+  `coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background;
+  `coreml: false` keeps every stage on ggml, ignoring prebuilt sidecars and
+  writing nothing to the cache; unset uses a prebuilt or cached sidecar and
+  generates nothing. `coremlComputeUnits`, formerly Parler-only, applies to
+  every engine but Pocket, and Parler's `coremlStrict` becomes an alias of
+  `coremlUse: 'require'`.
+- `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
+- Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
+  `s3genBackend`, `vocoderBackend`, `codecBackend`, `flowLmBackend`,
+  `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and `coremlPending`. Sentence
+  streams merge differing labels into `mixed`.
+- `assessFit()` takes the Core ML options and returns `coreml` (route,
+  envelope, verdicts, and the memory reason for dropping Core ML).
+
 ### Changed
 
+- Parler no longer generates its DAC sidecar because `QVAC_COREML_CACHE_DIR`
+  is set: generation needs `coreml: true` (or
+  `coremlGenerate: 'background'`). The variable still supplies the cache
+  directory, and the warm-load hints kept there, when `coremlCache` is unset.
 - TTS source installs no longer download the ASR addon. Desktop WER tests and
   benchmark quality checks use ASR built from the same checkout.
 

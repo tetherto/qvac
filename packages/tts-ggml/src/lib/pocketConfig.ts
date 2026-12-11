@@ -43,8 +43,16 @@ const UNSUPPORTED_OPTIONS = [
   'minNewTokens',
   'normalizeNumbers',
   'coremlDecoder',
-  'coremlComputeUnits',
   'coremlStrict',
+  'coreml',
+  'coremlCache',
+  'coremlUse',
+  'coremlGenerate',
+  'coremlWait',
+  'coremlComputeUnits',
+  'coremlPrewarm',
+  'coremlStrictWaitMs',
+  'coremlMemoryBudgetBytes',
   'enhancer',
   'denoiser'
 ]

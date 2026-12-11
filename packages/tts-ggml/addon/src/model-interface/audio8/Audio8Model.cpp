@@ -75,6 +75,7 @@ tts_cpp::audio8::EngineOptions toEngineOptions(const Audio8Config& cfg) {
   }
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
+  assignCoremlOptions(opts, cfg.coreml);
   return opts;
 }
 
@@ -258,6 +259,8 @@ void Audio8Model::loadLocked() {
   backendId_ = backendIdFromName(backendName_);
   codecSidecarLoaded_ = engine_->codec_on_coreml();
   codecOnCoreml_ = false;
+  codecBackend_ = "ggml";
+  coremlPending_ = false;
   const bool wantsGpu = cfg_.nGpuLayers.has_value()
                             ? (*cfg_.nGpuLayers != 0)
                             : cfg_.useGpu.value_or(false);
@@ -268,6 +271,8 @@ void Audio8Model::unloadLocked() {
   engine_.reset();
   codecSidecarLoaded_ = false;
   codecOnCoreml_ = false;
+  codecBackend_ = "ggml";
+  coremlPending_ = false;
 }
 
 void Audio8Model::cancel() const {
@@ -427,6 +432,8 @@ void Audio8Model::recordSynthesisResultLocked(
   timings_ = result.timings;
   totalSamples_ = static_cast<int64_t>(result.pcm.size());
   codecOnCoreml_ = codecBackendIsCoreml(result.codec_synthesis_backend);
+  codecBackend_ = result.codec_synthesis_backend;
+  coremlPending_ = coremlPending(result);
   audioDurationMs_ = static_cast<double>(result.duration_s) * 1000.0;
   totalTime_ = totalSeconds;
   realTimeFactor_ =
@@ -434,6 +441,15 @@ void Audio8Model::recordSynthesisResultLocked(
   tokensPerSecond_ = totalTime_ > 0.0
                          ? static_cast<double>(generatedFrames_) / totalTime_
                          : 0.0;
+}
+
+std::optional<std::string> Audio8Model::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> Audio8Model::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats Audio8Model::runtimeStats() const {
@@ -462,6 +478,8 @@ qvac_lib_inference_addon_cpp::RuntimeStats Audio8Model::runtimeStats() const {
   stats.emplace_back(
       "codecSidecarLoaded", static_cast<int64_t>(codecSidecarLoaded_));
   stats.emplace_back("codecOnCoreml", static_cast<int64_t>(codecOnCoreml_));
+  stats.emplace_back("codecBackend", codecBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   return stats;
 }
 

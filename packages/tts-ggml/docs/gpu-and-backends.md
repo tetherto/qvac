@@ -14,6 +14,7 @@ packages is covered in [Installation](installation.md).
 - [WebGPU](#webgpu)
 - [Android: dynamic backend loading](#android-dynamic-backend-loading)
 - [Core ML sidecars on Apple](#core-ml-sidecars-on-apple)
+- [Core ML options, status and labels](#core-ml-options-status-and-labels)
 - [The shared `@qvac/fabric` runtime](#the-shared-qvacfabric-runtime)
 
 ## GPU acceleration
@@ -205,6 +206,100 @@ Engine-specific Core ML notes are in [Chatterbox](chatterbox.md#core-ml-sidecars
 [Parler](parler.md#core-ml-sidecars),
 [Supertonic](supertonic.md#core-ml-vocoder-sidecar),
 [Audio8](audio8.md#gpu-and-core-ml) and [LavaSR](lavasr.md#core-ml).
+
+## Core ML options, status and labels
+
+Every engine except Pocket takes these per-instance options, in the
+constructor or in `reload()` (never per call). They are flat keys with a
+`coreml` prefix, like the LLM addon's Core ML options:
+
+```js
+const model = new TTSGgml({
+  files: { parlerModel: '/models/parler-mini-v1-q8_0.gguf' },
+  coreml: true, // use Core ML; generate missing sidecars on this device
+  coremlCache: '/path/app-cache/coreml', // where they and their load hints live
+  coremlWait: 'construct' // optional advanced option
+})
+```
+
+- `coreml: true` uses Core ML. A prebuilt sidecar next to the GGUF is used;
+  a stage without one gets one built from the GGUF in the background (macOS
+  15 or later) into `coremlCache`, and runs on ggml until it is ready. It
+  sets `coremlGenerate` to `background`.
+- `coreml: false` keeps every stage on ggml (`coremlUse: 'off'`): prebuilt
+  sidecars are ignored, and nothing is generated or written to the cache. The
+  advanced options are still validated but have no effect.
+- `coreml` unset uses a prebuilt or already cached sidecar and generates
+  nothing (`coremlGenerate: 'never'`).
+- `coremlCache` holds generated sidecars and the hints that let a later load
+  of the same model start them quickly. Unset, the engine falls back to the
+  `QVAC_COREML_CACHE_DIR` environment variable; with neither, nothing is
+  generated. The variable alone does not turn generation on.
+
+The advanced options are optional, and an unset one takes the engine's
+environment variable, then its default:
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `coremlUse` | `auto` (default), `off`, `require` | `require` fails a call whose sidecar cannot serve it instead of falling back to ggml. |
+| `coremlGenerate` | `never`, `background` | Set from `coreml`; an explicit value must agree with it. |
+| `coremlWait` | `none` (macOS default), `construct`, `call` (iOS default) | `construct`: `load()` waits for the sidecars it requested. `call`: each synthesis waits for the ones it needs. |
+| `coremlComputeUnits` | `all`, `cpu_and_ane`, `cpu_and_gpu`, `cpu_only` | Unset keeps each stage's own default. Parler's decoder sidecar reads it too. |
+| `coremlPrewarm` | `none`, `minimal`, `predicted` (default), `all` | Which sidecars the constructor requests. |
+| `coremlStrictWaitMs` | integer >= 0 | Longest wait of a `coremlUse: 'require'` call, in ms. |
+| `coremlMemoryBudgetBytes` | integer >= 1 | The budget `assessFit()` was given: the engine drops Core ML for the instance when only the ggml projection fits it. |
+
+A key that contradicts `coreml` is an error: `coreml: true` with
+`coremlUse: 'off'` or `coremlGenerate: 'never'`, and `coreml: false` with
+`coremlUse: 'auto'` / `'require'` or `coremlGenerate: 'background'`. So is an
+unknown `coreml*` key, such as a misspelling.
+
+Parler's `coremlStrict` remains as an alias of `coremlUse: 'require'`
+(`false` means `auto`, and agrees with `off`); a value that disagrees with
+`coremlUse` is an error. Parler's decoder sidecar does not follow
+`coremlUse`, so `coreml: false` also rejects `coremlStrict: true` and
+`coremlDecoder: true`.
+
+Which engines act on these options depends on the pinned tts-cpp version.
+Parler's DAC and Chatterbox's S3Gen stages run on the shared Core ML runtime
+and honour them. Chatterbox loads prebuilt sidecars only, while Parler can also
+generate its DAC. The other engines accept the options and pick them up once
+their tts-cpp layer does, and until then keep the behaviour in the table
+above: `coreml: false` does not stop their prebuilt sidecars yet.
+
+`await model.getCoremlStatus()` returns the engine's status: the cache
+directory, whether this host can generate sidecars, and for each stage
+function its state (`queued`, `generating`, `loading`, `ready`, `failed`,
+...), route (`prebuilt`, `cached`, `generated`) and compute label. It returns
+`null` before `load()`, for Pocket, in builds without Core ML, and for an
+engine that reports no status.
+
+`await model.coremlPrewarm(scope = 'minimal', wait = false)` requests more
+sidecars (`minimal`, `predicted`, `all` or `none`) and, with `wait`, resolves
+once each one is ready or failed, with `{ group, success,
+nothing_to_prepare, slots }`. It rejects while a synthesis is running, and
+returns `null` for an engine with no prewarm entry point (Parler and Pocket
+today). Parler's construction options `coremlPrewarm` and `coremlWait` still
+apply.
+
+`response.stats` reports where each Core ML-capable stage ran, as `ggml`, a
+Core ML label (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`) or
+`mixed`:
+
+| Engine | Stat |
+| --- | --- |
+| Parler | `dacBackend`, `decoderBackend` |
+| Chatterbox | `s3genBackend` |
+| Supertonic | `vocoderBackend` |
+| Audio8 | `codecBackend` |
+| Pocket | `flowLmBackend`, `mimiBackend` |
+
+`coremlPending` is 1 when a stage ran on ggml only because its sidecar was
+still being prepared. The 0/1 flags (`dacOnCoreml`, `decoderOnCoreml`,
+`codecOnCoreml`) keep their meaning. A sentence stream reports a label every
+sentence agreed on, or `mixed`, and `coremlPending: 1` when any sentence was
+pending. An engine whose pinned tts-cpp version does not report a stat leaves
+it absent.
 
 ## The shared `@qvac/fabric` runtime
 

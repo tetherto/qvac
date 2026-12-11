@@ -92,6 +92,14 @@ export interface TTSBinding {
   ): void;
   cancel(handle: object | null): Promise<void>;
   destroyInstance(handle: object): Promise<void> | void;
+  /** The engine's Core ML status JSON, or null (see getCoremlStatus()). */
+  getCoremlStatus(handle: object | null): Promise<string | null>;
+  /** The prewarm group's result JSON, or null (see coremlPrewarm()). */
+  coremlPrewarm(
+    handle: object | null,
+    scope: string,
+    wait: boolean,
+  ): Promise<string | null>;
 }
 
 function errorMessage(error: unknown): string {
@@ -170,6 +178,30 @@ export class TTSInterface {
     } catch (error) {
       throw new QvacErrorAddonTTSGgml({
         code: ERR_CODES.FAILED_TO_CANCEL,
+        adds: errorMessage(error),
+        cause: errorCause(error),
+      });
+    }
+  }
+
+  async getCoremlStatus(): Promise<string | null> {
+    try {
+      return await this._binding.getCoremlStatus(this._handle);
+    } catch (error) {
+      throw new QvacErrorAddonTTSGgml({
+        code: ERR_CODES.FAILED_TO_GET_STATUS,
+        adds: errorMessage(error),
+        cause: errorCause(error),
+      });
+    }
+  }
+
+  async coremlPrewarm(scope: string, wait: boolean): Promise<string | null> {
+    try {
+      return await this._binding.coremlPrewarm(this._handle, scope, wait);
+    } catch (error) {
+      throw new QvacErrorAddonTTSGgml({
+        code: ERR_CODES.FAILED_TO_LOAD,
         adds: errorMessage(error),
         cause: errorCause(error),
       });

@@ -21,7 +21,16 @@ export type LastReportedStreamStat = (typeof LAST_REPORTED_STREAM_STATS)[number]
  */
 export declare const EVERY_CHUNK_STREAM_STATS: readonly ["decoderOnCoreml", "dacOnCoreml"];
 export type EveryChunkStreamStat = (typeof EVERY_CHUNK_STREAM_STATS)[number];
-export interface StreamAccumulator extends Partial<Pick<RuntimeStats, LastReportedStreamStat | EveryChunkStreamStat>> {
+/** Stats a stream keeps at the highest value any chunk reported. */
+export declare const ANY_CHUNK_STREAM_STATS: readonly ["coremlPending"];
+export type AnyChunkStreamStat = (typeof ANY_CHUNK_STREAM_STATS)[number];
+/**
+ * Where each Core ML-capable stage ran. A stream keeps the label every chunk
+ * agreed on, and reports `mixed` once two chunks differ.
+ */
+export declare const BACKEND_LABEL_STREAM_STATS: readonly ["decoderBackend", "dacBackend", "s3genBackend", "vocoderBackend", "codecBackend", "flowLmBackend", "mimiBackend"];
+export type BackendLabelStreamStat = (typeof BACKEND_LABEL_STREAM_STATS)[number];
+export interface StreamAccumulator extends Partial<Pick<RuntimeStats, LastReportedStreamStat | EveryChunkStreamStat | AnyChunkStreamStat | BackendLabelStreamStat>> {
     firstAudioMs?: number;
     totalTime: number;
     audioDurationMs: number;

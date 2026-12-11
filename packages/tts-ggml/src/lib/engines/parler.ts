@@ -61,25 +61,21 @@ export type ParlerDescFields = Partial<Record<ParlerFieldKey, string>>;
 // plus the cross-engine conditioning that Parler also renders.
 export type ParlerJobSource = ParlerDescriptionFields & TTSConditioningFields;
 
-export const PARLER_COREML_KEYS = [
-  "coremlDecoder",
-  "coremlComputeUnits",
-  "coremlStrict",
-] as const;
-export const PARLER_COREML_COMPUTE_UNITS = [
-  "all",
-  "cpu_and_ane",
-  "cpu_and_gpu",
-  "cpu_only",
-] as const;
+// Parler's own Core ML keys; `coremlComputeUnits` is shared by every engine
+// but Pocket (coreml.ts).
+export const PARLER_COREML_KEYS = ["coremlDecoder", "coremlStrict"] as const;
 
 /** Parler-only load/reload controls; never accepted per synthesis job. */
 export interface ParlerCoremlFields {
-  /** Enable the optional decoder sidecar. Omit to keep the engine default. */
+  /**
+   * Enable the optional decoder sidecar. Omit to keep the engine default.
+   * `coreml: false` rejects `true`.
+   */
   coremlDecoder?: boolean;
-  /** Omit to inherit the engine's environment/default compute-unit policy. */
-  coremlComputeUnits?: (typeof PARLER_COREML_COMPUTE_UNITS)[number];
-  /** Omit to inherit strict mode; false explicitly permits fallback. */
+  /**
+   * Alias of `coremlUse: 'require'`. Omit to inherit strict mode; false
+   * explicitly permits fallback.
+   */
   coremlStrict?: boolean;
 }
 
@@ -98,19 +94,10 @@ export function assertParlerCoremlOptions(
         `(engine is ${engine})`,
     );
   }
-  for (const key of ["coremlDecoder", "coremlStrict"] as const) {
+  for (const key of PARLER_COREML_KEYS) {
     if (values[key] !== undefined && typeof values[key] !== "boolean") {
       throw new Error(`tts-ggml: ${where}: ${key} must be a boolean`);
     }
-  }
-  if (
-    values.coremlComputeUnits !== undefined &&
-    !PARLER_COREML_COMPUTE_UNITS.some((value) => value === values.coremlComputeUnits)
-  ) {
-    throw new Error(
-      `tts-ggml: ${where}: coremlComputeUnits must be one of ` +
-        PARLER_COREML_COMPUTE_UNITS.join(", "),
-    );
   }
 }
 
@@ -376,7 +363,8 @@ export function buildParlerParams(
   if (setup.settings.normalizeNumbers != null) {
     parameters.normalizeNumbers = !!setup.settings.normalizeNumbers;
   }
-  for (const key of PARLER_COREML_KEYS) {
+  // The decoder sidecar reads the shared coremlComputeUnits too.
+  for (const key of [...PARLER_COREML_KEYS, "coremlComputeUnits"] as const) {
     if (setup.settings[key] !== undefined) parameters[key] = setup.settings[key];
   }
   assignBackendParams(setup, parameters);

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PARLER_COREML_COMPUTE_UNITS = exports.PARLER_COREML_KEYS = exports.PARLER_ONLY_KEYS = exports.PARLER_FIELD_KEYS = exports.PARLER_ONLY_TEMPLATE_KEYS = exports.PARLER_TEMPLATE_KEYS = exports.PARLER_DESCRIPTION_KEYS = exports.PARLER_QUANT_ORDER = exports.PARLER_VARIANT_ORDER = exports.PARLER_RE = void 0;
+exports.PARLER_COREML_KEYS = exports.PARLER_ONLY_KEYS = exports.PARLER_FIELD_KEYS = exports.PARLER_ONLY_TEMPLATE_KEYS = exports.PARLER_TEMPLATE_KEYS = exports.PARLER_DESCRIPTION_KEYS = exports.PARLER_QUANT_ORDER = exports.PARLER_VARIANT_ORDER = exports.PARLER_RE = void 0;
 exports.assertParlerCoremlOptions = assertParlerCoremlOptions;
 exports.assertNoPerCallParlerCoreml = assertNoPerCallParlerCoreml;
 exports.findParlerInDir = findParlerInDir;
@@ -56,17 +56,9 @@ exports.PARLER_ONLY_KEYS = [
     ...exports.PARLER_DESCRIPTION_KEYS,
     ...exports.PARLER_ONLY_TEMPLATE_KEYS,
 ];
-exports.PARLER_COREML_KEYS = [
-    "coremlDecoder",
-    "coremlComputeUnits",
-    "coremlStrict",
-];
-exports.PARLER_COREML_COMPUTE_UNITS = [
-    "all",
-    "cpu_and_ane",
-    "cpu_and_gpu",
-    "cpu_only",
-];
+// Parler's own Core ML keys; `coremlComputeUnits` is shared by every engine
+// but Pocket (coreml.ts).
+exports.PARLER_COREML_KEYS = ["coremlDecoder", "coremlStrict"];
 function assertParlerCoremlOptions(engine, source, where) {
     if (!source)
         return;
@@ -78,15 +70,10 @@ function assertParlerCoremlOptions(engine, source, where) {
         throw new Error(`tts-ggml: ${where}: ${keys.join(", ")} are parler-only options ` +
             `(engine is ${engine})`);
     }
-    for (const key of ["coremlDecoder", "coremlStrict"]) {
+    for (const key of exports.PARLER_COREML_KEYS) {
         if (values[key] !== undefined && typeof values[key] !== "boolean") {
             throw new Error(`tts-ggml: ${where}: ${key} must be a boolean`);
         }
-    }
-    if (values.coremlComputeUnits !== undefined &&
-        !exports.PARLER_COREML_COMPUTE_UNITS.some((value) => value === values.coremlComputeUnits)) {
-        throw new Error(`tts-ggml: ${where}: coremlComputeUnits must be one of ` +
-            exports.PARLER_COREML_COMPUTE_UNITS.join(", "));
     }
 }
 function assertNoPerCallParlerCoreml(source, where) {
@@ -293,7 +280,8 @@ function buildParlerParams(setup) {
     if (setup.settings.normalizeNumbers != null) {
         parameters.normalizeNumbers = !!setup.settings.normalizeNumbers;
     }
-    for (const key of exports.PARLER_COREML_KEYS) {
+    // The decoder sidecar reads the shared coremlComputeUnits too.
+    for (const key of [...exports.PARLER_COREML_KEYS, "coremlComputeUnits"]) {
         if (setup.settings[key] !== undefined)
             parameters[key] = setup.settings[key];
     }

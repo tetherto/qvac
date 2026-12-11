@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SentenceStreamer = exports.EVERY_CHUNK_STREAM_STATS = exports.LAST_REPORTED_STREAM_STATS = void 0;
+exports.SentenceStreamer = exports.BACKEND_LABEL_STREAM_STATS = exports.ANY_CHUNK_STREAM_STATS = exports.EVERY_CHUNK_STREAM_STATS = exports.LAST_REPORTED_STREAM_STATS = void 0;
 exports.abortError = abortError;
 exports.normalizeError = normalizeError;
 exports.ttsOutputDebugString = ttsOutputDebugString;
@@ -41,6 +41,21 @@ exports.LAST_REPORTED_STREAM_STATS = [
 exports.EVERY_CHUNK_STREAM_STATS = [
     "decoderOnCoreml",
     "dacOnCoreml",
+];
+/** Stats a stream keeps at the highest value any chunk reported. */
+exports.ANY_CHUNK_STREAM_STATS = ["coremlPending"];
+/**
+ * Where each Core ML-capable stage ran. A stream keeps the label every chunk
+ * agreed on, and reports `mixed` once two chunks differ.
+ */
+exports.BACKEND_LABEL_STREAM_STATS = [
+    "decoderBackend",
+    "dacBackend",
+    "s3genBackend",
+    "vocoderBackend",
+    "codecBackend",
+    "flowLmBackend",
+    "mimiBackend",
 ];
 /** The error an aborted request fails with, as QvacResponse builds it. */
 function abortError(signal) {
@@ -251,6 +266,27 @@ function mergeSentenceStreamStats(accumulator, data) {
         typeof data.generatedFrames === "number" ? data.generatedFrames : 0;
     retainLastReportedStats(accumulator, data);
     retainLowestReportedStats(accumulator, data);
+    retainHighestReportedStats(accumulator, data);
+    mergeBackendLabels(accumulator, data);
+}
+function retainHighestReportedStats(accumulator, data) {
+    for (const field of exports.ANY_CHUNK_STREAM_STATS) {
+        const value = data[field];
+        if (typeof value === "number") {
+            const previous = accumulator[field];
+            accumulator[field] =
+                previous === undefined ? value : Math.max(previous, value);
+        }
+    }
+}
+function mergeBackendLabels(accumulator, data) {
+    for (const field of exports.BACKEND_LABEL_STREAM_STATS) {
+        const value = data[field];
+        if (typeof value !== "string")
+            continue;
+        const previous = accumulator[field];
+        accumulator[field] = (previous === undefined || previous === value ? value : "mixed");
+    }
 }
 function retainLastReportedStats(accumulator, data) {
     for (const field of exports.LAST_REPORTED_STREAM_STATS) {

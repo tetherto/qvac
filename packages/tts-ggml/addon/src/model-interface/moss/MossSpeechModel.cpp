@@ -147,6 +147,7 @@ MossSpeechModel::toEngineOptions(const MossSpeechConfig& cfg) {
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.use_gpu = wantsGpu(cfg);
+  assignCoremlOptions(opts, cfg.coreml);
   return opts;
 }
 
@@ -309,6 +310,15 @@ std::any MossSpeechModel::process(const std::any& input) {
 
   cancelRequested_.store(false, std::memory_order_relaxed);
   return std::any(respond(anyInput.call));
+}
+
+std::optional<std::string> MossSpeechModel::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> MossSpeechModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats

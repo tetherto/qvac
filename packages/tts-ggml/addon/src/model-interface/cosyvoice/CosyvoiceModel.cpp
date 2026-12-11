@@ -86,6 +86,7 @@ tts_cpp::cosyvoice::EngineOptions toEngineOptions(const CosyvoiceConfig& cfg) {
     opts.greedy = *cfg.greedy;
   opts.force_speech_tokens = cfg.forceSpeechTokens;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
+  assignCoremlOptions(opts, cfg.coreml);
   // Forwarded as-is; only consumed on Android's OpenCL/Adreno GPU path
   // (n_gpu_layers > 0). Empty leaves ggml's default cache location.
   opts.opencl_cache_dir = cfg.openclCacheDir;
@@ -657,6 +658,15 @@ std::any CosyvoiceModel::process(const std::any& input) {
     return std::any{};
   }
   return std::any(std::move(out.pcm));
+}
+
+std::optional<std::string> CosyvoiceModel::coremlStatusJson() const {
+  return coremlStatusOf(lockedEngine(engineMu_, engine_));
+}
+
+std::optional<std::string> CosyvoiceModel::coremlPrewarmJson(
+    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
+  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats

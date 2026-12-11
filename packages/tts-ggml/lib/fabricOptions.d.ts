@@ -10,7 +10,6 @@ export interface FabricOptions {
     audioTopK?: number;
     audioRepetitionPenalty?: number;
     coremlDecoder?: boolean;
-    coremlComputeUnits?: "all" | "cpu_and_ane" | "cpu_and_gpu" | "cpu_only";
     coremlStrict?: boolean;
     precision?: "auto" | "f32" | "f16" | "q8_0";
     f16Attn?: number;

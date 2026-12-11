@@ -11,7 +11,6 @@ export interface FabricOptions {
   audioTopK?: number;
   audioRepetitionPenalty?: number;
   coremlDecoder?: boolean;
-  coremlComputeUnits?: "all" | "cpu_and_ane" | "cpu_and_gpu" | "cpu_only";
   coremlStrict?: boolean;
   precision?: "auto" | "f32" | "f16" | "q8_0";
   f16Attn?: number;
@@ -29,7 +28,7 @@ const ENGINE_OPTION_KEYS = {
     "maxNewTokens", "textTemperature", "textTopP", "textTopK",
     "audioTemperature", "audioTopP", "audioTopK", "audioRepetitionPenalty",
   ],
-  parler: ["coremlDecoder", "coremlComputeUnits", "coremlStrict"],
+  parler: ["coremlDecoder", "coremlStrict"],
   supertonic: [
     "precision", "f16Attn", "f16Weights", "f16WeightsDenyList", "kvAttnType",
     "vulkanEnvOverrides", "voiceStyleTtl", "voiceStyleDp",
@@ -50,12 +49,6 @@ function validInteger(value: unknown): value is number {
 function validateOptionValue(key: string, value: unknown): void {
   if (BOOLEAN_KEYS.has(key)) {
     if (typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
-    return;
-  }
-  if (key === "coremlComputeUnits") {
-    if (!["all", "cpu_and_ane", "cpu_and_gpu", "cpu_only"].includes(value as string)) {
-      throw new Error("coremlComputeUnits must be all, cpu_and_ane, cpu_and_gpu or cpu_only");
-    }
     return;
   }
   if (key === "precision") {
