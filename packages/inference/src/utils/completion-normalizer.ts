@@ -588,12 +588,22 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     scoredTokens = []
   }
 
-  // Harmony's `final` can start the reply: a longer match after a dropped token wins.
+  // Harmony's `final` can start the reply: a longer match after a dropped token wins,
+  // unless the tokens before it spell the reply themselves.
   function framingSharesStart(rest: string, kept: string) {
     const next = scoredTokens.findIndex(
       (token, i) => i > 0 && keptTokenText(token.text, rest) !== null
     )
-    return next > 1 && keptTokenText(scoredTokens[next]!.text, rest)!.length > kept.length
+    if (next <= 1 || keptTokenText(scoredTokens[next]!.text, rest)!.length <= kept.length) {
+      return false
+    }
+    let at = 0
+    for (let i = 0; i < next && at < rest.length; i++) {
+      const spelled = keptTokenText(scoredTokens[i]!.text, rest.slice(at))
+      if (spelled === null) return true
+      at += spelled.length
+    }
+    return false
   }
 
   // Content is raw text minus framing, so a scored token missing from it was framing.

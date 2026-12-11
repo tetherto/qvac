@@ -2935,3 +2935,18 @@ test('logprobs: a token held back in part is scored once, with its first text', 
     ]
   )
 })
+
+test('logprobs: a buffered JSON reply keeps the score of every token', (t) => {
+  const tokens = ['{"arguments":"', 'a', 'b', 'cd', 'abcd', '"}']
+  t.alike(
+    scoredRun(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      }),
+      tokens
+    ),
+    [[tokens.join(''), tokens]]
+  )
+})
