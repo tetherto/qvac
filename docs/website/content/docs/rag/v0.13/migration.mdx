@@ -47,7 +47,7 @@ Workspaces are not migrated, and the old API has no export, so keep your source 
 npm install @qvac/rag corestore
 ```
 
-`@qvac/rag` runs on Bare and Node; on Bare, also install `@qvac/turbovec-ggml` 0.8 or later for indexed search. It stores documents in a [Corestore](https://github.com/holepunchto/corestore) you create and close, and gets vectors from an embeddings port you supply.
+`@qvac/rag` runs on Bare and Node; on Bare, also install `@qvac/turbovec-ggml` 0.11 for indexed search. It is built on `@qvac/fabric` 0.36, so mobile hosts and the other QVAC native addons in the same app need their fabric 0.36 releases too; see the [install step](/rag/v0.13#usage). It stores documents in a [Corestore](https://github.com/holepunchto/corestore) you create and close, and gets vectors from an embeddings port you supply.
 
 ```typescript
 import Corestore from 'corestore'
