@@ -130,11 +130,16 @@ class QvacModels internal constructor(
         model: ModelConstant,
         requestId: String? = null,
     ): LoadModelResponse {
-        return load(
-            source = model.src,
-            modelType = model.engine,
-            modelName = model.name,
-            requestId = requestId,
+        return client.loadModel(
+            sourceLoadRequest(
+                model.src,
+                model.engine,
+                model.name,
+                requestId,
+                modelConfig = null,
+                withProgress = null,
+                sha256Checksum = model.sha256Checksum.ifEmpty { null },
+            ),
         )
     }
 
@@ -160,12 +165,14 @@ private fun sourceLoadRequest(
     requestId: String?,
     modelConfig: JsonObject?,
     withProgress: Boolean?,
+    sha256Checksum: String? = null,
 ): LoadModelRequest = LoadModelRequest.LoadModelSrcRequest(
     LoadModelSrcRequest.LoadModelCustomPluginRequest(
         LoadModelCustomPluginRequest(
             modelSrc = source,
             modelName = modelName,
             withProgress = withProgress,
+            sha256Checksum = sha256Checksum,
             requestId = requestId,
             modelType = modelType,
             modelConfig = modelConfig,

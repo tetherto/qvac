@@ -91,13 +91,13 @@ FitDevice fitDevice(
 FitResult assessModelFit(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height, int threads,
-    uint64_t marginBytes) {
+    uint64_t marginBytes, std::optional<uint32_t> maxInstances) {
   // The measurement registers the backends and selects the device the same
   // way a load does, under backendRegistryMutex. ggml keeps registered
   // backends for the process lifetime, so the device can be looked up by name
   // once the measurement has returned.
-  const ModelFootprint footprint =
-      measureFootprint(path, backend, backendsDir, width, height, threads);
+  const ModelFootprint footprint = measureFootprint(
+      path, backend, backendsDir, width, height, threads, maxInstances);
   const uint64_t hostBytes = checkedSum(
       {footprint.hostWeightBytes,
        footprint.hostComputeBytes,

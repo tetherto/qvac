@@ -191,7 +191,7 @@ test('assessFit rejects invalid requests and files that are not models', async (
   try {
     await t.exception(
       assessFit({ modelPath: empty }),
-      /not a MobileNet, MegaLoc, BridgeDepth or CleanPose/
+      /not a MobileNet, MegaLoc, BridgeDepth, CleanPose or RTMDet-Ins-m GGUF/
     )
   } finally {
     fs.unlinkSync(empty)

@@ -60,8 +60,15 @@ export async function handleLoadModel(
     return handleConfigReload(request)
   }
 
-  const { modelSrc, modelName, seed, fallbackSrc, requireHttpChecksum, requireSecureTransport } =
-    request
+  const {
+    modelSrc,
+    modelName,
+    seed,
+    sha256Checksum,
+    fallbackSrc,
+    requireHttpChecksum,
+    requireSecureTransport
+  } = request
   const canonicalModelType = normalizeModelType(request.modelType)
 
   const profilingMeta = (request as Record<string, unknown>)[PROFILING_KEY] as
@@ -126,7 +133,10 @@ export async function handleLoadModel(
     })
     resolveSession = session
 
-    const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
+    const primaryResolve = session.resolvePrimaryModelPath(
+      sha256Checksum === undefined ? modelSrc : { src: modelSrc, sha256Checksum },
+      fallbackSrc
+    )
 
     let resolvedModelPath: string
     let pluginResolveResult:

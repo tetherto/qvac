@@ -72,7 +72,7 @@ from tetherto.qvac_sdk import (
 from tetherto.qvac_sdk import _streams as streams
 from tetherto.qvac_sdk._api import classify
 from tetherto.qvac_sdk._generated.error_codes import SERVER_ERROR_CODES
-from tetherto.qvac_sdk.model_types import model_src_to_wire, to_source_union
+from tetherto.qvac_sdk.model_types import model_src_checksum, model_src_to_wire, to_source_union
 
 from .assertions import ASSERTIONS, COMPARISONS
 from .resources import ASSET_ROOT, ResourceManager, UnknownResourceError
@@ -391,12 +391,11 @@ async def _vla_hparams(transport: Any, params: dict[str, Any]) -> Any:
 async def _download_asset(transport: Any, params: dict[str, Any]) -> Any:
     """Fetch an asset, taking a model constant the way the JS client does."""
     asset_src = params.get("assetSrc")
-    request = DownloadAssetRequest.model_validate(
-        {
-            "type": "downloadAsset",
-            **{**params, "assetSrc": model_src_to_wire(asset_src)},
-        }
-    )
+    payload = {"type": "downloadAsset", **params, "assetSrc": model_src_to_wire(asset_src)}
+    checksum = model_src_checksum(asset_src)
+    if checksum is not None:
+        payload["sha256Checksum"] = checksum
+    request = DownloadAssetRequest.model_validate(payload)
     response = await download_asset(transport, request)
     envelope = response.model_dump(mode="json", by_alias=True)
     if envelope.get("success") is False:
