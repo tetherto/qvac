@@ -356,6 +356,8 @@ A finetune left over from before an unload could clear or hide the next run on t
 
 Assessing fit for a model that is not on disk now stages the registry's fit stub in a directory of its own, and refuses a stub hash that is not 64 hex characters before anything downloads.
 
+A process that quit while sizing models, which the desktop app does at launch, left fit markers behind that the next launches read as crashes, so after two ordinary quits the model's fit answered `unknown` for 7 days. A process now clears its fit markers when it exits; a kill or a native crash still leaves them. Fits of one engine also run one at a time, so a quit waits for the fit in progress instead of every fit already started.
+
 Mobile worker bundles are minified again, now that Bare 1.40 reads the exports of minified CommonJS modules.
 
 ## Model Changes
