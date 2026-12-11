@@ -40,6 +40,10 @@ function(qvac_fabric_stage_translation host module)
     VISIBILITY_INLINES_HIDDEN ON)
   set_target_properties(fabric-translation PROPERTIES OUTPUT_NAME qvac-fabric-bergamot)
   set_target_properties(fabric-indictrans PROPERTIES OUTPUT_NAME qvac-fabric-indictrans)
+  if(NOT WIN32)
+    # Prebuild stripping drops .a runtime artifacts. These archives are SDK inputs.
+    set_target_properties(fabric-translation fabric-indictrans PROPERTIES SUFFIX ".archive")
+  endif()
   install(TARGETS fabric-translation fabric-indictrans
     ARCHIVE DESTINATION "${host}/${module}/translation")
   install(FILES "${source}/bergamot-ggml.h" DESTINATION include/qvac-fabric/translation/bergamot)
