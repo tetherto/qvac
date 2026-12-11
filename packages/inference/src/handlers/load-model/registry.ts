@@ -523,11 +523,13 @@ export async function downloadModelFromRegistry(
         expectedChecksum
       )
 
+      // An app's own hash is checked once the cached file is linked, so a wrong hash
+      // fails there instead of downloading the file again.
       const cachedPath = await validateCachedFile(
         modelPath,
         filename,
         expectedSize,
-        checksum,
+        modelMetadata?.sha256Checksum,
         hooks
       )
 
