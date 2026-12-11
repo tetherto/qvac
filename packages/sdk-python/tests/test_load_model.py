@@ -116,6 +116,25 @@ async def test_load_model_infers_type_from_descriptor():
     assert transport.sent["modelSrc"] == QWEN3_600M_INST_Q4.src
 
 
+async def test_load_model_sends_the_descriptor_checksum():
+    transport = FakeTransport(response=OK)
+    await api.load_model(transport, model_src=QWEN3_600M_INST_Q4)
+    assert transport.sent["sha256Checksum"] == QWEN3_600M_INST_Q4.sha256_checksum
+
+    pinned = "a" * 64
+    await api.load_model(
+        transport,
+        model_src={"src": "https://example.com/m.gguf", "sha256Checksum": pinned},
+        model_type="llamacpp-completion",
+    )
+    assert transport.sent["sha256Checksum"] == pinned
+
+    await api.load_model(
+        transport, model_src="/models/x.gguf", model_type="llamacpp-completion"
+    )
+    assert "sha256Checksum" not in transport.sent
+
+
 async def test_laya_constant_infers_decision_engine():
     transport = FakeTransport(response=OK)
     await api.load_model(

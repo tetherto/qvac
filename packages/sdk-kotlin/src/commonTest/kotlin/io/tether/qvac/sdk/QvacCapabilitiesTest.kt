@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import io.tether.qvac.sdk.generated.Models
 import io.tether.qvac.sdk.generated.schema.CapabilityId
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -44,6 +45,27 @@ class QvacCapabilitiesTest {
         assertEquals("Qwen", payload?.get("modelName")?.jsonPrimitive?.content)
         assertEquals(modelConfig, payload?.get("modelConfig"))
         assertEquals("qwen", result.modelId)
+    }
+
+    @Test
+    fun modelConstantLoadSendsItsChecksum() = runTest {
+        val transport = CapabilityRecordingTransport(
+            unaryResponse = buildJsonObject {
+                put("type", "loadModel")
+                put("success", true)
+                put("modelId", "qwen")
+            },
+        )
+        val client = QvacClient(transport)
+
+        client.models.load(Models.QWEN3_600M_INST_Q4)
+
+        val payload = transport.lastPayload
+        assertEquals(Models.QWEN3_600M_INST_Q4.src, payload?.get("modelSrc")?.jsonPrimitive?.content)
+        assertEquals(
+            Models.QWEN3_600M_INST_Q4.sha256Checksum,
+            payload?.get("sha256Checksum")?.jsonPrimitive?.content,
+        )
     }
 
     @Test

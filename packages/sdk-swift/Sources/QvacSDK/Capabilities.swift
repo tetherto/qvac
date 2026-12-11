@@ -57,19 +57,8 @@ public struct QvacModels: Sendable {
         modelConfig: [String: JSONValue]? = nil,
         onProgress: (@Sendable (ModelProgressResponse) -> Void)? = nil
     ) async throws -> String {
-        guard let onProgress else {
-            return try await load(sourceLoadRequest(source, modelType, modelName, requestId, modelConfig, withProgress: nil))
-        }
-        let events = loadWithProgress(
-            source: source, modelType: modelType, modelName: modelName, requestId: requestId, modelConfig: modelConfig)
-        for try await event in events {
-            switch event {
-            case .progress(let progress): onProgress(progress)
-            case .result(let response): return try loadedModelId(response)
-            }
-        }
-        try Task.checkCancellation()
-        throw QvacFeatureError(message: "Loading \(source) ended without a result")
+        try await loadSource(
+            source, modelType, modelName, requestId, modelConfig, sha256Checksum: nil, onProgress: onProgress)
     }
 
     /// Streams each download update of a load, then the worker's reply.
@@ -91,9 +80,9 @@ public struct QvacModels: Sendable {
         modelConfig: [String: JSONValue]? = nil,
         onProgress: (@Sendable (ModelProgressResponse) -> Void)? = nil
     ) async throws -> String {
-        try await load(
-            source: model.src, modelType: model.engine, modelName: model.name, requestId: requestId,
-            modelConfig: modelConfig, onProgress: onProgress)
+        try await loadSource(
+            model.src, model.engine, model.name, requestId, modelConfig,
+            sha256Checksum: model.checksumToSend, onProgress: onProgress)
     }
 
     /// Streams each download update of loading a model constant, then the
@@ -103,9 +92,39 @@ public struct QvacModels: Sendable {
         requestId: String? = nil,
         modelConfig: [String: JSONValue]? = nil
     ) -> AsyncThrowingStream<QvacProgressEvent<ModelProgressResponse, LoadModelResponse>, Error> {
-        loadWithProgress(
-            source: model.src, modelType: model.engine, modelName: model.name, requestId: requestId,
-            modelConfig: modelConfig)
+        client.loadModelWithProgress(
+            sourceLoadRequest(
+                model.src, model.engine, model.name, requestId, modelConfig, withProgress: true,
+                sha256Checksum: model.checksumToSend))
+    }
+
+    private func loadSource(
+        _ source: String,
+        _ modelType: String,
+        _ modelName: String?,
+        _ requestId: String?,
+        _ modelConfig: [String: JSONValue]?,
+        sha256Checksum: String?,
+        onProgress: (@Sendable (ModelProgressResponse) -> Void)?
+    ) async throws -> String {
+        guard let onProgress else {
+            return try await load(
+                sourceLoadRequest(
+                    source, modelType, modelName, requestId, modelConfig, withProgress: nil,
+                    sha256Checksum: sha256Checksum))
+        }
+        let events = client.loadModelWithProgress(
+            sourceLoadRequest(
+                source, modelType, modelName, requestId, modelConfig, withProgress: true,
+                sha256Checksum: sha256Checksum))
+        for try await event in events {
+            switch event {
+            case .progress(let progress): onProgress(progress)
+            case .result(let response): return try loadedModelId(response)
+            }
+        }
+        try Task.checkCancellation()
+        throw QvacFeatureError(message: "Loading \(source) ended without a result")
     }
 
     /// Releases this caller's hold on the model. The model leaves memory once no
@@ -161,7 +180,8 @@ private func sourceLoadRequest(
     _ modelName: String?,
     _ requestId: String?,
     _ modelConfig: [String: JSONValue]?,
-    withProgress: Bool?
+    withProgress: Bool?,
+    sha256Checksum: String? = nil
 ) -> LoadModelRequest {
     .loadModelSrcRequest(
         .loadModelCustomPluginRequest(
@@ -169,9 +189,16 @@ private func sourceLoadRequest(
                 modelSrc: source,
                 modelName: modelName,
                 withProgress: withProgress,
+                sha256Checksum: sha256Checksum,
                 requestId: requestId,
                 modelType: modelType,
                 modelConfig: modelConfig)))
+}
+
+extension ModelConstant {
+    /// The SHA-256 a load sends for the worker to check the file against. An
+    /// empty value counts as none.
+    var checksumToSend: String? { sha256Checksum.isEmpty ? nil : sha256Checksum }
 }
 
 /// The caches `QvacSystem.deleteCache` removes.
