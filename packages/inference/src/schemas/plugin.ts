@@ -468,6 +468,8 @@ export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plug
 
 /** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
 export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
+export const PLUGIN_INSTANCE_SEGMENTATION =
+  '@qvac/inference/ggml-instance-segmentation/plugin' as const
 
 /**
  * Speech-to-text transcription plugin (whisper.cpp).
@@ -544,6 +546,7 @@ export const BUILTIN_PLUGINS = [
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,

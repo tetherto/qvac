@@ -189,6 +189,10 @@
     "./ggml-stereo-depth/plugin": {
       "types": "./dist/src/worker/plugins/ggml-stereo-depth.d.ts",
       "import": "./dist/src/worker/plugins/ggml-stereo-depth.js"
+    },
+    "./ggml-instance-segmentation/plugin": {
+      "types": "./dist/src/worker/plugins/ggml-instance-segmentation.d.ts",
+      "import": "./dist/src/worker/plugins/ggml-instance-segmentation.js"
     }
   },
   "imports": {
@@ -248,7 +252,7 @@
     "@qvac/asr-ggml": "^0.17.0",
     "@qvac/audiogen-ggml": "^0.15.0",
     "@qvac/bci-whispercpp": "^0.20.0",
-    "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/classification-ggml": "^0.47.0",
     "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.3",

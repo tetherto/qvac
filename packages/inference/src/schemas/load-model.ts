@@ -1,5 +1,6 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import { z } from 'zod'
 import type { Logger } from '@/logging'
 import { trackedRequestSchema } from './request-base'
@@ -117,6 +118,7 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
   [ModelType.llamacppRerank, configKeys(rerankConfigBaseSchema)],
   [ModelType.ggmlImageEmbedding, configKeys(imageEmbeddingConfigSchema)],
   [ModelType.ggmlStereoDepth, configKeys(stereoDepthConfigSchema)],
+  [ModelType.ggmlInstanceSegmentation, configKeys(instanceSegmentationConfigSchema)],
   [ModelType.nmtcppTranslation, configKeys(...nmtConfigBaseSchema.options)],
   [
     ModelType.ttsGgml,
@@ -297,6 +299,13 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
       ...loadModelCommonFields,
       modelType: z.literal(ModelType.ggmlStereoDepth),
       modelConfig: stereoDepthConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlInstanceSegmentation),
+      modelConfig: instanceSegmentationConfigSchema.strict().optional()
     })
     .strict()
 ])
@@ -647,6 +656,23 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlInstanceSegmentation),
+      modelConfig: instanceSegmentationConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlInstanceSegmentation,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
     }))
 ])
 
@@ -833,6 +859,13 @@ export const loadClassificationModelRequestSchema = commonModelConfigSchema
   })
   .strict()
 
+export const loadInstanceSegmentationModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlInstanceSegmentation),
+    modelConfig: instanceSegmentationConfigSchema.strict().optional()
+  })
+  .strict()
+
 // Custom plugin catch-all: accepts any modelType string EXCEPT built-ins
 export const loadCustomPluginModelRequestSchema = commonModelConfigSchema
   .extend({
@@ -856,6 +889,7 @@ export const loadModelSrcRequestSchema = z
     loadRerankModelRequestSchema,
     loadImageEmbeddingModelRequestSchema,
     loadStereoDepthModelRequestSchema,
+    loadInstanceSegmentationModelRequestSchema,
     loadNmtModelRequestSchema,
     loadTtsModelRequestSchema,
     loadOcrModelRequestSchema,
@@ -1039,7 +1073,9 @@ type InferredEngineConfig<S> = S extends {
                           ? z.input<typeof imageEmbeddingConfigSchema>
                           : S extends { engine: typeof ModelType.ggmlStereoDepth }
                             ? z.input<typeof stereoDepthConfigSchema>
-                            : Record<string, unknown>
+                            : S extends { engine: typeof ModelType.ggmlInstanceSegmentation }
+                              ? z.input<typeof instanceSegmentationConfigSchema>
+                              : Record<string, unknown>
 
 /**
  * `loadModel` options for descriptors that preserve a literal `engine`.

@@ -11,6 +11,7 @@ export {
   imageEmbeddingConfigSchema as ggmlImageEmbeddingConfigSchema,
   type ImageEmbeddingConfig as GgmlImageEmbeddingConfig,
   stereoDepthConfigSchema as ggmlStereoDepthConfigSchema,
+  instanceSegmentationConfigSchema as ggmlInstanceSegmentationConfigSchema,
   type StereoDepthConfig as GgmlStereoDepthConfig,
   modelSrcInputSchema as modelSourceSchema,
   type LlmConfigInput as LlamacppCompletionConfig,

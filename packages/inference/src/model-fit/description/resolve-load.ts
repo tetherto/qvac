@@ -184,7 +184,8 @@ const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([
   ModelType.nmtcppTranslation,
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
-  ModelType.ggmlStereoDepth
+  ModelType.ggmlStereoDepth,
+  ModelType.ggmlInstanceSegmentation
 ])
 
 class NoStubError extends Error {

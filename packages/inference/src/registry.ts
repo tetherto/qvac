@@ -89,6 +89,7 @@ export const registry: Record<string, HandlerEntry> = {
     pluginOp: true,
     handler: pluginReply('estimateDisparity')
   },
+  segmentImage: { type: 'reply', pluginOp: true, handler: pluginReply('segmentImage') },
   cancel: {
     type: 'reply',
     handler: cancelHandler

@@ -161,6 +161,10 @@
       "types": "./dist/plugins/builtin/ggml-stereo-depth/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-stereo-depth/plugin.js"
     },
+    "./ggml-instance-segmentation/plugin": {
+      "types": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.js"
+    },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js"
@@ -258,7 +262,7 @@
     "@qvac/asr-ggml": "^0.17.0",
     "@qvac/audiogen-ggml": "^0.15.0",
     "@qvac/bci-whispercpp": "^0.20.0",
-    "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/classification-ggml": "^0.47.0",
     "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.3",
@@ -326,7 +330,7 @@
     "@qvac/asr-ggml": "^0.17.0",
     "@qvac/audiogen-ggml": "^0.15.0",
     "@qvac/bci-whispercpp": "^0.20.0",
-    "@qvac/classification-ggml": "^0.46.0",
+    "@qvac/classification-ggml": "^0.47.0",
     "@qvac/decision-ggml": "^0.2.0",
     "@qvac/decoder-audio": "^0.9.0",
     "@qvac/diffusion-cpp": "^0.38.3",

@@ -24682,6 +24682,22 @@ export const models = [
     engine: 'whispercpp-transcription',
     quantization: '',
     params: ''
+  },
+  {
+    name: 'RTMDET_INS_M_COCO_F16',
+    registryPath: 'qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf',
+    registrySource: 's3',
+    blobCoreKey: 'e1152dfd75a688ee35eec9b6c5f07bbd48081a0995f1504145f4d8be1430fcb7',
+    blobBlockOffset: 8475021,
+    blobBlockLength: 883,
+    blobByteOffset: 555407202779,
+    modelId: 'rtmdet-ins-m-coco-f16.gguf',
+    addon: 'classification',
+    expectedSize: 57831552,
+    sha256Checksum: 'e43d60bc551ab4036cc89dbfa1a6bbfdbc6523dab2f29d2e0ea713f9381c5a35',
+    engine: 'ggml-instance-segmentation',
+    quantization: 'f16',
+    params: ''
   }
 ] as const satisfies readonly RegistryItem[]
 
@@ -33991,6 +34007,24 @@ export const WHISPER_TINY_EN_ACFT_Q8_0 = {
   engine: models[1043].engine,
   quantization: models[1043].quantization,
   params: models[1043].params
+} as const
+
+export const RTMDET_INS_M_COCO_F16 = {
+  name: 'RTMDET_INS_M_COCO_F16',
+  src: `registry://${models[1044].registrySource}/${models[1044].registryPath}`,
+  registryPath: models[1044].registryPath,
+  registrySource: models[1044].registrySource,
+  blobCoreKey: models[1044].blobCoreKey,
+  blobBlockOffset: models[1044].blobBlockOffset,
+  blobBlockLength: models[1044].blobBlockLength,
+  blobByteOffset: models[1044].blobByteOffset,
+  modelId: models[1044].modelId,
+  expectedSize: models[1044].expectedSize,
+  sha256Checksum: models[1044].sha256Checksum,
+  addon: models[1044].addon,
+  engine: models[1044].engine,
+  quantization: models[1044].quantization,
+  params: models[1044].params
 } as const
 
 /** @deprecated Use `PARAKEET_NEMOTRON_0_6B_F16`. Loads the same model. */
