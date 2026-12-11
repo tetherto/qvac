@@ -34,8 +34,8 @@ export interface ImageClassifierLogger {
 export interface ImageClassifierOptions {
     /**
      * Absolute path to the FP16 GGUF weights file. Required unless
-     * `QVAC_CLASSIFICATION_MODEL_PATH` is set. `@qvac/inference` downloads the
-     * registry model when `loadModel` omits `modelSrc`.
+     * `QVAC_CLASSIFICATION_MODEL_PATH` is set. Through `@qvac/inference`, pass
+     * `modelSrc: MOBILENETV3_3CLASS_V3_FP16` to `loadModel` instead.
      */
     modelPath?: string;
     /** Optional logger compatible with `@qvac/logging`. */
