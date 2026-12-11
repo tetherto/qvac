@@ -1,6 +1,7 @@
 import QvacLogger = require("@qvac/logging");
 import { type QvacResponse } from "@qvac/infer-base";
 import { QvacErrorAddonASRGgml } from "./lib/error";
+import { transcribeCohere as transcribeCohereImpl, type CohereOptions as CohereOptionsShape, type CohereChunk as CohereChunkShape, type CohereWord as CohereWordShape } from "./lib/cohere";
 import { assessFit as assessFitImpl, type AsrFitDevice, type AsrFitRequest, type AsrFitResult, type AsrFitStats, type AsrFitStatus, type AsrFitUnknownReason, type MossTranscribeFitRequest, type ParakeetFitRequest, type WhisperFitRequest } from "./lib/fit";
 import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrNativeInterface, EngineType } from "./engines/types";
@@ -204,6 +205,10 @@ declare namespace ASRGgml {
     type WhisperFitRequest = WhisperFitRequestShape;
     export import BackendId = BackendIdEnum;
     const assessFit: typeof assessFitImpl;
+    const transcribeCohere: typeof transcribeCohereImpl;
+    type CohereOptions = CohereOptionsShape;
+    type CohereChunk = CohereChunkShape;
+    type CohereWord = CohereWordShape;
     type ParakeetSpeakerAttributionConfig = ParakeetSpeakerAttributionConfigShape;
 }
 export = ASRGgml;

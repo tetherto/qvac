@@ -171,6 +171,38 @@ transcription end to end. Stage `ggml-tiny.bin` and the Silero VAD model with
 See the [API reference](docs/api.md) for every method and output payload, and
 [Configuration](docs/configuration.md) for each engine's options.
 
+### Cohere Transcribe 2.0
+
+Use a Fabric build that exports the Cohere file API. The decoder GGUF, encoder
+GGUF with alignment heads, and alignment tokenizer must come from the same
+checkpoint.
+
+```js
+import ASRGgml from '@qvac/asr-ggml'
+
+const chunks = await ASRGgml.transcribeCohere({
+  decoder: '/models/cohere-decoder.gguf',
+  encoder: '/models/cohere-encoder.gguf',
+  tokenizer: '/models/alignment_tokenizer/tokenizer.json',
+  audio: '/audio/sample.wav',
+  language: 'en',
+  mode: 'verbatim',
+  useGPU: true
+})
+
+console.log(chunks)
+```
+
+Set `mode: 'clean'` for dictation or provide `referenceText` to align an existing
+transcript. Each chunk contains text and word timestamps in seconds. The
+`ctc_start` and `ctc_end` fields give the coarse interval, and `refined`
+indicates whether the boundary head refined it.
+
+Run the integration test with
+`QVAC_COHERE_FIXTURE=/path/to/fixture.json npm run test:integration:cohere`.
+The fixture contains `options`, the expected `transcript`, and the expected
+`words` array for both transcription and forced alignment.
+
 ## Documentation
 
 - **Guides:** [Whisper](docs/whisper.md), [Parakeet](docs/parakeet.md),

@@ -11,6 +11,12 @@ import {
 import { QvacErrorAddonASRGgml, ERR_CODES } from "./lib/error";
 import { NEMOTRON_STREAMING_CHUNK_MS } from "./lib/constants";
 import {
+  transcribeCohere as transcribeCohereImpl,
+  type CohereOptions as CohereOptionsShape,
+  type CohereChunk as CohereChunkShape,
+  type CohereWord as CohereWordShape,
+} from "./lib/cohere";
+import {
   assessFit as assessFitImpl,
   type AsrFitDevice,
   type AsrFitRequest,
@@ -667,6 +673,10 @@ namespace ASRGgml {
   export import BackendId = BackendIdEnum;
 
   export const assessFit = assessFitImpl;
+  export const transcribeCohere = transcribeCohereImpl;
+  export type CohereOptions = CohereOptionsShape;
+  export type CohereChunk = CohereChunkShape;
+  export type CohereWord = CohereWordShape;
   export type ParakeetSpeakerAttributionConfig =
     ParakeetSpeakerAttributionConfigShape;
 }

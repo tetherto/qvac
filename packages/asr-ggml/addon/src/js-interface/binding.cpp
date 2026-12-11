@@ -4,6 +4,7 @@
 #include <qvac-addon/fabric-bind.h>
 
 #include "src/addon/AddonJs.hpp"
+#include "src/addon/CohereJs.hpp"
 #include "src/addon/StreamingSessionRegistry.hpp"
 
 namespace {
@@ -44,6 +45,9 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("reload", qvac::asrggml::addon_js::reload)
   V("getBackendInfo", qvac::asrggml::addon_js::getBackendInfo)
   V("assessFit", qvac::asrggml::addon_js::assessFit)
+#if defined(MTMD_COHERE_FILE_API)
+  V("transcribeCohere", qvac::asrggml::cohere_js::transcribe)
+#endif
   V("startStreaming", qvac::asrggml::addon_js::startStreaming)
   V("appendStreamingAudio", qvac::asrggml::addon_js::appendStreamingAudio)
   V("endStreaming", qvac::asrggml::addon_js::endStreaming)
