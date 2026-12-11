@@ -9,6 +9,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <qvac-fabric/translation/bergamot/bergamot-ggml.h>
+
 #include "common/logging.h"
 #include "common/options.h"
 #include "inference-addon-cpp/Logger.hpp"
@@ -20,22 +22,24 @@
 #include "translator/text_processor.h"
 #include "translator/translation_model.h"
 
-#include <qvac-fabric/translation/bergamot/bergamot-ggml.h>
-
 struct BergamotGgmlRuntime {
   using VocabMemories =
       std::vector<std::shared_ptr<marian::bergamot::AlignedMemory>>;
 
-  // Small autoregressive graphs spend more time synchronizing at high thread counts.
-  static constexpr int maxGgmlThreads = 4;
-  static constexpr int maxBeamSize = 64;
-  static constexpr double maxLengthFactor = 32.0;
+  // Small autoregressive graphs spend more time synchronizing at high thread
+  // counts.
+  static constexpr int MAX_GGML_THREADS = 4;
+  static constexpr int MAX_BEAM_SIZE = 64;
+  static constexpr double MAX_LENGTH_FACTOR = 32.0;
 
   BergamotGgmlRuntime(
-      const bergamot_params& params, const std::shared_ptr<marian::Options>& options)
+      const bergamot_params& params,
+      const std::shared_ptr<marian::Options>& options)
       : engine(
-            std::filesystem::path(std::u8string(params.model_path.begin(), params.model_path.end())),
-            std::min(params.num_workers, maxGgmlThreads)),
+            std::filesystem::path(
+                std::u8string(
+                    params.model_path.begin(), params.model_path.end())),
+            std::min(params.num_workers, MAX_GGML_THREADS)),
         vocabs(options, VocabMemories{}),
         textProcessor(options, vocabs, std::string{}),
         decode{
@@ -273,16 +277,18 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
 
     try {
       if (params.beam_size >= 1 &&
-          params.beam_size <= BergamotGgmlRuntime::maxBeamSize &&
+          params.beam_size <= BergamotGgmlRuntime::MAX_BEAM_SIZE &&
           params.max_length_factor > 0.0 &&
-          params.max_length_factor <= BergamotGgmlRuntime::maxLengthFactor) {
-        ctx->ggmlRuntime = std::make_shared<BergamotGgmlRuntime>(params, options);
+          params.max_length_factor <= BergamotGgmlRuntime::MAX_LENGTH_FACTOR) {
+        ctx->ggmlRuntime =
+            std::make_shared<BergamotGgmlRuntime>(params, options);
       }
     } catch (const fabric::marian::bergamot_unsupported& error) {
       QLOG(qvac_lib_inference_addon_cpp::logger::Priority::DEBUG, error.what());
     }
     if (!ctx->ggmlRuntime) {
-      ctx->model = std::make_shared<marian::bergamot::TranslationModel>(options, /*replicas=*/1);
+      ctx->model = std::make_shared<marian::bergamot::TranslationModel>(
+          options, /*replicas=*/1);
     }
 
     if (!params.target_prefix.empty()) {
@@ -392,8 +398,9 @@ runBergamot(bergamot_context* ctx, std::vector<std::string>&& inputs) {
       outputs[i] = runFabricBergamot(
           *ctx->ggmlRuntime, std::move(inputs[i]), ctx->total_tokens);
     }
-    ctx->total_decode_time += std::chrono::duration<double>(
-        std::chrono::steady_clock::now() - start).count();
+    ctx->total_decode_time +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
     return outputs;
   }
 

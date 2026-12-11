@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-
 #include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 namespace {

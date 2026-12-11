@@ -16,12 +16,13 @@ qvac_lib_infer_nmtcpp_exports( // NOLINT(readability-identifier-naming)
     return nullptr;
   }
 
-  const char* runtime_version = qvac_fabric_port_version();
-  if (runtime_version == nullptr ||
-      std::string_view(runtime_version) != QVAC_TRANSLATION_FABRIC_PORT) {
-    const std::string message = std::string("Translation requires qvac-fabric ") +
+  const char* runtimeVersion = qvac_fabric_port_version();
+  if (runtimeVersion == nullptr ||
+      std::string_view(runtimeVersion) != QVAC_TRANSLATION_FABRIC_PORT) {
+    const std::string message =
+        std::string("Translation requires qvac-fabric ") +
         QVAC_TRANSLATION_FABRIC_PORT + ", but the loaded runtime is " +
-        (runtime_version != nullptr ? runtime_version : "unknown");
+        (runtimeVersion != nullptr ? runtimeVersion : "unknown");
     js_throw_error(env, nullptr, message.c_str());
     return nullptr;
   }

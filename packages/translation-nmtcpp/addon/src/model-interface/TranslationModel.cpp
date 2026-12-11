@@ -13,9 +13,9 @@
 
 #include <ggml-backend.h>
 #include <inference-addon-cpp/Errors.hpp>
+#include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 #include "inference-addon-cpp/Logger.hpp"
-#include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 namespace qvac_lib_inference_addon_nmt {
 

@@ -11,7 +11,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-
 #include <qvac-fabric/translation/indictrans/nmt.hpp>
 #include <qvac-fabric/translation/indictrans/nmt_beam_search.hpp>
 #include <qvac-fabric/translation/indictrans/nmt_graph_decoder.hpp>

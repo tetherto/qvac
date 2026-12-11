@@ -3,7 +3,6 @@
 
 #include <ggml.h>
 #include <gtest/gtest.h>
-
 #include <qvac-fabric/translation/indictrans/nmt_utils.hpp>
 
 namespace {
@@ -374,7 +373,8 @@ TEST_F(NmtGpuSelectionTest, CpuFallbackWarnsWithEveryRefusedGpuIdentity) {
   const auto selected = nmtSelectGpuDevice(
       backend, true, {}, 0, "refused-test", false, {}, false);
   EXPECT_EQ(selected, nullptr);
-  EXPECT_NE(warning.text.find("no eligible device is available"), std::string::npos);
+  EXPECT_NE(
+      warning.text.find("no eligible device is available"), std::string::npos);
   EXPECT_NE(warning.text.find("rocm0 (ROCm)"), std::string::npos);
   EXPECT_NE(warning.text.find("sycl0 (SYCL)"), std::string::npos);
 }
