@@ -43,8 +43,9 @@ function isIdList(value) {
  * Unknown metadata is ignored.
  */
 export function parseVoiceConfig(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw fail('Piper voice config must be a JSON object')
+  }
   const sampleRate = raw.audio?.sample_rate
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
     throw fail('Piper voice config: audio.sample_rate must be an integer between 8000 and 192000')
@@ -56,22 +57,26 @@ export function parseVoiceConfig(raw) {
   const phonemeIdMap = new Map()
   let maxId = -1
   for (const [symbol, ids] of Object.entries(map)) {
-    if (!isIdList(ids))
+    if (!isIdList(ids)) {
       throw fail(
         `Piper voice config: phoneme_id_map entry for ${JSON.stringify(symbol)} is not a list of ids`
       )
+    }
     phonemeIdMap.set(symbol, ids)
     for (const id of ids) if (id > maxId) maxId = id
   }
   for (const required of [BOS, EOS, PAD]) {
-    if (!phonemeIdMap.has(required))
+    if (!phonemeIdMap.has(required)) {
       throw fail(`Piper voice config: phoneme_id_map lacks the ${JSON.stringify(required)} symbol`)
+    }
   }
   const numSymbols = raw.num_symbols ?? maxId + 1
-  if (!Number.isSafeInteger(numSymbols) || numSymbols < 1 || numSymbols > 65536)
+  if (!Number.isSafeInteger(numSymbols) || numSymbols < 1 || numSymbols > 65536) {
     throw fail('Invalid num_symbols')
-  if (maxId >= numSymbols)
+  }
+  if (maxId >= numSymbols) {
     throw fail('Piper voice config: phoneme_id_map refers to an id beyond num_symbols')
+  }
   const inference = raw.inference ?? {}
   const scale = (value, fallback, name, allowZero) => {
     const v = value === undefined ? fallback : value
@@ -128,8 +133,9 @@ export function parsePhonemeIds(text, numSymbols) {
   } catch {
     throw fail('inputType "phoneme_ids" expects a JSON array of integers')
   }
-  if (!isIdList(parsed))
+  if (!isIdList(parsed)) {
     throw fail('inputType "phoneme_ids" expects a non-empty JSON array of non-negative integers')
+  }
   return assertPhonemeIds(parsed, numSymbols)
 }
 
@@ -137,8 +143,9 @@ export function parsePhonemeIds(text, numSymbols) {
 export function assertPhonemeIds(ids, numSymbols) {
   if (!isIdList(ids)) throw fail('Phoneme ids must be a non-empty array of non-negative integers')
   for (const id of ids) {
-    if (id >= numSymbols)
+    if (id >= numSymbols) {
       throw fail(`Phoneme id ${id} is outside this voice's ${numSymbols} symbols`)
+    }
   }
   return ids
 }
@@ -176,10 +183,11 @@ export function requestToIds({ inputType, text }, voice, maxIds = DEFAULT_MAX_PH
       `Unsupported inputType ${JSON.stringify(inputType)}; use "text", "phonemes" or "phoneme_ids"`
     )
   }
-  if (ids.length > maxIds)
+  if (ids.length > maxIds) {
     throw fail(
       `Request has ${ids.length} phoneme ids; the limit is ${maxIds}. Split the text into shorter phrases.`
     )
+  }
   return ids
 }
 

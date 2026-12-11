@@ -178,8 +178,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
     }
 
     load() {
-      if (this.unloading)
+      if (this.unloading) {
         return Promise.reject(pluginError('PIPER_NOT_LOADED', 'Voice is unloading'))
+      }
       if (this.loading) return this.loading
       if (this.session !== null) return Promise.resolve()
       this.loading = this.open().finally(() => {
@@ -225,8 +226,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
         )
       }
       const voice = parseVoiceConfig(rawVoiceConfig)
-      if (voice.numSpeakers !== 1)
+      if (voice.numSpeakers !== 1) {
         throw pluginError('PIPER_MODEL_CONTRACT', 'Only single-speaker Piper graphs are supported')
+      }
 
       const hardLimit = backend.maxPhonemeIds ?? Infinity
       const maxIds = options.maxPhonemeIds ?? Math.min(DEFAULT_MAX_PHONEME_IDS, hardLimit)
@@ -236,14 +238,16 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
           `maxPhonemeIds ${maxIds} is above the ${backend.name} backend's limit of ${hardLimit}`
         )
       }
-      if (options.wavDirectory !== undefined)
+      if (options.wavDirectory !== undefined) {
         await fs.promises.mkdir(options.wavDirectory, { recursive: true })
+      }
 
       const sessionStarted = Date.now()
       const session = await backend.open(this.modelPath, options)
       try {
-        if (this.closing)
+        if (this.closing) {
           throw pluginError('PIPER_NOT_LOADED', 'Voice was unloaded during initialization')
+        }
         const described = backend.inputs(session)
         if (described) {
           const inputs = new Map(described.map((input) => [input.name, input]))
@@ -320,8 +324,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
     }
 
     async infer(ids, requestId) {
-      if (this.session === null || this.closing)
+      if (this.session === null || this.closing) {
         throw pluginError('PIPER_NOT_LOADED', 'Voice model is not loaded')
+      }
       if (this.isCancelled(requestId) || this.deliveries.get(requestId)?.cancelled) return null
       const session = this.session
       const waveform = await backend.run(session, ids, this.scales, {
@@ -341,10 +346,12 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
           this.runAsActive(requestId, async () => {
             const started = Date.now()
             const waveform = await this.infer(ids, requestId)
-            if (waveform === null)
+            if (waveform === null) {
               throw pluginError('PIPER_CANCELLED', 'Speech request was cancelled')
-            if (waveform.length === 0)
+            }
+            if (waveform.length === 0) {
               throw pluginError('PIPER_INVALID_OUTPUT', 'Voice model produced no audio')
+            }
             return { pcm: floatToInt16(waveform), inferenceMs: Date.now() - started }
           })
         )
@@ -362,8 +369,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
      * any point, or when the backend returned no audio.
      */
     async synthesizeToFile({ requestId, ids, pauseMs = 0 }) {
-      if (this.session === null || this.closing)
+      if (this.session === null || this.closing) {
         throw pluginError('PIPER_NOT_LOADED', 'Voice model is not loaded')
+      }
       const directory = this.options.wavDirectory
       if (directory === undefined) {
         throw pluginError(
@@ -371,8 +379,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
           'Load the voice with wavDirectory to use synthesizeToFile'
         )
       }
-      if (this.active !== null || this.waiting > 0)
+      if (this.active !== null || this.waiting > 0) {
         throw pluginError('PIPER_BUSY', 'Speech model is busy')
+      }
       assertPhonemeIds(ids, this.voice.numSymbols)
       if (ids.length > this.maxIds) {
         throw pluginError(
@@ -437,8 +446,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
      */
     cancelRequest(requestId) {
       this.cancelledIds.add(requestId)
-      if (this.cancelledIds.size > MAX_REMEMBERED_CANCELS)
+      if (this.cancelledIds.size > MAX_REMEMBERED_CANCELS) {
         this.cancelledIds.delete(this.cancelledIds.values().next().value)
+      }
       const delivery = this.deliveries.get(requestId)
       if (delivery) delivery.cancelled = true
       const running = this.session !== null && this.active !== null && this.active.id === requestId
@@ -531,8 +541,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
         handler: async function* (request, _input, context) {
           const model = find(request.modelId)
           const requestId = `#${context?.requestId ?? request.requestId ?? `tts-${++requestCounter}`}`
-          if (model.deliveries.has(requestId))
+          if (model.deliveries.has(requestId)) {
             throw pluginError('PIPER_BUSY', 'Duplicate speech request id')
+          }
           const delivery = { cancelled: false }
           const abort = () => model.cancelRequest(requestId)
           const signal = context?.signal
@@ -548,8 +559,9 @@ export function createPiperPlugin({ backend, fs, crypto, z, definePlugin, define
             const { pcm, inferenceMs } = await model.synthesize(ids, requestId)
             const frame = request.stream === false ? pcm.length : model.frameSamples
             for (let offset = 0; offset < pcm.length; offset += frame) {
-              if (delivery.cancelled)
+              if (delivery.cancelled) {
                 throw pluginError('PIPER_CANCELLED', 'Speech request was cancelled')
+              }
               yield {
                 type: 'textToSpeech',
                 buffer: Array.from(pcm.subarray(offset, offset + frame)),

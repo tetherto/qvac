@@ -21,6 +21,7 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm run format:check
+      - run: npm run lint
       - run: npm test
       - name: Build, install in a clean consumer and exercise the QVAC worker
         env:

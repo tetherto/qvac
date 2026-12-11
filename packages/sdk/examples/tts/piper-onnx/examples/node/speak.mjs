@@ -4,8 +4,9 @@ import { loadModel, textToSpeech, unloadModel, close } from '@qvac/sdk'
 import { PIPER_MODEL_TYPE, pcm16Wav } from 'qvac-tts-piper'
 
 const [model, config, destination, phonemes = 'həlˈoʊ'] = process.argv.slice(2)
-if (!model || !config || !destination)
+if (!model || !config || !destination) {
   throw new Error('Usage: node speak.mjs MODEL CONFIG OUTPUT.wav [PHONEMES]')
+}
 let modelId
 try {
   const start = performance.now()
@@ -22,8 +23,9 @@ try {
   // SDK 0.17 returns PCM without the sample rate. The loaded Piper sidecar declares it.
   const sampleRate =
     (await speech.sampleRate) ?? JSON.parse(await readFile(config, 'utf8')).audio.sample_rate
-  if (!pcm.length || !pcm.some((sample) => Math.abs(sample) > 16))
+  if (!pcm.length || !pcm.some((sample) => Math.abs(sample) > 16)) {
     throw new Error('Empty or silent waveform')
+  }
   await writeFile(destination, pcm16Wav(pcm, sampleRate))
   console.log(
     JSON.stringify({ sampleRate, samples: pcm.length, coldLoadMs: ready - start, newTextMs })

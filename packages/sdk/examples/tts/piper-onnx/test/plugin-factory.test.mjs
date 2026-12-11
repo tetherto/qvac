@@ -77,8 +77,9 @@ async function speak(plugin, request) {
     inputType: 'phoneme_ids',
     stream: false,
     ...request
-  }))
+  })) {
     frames.push(frame)
+  }
   return frames
 }
 

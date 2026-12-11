@@ -32,6 +32,7 @@
   ],
   "scripts": {
     "format:check": "prettier --check .",
+    "lint": "lunte",
     "test": "node --test test/*.test.mjs",
     "build:native": "python3 scripts/build-native.py linux-x64"
   },
@@ -55,6 +56,7 @@
     "bare-pack": "3.4.0",
     "bare-runtime": "1.39.0",
     "cmake-bare": "1.14.1",
+    "lunte": "1.8.4",
     "onnx-proto": "8.0.1",
     "prettier": "3.9.6",
     "prettier-config-holepunch": "2.0.0"

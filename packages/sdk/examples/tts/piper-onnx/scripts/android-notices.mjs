@@ -39,8 +39,9 @@ for (const dir of Array.from(roots).sort()) {
   if (start === notices.length) {
     // These locked package archives give their license in metadata or the README.
     // The upstream QVAC NOTICE includes the text of each applicable license.
-    if (!['corestore', 'noise-curve-ed', 'varint'].includes(pkg.name))
+    if (!['corestore', 'noise-curve-ed', 'varint'].includes(pkg.name)) {
       throw Error(`Review notices for ${pkg.name}`)
+    }
     const readme = (await readdir(dir)).find((s) => /^readme/i.test(s))
     if (readme) {
       const text = await readFile(path.join(dir, readme), 'utf8')

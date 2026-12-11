@@ -11,6 +11,7 @@ From a source checkout of this package, install the locked dependencies, includi
 ```sh
 npm ci --ignore-scripts
 npm run format:check
+npm run lint
 npm test
 ```
 

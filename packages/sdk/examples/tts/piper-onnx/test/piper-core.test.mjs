@@ -75,8 +75,9 @@ test('phonemes to ids: input is decomposed, so a precomposed letter maps through
 test('phonemes to ids: unknown and reserved symbols are errors, never dropped', () => {
   const v = parseVoiceConfig(config())
   assert.throws(() => phonemesToIds('aqa', v.phonemeIdMap), /Unsupported or reserved phoneme "q"/)
-  for (const reserved of ['^', '$', '_'])
+  for (const reserved of ['^', '$', '_']) {
     assert.throws(() => phonemesToIds(`a${reserved}a`, v.phonemeIdMap), /reserved/)
+  }
   assert.throws(() => phonemesToIds('', v.phonemeIdMap), /empty/)
 })
 
@@ -168,8 +169,9 @@ test('scales: voice values by default, explicit overrides win, zero is allowed f
 test('assertPhonemeIds: a list of ids inside the voice, returned unchanged', () => {
   const ids = [1, 0, 255, 0, 2]
   assert.equal(assertPhonemeIds(ids, 256), ids)
-  for (const bad of [[], [1, 256], [-1], [1.5], ['1'], null, '[1]'])
+  for (const bad of [[], [1, 256], [-1], [1.5], ['1'], null, '[1]']) {
     assert.throws(() => assertPhonemeIds(bad, 256), /[Pp]honeme/)
+  }
 })
 
 test('pcm16Wav: mono 16-bit RIFF with an exact count of trailing silent samples', () => {
@@ -214,8 +216,9 @@ test('sampledRms: every 64th sample, divided by the number of samples measured',
 
 test('request ids: letters, digits, "-" and "_", starting with a letter or digit', () => {
   for (const good of ['reader-1', 'A', 'a_b-C9']) assert.ok(REQUEST_ID_PATTERN.test(good), good)
-  for (const bad of ['', '-a', '_a', 'a.b', 'a/b', '..', 'a b', '#tts-1', 'é'])
+  for (const bad of ['', '-a', '_a', 'a.b', 'a/b', '..', 'a b', '#tts-1', 'é']) {
     assert.equal(REQUEST_ID_PATTERN.test(bad), false, bad)
+  }
 })
 
 test('a nonempty sidecar phoneme_map requires caller-resolved token IDs', () => {
@@ -226,8 +229,9 @@ test('a nonempty sidecar phoneme_map requires caller-resolved token IDs', () => 
     phoneme_map: { b: ['a'] }
   }
   const voice = parseVoiceConfig(config)
-  for (const inputType of ['text', 'phonemes'])
+  for (const inputType of ['text', 'phonemes']) {
     assert.throws(() => requestToIds({ inputType, text: 'b' }, voice), /phoneme_map/)
+  }
   assert.deepEqual(
     requestToIds({ inputType: 'phoneme_ids', text: '[1,0,3,0,2]' }, voice),
     [1, 0, 3, 0, 2]

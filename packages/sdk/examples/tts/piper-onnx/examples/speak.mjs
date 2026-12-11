@@ -7,8 +7,9 @@ import piper from 'qvac-tts-piper/plugin'
 
 async function speak() {
   const [modelSrc, configSrc, output, phonemes = 'həlˈoʊ'] = Bare.argv.slice(2)
-  if (!modelSrc || !configSrc || !output)
+  if (!modelSrc || !configSrc || !output) {
     throw new Error('Expected MODEL CONFIG OUTPUT.wav [PHONEMES]')
+  }
   const sdk = plugins([piper])
   let modelId
   try {
@@ -29,10 +30,12 @@ async function speak() {
     const samples = await speech.buffer
     const newTextMs = Date.now() - requested
     const sampleRate = await speech.sampleRate
-    if (!Number.isInteger(sampleRate) || sampleRate <= 0)
+    if (!Number.isInteger(sampleRate) || sampleRate <= 0) {
       throw new Error('Missing speech sample rate')
-    if (!samples.length || !samples.some((sample) => Math.abs(sample) > 16))
+    }
+    if (!samples.length || !samples.some((sample) => Math.abs(sample) > 16)) {
       throw new Error('Empty or silent audio')
+    }
     fs.writeFileSync(output, pcm16Wav(samples, sampleRate))
     console.log(
       JSON.stringify({
