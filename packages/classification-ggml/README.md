@@ -1,6 +1,6 @@
 # @qvac/classification-ggml
 
-GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. `@qvac/inference` downloads the default classifier from the registry when `modelSrc` is omitted.
+GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. Through `@qvac/inference`, pass `modelSrc: MOBILENETV3_3CLASS_V3_FP16` to `loadModel` and the engine downloads the classifier from the registry.
 
 `RtmDetIns` returns a label index, box, and pixel mask for each detected object. Its FP16 model is available from QVAC's P2P Registry. [Download and run RTMDet](docs/rtmdet-ins-conversion.md)
 
@@ -210,7 +210,7 @@ All constructor options are optional.
 
 | Option         | Type                | Default                                               | Description                                                                                                                                                                                                                                                                                                                            |
 | -------------- | ------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `modelPath`    | `string`            | none (or `QVAC_CLASSIFICATION_MODEL_PATH`)            | Absolute path to an FP16 GGUF file. Required for `new ImageClassifier()`. `@qvac/inference` downloads `registry://s3/qvac_models_compiled/ggml/mobilenetv3-3class/2026-10-28/mobilenetv3_3class_v3_fp16.gguf` when `loadModel` omits `modelSrc`.                                                                                                                              |
+| `modelPath`    | `string`            | none (or `QVAC_CLASSIFICATION_MODEL_PATH`)            | Absolute path to an FP16 GGUF file. Required for `new ImageClassifier()`. Through `@qvac/inference`, pass `modelSrc: MOBILENETV3_3CLASS_V3_FP16` to `loadModel` and the engine downloads it.                                                                                                                                           |
 | `logger`       | `QvacLogger`-shaped | `null`                                                | A sink with optional `error / warn / info / debug(msg)` methods (compatible with `@qvac/logging`). Receives JS-side `info` from a successful `load()` and `error` from a failed `load()`. With `nativeLogger: true`, also receives forwarded native `LogMsg` events at `info` level. Always honoured, regardless of `nativeLogger`.    |
 | `nativeLogger` | `boolean`           | `false`                                               | When `true`, native C++ `QLOG(...)` lines from inside the addon's model-loading and graph code are forwarded to `logger`. Disabled by default because the underlying `qvac-lib-inference-addon-cpp` logger is a process-wide singleton with a static `uv_async_t` that is not safe across rapid create/destroy cycles (e.g. in tests). |
 
@@ -359,7 +359,7 @@ If you fine-tune or swap the underlying MobileNetV3 model, follow `[docs/onnx-to
 
 ## Troubleshooting
 
-- **“MobileNet GGUF modelPath is required”**: pass `new ImageClassifier({ modelPath })` or set `QVAC_CLASSIFICATION_MODEL_PATH`. Through `@qvac/inference`, omit `modelSrc` and the engine downloads the registry model.
+- **“MobileNet GGUF modelPath is required”**: pass `new ImageClassifier({ modelPath })` or set `QVAC_CLASSIFICATION_MODEL_PATH`. Through `@qvac/inference`, pass `modelSrc: MOBILENETV3_3CLASS_V3_FP16` to `loadModel`.
 - **“MobileNet GGUF weights not found”**: `modelPath` does not point at a file on disk.
 - **All predictions look wrong**: verify the BN epsilon is still `0.001` (see the guarded unit test) — the architecture is unusually sensitive to this constant.
 - **Build fails looking for `stb_image.h`**: make sure the `stb` vcpkg port is installed. The `vcpkg-configuration.json` pins it.
