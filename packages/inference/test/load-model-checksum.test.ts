@@ -371,6 +371,48 @@ test('loadModel: an HTTP download is checked against its hash through the public
   await unloadModel({ modelId })
 })
 
+async function loadTogether(sources: { src: string; sha256Checksum?: string }[]) {
+  const results = await Promise.allSettled(sources.map((modelSrc) => load(modelSrc)))
+  const loaded = new Set<string>()
+  for (const r of results) if (r.status === 'fulfilled') loaded.add(r.value)
+  for (const modelId of loaded) await unloadModel({ modelId })
+  return results.map((r) => (r.status === 'rejected' ? (r.reason as unknown) : undefined))
+}
+
+test('loadModel: a wrong hash on a shared URL download fails only its own load', async (t) => {
+  useTempHome(t)
+  useFakePlugin(t)
+  const server = await startServer(t)
+  const src = `${server.base}/model.gguf`
+  const [wrong, right, unpinned] = await loadTogether([
+    { src, sha256Checksum: WRONG_SHA },
+    { src, sha256Checksum: CONTENT_SHA },
+    { src }
+  ])
+  t.ok(failed(wrong, ERROR_CODES.MODEL_LOAD_FAILED, `expected ${WRONG_SHA}`), String(wrong))
+  t.is(right, undefined, (right as Error)?.message)
+  t.is(unpinned, undefined, (unpinned as Error)?.message)
+})
+
+test('loadModel: a wrong hash on a shared registry download fails only its own load', async (t) => {
+  useFakePlugin(t)
+  stubClient(t, {
+    downloadModel: async (_path: string, _source: string, options: { outputFile: string }) => {
+      await sleep(50)
+      fs.writeFileSync(options.outputFile, CONTENT)
+    }
+  })
+  const src = `${UNCATALOGUED}/public.gguf`
+  const [wrong, right, unpinned] = await loadTogether([
+    { src, sha256Checksum: WRONG_SHA },
+    { src, sha256Checksum: CONTENT_SHA },
+    { src }
+  ])
+  t.ok(failed(wrong, ERROR_CODES.MODEL_LOAD_FAILED, `expected ${WRONG_SHA}`), String(wrong))
+  t.is(right, undefined, (right as Error)?.message)
+  t.is(unpinned, undefined, (unpinned as Error)?.message)
+})
+
 test('downloadAsset: the asset is checked against its hash through the public API', async (t) => {
   useTempHome(t)
   useFakePlugin(t)

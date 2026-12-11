@@ -427,6 +427,23 @@ export function cancelTransfer(downloadKey: string, clearCache = false): void {
   }
 }
 
+/**
+ * Detaches one request from the transfer of `downloadKey`. Other callers keep
+ * their share of it; the transfer stops once no subscriber is left.
+ */
+export function leaveTransfer(
+  downloadKey: string,
+  request: Pick<SubscriberRequestBinding, 'requestId' | 'sessionId'>
+): void {
+  const transfer = activeTransfers.get(downloadKey)
+  if (!transfer) return
+  for (const sub of Array.from(transfer.subscribers.values())) {
+    if (sub.requestId !== request.requestId || sub.sessionId !== request.sessionId) continue
+    settleSubscriber(sub, new InferenceCancelledError(request.requestId))
+    removeSubscriber(transfer, sub.id)
+  }
+}
+
 export function createHyperdriveDownloadKey(hyperdriveKey: string, modelFileName: string): string {
   return `${hyperdriveKey}:${modelFileName}`
 }
