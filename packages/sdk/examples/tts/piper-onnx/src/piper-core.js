@@ -26,22 +26,25 @@ const BOS = '^'
 const EOS = '$'
 const PAD = '_'
 
-function fail (message) {
+function fail(message) {
   const error = new Error(message)
   error.code = 'PIPER_INVALID_INPUT'
   return error
 }
 
-function isIdList (value) {
-  return Array.isArray(value) && value.length > 0 && value.every((n) => Number.isInteger(n) && n >= 0)
+function isIdList(value) {
+  return (
+    Array.isArray(value) && value.length > 0 && value.every((n) => Number.isInteger(n) && n >= 0)
+  )
 }
 
 /**
  * Validate a Piper voice config (`<voice>.onnx.json`) and reduce it to what inference needs.
  * Unknown metadata is ignored.
  */
-export function parseVoiceConfig (raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw fail('Piper voice config must be a JSON object')
+export function parseVoiceConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    throw fail('Piper voice config must be a JSON object')
   const sampleRate = raw.audio?.sample_rate
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
     throw fail('Piper voice config: audio.sample_rate must be an integer between 8000 and 192000')
@@ -53,16 +56,22 @@ export function parseVoiceConfig (raw) {
   const phonemeIdMap = new Map()
   let maxId = -1
   for (const [symbol, ids] of Object.entries(map)) {
-    if (!isIdList(ids)) throw fail(`Piper voice config: phoneme_id_map entry for ${JSON.stringify(symbol)} is not a list of ids`)
+    if (!isIdList(ids))
+      throw fail(
+        `Piper voice config: phoneme_id_map entry for ${JSON.stringify(symbol)} is not a list of ids`
+      )
     phonemeIdMap.set(symbol, ids)
     for (const id of ids) if (id > maxId) maxId = id
   }
   for (const required of [BOS, EOS, PAD]) {
-    if (!phonemeIdMap.has(required)) throw fail(`Piper voice config: phoneme_id_map lacks the ${JSON.stringify(required)} symbol`)
+    if (!phonemeIdMap.has(required))
+      throw fail(`Piper voice config: phoneme_id_map lacks the ${JSON.stringify(required)} symbol`)
   }
-  const numSymbols = raw.num_symbols ?? (maxId + 1)
-  if (!Number.isSafeInteger(numSymbols) || numSymbols < 1 || numSymbols > 65536) throw fail('Invalid num_symbols')
-  if (maxId >= numSymbols) throw fail('Piper voice config: phoneme_id_map refers to an id beyond num_symbols')
+  const numSymbols = raw.num_symbols ?? maxId + 1
+  if (!Number.isSafeInteger(numSymbols) || numSymbols < 1 || numSymbols > 65536)
+    throw fail('Invalid num_symbols')
+  if (maxId >= numSymbols)
+    throw fail('Piper voice config: phoneme_id_map refers to an id beyond num_symbols')
   const inference = raw.inference ?? {}
   const scale = (value, fallback, name, allowZero) => {
     const v = value === undefined ? fallback : value
@@ -94,14 +103,16 @@ export function parseVoiceConfig (raw) {
  * Phonemes are NFD code points, exactly as Piper emits them.
  * Unknown or reserved symbols are an error: silently dropping a phoneme changes what is said.
  */
-export function phonemesToIds (phonemes, phonemeIdMap) {
+export function phonemesToIds(phonemes, phonemeIdMap) {
   if (typeof phonemes !== 'string' || phonemes.length === 0) throw fail('Phoneme input is empty')
   const pad = phonemeIdMap.get(PAD)
   const ids = [...phonemeIdMap.get(BOS), ...pad]
   for (const symbol of phonemes.normalize('NFD')) {
     const mapped = phonemeIdMap.get(symbol)
     if (!mapped || symbol === BOS || symbol === EOS || symbol === PAD) {
-      throw fail(`Unsupported or reserved phoneme ${JSON.stringify(symbol)} (U+${symbol.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')})`)
+      throw fail(
+        `Unsupported or reserved phoneme ${JSON.stringify(symbol)} (U+${symbol.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')})`
+      )
     }
     ids.push(...mapped, ...pad)
   }
@@ -110,22 +121,24 @@ export function phonemesToIds (phonemes, phonemeIdMap) {
 }
 
 /** Parse the `phoneme_ids` text form: a JSON array of non-negative integers. */
-export function parsePhonemeIds (text, numSymbols) {
+export function parsePhonemeIds(text, numSymbols) {
   let parsed
   try {
     parsed = JSON.parse(text)
   } catch {
     throw fail('inputType "phoneme_ids" expects a JSON array of integers')
   }
-  if (!isIdList(parsed)) throw fail('inputType "phoneme_ids" expects a non-empty JSON array of non-negative integers')
+  if (!isIdList(parsed))
+    throw fail('inputType "phoneme_ids" expects a non-empty JSON array of non-negative integers')
   return assertPhonemeIds(parsed, numSymbols)
 }
 
 /** Check final model token ids against the voice's own symbol count. Returns the same list. */
-export function assertPhonemeIds (ids, numSymbols) {
+export function assertPhonemeIds(ids, numSymbols) {
   if (!isIdList(ids)) throw fail('Phoneme ids must be a non-empty array of non-negative integers')
   for (const id of ids) {
-    if (id >= numSymbols) throw fail(`Phoneme id ${id} is outside this voice's ${numSymbols} symbols`)
+    if (id >= numSymbols)
+      throw fail(`Phoneme id ${id} is outside this voice's ${numSymbols} symbols`)
   }
   return ids
 }
@@ -135,9 +148,14 @@ export function assertPhonemeIds (ids, numSymbols) {
  * The plugin never guesses a pronunciation: a voice that needs an external phonemizer
  * (eSpeak, or a custom frontend) must be given phonemes or ids.
  */
-export function requestToIds ({ inputType, text }, voice, maxIds = DEFAULT_MAX_PHONEME_IDS) {
-  if (voice.needsRemapping && (inputType === INPUT_TYPES.text || inputType === INPUT_TYPES.phonemes)) {
-    throw fail('This sidecar defines phoneme_map. Apply the voice frontend and pass final phoneme_ids.')
+export function requestToIds({ inputType, text }, voice, maxIds = DEFAULT_MAX_PHONEME_IDS) {
+  if (
+    voice.needsRemapping &&
+    (inputType === INPUT_TYPES.text || inputType === INPUT_TYPES.phonemes)
+  ) {
+    throw fail(
+      'This sidecar defines phoneme_map. Apply the voice frontend and pass final phoneme_ids.'
+    )
   }
   let ids
   if (inputType === INPUT_TYPES.phonemeIds) {
@@ -148,15 +166,20 @@ export function requestToIds ({ inputType, text }, voice, maxIds = DEFAULT_MAX_P
     if (voice.phonemeType !== 'text') {
       throw fail(
         `This voice uses phoneme_type "${voice.phonemeType}", which needs a phonemizer the plugin does not bundle. ` +
-        'Phonemize in the application and call textToSpeech with inputType "phonemes" or "phoneme_ids".'
+          'Phonemize in the application and call textToSpeech with inputType "phonemes" or "phoneme_ids".'
       )
     }
     // Piper "text" voices: lower-cased NFD code points are the phonemes.
     ids = phonemesToIds(text.toLowerCase(), voice.phonemeIdMap)
   } else {
-    throw fail(`Unsupported inputType ${JSON.stringify(inputType)}; use "text", "phonemes" or "phoneme_ids"`)
+    throw fail(
+      `Unsupported inputType ${JSON.stringify(inputType)}; use "text", "phonemes" or "phoneme_ids"`
+    )
   }
-  if (ids.length > maxIds) throw fail(`Request has ${ids.length} phoneme ids; the limit is ${maxIds}. Split the text into shorter phrases.`)
+  if (ids.length > maxIds)
+    throw fail(
+      `Request has ${ids.length} phoneme ids; the limit is ${maxIds}. Split the text into shorter phrases.`
+    )
   return ids
 }
 
@@ -165,7 +188,7 @@ export function requestToIds ({ inputType, text }, voice, maxIds = DEFAULT_MAX_P
  * Clamp, then scale by 0x8000 below zero and 0x7fff above, truncating toward zero.
  * Preserve the amplitude of the original waveform.
  */
-export function floatToInt16 (samples) {
+export function floatToInt16(samples) {
   const out = new Int16Array(samples.length)
   for (let i = 0; i < samples.length; i += 1) {
     const x = samples[i]
@@ -181,7 +204,7 @@ export function floatToInt16 (samples) {
 }
 
 /** The three-element `scales` tensor Piper graphs take: noise, length, noise_w. */
-export function scalesFor (voice, overrides = {}) {
+export function scalesFor(voice, overrides = {}) {
   return new Float32Array([
     overrides.noiseScale ?? voice.noiseScale,
     overrides.lengthScale ?? voice.lengthScale,
@@ -193,12 +216,14 @@ export function scalesFor (voice, overrides = {}) {
  * 16-bit mono WAV bytes (RIFF, little-endian) for a PCM clip, with optional trailing silence of
  * exactly round(sampleRate * trailingSilenceMs / 1000) zero samples.
  */
-export function pcm16Wav (pcm, sampleRate, trailingSilenceMs = 0) {
+export function pcm16Wav(pcm, sampleRate, trailingSilenceMs = 0) {
   const silence = Math.round((sampleRate * Math.max(0, trailingSilenceMs)) / 1000)
   const count = pcm.length + silence
   const bytes = new Uint8Array(44 + count * 2)
   const view = new DataView(bytes.buffer)
-  const ascii = (offset, s) => { for (let i = 0; i < s.length; i += 1) view.setUint8(offset + i, s.charCodeAt(i)) }
+  const ascii = (offset, s) => {
+    for (let i = 0; i < s.length; i += 1) view.setUint8(offset + i, s.charCodeAt(i))
+  }
   ascii(0, 'RIFF')
   view.setUint32(4, 36 + count * 2, true)
   ascii(8, 'WAVEfmt ')
@@ -219,7 +244,7 @@ export function pcm16Wav (pcm, sampleRate, trailingSilenceMs = 0) {
  * Loudness estimate of a float waveform from every `step`-th sample:
  * sqrt(sum(sample^2) / ceil(length / step)).
  */
-export function sampledRms (samples, step = 64) {
+export function sampledRms(samples, step = 64) {
   if (samples.length === 0) return 0
   let energy = 0
   for (let i = 0; i < samples.length; i += step) energy += samples[i] * samples[i]

@@ -31,6 +31,7 @@
     "NOTICE"
   ],
   "scripts": {
+    "format:check": "prettier --check .",
     "test": "node --test test/*.test.mjs",
     "build:native": "python3 scripts/build-native.py linux-x64"
   },
@@ -50,11 +51,13 @@
     "@qvac/sdk": "0.25.2",
     "bare-bundle": "1.12.0",
     "bare-headers": "1.39.0",
-    "bare-link": "4.5.0",
+    "bare-link": "5.0.0",
     "bare-pack": "3.4.0",
     "bare-runtime": "1.39.0",
     "cmake-bare": "1.14.1",
-    "onnx-proto": "8.0.1"
+    "onnx-proto": "8.0.1",
+    "prettier": "3.9.6",
+    "prettier-config-holepunch": "2.0.0"
   },
   "overrides": {
     "zod": "$zod",

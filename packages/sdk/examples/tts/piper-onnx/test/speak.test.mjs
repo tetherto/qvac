@@ -7,7 +7,7 @@ import { text } from 'node:stream/consumers'
 import { test } from 'node:test'
 import spawnBare from 'bare-runtime/spawn'
 
-async function runExample (t, model) {
+async function runExample(t, model) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piper-speak-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const entry = path.join(dir, 'speak.mjs')
@@ -22,9 +22,15 @@ async function runExample (t, model) {
   }
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ imports }))
   const output = path.join(dir, 'voice.wav')
-  const child = spawnBare({ args: [entry, model, 'voice.json', output], stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 })
+  const child = spawnBare({
+    args: [entry, model, 'voice.json', output],
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 10000
+  })
   const [[status, signal], stdout, stderr] = await Promise.all([
-    once(child, 'close'), text(child.stdout), text(child.stderr)
+    once(child, 'close'),
+    text(child.stdout),
+    text(child.stderr)
   ])
   assert.equal(signal, null, stderr)
   const eventFile = output + '.events'
@@ -38,7 +44,9 @@ test('Bare speech example unloads the voice and awaits engine close before exiti
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(result.events, ['load', 'unload', 'close'])
   assert.equal(JSON.parse(result.stdout).samples, 3)
-  assert.equal(fs.readFileSync(result.output).readUInt32LE(40), 6)
+  const wav = fs.readFileSync(result.output)
+  assert.equal(wav.readUInt32LE(24), 16000)
+  assert.equal(wav.readUInt32LE(40), 6)
 })
 
 test('Bare speech example closes the engine and reports a rejected unload on stderr', async (t) => {
