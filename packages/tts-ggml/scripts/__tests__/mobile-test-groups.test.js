@@ -59,7 +59,9 @@ const EXCLUDED_RUNNERS = [
   'runMossSfxTest',
   'runMossSpeechTest',
   'runCosyvoice3CloneTest',
-  'runFabricControlsTest'
+  'runFabricControlsTest',
+  // Spawns child processes from a re-signed copy of the Bare runtime.
+  'runCoremlExitTest'
 ]
 
 function sorted(values) {

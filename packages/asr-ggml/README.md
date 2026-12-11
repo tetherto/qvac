@@ -52,6 +52,10 @@ Use this package directly when you build against the addon-level Bare API.
 - **GPU and Core ML:** Metal, Vulkan, CUDA and OpenCL come with the shared
   `@qvac/fabric` runtime, and optional Core ML sidecars run encoders on the
   Apple Neural Engine. See [GPU and backends](docs/gpu-and-backends.md).
+  A process can exit while a Parakeet Core ML load runs: exit waits for it,
+  and `ASRGgml.coremlShutdownForExit()` covers hosts whose JS thread is not
+  the main thread. See
+  [Exiting during a Core ML load](docs/gpu-and-backends.md#exiting-during-a-core-ml-load).
 - **Memory preflight:** `assessFit()` projects whether a load fits in the
   memory free right now, before the model is downloaded.
   See [Assessing fit](docs/assessing-fit.md).

@@ -36,6 +36,7 @@ Every verb has one signature and one meaning regardless of engine.
 | `getEngineType()` | `'whisper'` \| `'parakeet'` \| `'moss-transcribe'`. |
 | `getBackendInfo()` | `BackendInfo` or `null` before `load()`. Parakeet reports `supportsCacheAwareStreaming` for the loaded checkpoint. |
 | `pause()` / `unpause()` | Always reject with `NOT_SUPPORTED` (6019). No engine implements a correct pause/resume. |
+| `ASRGgml.coremlShutdownForExit(timeoutMs)` | Static and terminal: stops new Parakeet Core ML work for the rest of the process and resolves once no Core ML load is running (`true`) or `timeoutMs` passes (`false`). For hosts whose JS thread is not the main thread; see [Exiting during a Core ML load](gpu-and-backends.md#exiting-during-a-core-ml-load). |
 
 ## Constructor options
 

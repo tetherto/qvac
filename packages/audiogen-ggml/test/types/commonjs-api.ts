@@ -6,6 +6,7 @@ import {
   QvacErrorAudioGen,
   RepaintMode,
   assessFit,
+  coremlShutdownForExit,
   detectEngineType,
   type AudioGenEngine,
   type AudiogenFitDevice,
@@ -156,3 +157,8 @@ void selectedAcestep
 void selectedFit
 void conditionerMinimax
 void conditionerFit
+
+const coremlDrained: Promise<boolean> = coremlShutdownForExit(5000)
+// @ts-expect-error coremlShutdownForExit takes a timeout in milliseconds
+void coremlShutdownForExit()
+void coremlDrained

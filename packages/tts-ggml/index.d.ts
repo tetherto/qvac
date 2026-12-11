@@ -1,6 +1,7 @@
 import { QvacResponse } from "@qvac/infer-base";
 import * as errorModule from "./lib/error";
 import type * as Fit from "./lib/fit";
+import { coremlShutdownForExit as coremlShutdownForExitImpl } from "./lib/coremlExit";
 import { type EngineType } from "./lib/engineIds";
 import type * as PublicTypes from "./lib/types";
 import type { InferenceState, RunStreamingOptions, SentenceStreamChunkMeta, SentenceStreamOptions, TextStreamInput, TTSGgmlOptions, TTSOutputChunk, TTSRunInput, VoiceControlsCatalog } from "./lib/types";
@@ -171,5 +172,6 @@ declare namespace TTSGgml {
     type MossSoundEffectFitRequest = Fit.MossSoundEffectFitRequest;
     type CosyvoiceFitRequest = Fit.CosyvoiceFitRequest;
     const assessFit: typeof Fit.assessFit;
+    const coremlShutdownForExit: typeof coremlShutdownForExitImpl;
 }
 export = TTSGgml;

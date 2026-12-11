@@ -50,6 +50,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **GPU and Core ML:** run on Metal, CUDA, Vulkan or OpenCL through the shared
   `@qvac/fabric` runtime, with a CPU fallback, and use Core ML on Apple. See
   [GPU and backends](docs/gpu-and-backends.md).
+  `coremlShutdownForExit()` lets a host whose JS thread is not the main thread
+  stop Core ML work before it exits. See
+  [Exiting during a Core ML load](docs/gpu-and-backends.md#exiting-during-a-core-ml-load).
 - **Memory preflight:** `assessFit()` projects whether a load fits before you
   download or load anything. See [Assessing fit](docs/assessing-fit.md).
 

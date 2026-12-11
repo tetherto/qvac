@@ -230,3 +230,8 @@ void [
   coremlNotPerStream,
   coremlNotPerTextStream
 ]
+
+const coremlDrained: Promise<boolean> = TTSGgml.coremlShutdownForExit(5000)
+// @ts-expect-error coremlShutdownForExit takes a timeout in milliseconds
+void TTSGgml.coremlShutdownForExit()
+void coremlDrained

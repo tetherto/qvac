@@ -79,6 +79,7 @@ export interface NativeVoiceControls {
 
 export interface TTSBinding {
   getVoiceControls(): NativeVoiceControls;
+  coremlShutdownForExit(timeoutMs: number): Promise<boolean>;
   createInstance(
     owner: TTSInterface,
     configuration: TTSConfigurationParams,

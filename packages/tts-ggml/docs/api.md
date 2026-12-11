@@ -29,6 +29,11 @@ loaded once and reused across every synthesis call.
 - `await model.warmUp(text)` — Supertonic-only native warm-up without a PCM response.
 - `TTSGgml.getVoiceControls()` — static: tts-cpp's emotion / pace vocabulary
   and each engine's supported subset (see [Emotion & pace](configuration.md#emotion-and-pace)).
+- `await TTSGgml.coremlShutdownForExit(timeoutMs)` — static and terminal:
+  stops new Core ML work for the rest of the process and waits up to
+  `timeoutMs` for a running Core ML load; for hosts whose JS thread is not the
+  main thread (see
+  [Exiting during a Core ML load](gpu-and-backends.md#exiting-during-a-core-ml-load)).
 - `model.run({ input, type: 'text' })` → `QvacResponse`.
 - `model.run({ input, seconds, negativePrompt, steps, guidance, shift })` →
   moss-sfx: one sound effect of `seconds` length; the controls are optional

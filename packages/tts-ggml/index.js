@@ -45,6 +45,7 @@ const tts_1 = require("./tts");
 const addonEvents_1 = require("./lib/addonEvents");
 const errorModule = __importStar(require("./lib/error"));
 const fit_1 = require("./lib/fit");
+const coremlExit_1 = require("./lib/coremlExit");
 const textStreamAccumulator_1 = require("./lib/textStreamAccumulator");
 const engineIds_1 = require("./lib/engineIds");
 const engineParams_1 = require("./lib/engineParams");
@@ -560,6 +561,7 @@ class TTSGgml {
     TTSGgml.QvacErrorAddonTTSGgml = errorModule.QvacErrorAddonTTSGgml;
     TTSGgml.ERR_CODES = errorModule.ERR_CODES;
     TTSGgml.assessFit = fit_1.assessFit;
+    TTSGgml.coremlShutdownForExit = coremlExit_1.coremlShutdownForExit;
 })(TTSGgml || (TTSGgml = {}));
 module.exports.QvacErrorAddonTTSGgml =
     errorModule.QvacErrorAddonTTSGgml;

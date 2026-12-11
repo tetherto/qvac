@@ -30,6 +30,7 @@ auto qvac_tts_ggml_exports(js_env_t* env, js_value_t* exports) -> js_value_t* {
   V("activate", qvac::ttsggml::addon_js::activate)
   V("getVoiceControls", qvac::ttsggml::addon_js::getVoiceControls)
   V("assessFit", qvac::ttsggml::addon_js::assessFit)
+  V("coremlShutdownForExit", qvac::ttsggml::addon_js::coremlShutdownForExit)
 
   V("loadWeights", qvac_lib_inference_addon_cpp::JsInterface::loadWeights)
   V("cancel", qvac_lib_inference_addon_cpp::JsInterface::cancel)

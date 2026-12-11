@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A process can exit while a Core ML compile or load runs without crashing
+  inside Apple's frameworks. `createInstance()` arms tts-cpp's Core ML exit
+  guard on the JS thread, so on the desktop (Bare, Node), where that is the
+  main thread, exit waits for the running Core ML job (at most 15 s on macOS)
+  before the process tears down. Before, the engines loaded on a worker and
+  nothing armed the main thread.
+- `TTSGgml.coremlShutdownForExit(timeoutMs)`: stops new Core ML work for the
+  rest of the process and resolves once no Core ML job is running (`true`) or
+  the timeout passes (`false`). For hosts whose JS thread is not the main
+  thread (a BareKit worklet), right before they exit. It is terminal; see
+  [Exiting during a Core ML load](docs/gpu-and-backends.md#exiting-during-a-core-ml-load).
+
 ### Changed
 
 - TTS source installs no longer download the ASR addon. Desktop WER tests and
