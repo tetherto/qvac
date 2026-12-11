@@ -76,6 +76,10 @@
   },
   "overrides": [
     {
+      "name": "abseil",
+      "version": "onnxruntime#1"
+    },
+    {
       "name": "dawn",
       "version": "20260410.140140"
     }
