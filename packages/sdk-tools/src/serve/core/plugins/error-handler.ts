@@ -7,6 +7,7 @@ import {
 } from 'fastify-type-provider-zod'
 import { HttpError, errorType } from '@/serve/lib/http-error'
 import { isLifecycleBlockedError, runtimeSuspendedError } from '@/serve/core/lifecycle'
+import { WorkerBackoffError, isWorkerLoss } from '@/serve/core/worker-errors'
 import { sendSSE, endSSE } from '@/serve/lib/sse'
 
 export interface ErrorHandlerOptions {
@@ -38,7 +39,7 @@ const plugin: FastifyPluginAsync<ErrorHandlerOptions> = async (app, opts) => {
     if (reply.raw.destroyed || reply.raw.writableEnded) return
 
     const sseSentinel = req.routeOptions?.config?.sseSentinel ?? true
-    const sdkHttpError = sdkErrorAsHttp(err)
+    const sdkHttpError = sdkErrorAsHttp(err, app.qvac?.recovery.retryAfterMs)
     const httpError = sdkHttpError ?? (err instanceof HttpError ? err : undefined)
     const message = httpError?.message ?? err.message ?? 'An internal error occurred.'
 
@@ -58,6 +59,9 @@ const plugin: FastifyPluginAsync<ErrorHandlerOptions> = async (app, opts) => {
     }
 
     if (httpError) {
+      if (httpError.retryAfterSeconds !== undefined) {
+        reply.header('Retry-After', String(httpError.retryAfterSeconds))
+      }
       reply.code(httpError.status).send({
         error: { message, type: errorType(httpError.status), code: httpError.code }
       })
@@ -166,8 +170,24 @@ const REASONING_EFFORT_REJECTED = 'generationParams.reasoning_effort'
 const REASONING_EFFORT_RENDER_FAILED =
   'the chat template could not render the request with reasoning_effort:'
 
+export function retryAfterSeconds(ms = 0): number {
+  return Math.max(1, Math.ceil(ms / 1000))
+}
+
+export function workerRestartingError(ms = 0): HttpError {
+  const seconds = retryAfterSeconds(ms)
+  return new HttpError(
+    503,
+    'worker_restarting',
+    `The inference worker stopped and is restarting. Retry in ${seconds}s.`,
+    { retryAfterSeconds: seconds }
+  )
+}
+
 // SDK errors a client can act on, rather than a server fault.
-export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
+export function sdkErrorAsHttp(err: unknown, retryAfterMs?: () => number): HttpError | undefined {
+  if (err instanceof WorkerBackoffError) return workerRestartingError(err.retryAfterMs)
+  if (isWorkerLoss(err)) return workerRestartingError(retryAfterMs?.())
   if (err instanceof ContextOverflowError) {
     return new HttpError(
       400,

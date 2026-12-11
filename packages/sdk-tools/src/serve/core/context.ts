@@ -4,11 +4,14 @@ import type { ServeConfig } from '@/serve/core/config/types'
 import type { LoadManager, LoadModelFn } from '@/serve/core/load-manager'
 import type { Logger } from '@/logger'
 import type { EphemeralFilesStore } from '@/serve/core/stores/ephemeral-files'
+import type { WorkerRecovery } from '@/serve/core/worker-recovery'
 
 export interface QvacContext {
   registry: ModelRegistry
   serveConfig: ServeConfig
   loadManager: LoadManager
+  /** Notices a lost worker, resets its models, and reloads preload models when lazy loading is off. */
+  recovery: WorkerRecovery
   logger: Logger
   /** Uploaded and generated files, addressable by `file_id` from every surface. */
   files: EphemeralFilesStore

@@ -9,6 +9,8 @@ import {
   runtimeSuspendedError
 } from '@/serve/core/lifecycle'
 import type { ModelEntry } from '@/serve/core/model-registry'
+import { WorkerBackoffError, isWorkerLoss } from '@/serve/core/worker-errors'
+import { retryAfterSeconds, workerRestartingError } from '@/serve/core/plugins/error-handler'
 import type { ResolvedModelEntry } from '@/serve/core/config/types'
 import type { QvacContext, QvacRequestModel } from '@/serve/core/context'
 
@@ -79,6 +81,7 @@ export async function ensureReady(
   if (entry.state === ctx.registry.STATES.READY) return entry
 
   if (!ctx.serveConfig.load.lazy) {
+    if (ctx.recovery.isLost(alias)) throw workerRestartingError(ctx.recovery.retryAfterMs())
     throw new HttpError(
       503,
       'model_not_loaded',
@@ -95,12 +98,20 @@ export async function ensureReady(
       throw new HttpError(503, 'model_load_timeout', err.message)
     }
     if (isLifecycleBlockedError(err)) throw runtimeSuspendedError()
+    if (err instanceof WorkerBackoffError) throw workerRestartingError(err.retryAfterMs)
     ctx.logger.error(`Failed to load "${modelName}": ${formatErrorChain(err)}`)
     if (err instanceof WorkerStartupError && err.stderrTail) {
       ctx.logger.error(`Worker stderr:\n${err.stderrTail}`)
     }
     const message = modelLoadFailureMessage(err)
-    throw new HttpError(503, 'model_load_failed', `Model "${modelName}" failed to load: ${message}`)
+    throw new HttpError(
+      503,
+      'model_load_failed',
+      `Model "${modelName}" failed to load: ${message}`,
+      isWorkerLoss(err)
+        ? { retryAfterSeconds: retryAfterSeconds(ctx.recovery.retryAfterMs()) }
+        : undefined
+    )
   } finally {
     disconnect?.dispose()
   }

@@ -43,6 +43,7 @@ describe('serve: load config', () => {
     })
 
     assertStatusAndError(res, 503, 'model_load_failed')
+    assert.equal(res.headers['retry-after'], '1')
     assert.equal(
       res.json().error.message,
       'Model "failed" failed to load: Worker process exited (signal SIGABRT) before it was ready'

@@ -104,6 +104,24 @@ running `qvac-sdk serve` or your service's captured stderr for the cause.
 A per-load deadline set with `serve.load.timeoutMs` returns
 `503 model_load_timeout` instead.
 
+### Worker recovery
+
+If the inference worker crashes, the HTTP server stays up. `/v1/models` marks
+the affected aliases `idle` instead of advertising dead model handles as
+`ready`. With lazy loading on, the next request after the backoff reloads its
+model. With `serve.load.lazy: false`, the server reloads lost `preload: true`
+models without waiting for a request. Unloading an alias with `DELETE` cancels
+its pending recovery.
+
+Model loads wait 1 s after the first loss. Repeated losses double the delay up
+to 30 s; after 60 s without a loss, the next delay is 1 s again. During backoff,
+model requests return `503 worker_restarting` with `Retry-After` in seconds.
+A load interrupted by a crash can return `503 model_load_failed` with the same
+header. A stream that has already sent headers cannot change its HTTP status.
+
+Models share one worker: a model that crashes it on every reload can interrupt
+other models again after each backoff.
+
 ### Load management (`serve.load`)
 
 Tune lazy-load behavior under `serve.load` in `qvac.config.*` (each has a CLI
