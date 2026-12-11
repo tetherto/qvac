@@ -42,8 +42,27 @@ const FIT_TIMEOUT_MS = 30_000
 /** Fits this process has in flight, per request. */
 const inFlight = new Map<string, number>()
 
-/** Requests whose fit timed out and has not returned. */
+/** A request's `.running` marker exists while its count here is above zero. */
+const inFitter = new Map<string, number>()
+
+/** Requests whose fit timed out in the fitter and has not returned. */
 const hung = new Set<string>()
+
+/** Per engine, settles when the engine is free for the next fit in line. */
+const turns = new Map<string, Promise<void>>()
+
+function noop(): void {}
+
+function inTurn<T>(engine: string, answered: Promise<void>, call: () => Promise<T>): Promise<T> {
+  const previous = turns.get(engine) ?? Promise.resolve()
+  const turn = previous.then(call)
+  const tail = Promise.race([turn, Promise.all([previous, answered])]).then(noop, noop)
+  turns.set(engine, tail)
+  void tail.then(() => {
+    if (turns.get(engine) === tail) turns.delete(engine)
+  })
+  return turn
+}
 
 function markerKey(probe: FitProbeRequest): string {
   return generateShortHash(JSON.stringify(probe))
@@ -154,21 +173,50 @@ async function resolveStateDir(explicit: string | undefined): Promise<string> {
 async function settle(
   probe: FitProbeRequest,
   callFit: typeof callEngineFit,
-  stateDir: string
+  stateDir: string,
+  answered: Promise<void>,
+  progress: { started: boolean }
 ): Promise<FitRunResult> {
   const key = markerKey(probe)
+  const marker = runningMarkerPath(stateDir, probe)
+  let gaveUp = false
+  void answered.then(() => {
+    gaveUp = true
+  })
   try {
-    return { status: 'completed', fit: await callFit(probe) }
+    return await inTurn(probe.addonPackage, answered, async (): Promise<FitRunResult> => {
+      if (gaveUp) return unknown('cancelled', 'The caller stopped waiting before its fit started')
+      if (hung.has(key)) {
+        return unknown('timeout', 'An earlier fit of this request has not returned')
+      }
+      const running = inFitter.get(key) ?? 0
+      if (running === 0) {
+        try {
+          hold(marker, key)
+        } catch (error) {
+          return unknown('marker-error', `Fit marker could not be written: ${describe(error)}`)
+        }
+      }
+      inFitter.set(key, running + 1)
+      progress.started = true
+      try {
+        return { status: 'completed', fit: await callFit(probe) }
+      } finally {
+        remove(suspectMarkerPath(stateDir, probe))
+        const left = (inFitter.get(key) ?? 1) - 1
+        if (left === 0) {
+          inFitter.delete(key)
+          hung.delete(key)
+          release(marker)
+        } else {
+          inFitter.set(key, left)
+        }
+      }
+    })
   } finally {
     const remaining = (inFlight.get(key) ?? 1) - 1
-    if (remaining === 0) {
-      inFlight.delete(key)
-      hung.delete(key)
-      release(runningMarkerPath(stateDir, probe))
-      remove(suspectMarkerPath(stateDir, probe))
-    } else {
-      inFlight.set(key, remaining)
-    }
+    if (remaining === 0) inFlight.delete(key)
+    else inFlight.set(key, remaining)
   }
 }
 
@@ -176,7 +224,8 @@ function bounded(
   fit: Promise<FitRunResult>,
   key: string,
   timeoutMs: number,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  progress: { started: boolean }
 ): Promise<FitRunResult> {
   return new Promise((resolve, reject) => {
     const settled = () => {
@@ -193,7 +242,7 @@ function bounded(
     }
     const onAbort = () => finish(unknown('cancelled', 'Fit was cancelled'))
     const timer = setTimeout(() => {
-      hung.add(key)
+      if (progress.started) hung.add(key)
       finish(unknown('timeout', `Fit did not return within ${timeoutMs} ms`))
     }, timeoutMs)
     signal?.addEventListener('abort', onAbort, { once: true })
@@ -204,22 +253,30 @@ function bounded(
 /**
  * Runs one engine's fitter in this process.
  *
- * A fitter that aborts takes the process with it, as does a kill mid-fit. Each
- * process marks its fit with a `.running` file named by its pid, so a marker
+ * A fitter that aborts takes the process with it, as does a kill mid-fit. A
+ * fit in its fitter is marked with a `.running` file named by the process's
+ * pid, and fits of one request in the fitter share that marker. A marker
  * whose process is gone is a fit that never finished, while one whose process
- * is alive is a fit still running there. A process that exits removes its
- * markers, except those of fits that timed out and have not returned. A fit
- * still in its fitter at exit loses its marker, so an abort while Bare waits
- * for it on exit goes unrecorded. The first
- * unfinished fit of a request leaves `.suspect` and the fit runs again. A
- * second one in a row leaves `.crashed`, and the request skips the fitter
- * until that marker expires.
+ * is alive is a fit still running there. The first unfinished fit of a
+ * request leaves `.suspect` and the fit runs again. A second one in a row
+ * leaves `.crashed`, and the request skips the fitter until that marker
+ * expires. A fitter that returns clears `.suspect`.
  *
- * Fits of one request in this process share one marker, removed by the last.
+ * A process that exits removes its markers, except those of fits that timed
+ * out in the fitter and have not returned. A fit still in its fitter at exit
+ * loses its marker, so an abort while Bare waits for it on exit goes
+ * unrecorded.
+ *
+ * Fits of one engine run one at a time, in the order they were asked. Fits of
+ * different engines run side by side. A fit whose caller was answered before
+ * its turn never calls the fitter.
+ *
  * An aborted `signal` answers `cancelled` and a fit past `timeoutMs` answers
- * `timeout`, both at once, while the fitter runs on and releases the marker
- * when it returns. Until a timed-out fitter returns, further fits of its
- * request answer `timeout` without calling it again.
+ * `timeout`, both at once. A fit in its fitter runs on and keeps its marker
+ * until the fitter returns, and the next fit of its engine starts without
+ * waiting for it. Until a timed-out fitter returns, further fits of its
+ * request answer `timeout` without calling it again, including those already
+ * waiting in line.
  *
  * A fitter that rejects, for a model it cannot read or a request it refuses,
  * rejects this call with its error.
@@ -268,19 +325,25 @@ export async function runFit(
       return unknown('crashed', 'Earlier fits did not finish; treating this model as unknown')
     }
 
-    try {
-      if (unfinished.length > 0) {
+    if (unfinished.length > 0) {
+      try {
         mark(suspect)
         unfinished.forEach(remove)
+      } catch (error) {
+        return unknown('marker-error', `Fit marker could not be written: ${describe(error)}`)
       }
-      hold(runningMarkerPath(stateDir, probe), key)
-    } catch (error) {
-      return unknown('marker-error', `Fit marker could not be written: ${describe(error)}`)
     }
   }
 
   inFlight.set(key, held + 1)
 
-  const fit = settle(probe, options.callFit ?? callEngineFit, stateDir)
-  return bounded(fit, key, options.timeoutMs ?? FIT_TIMEOUT_MS, options.signal)
+  let answer: () => void = noop
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  const progress = { started: false }
+  const fit = settle(probe, options.callFit ?? callEngineFit, stateDir, answered, progress)
+  const result = bounded(fit, key, options.timeoutMs ?? FIT_TIMEOUT_MS, options.signal, progress)
+  void result.then(answer, answer)
+  return result
 }

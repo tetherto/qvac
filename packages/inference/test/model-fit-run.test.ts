@@ -42,6 +42,36 @@ function exists(file: string): boolean {
   }
 }
 
+function until(done: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => (done() ? resolve() : setImmediate(check))
+    check()
+  })
+}
+
+function probeOf(engine: string, model: string): FitProbeRequest {
+  return { addonPackage: engine, request: { ...REQUEST, modelPath: `/models/${model}.gguf` } }
+}
+
+function heldFits() {
+  const state = { active: 0, most: 0, started: [] as string[] }
+  const release = new Map<string, () => void>()
+  const callFit = async (probe: FitProbeRequest) => {
+    const model = (probe.request as typeof REQUEST).modelPath
+    state.active += 1
+    state.most = Math.max(state.most, state.active)
+    state.started.push(model)
+    await new Promise<void>((resolve) => release.set(model, resolve))
+    state.active -= 1
+    return FIT_RESULT
+  }
+  const finish = async (model: string) => {
+    await until(() => release.has(`/models/${model}.gguf`))
+    release.get(`/models/${model}.gguf`)?.()
+  }
+  return { state, callFit, finish }
+}
+
 function countingFit() {
   const state = { calls: 0 }
   const callFit = async () => {
@@ -189,7 +219,7 @@ test('runFit: a fitter that rejects rejects the run and clears the marker', asyn
   t.absent(exists(crashedMarkerPath(stateDir, PROBE)))
 })
 
-test('runFit: concurrent fits of one request share the running marker', async (t) => {
+test('runFit: fits of one request run one after another, each under the marker', async (t) => {
   const stateDir = tempDir()
   const running = runningMarkerPath(stateDir, PROBE)
   const release: Array<() => void> = []
@@ -203,12 +233,14 @@ test('runFit: concurrent fits of one request share the running marker', async (t
 
   const first = runFit(PROBE, { stateDir, callFit })
   const second = runFit({ ...PROBE }, { stateDir, callFit })
-  while (release.length < 2) await new Promise<void>((resolve) => setImmediate(() => resolve()))
+  await until(() => release.length > 0)
+  await new Promise<void>((resolve) => setImmediate(() => resolve()))
+  t.is(release.length, 1, 'the second fit waits for the first')
 
   release[0]?.()
   const firstResult = await first
-  t.ok(exists(running), 'the marker stays while a fit is in flight')
 
+  await until(() => release.length > 1)
   release[1]?.()
   const secondResult = await second
 
@@ -392,4 +424,207 @@ test('runFit: a process killed mid-fit keeps its marker, so its fit still counts
   const skipped = await runFit(probe, { stateDir, callFit })
   t.is(skipped.status === 'unknown' && skipped.reason, 'crashed')
   t.is(state.calls, 0)
+})
+
+test('runFit: fits of one engine run one at a time, in the order they were asked', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/one-at-a-time'
+
+  const fits = ['a', 'b', 'c'].map((model) => runFit(probeOf(engine, model), { stateDir, callFit }))
+  for (const model of ['a', 'b', 'c']) await finish(model)
+  const results = await Promise.all(fits)
+
+  t.is(state.most, 1, 'never more than one fit of the engine at once')
+  t.alike(state.started, ['/models/a.gguf', '/models/b.gguf', '/models/c.gguf'])
+  t.ok(results.every((result) => result.status === 'completed'))
+})
+
+test('runFit: fits of different engines run side by side', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+
+  const first = runFit(probeOf('@qvac/side-a', 'a'), { stateDir, callFit })
+  const second = runFit(probeOf('@qvac/side-b', 'b'), { stateDir, callFit })
+  await until(() => state.active === 2)
+  await finish('a')
+  await finish('b')
+
+  t.is((await first).status, 'completed')
+  t.is((await second).status, 'completed')
+})
+
+test('runFit: a fit that times out lets the next fit of its engine start', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/after-timeout'
+
+  const hungFit = await runFit(probeOf(engine, 'hung'), { stateDir, timeoutMs: 10, callFit })
+  t.is(hungFit.status === 'unknown' && hungFit.reason, 'timeout')
+
+  const next = runFit(probeOf(engine, 'next'), { stateDir, callFit })
+  await finish('next')
+  t.is((await next).status, 'completed', 'the next fit ran while the hung one had not returned')
+
+  await finish('hung')
+  await until(() => state.active === 0)
+})
+
+test('runFit: a fit whose caller stops waiting before its turn never reaches the fitter', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/gave-up'
+  const controller = new AbortController()
+
+  const first = runFit(probeOf(engine, 'first'), { stateDir, callFit })
+  const queued = runFit(probeOf(engine, 'queued'), {
+    stateDir,
+    signal: controller.signal,
+    callFit
+  })
+  const behind = runFit(probeOf(engine, 'behind'), { stateDir, callFit })
+  await until(() => state.active === 1)
+  controller.abort(undefined)
+  const queuedResult = await queued
+  t.is(queuedResult.status === 'unknown' && queuedResult.reason, 'cancelled')
+  await new Promise<void>((resolve) => setImmediate(() => resolve()))
+  t.alike(state.started, ['/models/first.gguf'], 'the fit behind waits for the running one')
+
+  await finish('first')
+  await finish('behind')
+  t.is((await first).status, 'completed')
+  t.is((await behind).status, 'completed')
+
+  t.is(state.most, 1, 'never more than one fit of the engine at once')
+  t.alike(
+    state.started,
+    ['/models/first.gguf', '/models/behind.gguf'],
+    'the cancelled fit never started'
+  )
+  t.absent(
+    exists(runningMarkerPath(stateDir, probeOf(engine, 'queued'))),
+    'the cancelled fit left no marker'
+  )
+})
+
+test('runFit: a fit writes its running marker when its turn starts', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/marker-on-turn'
+  const marker = (model: string) => runningMarkerPath(stateDir, probeOf(engine, model))
+
+  const fits = ['a', 'b', 'c'].map((model) => runFit(probeOf(engine, model), { stateDir, callFit }))
+  await until(() => state.active === 1)
+
+  t.ok(exists(marker('a')), 'the running fit has its marker')
+  t.absent(exists(marker('b')), 'a waiting fit has none')
+  t.absent(exists(marker('c')), 'a waiting fit has none')
+
+  for (const model of ['a', 'b', 'c']) await finish(model)
+  await Promise.all(fits)
+})
+
+test('runFit: a fit skipped before its turn keeps the suspect marker', async (t) => {
+  const stateDir = tempDir()
+  const { callFit, finish } = heldFits()
+  const engine = '@qvac/skipped-suspect'
+  const probe = probeOf(engine, 'suspect')
+  const suspect = suspectMarkerPath(stateDir, probe)
+  fs.writeFileSync(runningMarkerPath(stateDir, probe, GONE_PID), '')
+  const controller = new AbortController()
+
+  const first = runFit(probeOf(engine, 'first'), { stateDir, callFit })
+  const skipped = runFit(probe, { stateDir, signal: controller.signal, callFit })
+  await until(() => exists(suspect))
+  controller.abort(undefined)
+  const skippedResult = await skipped
+  t.is(skippedResult.status === 'unknown' && skippedResult.reason, 'cancelled')
+
+  await finish('first')
+  await first
+  await new Promise<void>((resolve) => setImmediate(() => resolve()))
+  t.ok(exists(suspect), 'a fit that never reached its fitter keeps the suspicion')
+
+  const { state, callFit: countedFit } = countingFit()
+  const retried = await runFit(probe, { stateDir, callFit: countedFit })
+  t.alike(retried, { status: 'completed', fit: FIT_RESULT })
+  t.is(state.calls, 1)
+  t.absent(exists(suspect), 'a fitter that returns clears it')
+})
+
+test('runFit: a finished fit drops its marker while a duplicate still waits', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/duplicate-marker'
+  const probe = probeOf(engine, 'x')
+
+  const fits = [
+    runFit(probe, { stateDir, callFit }),
+    runFit(probeOf(engine, 'y'), { stateDir, callFit }),
+    runFit({ ...probe }, { stateDir, callFit })
+  ]
+  await finish('x')
+  await until(() => state.started.length === 2)
+  t.absent(exists(runningMarkerPath(stateDir, probe)), 'no marker while y runs')
+
+  await finish('y')
+  await until(() => state.started.length === 3)
+  await finish('x')
+  await Promise.all(fits)
+})
+
+test('runFit: a retry that returns clears suspect though a duplicate is cancelled', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const engine = '@qvac/retry-suspect'
+  const probe = probeOf(engine, 'retry')
+  const suspect = suspectMarkerPath(stateDir, probe)
+  fs.writeFileSync(runningMarkerPath(stateDir, probe, GONE_PID), '')
+  const controller = new AbortController()
+
+  const retry = runFit(probe, { stateDir, callFit })
+  const duplicate = runFit({ ...probe }, { stateDir, signal: controller.signal, callFit })
+  await until(() => state.active === 1)
+  controller.abort(undefined)
+  const duplicateResult = await duplicate
+  t.is(duplicateResult.status === 'unknown' && duplicateResult.reason, 'cancelled')
+
+  await finish('retry')
+  t.is((await retry).status, 'completed')
+  await new Promise<void>((resolve) => setImmediate(() => resolve()))
+  t.absent(exists(suspect))
+})
+
+test('runFit: a duplicate waiting when its fit times out does not call the fitter', async (t) => {
+  const stateDir = tempDir()
+  const { state, callFit, finish } = heldFits()
+  const probe = probeOf('@qvac/hung-duplicate', 'hung')
+
+  const first = runFit(probe, { stateDir, timeoutMs: 10, callFit })
+  const duplicate = runFit({ ...probe }, { stateDir, callFit })
+  const firstResult = await first
+  t.is(firstResult.status === 'unknown' && firstResult.reason, 'timeout')
+  const duplicateResult = await duplicate
+  t.is(duplicateResult.status === 'unknown' && duplicateResult.reason, 'timeout')
+  t.is(state.started.length, 1)
+
+  await finish('hung')
+  await until(() => state.active === 0)
+})
+
+test('runFit: a fit that times out while waiting does not mark its request hung', async (t) => {
+  const stateDir = tempDir()
+  const { callFit, finish } = heldFits()
+  const engine = '@qvac/queued-timeout'
+  const probe = probeOf(engine, 'queued')
+
+  const first = runFit(probeOf(engine, 'first'), { stateDir, callFit })
+  const queued = await runFit(probe, { stateDir, timeoutMs: 10, callFit })
+  t.is(queued.status === 'unknown' && queued.reason, 'timeout')
+
+  const again = runFit({ ...probe }, { stateDir, callFit })
+  await finish('first')
+  await finish('queued')
+  t.is((await again).status, 'completed')
+  await first
 })
