@@ -265,12 +265,15 @@ export function runtimeRoutes(ops: RuntimeOperations = SDK_OPERATIONS): FastifyP
           description: descriptions.resume
         }
       },
-      () =>
-        transition(ops.resume, 'resuming', {
+      async () => {
+        const resumed = await transition(ops.resume, 'resuming', {
           code: 'runtime_resume_failed',
           message:
             'Failed to restore every runtime resource. The runtime is still suspended; retry.'
         })
+        qvac.recovery.requestRecovery()
+        return resumed
+      }
     )
   }
 }

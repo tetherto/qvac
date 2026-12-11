@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { FastifyInstance } from 'fastify'
 import {
   RequestValidationFailedError,
+  SDK_CLIENT_ERROR_CODES,
   type AudioEditClientParams,
   type AudioGenAudio,
   type AudioGenClientParams,
@@ -513,5 +514,25 @@ describe('qvac music: jobs against a stubbed SDK', () => {
       payload: { model: 'music', sourceAudio: WAV_DATA_URL }
     })
     assertStatusAndError(res, 502, 'audio_understanding_failed')
+  })
+
+  it('reports a crashed worker as 503 worker_restarting with Retry-After', async () => {
+    const crashed = Object.assign(new Error('worker crashed'), {
+      code: SDK_CLIENT_ERROR_CODES.WORKER_CRASHED
+    })
+    state().audioUnderstandOverride = () => ({
+      requestId: 'req-understand-crash',
+      progressStream: (async function* () {})(),
+      description: Promise.reject(crashed),
+      stats: Promise.reject(crashed),
+      diagnostics: Promise.resolve(undefined)
+    })
+    const res = await server().inject({
+      method: 'POST',
+      url: '/qvac/v1/audio/understandings',
+      payload: { model: 'music', sourceAudio: WAV_DATA_URL }
+    })
+    assertStatusAndError(res, 503, 'worker_restarting')
+    assert.equal(res.headers['retry-after'], '1')
   })
 })

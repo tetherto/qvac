@@ -42,6 +42,7 @@ import {
 } from '@/serve/extensions/openai/adapters/vector-stores-shape'
 import type { ResolvedModelEntry, ServeConfig } from '@/serve/core/config/types'
 import type { QvacContext } from '@/serve/core/context'
+import { isWorkerLoss } from '@/serve/core/worker-errors'
 import { ensureReady } from '@/serve/core/plugins/require-model'
 import { openaiState } from '@/serve/extensions/openai/state'
 
@@ -397,6 +398,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         if (err instanceof VectorStoreInUseError) {
           throw new HttpError(409, 'vector_store_in_use', err.message)
         }
+        if (isWorkerLoss(err)) throw err
         const message = err instanceof Error ? err.message : String(err)
         ctx.logger.error(`Vector store search error for "${id}": ${message}`)
         throw new HttpError(
@@ -489,7 +491,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       }
       const model: EmbeddingModelRef = {
         ...embeddingModelRef(embedding),
-        maxInputTokens: await embedInputLimit(embedding)
+        maxInputTokens: await embedInputLimit(embedding, openai.embedBatchOverride ?? embedBatch)
       }
       let attached: VectorStoreFileInfo
       try {
@@ -507,6 +509,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         if (err instanceof VectorStoreInUseError) {
           throw new HttpError(409, 'vector_store_in_use', err.message)
         }
+        if (isWorkerLoss(err)) throw err
         const message = err instanceof Error ? err.message : String(err)
         ctx.logger.error(`Vector store ingest error for "${id}": ${message}`)
         throw new HttpError(
@@ -687,6 +690,7 @@ function throwBackendError(
   if (err instanceof VectorStoreInUseError) {
     throw new HttpError(409, 'vector_store_in_use', err.message)
   }
+  if (isWorkerLoss(err)) throw err
   const message = err instanceof Error ? err.message : String(err)
   ctx.logger.error(`Failed ${doing} vector store "${id}": ${message}`)
   throw new HttpError(500, code, `An internal error occurred while ${doing} the vector store.`)
@@ -874,12 +878,15 @@ export function embedInputTokenLimit(
   return ctxSize === undefined ? batch : Math.min(ctxSize, batch)
 }
 
-async function embedInputLimit(embedding: EmbeddingResolutionOk): Promise<number> {
+async function embedInputLimit(
+  embedding: EmbeddingResolutionOk,
+  embed: typeof embedBatch
+): Promise<number> {
   const cached = inputLimits.get(embedding.sdkModelId)
   if (cached !== undefined) return cached
   let ctxSize: number | undefined
   try {
-    const { stats } = await embedBatch({ modelId: embedding.sdkModelId, inputs: ['probe'] })
+    const { stats } = await embed({ modelId: embedding.sdkModelId, inputs: ['probe'] })
     ctxSize = stats?.ctxSize
   } catch {
     // The attach itself reports a model that cannot embed.
@@ -943,15 +950,7 @@ async function resolveEmbeddingModel(
     }
   }
   const entry = picked.entry
-  let registryEntry
-  try {
-    registryEntry = await ensureReady(ctx, entry.alias, entry, entry.alias, reply)
-  } catch (err) {
-    if (err instanceof HttpError) {
-      return { ok: false, status: err.status, code: err.code, message: err.message }
-    }
-    throw err
-  }
+  const registryEntry = await ensureReady(ctx, entry.alias, entry, entry.alias, reply)
   const sdkModelId = registryEntry.sdkModelId ?? registryEntry.id
   return { ok: true, entry, sdkModelId }
 }

@@ -171,6 +171,8 @@ Models are declared in `qvac.config.*` under the `serve.models` key. The server 
 
 Lazy-load behavior (whether requests may load models on demand, load concurrency, per-load timeout, and cancel-on-disconnect) is tuned under [`serve.load`](/sdk/configuration#loadoptions-serveload), with matching `qvac serve --openai` flags. Set `serve.load.lazy: false` (or `--no-lazy-load`) to require preloaded models and return `503 model_not_loaded` otherwise.
 
+If the inference worker crashes, the server keeps running and the affected models go back to `idle`. With lazy loading on, the next request after the backoff reloads its model; with `serve.load.lazy: false`, the server reloads lost preloaded models without a request. Requests refused during backoff, and with lazy loading off requests for a model still being reloaded, return `503 worker_restarting` with a `Retry-After` header. The delay starts at 1 s and doubles after repeated crashes, up to 30 s.
+
 <Callout type="info">
 The default LLM context window is 1,024 tokens and includes both the input and generated output. Set `config.ctxSize` explicitly for longer prompts. A request's `max_tokens` limits only generated tokens, so budget the prompt and requested output together within `ctxSize`.
 </Callout>

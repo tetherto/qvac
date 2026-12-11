@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { SDK_CLIENT_ERROR_CODES } from '@qvac/sdk'
 import { createRagBackend, vectorStoreDirFor } from '@/serve/extensions/openai/adapters/rag-backend'
+import { openaiState } from '@/serve/extensions/openai/state'
 import { useServer } from '../helpers/server.js'
 import { assertStatusAndError } from '../helpers/http.js'
 
@@ -184,5 +186,89 @@ describe('serve: vector store files after the embedding alias changed', () => {
       500,
       'vector_store_files_failed'
     )
+  })
+})
+
+const crashed = Object.assign(new Error('worker crashed'), {
+  code: SDK_CLIENT_ERROR_CODES.WORKER_CRASHED
+})
+
+function embedServer(prefix: string, loadModelOverride: () => Promise<string>) {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  after(() => rmSync(root, { recursive: true, force: true }))
+  return useServer({
+    config: {
+      cacheDirectory: join(root, 'models'),
+      serve: {
+        models: {
+          embed: { type: 'llamacpp-embedding', src: 'hyper://example.invalid/model', preload: false }
+        }
+      }
+    },
+    loadModelOverride
+  })
+}
+
+describe('serve: vector store search after a worker loss', () => {
+  const server = embedServer('qvac-cli-vs-loss-', () => Promise.reject(crashed))
+
+  it('keeps Retry-After on the 503 when the embedding model loses its worker', async () => {
+    const created = await server().inject({ method: 'POST', url: '/v1/vector_stores', payload: {} })
+    assert.equal(created.statusCode, 200, created.payload)
+    const { id } = created.json() as { id: string }
+    const res = await server().inject({
+      method: 'POST',
+      url: `/v1/vector_stores/${id}/search`,
+      payload: { query: 'hello' }
+    })
+    assertStatusAndError(res, 503, 'model_load_failed')
+    assert.equal(res.headers['retry-after'], '1')
+  })
+})
+
+describe('serve: vector store operations interrupted by a worker crash', () => {
+  const server = embedServer('qvac-cli-vs-crash-', () => Promise.resolve('embed-id'))
+
+  it('keeps the uploaded file available for retry when ingest loses the worker', async () => {
+    const app = server()
+    const created = await app.inject({ method: 'POST', url: '/v1/vector_stores', payload: {} })
+    assert.equal(created.statusCode, 200, created.payload)
+    const { id } = created.json() as { id: string }
+    const data = Buffer.from('The moon orbits.')
+    const fileId = app.qvac.files.put({ data, fileName: 'moon.txt', purpose: 'assistants' })
+    const state = openaiState(app.qvac)
+    state.embedBatchOverride = () =>
+      Object.assign(Promise.resolve({ embedding: [[0]] }), { requestId: 'probe' })
+    let ingested = false
+    state.ragBackend.attach = () => {
+      ingested = true
+      return Promise.reject(new Error('embedding failed', { cause: crashed }))
+    }
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/vector_stores/${id}/files`,
+      payload: { file_id: fileId }
+    })
+    assert.equal(ingested, true)
+    assertStatusAndError(res, 503, 'worker_restarting')
+    assert.equal(res.headers['retry-after'], '1')
+    assert.deepEqual(app.qvac.files.get(fileId)?.data, data)
+  })
+
+  it('answers 503 worker_restarting, not 500', async () => {
+    const created = await server().inject({ method: 'POST', url: '/v1/vector_stores', payload: {} })
+    assert.equal(created.statusCode, 200, created.payload)
+    const { id } = created.json() as { id: string }
+    // The rag library wraps a failed embedding and keeps the SDK error as its cause.
+    openaiState(server().qvac).ragBackend.search = () =>
+      Promise.reject(new Error('embedding failed', { cause: crashed }))
+    const res = await server().inject({
+      method: 'POST',
+      url: `/v1/vector_stores/${id}/search`,
+      payload: { query: 'hello' }
+    })
+    assertStatusAndError(res, 503, 'worker_restarting')
+    assert.equal(res.headers['retry-after'], '1')
   })
 })

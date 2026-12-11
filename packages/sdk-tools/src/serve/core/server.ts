@@ -132,6 +132,7 @@ export async function createCoreServer(
       },
       methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-QVAC-KV-Cache-Key'],
+      exposedHeaders: ['Retry-After'],
       strictPreflight: false
     })
   }

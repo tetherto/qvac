@@ -46,6 +46,8 @@ export interface OpenAIState {
   diffusionOverride?: typeof sdk.diffusion
   /** Test seam — overrides `video()` from `@qvac/sdk` when set. */
   videoOverride?: typeof sdk.video
+  /** Test seam — overrides `embedBatch()` from `@qvac/sdk` for the attach input-limit probe when set. */
+  embedBatchOverride?: typeof sdk.embedBatch
   /** Test seam — overrides `cancel()` from `@qvac/sdk` when set. */
   cancelOverride?: typeof sdk.cancel
   /** Test seam — overrides `finetune()` from `@qvac/sdk` when set. */

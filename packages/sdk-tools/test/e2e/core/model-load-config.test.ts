@@ -11,7 +11,8 @@ function chat(model: string) {
 }
 
 describe('serve: load config', () => {
-  it('a worker exit returns a safe startup summary in the HTTP 503 body', async (t) => {
+  it('returns a safe startup summary and exposes the retry delay to an allowlisted origin', async (t) => {
+    const origin = 'https://trusted.example'
     const cause = new Error('/private/worker: private diagnostic marker')
     const startup = new WorkerStartupError(
       'Worker failed before signalling ready',
@@ -30,6 +31,7 @@ describe('serve: load config', () => {
           }
         }
       },
+      corsOrigins: [origin],
       loadModelOverride: () => Promise.reject(startup)
     })
     const errors: string[] = []
@@ -38,11 +40,14 @@ describe('serve: load config', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/v1/chat/completions',
-      headers: JSON_HEADERS,
+      headers: { ...JSON_HEADERS, origin },
       payload: chat('failed')
     })
 
     assertStatusAndError(res, 503, 'model_load_failed')
+    assert.equal(res.headers['retry-after'], '1')
+    assert.equal(res.headers['access-control-allow-origin'], origin)
+    assert.match(String(res.headers['access-control-expose-headers']), /(?:^|,\s*)retry-after(?:,|$)/i)
     assert.equal(
       res.json().error.message,
       'Model "failed" failed to load: Worker process exited (signal SIGABRT) before it was ready'

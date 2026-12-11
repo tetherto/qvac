@@ -15,6 +15,7 @@ import {
   type AudioGenResult
 } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
+import { isWorkerLoss } from '@/serve/core/worker-errors'
 import { removePrivateTempFile } from '@/serve/lib/temp-file'
 import { errorResponses, type ErrorCodes } from '@/serve/lib/error-responses'
 import { multipartToBodyOptional } from '@/serve/lib/multipart'
@@ -292,7 +293,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         app.qvac.logger.info(`  audio_understanding model=${alias}`)
         const [description, stats] = await Promise.all([run.description, run.stats]).catch(
           (err: unknown) => {
-            if (err instanceof HttpError) throw err
+            if (err instanceof HttpError || isWorkerLoss(err)) throw err
             const message = err instanceof Error ? err.message : String(err)
             app.qvac.logger.error(`  audio_understanding failed model=${alias}: ${message}`)
             throw new HttpError(502, 'audio_understanding_failed', message)

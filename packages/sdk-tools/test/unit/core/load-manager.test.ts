@@ -8,6 +8,8 @@ import {
   type LoadModelFn
 } from '@/serve/core/load-manager'
 import { createLogger } from '@/logger'
+import { SDK_CLIENT_ERROR_CODES, SDK_SERVER_ERROR_CODES } from '@qvac/sdk'
+import { LoadSkippedError, WorkerBackoffError } from '@/serve/core/worker-errors'
 
 const logger = createLogger('silent')
 
@@ -351,6 +353,105 @@ describe('load-manager', () => {
     gate.resolve('sdk')
     await p
     assert.equal(mgr.isLoading('m'), false)
+  })
+
+  describe('with worker recovery', () => {
+    function recovery(opts: { retryAfterMs?: number; watch?: Promise<void> } = {}) {
+      const reported: number[] = []
+      let watchOpens = 0
+      return {
+        reported,
+        watchOpens: () => watchOpens,
+        deps: {
+          recovery: {
+            ensureWatch: () => {
+              watchOpens++
+              return opts.watch ?? Promise.resolve()
+            },
+            generation: () => 3,
+            reportLoss: (generation: number) => {
+              reported.push(generation)
+            },
+            retryAfterMs: () => opts.retryAfterMs ?? 0
+          }
+        }
+      }
+    }
+
+    function sdkError(code: number): Error {
+      return Object.assign(new Error(`code ${code}`), { code })
+    }
+
+    it('refuses a load during the backoff before it opens a watch or marks it loading', async () => {
+      const reg = registry('m')
+      const r = recovery({ retryAfterMs: 1500 })
+      const mgr = createLoadManager(reg, logger, OPTS, () => () => Promise.resolve('sdk'), r.deps)
+      await assert.rejects(
+        () => mgr.load('m'),
+        (err: unknown) => err instanceof WorkerBackoffError && err.retryAfterMs === 1500
+      )
+      assert.equal(reg.getEntry('m')?.state, reg.STATES.IDLE)
+      assert.equal(r.watchOpens(), 0)
+    })
+
+    it('skips the load when beforeStart answers false', async () => {
+      const reg = registry('m')
+      let calls = 0
+      const load: LoadModelFn = () => {
+        calls++
+        return Promise.resolve('sdk')
+      }
+      const mgr = createLoadManager(reg, logger, OPTS, () => load, recovery().deps)
+      await assert.rejects(
+        () => mgr.load('m', undefined, { beforeStart: () => false }),
+        LoadSkippedError
+      )
+      assert.equal(calls, 0)
+      assert.equal(reg.getEntry('m')?.state, reg.STATES.IDLE)
+    })
+
+    it('ends the watch wait on a disconnect without calling the SDK', async () => {
+      const reg = registry('m')
+      let calls = 0
+      const load: LoadModelFn = () => {
+        calls++
+        return Promise.resolve('sdk')
+      }
+      const r = recovery({ watch: new Promise<void>(() => {}) })
+      const mgr = createLoadManager(reg, logger, OPTS, () => load, r.deps)
+      const ac = new AbortController()
+      const loading = mgr.load('m', ac.signal)
+      await tick()
+      ac.abort()
+      await assert.rejects(loading, /cancelled/)
+      assert.equal(calls, 0)
+      assert.equal(reg.getEntry('m')?.state, reg.STATES.IDLE)
+    })
+
+    it('leaves a load whose worker crashed idle and reports the loss', async () => {
+      const reg = registry('m')
+      const r = recovery()
+      const failure = sdkError(SDK_CLIENT_ERROR_CODES.WORKER_CRASHED)
+      const mgr = createLoadManager(reg, logger, OPTS, () => () => Promise.reject(failure), r.deps)
+      await assert.rejects(() => mgr.load('m'), failure)
+      assert.equal(reg.getEntry('m')?.state, reg.STATES.IDLE)
+      assert.deepEqual(r.reported, [3])
+    })
+
+    for (const [name, code] of [
+      ['a failed worker start', SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED],
+      ['a rejected worker config', SDK_SERVER_ERROR_CODES.SET_CONFIG_FAILED]
+    ] as const) {
+      it(`keeps ${name} as an error and still reports it`, async () => {
+        const reg = registry('m')
+        const r = recovery()
+        const failure = sdkError(code)
+        const mgr = createLoadManager(reg, logger, OPTS, () => () => Promise.reject(failure), r.deps)
+        await assert.rejects(() => mgr.load('m'), failure)
+        assert.equal(reg.getEntry('m')?.state, reg.STATES.ERROR)
+        assert.deepEqual(r.reported, [3])
+      })
+    }
   })
 
   it('settled resolves even when the load fails', async () => {

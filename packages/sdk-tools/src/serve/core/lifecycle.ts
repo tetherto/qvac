@@ -1,7 +1,10 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { SDK_SERVER_ERROR_CODES, unloadModel as sdkUnloadModel, close as sdkClose } from '@qvac/sdk'
 import type { ModelRegistry } from '@/serve/core/model-registry'
 import type { LoadConfig, ServeConfig } from '@/serve/core/config/types'
 import type { LoadManager } from '@/serve/core/load-manager'
+import type { WorkerRecovery } from '@/serve/core/worker-recovery'
+import { WorkerBackoffError, isWorkerLoss } from '@/serve/core/worker-errors'
 import type { Logger } from '@/logger'
 import { HttpError } from '@/serve/lib/http-error'
 
@@ -85,8 +88,7 @@ export async function preloadModels(
   let loaded = 0
   for (const alias of toPreload) {
     try {
-      // No signal: a preload is a permanent waiter, never disconnect-cancelled.
-      await loadManager.load(alias)
+      await loadAfterBackoff(loadManager, alias)
       loaded++
     } catch (err) {
       logger.error(`Failed to preload "${alias}": ${formatErrorChain(err)}`)
@@ -96,14 +98,31 @@ export async function preloadModels(
   return { attempted: toPreload.length, loaded }
 }
 
+// A worker lost earlier in the pass closes the load gate; wait for it to open
+// rather than fail the remaining models.
+async function loadAfterBackoff(loadManager: LoadManager, alias: string): Promise<void> {
+  for (;;) {
+    try {
+      // No signal: a preload is a permanent waiter, never disconnect-cancelled.
+      await loadManager.load(alias)
+      return
+    } catch (err) {
+      if (!(err instanceof WorkerBackoffError)) throw err
+      await delay(err.retryAfterMs)
+    }
+  }
+}
+
 export async function unloadModel(
   alias: string,
   registry: ModelRegistry,
   logger: Logger,
-  loadManager: LoadManager
+  loadManager: LoadManager,
+  recovery?: Pick<WorkerRecovery, 'forget'>
 ): Promise<void> {
   const entry = registry.getEntry(alias)
   if (!entry) throw new Error(`Model "${alias}" not found`)
+  recovery?.forget(alias)
 
   // If a load is in flight, wait for it to settle first — otherwise we would
   // unload nothing (sdkModelId still null) and the in-flight load would set the
@@ -118,13 +137,18 @@ export async function unloadModel(
     try {
       await sdkUnloadModel({ modelId: current.sdkModelId })
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      logger.error(`SDK unload for "${alias}" failed: ${message}`)
-      registry.setError(alias, err)
-      throw new Error(`Failed to unload model "${alias}": ${message}`)
+      // The worker died with the model in it: there is nothing left to unload.
+      if (!isWorkerLoss(err)) {
+        const message = err instanceof Error ? err.message : String(err)
+        logger.error(`SDK unload for "${alias}" failed: ${message}`)
+        registry.setError(alias, err)
+        throw new Error(`Failed to unload model "${alias}": ${message}`)
+      }
     }
   }
 
+  // A crash during either wait above queued the alias for reload again.
+  recovery?.forget(alias)
   // Keep the alias registered (reset to IDLE) rather than removing it, so a
   // later request can lazy-reload it. Removing the entry would leave the alias
   // resolvable from config but unloadable — the original preload/lifecycle gap.
