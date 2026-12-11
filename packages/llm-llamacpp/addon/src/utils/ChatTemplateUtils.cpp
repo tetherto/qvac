@@ -480,10 +480,12 @@ namespace {
 
 // Marks a render that was given the request's `json_schema`. With thinking
 // off, an Inkling grammar is replaced by `inklingTextBlockGrammar`: fabric's
-// admits thinking blocks before the text block, and Inkling thinks even when
-// the template is told not to, so it spends `predict` on thinking and never
-// reaches the JSON. A zero reasoning cap does not help either: the model
-// keeps opening empty thinking blocks.
+// admits thinking blocks before the text block, and the Inkling templates
+// never read `enable_thinking`. They ask for thinking at effort 0.9 unless
+// `reasoning_effort` says otherwise, and `reasoning_budget: 0` sends none, so
+// the model spends `predict` on thinking and never reaches the JSON. A zero
+// reasoning cap does not help either: the model keeps opening empty thinking
+// blocks.
 void markResponseFormat(
     PromptRenderResult& out, const struct common_chat_templates* tmpls,
     const common_chat_templates_inputs& inputs) {

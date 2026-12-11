@@ -9,8 +9,10 @@
   JSON grammar used to start at the first generated token, so the reply could
   not open that block and its string fields filled with `...` or words copied
   from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
-  thinking block, since Inkling thinks even when told not to and would spend
-  `predict` before the JSON; with reasoning on it may think first. Other
+  thinking block, since Inkling's template asks for thinking anyway and it
+  would spend `predict` before the JSON; with reasoning on it thinks first, so
+  give it enough `predict`. The reply keeps that framing, as every Inkling
+  reply does, so strip it before `JSON.parse`; `@qvac/sdk` already does. Other
   models' `json_schema` grammar is unchanged
   ([#6268](https://github.com/tetherto/qvac/pull/6268)).
 
