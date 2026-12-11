@@ -135,6 +135,49 @@ describe('timed transcription response formatting', () => {
     })
   })
 
+  it('keeps the verbatim join by default, so a mid-word Whisper split stays one word', () => {
+    const segments: TranscribeSegment[] = [
+      { id: 0, startMs: 0, endMs: 500, text: ' Amer', append: false },
+      { id: 1, startMs: 500, endMs: 1_000, text: 'icans', append: true }
+    ]
+    assert.equal(
+      (formatTimedTranscription('verbose_json', segments).body as { text: string }).text,
+      'Americans'
+    )
+  })
+
+  it('spaces trimmed segments in the top-level text and keeps each segment as sent', () => {
+    // MOSS-Transcribe-Diarize trims every segment.
+    const segments: TranscribeSegment[] = [
+      { id: 0, startMs: 0, endMs: 3_200, text: 'And so, my fellow Americans,', append: false },
+      {
+        id: 1,
+        startMs: 3_200,
+        endMs: 7_600,
+        text: 'ask not what your country can do for you,',
+        append: true
+      },
+      { id: 2, startMs: 7_600, endMs: 8_000, text: '你好', append: true },
+      { id: 3, startMs: 8_000, endMs: 8_500, text: '世界', append: true }
+    ]
+    const body = formatTimedTranscription('verbose_json', segments, { trimmedSegments: true })
+      .body as { text: string; segments: { text: string }[] }
+    // A Latin/Chinese boundary takes no space, as in the plain-text transcript.
+    assert.equal(
+      body.text,
+      'And so, my fellow Americans, ask not what your country can do for you,你好世界'
+    )
+    assert.deepEqual(
+      body.segments.map((segment) => segment.text),
+      segments.map((segment) => segment.text)
+    )
+    assert.equal(
+      formatTimedTranscription('srt', segments, { trimmedSegments: true }).body,
+      formatTimedTranscription('srt', segments).body,
+      'cues are per segment, so the join does not reach SRT'
+    )
+  })
+
   it('formats empty metadata as valid empty responses', () => {
     assert.equal(formatTimedTranscription('srt', []).body, '')
     assert.equal(formatTimedTranscription('vtt', []).body, 'WEBVTT\n')
