@@ -600,7 +600,7 @@ export const ADDON_DIFFUSION = '@qvac/diffusion-cpp' as const
 /** Native addon package for music and audio generation (GGML / ACE-Step) */
 export const ADDON_AUDIOGEN = '@qvac/audiogen-ggml' as const
 
-/** Native addon package for vision-language-action inference (SmolVLA / π₀.₅ / GR00T on ggml) */
+/** Native addon package for vision-language-action inference (SmolVLA / π₀.₅ / GR00T / Diffusion Policy on ggml) */
 export const ADDON_VLA = '@qvac/vla-ggml' as const
 
 /** Native addon package for image classification (GGML / MobileNetV3) */

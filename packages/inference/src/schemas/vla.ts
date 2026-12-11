@@ -126,6 +126,15 @@ export const vlaConfigSchema = z.object({
         'load — a tag string, a numeric `cat_id` (0..31), or `{ tag | catId, ' +
         "numCameras }`. Omitted = the GGUF's default embodiment. Rejected by " +
         'the addon for non-GR00T models.'
+    ),
+  centerCrop: z
+    .boolean()
+    .optional()
+    .describe(
+      "Diffusion Policy only: center-crop every frame to the checkpoint's crop " +
+        'ratio (0.95 for UMI) and resize it back, as the UMI encoder does. ' +
+        'Defaults to true, so pass full frames. Set false for frames that are ' +
+        'already cropped. The addon fails the load for any other architecture.'
     )
 })
 
@@ -136,6 +145,14 @@ export type VlaConfig = z.input<typeof vlaConfigSchema>
 // ============================================
 
 export const vlaHparamsSchema = z.object({
+  architecture: z
+    .string()
+    .optional()
+    .describe(
+      "The architecture the GGUF loaded as: `'smolvla'`, `'pi05'`, `'groot'` or " +
+        "`'diffusion_policy'`. Use it to tell models apart where the input-mode " +
+        'fields are not enough. Older addon builds omit it.'
+    ),
   chunkSize: z.number().int().nonnegative(),
   actionDim: z.number().int().nonnegative(),
   maxActionDim: z.number().int().nonnegative(),
@@ -150,6 +167,7 @@ export const vlaHparamsSchema = z.object({
     .describe(
       'Number of camera views the model expects (2 for SmolVLA and GR00T, 3 ' +
         'for π₀.₅). Pass exactly this many preprocessed frames in `images`. ' +
+        'For Diffusion Policy it counts obs frames, one per frame of every camera. ' +
         'Optional for back-compat — older addon builds may omit it.'
     ),
   stateInputMode: z
@@ -250,7 +268,10 @@ export const vlaRunRequestSchema = z.object({
         '(SmolVLA, π₀.₅) it comes from `vlaPreprocessImage(...)` and its length ' +
         'must equal `3 * imgWidth * imgHeight`. For patch-input models (GR00T, ' +
         "`hparams.imageInputMode === 'patches'`) it is a pre-patchified buffer " +
-        'of length `hparams.imagePatchElems`.'
+        'of length `hparams.imagePatchElems`. Diffusion Policy takes one ' +
+        'buffer per obs frame, camera-major and oldest first: a ' +
+        '`3 * visionImageSize * visionImageSize` CHW frame in `[0, 1]` with no ' +
+        'letterbox, so `vlaPreprocessImage` does not fit it.'
     ),
   imgWidth: z.number().int().positive(),
   imgHeight: z.number().int().positive(),
@@ -260,21 +281,26 @@ export const vlaRunRequestSchema = z.object({
       '`vlaPadState(state, hparams.maxStateDim)` to zero-pad. For ' +
       "discrete-state models (π₀.₅, `stateInputMode: 'discrete'`) the state " +
       'is tokenised into the prompt and this buffer is ignored — encode an ' +
-      'empty `Float32Array(0)` (which is the empty string).'
+      'empty `Float32Array(0)` (which is the empty string). Diffusion Policy ' +
+      'takes exactly `hparams.maxStateDim` unnormalised floats, with no padding.'
   ),
-  tokens: base64String()
-    .min(1)
-    .describe('Base64-encoded `Int32Array` of length `hparams.tokenizerMaxLength`.'),
-  mask: base64String()
-    .min(1)
-    .describe('Base64-encoded `Uint8Array` of length `hparams.tokenizerMaxLength`.'),
+  tokens: base64String().describe(
+    'Base64-encoded `Int32Array` of length `hparams.tokenizerMaxLength`. ' +
+      'Diffusion Policy takes no instruction and reports a length of 0, so ' +
+      'encode an empty `Int32Array(0)`.'
+  ),
+  mask: base64String().describe(
+    'Base64-encoded `Uint8Array` of length `hparams.tokenizerMaxLength`, ' +
+      'empty for Diffusion Policy.'
+  ),
   noise: base64String()
     .min(1)
     .optional()
     .describe(
       'Optional base64-encoded `Float32Array` of length ' +
-        '`hparams.chunkSize * hparams.maxActionDim`. When omitted the addon ' +
-        'samples its own prior.'
+        '`hparams.chunkSize * hparams.maxActionDim`. Only SmolVLA samples its ' +
+        'own prior when it is omitted. Diffusion Policy, π₀.₅ and GR00T ' +
+        'reject a run without it.'
     )
 })
 

@@ -41,6 +41,7 @@ Supported model families:
 - **[π₀.₅ (pi05)](https://www.physicalintelligence.company/blog/pi05)**: single all-in-one `*.gguf` file. Expects **`vlaHparams().numCameras` camera views** (3 for `PI05_BASE_Q_AGGRESSIVE`) and a **discrete** robot state tokenized into the language prompt instead of a state buffer; the `noise` prior is required. Available constant: `PI05_BASE_Q_AGGRESSIVE`.
 - **NVIDIA GR00T N1.7-3B (LIBERO)**: single all-in-one `*.gguf` file converted from the [LIBERO checkpoint](https://huggingface.co/nvidia/GR00T-N1.7-LIBERO). Expects **2 camera views** and **stores a single embodiment row** — `vlaSetEmbodiment()` is rejected. Reports `imageInputMode: "patches"` — each camera view is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, so `vlaPreprocessImage()` does not apply. Uses a **continuous** robot state (pad with `vlaPadState()`); the `noise` prior is required (flow-matching). Available constants: `GROOT_Q8_VF16` (desktop) and `GROOT_Q5_VF16` (mobile). Preferred for LIBERO-only use.
 - **NVIDIA GR00T N1.7-3B (base, multi-embodiment)**: single all-in-one `*.gguf` file converted from the [base checkpoint](https://huggingface.co/nvidia/GR00T-N1.7-3B), carrying **multiple embodiments** — 17 rows shipped (out of up to 32), camera count per embodiment (see [GR00T embodiments](#gr00t-embodiments) below). Same input contract as the LIBERO build: `imageInputMode: "patches"` (each camera view is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, so `vlaPreprocessImage()` does not apply), **continuous** robot state (pad with `vlaPadState()`), `noise` prior required (flow-matching). Available constants: `GROOT_MULTI_Q8_VF16` (desktop) and `GROOT_MULTI_Q5_VF16` (mobile).
+- **UMI Diffusion Policy**: single all-in-one `*.gguf` file converted from a UMI checkpoint with the [Diffusion Policy converter](https://github.com/tetherto/qvac/blob/main/packages/vla-ggml/scripts/README-diffusion-policy-converter.md): a CLIP ViT encoder, a 1D U-Net and a DDIM loop. Reports `architecture: "diffusion_policy"`. Takes **no instruction**: `vlaHparams().tokenizerMaxLength` is `0`, so pass empty `tokens` and `mask`. `images` holds one frame per observation step, camera-major and oldest first, `vlaHparams().numCameras` in all. Each frame is a full `3·w·h` plane in `[0, 1]` with no letterbox, so `vlaPreprocessImage()` does not apply. By default the model center-crops every frame; load with `modelConfig: { centerCrop: false }` to pass frames you already cropped (other models reject `centerCrop`). `state` must be exactly `vlaHparams().maxStateDim` values with no padding, and the `noise` prior is required. No registry constant yet: load a local GGUF path.
 
 For models available as constants, see [SDK — Models](/sdk#models).
 
@@ -177,6 +178,28 @@ The example defaults to `GROOT_Q8_VF16` (the LIBERO single-embodiment build), on
 <WrapCode>
 
 ```kotlin file=<rootDir>/packages/sdk-kotlin/examples/src/VlaGroot.kt title="VlaGroot.kt" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>
+
+### Diffusion Policy
+
+The following script loads a Diffusion Policy GGUF from a local path, runs a single inference pass with synthetic inputs (gray frames in `[0, 1]`, a zero state, empty `tokens` and `mask`, and a random `noise` prior), and prints the produced action chunk and timings:
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/vla-diffusion-policy.js title="vla-diffusion-policy.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/vla-diffusion-policy.ts title="vla-diffusion-policy.ts" lineNumbers
 ```
 </WrapCode>
 </Tab>
