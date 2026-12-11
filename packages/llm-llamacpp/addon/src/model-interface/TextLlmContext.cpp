@@ -364,10 +364,9 @@ void TextLlmContext::tokenizeChat(
   }
   applyReasoningEffort(
       reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
-  // A template whose answer opens a block before the JSON builds the
-  // response-format grammar itself; see `templateFramesResponseFormat`.
-  if (renderOverrides_.jsonSchema &&
-      templateFramesResponseFormat(tmpls_.get())) {
+  // Inkling's answer opens a block before the JSON, so its template builds
+  // the response-format grammar; see `isInklingTemplate`.
+  if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
     inputs.json_schema = *renderOverrides_.jsonSchema;
   }
 

@@ -111,7 +111,7 @@ constexpr const char* INKLING_CONTENT_TEXT = "<|content_text|>";
 constexpr const char* INKLING_END_MESSAGE = "<|end_message|>";
 } // namespace
 
-bool templateFramesResponseFormat(const struct common_chat_templates* tmpls) {
+bool isInklingTemplate(const struct common_chat_templates* tmpls) {
   if (tmpls == nullptr) {
     return false;
   }
@@ -479,7 +479,7 @@ void applyReasoningEffort(
 namespace {
 
 // Marks a render that was given the request's `json_schema`. With thinking
-// off, an Inkling grammar is replaced by `textBlockResponseGrammar`: fabric's
+// off, an Inkling grammar is replaced by `inklingTextBlockGrammar`: fabric's
 // admits thinking blocks before the text block, and Inkling thinks even when
 // the template is told not to, so it spends `predict` on thinking and never
 // reaches the JSON. A zero reasoning cap does not help either: the model
@@ -489,11 +489,11 @@ void markResponseFormat(
     const common_chat_templates_inputs& inputs) {
   out.responseFormatRendered = inputs.use_jinja && !inputs.json_schema.empty();
   if (out.responseFormatRendered && !inputs.enable_thinking &&
-      templateFramesResponseFormat(tmpls)) {
+      isInklingTemplate(tmpls)) {
     // fabric's render already converted this schema, so a throw here is not
     // expected; keep fabric's grammar rather than fail a render that worked.
     try {
-      out.grammar = textBlockResponseGrammar(inputs.json_schema);
+      out.grammar = inklingTextBlockGrammar(inputs.json_schema);
       out.grammarLazy = false;
       out.grammarTriggers.clear();
     } catch (const std::exception& e) {
@@ -509,7 +509,7 @@ void markResponseFormat(
 
 } // namespace
 
-std::string textBlockResponseGrammar(const std::string& jsonSchema) {
+std::string inklingTextBlockGrammar(const std::string& jsonSchema) {
   // `json_schema_to_grammar` is what the bare OUTPUT_FORMAT grammar is built
   // from, so it is exported on every platform; fabric's `build_grammar` and
   // `gbnf_format_literal` are not (the linux-x64 prebuild leaves them out).
@@ -1271,7 +1271,7 @@ bool configureTemplateDerivedSampling(
   next.preserved_tokens.clear();
 
   // The template built the response-format grammar for the request's
-  // json_schema (see `templateFramesResponseFormat`): it replaces the bare
+  // json_schema (see `isInklingTemplate`): it replaces the bare
   // OUTPUT_FORMAT grammar `applyGenerationOverridesToSampling` installed, so
   // the answer may open its block before the JSON. Eager only: a lazy
   // response-format grammar would leave the schema unenforced.

@@ -726,13 +726,13 @@ TEST_F(ChatTemplateUtilsTest, TemplateFramesResponseFormatOnlyForInkling) {
   common_chat_templates_ptr inkling =
       common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
   ASSERT_NE(inkling, nullptr);
-  EXPECT_TRUE(templateFramesResponseFormat(inkling.get()));
+  EXPECT_TRUE(isInklingTemplate(inkling.get()));
 
   common_chat_templates_ptr qwen = common_chat_templates_init(
       nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
   ASSERT_NE(qwen, nullptr);
-  EXPECT_FALSE(templateFramesResponseFormat(qwen.get()));
-  EXPECT_FALSE(templateFramesResponseFormat(nullptr));
+  EXPECT_FALSE(isInklingTemplate(qwen.get()));
+  EXPECT_FALSE(isInklingTemplate(nullptr));
 }
 
 // The template's response-format grammar must let the answer open its text
@@ -769,7 +769,7 @@ TEST_F(
   const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
 
   EXPECT_TRUE(rendered.responseFormatRendered);
-  EXPECT_EQ(rendered.grammar, textBlockResponseGrammar(TITLE_SCHEMA));
+  EXPECT_EQ(rendered.grammar, inklingTextBlockGrammar(TITLE_SCHEMA));
   EXPECT_EQ(rendered.grammar.find("<|content_thinking|>"), std::string::npos)
       << rendered.grammar;
   EXPECT_NE(

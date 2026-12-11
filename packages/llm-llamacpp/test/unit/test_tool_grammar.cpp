@@ -28,7 +28,12 @@
 #include "utils/ChatTemplateUtils.hpp"
 
 namespace fs = std::filesystem;
-using qvac_lib_inference_addon_llama::utils::textBlockResponseGrammar;
+using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
+using qvac_lib_inference_addon_llama::utils::getPrompt;
+using qvac_lib_inference_addon_llama::utils::inklingTextBlockGrammar;
+using qvac_lib_inference_addon_llama::utils::isInklingTemplate;
+using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
+using qvac_lib_inference_addon_llama::utils::Tokenizer;
 
 namespace {
 
@@ -750,7 +755,7 @@ TEST_F(
     GTEST_SKIP() << qwen3Model_.missingMessage();
   }
   auto model = createModel();
-  const std::string gbnf = textBlockResponseGrammar(
+  const std::string gbnf = inklingTextBlockGrammar(
       R"({"type":"object","properties":{"title":)"
       R"({"type":"string"}},"required":["title"]})");
   const std::string open = "<|message_model|><|content_text|>";
@@ -775,6 +780,71 @@ TEST_F(
       << "the schema must still constrain the JSON";
   EXPECT_FALSE(checkGrammar(vocab(*model), gbnf, R"({"title": "x"})").accepted)
       << "the JSON must sit inside the text block";
+}
+
+// Inkling 1's prompt ends with the first `<|message_model|>`, so the addon
+// hands that header to the sampler as the grammar prefill. The grammar must
+// accept the header from the prompt followed by the reply, with thinking off
+// (the addon's grammar) and on (fabric's). A minimal Inkling 1 template: the
+// markers fabric detects, plus the generation prompt Inkling 1 renders.
+TEST_F(ToolGrammarModelTest, InklingOneGrammarAcceptsReplyAfterPromptHeader) {
+  if (!hasQwen3Model()) {
+    GTEST_SKIP() << qwen3Model_.missingMessage();
+  }
+  auto model = createModel();
+  const llama_vocab* qwenVocab = vocab(*model);
+  const Tokenizer tokenize = [qwenVocab](const std::string& text) {
+    return common_tokenize(qwenVocab, text, false, true);
+  };
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr,
+      "{%- for m in messages -%}"
+      "{%- if m.role == 'user' -%}<|message_user|>"
+      "{%- else -%}<|message_model|>{%- endif -%}"
+      "{%- if m.content is string -%}"
+      "<|content_text|>{{ m.content }}<|end_message|>"
+      "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+      "{%- endfor -%}"
+      "{%- if add_generation_prompt -%}<|message_model|>{%- endif -%}");
+  ASSERT_NE(tmpls, nullptr);
+  ASSERT_TRUE(isInklingTemplate(tmpls.get()));
+
+  for (const bool thinking : {false, true}) {
+    common_chat_templates_inputs inputs;
+    inputs.use_jinja = true;
+    inputs.enable_thinking = thinking;
+    inputs.add_generation_prompt = true;
+    inputs.messages = {common_chat_msg{
+        /* role = */ "user",
+        /* content = */ "Name this chat",
+    }};
+    inputs.json_schema =
+        R"({"type":"object","properties":{"title":{"type":"string"}},)"
+        R"("required":["title"]})";
+    const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+    ASSERT_EQ(rendered.generationPrompt, "<|message_model|>")
+        << "thinking=" << thinking;
+
+    // A json_schema request after `applyGenerationOverridesToSampling`.
+    common_params params;
+    params.reasoning_budget = thinking ? -1 : 0;
+    params.sampling.grammar =
+        common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, "root ::= \"{}\"");
+    configureTemplateDerivedSampling(
+        params, tokenize, rendered, /* toolsRequested = */ false, std::nullopt);
+    EXPECT_EQ(params.sampling.generation_prompt, "<|message_model|>")
+        << "thinking=" << thinking;
+
+    const GrammarVerdict verdict = checkGrammar(
+        qwenVocab,
+        params.sampling.grammar.grammar,
+        params.sampling.generation_prompt +
+            R"(<|content_text|>{"title": "Naming a chat"}<|end_message|>)");
+    EXPECT_TRUE(verdict.accepted)
+        << "thinking=" << thinking
+        << " rejected after: " << verdict.acceptedPrefix << "\n\ngrammar:\n"
+        << params.sampling.grammar.grammar;
+  }
 }
 
 // OpenAI-shaped history leaves `content` null or absent on an assistant turn
