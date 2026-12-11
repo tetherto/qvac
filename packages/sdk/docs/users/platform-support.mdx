@@ -204,6 +204,7 @@ QVAC's native runtime ships as one package per host, such as `@qvac/fabric-linux
 
 - **Desktop:** the platform packages are optional dependencies, and your package manager installs the one that matches your OS and CPU. Installs with `--omit=optional` skip it, so the app fails at startup, not at install.
 - **Mobile:** no package manager picks a mobile package on its own, so your app declares it as a direct dependency. The Expo plugin's `installMissingPrebuilds` option adds it for you with npm 7+, pnpm, bun, or Yarn Berry (2+); it refuses Yarn Classic (v1). See [Expo setup](/sdk/js-ts-sdk#expo).
+- **One fabric minor per app:** every native addon in one process must resolve the same `@qvac/fabric` minor. SDK 0.27 uses the fabric 0.38 addon set, so upgrade the addons together. Mobile apps declare `@qvac/fabric-android-arm64` and `@qvac/fabric-ios` at `0.38.0`, and `@qvac/turbovec-ggml` at `^0.12.0`. Remote RPC servers need `@qvac/ggml-rpc-server` 0.15.0 or later; see [RPC servers](/sdk/p2p-capabilities/rpc-servers).
 
 ## Known limits
 
@@ -216,4 +217,4 @@ QVAC's native runtime ships as one package per host, such as `@qvac/fabric-linux
 
 ## Check your setup
 
-Run `qvac doctor` to check the current host, the toolchains for your deploy targets, and the `@qvac/sdk` install in your project. See [`qvac doctor`](/cli#qvac-doctor) for every check and its output.
+Run `qvac-sdk doctor` to check the current host, the toolchains for your deploy targets, and the `@qvac/sdk` install in your project. See [`qvac-sdk doctor`](/cli#qvac-sdk-doctor) for every check and its output.
