@@ -226,15 +226,18 @@ test('buildFinalFromEvents: assistantReasoning leaves out a block left open by c
   const markup =
     '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
 
+  // The captured thinking of the open block holds the call markup and the
+  // answer promoted out of it, so it is not sent back either.
   const openCall = buildFinalFromEvents(
     [
-      { type: 'thinkingDelta', seq: 0, text: 'Need weather.' },
+      { type: 'thinkingDelta', seq: 0, text: `Need weather.\n${markup}\nSunny.` },
       { type: 'toolCall', seq: 1, call },
-      done(`<think>\nNeed weather.\n${markup}`)
+      { type: 'contentDelta', seq: 2, text: 'Sunny.' },
+      done(`<think>\nNeed weather.\n${markup}\nSunny.`)
     ],
     new Map()
   )
-  t.is(openCall.final.assistantReasoning, 'Need weather.')
+  t.absent('assistantReasoning' in openCall.final)
 
   const promoted = buildFinalFromEvents(
     [

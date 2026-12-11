@@ -7,7 +7,11 @@ import type {
   ToolCall,
   ToolCallError
 } from '@/schemas/index'
-import { extractAssistantReasoning, normalizeAssistantCacheContent } from '@/utils/cache-normalize'
+import {
+  extractAssistantReasoning,
+  hasRawReasoningMarkup,
+  normalizeAssistantCacheContent
+} from '@/utils/cache-normalize'
 import { attachHandlersToToolCalls, type ToolHandlerMap } from '@/utils/tool-helpers'
 
 export type AggregatedEvents = {
@@ -112,12 +116,14 @@ export function buildFinalFromEvents(
   // A turn that ends inside an open `<think>` has its calls or its answer in
   // that block (the answer is promoted to content, without its tag), so only
   // closed blocks count. Without captureThinking the content keeps the tag.
+  // Captured thinking is only a fallback for formats the raw text cannot
+  // give: for an open block it also holds the call markup and the answer.
   const madeCalls = attachedToolCalls.length > 0
   const promotedAnswer =
     cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
   const assistantReasoning =
     extractAssistantReasoning(fullText, madeCalls || promotedAnswer) ||
-    (promotedAnswer ? undefined : thinkingText)
+    (hasRawReasoningMarkup(fullText) ? undefined : thinkingText)
 
   const final: CompletionFinal = {
     contentText,

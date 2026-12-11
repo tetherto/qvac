@@ -108,6 +108,21 @@ test('final.assistantReasoning: an open think block holding calls or the answer 
   )
   t.absent(toolTurn.final.assistantReasoning)
 
+  // With captureThinking, the open block's thinking holds the call markup and
+  // the answer promoted out of it.
+  const markup =
+    '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
+  const capturedCall = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: `Need weather.\n${markup}\nSunny.` },
+      { type: 'toolCall', seq: 1, call },
+      { type: 'contentDelta', seq: 2, text: 'Sunny.' },
+      done(`<think>\nNeed weather.\n${markup}\nSunny.`)
+    ],
+    new Map()
+  )
+  t.absent(capturedCall.final.assistantReasoning)
+
   const promoted = buildFinalFromEvents(
     [
       { type: 'contentDelta', seq: 0, text: 'The capital is Paris.' },

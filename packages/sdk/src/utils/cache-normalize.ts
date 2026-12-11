@@ -59,3 +59,9 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
   }
   return parts.filter(Boolean).join('\n\n')
 }
+
+// Whether the raw turn marks its reasoning in `<think>` or Inkling blocks, so
+// `extractAssistantReasoning` reads all of it from the raw text.
+export function hasRawReasoningMarkup(content: string): boolean {
+  return content.trimStart().startsWith(INKLING_MESSAGE) || /<think>/i.test(content)
+}

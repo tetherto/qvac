@@ -96,6 +96,24 @@ def test_cut_off_turn_keeps_its_open_reasoning():
     assert final.assistant_reasoning == "Still weighing it"
 
 
+def test_open_block_call_turn_sends_no_captured_thinking_back():
+    markup = "<tool_call>\n<function=get_weather>\n</function>\n</tool_call>"
+    raw = f"<think>\nNeed weather.\n{markup}\nSunny."
+    call = SimpleNamespace(
+        id="c1", name="get_weather", arguments=SimpleNamespace(root={}), raw=markup
+    )
+    events = [
+        SimpleNamespace(type="thinkingDelta", text=f"Need weather.\n{markup}\nSunny."),
+        SimpleNamespace(type="toolCall", call=call),
+        SimpleNamespace(type="contentDelta", text="Sunny."),
+        SimpleNamespace(
+            type="completionDone", raw=SimpleNamespace(full_text=raw), stop_reason="eos"
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning is None
+
+
 # ---- run handles ----------------------------------------------------------------
 
 

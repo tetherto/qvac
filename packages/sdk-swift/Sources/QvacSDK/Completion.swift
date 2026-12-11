@@ -715,10 +715,14 @@ func finishCompletion(
     // A turn ending inside an open think block has its calls or its answer
     // there (the answer is promoted to content), so only closed blocks count.
     // Without captureThinking the content keeps the tag, so it was not promoted.
+    // Captured thinking is only a fallback for formats the raw text cannot
+    // give: for an open block it also holds the call markup and the answer.
     let promotedAnswer = cacheable == "" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && text.range(of: "<think>", options: .caseInsensitive) == nil
     let extracted = assistantReasoning(raw, closedOnly: !calls.isEmpty || promotedAnswer)
-    let reasoning = !extracted.isEmpty ? extracted : (promotedAnswer || thinking.isEmpty ? nil : thinking)
+    let rawMarksReasoning = raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage)
+        || raw.range(of: "<think>", options: .caseInsensitive) != nil
+    let reasoning = !extracted.isEmpty ? extracted : (rawMarksReasoning || thinking.isEmpty ? nil : thinking)
     let final = QvacCompletionFinal(
         text: text,
         thinking: thinking.isEmpty ? nil : thinking,

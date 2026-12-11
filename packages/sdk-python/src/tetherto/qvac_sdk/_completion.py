@@ -87,6 +87,12 @@ def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
     return "\n\n".join(part for part in (body.strip() for body in bodies) if part)
 
 
+def _has_raw_reasoning_markup(content: str) -> bool:
+    return content.lstrip().startswith(_INKLING_MESSAGE) or (
+        re.search(r"<think>", content, re.IGNORECASE) is not None
+    )
+
+
 @dataclass
 class ToolCall:
     """One model-requested tool call. `invoke()` runs the caller-registered
@@ -224,6 +230,8 @@ def _fold_events(
     # A turn that ends inside an open think block has its calls or its answer
     # in that block (the answer is promoted to content), so only closed blocks count.
     # Without captureThinking the content keeps the tag, so it was not promoted.
+    # Captured thinking is only a fallback for formats the raw text cannot
+    # give: for an open block it also holds the call markup and the answer.
     promoted_answer = (
         cacheable == ""
         and content_text.strip() != ""
@@ -231,7 +239,7 @@ def _fold_events(
     )
     reasoning = extract_assistant_reasoning(
         full_text, closed_only=bool(tool_calls) or promoted_answer
-    ) or (None if promoted_answer else thinking_text)
+    ) or (None if _has_raw_reasoning_markup(full_text) else thinking_text)
     final = CompletionFinal(
         content_text=content_text,
         thinking_text=thinking_text or None,

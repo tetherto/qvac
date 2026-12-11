@@ -523,10 +523,14 @@ private fun finishCompletion(
     // A turn that ends inside an open think block has its calls or its answer
     // in that block (the answer is promoted to content), so only closed blocks count.
     // Without captureThinking the content keeps the tag, so it was not promoted.
+    // Captured thinking is only a fallback for formats the raw text cannot
+    // give: for an open block it also holds the call markup and the answer.
     val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
+    val rawMarksReasoning = raw.trimStart().startsWith("<|message_model|>") ||
+        raw.contains("<think>", ignoreCase = true)
     val reasoning = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
-        ?: thinking.takeUnless { promotedAnswer }
+        ?: thinking.takeUnless { rawMarksReasoning }
     val final = QvacCompletionFinal(
         text = text,
         thinking = thinking,
