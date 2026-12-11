@@ -152,13 +152,10 @@ test('destroying or aborting one stream leaves the session and its connection wo
   const call = await duplex({ type: 'loggingStream', id: 'echo' }, asSession(record))
   const responses = call.responseStream[Symbol.asyncIterator]()
   await within(responses.next(), 2000, 'the first echoed chunk')
-  const pending = failureOf(responses.next())
+  const pending = responses.next()
   call.responseStream.destroy()
   const destroyed = await within(pending, 2000, 'the read pending on the destroyed stream')
-  t.absent(
-    destroyed instanceof EndpointConnectionLostError,
-    'the destroyed stream does not report a lost connection'
-  )
+  t.ok(destroyed.done, 'the destroyed stream ends without an error, not with a lost connection')
   t.is(record.ended, undefined, 'the session has not ended')
   t.is((await session.heartbeat()).type, 'heartbeat', 'a later call runs')
 

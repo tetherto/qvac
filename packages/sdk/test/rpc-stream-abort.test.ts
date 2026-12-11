@@ -223,6 +223,45 @@ for (const profiled of [false, true]) {
     t.is(await nextReport(), 'closed:duplex', 'the worker sees the other session closed')
   })
 
+  test(`destroying a duplex session inside its for await body ends the loop (profiling=${profiled})`, async function (t) {
+    t.timeout(30_000)
+    const { duplex } = await load()
+    const { getWorkerLifeSignal } = await import('#rpc')
+
+    const session = await duplex(
+      { type: 'loggingStream', id: 'duplex' },
+      { profiling: { enabled: profiled } }
+    )
+    t.is(await nextReport(), 'opened:duplex', 'the worker holds the session open')
+    const lifeSignal = getWorkerLifeSignal()
+
+    let chunks = 0
+    const loop = (async () => {
+      for await (const chunk of session.responseStream) {
+        chunks++
+        t.ok(chunk.toString().includes('loggingStream'), 'the worker echoes the request back')
+        // No read is pending here: the loop pulls again only after this body.
+        session.requestStream.destroy()
+        session.responseStream.destroy()
+      }
+    })()
+
+    const result = await within(
+      loop.catch((error: unknown) => error),
+      2000,
+      'the loop did not end after destroy()'
+    )
+    t.is(
+      result,
+      undefined,
+      `the next pull is done, without an error; got ${describeOutcome(result)}`
+    )
+    t.is(chunks, 1, 'no chunk arrives after destroy()')
+    t.is(await nextReport(), 'closed:duplex', 'the worker sees the session closed')
+    t.is(getWorkerLifeSignal(), lifeSignal, 'the worker is the same one')
+    t.absent(lifeSignal?.aborted, 'the worker is not stopped')
+  })
+
   for (const afterFirst of [false, true]) {
     test(`stream timeout closes a stalled ${afterFirst ? 'later' : 'first'} read (profiling=${profiled})`, async function (t) {
       t.timeout(10_000)
