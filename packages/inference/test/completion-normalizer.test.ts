@@ -2935,3 +2935,31 @@ test('logprobs: a token held back in part is scored once, with its first text', 
     ]
   )
 })
+
+test('logprobs: a buffered JSON reply keeps the score of every token', (t) => {
+  const tokens = ['{"arguments":"', 'a', 'b', 'cd', 'abcd', '"}']
+  t.alike(
+    scoredRun(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      }),
+      tokens
+    ),
+    [[tokens.join(''), tokens]]
+  )
+})
+
+test('logprobs: a long buffered JSON reply is scored in linear time', (t) => {
+  const tokens = ['{"arguments":"']
+  for (let i = 0; i < 20_000; i++) tokens.push(` w${i}`)
+  tokens.push('"}')
+  const started = Date.now()
+  const deltas = scoredRun(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL], toolDialect: 'hermes' }),
+    tokens
+  )
+  t.ok(Date.now() - started < 1000, 'linear in the reply length')
+  t.alike(deltas, [[tokens.join(''), tokens]])
+})
