@@ -115,8 +115,9 @@ project in front of you.
 ### Resolve the line before you read
 
 1. **Read the installed version from the project**, not from this site:
-   `package.json` and the lockfile for `@qvac/sdk` or `@qvac/cli`. Keep the
-   major and minor, drop the patch — `0.16.3` is `v0.16`.
+   `package.json` and the lockfile for `@qvac/sdk` or `@qvac/sdk-tools`
+   (`@qvac/cli` before SDK 0.27). Keep the major and minor, drop the patch —
+   `0.16.3` is `v0.16`.
 2. **Fetch `/{collection}/versions.json`.** It names every published line and
    marks which one is current.
 3. **Take the line whose `version` matches.** Read its `index` for a page list,
@@ -128,7 +129,7 @@ switcher at the top of the sidebar.
 ### The current line carries no version in its URL
 
 The current line is served at `/sdk/…`; every older line carries its own
-segment, `/sdk/v0.24/…`. Cite the URL of the line you actually read.
+segment, `/sdk/v0.26/…`. Cite the URL of the line you actually read.
 
 ### When no line matches
 
