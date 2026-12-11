@@ -24,8 +24,12 @@ set(TEST_SOURCES
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
   megaloc_test.cpp
   cleanpose_test.cpp
+  rtmdet_masks_test.cpp
   bridgedepth_test.cpp
   footprint_test.cpp
   fit_test.cpp
