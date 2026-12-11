@@ -247,7 +247,7 @@ Relevant options are summarized below; run `qvac serve --help` for the exact gen
 
 ### CORS
 
-CORS is disabled unless trusted origins are supplied through repeatable `--cors-origin` flags or `serve.cors.origins` in `qvac.config.*`, or `--docs` adds its same-port loopback defaults. Origins must be exact HTTP(S) origins without credentials, paths, queries, or fragments. Wildcard (`*`) access is not supported.
+CORS is disabled unless trusted origins are supplied through repeatable `--cors-origin` flags or `serve.cors.origins` in `qvac.config.*`, or `--docs` adds its same-port loopback defaults. Origins must be exact HTTP(S) origins, or extension and webview origins such as `chrome-extension://<id>`, without credentials, paths, queries, or fragments. Wildcard (`*`) access is not supported.
 
 ```bash
 qvac serve --openai \
@@ -264,6 +264,20 @@ qvac serve --openai --cors
 # After
 qvac serve --openai --cors --cors-origin https://app.example.com
 ```
+
+### Browser origins
+
+CORS controls whether a page can read a response, not whether the request runs. A form or multipart `POST` from any page reaches the server without a preflight. The server therefore refuses every `POST` and `DELETE`, every admin route and every WebSocket upgrade whose `Origin` header is outside `--cors-origin` / `serve.cors.origins` (plus the `--docs` loopback origins) with `403 origin_not_allowed`. `GET` routes that start work are checked the same way:
+
+- `GET /qvac/v1/vla/models/:model` loads the model when it is not loaded yet.
+- `GET /v1/videos/:id/content` transcodes and caches the MP4.
+- `GET /qvac/v1/audio/generations/:id/content` and `GET /qvac/v1/audio/edits/:id/content` transcode the audio.
+- `GET /v1/vector_stores/:id/files` and `GET /v1/vector_stores/:id/files/:file_id` load the embedding model to migrate an older store.
+- `GET /qvac/v1/registry/models` and `GET /qvac/v1/registry/models/lookup` connect to the registry over P2P on first use.
+
+Other `GET` requests are not checked. A browser leaves out `Origin` on a cross-site link or `<img>` request, so a request without `Origin` is also refused when its `Sec-Fetch-Site` header is `cross-site` or `same-site`. Clients that send neither header, such as `curl`, the SDKs or agents, are unaffected. Pages the server serves itself, such as Swagger UI under `--docs`, send `Sec-Fetch-Site: same-origin` and are accepted on any host. With `--allow-any-host` that rule is off, because a DNS-rebinding page is also same-origin: add the page's origin to `--cors-origin` instead.
+
+To call the server from a browser app, add that app's origin with `--cors-origin`. Browser extensions and desktop webviews are listed by their exact origin, such as `--cors-origin chrome-extension://<extension-id>` or `--cors-origin tauri://localhost`. `null` and `file://` origins cannot be listed, since every sandboxed frame or local file shares them. A `<video>` or `<audio>` element on that app sends no `Origin` unless it has `crossorigin="anonymous"`, so add that attribute when it plays content from the routes above.
 
 ### Host header
 
@@ -477,9 +491,8 @@ started with `--enable-admin` (or `"enableAdmin": true` under `serve`).
 `--enable-admin` on a non-loopback `--host` needs `--api-key` or `--api-key-file`;
 `--allow-unauthenticated` does not lift that. The API key is the same one every route uses.
 
-Admin routes also refuse a request whose `Origin` header is outside `--cors-origin` /
-`serve.cors.origins` with `403 origin_not_allowed`, so a web page cannot suspend a local server.
-Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
+Admin routes refuse a browser `Origin` outside the CORS allowlist on every method, `GET` included;
+see [Browser origins](#browser-origins).
 
 While the runtime is `suspending`, `suspended` or `resuming`, every route except
 `GET /qvac/v1/runtime/state`, `GET /qvac/v1/runtime/capabilities`, `suspend` and `resume` answers

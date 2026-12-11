@@ -1,7 +1,7 @@
 {
   "name": "@qvac/classification-ggml",
   "version": "0.46.0",
-  "description": "GGML vision addon for QVAC: image classification, image embeddings, stereo disparity and object pose estimation",
+  "description": "GGML vision addon for QVAC: image classification, image embeddings, stereo disparity, object pose estimation and instance segmentation",
   "addon": true,
   "scripts": {
     "build": "npm run build:ts && npm run build:native",
@@ -17,7 +17,7 @@
     "lint:ts": "eslint \"src/**/*.ts\" --max-warnings=0",
     "lint:ts:fix": "eslint \"src/**/*.ts\" --fix",
     "format": "prettier --write \"**/*.{js,cjs,mjs}\"",
-    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp addon/src/model-interface/mobilenet/ClassificationModel.cpp addon/src/model-interface/ImagePreprocessor.cpp addon/src/model-interface/mobilenet/MobileNetGraph.cpp addon/src/model-interface/megaloc/MegaLocModel.cpp addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp addon/src/model-interface/GgmlBackend.cpp addon/src/model-interface/ModelFootprint.cpp addon/src/model-interface/ModelFit.cpp addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp",
+    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp addon/src/model-interface/mobilenet/ClassificationModel.cpp addon/src/model-interface/ImagePreprocessor.cpp addon/src/model-interface/mobilenet/MobileNetGraph.cpp addon/src/model-interface/megaloc/MegaLocModel.cpp addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp addon/src/model-interface/GgmlBackend.cpp addon/src/model-interface/ModelFootprint.cpp addon/src/model-interface/ModelFit.cpp addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp addon/src/model-interface/cleanpose/CleanPoseHead.cpp addon/src/model-interface/cleanpose/CleanPoseModel.cpp addon/src/model-interface/cleanpose/CleanPosePoints.cpp addon/src/model-interface/cleanpose/CleanPoseRgb.cpp addon/src/model-interface/rtmdet/RtmDetGraph.cpp addon/src/model-interface/rtmdet/RtmDetMasks.cpp addon/src/model-interface/rtmdet/RtmDetModel.cpp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run test:types && npm run test:package && npm run test:integration",
     "test:package": "node --test test/package/package-contract.test.js",
@@ -58,6 +58,8 @@
     "bridgedepth.d.ts",
     "cleanpose.js",
     "cleanpose.d.ts",
+    "rtmdet-ins.js",
+    "rtmdet-ins.d.ts",
     "ggml-model.js",
     "ggml-model.d.ts",
     "fit.js",
@@ -65,6 +67,7 @@
     "scripts/convert-megaloc.py",
     "scripts/convert-bridgedepth.py",
     "scripts/convert-cleanpose.py",
+    "scripts/convert-rtmdet-ins.py",
     "LICENSE-MegaLoc",
     "LICENSE-BridgeDepth",
     "LICENSE-CleanPose",
@@ -81,6 +84,7 @@
     "docs/bridgedepth.md",
     "docs/cleanpose-conversion.md",
     "docs/cleanpose.md",
+    "docs/rtmdet-ins-conversion.md",
     "!test/mobile/testAssets/megaloc-*",
     "!test/mobile/testAssets/bridgedepth-*"
   ],

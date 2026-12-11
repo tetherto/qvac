@@ -7,6 +7,7 @@ import { createJobHandler, exclusiveRunQueue, type JobHandler } from "@qvac/infe
 import { MegaLoc } from "./megaloc";
 export { MegaLoc, type MegaLocOptions, type ImageEmbeddingOptions, type MegaLocRuntimeStats } from "./megaloc";
 import { BridgeDepth } from "./bridgedepth";
+import { RtmDetIns } from "./rtmdet-ins";
 import { CleanPose } from "./cleanpose";
 export { CleanPose, type CleanPoseInput, type CleanPoseResult } from "./cleanpose";
 import { assessFit } from "./fit";
@@ -26,6 +27,12 @@ export {
   type DisparityResult,
   type BridgeDepthRuntimeStats,
 } from "./bridgedepth";
+export {
+  RtmDetIns,
+  type SegmentationOptions,
+  type SegmentationResult,
+  type SegmentedInstance,
+} from "./rtmdet-ins";
 import {
   ClassificationInterface,
   mapAddonEvent,
@@ -338,12 +345,14 @@ const cjsExports = ImageClassifier as typeof ImageClassifier & {
   ImageClassifier?: typeof ImageClassifier;
   MegaLoc?: typeof MegaLoc;
   BridgeDepth?: typeof BridgeDepth;
+  RtmDetIns?: typeof RtmDetIns;
   CleanPose?: typeof CleanPose;
   assessFit?: typeof assessFit;
 };
 cjsExports.ImageClassifier = ImageClassifier;
 cjsExports.MegaLoc = MegaLoc;
 cjsExports.BridgeDepth = BridgeDepth;
+cjsExports.RtmDetIns = RtmDetIns;
 cjsExports.CleanPose = CleanPose;
 cjsExports.assessFit = assessFit;
 module.exports = cjsExports;
