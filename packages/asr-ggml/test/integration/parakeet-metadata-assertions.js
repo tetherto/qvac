@@ -47,6 +47,10 @@ function checkStreamingMetadata(t, outputs) {
     'native chunk indices are preserved'
   )
   t.ok(
+    segments.every((segment, i) => segment.id === i),
+    'streamed segment ids start at 0 and increase by one'
+  )
+  t.ok(
     segments.every((segment) => Number.isFinite(segment.eotConfidence)),
     'segment EOU confidence is preserved, including zero'
   )

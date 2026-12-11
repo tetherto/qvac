@@ -406,18 +406,25 @@ class Calls(
             Wire.requireSuccess(response, "MODEL_LOAD_FAILED")
             return mapOf("modelId" to (response["modelId"] ?: params["modelId"]))
         }
-        if (params["withProgress"] != true) return mapOf("modelId" to resources.loadModel(params))
-
         val args = resources.loadArgs(params)
-        val request = mapOf(
-            "type" to "loadModel",
-            "modelSrc" to args.src,
-            "modelName" to args.name,
-            "modelType" to args.type,
-            "modelConfig" to args.config,
-            "withProgress" to true,
-            "requestId" to (args.requestId ?: Wire.requestId()),
-        )
+        val withProgress = params["withProgress"] == true
+        // The constant-and-source load API sends no hash, so a descriptor's hash goes on the wire.
+        if (!withProgress && args.sha256Checksum == null) return mapOf("modelId" to resources.loadModel(params))
+
+        val request = buildMap {
+            put("type", "loadModel")
+            put("modelSrc", args.src)
+            put("modelName", args.name)
+            put("modelType", args.type)
+            put("modelConfig", args.config)
+            args.sha256Checksum?.let { put("sha256Checksum", it) }
+            put("withProgress", withProgress)
+            put("requestId", args.requestId ?: Wire.requestId())
+        }
+        if (!withProgress) {
+            val response = Wire.requireSuccess(wire.send(request), "MODEL_LOAD_FAILED")
+            return mapOf("modelId" to response["modelId"])
+        }
         val progress = mutableListOf<Any?>()
         var modelId: Any? = null
         wire.stream(request).collect { frame ->
@@ -480,6 +487,9 @@ class Calls(
         val request = buildMap {
             put("type", "downloadAsset")
             put("assetSrc", (source as? Map<*, *>)?.get("src") ?: source)
+            (source as? Map<*, *>)?.get("sha256Checksum")?.toString()?.takeIf { it.isNotEmpty() }?.let {
+                put("sha256Checksum", it)
+            }
             put("withProgress", false)
             put("seed", params["seed"] ?: false)
             put("requestId", params["requestId"] ?: Wire.requestId())

@@ -34,8 +34,10 @@ import {
   modelSrcInputSchema,
   modelInputToSrcSchema,
   modelInputToNameSchema,
+  modelInputChecksum,
   MODEL_SOURCE_URI_HINT,
-  type ModelDescriptor
+  type ModelDescriptor,
+  type ModelSrcInput
 } from './model-src-utils'
 import {
   llmModelTypeSchema,
@@ -324,13 +326,16 @@ export const loadModelOptionsSchema = loadModelOptionsBaseSchema.transform((data
 // this into each transform so a new one is added in a single place, not copied
 // across every model type.
 function optionalRequestFields(data: {
+  modelSrc?: ModelSrcInput | undefined
   fallbackSrc?: string | undefined
   requireHttpChecksum?: boolean | undefined
   requireSecureTransport?: boolean | undefined
   modelFitPolicy?: ModelFitPolicy | undefined
   requestId?: string | undefined
 }) {
+  const sha256Checksum = modelInputChecksum(data.modelSrc)
   return {
+    ...(sha256Checksum !== undefined && { sha256Checksum }),
     ...(data.fallbackSrc !== undefined && { fallbackSrc: data.fallbackSrc }),
     ...(data.requireHttpChecksum !== undefined && {
       requireHttpChecksum: data.requireHttpChecksum
@@ -685,6 +690,10 @@ const commonModelConfigSchema = z
     modelName: z.string().optional(),
     withProgress: z.boolean().optional(),
     seed: z.boolean().optional(),
+    sha256Checksum: z
+      .string()
+      .optional()
+      .describe("The model descriptor's sha256Checksum, checked against the resolved file."),
     fallbackSrc: z
       .string()
       .optional()
@@ -695,7 +704,7 @@ const commonModelConfigSchema = z
       .boolean()
       .optional()
       .describe(
-        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
+        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no sha256Checksum instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
       ),
     requireSecureTransport: z
       .boolean()

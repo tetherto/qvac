@@ -184,6 +184,31 @@ import Testing
 
         #expect(texts == [.text("one"), .text("two")])
     }
+
+    @Test(.timeLimit(.minutes(1))) func closesTheSessionWhenTheLoopIsLeft() async throws {
+        let transport = OpenReplyTransport(frames: [#"{"type":"transcribeStream","text":"one"}"#])
+        let session = QvacClient(transport: transport).speech.transcribeSession(modelId: "w1")
+        try session.write(Data([1]))
+
+        for try await _ in session { break }
+
+        try #require(throws: QvacFeatureError.self) { try session.write(Data([2])) }
+        #expect(await transport.input.value == [Data([1])])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func throwsWhenTheLoopsTaskIsCancelled() async throws {
+        let transport = OpenReplyTransport(frames: [#"{"type":"transcribeStream","text":"one"}"#])
+        let session = QvacClient(transport: transport).speech.transcribeSession(modelId: "w1")
+        let (received, signal) = AsyncStream<Void>.makeStream()
+        let loop = Task {
+            for try await _ in session { signal.yield() }
+        }
+
+        for await _ in received { break }
+        loop.cancel()
+
+        await #expect(throws: CancellationError.self) { try await loop.value }
+    }
 }
 
 /// Answers a two-way call with `frames` and keeps its reply stream open, as a

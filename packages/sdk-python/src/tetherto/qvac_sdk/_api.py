@@ -52,6 +52,7 @@ from .model_types import (
     assert_model_src_matches_model_type,
     infer_model_type_from_model_src,
     is_model_type_alias,
+    model_src_checksum,
     model_src_to_fit_wire,
     model_src_to_wire,
     normalize_model_type,
@@ -217,7 +218,8 @@ async def load_model(
     """Ergonomic loadModel mirroring JS's `client/api/load-model.ts`:
 
     - `model_src` accepts a plain string, a `tetherto.qvac_sdk.models` ModelConstant, or a
-      descriptor dict; the wire gets the descriptor's `src` string.
+      descriptor dict; the wire gets the descriptor's `src` string, and its
+      `sha256Checksum`, which the worker checks the resolved file against.
     - `model_type` may be omitted when it's inferable from the descriptor's
       engine/addon (raises ModelTypeRequiredError otherwise), accepts
       deprecated aliases ("llm", "whisper", ...) with a DeprecationWarning,
@@ -268,6 +270,9 @@ async def load_model(
         payload["modelSrc"] = (
             model_src_to_wire(model_src) if model_src is not None else ""
         )
+        checksum = model_src_checksum(model_src)
+        if checksum is not None:
+            payload["sha256Checksum"] = checksum
         payload["modelType"] = resolved_type
         payload["requestId"] = (
             request_id if request_id is not None else generate_client_request_id()
