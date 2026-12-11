@@ -47,7 +47,7 @@ sequenceDiagram
     JS-->>App: load() resolves
 ```
 
-This path is shared by `GGMLBert`, `LayaDecisions` and `Reranker`.
+This path is shared by `GGMLBert` and `Reranker`.
 The reranker also checks shard headers for its classifier tensors; the shard
 count comes from the bounded GGUF header, never from the filename.
 
