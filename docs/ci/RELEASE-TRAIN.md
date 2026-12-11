@@ -131,7 +131,7 @@ native addon's copy has no prebuilds, so the train never links one (see
 
    The pin lands on the commit the packages publish from, with the API summary
    the release PR regenerated, and a release PR that is never merged opens no
-   pin PR. If the workflow did not run, dispatch it with the train branch.
+   pin PR. If the workflow did not run, dispatch it from `main` with the train branch.
    Report the PR's URL. The workflow builds the site
    with the new pins before it opens the PR, tags each pinned commit so it
    outlives the train branch, and opens the PR as the docs pin GitHub App, so

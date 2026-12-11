@@ -18,7 +18,6 @@
  * - its line is pinned elsewhere: the pin moves to `<ref>@<commit>` when the
  *   ref is a later patch branch, or when any declared path changed between the
  *   two commits;
- * - its line is held in place: nothing is pinned, and the run says why;
  * - its version is not the one the branch releases while its line is pinned to
  *   another branch: nothing moves. Reading a branch before its bump as a
  *   release of the previous version would move that line onto the new branch.
@@ -28,16 +27,20 @@
  * when nothing moves. Under GitHub Actions it writes `moved=<count>` and
  * `tags=<names>` to `$GITHUB_OUTPUT`: one tag per line it declares or moves
  * (`pinTag`), which the workflow pushes so the pinned commit outlives its
- * release branch. `--summary` writes a Markdown description of the moves,
+ * release branch, and `objects=<software>@<version>...`: every line whose
+ * object the move calls for, the displaced current line included.
+ *
+ *   bun run scripts/update-pins.ts --object <software>@<version>=<id>...
+ *
+ * records the ids of the objects built for those lines, once they are
+ * packaged (`scripts/build-object.ts`). `--summary` writes a Markdown description of the moves,
  * the body of the pull request that carries them.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { dropCurrencyMarkers } from './lib/line-titles'
 import {
   compareLineVersions,
-  isPinnedLine,
   parseVersionsFile,
   type VersionsFile,
   type VersionsLine,
@@ -64,7 +67,6 @@ export type PinMove =
   | { kind: 'declare'; version: string }
   | { kind: 'move'; version: string; from: { ref: string; sha: string } }
   | { kind: 'unchanged'; version: string; reason: string }
-  | { kind: 'held-in-place'; version: string }
 
 /**
  * The tag that keeps a pinned commit reachable once branch retention deletes
@@ -78,20 +80,27 @@ export function pinTag(packageDir: string, version: string, sha: string): string
 }
 
 /**
- * The folder of the line a declaration pushes down, when that line is still
- * held in place: the in-place current line keeps its folder group,
- * `content/docs/<path>/(vX.Y)/`, until a newer line is declared first, and
- * from then on is served as `vX.Y/`. A pinned line needs no rename: the
- * materializer writes it under whichever folder its position calls for.
+ * The line a declaration pushes down from current, if any: the previous first
+ * line, when a newer one is declared before it. Its object states that it is
+ * the latest, so publishing the new line rebuilds it too.
  */
-export function demotedInPlaceFolder(
-  declaration: VersionsFile,
-  next: VersionsFile,
-): { from: string; to: string } | null {
+export function displacedLine(declaration: VersionsFile, next: VersionsFile): VersionsLine | null {
   const previous = declaration.lines[0]
-  if (!previous || isPinnedLine(previous) || next.lines[0]?.version === previous.version) return null
-  const base = `content/docs${declaration.path}`
-  return { from: `${base}/(${previous.version})`, to: `${base}/${previous.version}` }
+  if (!previous || next.lines[0]?.version === previous.version) return null
+  return previous
+}
+
+/**
+ * Sets the object id of each named line, `<version>` → `<id>`. A line keeps
+ * every other field, so a pin and its object stay one entry.
+ */
+export function withObjectIds(declaration: VersionsFile, ids: Readonly<Record<string, string>>): VersionsFile {
+  const unknown = Object.keys(ids).filter((version) => !declaration.lines.some((line) => line.version === version))
+  if (unknown.length > 0) throw new Error(`${declaration.path} declares no line ${unknown.join(', ')}`)
+  return {
+    ...declaration,
+    lines: declaration.lines.map((line) => (ids[line.version] ? { ...line, object: ids[line.version] } : line)),
+  }
 }
 
 /** The documentation root's package directory: `packages/sdk/docs/users` → `packages/sdk`. */
@@ -179,7 +188,6 @@ export function planPin(declaration: VersionsFile, request: PinRequest): { move:
     nextLines.splice(index === -1 ? lines.length : index, 0, pinned)
     return { move: { kind: 'declare', version }, next: { ...declaration, lines: nextLines } }
   }
-  if (!isPinnedLine(existing)) return { move: { kind: 'held-in-place', version }, next: declaration }
   if (!request.releasesVersion && existing.ref !== request.ref) {
     return { move: { kind: 'unchanged', version, reason: 'not the version this branch releases yet' }, next: declaration }
   }
@@ -229,9 +237,34 @@ function describe(declaration: VersionsFile, move: PinMove, ref: string, sha: st
       return `- ${declaration.package} ${move.version}: pin moved from \`${move.from.ref}\` @ \`${move.from.sha.slice(0, 12)}\` to ${where}.`
     case 'unchanged':
       return `- ${declaration.package} ${move.version}: unchanged (${move.reason}).`
-    case 'held-in-place':
-      return `- ${declaration.package} ${move.version}: still held in place under \`content/docs/\`; pinning it also removes that folder, by hand.`
   }
+}
+
+/**
+ * `--object <software>@<version>=<id>`, repeated: records the ids of objects
+ * built for those lines, the second step of a publication, after the objects
+ * the first step's pins call for have been built and packaged.
+ */
+function setObjectIds(argv: string[]): void {
+  const ids = new Map<string, Record<string, string>>()
+  for (let i = 0; i < argv.length; i += 2) {
+    const match = argv[i] === '--object' ? /^([a-z0-9/-]+)@(v\d+\.\d+)=([0-9a-f]{12,64})$/.exec(argv[i + 1] ?? '') : null
+    if (!match) throw new Error('usage: update-pins.ts --object <software>@<version>=<id>...')
+    const [, slug, version, id] = match
+    ids.set(`/${slug}`, { ...ids.get(`/${slug}`), [version]: id })
+  }
+  for (const file of readdirSync(VERSIONS_DIR).filter((name) => name.endsWith('.json')).sort()) {
+    const full = path.join(VERSIONS_DIR, file)
+    const raw = JSON.parse(readFileSync(full, 'utf-8')) as Record<string, unknown>
+    const declaration = parseVersionsFile(file, raw)
+    const named = ids.get(declaration.path)
+    if (!named) continue
+    ids.delete(declaration.path)
+    const next = withObjectIds(declaration, named)
+    writeFileSync(full, `${JSON.stringify({ ...raw, lines: next.lines }, null, 2)}\n`)
+    console.log(`${declaration.path}: ${Object.entries(named).map(([version, id]) => `${version} → ${id}`).join(', ')}`)
+  }
+  if (ids.size > 0) throw new Error(`no versions file documents ${[...ids.keys()].join(', ')}`)
 }
 
 function parseArgs(argv: string[]): { ref: string; sha: string; packages: string[]; summary: string | null } {
@@ -259,11 +292,14 @@ function parseArgs(argv: string[]): { ref: string; sha: string; packages: string
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv.includes('--object')) {
+  setObjectIds(process.argv.slice(2))
+} else if (import.meta.main) {
   const { ref, sha, packages, summary } = parseArgs(process.argv.slice(2))
   const forkPoint = git('merge-base', 'HEAD', sha)
   const report: string[] = []
   const tags: string[] = []
+  const objects: string[] = []
   let moved = 0
   for (const file of readdirSync(VERSIONS_DIR).filter((name) => name.endsWith('.json')).sort()) {
     const full = path.join(VERSIONS_DIR, file)
@@ -301,15 +337,14 @@ if (import.meta.main) {
       writeFileSync(full, `${JSON.stringify({ ...raw, lines: next.lines }, null, 2)}\n`)
       tags.push(pinTag(packageDir, move.version, sha))
       moved++
-      // The in-place current line stops being current: its folder loses the
-      // group parentheses and its titles their `(latest)` marker, in the same
-      // change as the pin, or the site cannot build the new manifest.
-      const demoted = demotedInPlaceFolder(declaration, next)
-      if (demoted && existsSync(path.join(WEBSITE, demoted.from))) {
-        git('mv', path.join('docs/website', demoted.from), path.join('docs/website', demoted.to))
-        const relabelled = await dropCurrencyMarkers(path.join(WEBSITE, demoted.to))
-        if (relabelled.length > 0) git('add', '--', ...relabelled)
-        report.push(`- ${declaration.package} ${declaration.lines[0].version}: no longer current, its in-place folder renamed to \`${demoted.to}\`.`)
+      const slug = declaration.path.slice(1)
+      objects.push(`${slug}@${move.version}`)
+      // The line pushed down from current is rebuilt, so its object stops
+      // stating that it is the latest.
+      const displaced = displacedLine(declaration, next)
+      if (displaced) {
+        objects.push(`${slug}@${displaced.version}`)
+        report.push(`- ${declaration.package} ${displaced.version}: no longer current; its object is rebuilt.`)
       }
     }
   }
@@ -317,6 +352,10 @@ if (import.meta.main) {
   console.log(body)
   if (summary) writeFileSync(summary, `${body}\n`)
   if (process.env.GITHUB_OUTPUT) {
-    writeFileSync(process.env.GITHUB_OUTPUT, `moved=${moved}\ntags=${tags.join(' ')}\n`, { flag: 'a' })
+    writeFileSync(
+      process.env.GITHUB_OUTPUT,
+      `moved=${moved}\ntags=${tags.join(' ')}\nobjects=${objects.join(' ')}\n`,
+      { flag: 'a' },
+    )
   }
 }

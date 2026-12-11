@@ -7,7 +7,8 @@
  * (network error, timeout, 429, 5xx) are retried before a URL is reported broken.
  *
  * URL set (per QVAC-20429):
- *   1. Every `<loc>` in the live `/sitemap.xml`.
+ *   1. Every page `<loc>` the live `/sitemap.xml` lists. It is a sitemap
+ *      index, so each child sitemap it names is fetched and its pages are read.
  *   2. The Markdown sibling of each sitemap page (`/` -> `/index.md`,
  *      `/quickstart/` -> `/quickstart.md`), mirroring the content-negotiation
  *      mapping in `docs/website/public/_redirects` and the file layout produced
@@ -15,7 +16,8 @@
  *   3. Every literal permanent-redirect (`301`) source in `_redirects`
  *      (placeholder / splat / content-negotiation rules are skipped — they
  *      cannot be probed as a concrete URL).
- *   4. `/llms.txt` and `/llms-full.txt`.
+ *   4. `/llms.txt`. The full corpora are per collection and per line, and
+ *      `/llms-full.txt` only redirects to `/llms.txt`.
  *
  * Requests follow redirects, so a `301` source that ultimately resolves to a
  * live page passes, while one whose target 404s fails. Uses GET (not HEAD):
@@ -47,6 +49,11 @@ const DEFAULT_CONCURRENCY = 10
 const DEFAULT_RETRIES = 2
 const DEFAULT_RETRY_DELAY_MS = 1000
 const USER_AGENT = 'qvac-docs-health-check (+https://github.com/tetherto/qvac)'
+
+/** True for a sitemap index, whose `<loc>`s name sitemaps rather than pages. */
+export function isSitemapIndex (xml) {
+  return typeof xml === 'string' && /<sitemapindex[\s>]/.test(xml)
+}
 
 /** Extract every `<loc>` value from a sitemap XML string. */
 export function parseSitemapLocs (xml) {
@@ -136,7 +143,6 @@ export function buildUrlSet ({ origin, sitemapXml, redirectsText }) {
   }
 
   add(new URL('/llms.txt', origin).toString(), 'llms')
-  add(new URL('/llms-full.txt', origin).toString(), 'llms')
 
   return [...seen.entries()].map(([url, category]) => ({ url, category }))
 }
@@ -371,6 +377,19 @@ async function main () {
   } catch (err) {
     console.error(`error: could not fetch sitemap from ${args.origin}/sitemap.xml (${describeError(err, args.timeoutMs)})`)
     process.exit(1)
+  }
+
+  // The sitemap is an index: the pages are in the sitemaps it names.
+  if (isSitemapIndex(sitemapXml)) {
+    const children = parseSitemapLocs(sitemapXml).map((loc) => rebaseToOrigin(loc, args.origin))
+    try {
+      const texts = await Promise.all(children.map((url) =>
+        fetchText(url, { timeoutMs: args.timeoutMs, onRetry: logFetchRetry(url, args.timeoutMs) })))
+      sitemapXml = texts.join('\n')
+    } catch (err) {
+      console.error(`error: could not fetch a child sitemap of ${args.origin}/sitemap.xml (${describeError(err, args.timeoutMs)})`)
+      process.exit(1)
+    }
   }
 
   const { text: redirectsText, source: redirectsSource } = await loadRedirects(args)

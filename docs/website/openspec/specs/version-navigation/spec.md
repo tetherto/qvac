@@ -66,34 +66,13 @@ Selecting a line SHALL move the reader into that line entirely. The page, the si
 - **WHEN** the reader switches lines on an SDK page
 - **THEN** the destination is an SDK page
 
-### Requirement: Switching is a client-side navigation, not a page reload
-
-Switching lines SHALL be a client-side navigation. The document MUST NOT be reloaded, and the surfaces that do not depend on the line — the navbar, the collection bar, and the sidebar container — MUST persist across the switch rather than being torn down and rebuilt. Only what belongs to the line may change.
-
-#### Scenario: The document is not reloaded
-
-- **WHEN** the reader switches lines
-- **THEN** the browser performs a client-side navigation
-- **AND** no full document load occurs
-
-#### Scenario: The shell persists
-
-- **WHEN** the reader switches lines
-- **THEN** the navbar, the collection bar, and the sidebar container are not remounted
-- **AND** the reader sees no blank or unstyled intermediate state
-
-#### Scenario: The destination is prefetched like any other link
-
-- **WHEN** the switcher's options are presented
-- **THEN** each behaves as a link the router can prefetch, rather than a scripted location assignment
-
 ### Requirement: The equivalent page is resolved by path
 
 Switching lines SHALL land on the page occupying the same path within the target line. Equivalence MUST be positional, so a page that keeps its path across lines is always reachable by switching.
 
 #### Scenario: The same path resolves in the target line
 
-- **WHEN** the reader switches from `/sdk/guides/streaming/` to `v0.18`
+- **WHEN** the reader switches from `/sdk/v0.25/guides/streaming/` to `v0.18`
 - **THEN** the destination is `/sdk/v0.18/guides/streaming/`
 
 #### Scenario: Switching back returns to the origin
@@ -114,15 +93,6 @@ When the path does not exist in the target line, the switcher SHALL land on that
 
 - **WHEN** the fallback is taken
 - **THEN** the destination is the ordinary line index, with no message about the requested page
-
-### Requirement: Navigation between lines is validated at build time
-
-Every switcher destination SHALL be checked at build time. A destination that resolves to neither an existing page nor the target line's index MUST fail the build.
-
-#### Scenario: A broken destination fails the build
-
-- **WHEN** a switcher destination resolves to no published URL
-- **THEN** the build fails and names the source page and target line
 
 ### Requirement: A versioned page labels its release on the breadcrumb row
 
@@ -236,4 +206,37 @@ The check SHALL derive the viewports the label is hidden at from the sidebar in 
 
 - **WHEN** a built label carries no condition hiding it where the sidebar is rendered
 - **THEN** the check fails and names the page
+
+### Requirement: Switching lines loads the target line's own build
+
+Switching lines SHALL navigate to a page served by the target line's own build. The navigation SHALL be an ordinary document load, made through a plain link rather than a client-side router link, so it never attempts and abandons a client-side navigation into another build. The switcher MUST read the line list from the collection's published line index at runtime, rather than embedding it at build time. A page built before a line was published therefore still offers that line.
+
+#### Scenario: An old page offers a newer line
+
+- **WHEN** a page of `v0.23` built before `v0.25` was published is viewed after `v0.25` is published
+- **THEN** its switcher offers `v0.25`
+
+#### Scenario: The page does not embed every line's inventory
+
+- **WHEN** a versioned page is built
+- **THEN** its output carries no page list of any other line
+
+### Requirement: Navigation within a line stays a client-side navigation
+
+Following a link between two pages of the same line SHALL be a client-side navigation. The document MUST NOT be reloaded. The navbar, the collection bar and the sidebar MUST persist across it, and the sidebar MUST keep its scroll position and expansion state. That MUST hold with the line served through the object store's proxy as it does from a local build.
+
+#### Scenario: A sidebar click does not reload the document
+
+- **WHEN** the reader activates a sidebar entry of the line they are reading
+- **THEN** the browser performs a client-side navigation and no full document load occurs
+
+#### Scenario: The sidebar does not move
+
+- **WHEN** the reader activates a sidebar entry
+- **THEN** the sidebar keeps its scroll position and expanded folders, and only the page content changes
+
+#### Scenario: Proxied payloads support client-side navigation
+
+- **WHEN** a page of a line served through the proxy prefetches or navigates to another page of that line
+- **THEN** its route payloads answer `200` with the content type the router expects, and no fallback to a document load occurs
 

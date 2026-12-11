@@ -8,7 +8,6 @@ import { collectionOf, inkeepMetaTags, pageAttributes } from '../src/lib/page-at
 import {
   documentedSoftwareOfKind,
   getCurrentLine,
-  versionOfFolder,
 } from '../src/lib/versions';
 
 /**
@@ -26,15 +25,15 @@ const CLI = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/cli',
 )!;
 
-const SDK_CURRENT = versionOfFolder(getCurrentLine(SDK)!.folder);
+const SDK_CURRENT = getCurrentLine(SDK)!.version;
 const SDK_OLDER = SDK.versions.find(
   (version) => version.version !== SDK_CURRENT,
 )!.version;
-const CLI_CURRENT = versionOfFolder(getCurrentLine(CLI)!.folder);
+const CLI_CURRENT = getCurrentLine(CLI)!.version;
 const RAG = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/rag',
 )!;
-const RAG_CURRENT = versionOfFolder(getCurrentLine(RAG)!.folder);
+const RAG_CURRENT = getCurrentLine(RAG)!.version;
 
 describe('pageAttributes', () => {
   it('states the line of a page that carries no version in its URL', () => {
@@ -119,7 +118,7 @@ describe('allowedLines', () => {
     expect(allowedLines('/ecosystem/addons')).toEqual(
       documentedSoftwareOfKind('product').map((software) => ({
         collection: collectionOf(software.path),
-        line: versionOfFolder(getCurrentLine(software)!.folder),
+        line: getCurrentLine(software)!.version,
         current: true,
       })),
     );

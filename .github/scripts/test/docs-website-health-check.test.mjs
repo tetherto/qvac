@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  isSitemapIndex,
   parseSitemapLocs,
   rebaseToOrigin,
   toMarkdownSibling,
@@ -87,6 +88,15 @@ test('parseRedirectSources tolerates non-string input', () => {
   assert.deepEqual(parseRedirectSources(undefined), [])
 })
 
+test('isSitemapIndex tells an index from a page sitemap', () => {
+  assert.equal(isSitemapIndex(`<?xml version="1.0"?>
+    <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <sitemap><loc>${ORIGIN}/sitemap-shell.xml</loc></sitemap>
+    </sitemapindex>`), true)
+  assert.equal(isSitemapIndex(`<urlset><url><loc>${ORIGIN}/</loc></url></urlset>`), false)
+  assert.equal(isSitemapIndex(undefined), false)
+})
+
 test('buildUrlSet unions sitemap, markdown siblings, redirects and llms, deduped', () => {
   const sitemapXml = `<urlset>
     <url><loc>${ORIGIN}/</loc></url>
@@ -103,7 +113,7 @@ test('buildUrlSet unions sitemap, markdown siblings, redirects and llms, deduped
   assert.equal(byUrl.get(`${ORIGIN}/quickstart.md`), 'markdown')
   assert.equal(byUrl.get(`${ORIGIN}/old-path/`), 'redirect')
   assert.equal(byUrl.get(`${ORIGIN}/llms.txt`), 'llms')
-  assert.equal(byUrl.get(`${ORIGIN}/llms-full.txt`), 'llms')
+  assert.equal(byUrl.has(`${ORIGIN}/llms-full.txt`), false)
 
   // No duplicates.
   assert.equal(entries.length, byUrl.size)

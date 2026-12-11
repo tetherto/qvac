@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // Published lines are materialized from their pins, not committed.
+    globalSetup: ['tests/setup/materialize.ts'],
     exclude: [
       ...configDefaults.exclude,
       // Guards the template inside `scripts/update-versions-list.ts`, which is

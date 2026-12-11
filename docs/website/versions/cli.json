@@ -18,15 +18,24 @@
   "lines": [
     {
       "version": "v0.22",
-      "inPlace": true
+      "ref": "docs/sdk-tools-v0.22-2f514f101b4a",
+      "sha": "2f514f101b4a9ca32505e70b8d9f3c326320d93c",
+      "root": "docs/website/content/docs/cli/(v0.22)",
+      "object": "5e6d8605c8e36a53"
     },
     {
       "version": "v0.21",
-      "inPlace": true
+      "ref": "docs/sdk-tools-v0.21-2f514f101b4a",
+      "sha": "2f514f101b4a9ca32505e70b8d9f3c326320d93c",
+      "root": "docs/website/content/docs/cli/v0.21",
+      "object": "792adadd9ce678b7"
     },
     {
       "version": "v0.20",
-      "inPlace": true
+      "ref": "docs/sdk-tools-v0.20-9dadffa65485",
+      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
+      "root": "docs/website/content/docs/cli/v0.20",
+      "object": "0c2ebe0d799dee94"
     }
   ]
 }

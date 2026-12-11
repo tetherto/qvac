@@ -113,8 +113,17 @@ describe('leakReason', () => {
 
   it('rejects another versioned collection at an older line', () => {
     expect(leakReason('/cli/v0.8/http-server', V016, COLLECTIONS)).toContain(
-      'not that collection',
+      'neither that collection',
     );
+  });
+
+  it('accepts the latest alias of another versioned collection', () => {
+    expect(leakReason('/cli/latest/http-server/', V016, COLLECTIONS)).toBeNull();
+  });
+
+  it('accepts another collection at the line this one depends on', () => {
+    const dependsOnCliV08 = () => 'v0.8';
+    expect(leakReason('/cli/v0.8/http-server', V016, COLLECTIONS, dependsOnCliV08)).toBeNull();
   });
 
   it('lets an artifact above the lines name every line', () => {

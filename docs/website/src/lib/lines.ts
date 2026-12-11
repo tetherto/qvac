@@ -1,11 +1,8 @@
 import {
   computeSectionVersionUrl,
   DOCUMENTED_SOFTWARE,
-  getCurrentLine,
-  isCurrentLineFolder,
   navigableLines,
   PREVIEW,
-  versionOfFolder,
 } from './versions';
 
 /**
@@ -57,8 +54,6 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
   const urls = pageUrls.map(normalize);
 
   return DOCUMENTED_SOFTWARE.map((software) => {
-    const current = getCurrentLine(software);
-    const currentVersion = current ? versionOfFolder(current.folder) : null;
     // A preview build materializes the unreleased line: it is a line of its
     // own, so the current line must not claim its pages.
     const previewPrefix = `${software.path}/${PREVIEW}`;
@@ -68,28 +63,16 @@ export function collectionLines(pageUrls: string[]): CollectionLines[] {
     const navigable = navigableLines(software, previewBuilt);
 
     const lines = navigable.map((entry): Line => {
-      const version = versionOfFolder(entry.folder);
-      const isCurrent = isCurrentLineFolder(entry.folder);
-      const prefix = isCurrent ? software.path : `${software.path}/${version}`;
-
-      // The current line holds what is left once the other lines have taken
-      // theirs: its pages are the ones no version segment claims.
-      const others = navigable
-        .filter((other) => !isCurrentLineFolder(other.folder))
-        .map((other) => `${software.path}/${versionOfFolder(other.folder)}`);
+      const version = entry.version;
+      const isCurrent = entry.current;
+      const prefix = `${software.path}/${version}`;
 
       return {
         version,
         current: isCurrent,
         title: lineTitle(version, isCurrent),
-        index: computeSectionVersionUrl(software.path, version, currentVersion),
-        urls: urls.filter((url) => {
-          if (url !== prefix && !url.startsWith(`${prefix}/`)) return false;
-          if (!isCurrent) return true;
-          return !others.some(
-            (other) => url === other || url.startsWith(`${other}/`),
-          );
-        }),
+        index: computeSectionVersionUrl(software.path, version),
+        urls: urls.filter((url) => url === prefix || url.startsWith(`${prefix}/`)),
       };
     });
 
@@ -132,14 +115,68 @@ export function destinationsFor(
   const rest = claimed ? tail.slice(`/${claimed.version}`.length) : tail;
 
   return collection.lines.map((line) => {
-    const prefix = line.current
-      ? collection.path
-      : `${collection.path}/${line.version}`;
-    const candidate = `${prefix}${rest}`;
+    const candidate = `${collection.path}/${line.version}${rest}`;
 
     return {
       line,
       url: line.urls.includes(candidate) ? candidate : line.index,
     };
   });
+}
+
+/** Where a line publishes its page inventory: every pathname it serves. */
+export function lineInventoryUrl(collectionPath: string, version: string): string {
+  return `${collectionPath}/${version}/urls.json`;
+}
+
+/** The fields of the shell's `/<collection>/versions.json` the switcher reads. */
+interface PublishedLinesFile {
+  lines: Array<{ version: string; current: boolean; url: string }>;
+}
+
+async function fetchJson<T>(url: string): Promise<T | null> {
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The collection's lines as published now, read at runtime: the line list
+ * from the shell's `versions.json`, and each line's pathnames from its own
+ * `urls.json`. A line this build holds keeps the pathnames it was built
+ * with; a line whose inventory cannot be read has none, so a switch to it
+ * lands on its index. Null when the line list cannot be read, in which case
+ * the caller keeps the lines it was built with.
+ */
+export async function loadPublishedLines(
+  built: CollectionLines,
+  fetchFile: <T>(url: string) => Promise<T | null> = fetchJson,
+): Promise<CollectionLines | null> {
+  const file = await fetchFile<PublishedLinesFile>(`${built.path}/versions.json`);
+  if (!file?.lines?.length) return null;
+
+  // The unreleased line exists only in the build that renders it, and
+  // publishes no inventory: it is never read from the shell's list.
+  const published = file.lines.filter((entry) => entry.version !== PREVIEW);
+  const lines = await Promise.all(
+    published.map(async (entry): Promise<Line> => {
+      const local = built.lines.find((line) => line.version === entry.version);
+      const urls =
+        local && local.urls.length > 0
+          ? local.urls
+          : ((await fetchFile<string[]>(lineInventoryUrl(built.path, entry.version))) ?? []).map(normalize);
+      return {
+        version: entry.version,
+        current: entry.current,
+        title: lineTitle(entry.version, entry.current),
+        index: entry.url,
+        urls,
+      };
+    }),
+  );
+  const preview = built.lines.filter((line) => line.version === PREVIEW);
+  return { path: built.path, lines: [...preview, ...lines] };
 }

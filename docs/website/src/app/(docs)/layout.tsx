@@ -13,7 +13,7 @@ import { KeetIcon } from '@/components/keet-icon';
 import { ConnectMcpServer } from '@/components/for-ai-menu';
 import { FOR_AI_ENTRIES, FOR_AI_LABEL } from '@/lib/for-ai-menu';
 import KeetRoomModalMount from '@/components/keet-modal';
-import { buildCustomTree, collectionTabs } from '@/lib/custom-tree';
+import { buildCustomTree, collectionBarTabs } from '@/lib/custom-tree';
 import { collectionLines } from '@/lib/lines';
 import { LineSwitcher } from '@/components/line-switcher';
 import { source } from '@/lib/source';
@@ -126,7 +126,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
         nav={{ ...base.nav, mode: 'top' }}
         tabMode="navbar"
         links={linkItems}
-        tabs={collectionTabs}
+        tabs={collectionBarTabs(source.getPages().map((page) => page.url))}
         sidebar={{
           // The banner slot is the last child of the sidebar header, so the
           // switcher lands after the collection control and directly above

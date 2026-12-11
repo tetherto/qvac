@@ -14,7 +14,6 @@ import {
   DOCUMENTED_SOFTWARE,
   getCurrentLine,
   getDocumentedSoftware,
-  isCurrentLineFolder,
 } from '../src/lib/versions'
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -26,7 +25,7 @@ const DOCS_BASE = path.join(WEBSITE_DIR, 'content', 'docs')
 // move rather than on the behaviour it covers.
 const SDK_GROUP = getCurrentLine(getDocumentedSoftware('/sdk')!)!.folder
 const SDK_LINE = getDocumentedSoftware('/sdk')!.versions.find(
-  (entry) => !isCurrentLineFolder(entry.folder),
+  (entry) => !entry.current,
 )!.folder
 
 // ---------------------------------------------------------------------------

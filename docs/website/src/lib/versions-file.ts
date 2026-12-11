@@ -19,6 +19,27 @@ const lineVersion = z
   .regex(LINE_VERSION, 'a line is `v<major>.<minor>`, never a patch')
 
 /**
+ * The id of the object a line is served from: a content-addressed build of
+ * that line in the object store. Optional until every published line has one.
+ */
+export const OBJECT_ID = /^[0-9a-f]{12,64}$/
+
+const objectId = z.string().regex(OBJECT_ID, 'an object id is a lowercase hex digest')
+
+/**
+ * A repository-relative documentation root for this line only, overriding the
+ * software's first declared path. For lines published before the software
+ * kept its documentation in its package, pinned to a commit where the root
+ * was still elsewhere.
+ */
+const lineRoot = z
+  .string()
+  .min(1)
+  .refine((value) => !value.startsWith('/') && !value.split('/').includes('..'), {
+    message: 'a root is a repository-relative path without `..`',
+  })
+
+/**
  * A line rendered from a pinned commit: `ref` names what it follows (a
  * release branch or tag) and `sha` is the commit materialized.
  */
@@ -27,22 +48,12 @@ const pinnedLine = z
     version: lineVersion,
     ref: z.string().min(1),
     sha: z.string().regex(/^[0-9a-f]{7,40}$/, 'a commit is a hex SHA'),
+    root: lineRoot.optional(),
+    object: objectId.optional(),
   })
   .strict()
 
-/**
- * A line still held in place under `content/docs/`, from before the software
- * moved its documentation into its package. Transitional: the package
- * migration replaces every such line with pinned ones.
- */
-const inPlaceLine = z
-  .object({
-    version: lineVersion,
-    inPlace: z.literal(true),
-  })
-  .strict()
-
-export const versionsLineSchema = z.union([pinnedLine, inPlaceLine])
+export const versionsLineSchema = pinnedLine
 
 export const versionsFileSchema = z
   .object({
@@ -105,10 +116,6 @@ export const versionsFileSchema = z
 
 export type VersionsFile = z.infer<typeof versionsFileSchema>
 export type VersionsLine = z.infer<typeof versionsLineSchema>
-
-export function isPinnedLine(line: VersionsLine): line is z.infer<typeof pinnedLine> {
-  return 'sha' in line
-}
 
 /** Orders `vA.B` against `vC.D` numerically: negative when `a` is older. */
 export function compareLineVersions(a: string, b: string): number {

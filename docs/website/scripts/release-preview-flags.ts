@@ -17,7 +17,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import * as path from 'node:path'
-import { isPinnedLine, parseVersionsFile } from '../src/lib/versions-file'
+import { parseVersionsFile } from '../src/lib/versions-file'
 import { lineOf, packageDirOf } from './update-pins'
 
 const WEBSITE = path.resolve(import.meta.dirname, '..')
@@ -43,7 +43,6 @@ export function previewFlags(checkout: string, packages: readonly string[], root
     const declared = declaration.lines.find((entry) => entry.version === line)
     const slug = declaration.path.slice(1)
     if (!declared) notes.push(`${declaration.package} ${line}: not pinned on main yet, so it cannot be previewed`)
-    else if (!isPinnedLine(declared)) notes.push(`${declaration.package} ${line}: held in place, so it builds from main's content/docs/`)
     else flags.push(`--override ${slug}@${line}=${checkout}`)
   }
   return { flags, notes }

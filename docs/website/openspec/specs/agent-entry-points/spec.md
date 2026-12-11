@@ -13,7 +13,6 @@ The menu SHALL hold, in this order:
 
 - the address of the MCP server,
 - the site's resolver index,
-- the site's full corpus,
 - the page explaining how an agent picks the documentation matching a release.
 
 #### Scenario: The menu is on every page
@@ -21,10 +20,10 @@ The menu SHALL hold, in this order:
 - **WHEN** any documentation page is rendered
 - **THEN** its navbar carries the menu, with the same entries in the same order
 
-#### Scenario: The menu gathers the four entry points
+#### Scenario: The menu gathers the three entry points
 
 - **WHEN** the menu is opened
-- **THEN** it offers the MCP server, the resolver index, the full corpus, and the page on using the documentation with agents
+- **THEN** it offers the MCP server, the resolver index, and the page on using the documentation with agents
 
 ### Requirement: The MCP address is given as something to paste, not to open
 
@@ -49,14 +48,14 @@ The entry MUST confirm that it copied, so the reader is not left guessing whethe
 
 ### Requirement: The menu offers the site-wide artifacts, not one per line
 
-The menu SHALL name the resolver index and the full corpus published at the site root, and MUST NOT name a collection's or a documentation line's own. The root index resolves downward to both, so one entry point is offered rather than a list that lengthens with every line cut.
+The menu SHALL name the resolver index published at the site root, and MUST NOT name a collection's or a documentation line's own artifacts. The root index resolves downward to every collection's and line's corpus, so one entry point is offered rather than a list that lengthens with every line published.
 
 The menu MUST NOT vary with the reader's position. A reader inside a past documentation line is offered the same entries as any other, because choosing a line for an agent is what the protocol page and the resolver index exist to do properly.
 
-#### Scenario: The root artifacts are what is offered
+#### Scenario: The root index is what is offered
 
 - **WHEN** the menu is opened anywhere on the site
-- **THEN** its artifact entries address the site root's resolver index and full corpus
+- **THEN** its artifact entry addresses the site root's resolver index, and no corpus
 
 #### Scenario: The menu does not follow the reader's line
 

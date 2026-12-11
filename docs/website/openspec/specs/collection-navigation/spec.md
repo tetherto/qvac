@@ -4,7 +4,7 @@ How a reader moves between and within collections. The second-level collection b
 ## Requirements
 ### Requirement: Collection bar as a second navigation level
 
-The site SHALL present a second level of navigation, below the existing top navbar, listing every collection. On viewports wide enough for it, this level MUST take the form of a horizontal bar. On narrower viewports, where a row of entries would not fit, it MAY collapse into a single control that opens the same list. In either form it MUST be reachable from every documentation page, MUST indicate which collection the current page belongs to, and each entry MUST navigate to that collection's landing page. For a versioned collection, that landing page MUST be the index of its current documentation line.
+The site SHALL present a second level of navigation, below the existing top navbar, listing every collection. On viewports wide enough for it, this level MUST take the form of a horizontal bar. On narrower viewports, where a row of entries would not fit, it MAY collapse into a single control that opens the same list. In either form it MUST be reachable from every documentation page, MUST indicate which collection the current page belongs to, and each entry MUST navigate to that collection's landing page. For a versioned collection, the entry MUST link the collection's `latest` alias, which lands on the index of its latest documentation line. A page built before a newer line was published thereby still leads to that newer line.
 
 #### Scenario: The bar lists every collection
 
@@ -29,10 +29,10 @@ The site SHALL present a second level of navigation, below the existing top navb
 - **THEN** the browser navigates to that collection's landing page
 - **AND** the sidebar then shows that collection's pages
 
-#### Scenario: A versioned collection lands on its current line
+#### Scenario: A versioned collection lands on its latest line
 
 - **WHEN** the reader activates a versioned collection's entry from any line
-- **THEN** the destination is that collection's current line, at its version-less path
+- **THEN** the entry targets `/<collection>/latest/`, and the reader lands on the index of the latest line at its versioned path
 
 #### Scenario: The CLI entry reaches the whole tool
 
@@ -247,17 +247,17 @@ An ancestor folder that has no page of its own carries no entry, because an entr
 
 ### Requirement: The trail leads out within the reader's own documentation line
 
-For a page of a versioned collection, the collection entry SHALL lead to the index of the documentation line the page belongs to, not to the line the collection currently serves. Climbing out of a page MUST NOT change which release the reader is reading.
+For a page of a versioned collection, the collection entry SHALL lead to the index of the documentation line the page belongs to, at that line's versioned path, whether or not it is the latest. Climbing out of a page MUST NOT change which release the reader is reading.
 
 #### Scenario: An older line's page climbs to that line
 
 - **WHEN** a page of a past documentation line is rendered
 - **THEN** its trail's collection entry leads to that line's index
 
-#### Scenario: The current line's page climbs to the version-less index
+#### Scenario: The latest line's page climbs to its own versioned index
 
-- **WHEN** a page of the current documentation line is rendered
-- **THEN** its trail's collection entry leads to the collection's version-less index
+- **WHEN** a page of the latest line `v0.25` is rendered
+- **THEN** its trail's collection entry leads to `/sdk/v0.25/`, not to an alias
 
 ### Requirement: The trail offers no navigation to the page itself
 

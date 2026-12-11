@@ -9,7 +9,10 @@
   "lines": [
     {
       "version": "v0.12",
-      "inPlace": true
+      "ref": "docs/rag-v0.12-9dadffa65485",
+      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
+      "root": "docs/website/content/docs/rag/(v0.12)",
+      "object": "f986827889d66934"
     }
   ]
 }

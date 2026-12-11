@@ -54,6 +54,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "node:url";
 import type { UrlInventory } from "./capture-url-inventory.js";
+import { lineTargetOf, normalizePath } from "./lib/url-resolver.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_WEBSITE_DIR = path.resolve(SCRIPT_DIR, "..");
@@ -82,16 +83,17 @@ const FIXTURES: Fixture[] = [
   // Two hops for the retired archives: the generated block sends the
   // pre-collections URL to its collection-scoped twin, which is the URL the
   // retirement rule then sends to the current page. Collapsing it would mean
-  // hand-editing the generated block.
-  { file: "pre-move-urls.json", label: "pre-move", maxRedirects: 2 },
+  // hand-editing the generated block. One more for the collection alias:
+  // every version-less page now redirects to the current line once.
+  { file: "pre-move-urls.json", label: "pre-move", maxRedirects: 3 },
   {
     file: "pre-versioning-urls.json",
     label: "pre-versioning",
-    maxRedirects: 1,
+    maxRedirects: 2,
   },
 ];
 
-interface Rule {
+export interface Rule {
   line: number;
   from: string;
   to: string;
@@ -168,6 +170,46 @@ export function matchRule(
   return pattern.length === actual.length ? params : null;
 }
 
+/** True for a `200` rule proxying to another origin rather than rewriting to a file. */
+export function isProxy(rule: Rule): boolean {
+  return rule.status === 200 && /^https?:\/\//.test(rule.to);
+}
+
+const STATUSES = new Set([200, 301, 302, 303, 307, 308, 404, 410]);
+const CONDITIONAL_STATUSES = new Set([302, 303, 307]);
+
+/**
+ * The rules the provider would reject. A `_redirects` file that fails to
+ * parse publishes the site with no rules at all, so one malformed generated
+ * rule would take every redirect and every proxied line down with it.
+ */
+export function invalidRules(text: string): string[] {
+  const problems: string[] = [];
+  text.split("\n").forEach((raw, index) => {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) return;
+    const [from, to, statusToken = "301", ...rest] = line.split(/\s+/);
+    const where = `_redirects line ${index + 1}`;
+    if (!from?.startsWith("/")) problems.push(`${where}: the source must be an absolute path`);
+    if (!to) return void problems.push(`${where}: no target`);
+    if (from.includes("*") && !from.endsWith("/*") && from !== "/*") {
+      problems.push(`${where}: a splat may only end the source`);
+    }
+    const status = Number.parseInt(statusToken, 10);
+    if (!STATUSES.has(status) || !/^\d{3}!?$/.test(statusToken)) {
+      problems.push(`${where}: unsupported status ${statusToken}`);
+    }
+    if (/^https?:\/\//.test(to) && status !== 200 && !(status >= 301 && status <= 308)) {
+      problems.push(`${where}: a full URL target needs a 200 proxy or a redirect`);
+    }
+    const conditions = rest.filter((token) => token.startsWith("Header:"));
+    if (conditions.length > 0 && !CONDITIONAL_STATUSES.has(status)) {
+      problems.push(`${where}: a header condition needs a 302, 303 or 307`);
+    }
+  });
+  return problems;
+}
+
 function expand(target: string, params: Record<string, string>): string {
   return target.replace(/:([a-zA-Z]+)|\*/g, (token) =>
     token === "*" ? (params.splat ?? "") : (params[token.slice(1)] ?? token),
@@ -219,12 +261,18 @@ export function resolve(
   url: string,
   rules: Rule[],
   built: Set<string>,
+  /**
+   * True for a request into a line another build serves, which this replay
+   * cannot see: a shell built without the store's origin proxies no line.
+   */
+  servedElsewhere: (request: string) => boolean = () => false,
 ): Resolution {
   const chain: string[] = [url];
   let current = url;
 
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     const request = prettyUrl(current);
+    if (servedElsewhere(request)) return { ok: true, chain };
     const forced = rules.some(
       (rule) => rule.force && !rule.conditional && matchRule(rule, request),
     );
@@ -242,6 +290,12 @@ export function resolve(
 
       if (rule.status === 404) {
         reason = `caught by the 404 rule (line ${rule.line})`;
+        break;
+      }
+      if (isProxy(rule)) {
+        // A proxied line is answered by its object in the store, whose own
+        // build checked every page it serves.
+        served = true;
         break;
       }
       if (rule.status === 200) {
@@ -327,7 +381,25 @@ async function main() {
     );
   }
 
-  const rules = parseRules(await fs.readFile(REDIRECTS_PATH, "utf-8"));
+  const text = await fs.readFile(REDIRECTS_PATH, "utf-8");
+  const malformed = invalidRules(text);
+  if (malformed.length > 0) {
+    for (const problem of malformed) console.error(`✗ ${problem}`);
+    throw new Error(`${malformed.length} rule(s) the provider would reject; it would publish no rules at all`);
+  }
+  const rules = parseRules(text);
+
+  // Without the store's origin, a shell proxies no line, so a line this build
+  // did not emit is another build's to serve. With it, every line must be
+  // reachable through these rules.
+  const origin = process.env.DOCS_OBJECTS_ORIGIN?.trim();
+  const servedElsewhere = (request: string) => {
+    if (origin) return false;
+    const line = lineTargetOf(request);
+    // Only a path naming its line: an alias is followed through the rules.
+    if (!line || line.path !== normalizePath(request)) return false;
+    return !built.has(`${line.software.path.slice(1)}/${line.version}/index.html`);
+  };
 
   const failures: Array<{ url: string; resolution: Resolution }> = [];
   const detours: string[] = [];
@@ -340,7 +412,7 @@ async function main() {
     const urls = [...inventory.pages, ...inventory.markdown];
 
     for (const url of urls) {
-      const resolution = resolve(url, rules, built);
+      const resolution = resolve(url, rules, built, servedElsewhere);
       if (!resolution.ok) {
         failures.push({ url, resolution });
         continue;
@@ -360,7 +432,7 @@ async function main() {
 
   const bare = barePageUrls(built);
   for (const url of bare) {
-    const resolution = resolve(url, rules, built);
+    const resolution = resolve(url, rules, built, servedElsewhere);
     if (!resolution.ok) failures.push({ url, resolution });
   }
   replayed.push(`${bare.length} bare page URLs`);
@@ -371,7 +443,7 @@ async function main() {
   for (const rule of rules) {
     if (rule.conditional || rule.status !== 301) continue;
     if (rule.to.includes(":") || rule.to.includes("*")) continue;
-    const resolution = resolve(rule.to, rules, built);
+    const resolution = resolve(rule.to, rules, built, servedElsewhere);
     if (!resolution.ok) {
       failures.push({ url: `${rule.from} (line ${rule.line})`, resolution });
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { demotedInPlaceFolder, lineOf, packageDirOf, pinTag, planPin, releasesVersion, type PinRequest } from '../scripts/update-pins'
+import { displacedLine, lineOf, packageDirOf, pinTag, planPin, releasesVersion, withObjectIds, type PinRequest } from '../scripts/update-pins'
 import { parseVersionsFile, type VersionsFile } from '../src/lib/versions-file'
 
 const declaration = (lines: unknown[]): VersionsFile =>
@@ -26,7 +26,7 @@ const request = (overrides: Partial<PinRequest> = {}): PinRequest => ({
 describe('pinning a release', () => {
   it('reads the line and the package directory', () => {
     expect(lineOf('0.24.1')).toBe('v0.24')
-    expect(packageDirOf(declaration([{ version: 'v0.23', inPlace: true }]))).toBe('packages/sdk')
+    expect(packageDirOf(declaration([{ version: 'v0.23', ref: 'release-x-v0.23', sha: 'abc1234' }]))).toBe('packages/sdk')
   })
 
   it('declares a new minor first, pinned to the release branch', () => {
@@ -154,12 +154,6 @@ describe('pinning a release', () => {
     expect(move).toMatchObject({ kind: 'move', version: 'v0.25' })
   })
 
-  it('pins nothing over a line still held in place', () => {
-    const { move, next } = planPin(declaration([{ version: 'v0.24', inPlace: true }]), request())
-    expect(move.kind).toBe('held-in-place')
-    expect(next.lines).toEqual([{ version: 'v0.24', inPlace: true }])
-  })
-
   it('declares an older minor in version order', () => {
     const { next } = planPin(
       declaration([
@@ -185,7 +179,7 @@ describe('previewing a release pull request', () => {
     }
     const base = { kind: 'product', retired: [] }
     write('docs/website/versions/sdk.json', { ...base, package: '@qvac/sdk', path: '/sdk', paths: ['packages/sdk/docs/users'], lines: [{ version: 'v0.24', ref: 'release-sdk-0.24.0', sha: SHA_A }] })
-    write('docs/website/versions/cli.json', { ...base, package: '@qvac/cli', path: '/cli', paths: ['packages/cli/docs/users'], lines: [{ version: 'v0.18', inPlace: true }] })
+    write('docs/website/versions/cli.json', { ...base, package: '@qvac/cli', path: '/cli', paths: ['packages/cli/docs/users'], lines: [{ version: 'v0.18', ref: 'release-x-v0.18', sha: 'abc1234' }] })
     write('pr/packages/sdk/package.json', { version: '0.24.1' })
     write('pr/packages/cli/package.json', { version: '0.19.0' })
 
@@ -216,22 +210,45 @@ describe('the tag that keeps a pinned commit reachable', () => {
 })
 
 describe('the line a new pin pushes down', () => {
-  it('is renamed out of its folder group when it is still held in place', () => {
-    const before = declaration([{ version: 'v0.25', inPlace: true }, { version: 'v0.24', inPlace: true }])
+  it('is the previous current line, held in place or pinned, when a newer line is declared first', () => {
+    const before = declaration([{ version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' }, { version: 'v0.24', ref: 'release-x-v0.24', sha: 'abc1234' }])
     const { next } = planPin(before, request({ ref: 'release-sdk-0.26.0', packageVersion: '0.26.0' }))
-    expect(demotedInPlaceFolder(before, next)).toEqual({
-      from: 'content/docs/sdk/(v0.25)',
-      to: 'content/docs/sdk/v0.25',
-    })
+    expect(displacedLine(before, next)).toEqual({ version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' })
+
+    const pinned = declaration([{ version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A }])
+    const newer = planPin(pinned, request({ ref: 'release-sdk-0.27.0', packageVersion: '0.27.0' }))
+    expect(displacedLine(pinned, newer.next)).toMatchObject({ version: 'v0.26' })
   })
 
-  it('needs no rename when it is pinned, or when the new line is not the newest', () => {
-    const pinned = declaration([{ version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A }])
-    const { next } = planPin(pinned, request({ ref: 'release-sdk-0.27.0', packageVersion: '0.27.0' }))
-    expect(demotedInPlaceFolder(pinned, next)).toBeNull()
-
-    const inPlace = declaration([{ version: 'v0.25', inPlace: true }])
+  it('is none when the new line is not the newest', () => {
+    const inPlace = declaration([{ version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' }])
     const older = planPin(inPlace, request({ ref: 'release-sdk-0.24.3', packageVersion: '0.24.3' }))
-    expect(demotedInPlaceFolder(inPlace, older.next)).toBeNull()
+    expect(displacedLine(inPlace, older.next)).toBeNull()
+  })
+})
+
+describe('recording object ids', () => {
+  it('sets the id of each named line and keeps its pin', () => {
+    const before = declaration([
+      { version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A },
+      { version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' },
+    ])
+    const next = withObjectIds(before, { 'v0.26': '0123456789abcdef', 'v0.25': 'fedcba9876543210' })
+    expect(next.lines).toEqual([
+      { version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A, object: '0123456789abcdef' },
+      { version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234', object: 'fedcba9876543210' },
+    ])
+  })
+
+  it('refuses a line the file does not declare', () => {
+    expect(() => withObjectIds(declaration([{ version: 'v0.25', ref: 'release-x-v0.25', sha: 'abc1234' }]), { 'v0.30': '0123456789abcdef' })).toThrow(
+      /declares no line v0\.30/,
+    )
+  })
+
+  it('drops a moved line\'s old id with its old pin', () => {
+    const before = declaration([{ version: 'v0.26', ref: 'release-sdk-0.26.0', sha: SHA_A, object: '0123456789abcdef' }])
+    const { next } = planPin(before, request({ ref: 'release-sdk-0.26.1', sha: SHA_B, packageVersion: '0.26.1' }))
+    expect(next.lines[0]).not.toHaveProperty('object')
   })
 })

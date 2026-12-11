@@ -121,8 +121,10 @@ function checkSoftware(
 
 /**
  * A documented software's folder — a product's collection, or a package's
- * folder inside Ecosystem — holds nothing but its lines: exactly one of them
- * is the folder group that makes it current, and no page sits outside a line.
+ * folder inside Ecosystem — holds nothing but its lines, each in its plain
+ * version folder, and no page sits outside a line. A folder group would strip
+ * the version from its pages' URLs, so none is allowed: which line is current
+ * is declared by the versions file.
  */
 function checkLines(
   software: DocumentedSoftware,
@@ -132,10 +134,10 @@ function checkLines(
   const problems: string[] = [];
   const groups = versionFolders.filter((folder) => isCurrentLineFolder(folder));
 
-  if (groups.length !== 1) {
+  for (const group of groups) {
     problems.push(
-      `${software.path}: a documented software has exactly one current line, found ${groups.length}` +
-        (groups.length > 1 ? ` (${groups.join(', ')})` : ''),
+      `${software.path}: ${group} is a folder group, which would serve its line without its version; ` +
+        `rename it to ${versionOfFolder(group)}`,
     );
   }
 

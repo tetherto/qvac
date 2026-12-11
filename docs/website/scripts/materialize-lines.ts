@@ -3,7 +3,7 @@
  * Materialize every documentation line from the commit it is pinned to.
  *
  * Usage:
- *   bun run scripts/materialize-lines.ts [--override <software>@<line>=<path|sha>]... [--include-dev]
+ *   bun run scripts/materialize-lines.ts [--only <software>@<line>] [--override <software>@<line>=<path|sha>]... [--include-dev]
  *
  * For each pinned line declared under `versions/`:
  *
@@ -17,13 +17,22 @@
  *   2. Example sources in the snapshot are transpiled to `dist/examples`, as
  *      `prebuild:examples` does for `main`'s working tree.
  *   3. The documentation root (the first declared path) is copied to the
- *      line's folder under `content/docs/<software path>/`, written as the
- *      folder group when the line is current. The folder carries a
+ *      line's `v<major>.<minor>` folder under `content/docs/<software path>/`,
+ *      the current line's included. The folder carries a
  *      `.materialized` marker and a `.gitignore` that ignores itself, so it is
  *      never committed and is cleaned when its line stops being declared.
  *
- * In-place lines — still held under `content/docs/` from before a package
- * migration — are left untouched.
+ * A pinned line may declare its own `root`, which replaces the software's
+ * documentation root (its first declared path) for that line only: a line
+ * published before the software kept its documentation in its package is
+ * pinned to a commit where its pages still lived elsewhere.
+ *
+ * `--preview-only` materializes the unreleased lines and no published one, as
+ * a shell build needs: published lines are served from their objects.
+ *
+ * `--only <software>@<line>` materializes that one line and nothing else, as
+ * the build of a single line's object needs. `<line>` may be `preview` when
+ * `--include-dev` is also passed.
  *
  * `--override <software>@<line>=<value>` substitutes one declared line:
  * `<value>` is either a commit or a directory holding a checkout of the
@@ -39,13 +48,15 @@ import * as fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
-import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
+import { type VersionsFile } from '../src/lib/versions-file'
 import { dropCurrencyMarkers } from './lib/line-titles'
+import { packageManifestPath } from '../src/lib/remark-line-links'
 
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
 export const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..')
 export const SNAPSHOT_ROOT = path.join(WEBSITE_ROOT, '.lines')
-const MARKER = '.materialized'
+export const SNAPSHOT_MARKER = '.materialized'
+const MARKER = SNAPSHOT_MARKER
 const DEV_FOLDER = 'preview'
 const MONOREPO_URL = 'https://github.com/tetherto/qvac.git'
 const MONOREPO_REPO = 'tetherto/qvac'
@@ -59,6 +70,8 @@ export type LineSource =
 
 export interface PlannedLine {
   software: VersionsFile
+  /** True for the line its versions file declares first. */
+  current: boolean
   /** The software's path without the leading slash: `sdk`, `ecosystem/packages/x`. */
   slug: string
   /** The line's version, or `preview` for the unreleased line. */
@@ -70,6 +83,10 @@ export interface PlannedLine {
 
 export interface MaterializeOptions {
   overrides?: Readonly<Record<string, string>>
+  /** `<software>@<line>`: materialize this line only. */
+  only?: string
+  /** Materialize the unreleased lines only, as a shell build needs. */
+  previewOnly?: boolean
   includeDev?: boolean
   websiteRoot?: string
   monorepoRoot?: string
@@ -94,6 +111,30 @@ export function parseOverride(raw: string): [string, string] {
   return [`${match[1]}@${match[2]}`, match[3]]
 }
 
+/** Parses `<software>@<line>`, where `<line>` is a version or `preview`. */
+export function parseOnly(raw: string): string {
+  if (!/^[a-z0-9/-]+@(v\d+\.\d+|preview)$/.test(raw)) {
+    throw new Error(`--only expects <software>@<line>, got '${raw}'`)
+  }
+  return raw
+}
+
+/**
+ * The software as one of its lines sees it: the line's own `root`, when it
+ * declares one, replaces the documentation root, and the other paths stay.
+ * A line kept in its package also extracts the package's `package.json`,
+ * whose dependency ranges decide where its links into another collection
+ * point. A line with its own `root` predates that layout and extracts none.
+ */
+export function softwareForLine(declaration: VersionsFile, line?: VersionsFile['lines'][number]): VersionsFile {
+  const root = line?.root
+  if (root) return { ...declaration, paths: [root, ...declaration.paths.slice(1)] }
+  const manifest = packageManifestPath(declaration.paths[0])
+  return manifest && !declaration.paths.includes(manifest)
+    ? { ...declaration, paths: [...declaration.paths, manifest] }
+    : declaration
+}
+
 /** Every line to materialize, with where each comes from. */
 export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   const monorepoRoot = options.monorepoRoot ?? MONOREPO_ROOT
@@ -106,14 +147,18 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       const key = `${slug}@${line.version}`
       const override = overrides[key]
       delete overrides[key]
-      if (!override && !isPinnedLine(line)) return
 
       const current = index === 0
-      const folder = current ? `(${line.version})` : line.version
+      const folder = line.version
       const source: LineSource = override
         ? resolveOverride(override, monorepoRoot, declaration.repo)
-        : { kind: 'commit', sha: (line as { sha: string }).sha, repo: declaration.repo }
-      planned.push({ software: declaration, slug, version: line.version, folder, source })
+        : { kind: 'commit', sha: line.sha, repo: declaration.repo }
+      // A pinned root names where the line's pages sat at its pinned commit.
+      // An override renders other content — a release pull request, which
+      // keeps the pages in the package once the software has moved them — so
+      // the package's own root wins wherever the override source has it.
+      const pinned = override && hasPackageRoot(declaration, source, monorepoRoot) ? { ...line, root: undefined } : line
+      planned.push({ software: softwareForLine(declaration, pinned), current, slug, version: line.version, folder, source })
     })
 
     // The unreleased line exists only once the software keeps its
@@ -125,8 +170,9 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
       existsSync(path.join(monorepoRoot, declaration.paths[0]))
     ) {
       planned.push({
-        software: declaration,
+        software: softwareForLine(declaration),
         slug,
+        current: false,
         version: DEV_FOLDER,
         folder: DEV_FOLDER,
         source: { kind: 'tree', root: monorepoRoot },
@@ -138,7 +184,26 @@ export function planLines(options: MaterializeOptions = {}): PlannedLine[] {
   if (unused.length > 0) {
     throw new Error(`--override names undeclared lines: ${unused.join(', ')}`)
   }
-  return planned
+  if (options.previewOnly) return planned.filter((line) => line.folder === DEV_FOLDER)
+  if (options.only === undefined) return planned
+  const declared = new Set([
+    ...declaredSoftware(options.files).flatMap(({ declaration }) =>
+      declaration.lines.map((line) => `${declaration.path.slice(1)}@${line.version}`),
+    ),
+    ...planned.map((line) => `${line.slug}@${line.version}`),
+  ])
+  if (!declared.has(options.only)) {
+    throw new Error(`--only names an undeclared line: ${options.only}`)
+  }
+  return planned.filter((line) => `${line.slug}@${line.version}` === options.only)
+}
+
+/** True when the override source holds the documentation root the software declares. */
+function hasPackageRoot(declaration: VersionsFile, source: LineSource, monorepoRoot: string): boolean {
+  const docsRoot = declaration.paths[0]
+  if (source.kind === 'tree') return existsSync(path.join(source.root, docsRoot))
+  if (source.repo) return true
+  return pathExistsAt(monorepoRoot, source.sha, docsRoot)
 }
 
 function resolveOverride(value: string, monorepoRoot: string, repo: string | null): LineSource {
@@ -377,8 +442,8 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
   const softwareDir = path.join(websiteRoot, 'content', 'docs', line.slug)
   const target = path.join(softwareDir, line.folder)
 
-  // The same version may have been materialized under its other folder name
-  // when currency moved; remove that one too.
+  // The same version may have been materialized as a folder group before every
+  // line kept its plain version folder; remove that one too.
   const version = line.folder.replace(/^\((.*)\)$/, '$1')
   for (const candidate of new Set([line.folder, version, `(${version})`])) {
     const existing = path.join(softwareDir, candidate)
@@ -404,7 +469,7 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
   // A page's title marks its series `(latest)` while its line is current, and
   // the commit a line is pinned to keeps the marker it had then. A line served
   // behind a newer one drops it here.
-  if (line.folder !== DEV_FOLDER && !line.folder.startsWith('(')) await dropCurrencyMarkers(target)
+  if (line.folder !== DEV_FOLDER && !line.current) await dropCurrencyMarkers(target)
   await fs.writeFile(path.join(target, MARKER), describe(line.source))
   await fs.writeFile(path.join(target, '.gitignore'), '*\n')
 }
@@ -450,9 +515,14 @@ if (import.meta.main) {
   const args = [...process.argv.slice(2), ...(process.env.DOCS_MATERIALIZE_FLAGS ?? '').split(/\s+/).filter(Boolean)]
   const overrides: Record<string, string> = {}
   let includeDev = false
+  let only: string | undefined
+  let previewOnly = false
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
     if (arg === '--include-dev') includeDev = true
+    else if (arg === '--preview-only') previewOnly = true
+    else if (arg === '--only') only = parseOnly(args[++index] ?? '')
+    else if (arg.startsWith('--only=')) only = parseOnly(arg.slice('--only='.length))
     else if (arg === '--override') {
       const [key, value] = parseOverride(args[++index] ?? '')
       overrides[key] = value
@@ -464,7 +534,7 @@ if (import.meta.main) {
       process.exit(2)
     }
   }
-  materializeLines({ overrides, includeDev }).catch((error: Error) => {
+  materializeLines({ overrides, includeDev, only, previewOnly }).catch((error: Error) => {
     console.error(error.message)
     process.exit(1)
   })
