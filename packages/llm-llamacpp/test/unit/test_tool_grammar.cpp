@@ -28,6 +28,7 @@
 #include "utils/ChatTemplateUtils.hpp"
 
 namespace fs = std::filesystem;
+using qvac_lib_inference_addon_llama::utils::textBlockResponseGrammar;
 
 namespace {
 
@@ -738,6 +739,42 @@ TEST_F(ToolGrammarModelTest, ToolGrammarRejectsOptionalDeclaredBeforeRequired) {
       << "rejected after: " << verdict.acceptedPrefix;
   EXPECT_EQ(verdict.acceptedPrefix.find("database"), std::string::npos)
       << "rejected after: " << verdict.acceptedPrefix;
+}
+
+// The Inkling json_schema grammar with reasoning off, run on what it accepts:
+// the text block around schema-valid JSON, and nothing else. The markers are
+// plain text in Qwen3's vocab, which the grammar matches the same way.
+TEST_F(
+    ToolGrammarModelTest, InklingTextBlockGrammarAcceptsOnlyFramedSchemaJson) {
+  if (!hasQwen3Model()) {
+    GTEST_SKIP() << qwen3Model_.missingMessage();
+  }
+  auto model = createModel();
+  const std::string gbnf = textBlockResponseGrammar(
+      R"({"type":"object","properties":{"title":)"
+      R"({"type":"string"}},"required":["title"]})");
+  const std::string open = "<|message_model|><|content_text|>";
+  const std::string end = "<|end_message|>";
+
+  const GrammarVerdict framed = checkGrammar(
+      vocab(*model), gbnf, open + R"({"title": "Capital of Australia"})" + end);
+  EXPECT_TRUE(framed.accepted)
+      << "rejected after: " << framed.acceptedPrefix << "\n\ngrammar:\n"
+      << gbnf;
+
+  EXPECT_FALSE(checkGrammar(
+                   vocab(*model),
+                   gbnf,
+                   "<|message_model|><|content_thinking|>hm" + end + open +
+                       R"({"title": "x"})" + end)
+                   .accepted)
+      << "a thinking block must not be allowed with reasoning off";
+  EXPECT_FALSE(
+      checkGrammar(vocab(*model), gbnf, open + R"({"name": "x"})" + end)
+          .accepted)
+      << "the schema must still constrain the JSON";
+  EXPECT_FALSE(checkGrammar(vocab(*model), gbnf, R"({"title": "x"})").accepted)
+      << "the JSON must sit inside the text block";
 }
 
 // OpenAI-shaped history leaves `content` null or absent on an assistant turn

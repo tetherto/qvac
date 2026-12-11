@@ -11,7 +11,8 @@
   from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
   thinking block, since Inkling thinks even when told not to and would spend
   `predict` before the JSON; with reasoning on it may think first. Other
-  models' `json_schema` grammar is unchanged.
+  models' `json_schema` grammar is unchanged
+  ([#6268](https://github.com/tetherto/qvac/pull/6268)).
 
 - A `ctx_size: 0` load starts from the model's trained context and, when that
   does not fit, the fit shortens it down to `fit-ctx` (default 4096). Such a
