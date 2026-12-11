@@ -38,6 +38,7 @@ import {
   type NativeGenerationParams
 } from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { buildAutoCacheSaveHistory, normalizeCacheMessage, type CacheMessage } from '@/utils/index'
+import { hasRawReasoningMarkup } from '@/utils/cache-normalize'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import {
@@ -137,7 +138,11 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   transformed.push({
     role: msg.role,
     content: msg.content,
-    ...(msg.role === 'assistant' && msg.reasoning && { reasoning_content: msg.reasoning }),
+    // Content that carries its reasoning inline keeps it there: the addon only
+    // splits it out of a turn without `reasoning_content`, so both would render.
+    ...(msg.role === 'assistant' &&
+      msg.reasoning &&
+      !hasRawReasoningMarkup(msg.content) && { reasoning_content: msg.reasoning }),
     ...(msg.toolCalls && {
       tool_calls: msg.toolCalls.map((call) => ({
         ...(call.id !== undefined && { id: call.id }),

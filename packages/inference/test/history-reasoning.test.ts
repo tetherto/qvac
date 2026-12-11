@@ -49,6 +49,28 @@ test('transformMessages: reasoning reaches the addon as reasoning_content', (t) 
   )
 })
 
+test('transformMessages: content with inline reasoning does not get it twice', (t) => {
+  t.alike(
+    transformMessages([
+      { role: 'assistant', content: '<think>plan</think>Paris.', reasoning: 'plan' },
+      {
+        role: 'assistant',
+        content:
+          '<|message_model|><|content_thinking|>plan<|end_message|><|message_model|><|content_text|>Paris.<|end_message|>',
+        reasoning: 'plan'
+      }
+    ]),
+    [
+      { role: 'assistant', content: '<think>plan</think>Paris.' },
+      {
+        role: 'assistant',
+        content:
+          '<|message_model|><|content_thinking|>plan<|end_message|><|message_model|><|content_text|>Paris.<|end_message|>'
+      }
+    ]
+  )
+})
+
 test('extractAssistantReasoning: think blocks, unclosed tails and Inkling thinking', (t) => {
   t.is(extractAssistantReasoning('<think>\nplan\n</think>\n\nParis.'), 'plan')
   t.is(extractAssistantReasoning('<think>a</think>\n<THINK> b </THINK>y'), 'a\n\nb')
