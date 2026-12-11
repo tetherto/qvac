@@ -167,7 +167,10 @@ export async function createCoreServer(
   }
 
   // After websocket, which sets req.ws in its own onRequest hook.
-  await app.register(originGuardPlugin, { origins: corsOrigins })
+  await app.register(originGuardPlugin, {
+    origins: corsOrigins,
+    trustSameOrigin: options.allowedHosts !== true
+  })
 
   // After auth, so an unauthenticated caller learns nothing about the opt-in.
   // lunte-disable-next-line require-await

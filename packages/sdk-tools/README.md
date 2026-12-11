@@ -505,7 +505,7 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 | `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
 | `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
 | `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
-| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                                             |
+| `--cors-origin <origin>`         | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed).                                                                            |
 | `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |
 | `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                                       |
 | `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke, fine-tuning jobs). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |

@@ -20,13 +20,14 @@ const MULTIPART_BODY = [
 
 let uploadCalls = 0
 
-async function server(docs = false): Promise<FastifyInstance> {
+async function server(docs = false, allowAnyHost = false): Promise<FastifyInstance> {
   const app = await buildServer({
     projectRoot: tmpdir(),
     port: 8080,
     host: '127.0.0.1',
     quiet: true,
     docs,
+    allowAnyHost,
     extensions: [],
     corsOrigins: ['https://trusted.example']
   })
@@ -194,5 +195,32 @@ describe('origin guard with --docs', () => {
   it('accepts an upload from the Swagger UI loopback origin', async () => {
     const res = await upload(app, 'http://localhost:8080')
     assert.equal(res.statusCode, 200)
+  })
+})
+
+describe('origin guard with --allow-any-host', () => {
+  let app: FastifyInstance
+  before(async () => {
+    app = await server(false, true)
+  })
+  after(async () => {
+    await app.close()
+  })
+
+  it('refuses a same-origin rebinding page on an upload and an admin route', async () => {
+    const headers = {
+      host: 'attacker.example:8080',
+      origin: 'http://attacker.example:8080',
+      'sec-fetch-site': 'same-origin'
+    }
+    const post = await app.inject({
+      method: 'POST',
+      url: UPLOAD,
+      headers: { ...headers, 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+      payload: MULTIPART_BODY
+    })
+    assert.equal(post.statusCode, 403)
+    const admin = await app.inject({ method: 'GET', url: ADMIN_READ, headers })
+    assert.equal(admin.statusCode, 403)
   })
 })

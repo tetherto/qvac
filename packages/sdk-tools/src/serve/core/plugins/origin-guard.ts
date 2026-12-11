@@ -8,6 +8,12 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 export interface OriginGuardOptions {
   /** Browser origins allowed to change server state: the resolved CORS allowlist. */
   origins: readonly string[]
+  /**
+   * Accept `Sec-Fetch-Site: same-origin` without an Origin match. Safe only
+   * while the Host check runs: with any Host allowed, a DNS-rebinding page is
+   * same-origin too.
+   */
+  trustSameOrigin: boolean
 }
 
 // A form or multipart POST is a CORS simple request: the browser sends it
@@ -38,8 +44,7 @@ const plugin: FastifyPluginAsync<OriginGuardOptions> = async (app, opts) => {
     const origin = req.headers.origin
     const site = req.headers['sec-fetch-site']
     // A page served by this server, such as Swagger UI on a non-loopback host.
-    // A rebinding page also counts as same-origin; the Host check refuses it.
-    if (site === 'same-origin') return
+    if (opts.trustSameOrigin && site === 'same-origin') return
     if (origin === undefined) {
       if (site === undefined || site === 'none') return
     } else if (originAllowed(origin)) {
