@@ -714,7 +714,9 @@ func finishCompletion(
     let cacheable = calls.isEmpty ? cacheableContent(raw) : nil
     // A turn ending inside an open think block has its calls or its answer
     // there (the answer is promoted to content), so only closed blocks count.
+    // Without captureThinking the content keeps the tag, so it was not promoted.
     let promotedAnswer = cacheable == "" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && text.range(of: "<think>", options: .caseInsensitive) == nil
     let extracted = assistantReasoning(raw, closedOnly: !calls.isEmpty || promotedAnswer)
     let reasoning = !extracted.isEmpty ? extracted : (promotedAnswer || thinking.isEmpty ? nil : thinking)
     let final = QvacCompletionFinal(

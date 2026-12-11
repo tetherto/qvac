@@ -117,6 +117,22 @@ test('final.assistantReasoning: an open think block holding calls or the answer 
   )
   t.is(promoted.final.contentText, 'The capital is Paris.')
   t.absent(promoted.final.assistantReasoning)
+
+  // Cut off by the token limit without captureThinking: the content keeps the
+  // raw tag, so the open block is the reasoning.
+  const cut = buildFinalFromEvents(
+    [
+      { type: 'contentDelta', seq: 0, text: '<think>\nStill weighing it' },
+      {
+        type: 'completionDone',
+        seq: 1,
+        stopReason: 'length',
+        raw: { fullText: '<think>\nStill weighing it' }
+      }
+    ],
+    new Map()
+  )
+  t.is(cut.final.assistantReasoning, 'Still weighing it')
 })
 
 async function setIsolatedHome(): Promise<void> {

@@ -245,6 +245,22 @@ test('buildFinalFromEvents: assistantReasoning leaves out a block left open by c
     new Map()
   )
   t.absent('assistantReasoning' in promoted.final)
+
+  // Cut off by the token limit without captureThinking: the content keeps the
+  // raw tag, so the open block is the reasoning.
+  const cut = buildFinalFromEvents(
+    [
+      { type: 'contentDelta', seq: 0, text: '<think>\nStill weighing it' },
+      {
+        type: 'completionDone',
+        seq: 1,
+        stopReason: 'length',
+        raw: { fullText: '<think>\nStill weighing it' }
+      }
+    ],
+    new Map()
+  )
+  t.is(cut.final.assistantReasoning, 'Still weighing it')
 })
 
 test('buildFinalFromEvents: cacheableAssistantContent is the Inkling answer', (t) => {

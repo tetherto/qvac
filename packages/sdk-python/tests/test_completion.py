@@ -5,6 +5,7 @@ fake transport."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from tetherto.qvac_sdk import (
     completion,
     normalize_assistant_cache_content,
 )
-from tetherto.qvac_sdk._completion import extract_assistant_reasoning
+from tetherto.qvac_sdk._completion import _fold_events, extract_assistant_reasoning
 from tetherto.qvac_sdk.errors import CompletionFailedError, InferenceCancelledError
 
 
@@ -79,6 +80,20 @@ def test_extract_reasoning_reads_think_and_inkling_blocks():
         extract_assistant_reasoning("<think>a</think><think>open", closed_only=True)
         == "a"
     )
+
+
+def test_cut_off_turn_keeps_its_open_reasoning():
+    raw = "<think>\nStill weighing it"
+    events = [
+        SimpleNamespace(type="contentDelta", text=raw),
+        SimpleNamespace(
+            type="completionDone",
+            raw=SimpleNamespace(full_text=raw),
+            stop_reason="length",
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning == "Still weighing it"
 
 
 # ---- run handles ----------------------------------------------------------------

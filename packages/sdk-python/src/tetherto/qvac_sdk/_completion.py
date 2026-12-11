@@ -223,7 +223,12 @@ def _fold_events(
     cacheable = normalize_assistant_cache_content(full_text) if not tool_calls else None
     # A turn that ends inside an open think block has its calls or its answer
     # in that block (the answer is promoted to content), so only closed blocks count.
-    promoted_answer = cacheable == "" and content_text.strip() != ""
+    # Without captureThinking the content keeps the tag, so it was not promoted.
+    promoted_answer = (
+        cacheable == ""
+        and content_text.strip() != ""
+        and re.search(r"<think>", content_text, re.IGNORECASE) is None
+    )
     reasoning = extract_assistant_reasoning(
         full_text, closed_only=bool(tool_calls) or promoted_answer
     ) or (None if promoted_answer else thinking_text)

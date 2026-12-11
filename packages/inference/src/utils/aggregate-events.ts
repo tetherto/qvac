@@ -110,9 +110,11 @@ export function buildFinalFromEvents(
   const cacheableAssistantContent =
     attachedToolCalls.length === 0 ? normalizeAssistantCacheContent(fullText) : undefined
   // A turn that ends inside an open `<think>` has its calls or its answer in
-  // that block (the answer is promoted to content), so only closed blocks count.
+  // that block (the answer is promoted to content, without its tag), so only
+  // closed blocks count. Without captureThinking the content keeps the tag.
   const madeCalls = attachedToolCalls.length > 0
-  const promotedAnswer = cacheableAssistantContent === '' && contentText.trim() !== ''
+  const promotedAnswer =
+    cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
   const assistantReasoning =
     extractAssistantReasoning(fullText, madeCalls || promotedAnswer) ||
     (promotedAnswer ? undefined : thinkingText)

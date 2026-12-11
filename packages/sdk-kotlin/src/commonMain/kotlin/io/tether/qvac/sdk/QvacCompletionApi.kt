@@ -522,7 +522,8 @@ private fun finishCompletion(
     val cacheable = raw.normalizeAssistantCacheContent().takeIf { calls.isEmpty() }
     // A turn that ends inside an open think block has its calls or its answer
     // in that block (the answer is promoted to content), so only closed blocks count.
-    val promotedAnswer = cacheable == "" && text.isNotBlank()
+    // Without captureThinking the content keeps the tag, so it was not promoted.
+    val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
     val reasoning = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
         ?: thinking.takeUnless { promotedAnswer }
