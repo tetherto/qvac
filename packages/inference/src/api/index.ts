@@ -53,6 +53,12 @@ export {
   type SessionAccess
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
+export {
+  openSession,
+  type OpenSessionOptions,
+  type InProcessSession,
+  type SessionCloseReport
+} from '@/api/session'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
 export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from '@/api/vla-helpers'
 export { startRpcServer, stopRpcServer, discoverRpcServers } from './rpc-server'
