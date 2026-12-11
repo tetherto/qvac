@@ -74,7 +74,7 @@ The following table lists all supported configuration options for `qvac.config.*
 | `loggerLevel` | Global log level for all SDK loggers. | `"error" \| "warn" \| "info" \| "debug"` | No | `"info"` |
 | `swarmRelays` | Hyperswarm relay public keys (hex strings) for improved P2P connectivity (blind relays). | `string[]` | No | — |
 | `cacheDirectory` | Absolute path to the directory where models and other cached assets are stored. | `string` | No | `~/.qvac/models` |
-| `appName` | Names this app's storage. Model files are shared by every app; each app keeps links to the models it uses under this name, with its KV caches and registry stores, and a model leaves the disk only when no app links it. Apps with the same name share one set of links, so set it when the default would be a launcher such as `uvicorn` or `MainKt`. `QVAC_APP_NAME` sets the default. | `string` | No | Package name (Node, Electron), entry script (Python), jar or main class (desktop Kotlin), else `default` |
+| `appName` | Names this app's storage. Model files are shared by every app; each app keeps links to the models it uses under this name, with its KV caches and registry stores, and a model leaves the disk only when no app links it. Apps with the same name share one set of links, so set it when the default would be a launcher such as `uvicorn` or `MainKt`. `QVAC_APP_NAME` sets the default. | `string` | No | Package name (Node, Electron), entry script (Python), jar or main class (desktop Kotlin), bundle identifier or process name (Swift), else `default` |
 | `httpDownloadConcurrency` | Maximum number of concurrent HTTP downloads for sharded models. | `number` | No | `3` |
 | `httpConnectionTimeoutMs` | Timeout in milliseconds for HTTP connection establishment (applies to HEAD and GET requests). | `number` | No | `10000` |
 | `requireHttpChecksum` | Reject a Hugging Face download that exposes no usable SHA-256 (instead of downloading it unverified). Hugging Face downloads are always verified when a hash is available regardless of this flag. | `boolean` | No | `false` |
@@ -126,11 +126,11 @@ Model types (allowed keys): `llm` | `embeddings` | `whisper` | `parakeet` | `bci
 
 ### CPU polling for llama.cpp models
 
-LLM, embedding, and Laya decision models default to sleeping CPU workers between graph operations. This avoids busy-spinning during GPU work. Leave polling unset unless measurements on your device justify a higher value.
+LLM and embedding models default to sleeping CPU workers between graph operations. This avoids busy-spinning during GPU work. Leave polling unset unless measurements on your device justify a higher value.
 
 Set `poll` and `pollBatch` in `loadModel()`'s `modelConfig`, device defaults, or a served model's `config`. Values must be numbers representing integers from `0` to `100`. Higher values may reduce worker wake latency at the cost of CPU usage.
 
-Polling defaults are defined by the QVAC addons and may differ from upstream llama.cpp. See the CPU polling defaults for [`@qvac/llm-llamacpp`](/ecosystem/addons/llm-llamacpp#cpu-polling-defaults) and [`@qvac/embed-llamacpp`](/ecosystem/addons/embed-llamacpp#cpu-polling-defaults), which covers embeddings and decisions.
+Polling defaults are defined by the QVAC addons and may differ from upstream llama.cpp. See the CPU polling defaults for [`@qvac/llm-llamacpp`](/ecosystem/addons/llm-llamacpp#cpu-polling-defaults) and [`@qvac/embed-llamacpp`](/ecosystem/addons/embed-llamacpp#cpu-polling-defaults).
 
 ### `ServeConfig`
 

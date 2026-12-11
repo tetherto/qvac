@@ -33,6 +33,8 @@ export interface OpenAIState {
    * Gates both video MP4 transcoding and audio mp3/opus/aac/flac encoding. */
   ffmpegAvailable: boolean
   decideOverride?: DecideFn
+  /** Test seam — overrides `getLoadedModelInfo()` from `@qvac/sdk` when set. */
+  getLoadedModelInfoOverride?: typeof sdk.getLoadedModelInfo
   transcribeOverride?: (
     opts: Parameters<typeof sdk.transcribe>[0]
   ) => Promise<string | sdk.TranscribeSegment[]> & { requestId: string }
@@ -60,6 +62,7 @@ declare module '@/serve/core/context' {
 
 export interface OpenAIExtensionOptions {
   decideOverride?: DecideFn
+  getLoadedModelInfoOverride?: OpenAIState['getLoadedModelInfoOverride']
   transcribeOverride?: OpenAIState['transcribeOverride']
   /** Test seam — where vector stores keep their data. */
   vectorStoreDir?: string
@@ -109,6 +112,9 @@ export async function createOpenAIState(
     }),
     ffmpegAvailable,
     ...(options?.decideOverride !== undefined ? { decideOverride: options.decideOverride } : {}),
+    ...(options?.getLoadedModelInfoOverride !== undefined
+      ? { getLoadedModelInfoOverride: options.getLoadedModelInfoOverride }
+      : {}),
     ...(options?.transcribeOverride !== undefined
       ? { transcribeOverride: options.transcribeOverride }
       : {})

@@ -222,6 +222,12 @@ export interface RequestRegistry {
    * its model. A `begin(...)` given the reservation's token takes it over; any
    * other `begin(...)` of the id is refused as a conflict. Throws
    * `RequestIdConflictError` when the id is reserved or in use.
+   *
+   * A transport signal or deadline bound to the id after the reservation is
+   * another request's and is refused. One another request of the same session
+   * bound before the reservation cannot be told from the reserving request's
+   * own, so its abort or expiry cancels the reservation too: callers must not
+   * reuse a request id still in flight.
    */
   reserve(opts: {
     requestId: string
@@ -1212,7 +1218,15 @@ export function createRequestRegistry(options?: {
     signal: AbortSignalLike & { readonly reason?: unknown }
   ): () => void {
     const registryKey = requestRegistryKey(sessionId ?? OWNER_SESSION_ID, requestId)
-    if (transportSignals.has(registryKey) || idInUse(registryKey)) return () => {}
+    // As bindDeadline: a reserved id belongs to a request that bound its own
+    // signal before reserving, so this signal is another request's.
+    if (
+      transportSignals.has(registryKey) ||
+      idInUse(registryKey) ||
+      reservations.has(registryKey)
+    ) {
+      return () => {}
+    }
     transportSignals.set(registryKey, signal)
     return () => {
       if (transportSignals.get(registryKey) === signal) transportSignals.delete(registryKey)

@@ -139,3 +139,12 @@ editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 and text encoder only while each runs; the default on iOS) are process-wide
 environment variables the engine reads at load time; neither has a per-load
 config field.
+
+Decision models (`llamacpp-decision`) take images or audio only when loaded with
+a projector. Pass it as `projectionModelSrc`: the plugin resolves it into the
+`projectionModelPath` artifact, which the addon loads as `mmproj`.
+`imageMaxMegapixels` and `audioMaxSeconds` cap the media a request may carry, and
+a load that sets either one without `projectionModelSrc` is refused. A request
+sends its media in `files`, and every state in a batch gets the same files. To
+see what a loaded model accepts, read `images` and `audio` in the `decision`
+field of its model info.

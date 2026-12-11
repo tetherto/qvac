@@ -195,7 +195,7 @@ gh pr view --repo tetherto/qvac BRANCH --web
 
 **Trigger:** the PR diff (`<base>...<head-remote>/<branch>` or local `HEAD`) modifies the `version` of `packages/sdk/package.json` or its `@qvac/inference` range, or sdk's `dependencies` / `optionalDependencies` / `peerDependencies`.
 
-When triggered, prompt the user to run `qv-sdk-inference-version` so the versions are right in the same commit/PR: `@qvac/sdk`'s version and its `@qvac/inference` range sharing a major.minor, and `packages/sdk-kotlin/package.json` pinned to the SDK's version. `tetherto-qvac-sdk` takes the SDK's version by itself. A range on a different major.minor fails the SDK's `lint` on every PR.
+When triggered, prompt the user to run `qv-sdk-inference-version` so the versions are right in the same commit/PR: `@qvac/sdk`'s version and its `@qvac/inference` range sharing a major.minor, and `packages/sdk-kotlin/package.json` pinned to the SDK's version. `tetherto-qvac-sdk` and the Swift package take the SDK's version by themselves. A range on a different major.minor fails the SDK's `lint` on every PR.
 
 A change to `packages/inference/package.json` alone is not a trigger — the engine has its own version and its own release.
 

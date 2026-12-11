@@ -518,7 +518,7 @@ Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices
 
 Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. The fitter only reduces a context of 0, and a rerank context is always the batch size, so `minCtxSize` has no effect on a `rerank` fit. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. The fitter only reduces a context of 0, and a rerank context is always the batch size, so `minCtxSize` has no effect on a `rerank` fit. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers its backends automatically.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 
