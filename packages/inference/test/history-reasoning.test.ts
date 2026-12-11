@@ -184,6 +184,18 @@ test('final.assistantReasoning: an open think block holding calls or the answer 
   )
   t.absent(capturedCall.final.assistantReasoning)
 
+  // A closed block before the open one: only the closed block is reasoning.
+  const closedThenOpen = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: `Plan.\nNeed weather.\n${markup}\nSunny.` },
+      { type: 'toolCall', seq: 1, call },
+      { type: 'contentDelta', seq: 2, text: 'Sunny.' },
+      done(`<think>Plan.</think>\n<think>\nNeed weather.\n${markup}\nSunny.`)
+    ],
+    new Map()
+  )
+  t.is(closedThenOpen.final.assistantReasoning, 'Plan.')
+
   const promoted = buildFinalFromEvents(
     [
       { type: 'contentDelta', seq: 0, text: 'The capital is Paris.' },

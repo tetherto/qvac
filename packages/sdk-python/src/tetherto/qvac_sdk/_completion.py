@@ -244,12 +244,13 @@ def _fold_events(
         and re.search(r"<think>", content_text, re.IGNORECASE) is None
     )
     # The parser drops the calls it made from the captured thinking, so a call
-    # turn prefers it over the raw block.
+    # turn prefers it over the raw blocks, but only when they all closed.
     extracted = extract_assistant_reasoning(
         full_text, closed_only=bool(tool_calls) or promoted_answer
     )
+    all_closed = extracted == extract_assistant_reasoning(full_text)
     reasoning = (
-        (bool(tool_calls) and extracted and thinking_text)
+        (bool(tool_calls) and extracted and all_closed and thinking_text)
         or extracted
         or (None if _has_raw_reasoning_markup(full_text) else thinking_text)
     )
