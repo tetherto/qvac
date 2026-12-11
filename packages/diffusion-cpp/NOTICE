@@ -171,7 +171,7 @@ C++ Dependencies
   ggml
     https://github.com/ggml-org/ggml
   stable-diffusion-cpp
-    https://github.com/tetherto/qvac-ext-stable-diffusion.cpp
+    https://github.com/tetherto/qvac-fabric-llm.cpp/tree/temp-12429/engines/diffusion
   stb
     https://github.com/nothings/stb
 
