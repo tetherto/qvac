@@ -47,6 +47,7 @@ export const modelRegistryEngineSchema = z.enum([
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
   'ggml-instance-segmentation',
+  ModelType.ggmlObjectPose,
   'onnx-vad'
 ])
 

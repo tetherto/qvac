@@ -82,6 +82,32 @@ class QvacRuntimeProfileTest {
     }
 
     @Test
+    fun objectPoseCapabilityIsCheckedBeforeDispatch() = runTest {
+        val denied = ProfileTransport(
+            QvacRuntimeProfile("vision", "0.23.0", setOf(QvacCapability.STEREO_DEPTH)),
+        )
+        val allowed = ProfileTransport(
+            Json.decodeFromString<QvacRuntimeProfile>(
+                """{"name":"aio","sdkVersion":"0.23.0","capabilities":["OBJECT_POSE"],"plugins":["@qvac/sdk/ggml-object-pose/plugin"]}""",
+            ),
+        )
+        for (operation in listOf("estimateObjectPose", "loadModel")) {
+            val payload = buildJsonObject {
+                put("type", operation)
+                if (operation == "loadModel") put("modelType", "ggml-object-pose")
+            }
+            val error = assertFailsWith<UnsupportedCapabilityException> {
+                QvacClient(denied).call(payload)
+            }
+            assertEquals(QvacCapability.OBJECT_POSE, error.capability)
+            assertFalse(denied.dispatched)
+            allowed.dispatched = false
+            QvacClient(allowed).call(payload)
+            assertTrue(allowed.dispatched)
+        }
+    }
+
+    @Test
     fun decisionCapabilityIsCheckedBeforeDispatch() = runTest {
         val transport = ProfileTransport(
             QvacRuntimeProfile(

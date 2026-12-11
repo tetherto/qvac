@@ -30,6 +30,7 @@ export const methodShapes = {
   embed: 'reply',
   embedBatch: 'reply',
   estimateDisparity: 'reply',
+  estimateObjectPose: 'reply',
   decide: 'reply',
   rerank: 'reply',
   finetune: 'reply',

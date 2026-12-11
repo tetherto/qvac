@@ -12,6 +12,8 @@ export {
   type ImageEmbeddingConfig as GgmlImageEmbeddingConfig,
   stereoDepthConfigSchema as ggmlStereoDepthConfigSchema,
   type StereoDepthConfig as GgmlStereoDepthConfig,
+  objectPoseConfigSchema as ggmlObjectPoseConfigSchema,
+  type ObjectPoseConfig as GgmlObjectPoseConfig,
   modelSrcInputSchema as modelSourceSchema,
   type LlmConfigInput as LlamacppCompletionConfig,
   type EmbedConfigInput as LlamacppEmbeddingConfig,
