@@ -3,7 +3,7 @@ import type { QVACBlobBinding } from '@qvac/registry-client'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
-import { measureChecksum, calculatePercentage } from '@/utils/index'
+import { verifyFile, calculatePercentage } from '@/utils/index'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { getConfig } from '@/runtime/state'
 import { buildRegistryClientOptions } from '@/handlers/load-model/registry-client-options'
@@ -99,18 +99,18 @@ export async function downloadSingleFileFromRegistry(
   const stats = await fsPromises.stat(partialPath)
   if (expectedSize && stats.size !== expectedSize) {
     await fsPromises.unlink(partialPath).catch(() => {})
-    throw new ChecksumValidationFailedError(
-      `${modelFileName}. File size mismatch: expected ${expectedSize}, got ${stats.size}`
-    )
+    throw new ChecksumValidationFailedError(modelFileName, {
+      expected: `${expectedSize} bytes`,
+      actual: `${stats.size} bytes`
+    })
   }
 
-  if (expectedChecksum && expectedChecksum.length === 64) {
-    const checksum = await measureChecksum(partialPath, hooks)
-    if (checksum !== expectedChecksum) {
+  if (expectedChecksum) {
+    try {
+      await verifyFile(partialPath, expectedChecksum, modelFileName, hooks)
+    } catch (error) {
       await fsPromises.unlink(partialPath).catch(() => {})
-      throw new ChecksumValidationFailedError(
-        `${modelFileName}. Expected: ${expectedChecksum}. Actual: ${checksum}`
-      )
+      throw error
     }
     logger.info(`✅ Checksum validated for ${modelFileName}`)
   }

@@ -390,6 +390,7 @@ test(
 
         // hparams surface (backend-independent; mirrors the C++ integration test).
         t.ok(model.hparams, 'hparams populated')
+        t.is(model.hparams.architecture, 'groot', 'architecture')
         t.is(model.hparams.chunkSize, N_ACT, 'chunk_size')
         t.is(model.hparams.actionDim, ACT_DIM, 'action_dim')
         t.is(model.hparams.maxStateDim, STATE_DIM, 'max_state_dim')

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A `ctx_size: 0` load starts from the model's trained context and, when that
+  does not fit, the fit shortens it down to `fit-ctx` (default 4096). Such a
+  load used to keep the full trained context, so `loadModel` failed and
+  `assessFit` answered `does-not-fit` even where a shorter context fit
+  ([#6232](https://github.com/tetherto/qvac/pull/6232)). The fit shortens the
+  context before it moves layers off the GPU, so on a discrete GPU with
+  `gpu_layers` unset, a `ctx_size: 0` load that ran at the full trained context
+  with some layers on the CPU now runs at a shorter context. Set `ctx_size`
+  explicitly to keep the full context.
+
 ## [0.79.0] - 2026-12-08
 
 ### Changed

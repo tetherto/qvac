@@ -1,6 +1,6 @@
 import { promises as fsPromises } from 'bare-fs'
-import { isHuggingFaceHost, measureChecksum } from '@/utils/index'
-import { ChecksumUnavailableError, ChecksumValidationFailedError } from '@/errors/index'
+import { isHuggingFaceHost, verifyFile } from '@/utils/index'
+import { ChecksumUnavailableError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 
@@ -31,10 +31,11 @@ export function shouldEnforceSecureTransport(
  * Enforce the download integrity policy for a freshly downloaded HTTP file.
  *
  * A Hugging Face download carries the Hub's SHA-256 (captured from the resolve
- * hop), so it is always verified and a mismatch fails. When no trusted checksum
- * is available, the behavior depends on `requireChecksum`: a source that should
- * be verifiable (Hugging Face without a usable hash) is rejected under the flag;
- * a source with no checksum source at all (non-Hugging-Face) always downloads,
+ * hop), and the app may give a `sha256Checksum`; the file is verified against
+ * each one present, and a mismatch deletes it and fails. When neither is
+ * available, the behavior depends on `requireChecksum`: a source that should be
+ * verifiable (Hugging Face without a usable hash) is rejected under the flag; a
+ * source with no checksum source at all (non-Hugging-Face) always downloads,
  * with a warning that it was unverified.
  */
 export async function verifyHttpModelFile(
@@ -42,16 +43,19 @@ export async function verifyHttpModelFile(
   filePath: string,
   hubSha256: string | undefined,
   requireChecksum: boolean,
-  hooks?: DownloadHooks
+  hooks?: DownloadHooks,
+  appChecksum?: string
 ): Promise<void> {
-  if (hubSha256) {
-    const actual = await measureChecksum(filePath, hooks)
-    if (actual !== hubSha256) {
+  if (hubSha256 || appChecksum) {
+    try {
+      if (hubSha256) await verifyFile(filePath, hubSha256, url, hooks)
+      if (appChecksum) await verifyFile(filePath, appChecksum, url, hooks)
+    } catch (error) {
       await fsPromises.unlink(filePath).catch(() => {})
-      logger.error(`❌ SHA-256 mismatch for ${url} (expected Hub ${hubSha256}, got ${actual})`)
-      throw new ChecksumValidationFailedError(url)
+      throw error
     }
-    logger.info(`✅ Verified ${url} against Hugging Face Hub SHA-256`)
+    const against = [hubSha256 && 'Hugging Face Hub SHA-256', appChecksum && 'sha256Checksum']
+    logger.info(`✅ Verified ${url} against ${against.filter(Boolean).join(' and ')}`)
     return
   }
 

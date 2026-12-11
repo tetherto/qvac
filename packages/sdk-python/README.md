@@ -257,7 +257,7 @@ worker; hand-write per language only what is irreducibly client-side, and never
 - **Version lock-step.** This package's version *is* the `@qvac/sdk` version it
   was generated against.
 - **One e2e catalog.** The shared catalog in [`../sdk-e2e`](../sdk-e2e) is this
-  client's e2e suite, and the JS and Kotlin clients run the same definitions,
+  client's e2e suite, and the JS, Kotlin and Swift clients run the same definitions,
   so every client is checked against the same cases.
 
 The irreducibly-client-side code (typed error classes, numpy marshaling, stream

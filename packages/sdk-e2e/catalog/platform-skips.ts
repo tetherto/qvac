@@ -180,6 +180,15 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^checksum-/,
+    skip: {
+      reason:
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
+  },
+  {
     match: ['kv-cache-shared-prefix-default-isolated', 'kv-cache-shared-prefix-opt-in'],
     skip: {
       reason:
@@ -514,6 +523,30 @@ const RULES: Rule[] = [
     }
   },
 
+  // ── the Swift client ─────────────────────────────────────────────────────
+  // As for Python and Kotlin: skip only claims that belong to the JS client.
+  {
+    match: ['model-load-llm-legacy-no-mmap-rejected'],
+    skip: {
+      reason:
+        "Asserts 50010, the code the JS client's strict load schema gives a modelConfig with the removed no_mmap key before sending. The Swift client sends the config as is and the worker drops the unknown key, so the claim belongs to the JS client",
+      platforms: ['swift-macos', 'swift-ios']
+    }
+  },
+  {
+    match: [
+      'tts-parler-invalid-emotion',
+      'tts-cosyvoice3-invalid-emotion',
+      'system-resources-invalid-input',
+      'transcribe-stream-events-invalid'
+    ],
+    skip: {
+      reason:
+        "Asserts the message the JS client's request schema gives before sending. The Swift client sends an unknown emotion, a non-boolean sample or a negative endOfTurnSilenceMs as is, and the worker rejects it later or with a message that names no field",
+      platforms: ['swift-macos', 'swift-ios']
+    }
+  },
+
   // ── one desktop OS only ──────────────────────────────────────────────────
   {
     match: /^world-/,
@@ -588,7 +621,11 @@ const RULES: Rule[] = [
  * its device skips. A skip that belongs to one client, not the device, goes under that client's
  * label, and a rule on the device leg's own label marks it `client`.
  */
-const SAME_DEVICE: Record<string, string> = { 'kotlin-android': 'mobile-android' }
+const SAME_DEVICE: Record<string, string> = {
+  'kotlin-android': 'mobile-android',
+  'swift-macos': 'desktop-macos',
+  'swift-ios': 'mobile-ios'
+}
 
 const CLIENT_REASONS = new Set(RULES.filter((rule) => rule.client).map((rule) => rule.skip.reason))
 

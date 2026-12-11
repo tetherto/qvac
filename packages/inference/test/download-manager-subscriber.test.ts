@@ -3,6 +3,7 @@ import { AbortController } from 'bare-abort-controller'
 import {
   cancelTransfer,
   cleanupDownloads,
+  leaveTransfer,
   startOrJoinDownload,
   type DownloadContext
 } from '@/handlers/load-model/download-manager'
@@ -288,4 +289,55 @@ test('download-manager: cleanup waits for a cancelled download a retry replaced'
   cancelled.reject(new DownloadCancelledError())
   await cleanup
   t.ok(done, 'cleanup finishes once it settles')
+})
+
+test('download-manager: a caller that starts again on a result gets a new transfer', async (t) => {
+  const failing = makeControllableDownload()
+  const retry = makeControllableDownload()
+  const downloadKey = `restart:${Math.random()}`
+
+  const first = startOrJoinDownload(downloadKey, failing.start)
+  const again = first.promise.then(
+    () => {
+      throw new Error('the failing download resolved')
+    },
+    () => startOrJoinDownload(downloadKey, retry.start)
+  )
+  await failing.attached
+  failing.reject(new Error('checksum mismatch'))
+
+  const second = await again
+  t.is(second.joined, false, 'the finished transfer is not joined')
+  await retry.attached
+  retry.settle('/cached/model.gguf')
+  t.is(await second.promise, '/cached/model.gguf')
+})
+
+test('download-manager: a request that leaves a transfer leaves the others on it', async (t) => {
+  const dl = makeControllableDownload()
+  const downloadKey = `leave:${Math.random()}`
+  const leaving = startOrJoinDownload(
+    downloadKey,
+    dl.start,
+    undefined,
+    bindingFromAbortController(new AbortController(), 'req-leaving')
+  )
+  const staying = startOrJoinDownload(
+    downloadKey,
+    dl.start,
+    undefined,
+    bindingFromAbortController(new AbortController(), 'req-staying')
+  )
+  const ctx = await dl.attached
+
+  leaveTransfer(downloadKey, { requestId: 'req-leaving', sessionId: OWNER_SESSION_ID })
+  const left = await leaving.promise.then(
+    () => undefined,
+    (error: unknown) => error
+  )
+  t.ok(left instanceof InferenceCancelledError, 'the leaving request is cancelled')
+  t.absent(ctx.signal.aborted, 'the transfer keeps running for the other request')
+
+  dl.settle('/cached/model.gguf')
+  t.is(await staying.promise, '/cached/model.gguf')
 })

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- IndicTrans2 top-k sampling no longer overflows its workspace on
+  English-to-Indic models, whose target vocabulary is larger than the source
+  one. The workspace is sized from the target vocabulary
+  ([#5807](https://github.com/tetherto/qvac/pull/5807)).
+
 ## [0.32.0] - 2026-12-08
 
 ### Changed
