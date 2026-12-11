@@ -7,7 +7,11 @@ import type {
   ToolCall,
   ToolCallError
 } from '@qvac/inference/surface'
-import { normalizeAssistantCacheContent } from '@/utils/cache-normalize'
+import {
+  extractAssistantReasoning,
+  hasRawReasoningMarkup,
+  normalizeAssistantCacheContent
+} from '@/utils/cache-normalize'
 import { attachHandlersToToolCalls, type ToolHandlerMap } from '@/utils/tool-helpers'
 
 export type AggregatedEvents = {
@@ -109,6 +113,22 @@ export function buildFinalFromEvents(
   const fullText = rawFullText ?? contentText
   const cacheableAssistantContent =
     attachedToolCalls.length === 0 ? normalizeAssistantCacheContent(fullText) : undefined
+  // A turn that ends inside an open `<think>` has its calls or its answer in
+  // that block (the answer is promoted to content, without its tag), so only
+  // closed blocks count. Without captureThinking the content keeps the tag.
+  // Captured thinking is only a fallback for formats the raw text cannot
+  // give: for an open block it also holds the call markup and the answer.
+  const madeCalls = attachedToolCalls.length > 0
+  const promotedAnswer =
+    cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
+  // The parser drops the calls it made from the captured thinking, so a call
+  // turn prefers it over the raw blocks, but only when they all closed.
+  const extracted = extractAssistantReasoning(fullText, madeCalls || promotedAnswer)
+  const allClosed = extracted === extractAssistantReasoning(fullText)
+  const assistantReasoning =
+    (madeCalls && extracted && allClosed && thinkingText) ||
+    extracted ||
+    (hasRawReasoningMarkup(fullText) ? undefined : thinkingText)
 
   const final: CompletionFinal = {
     contentText,
@@ -120,6 +140,7 @@ export function buildFinalFromEvents(
     ...(cacheableAssistantContent !== undefined && {
       cacheableAssistantContent
     }),
+    ...(assistantReasoning && { assistantReasoning }),
     ...(stopReason !== undefined && { stopReason })
   }
 

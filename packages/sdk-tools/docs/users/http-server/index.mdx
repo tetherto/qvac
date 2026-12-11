@@ -1971,6 +1971,8 @@ Models that emit `<think>…</think>` blocks (e.g. Qwen3.5) have their reasoning
 
 `reasoning_content` is present only when the model actually produced a reasoning block. Set `reasoning_budget: false` (see above) to disable reasoning entirely. Numeric `0` is also accepted; positive token caps are not.
 
+Send it back as `reasoning_content` on the assistant message in the next request: models whose chat templates keep past reasoning (e.g. Qwen 4) render it, others drop it, and the KV cache key ignores it.
+
 #### Structured output (`response_format`)
 
 `response_format.type` accepts `text` (default), `json_object`, and `json_schema`. When `json_schema` is used, the request must also carry `json_schema.schema` (a JSON Schema object) and may include `json_schema.name` and `json_schema.strict`.

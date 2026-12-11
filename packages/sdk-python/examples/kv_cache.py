@@ -71,6 +71,9 @@ async def main() -> int:
                     # history sent back matches what the cache was keyed on.
                     "content": final1.cacheable_assistant_content
                     or final1.content_text,
+                    # Templates that keep past reasoning (such as Qwen 4's)
+                    # render it; the cache key ignores it.
+                    "reasoning": final1.assistant_reasoning,
                 },
                 {"role": "user", "content": "What about Germany?"},
             ]

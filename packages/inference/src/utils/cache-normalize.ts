@@ -36,3 +36,47 @@ export function normalizeAssistantCacheContent(content: string): string {
   if (content.trimStart().startsWith(INKLING_MESSAGE)) content = inklingAnswer(content)
   return content.replace(THINK_BLOCK_RE, '').replace(UNCLOSED_TRAILING_THINK_RE, '').trim()
 }
+
+const THINK_BODY_RE = /<think>([\s\S]*?)(?:<\/think>|$)/gi
+const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
+// The run of think blocks a turn opens with: as the stream parser does, a
+// `<think>` later in the answer is text, not reasoning.
+const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
+
+/**
+ * The reasoning of a raw assistant turn: the bodies of its `<think>` blocks
+ * (or Inkling thinking blocks), in order. Sent back as a history turn's
+ * `reasoning`, it never changes the auto-cache key. `closedOnly` leaves out an
+ * unclosed trailing block, which can hold tool calls or the promoted answer.
+ */
+export function extractAssistantReasoning(content: string, closedOnly = false): string {
+  const parts: string[] = []
+  if (content.trimStart().startsWith(INKLING_MESSAGE)) {
+    for (const match of content.matchAll(INKLING_MARKUP_RE)) {
+      if (match[1] === 'thinking' && match[2]) parts.push(match[2].trim())
+    }
+  } else {
+    const head = LEADING_THINK_RE.exec(content)?.[0] ?? ''
+    for (const match of head.matchAll(closedOnly ? CLOSED_THINK_BODY_RE : THINK_BODY_RE)) {
+      if (match[1]) parts.push(match[1].trim())
+    }
+  }
+  return parts.filter(Boolean).join('\n\n')
+}
+
+// Whether the raw turn marks its reasoning in `<think>` or Inkling blocks, so
+// `extractAssistantReasoning` reads all of it from the raw text.
+export function hasRawReasoningMarkup(content: string): boolean {
+  return content.trimStart().startsWith(INKLING_MESSAGE) || /^\s*<think>/i.test(content)
+}
+
+// Thinking frames the addon splits out of a past turn's content when it has no
+// `reasoning_content`: think blocks, Inkling, Gemma 4 and Harmony.
+const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
+
+export function hasInlineReasoning(content: string): boolean {
+  return (
+    hasRawReasoningMarkup(content) ||
+    INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))
+  )
+}

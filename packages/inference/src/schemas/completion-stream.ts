@@ -243,6 +243,12 @@ const historyMessageObjectSchema = z.object({
     .describe(
       "Tool calls an `assistant` turn made. Rendered by llama.cpp-backed models' chat templates in their own tool-call format; `content` may be empty."
     ),
+  reasoning: z
+    .string()
+    .nullish()
+    .describe(
+      "On an `assistant` turn: the reasoning that preceded its answer, kept apart from `content`. Pass `final.assistantReasoning` back here. Chat templates that keep past reasoning (such as Qwen 4's) render it; others drop it. Not part of the auto-cache key."
+    ),
   toolCallId: z
     .string()
     .optional()
@@ -270,6 +276,17 @@ function refineHistoryMessage(
       code: 'custom',
       message: '`content` parts are only valid on a user message.',
       path: ['content']
+    })
+  }
+  if (
+    message.reasoning !== undefined &&
+    message.reasoning !== null &&
+    message.role !== 'assistant'
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`reasoning` is only valid on an assistant message.',
+      path: ['reasoning']
     })
   }
   if (message.toolCalls !== undefined && message.role !== 'assistant') {

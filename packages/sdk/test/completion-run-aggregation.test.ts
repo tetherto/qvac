@@ -184,6 +184,94 @@ test('buildFinalFromEvents: cacheableAssistantContent strips think blocks and tr
   t.is(final.cacheableAssistantContent, 'Paris.')
 })
 
+function done(fullText: string): CompletionEvent {
+  return { type: 'completionDone', seq: 9, raw: { fullText } }
+}
+
+test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-call turns included', (t) => {
+  const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
+
+  const plain = buildFinalFromEvents([done('<think>\nplan\n</think>\n\nParis.')], new Map())
+  t.is(plain.final.assistantReasoning, 'plan')
+
+  const inkling = buildFinalFromEvents(
+    [
+      done(
+        '<|message_model|><|content_thinking|>Recall.<|end_message|><|message_model|><|content_text|>Paris<|end_message|>'
+      )
+    ],
+    new Map()
+  )
+  t.is(inkling.final.assistantReasoning, 'Recall.')
+
+  const toolTurn = buildFinalFromEvents(
+    [{ type: 'toolCall', seq: 0, call }, done('<think>Need the tool.</think>')],
+    new Map()
+  )
+  t.is(toolTurn.final.assistantReasoning, 'Need the tool.')
+  t.absent(toolTurn.final.cacheableAssistantContent)
+
+  const none = buildFinalFromEvents([done('Paris.')], new Map())
+  t.absent('assistantReasoning' in none.final)
+})
+
+test('buildFinalFromEvents: assistantReasoning leaves out a block left open by calls or the answer', (t) => {
+  const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
+  const markup =
+    '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
+
+  // The captured thinking of the open block holds the call markup and the
+  // answer promoted out of it, so it is not sent back either.
+  const openCall = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: `Need weather.\n${markup}\nSunny.` },
+      { type: 'toolCall', seq: 1, call },
+      { type: 'contentDelta', seq: 2, text: 'Sunny.' },
+      done(`<think>\nNeed weather.\n${markup}\nSunny.`)
+    ],
+    new Map()
+  )
+  t.absent('assistantReasoning' in openCall.final)
+
+  // Calls made from a closed block: the captured thinking has them removed.
+  const closedCall = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Two cities.' },
+      { type: 'toolCall', seq: 1, call },
+      { type: 'contentDelta', seq: 2, text: 'Checking.' },
+      done(`<think>\nTwo cities.\n${markup}\n</think>\n\nChecking.`)
+    ],
+    new Map()
+  )
+  t.is(closedCall.final.assistantReasoning, 'Two cities.')
+
+  const promoted = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'The capital is Paris.' },
+      { type: 'contentDelta', seq: 1, text: 'The capital is Paris.' },
+      done('<think>\nThe capital is Paris.')
+    ],
+    new Map()
+  )
+  t.absent('assistantReasoning' in promoted.final)
+
+  // Cut off by the token limit without captureThinking: the content keeps the
+  // raw tag, so the open block is the reasoning.
+  const cut = buildFinalFromEvents(
+    [
+      { type: 'contentDelta', seq: 0, text: '<think>\nStill weighing it' },
+      {
+        type: 'completionDone',
+        seq: 1,
+        stopReason: 'length',
+        raw: { fullText: '<think>\nStill weighing it' }
+      }
+    ],
+    new Map()
+  )
+  t.is(cut.final.assistantReasoning, 'Still weighing it')
+})
+
 test('buildFinalFromEvents: cacheableAssistantContent is the Inkling answer', (t) => {
   const think = '<|message_model|><|content_thinking|>Recall.<|end_message|>'
   const answer = (text: string) => `<|message_model|><|content_text|>${text}<|end_message|>`

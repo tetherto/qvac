@@ -38,7 +38,8 @@ try {
     { role: 'user', content: 'What is the capital of France?' },
     {
       role: 'assistant',
-      content: final1.cacheableAssistantContent ?? final1.contentText
+      content: final1.cacheableAssistantContent ?? final1.contentText,
+      reasoning: final1.assistantReasoning
     },
     { role: 'user', content: 'What about Germany?' }
   ]

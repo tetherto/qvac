@@ -62,7 +62,9 @@ sealed class QvacContentPart {
  * A history entry. An assistant turn can carry the [toolCalls] it made, and a tool
  * turn the [toolCallId] / [toolName] it answers; the model's chat template renders
  * them in its own tool-call format. A user turn may send ordered text and media
- * [parts] in place of [content].
+ * [parts] in place of [content]. An assistant turn may carry the [reasoning] that
+ * preceded its answer ([QvacCompletionFinal.reasoning]); templates that keep past
+ * reasoning render it, and it is not part of the auto-cache key.
  */
 data class QvacMessage(
     val role: String,
@@ -71,12 +73,16 @@ data class QvacMessage(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val parts: List<QvacContentPart> = emptyList(),
+    val reasoning: String? = null,
 ) {
     init {
         require(parts.isEmpty() || role == "user") { "parts are only valid on a user message" }
         require(parts.isEmpty() || content.isEmpty()) { "pass either parts or content, not both" }
         require(toolCalls.isEmpty() || role == "assistant") {
             "toolCalls is only valid on an assistant message"
+        }
+        require(reasoning == null || role == "assistant") {
+            "reasoning is only valid on an assistant message"
         }
         require((toolCallId == null && toolName == null) || role == "tool") {
             "toolCallId and toolName are only valid on a tool message"
@@ -87,8 +93,11 @@ data class QvacMessage(
         fun system(content: String) = QvacMessage("system", content)
         fun user(content: String) = QvacMessage("user", content)
         fun user(parts: List<QvacContentPart>) = QvacMessage("user", "", parts = parts)
-        fun assistant(content: String, toolCalls: List<QvacToolCall> = emptyList()) =
-            QvacMessage("assistant", content, toolCalls = toolCalls)
+        fun assistant(
+            content: String,
+            toolCalls: List<QvacToolCall> = emptyList(),
+            reasoning: String? = null,
+        ) = QvacMessage("assistant", content, toolCalls = toolCalls, reasoning = reasoning)
         fun tool(content: String, toolCallId: String? = null, toolName: String? = null) =
             QvacMessage("tool", content, toolCallId = toolCallId, toolName = toolName)
     }
@@ -286,6 +295,8 @@ data class QvacCompletionFinal(
     val rawFullText: String = text,
     val cacheableAssistantContent: String? = null,
     val stopReason: String? = null,
+    /** This turn's reasoning, to send back as the next history turn's [QvacMessage.reasoning]. */
+    val reasoning: String? = null,
 )
 
 open class QvacCompletionException(message: String, cause: Throwable? = null) :
@@ -508,14 +519,34 @@ private fun finishCompletion(
     if (done?.error != null) throw QvacCompletionException(done.error)
     val raw = done?.rawFullText ?: text
     val stopReason = terminalStopReason ?: done?.stopReason
+    val cacheable = raw.normalizeAssistantCacheContent().takeIf { calls.isEmpty() }
+    // A turn that ends inside an open think block has its calls or its answer
+    // in that block (the answer is promoted to content), so only closed blocks count.
+    // Without captureThinking the content keeps the tag, so it was not promoted.
+    // Captured thinking is only a fallback for formats the raw text cannot
+    // give: for an open block it also holds the call markup and the answer.
+    val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
+    val closedOnly = calls.isNotEmpty() || promotedAnswer
+    val rawMarksReasoning = raw.trimStart().startsWith("<|message_model|>") ||
+        raw.trimStart().startsWith("<think>", ignoreCase = true)
+    // The parser drops the calls it made from the captured thinking, so a call
+    // turn prefers it over the raw blocks, but only when they all closed.
+    val extracted = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
+    val allClosed = extracted == raw.extractAssistantReasoning().ifEmpty { null }
+    val reasoning = thinking?.takeIf {
+        calls.isNotEmpty() && extracted != null && allClosed && it.isNotEmpty()
+    }
+        ?: extracted
+        ?: thinking.takeUnless { rawMarksReasoning }
     val final = QvacCompletionFinal(
         text = text,
         thinking = thinking,
         toolCalls = calls,
         stats = stats,
         rawFullText = raw,
-        cacheableAssistantContent = raw.normalizeAssistantCacheContent().takeIf { calls.isEmpty() },
+        cacheableAssistantContent = cacheable,
         stopReason = stopReason,
+        reasoning = reasoning,
     )
     if (stopReason == "cancelled") return final
     if (events.isEmpty()) {
@@ -612,6 +643,7 @@ private fun QvacMessage.toStreamItem() = CompletionStreamRequestHistoryItem(
     },
     toolCallId = toolCallId,
     toolName = toolName,
+    reasoning = reasoning,
 )
 
 private fun QvacContentPart.toWire(): CompletionStreamRequestHistoryItemContentVariant2Item = when (this) {
@@ -708,6 +740,24 @@ private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match
         null, "thinking" -> ""
         else -> match.groups[2]?.value.orEmpty()
     }
+}
+
+// Same rules as the TypeScript and Python clients' reasoning extractor.
+// `closedOnly` leaves out an unclosed trailing block.
+private val leadingThink = Regex("^(?:\\s*<think>[\\s\\S]*?(?:</think>|\\z))+", RegexOption.IGNORE_CASE)
+
+internal fun String.extractAssistantReasoning(closedOnly: Boolean = false): String {
+    val bodies = if (trimStart().startsWith("<|message_model|>")) {
+        inklingMarkup.findAll(this).filter { it.groups[1]?.value == "thinking" }
+            .map { it.groups[2]?.value.orEmpty() }
+    } else {
+        // Only the run of blocks the turn opens with; a later <think> is answer text.
+        val head = leadingThink.find(this)?.value.orEmpty()
+        val end = if (closedOnly) "</think>" else "(?:</think>|\\z)"
+        Regex("<think>([\\s\\S]*?)$end", RegexOption.IGNORE_CASE).findAll(head)
+            .map { it.groups[1]?.value.orEmpty() }
+    }
+    return bodies.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
 }
 
 internal fun String.normalizeAssistantCacheContent(): String {

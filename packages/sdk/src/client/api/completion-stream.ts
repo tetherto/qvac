@@ -100,6 +100,9 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  *     back will miss the cache. Push the canonical string unchanged.
  *   - `cacheableAssistantContent` is omitted on tool-call turns - those
  *     can't be auto-cached today.
+ *   - Send the turn's reasoning back with it as `reasoning:
+ *     final.assistantReasoning`. Models whose chat templates keep past
+ *     reasoning (such as Qwen 4) then see it; the cache key ignores it.
  * @returns A CompletionRun — consume via `events` / `final`.
  * @example
  * ```typescript
