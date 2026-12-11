@@ -233,6 +233,18 @@ test('buildFinalFromEvents: assistantReasoning leaves out a block left open by c
   )
   t.absent('assistantReasoning' in openCall.final)
 
+  // Calls made from a closed block: the captured thinking has them removed.
+  const closedCall = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Two cities.' },
+      { type: 'toolCall', seq: 1, call },
+      { type: 'contentDelta', seq: 2, text: 'Checking.' },
+      done(`<think>\nTwo cities.\n${markup}\n</think>\n\nChecking.`)
+    ],
+    new Map()
+  )
+  t.is(closedCall.final.assistantReasoning, 'Two cities.')
+
   const promoted = buildFinalFromEvents(
     [
       { type: 'thinkingDelta', seq: 0, text: 'The capital is Paris.' },

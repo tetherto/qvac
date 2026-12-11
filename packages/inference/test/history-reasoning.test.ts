@@ -58,6 +58,12 @@ test('transformMessages: content with inline reasoning does not get it twice', (
         content:
           '<|message_model|><|content_thinking|>plan<|end_message|><|message_model|><|content_text|>Paris.<|end_message|>',
         reasoning: 'plan'
+      },
+      { role: 'assistant', content: '<|channel>thought\nplan<channel|>Paris.', reasoning: 'plan' },
+      {
+        role: 'assistant',
+        content: '<|channel|>analysis<|message|>plan<|end|>Paris.',
+        reasoning: 'plan'
       }
     ]),
     [
@@ -66,7 +72,9 @@ test('transformMessages: content with inline reasoning does not get it twice', (
         role: 'assistant',
         content:
           '<|message_model|><|content_thinking|>plan<|end_message|><|message_model|><|content_text|>Paris.<|end_message|>'
-      }
+      },
+      { role: 'assistant', content: '<|channel>thought\nplan<channel|>Paris.' },
+      { role: 'assistant', content: '<|channel|>analysis<|message|>plan<|end|>Paris.' }
     ]
   )
 })
@@ -129,6 +137,25 @@ test('final.assistantReasoning: falls back to captured thinking, omitted when th
     new Map()
   )
   t.absent('assistantReasoning' in none.final)
+})
+
+test('final.assistantReasoning: calls made from a closed think block stay out of it', (t) => {
+  const call =
+    '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'
+  const { final } = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Two cities.' },
+      {
+        type: 'toolCall',
+        seq: 1,
+        call: { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
+      },
+      { type: 'contentDelta', seq: 2, text: 'Checking.' },
+      done(`<think>\nTwo cities.\n${call}\n</think>\n\nChecking.`)
+    ],
+    new Map()
+  )
+  t.is(final.assistantReasoning, 'Two cities.')
 })
 
 test('final.assistantReasoning: an open think block holding calls or the answer is not reasoning', (t) => {

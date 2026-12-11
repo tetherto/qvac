@@ -722,7 +722,10 @@ func finishCompletion(
     let extracted = assistantReasoning(raw, closedOnly: !calls.isEmpty || promotedAnswer)
     let rawMarksReasoning = raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage)
         || raw.drop(while: \.isWhitespace).lowercased().hasPrefix("<think>")
-    let reasoning = !extracted.isEmpty ? extracted : (rawMarksReasoning || thinking.isEmpty ? nil : thinking)
+    // The parser drops the calls it made from the captured thinking, so a call
+    // turn prefers it over the raw block.
+    let reasoning = !calls.isEmpty && !extracted.isEmpty && !thinking.isEmpty ? thinking
+        : !extracted.isEmpty ? extracted : (rawMarksReasoning || thinking.isEmpty ? nil : thinking)
     let final = QvacCompletionFinal(
         text: text,
         thinking: thinking.isEmpty ? nil : thinking,

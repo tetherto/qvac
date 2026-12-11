@@ -118,6 +118,24 @@ def test_open_block_call_turn_sends_no_captured_thinking_back():
     assert final.assistant_reasoning is None
 
 
+def test_calls_made_from_a_closed_block_stay_out_of_the_reasoning():
+    markup = "<tool_call>\n<function=get_weather>\n</function>\n</tool_call>"
+    raw = f"<think>\nTwo cities.\n{markup}\n</think>\n\nChecking."
+    call = SimpleNamespace(
+        id="c1", name="get_weather", arguments=SimpleNamespace(root={}), raw=markup
+    )
+    events = [
+        SimpleNamespace(type="thinkingDelta", text="Two cities."),
+        SimpleNamespace(type="toolCall", call=call),
+        SimpleNamespace(type="contentDelta", text="Checking."),
+        SimpleNamespace(
+            type="completionDone", raw=SimpleNamespace(full_text=raw), stop_reason="eos"
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning == "Two cities."
+
+
 # ---- run handles ----------------------------------------------------------------
 
 

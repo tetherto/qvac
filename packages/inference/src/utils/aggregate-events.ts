@@ -121,8 +121,12 @@ export function buildFinalFromEvents(
   const madeCalls = attachedToolCalls.length > 0
   const promotedAnswer =
     cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
+  // The parser drops the calls it made from the captured thinking, so a call
+  // turn prefers it over the raw block.
+  const extracted = extractAssistantReasoning(fullText, madeCalls || promotedAnswer)
   const assistantReasoning =
-    extractAssistantReasoning(fullText, madeCalls || promotedAnswer) ||
+    (madeCalls && extracted && thinkingText) ||
+    extracted ||
     (hasRawReasoningMarkup(fullText) ? undefined : thinkingText)
 
   const final: CompletionFinal = {

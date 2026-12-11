@@ -69,3 +69,14 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
 export function hasRawReasoningMarkup(content: string): boolean {
   return content.trimStart().startsWith(INKLING_MESSAGE) || /^\s*<think>/i.test(content)
 }
+
+// Thinking frames the addon splits out of a past turn's content when it has no
+// `reasoning_content`: think blocks, Inkling, Gemma 4 and Harmony.
+const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
+
+export function hasInlineReasoning(content: string): boolean {
+  return (
+    hasRawReasoningMarkup(content) ||
+    INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))
+  )
+}

@@ -529,7 +529,11 @@ private fun finishCompletion(
     val closedOnly = calls.isNotEmpty() || promotedAnswer
     val rawMarksReasoning = raw.trimStart().startsWith("<|message_model|>") ||
         raw.trimStart().startsWith("<think>", ignoreCase = true)
-    val reasoning = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
+    // The parser drops the calls it made from the captured thinking, so a call
+    // turn prefers it over the raw block.
+    val extracted = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
+    val reasoning = thinking?.takeIf { calls.isNotEmpty() && extracted != null && it.isNotEmpty() }
+        ?: extracted
         ?: thinking.takeUnless { rawMarksReasoning }
     val final = QvacCompletionFinal(
         text = text,
