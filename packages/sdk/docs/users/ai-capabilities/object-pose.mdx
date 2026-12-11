@@ -1,0 +1,84 @@
+---
+title: Object pose
+icon: Axis3d
+description: Estimate the 3D rotation, translation, and size of an object from an RGB-D crop for category-level pose estimation via CleanPose on GGML
+schemaType: HowTo
+---
+
+## Overview
+
+Object pose uses a **GGML** inference engine ([`@qvac/classification-ggml`](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)) to run CleanPose. Load a model using `modelType: "ggml-object-pose"` and the path to its GGUF file as `modelSrc`.
+
+Pass one object at a time to [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose):
+* the object's 224 by 224 crop, as exactly one of:
+  * `image`, a `Uint8Array` of packed 8-bit RGB in row-major order, 150,528 bytes. The SDK scales it to [0, 1] and normalizes it with the ImageNet mean and standard deviation; or
+  * `rgb`, a `Float32Array` you have already normalized that way, in planar [3, 224, 224] order.
+* `points`, a `Float32Array` of 1024 camera-space XYZ points in metres.
+* `pixels`, an `Int32Array` of 1024 values: the row-major index of each point in the crop.
+* `category`, the object's zero-based class in the checkpoint: 0 to 5 for REAL275, 0 to 9 for HouseCat6D.
+* optionally `bankIndices`, an `Int32Array` of 12 distinct feature-bank rows within that category. Pass it to reproduce a result. If omitted, the model samples 12 rows at random.
+
+Prepare the crop, points, and indices the way the [upstream CleanPose pipeline](https://github.com/chrislin0621/CleanPose) does. It also gives the category labels of each checkpoint.
+
+`estimateObjectPose()` returns `{ rotation, translation, size, keypoints, nocs, stats }`. All but `stats` are `Float32Array`s. `rotation` is a row-major 3 by 3 object-to-camera matrix. `translation` and `size` are three-element vectors in metres. `keypoints` and `nocs`, the normalized object coordinates, each hold 96 XYZ triplets.
+
+## Functions
+
+Use the following sequence of function calls:
+1. [`loadModel()`](/sdk/reference/api#loadmodel)
+2. [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose)
+3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+
+For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+
+## Models
+
+Supported model families and their file layouts:
+
+- **CleanPose REAL275**: one `*.gguf` file holding the checkpoint and its feature bank, for the six REAL275 categories. About 100 MiB at F16.
+- **CleanPose HouseCat6D**: one `*.gguf` file holding the checkpoint and its feature bank, for the ten HouseCat6D categories. About 102 MiB at F16.
+
+CleanPose is not in the model registry yet, so there is no model constant. Convert a checkpoint with the addon's [CleanPose conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/cleanpose-conversion.md) and pass the local file path as `modelSrc`.
+
+## Features
+
+* Device selection: `modelConfig.backend` takes an exact GGML device name, such as `CPU`, `CUDA0`, `Vulkan0`, or `MTL0`. If omitted, the addon selects a GPU, then CPU. `modelConfig.threads` accepts integers from 1 to 1024. The model runs on a single CPU, CUDA, Metal, or Vulkan device, and loading fails when that device cannot run one of its operations.
+* Statistics: `stats` exposes `totalTime` in milliseconds, `weightBytes`, `cpuFallbackNodes`, and `backendId`. Backend IDs are CPU=0, Metal=1, CUDA=2, Vulkan=3, OpenCL=4, and other=99.
+* Reproducibility: backend rounding can change which points the model samples, so results can differ between devices. To compare runs, use the same `backend` and pass fixed `bankIndices`.
+* Plugin: when bundling a plugin subset, include `@qvac/sdk/ggml-object-pose/plugin` or `PLUGIN_OBJECT_POSE`. The default SDK worker includes it.
+
+## Cancellation
+
+Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "objectPose" })` for all matching calls.
+
+Cancelling a queued call prevents native inference from starting. Cancelling an active call discards its result after native inference finishes and rejects with `InferenceCancelledError`. The next call waits until that work finishes.
+
+## Example
+
+The following script estimates an object's pose and size from a packed RGB crop, its depth points, and their crop indices, and prints the rotation rows, the translation and size in metres, and the statistics:
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/image/cleanpose.js title="cleanpose.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/image/cleanpose.ts title="cleanpose.ts" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>
+
+<Callout type="info">
+The Python client supports this capability through the same worker. A dedicated Python example is not yet published. See the [Python SDK](/sdk/python-sdk) for the API surface.
+</Callout>
+
+<Callout type="success">
+**Tip:** all examples throughout this documentation are self-contained and runnable. For instructions on how to run them, see the [JS/TS quickstart](/sdk/js-ts-sdk#quickstart), the [Python quickstart](/sdk/python-sdk#quickstart), or the [Kotlin quickstart](/sdk/kotlin-sdk#quickstart).
+</Callout>

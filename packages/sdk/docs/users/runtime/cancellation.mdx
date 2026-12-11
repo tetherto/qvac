@@ -48,7 +48,7 @@ Pending `startRpcServer()` and `discoverRpcServers()` calls also return `Promise
 Two shapes show up across the SDK surface:
 
 - **`completion()`, `audioGen()`, `diffusion()`, `upscale()` and `ocr()`** — return run objects with `run.requestId` (UUIDv4 generated client-side, available synchronously on the returned run).
-- `loadModel()`, `downloadAsset()`, `embed()`, `embedBatch()`, `decide()`, `rerank()`, `transcribe()`, `classify()`, `estimateDisparity()`, `vla()`, and `invokePlugin()` return `Promise<T> & { requestId: string }`. The promise exposes `requestId` before it settles, so a stop button can target the call immediately. Awaiting the promise returns the operation's result.
+- `loadModel()`, `downloadAsset()`, `embed()`, `embedBatch()`, `decide()`, `rerank()`, `transcribe()`, `classify()`, `estimateDisparity()`, `estimateObjectPose()`, `vla()`, and `invokePlugin()` return `Promise<T> & { requestId: string }`. The promise exposes `requestId` before it settles, so a stop button can target the call immediately. Awaiting the promise returns the operation's result.
 
 ```ts
 // Pattern 1 — completion: requestId is on the returned run
