@@ -6,6 +6,7 @@
     "packages/sdk-tools/docs/users"
   ],
   "retired": [
+    "v0.20",
     "v0.19",
     "v0.18",
     "v0.17",
@@ -27,10 +28,6 @@
     },
     {
       "version": "v0.21",
-      "inPlace": true
-    },
-    {
-      "version": "v0.20",
       "inPlace": true
     }
   ]
