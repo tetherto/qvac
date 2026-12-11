@@ -2824,7 +2824,7 @@ Attach a previously-uploaded `/v1/files` entry (UTF-8 text content). Attaching t
 
 #### `GET /v1/vector_stores/:id/files`
 
-List a store's files in ingest order, with `limit`, `order`, `after` and `before`. Attaching a file again moves it to the end. Every file is `completed`. Listing reads the store's record and needs no embedding model.
+List a store's files by ingest order, newest first by default, with `limit`, `order`, `after` and `before`. Attaching a file again makes it the newest. Every file is `completed`. Listing normally reads the store's record without an embedding model. A record written before attach order was recorded, or one left incomplete by an interrupted attach or delete, needs the store's embedding model once to repair it.
 
 #### `GET /v1/vector_stores/:id/files/:file_id`
 
