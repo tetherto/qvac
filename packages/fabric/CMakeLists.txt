@@ -431,6 +431,13 @@ if(CMAKE_STRIP AND NOT WIN32)
     COMMENT "Stripping ${qvac-fabric}_module")
 endif()
 
+if(_fabric_host STREQUAL "linux-arm64" AND NOT QVAC_CUDA_JETSON)
+  install(FILES
+    "${VCPKG_INSTALLED_PATH}/share/qvac-fabric/flash-attention.txt"
+    "${VCPKG_INSTALLED_PATH}/share/qvac-fabric/cutlass-spark.txt"
+    DESTINATION "${_fabric_host}/${_fabric_module_name}")
+endif()
+
 # --- Export headers and cmake config for consumer addons ---------------------
 # Headers ship with a nested layout: ggml*.h / gguf.h live at include/, while
 # llama.h, llama-cpp.h, common/*.h and mtmd/*.h live under include/llama/.
