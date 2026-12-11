@@ -69,11 +69,14 @@ void checkTurnSequence(const std::vector<StreamUpdate>& updates) {
   const Transcript* lastSegment = nullptr;
   int turns = 0;
   std::string text;
+  size_t nextId = 0;
   for (const auto& update : updates) {
     if (const auto* segment = std::get_if<Transcript>(&update)) {
       lastSegment = segment;
       text += segment->text;
       EXPECT_FALSE(segment->text.starts_with("[")) << segment->text;
+      EXPECT_EQ(segment->id, nextId) << segment->text;
+      ++nextId;
     } else {
       const auto& boundary = std::get<EndOfTurnEvent>(update);
       ASSERT_NE(lastSegment, nullptr);
