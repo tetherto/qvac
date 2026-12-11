@@ -159,6 +159,70 @@ failures as the published baseline; no test is weakened or skipped to hide
 these failures. The candidate returns an error and recovers from a truncated
 cache file where the published baseline aborts.
 
+## Android phone validation
+
+A clean Android arm64 release simulation on a Pixel 10 Pro XL (API 37,
+PowerVR D-Series GPU, 4 KiB pages) confirms that the shared service runs on
+Android CPU. This uses headless Bare 1.38.0 over ADB with a matching shared C++
+runtime fixture; APK/React Native lifecycle and foreground performance are not
+covered.
+
+The PoC header lookup now searches the packaged Fabric SDK outside the Android
+target sysroot. The optimized Android build and a fresh Linux configure pass.
+Native `ebe571192` needs no change or overlay repin. Install the repository's
+locked tools with `node .github/bare-toolchain/install.mjs` and put
+`.github/bare-toolchain/node_modules/.bin` first on `PATH` before cross-building.
+The validated build uses NDK 29, four workers and the ordinary Android backend
+features, including CPU variants, Vulkan, OpenCL and RPC. Compiler commands
+confirm `-O3` for the CPU, llama, server-context and Vulkan code. An initial build
+with globally drifted tools lacked optimization and is excluded from comparisons.
+
+Production Android slicing, loopback Verdaccio publication of three prerelease
+packages, and installation into a fresh consumer/cache pass. All 15 installed
+native payload hashes match on the phone, with one shared ggml-base provider.
+The addon compiles only the wrapper and imports the Fabric service; its public
+JS is byte-identical to published LLM 0.77.0. The registry is stopped and no
+public package is published.
+
+Both unchanged PoC conformance fixtures pass 4 tests / 22 assertions each.
+The unchanged token-count and cache-state-machine suites pass on the candidate
+and exact published LLM 0.77.0 / Fabric 0.36.1 baseline: respectively 5 tests /
+26 assertions and 26 tests / 114 assertions. Continuous-batching reports 19 tests /
+5 assertions with its existing 18 Android skips on both implementations;
+separate matching checks exercise two-ID batch streaming and targeted
+cancellation while another request completes. Matching grammar, JSON Schema,
+required tool-call and prefill probes pass. Qwen3.5 image recognition returns
+`elephant` for both ordered path and byte-array inputs on both implementations,
+with positive image-encoding counters.
+
+Five alternating fresh-process pairs per CPU workload retain the existing gates:
+equal work, median wall/first-token time at most 110%, generation/prefill TPS
+at least 90% of baseline. Ratios are candidate divided by baseline.
+
+| Workload                                           | Wall  | First token | Generation TPS | Prefill TPS | Result                            |
+| -------------------------------------------------- | ----- | ----------- | -------------- | ----------- | --------------------------------- |
+| Qwen3 text, 805 prompt / 128 generated tokens      | 1.066 | 0.997       | 0.849          | 1.006       | Investigate generation throughput |
+| Qwen3.5 image, 1,054 prompt / 128 generated tokens | 0.971 | 0.956       | 0.986          | 1.047       | Pass                              |
+
+Text median wall time is 20,805 vs 19,508 ms and generation speed is 14.41 vs
+16.98 tokens/s. The unchanged generation gate fails; phone timing variability
+is recorded, and no cause is established. Android performance parity is open.
+
+Default Vulkan aborts on both published and candidate packages in
+`ggml-vulkan.cpp:1710`, asserting `result.block_cols % result.subgroup_size == 0`
+after offloading 29/29 layers to PowerVR. Disabling flash attention lets the
+candidate's controlled request run, but the baseline then fails a sampler grammar
+check. This does not establish GPU quality or performance parity.
+
+A GPU-configured ordered-media baseline suite forced onto CPU reached ten
+passing assertions before the 900-second diagnostic limit; its source timeout
+is 1,800 seconds. It remains incomplete, with no assertion weakened or skipped.
+The focused CPU image checks do not replace the full Android integration matrix.
+Other Android GPUs, 16 KiB page devices, iOS and APK lifecycle still need service
+validation. Detailed provenance and remaining gates are in
+[`validation.json`](validation.json); raw logs, native hashes and all performance
+samples are preserved in the local Android validation artifacts.
+
 ## CI
 
 The LLM package's `test:backend:linux-x64-serverpoc` configuration builds the

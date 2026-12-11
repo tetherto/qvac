@@ -536,5 +536,183 @@
       "published": "Assertions finish but one baseline process hangs during teardown and was stopped",
       "candidate": "Suite exits successfully"
     }
-  ]
+  ],
+  "androidValidation": {
+    "date": "2026-12-11",
+    "status": "cpu-functional-validation-passed; performance-and-gpu-gates-open",
+    "device": {
+      "model": "Pixel 10 Pro XL",
+      "platform": "android-arm64",
+      "api": 37,
+      "gpu": "PowerVR D-Series DXT-48-1536 MC1",
+      "pageSizeBytes": 4096
+    },
+    "scope": "Headless Bare over ADB; not APK/React Native lifecycle, UI or foreground performance validation",
+    "source": {
+      "qvacCommit": "be1352d2c321aaf47530e194a3e1fea4007ef7df",
+      "qvacPatch": "PoC CMake SDK header lookup uses NO_DEFAULT_PATH and NO_CMAKE_FIND_ROOT_PATH",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "fabricRepinRequired": false
+    },
+    "runtime": {
+      "bare": "1.38.0",
+      "uv": "1.53.0",
+      "v8": "15.7.112.12",
+      "cxxRuntime": "NDK 29 shared C++ runtime supplied as a headless test fixture"
+    },
+    "baseline": {
+      "llm": "0.77.0",
+      "fabric": "0.36.1",
+      "android": "0.36.1",
+      "source": "Exact published packages; other runtime dependencies match; only fixtures/test helpers added"
+    },
+    "candidate": {
+      "llm": "0.77.0-poc.android.be1352d2c.locked.1",
+      "fabric": "0.36.1-poc.android.be1352d2c.locked.1",
+      "android": "0.36.1-poc.android.be1352d2c.locked.1"
+    },
+    "build": {
+      "toolchain": "Repository lock: bare-make 2.1.1, cmake-toolchains 2.1.2, LLVM 23.1.4",
+      "ndk": "29.0.14206865",
+      "workers": 4,
+      "overlay": "Clean source rebuild of pinned overlay with production Android features; CPU variants, Vulkan, OpenCL and RPC retained",
+      "optimization": "Verified -O3 in ggml-cpu, llama-context, server-context and ggml-vulkan compiler commands",
+      "addon": "Only server-binding.cpp; imports Fabric service; no llama_decode definitions; public JS byte-identical to published 0.77.0",
+      "crossPlatformCheck": "Fresh Linux PoC configure also passes the SDK header lookup fix",
+      "excludedDevelopmentBuild": "Initial global toolchain drift omitted -O3; rebuilt with repository lock. Initial measurements are not release-parity evidence"
+    },
+    "packaging": {
+      "method": "Production Android stageSlice; three prerelease packages published only to loopback Verdaccio and installed into a fresh consumer/cache with normal peer resolution",
+      "manifestNote": "Staged prerelease mobile peer pinned to exact prerelease because the released semver range excludes prereleases; production package manifests unchanged",
+      "nativePayloadHashesVerifiedOnDevice": 15,
+      "sharedGgmlBaseProviders": 1,
+      "registryStopped": true,
+      "publicPublication": false
+    },
+    "functional": {
+      "cpuStreamingTokenCountUnload": "passed",
+      "conformance": {
+        "models": ["stories260K", "Qwen3-0.6B-Q8_0"],
+        "testsPerModel": 4,
+        "assertionsPerModel": 22,
+        "note": "Unchanged PoC fixture; its prototype chat-template alias is not supported by the published baseline, so this is candidate conformance, not a matching baseline test"
+      },
+      "unchangedIntegrationSuites": {
+        "calc-tokens": {
+          "status": "passed",
+          "tests": 5,
+          "assertions": 26,
+          "existingAndroidSkips": 0,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        },
+        "cache-state-machine": {
+          "status": "passed",
+          "tests": 26,
+          "assertions": 114,
+          "existingAndroidSkips": 0,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        },
+        "continuous-batching": {
+          "status": "passed",
+          "tests": 19,
+          "assertions": 5,
+          "existingAndroidSkips": 18,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        }
+      },
+      "matchedBaselineAndCandidate": [
+        "GBNF grammar",
+        "JSON Schema",
+        "required tool call",
+        "no-output prefill",
+        "two-ID ordered batch streaming",
+        "targeted cancellation while peer completes",
+        "Qwen3.5-0.8B image recognition from ordered path and byte-array input: elephant, positive vision encoding counters"
+      ]
+    },
+    "performance": {
+      "textCpu": {
+        "status": "needs-investigation",
+        "pairs": 5,
+        "backend": "Android CPU",
+        "method": "Alternating fresh processes; one warmup and one isolated cold-prefill request; equal work; wall/first-token <=110%, native generation/prefill TPS >=90%",
+        "baseline": {
+          "wallMs": 19508,
+          "firstTokenMs": 12031,
+          "generationTps": 16.981151284648153,
+          "prefillTps": 67.30125248943466,
+          "promptTokens": [805],
+          "generatedTokens": [128]
+        },
+        "candidate": {
+          "wallMs": 20805,
+          "firstTokenMs": 11994,
+          "generationTps": 14.412372942733061,
+          "prefillTps": 67.73337048992514,
+          "promptTokens": [805],
+          "generatedTokens": [128]
+        },
+        "ratios": {
+          "wallMs": 1.0664855443920442,
+          "firstTokenMs": 0.996924611420497,
+          "generationTps": 0.8487276687631067,
+          "prefillTps": 1.006420653175189
+        },
+        "equalWork": true,
+        "dispersion": {
+          "baseline": {
+            "wallMadMs": 1185,
+            "wallMinMs": 13560,
+            "wallMaxMs": 27638
+          },
+          "app-locked": {
+            "wallMadMs": 1723,
+            "wallMinMs": 13318,
+            "wallMaxMs": 27420
+          }
+        }
+      },
+      "imageCpu": {
+        "status": "passed",
+        "pairs": 5,
+        "backend": "Android CPU image input",
+        "method": "Alternating fresh processes; one warmup and one isolated cold-prefill request; equal work; wall/first-token <=110%, native generation/prefill TPS >=90%",
+        "baseline": {
+          "wallMs": 31732,
+          "firstTokenMs": 23962,
+          "generationTps": 16.417689580254,
+          "prefillTps": 44.20596908751472,
+          "promptTokens": [1054],
+          "generatedTokens": [128]
+        },
+        "candidate": {
+          "wallMs": 30821,
+          "firstTokenMs": 22905,
+          "generationTps": 16.18149985685106,
+          "prefillTps": 46.29452515411268,
+          "promptTokens": [1054],
+          "generatedTokens": [128]
+        },
+        "ratios": {
+          "wallMs": 0.9712908105382579,
+          "firstTokenMs": 0.9558884901093397,
+          "generationTps": 0.9856137051289476,
+          "prefillTps": 1.0472460192528126
+        },
+        "equalWork": true
+      }
+    },
+    "gpu": {
+      "status": "blocked-by-published-baseline-failure; no parity claim",
+      "defaultVulkan": "Both exact published baseline and optimized candidate select PowerVR, offload 29/29 layers, and abort at ggml-vulkan.cpp:1710: result.block_cols % result.subgroup_size == 0",
+      "flashAttentionOffDiagnostic": "Candidate controlled generation passes with actual GPU offload; baseline fails with Unexpected empty grammar stack. This is pipeline evidence only, not GPU quality or performance parity"
+    },
+    "incompleteCoverage": [
+      "GPU-configured ordered-media baseline suite forced to CPU reached 10 passing assertions before the 900-second diagnostic limit; its source timeout is 1800 seconds. Incomplete, not a demonstrated engine regression; no test assertions changed",
+      "Full Android integration matrix, training, speculative decoding and APK lifecycle are not validated by this run",
+      "No service validation on iOS, other Android GPUs or 16 KiB page devices"
+    ],
+    "evidence": "Local android-20261211 artifact directory: locked build/package provenance and native hashes, raw PID-scoped phone logs, functional JSON, and all ten samples for each performance workload",
+    "conclusion": "Shared service works on Android CPU including images. Text generation throughput misses the unchanged 90% gate; GPU and full capability/platform parity remain open. Existing statistics and Linux CUDA gates remain open."
+  }
 }
