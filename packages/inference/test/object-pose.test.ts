@@ -32,23 +32,26 @@ test('CleanPose load and fit use the same local checkpoint and device', (t) => {
   t.absent(loadModelOptionsToRequestSchema.safeParse({ modelType }).success)
 })
 
-test('CleanPose dispatch preserves tensors and tracks the request', async (t) => {
-  const rgb = new Float32Array(3 * 224 * 224 + 1).subarray(1)
-  rgb[0] = -1.25
+const nativeResult: ObjectPose = {
+  rotation: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1),
+  translation: Float32Array.of(0.25, -0.5, 1),
+  size: Float32Array.of(0.125, 0.25, 0.5),
+  keypoints: new Float32Array(288).fill(0.25),
+  nocs: new Float32Array(288).fill(-0.25)
+}
+const nativeStats = { total_time_ms: 7.5, backend_id: 3, cpu_fallback_nodes: 0 }
+
+function depthInput() {
   const points = new Float32Array(1024 * 3)
   points[3071] = 0.125
   const pixels = new Int32Array(1024)
   pixels[1023] = 50175
-  const bankIndices = Int32Array.from({ length: 12 }, (_, i) => i + 2)
-  const input = { rgb, points, pixels, category: 4, bankIndices }
-  const nativeResult: ObjectPose = {
-    rotation: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1),
-    translation: Float32Array.of(0.25, -0.5, 1),
-    size: Float32Array.of(0.125, 0.25, 0.5),
-    keypoints: new Float32Array(288).fill(0.25),
-    nocs: new Float32Array(288).fill(-0.25)
-  }
-  let received: CleanPoseInput | undefined
+  return { points, pixels, category: 4 }
+}
+
+// Registers a stand-in CleanPose and returns what the op passes to it.
+function registerFakeModel(t: { teardown: (fn: () => Promise<void>) => void }) {
+  const calls: CleanPoseInput[] = []
   registerPlugin(objectPosePlugin)
   t.teardown(async () => {
     unregisterModel(modelId)
@@ -58,23 +61,69 @@ test('CleanPose dispatch preserves tensors and tracks the request', async (t) =>
   registerModel(modelId, {
     model: {
       async infer(parsed: CleanPoseInput) {
-        received = parsed
+        calls.push(parsed)
         return nativeResult
-      }
+      },
+      getRuntimeStats: () => nativeStats
     } as unknown as AnyModel,
     path: modelSrc,
     config: modelConfig,
     modelType
   })
+  return calls
+}
+
+test('CleanPose dispatch preserves tensors and tracks the request', async (t) => {
+  const rgb = new Float32Array(3 * 224 * 224 + 1).subarray(1)
+  rgb[0] = -1.25
+  const bankIndices = Int32Array.from({ length: 12 }, (_, i) => i + 2)
+  const input = { rgb, bankIndices, ...depthInput() }
+  const calls = registerFakeModel(t)
   const call = estimateObjectPose({ modelId, ...input })
   t.ok(call.requestId)
-  t.alike(await call, nativeResult)
-  t.alike(received, input)
+  t.alike(await call, {
+    ...nativeResult,
+    stats: { totalTime: 7.5, backendId: 3, cpuFallbackNodes: 0 }
+  })
+  t.alike(calls, [input])
   t.absent(getRequestRegistry().get(call.requestId))
 
   const request = encodeObjectPoseRequest({ modelId, ...input }, call.requestId)
   t.ok(requestSchema.safeParse(request).success)
   t.absent(requestSchema.safeParse({ ...request, points: request.points.slice(4) }).success)
   t.absent(requestSchema.safeParse({ ...request, category: 10 }).success)
-  t.is(summarizeRequest(request)['rgb'], `[${request.rgb.length} base64 chars]`)
+  t.is(summarizeRequest(request)['rgb'], `[${request.rgb!.length} base64 chars]`)
+})
+
+test('CleanPose normalizes a packed 8-bit crop into the planar ImageNet tensor', async (t) => {
+  const image = new Uint8Array(224 * 224 * 3)
+  image.set([255, 0, 128], 0)
+  image.set([0, 255, 51], (224 * 224 - 1) * 3)
+  const calls = registerFakeModel(t)
+  await estimateObjectPose({ modelId, image, ...depthInput() })
+  const rgb = calls[0]!.rgb
+  const plane = 224 * 224
+  const expect = (value: number, mean: number, std: number) =>
+    Math.fround((value / 255 - mean) / std)
+  t.is(rgb.length, 3 * plane)
+  t.is(rgb[0], expect(255, 0.485, 0.229), 'R of the first pixel')
+  t.is(rgb[plane], expect(0, 0.456, 0.224), 'G of the first pixel')
+  t.is(rgb[2 * plane], expect(128, 0.406, 0.225), 'B of the first pixel')
+  t.is(rgb[plane - 1], expect(0, 0.485, 0.229), 'R of the last pixel')
+  t.is(rgb[2 * plane - 1], expect(255, 0.456, 0.224), 'G of the last pixel')
+  t.is(rgb[3 * plane - 1], expect(51, 0.406, 0.225), 'B of the last pixel')
+  t.is(rgb[1], expect(0, 0.485, 0.229), 'a black pixel')
+
+  const request = encodeObjectPoseRequest({ modelId, image, ...depthInput() }, 'r')
+  t.is(summarizeRequest(request)['image'], `[${request.image!.length} base64 chars]`)
+  t.absent(requestSchema.safeParse({ ...request, image: request.image!.slice(4) }).success)
+})
+
+test('CleanPose requests carry exactly one crop', (t) => {
+  const image = new Uint8Array(224 * 224 * 3)
+  const rgb = new Float32Array(224 * 224 * 3)
+  const both = encodeObjectPoseRequest({ modelId, image, rgb, ...depthInput() }, 'r')
+  const neither = encodeObjectPoseRequest({ modelId, ...depthInput() }, 'r')
+  t.absent(requestSchema.safeParse(both).success, 'image and rgb')
+  t.absent(requestSchema.safeParse(neither).success, 'no crop')
 })

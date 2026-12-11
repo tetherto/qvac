@@ -291,6 +291,7 @@ export {
   type EstimateObjectPoseClientParams,
   type ObjectPose,
   type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,

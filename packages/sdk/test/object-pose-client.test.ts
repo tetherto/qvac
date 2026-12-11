@@ -34,14 +34,52 @@ test('object pose client sends exact typed-array views and returns owned output 
   t.ok(call.requestId)
   const pose = await call
   t.is(request?.requestId, call.requestId)
-  const rgb = Buffer.from(request!.rgb, 'base64')
+  const rgb = Buffer.from(request!.rgb!, 'base64')
   t.is(rgb.length, params.rgb.byteLength)
   t.is(rgb.readFloatLE(0), -1.25)
   t.is(Buffer.from(request!.pixels, 'base64').readInt32LE(0), 50175)
   t.absent(request?.bankIndices)
+  t.absent(request?.image)
   t.alike(pose.translation, Float32Array.of(-0.25, 0, 1))
   t.is(pose.translation.buffer.byteLength, pose.translation.byteLength)
   t.is(pose.keypoints.length, 288)
+})
+
+test('object pose client sends a packed crop as bytes and returns native stats', async (t) => {
+  let request: EstimateObjectPoseRequest | undefined
+  const send = async (input: EstimateObjectPoseRequest) => {
+    request = input
+    return { ...reply, stats: { totalTime: 12.5, backendId: 3, cpuFallbackNodes: 0 } }
+  }
+  const { rgb: _rgb, ...depth } = params
+  const image = new Uint8Array(224 * 224 * 3 + 1).subarray(1).fill(7)
+  const pose = await createEstimateObjectPoseCall({ ...depth, image }, undefined, send as never)
+  const bytes = Buffer.from(request!.image!, 'base64')
+  t.is(bytes.length, image.byteLength)
+  t.is(bytes[0], 7)
+  t.absent(request?.rgb)
+  t.alike(pose.stats, { totalTime: 12.5, backendId: 3, cpuFallbackNodes: 0 })
+})
+
+test('object pose client takes exactly one crop', async (t) => {
+  let sends = 0
+  const send = async () => {
+    sends++
+    return reply
+  }
+  const { rgb, ...depth } = params
+  const image = new Uint8Array(224 * 224 * 3)
+  for (const input of [depth, { ...depth, rgb, image }]) {
+    await t.exception(
+      createEstimateObjectPoseCall(input as never, undefined, send as never),
+      RequestValidationFailedError
+    )
+  }
+  await t.exception(
+    createEstimateObjectPoseCall({ ...depth, image: image.subarray(3) }, undefined, send as never),
+    RequestValidationFailedError
+  )
+  t.is(sends, 0)
 })
 
 test('object pose client rejects invalid input and malformed output', async (t) => {

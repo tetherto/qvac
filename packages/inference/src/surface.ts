@@ -127,6 +127,7 @@ export {
   type EstimateObjectPoseResponse,
   type ObjectPose,
   type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionStreamResponse,
   type DiffusionStats,
   type VideoStreamResponse,

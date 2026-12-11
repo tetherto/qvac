@@ -78,7 +78,8 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
 
   if (request.type === 'estimateObjectPose') {
     summary['category'] = request.category
-    summary['rgb'] = `[${request.rgb.length} base64 chars]`
+    if (request.image !== undefined) summary['image'] = `[${request.image.length} base64 chars]`
+    if (request.rgb !== undefined) summary['rgb'] = `[${request.rgb.length} base64 chars]`
     summary['points'] = `[${request.points.length} base64 chars]`
     summary['pixels'] = `[${request.pixels.length} base64 chars]`
     return summary
