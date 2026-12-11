@@ -29,6 +29,8 @@ Release Date: 2026-12-10
 - Minify bare-kit bundles now that Bare 1.40 reads minified CommonJS exports. (see PR [#6152](https://github.com/tetherto/qvac/pull/6152))
 - Keep fit-stub staging inside the directory it creates. (see PR [#6234](https://github.com/tetherto/qvac/pull/6234))
 - Keep a stale finetune from hiding the next run on its model, and refuse reused ids on reserved finetunes. (see PR [#6239](https://github.com/tetherto/qvac/pull/6239))
+- Clear a process's fit markers when it exits, so a quit is not a crash. (see PR [#6266](https://github.com/tetherto/qvac/pull/6266))
+- Run one model fit per engine at a time, so an exit waits for one fit. (see PR [#6265](https://github.com/tetherto/qvac/pull/6265))
 
 ## 📦 Models
 
