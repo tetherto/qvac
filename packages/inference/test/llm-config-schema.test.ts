@@ -583,6 +583,19 @@ test('llmConfigBaseSchema: bounds the speculative draft limits at the addon rang
   }
 })
 
+test('llmConfigBaseSchema: takes the draft context cache types as strings, like cacheTypeK / cacheTypeV', (t) => {
+  const parsed = llmConfigBaseSchema.safeParse({
+    specType: 'draft-mtp',
+    specDraftTypeK: 'q8_0',
+    specDraftTypeV: 'q8_0'
+  })
+  t.is(parsed.success, true)
+  t.is(parsed.data?.specDraftTypeK, 'q8_0')
+  t.is(parsed.data?.specDraftTypeV, 'q8_0')
+  t.is(llmConfigBaseSchema.safeParse({ specDraftTypeK: 8 }).success, false)
+  t.is(llmConfigBaseSchema.safeParse({ specDraftTypeV: true }).success, false)
+})
+
 test('llmConfigBaseSchema: leaves the n_min / n_max relation to the addon', (t) => {
   t.is(
     llmConfigBaseSchema.safeParse({
