@@ -51,7 +51,8 @@ test('transformMessages: reasoning reaches the addon as reasoning_content', (t) 
 
 test('extractAssistantReasoning: think blocks, unclosed tails and Inkling thinking', (t) => {
   t.is(extractAssistantReasoning('<think>\nplan\n</think>\n\nParis.'), 'plan')
-  t.is(extractAssistantReasoning('<think>a</think>x<THINK> b </THINK>y'), 'a\n\nb')
+  t.is(extractAssistantReasoning('<think>a</think>\n<THINK> b </THINK>y'), 'a\n\nb')
+  t.is(extractAssistantReasoning('<think>a</think>Wrap it in <think>b</think>.'), 'a')
   t.is(extractAssistantReasoning('<think>cut off mid'), 'cut off mid')
   t.is(extractAssistantReasoning('<think>\n\n</think>Paris.'), '')
   t.is(extractAssistantReasoning('Paris.'), '')
@@ -89,6 +90,17 @@ test('final.assistantReasoning: falls back to captured thinking, omitted when th
     new Map()
   )
   t.is(captured.final.assistantReasoning, 'analysis')
+
+  // A `<think>` inside the answer is text, so the captured thinking still counts.
+  const mentioned = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'weigh options' },
+      { type: 'contentDelta', seq: 1, text: 'Wrap it in <think> tags.' },
+      done('<|channel>thought\nweigh options<channel|>Wrap it in <think> tags.')
+    ],
+    new Map()
+  )
+  t.is(mentioned.final.assistantReasoning, 'weigh options')
 
   const none = buildFinalFromEvents(
     [{ type: 'contentDelta', seq: 0, text: 'Paris.' }, done('Paris.')],
@@ -264,11 +276,13 @@ test('auto-cache: a tool loop keeps hitting with or without reasoning on the cal
     }
   ]
   const call = { id: 'call_1', name: 'get_weather', arguments: { city: 'Paris' } }
-  const loop = (reasoning?: string) => [
-    { role: 'user', content: 'Weather in Paris?' },
-    { role: 'assistant', content: '', toolCalls: [call], ...(reasoning && { reasoning }) },
-    { role: 'tool', content: '18C', toolCallId: 'call_1' }
-  ]
+  function loop(reasoning?: string): Message[] {
+    return [
+      { role: 'user', content: 'Weather in Paris?' },
+      { role: 'assistant', content: '', toolCalls: [call], ...(reasoning && { reasoning }) },
+      { role: 'tool', content: '18C', toolCallId: 'call_1' }
+    ]
+  }
   const followUp = [
     { role: 'assistant', content: 'It is 18C.' },
     { role: 'user', content: 'And tomorrow?' }
@@ -282,7 +296,9 @@ test('auto-cache: a tool loop keeps hitting with or without reasoning on the cal
   )
   const dropped = await secondTurn('It is 18C.', [loop(reasoning), [...loop(), ...followUp]], tools)
 
-  const assistant = (run: Run) => run.messages.find((m) => m['role'] === 'assistant')!
+  function assistant(run: Run): Message {
+    return run.messages.find((m) => m['role'] === 'assistant')!
+  }
   t.is(assistant(kept[0]!)['reasoning_content'], reasoning)
   t.is(kept[1]!.hit, true, 'sending the reasoning back finds the turn the loop saved')
   t.is(dropped[1]!.hit, true, 'leaving it out finds it too')

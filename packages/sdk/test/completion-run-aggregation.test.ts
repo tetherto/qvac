@@ -184,12 +184,11 @@ test('buildFinalFromEvents: cacheableAssistantContent strips think blocks and tr
   t.is(final.cacheableAssistantContent, 'Paris.')
 })
 
+function done(fullText: string): CompletionEvent {
+  return { type: 'completionDone', seq: 9, raw: { fullText } }
+}
+
 test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-call turns included', (t) => {
-  const done = (fullText: string): CompletionEvent => ({
-    type: 'completionDone',
-    seq: 9,
-    raw: { fullText }
-  })
   const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
 
   const plain = buildFinalFromEvents([done('<think>\nplan\n</think>\n\nParis.')], new Map())
@@ -217,11 +216,6 @@ test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-cal
 })
 
 test('buildFinalFromEvents: assistantReasoning leaves out a block left open by calls or the answer', (t) => {
-  const done = (fullText: string): CompletionEvent => ({
-    type: 'completionDone',
-    seq: 9,
-    raw: { fullText }
-  })
   const call: ToolCall = { id: 'c1', name: 'get_weather', arguments: { city: 'Paris' } }
   const markup =
     '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'

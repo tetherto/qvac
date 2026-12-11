@@ -76,7 +76,8 @@ import os
 
     @Test func readsReasoningFromRawText() {
         #expect(assistantReasoning("<think>\nplan\n</think>\n\nParis.") == "plan")
-        #expect(assistantReasoning("<think>a</think>x<THINK> b </THINK>y") == "a\n\nb")
+        #expect(assistantReasoning("<think>a</think>\n<THINK> b </THINK>y") == "a\n\nb")
+        #expect(assistantReasoning("<think>a</think>Wrap it in <think>b</think>.") == "a")
         #expect(assistantReasoning("<think>cut off") == "cut off")
         #expect(assistantReasoning("<think>cut off", closedOnly: true) == "")
         #expect(assistantReasoning("Paris.") == "")

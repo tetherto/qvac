@@ -65,7 +65,11 @@ def test_normalize_strips_think_blocks_and_unclosed_tail():
 def test_extract_reasoning_reads_think_and_inkling_blocks():
     assert extract_assistant_reasoning("<think>\nplan\n</think>\n\nParis.") == "plan"
     assert (
-        extract_assistant_reasoning("<think>a</think>x<THINK> b </THINK>y") == "a\n\nb"
+        extract_assistant_reasoning("<think>a</think>\n<THINK> b </THINK>y") == "a\n\nb"
+    )
+    assert (
+        extract_assistant_reasoning("<think>a</think>Wrap it in <think>b</think>.")
+        == "a"
     )
     assert extract_assistant_reasoning("<think>cut off") == "cut off"
     assert extract_assistant_reasoning("Paris.") == ""

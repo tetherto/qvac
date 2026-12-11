@@ -528,7 +528,7 @@ private fun finishCompletion(
     val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
     val rawMarksReasoning = raw.trimStart().startsWith("<|message_model|>") ||
-        raw.contains("<think>", ignoreCase = true)
+        raw.trimStart().startsWith("<think>", ignoreCase = true)
     val reasoning = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
         ?: thinking.takeUnless { rawMarksReasoning }
     val final = QvacCompletionFinal(
@@ -737,13 +737,17 @@ private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match
 
 // Same rules as the TypeScript and Python clients' reasoning extractor.
 // `closedOnly` leaves out an unclosed trailing block.
+private val leadingThink = Regex("^(?:\\s*<think>[\\s\\S]*?(?:</think>|\\z))+", RegexOption.IGNORE_CASE)
+
 internal fun String.extractAssistantReasoning(closedOnly: Boolean = false): String {
     val bodies = if (trimStart().startsWith("<|message_model|>")) {
         inklingMarkup.findAll(this).filter { it.groups[1]?.value == "thinking" }
             .map { it.groups[2]?.value.orEmpty() }
     } else {
+        // Only the run of blocks the turn opens with; a later <think> is answer text.
+        val head = leadingThink.find(this)?.value.orEmpty()
         val end = if (closedOnly) "</think>" else "(?:</think>|\\z)"
-        Regex("<think>([\\s\\S]*?)$end", RegexOption.IGNORE_CASE).findAll(this)
+        Regex("<think>([\\s\\S]*?)$end", RegexOption.IGNORE_CASE).findAll(head)
             .map { it.groups[1]?.value.orEmpty() }
     }
     return bodies.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")

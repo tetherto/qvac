@@ -602,7 +602,8 @@ class QvacCompletionApiTest {
     @Test
     fun reasoningIsReadFromRawText() {
         assertEquals("plan", "<think>\nplan\n</think>\n\nParis.".extractAssistantReasoning())
-        assertEquals("a\n\nb", "<think>a</think>x<THINK> b </THINK>y".extractAssistantReasoning())
+        assertEquals("a\n\nb", "<think>a</think>\n<THINK> b </THINK>y".extractAssistantReasoning())
+        assertEquals("a", "<think>a</think>Wrap it in <think>b</think>.".extractAssistantReasoning())
         assertEquals("cut off", "<think>cut off".extractAssistantReasoning())
         assertEquals("a", "<think>a</think><think>open".extractAssistantReasoning(closedOnly = true))
         assertEquals("", "Paris.".extractAssistantReasoning())

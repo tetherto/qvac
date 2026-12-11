@@ -39,6 +39,9 @@ export function normalizeAssistantCacheContent(content: string): string {
 
 const THINK_BODY_RE = /<think>([\s\S]*?)(?:<\/think>|$)/gi
 const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
+// The run of think blocks a turn opens with: as the stream parser does, a
+// `<think>` later in the answer is text, not reasoning.
+const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
 
 /**
  * The reasoning of a raw assistant turn: the bodies of its `<think>` blocks
@@ -53,7 +56,8 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
       if (match[1] === 'thinking' && match[2]) parts.push(match[2].trim())
     }
   } else {
-    for (const match of content.matchAll(closedOnly ? CLOSED_THINK_BODY_RE : THINK_BODY_RE)) {
+    const head = LEADING_THINK_RE.exec(content)?.[0] ?? ''
+    for (const match of head.matchAll(closedOnly ? CLOSED_THINK_BODY_RE : THINK_BODY_RE)) {
       if (match[1]) parts.push(match[1].trim())
     }
   }
@@ -63,5 +67,5 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
 // Whether the raw turn marks its reasoning in `<think>` or Inkling blocks, so
 // `extractAssistantReasoning` reads all of it from the raw text.
 export function hasRawReasoningMarkup(content: string): boolean {
-  return content.trimStart().startsWith(INKLING_MESSAGE) || /<think>/i.test(content)
+  return content.trimStart().startsWith(INKLING_MESSAGE) || /^\s*<think>/i.test(content)
 }

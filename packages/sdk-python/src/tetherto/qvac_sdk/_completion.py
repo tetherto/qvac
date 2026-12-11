@@ -67,6 +67,10 @@ def normalize_assistant_cache_content(content: str) -> str:
 
 _THINK_BODY_RE = re.compile(r"<think>(.*?)(?:</think>|\Z)", re.IGNORECASE | re.DOTALL)
 _CLOSED_THINK_BODY_RE = re.compile(r"<think>(.*?)</think>", re.IGNORECASE | re.DOTALL)
+# The run of think blocks a turn opens with; a later `<think>` is answer text.
+_LEADING_THINK_RE = re.compile(
+    r"(?:\s*<think>.*?(?:</think>|\Z))+", re.IGNORECASE | re.DOTALL
+)
 
 
 def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
@@ -83,13 +87,15 @@ def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
         ]
     else:
         pattern = _CLOSED_THINK_BODY_RE if closed_only else _THINK_BODY_RE
-        bodies = [m.group(1) for m in pattern.finditer(content) if m.group(1)]
+        leading = _LEADING_THINK_RE.match(content)
+        head = leading.group(0) if leading else ""
+        bodies = [m.group(1) for m in pattern.finditer(head) if m.group(1)]
     return "\n\n".join(part for part in (body.strip() for body in bodies) if part)
 
 
 def _has_raw_reasoning_markup(content: str) -> bool:
     return content.lstrip().startswith(_INKLING_MESSAGE) or (
-        re.search(r"<think>", content, re.IGNORECASE) is not None
+        re.match(r"\s*<think>", content, re.IGNORECASE) is not None
     )
 
 
@@ -123,8 +129,8 @@ class CompletionFinal:
     stats: Any = None
     raw_full_text: str | None = None
     cacheable_assistant_content: str | None = None
-    assistant_reasoning: str | None = None
     stop_reason: str | None = None
+    assistant_reasoning: str | None = None
 
 
 def _normalize_tools(

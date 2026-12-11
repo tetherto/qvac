@@ -721,7 +721,7 @@ func finishCompletion(
         && text.range(of: "<think>", options: .caseInsensitive) == nil
     let extracted = assistantReasoning(raw, closedOnly: !calls.isEmpty || promotedAnswer)
     let rawMarksReasoning = raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage)
-        || raw.range(of: "<think>", options: .caseInsensitive) != nil
+        || raw.drop(while: \.isWhitespace).lowercased().hasPrefix("<think>")
     let reasoning = !extracted.isEmpty ? extracted : (rawMarksReasoning || thinking.isEmpty ? nil : thinking)
     let final = QvacCompletionFinal(
         text: text,
@@ -776,6 +776,9 @@ private let thinkBody = try! NSRegularExpression(
     pattern: #"<think>([\s\S]*?)(?:</think>|\z)"#, options: [.caseInsensitive])
 private let closedThinkBody = try! NSRegularExpression(
     pattern: #"<think>([\s\S]*?)</think>"#, options: [.caseInsensitive])
+// The run of think blocks a turn opens with; a later <think> is answer text.
+private let leadingThink = try! NSRegularExpression(
+    pattern: #"^(?:\s*<think>[\s\S]*?(?:</think>|\z))+"#, options: [.caseInsensitive])
 
 /// The reasoning of a raw assistant turn: the bodies of its think blocks (or
 /// Inkling thinking blocks), in order. Same rules as the JS SDK's
@@ -792,8 +795,11 @@ func assistantReasoning(_ raw: String, closedOnly: Bool = false) -> String {
             }
         }
     } else {
-        for match in (closedOnly ? closedThinkBody : thinkBody).matches(in: raw, range: range) {
-            bodies.append(text.substring(with: match.range(at: 1)))
+        let head = leadingThink.firstMatch(in: raw, range: range).map { text.substring(with: $0.range) } ?? ""
+        let headText = head as NSString
+        let headRange = NSRange(location: 0, length: headText.length)
+        for match in (closedOnly ? closedThinkBody : thinkBody).matches(in: head, range: headRange) {
+            bodies.append(headText.substring(with: match.range(at: 1)))
         }
     }
     return bodies.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
