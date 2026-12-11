@@ -88,6 +88,8 @@ export function registryRoutes(queries: RegistryQueries = SDK_QUERIES): FastifyP
     app.get(
       '/qvac/v1/registry/models',
       {
+        // The first query opens the P2P connection to the registry.
+        config: { checkOrigin: true },
         schema: {
           querystring: registryModelsQuery,
           response: {
@@ -131,6 +133,7 @@ export function registryRoutes(queries: RegistryQueries = SDK_QUERIES): FastifyP
     app.get(
       '/qvac/v1/registry/models/lookup',
       {
+        config: { checkOrigin: true },
         schema: {
           querystring: registryLookupQuery,
           response: {

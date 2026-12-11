@@ -20,6 +20,10 @@ HAI-DEF is provided under and subject to the Health AI Developer
 Foundations Terms of Use found at
 https://developers.google.com/health-ai-developer-foundations/terms
 
+RTMDet-Ins weights are derived from OpenMMLab's MMDetection project.
+Copyright (c) 2018-2023 OpenMMLab. All rights reserved.
+Licensed under the Apache License, Version 2.0.
+
 =========================================================================
 Third-Party Model Licenses
 =========================================================================
@@ -32,17 +36,22 @@ one of these identifiers.
 
   Original repositories:
     BSC-LT/salamandraTA-2B-instruct-GGUF
+    LibreYOLO/LibreRTMDetm-seg (repackaged RTMDet-Ins-m checkpoint)
+      https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c
     Qwen/Qwen3-8B-GGUF
     Qwen/Qwen3-VL-2B-Instruct-GGUF
     ggml-org/SmolVLM2-500M-Video-Instruct-GGUF
     jmb95/laser-dolphin-mixtral-2x7b-dpo-GGUF
     mav23/Llama_3.2_1B_Intruct_Tool_Calling_V2-GGUF
+    open-mmlab/mmdetection (original RTMDet-Ins-m checkpoint)
+      https://github.com/open-mmlab/mmdetection/tree/cfd5d3a985b0249de009b67d04f37263e11cdf3d/configs/rtmdet
     unsloth/Qwen3-0.6B-GGUF
     unsloth/Qwen3-1.7B-GGUF
     unsloth/gpt-oss-20b-GGUF
 
   Compiled / quantized derivatives (see Modification Notice below):
     Qwen3-1.7B, Qwen3-4B
+    RTMDet-Ins-m COCO (rtmdet-ins-m-coco-f16.gguf)
     dolphin-mixtral-2x7b-dpo
     salamandrata-2b-instruct (q4, q8)
     Whisper fine-tuned (English, French, German, Italian, Japanese,

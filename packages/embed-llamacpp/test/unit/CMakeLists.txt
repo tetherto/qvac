@@ -12,7 +12,6 @@ add_executable(
   test_fit_row_usage.cpp
   test_cancel_stale_flag.cpp
   test_bert_model.cpp
-  test_laya_model.cpp
   test_rerank_model.cpp
   test_llama_lazy_init_backend.cpp
   test_logging.cpp
@@ -23,7 +22,6 @@ add_executable(
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/BackendSelection.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/BertModel.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/LlamaModelLoader.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/LayaModel.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/RerankModel.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/LlamaLazyInitializeBackend.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelMetadata.cpp
