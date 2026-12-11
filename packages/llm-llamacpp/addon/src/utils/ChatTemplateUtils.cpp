@@ -6,6 +6,7 @@
 #include <map>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -16,7 +17,6 @@
 
 #include "addon/LlmErrors.hpp"
 #include "common/json-schema-to-grammar.h"
-#include "common/json-schema.h"
 #include "utils/LogSafeString.hpp"
 #include "utils/LoggingMacros.hpp"
 
@@ -510,21 +510,39 @@ void markResponseFormat(
 } // namespace
 
 std::string textBlockResponseGrammar(const std::string& jsonSchema) {
-  const common_chat_schema_document schema =
-      common_chat_schema_from_json(common_json::parse(jsonSchema));
-  return build_grammar([&](const common_grammar_builder& builder) {
-    const std::string body =
-        builder.add_schema("response-format", *schema.root);
-    // GBNF string literals. fabric's `gbnf_format_literal` is not exported,
-    // and these markers hold no character that needs escaping.
-    const auto literal = [](const char* text) {
-      return "\"" + std::string(text) + "\"";
-    };
-    builder.add_rule(
-        "root",
-        literal(INKLING_MODEL_HEADER) + " " + literal(INKLING_CONTENT_TEXT) +
-            " " + body + " " + literal(INKLING_END_MESSAGE));
-  });
+  // `json_schema_to_grammar` is what the bare OUTPUT_FORMAT grammar is built
+  // from, so it is exported on every platform; fabric's `build_grammar` and
+  // `gbnf_format_literal` are not (the linux-x64 prebuild leaves them out).
+  // So the schema's `root` rule is wrapped in the text block by rewriting its
+  // definition line: the converter writes one rule per line. A recursive
+  // schema whose `$ref` points back at the root would then require the
+  // block around the nested value too; no request schema does that today.
+  std::string grammar = json_schema_to_grammar(common_json::parse(jsonSchema));
+  const std::string rootDef = "root ::= ";
+  size_t at = grammar.starts_with(rootDef) ? 0 : grammar.find("\n" + rootDef);
+  if (at == std::string::npos) {
+    throw std::runtime_error("json_schema grammar has no root rule");
+  }
+  if (at != 0) {
+    ++at;
+  }
+  const size_t bodyStart = at + rootDef.size();
+  size_t bodyEnd = grammar.find('\n', bodyStart);
+  if (bodyEnd == std::string::npos) {
+    bodyEnd = grammar.size();
+  }
+  // GBNF string literals; these markers hold no character that needs
+  // escaping.
+  const auto literal = [](const char* text) {
+    return "\"" + std::string(text) + "\"";
+  };
+  const std::string body = grammar.substr(bodyStart, bodyEnd - bodyStart);
+  grammar.replace(
+      bodyStart,
+      bodyEnd - bodyStart,
+      literal(INKLING_MODEL_HEADER) + " " + literal(INKLING_CONTENT_TEXT) +
+          " ( " + body + " ) " + literal(INKLING_END_MESSAGE));
+  return grammar;
 }
 
 PromptRenderResult getPrompt(
