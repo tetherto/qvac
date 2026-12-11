@@ -49,6 +49,27 @@ describe('serve: files content endpoint', () => {
     const maxAge = Number(m[1])
     assert.ok(maxAge > 0 && maxAge <= 3600, `max-age out of range: ${maxAge}`)
   })
+
+  it('GET /v1/files/:id/content serves an uploaded HTML page in a sandbox', async () => {
+    const upload = await server().inject({
+      method: 'POST',
+      url: '/v1/files',
+      ...multipart([
+        {
+          name: 'file',
+          filename: 'page.html',
+          contentType: 'text/html',
+          data: Buffer.from('<script>fetch("/v1/files/x", { method: "DELETE" })</script>')
+        },
+        { name: 'purpose', value: 'assistants' }
+      ])
+    })
+    const id = (upload.json() as { id: string }).id
+    const res = await server().inject({ method: 'GET', url: `/v1/files/${id}/content` })
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.headers['content-security-policy'], 'sandbox')
+    assert.equal(res.headers['x-content-type-options'], 'nosniff')
+  })
 })
 
 describe('serve: files empty list', () => {
