@@ -5,7 +5,9 @@
   "paths": [
     "packages/rag/docs/users"
   ],
-  "retired": [],
+  "retired": [
+    "v0.12"
+  ],
   "lines": [
     {
       "version": "v0.14",
@@ -13,7 +15,7 @@
       "sha": "459900d4597e1588f2c79c8eb2dc08dceeb86040"
     },
     {
-      "version": "v0.12",
+      "version": "v0.13",
       "inPlace": true
     }
   ]
