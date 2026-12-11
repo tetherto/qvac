@@ -1,4 +1,5 @@
 import type { TranscribeSegment } from '@qvac/sdk'
+import { transcriptText } from '@/serve/lib/transcript-text'
 
 export type TimedTranscriptionFormat = 'srt' | 'vtt' | 'verbose_json'
 
@@ -50,6 +51,13 @@ export function isTimedTranscriptionFormat(format: string): format is TimedTrans
 export interface TimedTranscriptionOptions {
   /** The input's real length. Sets `duration` and clamps segment times to it. */
   durationMs?: number
+  /**
+   * The engine can trim its segment text (MOSS, Parakeet speaker attribution),
+   * so the top-level `verbose_json` text puts spaces between segments; see
+   * `hasTrimmedSegments`.
+   * Otherwise segments are joined verbatim.
+   */
+  trimmedSegments?: boolean
 }
 
 export function formatTimedTranscription(
@@ -57,7 +65,7 @@ export function formatTimedTranscription(
   timedSegments: TranscribeSegment[],
   opts: TimedTranscriptionOptions = {}
 ): TimedTranscriptionResponse {
-  const { durationMs } = opts
+  const { durationMs, trimmedSegments = false } = opts
   const segments =
     durationMs === undefined ? timedSegments : clampSegments(timedSegments, durationMs)
   switch (format) {
@@ -73,10 +81,7 @@ export function formatTimedTranscription(
       return {
         contentType: 'application/json; charset=utf-8',
         body: {
-          text: segments
-            .map((segment) => segment.text)
-            .join('')
-            .trim(),
+          text: transcriptText(segments, trimmedSegments),
           ...(language !== undefined ? { language } : {}),
           duration:
             (durationMs ??
