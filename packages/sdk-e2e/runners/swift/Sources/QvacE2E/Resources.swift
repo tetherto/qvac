@@ -133,6 +133,7 @@ public final class Resources: @unchecked Sendable {
         let name: String?
         let requestId: String?
         let config: Value?
+        let sha256Checksum: String?
     }
 
     static func loadArgs(_ params: Value) throws -> LoadArgs {
@@ -147,7 +148,8 @@ public final class Resources: @unchecked Sendable {
             type: Self.canonicalModelType(declared),
             name: params["modelName"].string ?? descriptor?["name"].string,
             requestId: params["requestId"].string,
-            config: params["modelConfig"].isNil ? nil : Self.wireConfig(params["modelConfig"])
+            config: params["modelConfig"].isNil ? nil : Self.wireConfig(params["modelConfig"]),
+            sha256Checksum: descriptor?["sha256Checksum"].string.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
