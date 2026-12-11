@@ -4,7 +4,9 @@ import test from 'node:test'
 
 const root = new URL('../../../', import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const desktopPackages = Object.keys(manifest.optionalDependencies)
+const desktopPackages = Object.keys(manifest.optionalDependencies).filter((name) =>
+  name.startsWith(`${manifest.name}-`)
+)
 
 // Read pnpm's generated block mappings without installing a YAML parser.
 function entries(text, indent) {

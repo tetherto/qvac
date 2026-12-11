@@ -93,8 +93,18 @@ test('ASR native changes invalidate TTS desktop prebuilds', () => {
   const desktop = { ...row, slug: 'tts-ggml', dir: 'packages/tts-ggml' }
   const mobile = { ...desktop, config: 'ios-arm64' }
   const asr = 'packages/asr-ggml'
-  const tree = (id) => (paths) => paths.includes(asr) ? `${id}\t${asr}/CMakeLists.txt` : ''
+  const tree = (id) => (paths) => (paths.includes(asr) ? `${id}\t${asr}/CMakeLists.txt` : '')
 
   assert.notEqual(legKey(desktop, tree('old')), legKey(desktop, tree('new')))
   assert.equal(legKey(mobile, tree('old')), legKey(mobile, tree('new')))
+})
+
+test('changing only the diffusion engine pin invalidates its prebuild', () => {
+  const diffusion = { ...row, slug: 'diffusion-cpp', dir: 'packages/diffusion-cpp' }
+  const manifest = `${diffusion.dir}/cmake/diffusion-source.json`
+  const tree = (revision) => (paths) =>
+    paths.includes(diffusion.dir) ? `${revision}\t${manifest}` : 'shared\tpnpm-lock.yaml'
+
+  assert.notEqual(legKey(diffusion, tree('old')), legKey(diffusion, tree('new')))
+  assert.equal(legKey(row, tree('old')), legKey(row, tree('new')))
 })

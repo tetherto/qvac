@@ -3,7 +3,9 @@
 Native C++ addon for image, video, interactive world-walk, and ESRGAN
 inference through
 [qvac-ext-stable-diffusion.cpp](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp),
-built for the Bare Runtime.
+built for the Bare Runtime. Tensor operations and CPU/GPU backend discovery use
+the shared `@qvac/fabric` runtime. Fabric and diffusion must be rebuilt together
+with matching tensor layouts; existing 128-byte-name Fabric binaries are incompatible.
 
 The package exposes four JS entry points:
 
@@ -157,65 +159,21 @@ dependency, pinned to the exact `@qvac/diffusion-cpp` version:
 
 ## Building From Source
 
-The addon selects a `stable-diffusion-cpp` port version in [vcpkg.json](./vcpkg.json).
-The [registry port](https://github.com/tetherto/qvac-registry-vcpkg/blob/main/ports/stable-diffusion-cpp/portfile.cmake)
-pins the engine source revision and archive checksum.
+Build and link the matching `@qvac/fabric` platform package first, then build
+this addon. In the workspace, `pnpm exec nx run @qvac/diffusion-cpp:build:<host>`
+builds that dependency automatically. See [build.md](build.md) for prerequisites.
 
-See [build.md](./build.md) for prerequisites, platform setup, cross-compilation,
-and troubleshooting.
+Diffusion compiles its pinned engine against Fabric's headers and shared core.
+Fabric owns CPU and GPU backends, including CUDA, Vulkan and Metal. The diffusion
+platform package contains the addon; GPU modules and Spark license notices are
+provided by the Fabric platform packages. `SD_CUDA` and `SD_OPENCL` remain
+compatibility options and do not build private backends.
 
-```bash
-npm install -g bare bare-make
-npm install
-npm run build
-```
-
-CUDA is opt-in for source builds. Ordinary Linux and Windows builds use Vulkan and CPU
-without requiring a CUDA toolkit. To include CUDA, install the toolkit and run
-the explicit build command below. Linux and Windows release prebuilds enable `SD_CUDA`
-through `platformCmakeDefines`. The `QVAC_CUDA_TOOLKIT` marker exported by CI
-setup also enables CUDA for Linux builds without tests or fuzzing, so automatic
-PR builds work before the updated build metadata reaches `main`. An explicit
-`-D SD_CUDA=OFF` overrides this default. CI provisions the toolkit with
-`includeCuda`, `includeCudaArm64`, and `includeCudaWin32`.
-
-```bash
-npm run build:cuda
-```
-
-Linux ARM64/x64 and Windows x64 platform packages include dynamically loaded CUDA modules.
-Installing `@qvac/diffusion-cpp` selects `@qvac/diffusion-cpp-linux-arm64`
-on DGX Spark or `@qvac/diffusion-cpp-linux-x64` on an x64 PC. Each platform
-package carries its host addon and the CUDA and Vulkan backend modules.
-CUDA execution requires the NVIDIA driver and CUDA 13 runtime/cuBLAS
-libraries on the host; the addon itself retains CPU-only load compatibility.
-Windows uses `@qvac/diffusion-cpp-win32-x64`, with
-`qvac-diffusion-ggml-cuda.dll` alongside the Vulkan DLL. CUDA 13 runtime
-and cuBLAS DLLs must be discoverable on `PATH` (for example, from the CUDA
-toolkit installation); they are not bundled in the platform package.
-
-The server CUDA build uses CUDA 13.0.3 (nvcc 13.0.88) and matches
-qvac-fabric's packaged architectures for each platform:
-
-| Platform package | CUDA architectures |
-| --- | --- |
-| Linux/Windows x64 | `75-virtual;80-real;86-real;89-real;90-virtual;120a-real` |
-| Linux ARM64 | `121a-real` |
-
-`virtual` targets carry PTX that the driver compiles on first use; `real`
-targets carry native GPU code. The x64 module includes T4 PTX, native A100
-code, and RTX 5090 code. The ARM64 CUDA module ships DGX Spark code only to
-keep the npm platform package within its size limit. The host addon must
-also match the CPU architecture. This package does not ship a separate
-Jetson CUDA module.
-
-Any non-empty `QVAC_CUDA_TOOLKIT` marker requires nvcc 13.0.88; its text
-is hashed into the build's cache identity. Unmarked source builds with another
-compiler version warn and continue; nvcc rejects unsupported architectures.
-`CUDACXX` selects the compiler explicitly. Otherwise discovery follows Fabric:
-`CUDA_PATH` hints, then the default search including `PATH`, then
-`/usr/local/cuda`. Compiler paths are kept through `VCPKG_KEEP_ENV_VARS`,
-which the shared `setup-cuda` action exports.
+CUDA requires the driver and runtime libraries supported by the installed Fabric
+release. Consult [Fabric's build instructions](../fabric/README.md) for toolkit,
+architecture and Jetson settings. Missing GPU drivers do not prevent CPU loading.
+The runtime, backend modules and consuming addons must be rebuilt together for
+the 160-byte tensor-name layout; an incompatible Fabric port is rejected at load.
 
 With automatic backend selection, CUDA devices whose code cannot run are
 skipped, allowing Vulkan or ultimately CPU to be selected. Auto-fit prefers
@@ -240,7 +198,7 @@ GGML_DISABLE_CUDA=1 GGML_DISABLE_VULKAN=1 QVAC_EXPECT_BACKEND=CPU bare test/inte
 ```
 
 Set `SD_TEST_MODEL_PATH` to an existing SD2 Q8_0 GGUF to avoid downloading it.
-These checks use the backend modules packaged beside the loaded diffusion addon.
+These checks use the backend modules provided by the loaded Fabric runtime.
 
 ## Core ML sidecars on Apple
 
@@ -612,7 +570,7 @@ argument.
 | `flow_shift`            | number                                    | model default     | Flow-matching noise schedule shift                                        |
 | `diffusion_conv_direct` | boolean                                   | `true`            | Use direct convolution in diffusion model                                 |
 | `vae_conv_direct`       | boolean                                   | `true`            | Use direct convolution in VAE                                             |
-| `backendsDir`           | string                                    | beside the loaded module | Deprecated; ignored. Native backend discovery is automatic. |
+| `backendsDir`           | string                                    | beside the loaded module | Deprecated; ignored. Fabric discovers its backend modules.                  |
 | `lora_apply_mode`       | string                                    | auto              | LoRA application mode                                                     |
 | `upscaler_tile_size`    | number                                    | `128`             | ESRGAN tile size                                                          |
 | `max_image_pixels`      | positive integer                          | `67108864`        | Maximum decoded input or ESRGAN output pixels per image                  |
@@ -1204,7 +1162,7 @@ A malformed request, a model the engine cannot read, or an ESRGAN output above t
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within the addon.
 
-The projection runs in the calling process and shares its engine state: the GPU backend modules are discovered relative to the loaded diffusion module and load once per process. `config.backendsDir` is deprecated and ignored. The native log callback is process-global.
+The projection runs in the calling process and shares its engine state. Fabric owns backend discovery and process-wide logging. `config.backendsDir` is deprecated and ignored; per-model paths do not change the shared backend registry.
 
 ## Operational Notes
 
