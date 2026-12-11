@@ -7,7 +7,7 @@
         "gpu-backends",
         "vector-index"
       ],
-      "version>=": "12429.3.0"
+      "version>=": "12429.3.0#1"
     }
   ]
 }
