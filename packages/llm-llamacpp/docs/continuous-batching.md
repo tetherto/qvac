@@ -8,6 +8,7 @@
 
 - [What it does](#what-it-does)
 - [Enabling it](#enabling-it)
+  - [Core ML FFN on Apple Silicon](#core-ml-ffn-on-apple-silicon)
 - [JS API](#js-api)
   - [Admission, job ids and `rejectWhenBusy`](#admission-job-ids-and-rejectwhenbusy)
   - [Prefill rules (keyed vs keyless)](#prefill-rules-keyed-vs-keyless)
@@ -65,6 +66,31 @@ The accepted range is `1..256`. The ceiling is the engine's own sequence limit (
 `parallel` also sizes the native multi-job scheduler's worker pool one-to-one: that many OS threads are created eagerly at load and held for the model's lifetime, whether or not requests are in flight. This is deliberate — a serving deployment pays the whole cost upfront and is then ready to serve at full concurrency with no warm-up — but it makes a large `parallel` a real resource commitment (threads and stack address space, plus the smaller per-slot KV window) even while idle. Size it to the concurrency you actually intend to serve.
 
 Continuous batching works on both text and multimodal (vision) models. A batch prompt may include media messages; each sequence runs its own per-slot MTMD driver that loads its media, sharing the model's mmproj weights.
+
+### Core ML FFN on Apple Silicon
+
+On macOS and iOS, `'coreml-ffn': ''` runs part of each FFN through a Core ML sidecar on the Neural Engine while Metal runs the rest. On Qwen3.5-0.8B, 2B, 4B and 9B every batch of 32 or more tokens (64 on 0.8B) uses it, so the shared decode loop uses it whenever that many sequences are active; fewer stay on Metal. `coreml-ffn-min-tokens` overrides the threshold (`2` to `512`).
+
+```js
+config: {
+  device: 'gpu',
+  gpu_layers: '99',
+  ctx_size: '16384',
+  parallel: '32',
+  'coreml-ffn': '',
+  'coreml-ffn-cache': '/path/to/app/cache/coreml-ffn'
+}
+```
+
+On a MacBook Air M4 (16 GB) with Q4_K_M models, one batch `run()` of N prompts on a model loaded with `parallel: N` and 512 context tokens per slot, 64 generated tokens per sequence, measured these aggregate decode rates in tok/s (median of three alternating runs, one process each), Metal against the sidecar:
+
+| Sequences | 0.8B | 2B | 4B | 9B |
+| --- | --- | --- | --- | --- |
+| 16 | 686.6 → 685.6 | 386.9 → 385.2 | 180.0 → 179.8 | 101.1 → 102.6 |
+| 32 | 707.5 → 707.4 | 395.8 → 448.1 (+13%) | 180.5 → 216.7 (+20%) | 99.5 → 116.2 (+17%) |
+| 64 | 745.5 → 797.7 (+7%) | 418.7 → 554.5 (+32%) | out of memory | not measured |
+
+With 32 sequences, 0.8B stays on Metal, which is faster there. The sidecar keeps its own copy of the FFN weights it runs, from about 180 MB on 0.8B to 3 GB on 9B, and the first load compiles it into `coreml-ffn-cache`. On a 16 GB Mac, 9B with 32 sequences left about 4% of memory free, 4B with 64 sequences ran out of memory on Metal alone, and 0.8B and 2B with 128 sequences did not load; size `parallel` and `ctx_size` to the memory you have.
 
 ---
 
