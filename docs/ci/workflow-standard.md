@@ -169,6 +169,12 @@ A package's slug, in its release branches, tags and artifact names, is its direc
 
 `pr-checks.yml` holds no secrets; its checks job reads `@tetherto` packages from GitHub Packages with the job token (`packages: read`). `pr-gate-merge.yml` runs the default branch's copy when `PR checks`, `SDK checks` or `Security baseline` completes and when `PR build and test` starts it, and posts the required `qvac-merge-guard / validate-pr` as a commit status from the job results `.github/merge-rules.yml` requires; see [`MERGE-GUARD.md`](MERGE-GUARD.md). `check-approvals.yml` runs the default branch's copy when `PR events` is requested (on main's events, a retarget's `edited` included), for fork PRs too, with the App key. It finds the PR through the API the same way, checks out nothing, and reports the required `Check Approvals` as a commit status on the PR head; a `review` comment on the PR runs it again.
 
+## Package removal
+
+When a compared range removes or relocates an entire package directory under `packages/`, selection omits the old project from
+CI matrices, including shared CI sweeps and native provider builds. Packages with tracked files still in their original directory
+keep their checks, as do surviving affected packages and dependents.
+
 ## Shared CI changes
 
 A pull request that changes only the groups, `select-projects.mjs` or an action they call selects no package. See `docs/ci/MERGE-GUARD.md` for what Merge Guard requires then, and how to run `pr-build-test.yml` for one package.
