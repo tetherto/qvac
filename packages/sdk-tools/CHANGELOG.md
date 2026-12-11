@@ -105,6 +105,7 @@ User messages sent to `POST /v1/decisions` can carry `input_image` parts as base
 - `qvac-sdk configure` recognizes decision models by the registry's `decision` addon and links to the SDK's decision documentation for their load options.
 - Fine-tuning through the server now uses the addon's default minimum learning rate instead of forcing `1e-8`.
 - The HTTP server documentation now lives with this package's source, and the documentation site publishes it from there.
+- `@qvac/rag` 0.14 is accepted alongside 0.11 to 0.13.
 
 ## [0.22.0]
 
