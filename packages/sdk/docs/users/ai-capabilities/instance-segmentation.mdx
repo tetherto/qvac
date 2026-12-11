@@ -1,0 +1,57 @@
+---
+title: Instance segmentation
+description: Detect individual objects and get a bounding box and pixel mask for each with RTMDet-Ins-m.
+---
+
+`segmentImage()` runs RTMDet-Ins-m on a JPEG, PNG, or packed RGB image. Two
+objects of the same class can each produce their own box and mask.
+
+## Load and run RTMDet-Ins-m
+
+The `RTMDET_INS_M_COCO_F16` constant loads the Apache-2.0 FP16 GGUF from the
+QVAC P2P Registry. For a local copy, pass its path as `modelSrc` and set
+`modelType: ModelType.ggmlInstanceSegmentation`.
+
+```ts
+import { RTMDET_INS_M_COCO_F16, loadModel, segmentImage, unloadModel } from '@qvac/sdk'
+
+const modelId = await loadModel({ modelSrc: RTMDET_INS_M_COCO_F16 })
+try {
+  const { width, height, instances } = await segmentImage({
+    modelId,
+    image: pngBytes,
+    scoreThreshold: 0.5,
+    maxInstances: 20
+  })
+  console.log(width, height, instances)
+} finally {
+  await unloadModel({ modelId })
+}
+```
+
+For packed RGB, include `width`, `height`, and `channels: 3`. Images can have
+up to 2,073,600 pixels and up to 4,096 pixels on either side. The default score
+threshold is 0.05 and the default instance limit is 100. Lower
+`maxInstances` to bound mask latency, memory, and reply size. At 1920×1080,
+100 masks can exceed the default 16 MiB worker reply limit on Kotlin and
+Swift. Reduce the limit or configure a larger frame size on the client.
+
+Each detection includes a confidence `score` and a zero-based `classId` into
+the [80 COCO class names](https://github.com/open-mmlab/mmdetection/blob/cfd5d3a985b0249de009b67d04f37263e11cdf3d/mmdet/datasets/coco.py#L18-L31).
+The `box` is a `Float32Array` in left, top, right, bottom order. The `mask`
+is a `Uint8Array` with one bit per original image pixel, packed row by row
+from the least-significant bit. An empty `instances` array means no detection
+met the threshold.
+
+To check memory, call `assessModelFit()` with the local or cached GGUF. The
+estimate uses a 1280×720 image and up to 100 masks. The native runtime supports
+CPU, Metal, CUDA, and Vulkan. JavaScript worker bundles can include the plugin
+with `PLUGIN_INSTANCE_SEGMENTATION`.
+
+## Cancellation
+
+The returned promise has a synchronous `requestId`. Use
+`cancel({ requestId })` for one call or
+`cancel({ modelId, kind: 'instanceSegmentation' })` for all matching calls.
+Cancelling a queued call removes it before inference. Cancelling an active
+call discards its result after the native work finishes.

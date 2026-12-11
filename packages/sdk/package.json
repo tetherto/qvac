@@ -193,6 +193,10 @@
     "./ggml-object-pose/plugin": {
       "types": "./dist/src/worker/plugins/ggml-object-pose.d.ts",
       "import": "./dist/src/worker/plugins/ggml-object-pose.js"
+    },
+    "./ggml-instance-segmentation/plugin": {
+      "types": "./dist/src/worker/plugins/ggml-instance-segmentation.d.ts",
+      "import": "./dist/src/worker/plugins/ggml-instance-segmentation.js"
     }
   },
   "imports": {
