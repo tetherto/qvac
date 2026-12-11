@@ -64,6 +64,7 @@ describe('model-catalog', () => {
       'ggml-classification': 'classification',
       'ggml-image-embedding': 'image-embedding',
       'ggml-stereo-depth': 'stereo-depth',
+      'ggml-instance-segmentation': 'instance-segmentation',
       'onnx-vad': 'vad'
     } satisfies Record<ModelConstant['engine'], string>
     const constants = new Map<string, ModelConstant>()
@@ -76,7 +77,7 @@ describe('model-catalog', () => {
     }
   })
 
-  it('distinguishes decision and embedding models sharing an addon', () => {
+  it('distinguishes decision and embedding models', () => {
     const embedding = constant('EMBEDDING', { addon: 'embeddings', engine: 'llamacpp-embedding' })
     const catalog = buildCatalog(
       serveConfig(new Map()),
@@ -90,7 +91,10 @@ describe('model-catalog', () => {
       filterCatalog(catalog, { role: 'decision' }).map((entry) => entry.id),
       [LAYA_MULTILINGUAL_322M_Q8_0.name]
     )
-    assert.ok(catalog.every((entry) => entry.addon === 'embeddings'))
+    assert.deepEqual(Object.fromEntries(catalog.map((entry) => [entry.id, entry.addon])), {
+      [LAYA_MULTILINGUAL_322M_Q8_0.name]: 'decision',
+      EMBEDDING: 'embeddings'
+    })
     assert.deepEqual(
       filterCatalog(catalog, { role: 'embedding' }).map((entry) => entry.id),
       ['EMBEDDING']

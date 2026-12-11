@@ -22,8 +22,18 @@ const { QvacErrorAddonVla, ERR_CODES } = errorModule;
 
 interface VlaConfig {
   verbosity?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   embodiment?: VlaModel.VlaEmbodimentSelector;
+  /**
+   * Diffusion Policy only: center-crop every frame to the checkpoint's crop
+   * ratio (UMI's 0.95) and resize it back, the deterministic form of the crop
+   * UMI's encoder applies; a no-op for a checkpoint without a crop.
+   * Defaults to true, so pass full frames. Set false to feed frames that are
+   * already cropped. Setting it on any other architecture fails the load with
+   * INVALID_CONFIG.
+   */
+  centerCrop?: boolean;
   [key: string]: unknown;
 }
 
@@ -37,6 +47,8 @@ interface VlaInstanceConfig {
   embodiment: string;
   embodimentCatId: string;
   embodimentNumCameras: string;
+  // "" = unset (the model default), else "true" or "false".
+  centerCrop: string;
 }
 
 // Normalized form of an embodiment selection: exactly one of `tag` / `catId`
@@ -64,6 +76,10 @@ interface VlaJob {
     tokens: Int32Array;
     mask: Uint8Array;
     noise?: Float32Array;
+    adaptiveDepth?: boolean;
+    depthFrame?: VlaModel.VlaRgbImage;
+    depthCacheFrame?: VlaModel.VlaRgbImage;
+    depthCacheBins?: Int32Array;
   };
 }
 
@@ -84,6 +100,7 @@ interface VlaBinding {
     numCameras: number,
   ): VlaModel.VlaHparams;
   getVlaBackendName(handle: object): string;
+  getVlaDepthBins(handle: object): Int32Array | null;
   runJob(handle: object, job: VlaJob): boolean;
   cancel(handle: object): Promise<void>;
   destroyInstance(handle: object): void;
@@ -124,6 +141,17 @@ const MAX_NUM_CAMERAS = 64;
 // to 0 — silently selecting a different embodiment instead of failing.
 const MAX_EMBODIMENT_CAT_ID = 31;
 
+// `hparams.architecture` of a Diffusion Policy GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const DIFFUSION_POLICY_ARCH = "diffusion_policy";
+
+// `hparams.architecture` of a MolmoAct2 GGUF, the key the native factory
+// dispatches on (model_factory.cpp).
+const MOLMOACT2_ARCH = "molmoact2";
+
+// Bytes per pixel of an RGB depthImage.
+const RGB_CHANNELS = 3;
+
 // Native error-message prefixes the wrapper classifies on. The C++ throw sites
 // carry these verbatim and are marked with a comment naming this contract, so
 // rewording one there is a visible break rather than a silent change of a
@@ -132,9 +160,16 @@ const NATIVE_ERR_MARKERS = Object.freeze({
   // Embodiment resolution — runs before any weight I/O, so every rejection is
   // about the request, not the file.
   resolve: "grootResolveEmbodiment:",
+  // The same for a MolmoAct2 norm tag: a cat_id, an unknown tag, a camera
+  // count out of range, or a tag with no stored camera count and no override.
+  resolveNormTag: "molmoact2ResolveNormTag:",
   // An embodiment named on an architecture that has none — also a request
   // error, but raised by the factory before any model exists to resolve on.
+  // The text predates MolmoAct2 norm tags and is kept verbatim: the factory
+  // raises it for every architecture other than GR00T and MolmoAct2.
   archMismatch: "config.embodiment is GR00T-only",
+  // config.centerCrop set on an architecture other than Diffusion Policy.
+  centerCropArch: "config.centerCrop is Diffusion Policy-only",
   // setEmbodiment refused because an inference job is dispatched but unawaited.
   inFlight: "an inference job is in flight",
   // parseBackendRequest rejected a `backend` family name. Raised by
@@ -155,7 +190,9 @@ function classifyNativeLoadError(err: Error) {
   }
   if (
     message.includes(NATIVE_ERR_MARKERS.resolve) ||
+    message.includes(NATIVE_ERR_MARKERS.resolveNormTag) ||
     message.includes(NATIVE_ERR_MARKERS.archMismatch) ||
+    message.includes(NATIVE_ERR_MARKERS.centerCropArch) ||
     message.includes(NATIVE_ERR_MARKERS.badBackend)
   ) {
     return ERR_CODES.INVALID_CONFIG;
@@ -234,6 +271,29 @@ function normalizeEmbodiment(
     out.numCameras = numCameras;
   }
   return out;
+}
+
+const FLOW_MATCHING_NOISE = "flow matching needs a noise prior at t=1";
+
+// For models whose native infer() starts from the caller's noise: a missing or
+// empty buffer is rejected. The length is checked for every model in
+// validateRunInput. `why` finishes the message, saying what the model needs
+// the noise for.
+function requireNoise(
+  input: VlaModel.VlaRunInput,
+  architecture: string,
+  why: string,
+): void {
+  if (
+    !input.noise ||
+    !(input.noise instanceof Float32Array) ||
+    input.noise.length === 0
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${architecture} requires input.noise (Float32Array), ${why}`,
+    });
+  }
 }
 
 function validateRunInput(
@@ -348,6 +408,25 @@ function validateRunInput(
       adds: "input.noise must be a Float32Array when provided",
     });
   }
+  // Mirrors the native exact-length check in VlaModel::runInternal for every
+  // model, so a wrong length is INVALID_INPUT instead of INFERENCE_FAILED.
+  // Missing or empty noise stays legal here: models that need it reject that
+  // in requireNoise below.
+  if (
+    input.noise instanceof Float32Array &&
+    input.noise.length > 0 &&
+    hparams &&
+    Number.isInteger(hparams.chunkSize) &&
+    Number.isInteger(hparams.maxActionDim)
+  ) {
+    const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
+    if (input.noise.length !== expectedNoise) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
+      });
+    }
+  }
 
   if (
     hparams &&
@@ -362,12 +441,71 @@ function validateRunInput(
     }
   }
 
+  // Diffusion Policy has a fixed obs layout: every frame of the obs history is
+  // one image, and encodeObs rejects any other count or a partial low-dim
+  // vector. It takes no language input, so empty tokens/mask are valid. The
+  // DDIM loop has no sampler of its own and starts from the caller's noise;
+  // natively a missing or short buffer is only an opaque INFERENCE_FAILED and a
+  // long one is silently truncated, so require the exact length here.
+  if (hparams && hparams.architecture === DIFFUSION_POLICY_ARCH) {
+    if (
+      Number.isInteger(hparams.numCameras) &&
+      input.images.length !== hparams.numCameras
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `diffusion_policy requires exactly ${hparams.numCameras} image buffers, one per obs frame (got ${input.images.length})`,
+      });
+    }
+    if (
+      Number.isInteger(hparams.maxStateDim) &&
+      input.state.length !== hparams.maxStateDim
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `diffusion_policy requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
+      });
+    }
+    requireNoise(input, DIFFUSION_POLICY_ARCH, "the DDIM loop starts from it");
+  }
+
+  // MolmoAct2 reports patches + discrete state, so neither the GR00T nor the
+  // pi05 branch below fits it and both step aside. Its prompt already carries
+  // the discretised state, so `state` is not read and has no length rule, and
+  // the prompt length is free (tokenizerMaxLength is 0).
+  const isMolmoAct2 = hparams != null && hparams.architecture === MOLMOACT2_ARCH;
+  if (hparams && isMolmoAct2) {
+    // numCameras is the norm tag's maximum. The prompt has one image block per
+    // camera, and the native prefill rejects a prompt whose block count differs
+    // from images.length; the wrapper cannot see that from token ids alone.
+    const maxCameras = hparams.numCameras;
+    if (
+      typeof maxCameras === "number" &&
+      Number.isInteger(maxCameras) &&
+      input.images.length > maxCameras
+    ) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: `molmoact2 takes 1..${maxCameras} patch image buffers (got ${input.images.length})`,
+      });
+    }
+    if (input.tokens.length === 0) {
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_INPUT,
+        adds: "molmoact2 requires a non-empty tokens array, the prompt carries the image blocks, the task and the state",
+      });
+    }
+    // Exact, not a minimum: the native side reads chunkSize*maxActionDim floats
+    // and would silently drop the tail of a longer buffer.
+    requireNoise(input, MOLMOACT2_ARCH, "the flow starts from it");
+  }
+
   // GR00T (imageInputMode 'patches') is a continuous-state flow-matching model
   // that does NOT sample noise internally — GrootModel::infer hard-rejects a
   // null noise. The discrete branch below already enforces this for pi05; do the
   // same for the continuous/patches path so a missing prior surfaces as a clean
   // INVALID_INPUT rather than an opaque INFERENCE_FAILED from the worker.
-  if (hparams && hparams.imageInputMode === "patches") {
+  if (hparams && hparams.imageInputMode === "patches" && !isMolmoAct2) {
     // Fail closed on GR00T's fixed-shape embodiment contract before the noise
     // checks. GrootModel::infer derives the image-placeholder count from
     // nImages and accepts nImages >= 1, so a one-camera input against a
@@ -392,34 +530,12 @@ function validateRunInput(
         adds: `groot requires state.length === ${hparams.maxStateDim} (got ${input.state.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "groot requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Exact length guards the native memcpy against an OOB read: GrootModel::infer
-    // copies chunkSize*maxActionDim floats blindly from this buffer (no source-length
-    // check), so a short array reads adjacent heap memory into the action prior.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // GrootModel::infer copies chunkSize*maxActionDim floats blindly from this
+    // buffer, so a short array would read adjacent heap memory into the prior.
+    requireNoise(input, "groot", FLOW_MATCHING_NOISE);
   }
 
-  if (hparams && hparams.stateInputMode === "discrete") {
+  if (hparams && hparams.stateInputMode === "discrete" && !isMolmoAct2) {
     // pi05 takes 1..numCameras images, positionally the leading cameras. A
     // checkpoint fine-tuned with an empty camera slot (openpi's
     // `empty_camera_0`, masked out of attention at train time) is run by
@@ -444,34 +560,117 @@ function validateRunInput(
         adds: `pi05 requires tokens.length === ${hparams.tokenizerMaxLength} (got ${input.tokens.length})`,
       });
     }
-    if (
-      !input.noise ||
-      !(input.noise instanceof Float32Array) ||
-      input.noise.length === 0
-    ) {
-      throw new QvacErrorAddonVla({
-        code: ERR_CODES.INVALID_INPUT,
-        adds: "pi05 requires input.noise (Float32Array) — flow matching needs a noise prior at t=1",
-      });
-    }
-    // Same native-memcpy OOB guard as the groot branch: pi05 xT is action_horizon *
-    // action_dim floats, surfaced as chunkSize * maxActionDim (max_action_dim maps
-    // to action_dim for pi05), copied blindly from this buffer.
-    if (
-      Number.isInteger(hparams.chunkSize) &&
-      Number.isInteger(hparams.maxActionDim)
-    ) {
-      const expectedNoise = hparams.chunkSize * hparams.maxActionDim;
-      if (input.noise.length !== expectedNoise) {
-        throw new QvacErrorAddonVla({
-          code: ERR_CODES.INVALID_INPUT,
-          adds: `input.noise length ${input.noise.length} != ${expectedNoise} (chunkSize*maxActionDim)`,
-        });
-      }
-    }
+    // pi05 xT is action_horizon * action_dim floats, surfaced as chunkSize *
+    // maxActionDim (max_action_dim maps to action_dim for pi05), copied blindly.
+    requireNoise(input, "pi05", FLOW_MATCHING_NOISE);
   }
 
+  validateDepthInput(input, hparams);
+
   return { imgWidth, imgHeight };
+}
+
+// A Uint8Array copy of an RGB frame; the native binding reads only Uint8Array.
+function copyRgbImage(image: VlaModel.VlaRgbImage): VlaModel.VlaRgbImage {
+  return {
+    pixels: new Uint8Array(image.pixels),
+    width: image.width,
+    height: image.height,
+  };
+}
+
+function validateRgbImage(image: unknown, name: string): void {
+  const img = image as Partial<VlaModel.VlaRgbImage> | null;
+  if (
+    img == null ||
+    typeof img !== "object" ||
+    !(
+      img.pixels instanceof Uint8Array || img.pixels instanceof Uint8ClampedArray
+    )
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name} must be { pixels: Uint8Array of RGB bytes, width, height }`,
+    });
+  }
+  const { width, height } = img;
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name}.width/height must be positive integers`,
+    });
+  }
+  const expected = width * height * RGB_CHANNELS;
+  if (img.pixels.length !== expected) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `${name}.pixels has ${img.pixels.length} values, expected width * height * 3 = ${expected}`,
+    });
+  }
+}
+
+// Adaptive depth inputs (MolmoAct2-Think). Checked here so a malformed cache
+// is an INVALID_INPUT before anything is copied to the worker.
+function validateDepthInput(
+  input: VlaModel.VlaRunInput,
+  hparams: VlaModel.VlaHparams | null,
+): void {
+  const given = (v: unknown): boolean => v !== undefined && v !== null;
+  const { adaptiveDepth, depthImage, depthCache } = input;
+  if (!given(adaptiveDepth) && !given(depthImage) && !given(depthCache)) {
+    return;
+  }
+  if (!hparams?.depthReasoning) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "adaptiveDepth, depthImage and depthCache need a depth reasoning model (hparams.depthReasoning)",
+    });
+  }
+  if (given(adaptiveDepth) && typeof adaptiveDepth !== "boolean") {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.adaptiveDepth must be a boolean",
+    });
+  }
+  if (given(depthImage)) {
+    validateRgbImage(depthImage, "input.depthImage");
+  }
+  // adaptiveDepth: false decodes the whole map and never reads the cache, so a
+  // caller may keep passing its last one.
+  if (!given(depthCache) || adaptiveDepth === false) {
+    return;
+  }
+  if (!given(depthImage)) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.depthCache needs input.depthImage, the frame it is compared with",
+    });
+  }
+  if (typeof depthCache !== "object") {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: "input.depthCache must be the object lastDepthCache() returned",
+    });
+  }
+  const cache = depthCache as Partial<VlaModel.VlaDepthCache>;
+  validateRgbImage(cache.image, "input.depthCache.image");
+  const codes = hparams.depthCodes;
+  if (
+    !(cache.depthBins instanceof Int32Array) ||
+    (Number.isInteger(codes) && cache.depthBins.length !== codes)
+  ) {
+    throw new QvacErrorAddonVla({
+      code: ERR_CODES.INVALID_INPUT,
+      adds: `input.depthCache.depthBins must be an Int32Array of ${codes} depth codes`,
+    });
+  }
 }
 
 class VlaModel {
@@ -487,6 +686,13 @@ class VlaModel {
   private _hparams: VlaModel.VlaHparams | null;
   private _backendName: string | null;
   private _hasActiveResponse: boolean;
+  // Set until the worker accepts a run(), so a run refused before it reaches
+  // native, which clears the depth map at the start of every run, does not
+  // report the previous run's map.
+  private _lastRunRefused: boolean;
+  // A copy of the depthImage of the last run the worker accepted, the frame
+  // half of lastDepthCache().
+  private _lastDepthImage: VlaModel.VlaRgbImage | null;
   private _nativeLoggerActive: boolean;
   private _packageName: string;
   private _packageVersion: string;
@@ -542,6 +748,8 @@ class VlaModel {
     this._hparams = null;
     this._backendName = null;
     this._hasActiveResponse = false;
+    this._lastRunRefused = false;
+    this._lastDepthImage = null;
     this._nativeLoggerActive = false;
     this._packageName = "@qvac/vla-ggml";
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- package metadata is read from the package root at runtime.
@@ -670,6 +878,14 @@ class VlaModel {
     // error rather than a native throw. Nothing named = the GGUF's own default
     // embodiment, which is also a no-op on single-embodiment / non-GR00T GGUFs.
     const embodimentSel = normalizeEmbodiment(this._config.embodiment, false);
+    const centerCrop = this._config.centerCrop;
+    if (centerCrop !== undefined && typeof centerCrop !== "boolean") {
+      this._releaseNativeLogger();
+      throw new QvacErrorAddonVla({
+        code: ERR_CODES.INVALID_CONFIG,
+        adds: `centerCrop must be a boolean (got: ${String(centerCrop)})`,
+      });
+    }
     try {
       // Canonical instance lifecycle (mirrors LLM/embed/NMT):
       // createInstance(jsHandle, params, outputCb) — the framework's
@@ -688,6 +904,7 @@ class VlaModel {
             embodimentSel.numCameras > 0
               ? String(embodimentSel.numCameras)
               : "",
+          centerCrop: centerCrop === undefined ? "" : String(centerCrop),
         },
         (jsHandle, eventTypeName, outputData, errorData) => {
           this._onAddonEvent(jsHandle, eventTypeName, outputData, errorData);
@@ -729,11 +946,45 @@ class VlaModel {
     return this._backendName;
   }
 
+  // The depth map the last run() decoded on a MolmoAct2-Think model
+  // (`hparams.depthReasoning`): one depth code per cell, row-major over the
+  // grid. Empty before the first run and after a run that failed, null for a
+  // model without depth reasoning or before load. Read it after awaiting
+  // run(); a later run() replaces it.
+  lastDepthBins(): Int32Array | null {
+    if (!this._handle) {
+      return null;
+    }
+    const bins = binding.getVlaDepthBins(this._handle);
+    return bins && this._lastRunRefused ? new Int32Array(0) : bins;
+  }
+
+  // The adaptive depth cache of the last run() (MolmoAct2-Think): its
+  // depthImage and the depth map it decoded. Pass it as `depthCache` to the
+  // next run() of the same camera stream; the caller owns it, so keep one per
+  // stream. null when the last run had no depthImage, failed or was refused,
+  // while a run is still in flight (its frame is set but native still holds
+  // the previous map), when the map is not a full depthCodes grid (an
+  // adaptiveDepth: false run can stop early), and for a model without depth
+  // reasoning. Read it after awaiting run(). The frame is a copy, so the
+  // caller can change it without touching the next cache.
+  lastDepthCache(): VlaModel.VlaDepthCache | null {
+    if (this._hasActiveResponse || !this._lastDepthImage) {
+      return null;
+    }
+    const bins = this.lastDepthBins();
+    if (!bins || bins.length !== this._hparams?.depthCodes) {
+      return null;
+    }
+    return { image: copyRgbImage(this._lastDepthImage), depthBins: bins };
+  }
+
   // Switch a loaded multi-embodiment GR00T model to another embodiment shipped
   // in the same GGUF — no reload, only that embodiment's weight rows are re-read
-  // (~20MB vs a multi-GB model load). Refreshes the cached hparams:
-  // `numCameras` follows the new embodiment, so subsequent run() calls must pass
-  // that many images.
+  // (~20MB vs a multi-GB model load). On MolmoAct2 it selects another norm tag
+  // stored in the GGUF, by tag only (a cat_id is rejected). Refreshes the cached
+  // hparams: `numCameras` follows the new embodiment, so subsequent GR00T run()
+  // calls must pass that many images, and MolmoAct2 runs 1..numCameras.
   //
   // Takes a tag string, a numeric cat_id, or `{ tag | catId, numCameras }` —
   // `numCameras` overrides the GGUF's camera count for that embodiment, which is
@@ -822,7 +1073,16 @@ class VlaModel {
       throw new QvacErrorAddonVla({ code: ERR_CODES.JOB_ALREADY_RUNNING });
     }
 
+    this._lastRunRefused = true;
+    this._lastDepthImage = null;
     const { imgWidth, imgHeight } = validateRunInput(input, this._hparams);
+    // Copied so a caller reusing its frame buffer cannot change the cache.
+    const depthImage = input.depthImage ? copyRgbImage(input.depthImage) : null;
+    // Copied as well because native reads a plain Uint8Array and rejects a
+    // Uint8ClampedArray, which the public type allows.
+    // Not sent at all when adaptiveDepth is false, where native ignores it.
+    const depthCache = input.adaptiveDepth === false ? null : input.depthCache;
+    const depthCacheFrame = depthCache ? copyRgbImage(depthCache.image) : null;
 
     this.logger.info("Starting inference");
 
@@ -844,6 +1104,10 @@ class VlaModel {
           tokens: input.tokens,
           mask: input.mask,
           noise: input.noise ?? undefined,
+          adaptiveDepth: input.adaptiveDepth ?? undefined,
+          depthFrame: depthImage ?? undefined,
+          depthCacheFrame: depthCacheFrame ?? undefined,
+          depthCacheBins: depthCache?.depthBins ?? undefined,
         },
       });
     } catch (err) {
@@ -861,6 +1125,8 @@ class VlaModel {
       throw err;
     }
 
+    this._lastRunRefused = false;
+    this._lastDepthImage = depthImage;
     // Only mark the model busy once the worker has actually accepted the job.
     // Clear via `.finally()` on the response promise, not from inside the
     // native event callback — if the worker thread aborts mid-inference
@@ -959,19 +1225,38 @@ namespace VlaModel {
   export import preprocessImage = addonModule.preprocessImage;
   export import padState = addonModule.padState;
   export import DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+  export import preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+  export import MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+  export import MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
   export import QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
   export import ERR_CODES = errorModule.ERR_CODES;
 
   export interface VlaHparams {
+    /**
+     * The architecture the model factory dispatched on (`'smolvla'`, `'pi05'`,
+     * `'groot'`, `'diffusion_policy'`, `'molmoact2'`). Each loader sets this
+     * name itself, so it is not the raw GGUF `general.architecture` value: an
+     * older SmolVLA GGUF that falls back to `model_type`, or has no
+     * architecture key, still reports `'smolvla'`. Use it to tell models
+     * apart where the input-mode fields are not enough.
+     * Optional for back-compat, older addon builds omit it.
+     */
+    architecture?: string;
     chunkSize: number;
     actionDim: number;
     maxActionDim: number;
+    /**
+     * Longest `state` the model takes. For Diffusion Policy it is the exact
+     * packed low-dim obs length, and `state` must have that length.
+     */
     maxStateDim: number;
     tokenizerMaxLength: number;
     visionImageSize: number;
     /**
      * Number of camera views the model accepts. 2 for SmolVLA, up to 3 for
-     * π₀.₅. Optional for back-compat — older addon builds may omit it.
+     * π₀.₅. For Diffusion Policy it is the number of image buffers, one per
+     * obs frame of every camera. Optional for back-compat, older addon builds
+     * may omit it.
      */
     numCameras?: number;
     /**
@@ -995,9 +1280,10 @@ namespace VlaModel {
      */
     imagePatchElems?: number;
     /**
-     * GR00T only: the embodiment tag resolved at load, so a caller can confirm
-     * which embodiment a default selection picked. Absent for SmolVLA / π₀.₅,
-     * and for a GR00T GGUF that names no embodiment.
+     * GR00T and MolmoAct2: the embodiment tag (for MolmoAct2 the norm tag)
+     * resolved at load, so a caller can confirm which one a default selection
+     * picked. Absent for SmolVLA / π₀.₅, and for a GR00T GGUF that names no
+     * embodiment.
      *
      * Present is not the same as switchable: a single-embodiment GR00T GGUF
      * reports its baked tag here and still rejects every {@link
@@ -1015,6 +1301,18 @@ namespace VlaModel {
      * alias a tag-based selection was made with. The id is the stable identity.
      */
     selectedEmbodimentCatId?: number;
+    /**
+     * MolmoAct2-Think: run() decodes a depth map before the actions, read back
+     * with {@link VlaModel.lastDepthBins}. Present (and `true`) only for a
+     * Think GGUF; omitted for every other model. See
+     * {@link VlaRunInput.adaptiveDepth} for how the map is decoded.
+     */
+    depthReasoning?: boolean;
+    /**
+     * MolmoAct2-Think: cells of the depth grid, one depth code each (100 for
+     * MolmoAct2-Think-LIBERO). Present only with `depthReasoning`.
+     */
+    depthCodes?: number;
   }
 
   /**
@@ -1029,6 +1327,10 @@ namespace VlaModel {
    * (`num_cameras` is a data-config property, not a checkpoint tensor), and it
    * also covers a rig whose view count differs from the stored one. Passing both
    * `tag` and `catId` is an error.
+   *
+   * MolmoAct2 selects a norm tag the same way, by tag only: a `catId` is
+   * rejected with `INVALID_CONFIG`. Its `numCameras` is a maximum, and a run
+   * takes `1..numCameras` images.
    */
   export type VlaEmbodimentSelector =
     | string
@@ -1063,6 +1365,44 @@ namespace VlaModel {
     tokens: Int32Array;
     mask: Uint8Array;
     noise?: Float32Array | null;
+    /**
+     * MolmoAct2-Think only. Adaptive depth, the reference `predict_action`'s
+     * `enable_adaptive_depth`, on by default as the checkpoint recommends.
+     * With a `depthCache` from an earlier run of the same camera stream, only
+     * the depth cells whose part of the first camera changed are decoded and
+     * the others are reused from the cache. `false` decodes the whole depth
+     * map greedily every run (the reference's depth mode 1).
+     */
+    adaptiveDepth?: boolean;
+    /**
+     * MolmoAct2-Think only: the first camera of this run as RGB bytes, the
+     * frame `images[0]` was preprocessed from. Needed to use a `depthCache`
+     * and to get one back from {@link VlaModel.lastDepthCache}.
+     */
+    depthImage?: VlaRgbImage | null;
+    /**
+     * MolmoAct2-Think only: {@link VlaModel.lastDepthCache} of the previous
+     * run of the same camera stream. Needs `depthImage`. Ignored when
+     * `adaptiveDepth` is `false`.
+     */
+    depthCache?: VlaDepthCache | null;
+  }
+
+  /** An RGB frame, row-major `height x width x 3` bytes. */
+  export interface VlaRgbImage {
+    pixels: Uint8Array | Uint8ClampedArray;
+    width: number;
+    height: number;
+  }
+
+  /**
+   * The adaptive depth cache of one camera stream: a run's first camera and
+   * the depth codes it decoded, row-major over the depth grid. Owned by the
+   * caller, returned by {@link VlaModel.lastDepthCache}.
+   */
+  export interface VlaDepthCache {
+    image: VlaRgbImage;
+    depthBins: Int32Array;
   }
 
   export interface VlaRunStats {
@@ -1080,6 +1420,11 @@ namespace VlaModel {
     /** Architecture-neutral prefill total time (ms). */
     prefill_total_ms: number;
     ode_ms: number;
+    /**
+     * MolmoAct2-Think depth-token decode (ms), shorter when adaptive depth
+     * reuses cached cells; 0 for other models.
+     */
+    depth_ms: number;
     total_ms: number;
     /** 0 = CPU backend, 1 = GPU backend (Vulkan / Metal / OpenCL). */
     backendDevice: number;
@@ -1113,6 +1458,9 @@ module.exports.VlaModel = VlaModel;
 module.exports.preprocessImage = addonModule.preprocessImage;
 module.exports.padState = addonModule.padState;
 module.exports.DEFAULT_IMAGE_SIZE = addonModule.DEFAULT_IMAGE_SIZE;
+module.exports.preprocessMolmoAct2Image = addonModule.preprocessMolmoAct2Image;
+module.exports.MOLMOACT2_IMAGE_SIZE = addonModule.MOLMOACT2_IMAGE_SIZE;
+module.exports.MOLMOACT2_PATCH_SIZE = addonModule.MOLMOACT2_PATCH_SIZE;
 module.exports.QvacErrorAddonVla = errorModule.QvacErrorAddonVla;
 module.exports.ERR_CODES = errorModule.ERR_CODES;
 /* eslint-enable @typescript-eslint/no-unsafe-member-access */

@@ -15,3 +15,7 @@ qvac_addon_add_fuzz_target(video-model-capabilities-fuzz
     ${CMAKE_SOURCE_DIR}/addon/src
     ${PICOJSON_INCLUDE_DIRS}
 )
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(video-model-capabilities-fuzz PRIVATE -stdlib=libc++)
+endif()

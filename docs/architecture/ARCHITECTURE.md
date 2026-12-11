@@ -2,7 +2,7 @@
 
 [Yuri Samarin](https://github.com/yuranich) · QVAC Team
 
-Last updated December 3, 2026
+Last updated December 10, 2026
 
 - [C4 Model Reference](https://c4model.com/)
 - [Agent Integrations](./AGENT-INTEGRATIONS.md)
@@ -12,7 +12,7 @@ Last updated December 3, 2026
 
 QVAC SDK runs models and works with vector indexes on the device. The same inference engine serves two entry points.
 
-- **Worker-backed.** `@qvac/sdk` hosts the worker for TypeScript applications. `tetherto-qvac-sdk` and the Kotlin SDK provide typed clients for the same worker contract. A bare-stow harness starts the Bare worker and gives the client an IPC stream. The worker owns the engine and its native addons.
+- **Worker-backed.** `@qvac/sdk` hosts the worker for TypeScript applications. `tetherto-qvac-sdk`, the Kotlin SDK, and the Swift SDK provide typed clients for the same worker contract. A bare-stow harness starts the Bare worker and gives the client an IPC stream. The worker owns the engine and its native addons.
 - **Direct Bare.** A Bare application imports `@qvac/inference`, registers its plugins, and calls the engine in its own process.
 
 The process that starts a runtime, by either path, is its owner. Other processes of the same user can share that runtime: the owner mints a session token, and a caller process connects with it over a local socket and gets one session, limited to the grant the owner chose. A caller runs no engine of its own.
@@ -53,7 +53,7 @@ The worker bridge adapts the language-neutral RPC contract to the engine's `send
 
 The SDK's `bundleSdk` function reads the plugin list and optional RPC server provider from `qvac.config.{json,js,ts}`. It writes `qvac/worker.entry.mjs`, which imports the selected plugins and calls `startWorker` from `@qvac/sdk/worker`. Bare-stow packages the entry with a launcher and harness for the selected target and host language.
 
-`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`.
+`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`, and the Swift SDK's with `target: 'bare-kit'` and `language: 'swift'`. A Swift app with its own plugin list calls `bundleSdk` the same way.
 
 | Target | Host and launcher | Native addon packaging |
 |---|---|---|
@@ -61,8 +61,9 @@ The SDK's `bundleSdk` function reads the plugin list and optional RPC server pro
 | `pear-runtime` | The JavaScript harness launches the bundle through the registered Pear runtime | Prebuilds accompany the bundle |
 | `react-native` | Expo starts a BareKit worklet through the generated JavaScript harness | Expo prebuild links the selected addons into BareKit |
 | `bare-kit` (Kotlin build scripts) | The Kotlin harness starts a BareKit worklet on Android or desktop JVM | Android links addons into the selected profile's AAR. The experimental JVM host embeds the bundle and desktop native resources |
+| `bare-kit` (Swift) | The Swift harness starts a BareKit worklet on iOS or macOS | The worker and each native addon ship as xcframeworks in a Swift package |
 
-The JavaScript harness is written under `qvac/worker/` by default, with its entry module, manifest, and bundle. Python can use a generated harness for a custom bundle or the worker shipped in the release wheel. Kotlin profile builds generate the Kotlin harness and package it with their worker and selected addons. The bundle verifier checks native prebuilds for the selected targets before replacing an existing bundle. Split addon packages resolve their platform-specific prebuilds through `#host-addon`.
+The JavaScript harness is written under `qvac/worker/` by default, with its entry module, manifest, and bundle. Python can use a generated harness for a custom bundle or the worker shipped in the release wheel. Kotlin and Swift profile builds generate their language's harness and package it with their worker and selected addons. The bundle verifier checks native prebuilds for the selected targets before replacing an existing bundle. Split addon packages resolve their platform-specific prebuilds through `#host-addon`.
 
 **TypeScript desktop worker resolution**
 
@@ -72,7 +73,7 @@ The JavaScript harness is written under `qvac/worker/` by default, with its entr
 4. `qvac/worker.entry.mjs` in the project, launched unbundled.
 5. The SDK's unbundled default entry, with all built-in plugins.
 
-The Pear client selects a `pear-runtime` bundle from the applicable directory locations. On a sidecar host an unbundled entry uses the SDK's shim and the installed native prebuilds. It connects through the same bare-stow IPC interface as a bundle. See [Python worker resolution](../../packages/sdk-python/README.md#worker-resolution) and [Kotlin packaging](../../packages/sdk-kotlin/README.md#package-naming).
+The Pear client selects a `pear-runtime` bundle from the applicable directory locations. On a sidecar host an unbundled entry uses the SDK's shim and the installed native prebuilds. It connects through the same bare-stow IPC interface as a bundle. See [Python worker resolution](../../packages/sdk-python/README.md#worker-resolution), [Kotlin packaging](../../packages/sdk-kotlin/README.md#package-naming), and [Swift worker profiles](../../packages/sdk-swift/README.md#use-a-published-worker-profile).
 
 ## Deployment Diagram
 
@@ -91,9 +92,10 @@ The Pear client selects a `pear-runtime` bundle from the applicable directory lo
 | Kotlin Android (embedded) | BareKit worklet in the app process | bare-stow over worklet IPC |
 | Kotlin Android (bound service) | BareKit worklet in the app-private `:qvac_worker` process | Android Binder to `QvacWorkerService`, then bare-stow over worklet IPC |
 | Kotlin desktop JVM (experimental) | BareKit worklet inside the JVM process | bare-stow over worklet IPC |
+| Swift iOS and macOS | BareKit worklet in the app process | bare-stow over worklet IPC |
 | Direct Bare | Engine inside the Bare application | In-process calls |
 
-TypeScript, Python, and Kotlin use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
+TypeScript, Python, Kotlin, and Swift use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
 
 A runtime listens for callers once its owner mints the first session token. The socket is a Unix domain socket under `<home>/.qvac/runtimes/`, or a named pipe on Windows, that only the current user can open. A caller is a process with no runtime of its own:
 
@@ -103,8 +105,9 @@ A runtime listens for callers once its owner mints the first session token. The 
 | Node.js, Bun, Electron | `connectSession` of `@qvac/sdk`, on `node:net` |
 | Python | `connect_session` of `tetherto-qvac-sdk`, on asyncio |
 | Kotlin desktop JVM (JDK 16 or newer) | `connectSession`, on a Unix domain socket channel |
+| Swift on macOS | `QvacSession.connect`, on a Unix domain socket |
 
-A runtime on iOS or Android accepts no callers: `mintSessionToken` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. The app uses `openSession()` for a limited handle. `connectSession` of `@qvac/sdk` in React Native JavaScript rejects with `SessionConnectUnavailableError`.
+A runtime on iOS or Android accepts no callers: `mintSessionToken` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. The app uses `openSession()` for a limited handle. `connectSession` of `@qvac/sdk` in React Native JavaScript rejects with `SessionConnectUnavailableError`, and `QvacSession.connect` on iOS throws a `QvacError` of kind `.clientSessionConnectUnavailable`.
 
 ## RPC Communication Flow
 
@@ -137,6 +140,8 @@ Sessions loading the same configuration share one native model instance through 
 Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, starting or stopping native RPC servers, and minting session tokens. The owner's model-wide cancel can reach work from all caller sessions. Session handles opened with `openSession()` coordinate callers inside a trusted process.
 
 `mintSessionToken({ grant })` gives another process a descriptor: the runtime's address and a token that opens one session, once, within 60 seconds. `connectSession(descriptor)` in that process returns a session handle. The runtime closes a caller's session when its connection ends.
+
+The owner can give a session `limits`: at most `maxActiveRequests` admitted and `maxQueuedRequests` waiting. The request registry enforces them when a request begins, before it does any work, and refuses a request beyond them with `SessionLimitExceededError`. A request held back by its own session's limit lets other sessions' requests pass it on a model's admission lane. `getSessionUsage()` reports each session's queued and active requests and its model leases, with ids, kinds and counts only; memory and compute of a shared model are not divided by session.
 
 ## Plugin Architecture
 
@@ -184,11 +189,11 @@ A plugin operation inherits the calling session and abort signal. The plugin can
 
 *The flow shows how the engine resolves artifacts and either reuses a loaded model or loads a new one.*
 
-The loader accepts local paths, source URIs, descriptors, and generated model constants shared across TypeScript, Python, and Kotlin. Downloads write to partial files and move them into place after verification. Per-resource file locks let processes sharing the models directory coordinate downloads and deletion.
+The loader accepts local paths, source URIs, descriptors, and generated model constants shared across TypeScript, Python, Kotlin, and Swift. Downloads write to partial files and move them into place after verification. Per-resource file locks let processes sharing the models directory coordinate downloads and deletion.
 
 Model files are shared by every app on a machine under `<home>/.qvac/models`. Each app, named by `appName`, hard links the files it uses into `<home>/.qvac/apps/<app>/` and loads through those links, so a file leaves the disk only when no app links it. KV caches are kept per app, and registry and Hyperdrive stores per running process under `apps/<app>/run/<n>/`. Deletion, `unloadModel({ clearStorage: true })` and the `cleanupStorage` call share one removal path, which drops only the calling app's link and never removes a model any process of that app has loaded. See [Model Cache](../../packages/inference/docs/model-cache.md#storage-layout). The runtime serializes loads by model ID. Reloading can change the loaded configuration while preserving the ID. If the loaded configuration differs from the original, a caller without a lease who requests the original configuration receives `ModelReconfiguredError`.
 
-`assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
+`assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/contributors/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
 
 ## Vector Indexes and Retrieval
 
@@ -214,7 +219,7 @@ The SDK exports the language-neutral worker contract on demand from its schemas 
 | `manifest.json` | RPC methods, call shapes, and owner-only operations |
 | `models.json` | Model constants and artifact metadata |
 
-The contract JSON and generated client sources are build outputs. The Python and Kotlin build, test, and packaging workflows export the contract and then generate typed calls, models, and constants. Each client supplies its own transport and lifecycle. The [SDK e2e catalog](../../packages/sdk-e2e/README.md) drives JavaScript, Python, and Kotlin runners, including the built Python wheel and the Kotlin Maven package. The [SDK release train](../ci/RELEASE-TRAIN.md) checks and publishes the packages in dependency order.
+The contract JSON and generated client sources are build outputs. The Python, Kotlin, and Swift build, test, and packaging workflows export the contract and then generate typed calls, models, and constants. Each client supplies its own transport and lifecycle. The [SDK e2e catalog](../../packages/sdk-e2e/README.md) drives JavaScript, Python, Kotlin, and Swift runners, including the built Python wheel and the Kotlin Maven package. The [SDK release train](../ci/RELEASE-TRAIN.md) checks and publishes the packages in dependency order.
 
 ## Security Model
 
@@ -263,7 +268,7 @@ On Linux x64, the Fabric platform package brings in a separate, version-matched 
 ## Cross-Cutting Concerns
 
 - **Logging.** Addons forward logs to the worker. Clients can subscribe to a live log stream and configure level and console output.
-- **Errors.** Structured errors carry numeric codes. Client, engine, and addon layers preserve the original cause when translating failures. See [Error Handling](../../packages/sdk/docs/error-handling.md).
+- **Errors.** Structured errors carry numeric codes. Client, engine, and addon layers preserve the original cause when translating failures. See [Error Handling](../../packages/sdk/docs/contributors/error-handling.md).
 - **Request cleanup.** The engine uses request contexts and disposable scopes for cancellation, concurrency admission, and cleanup. See [Request Lifecycle](../../packages/inference/docs/request-lifecycle.md).
 - **Completion state.** The SDK sends full history and tool definitions on each cached turn. The llama.cpp addon matches the rendered token prefix against its cache. Supported parallel configurations share one KV buffer with per-slot limits. See [LLM KV Cache](../../packages/inference/docs/kv-cache.md) and [Continuous Batching](../../packages/llm-llamacpp/docs/continuous-batching.md).
 - **Audio frames.** TTS encodes little-endian PCM as base64 inside the JSON response. Host clients decode the audio at the transport boundary.
@@ -276,7 +281,8 @@ On Linux x64, the Fabric platform package brings in a separate, version-matched 
 | [`packages/inference`](../../packages/inference) | In-process inference engine, plugin contract, and the request serving and session endpoint every host uses |
 | [`packages/sdk-python`](../../packages/sdk-python) | Python client and worker distribution |
 | [`packages/sdk-kotlin`](../../packages/sdk-kotlin) | Kotlin client and BareKit hosts |
-| [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, and Kotlin runners |
+| [`packages/sdk-swift`](../../packages/sdk-swift) | Swift client, BareKit host, and worker profiles |
+| [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, Kotlin, and Swift runners |
 | [`packages/sdk-tools`](../../packages/sdk-tools) | CLI, HTTP server, and worker build tooling |
 | [`packages/registry-server`](../../packages/registry-server) | Model catalog, distribution service, and client |
 | [`packages/rag`](../../packages/rag) | Standalone document ingestion and retrieval |

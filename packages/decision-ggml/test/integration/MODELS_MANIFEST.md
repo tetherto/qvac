@@ -14,6 +14,13 @@ Every model must use an immutable source revision and pin both `sha256` and
 reused after a manifest update. The warm step and runtime verify every restored
 file and replace it when either pin does not match.
 
+A model that is not on Hugging Face is pinned to the QVAC model registry bucket
+instead: give it an `s3Path` (the registry path under `qvac_models_compiled/`)
+in place of `urls`, with the file's `sha256` and `bytes`, and a `dest` under
+`test/model/`. CI's `models-download` action stages it there before the run.
+Limit it to the targets that use it: the mobile pre-stage reads only Hugging
+Face entries. To run its tests locally, copy the file to its `dest`.
+
 To populate pins from fresh downloads, run:
 
 ```sh

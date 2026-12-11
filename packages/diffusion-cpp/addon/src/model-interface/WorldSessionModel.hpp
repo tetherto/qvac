@@ -23,7 +23,7 @@ struct WorldSessionConfig {
   std::string ditModelPath; // ABot-World DiT GGUF (F16 or Q8_0)
   std::string taehvPath;    // taew2_2 GGUF (streaming pixel decoder)
   std::string scenePath;    // scene pack safetensors
-  std::string backendsDir;  // DL backend modules directory
+  std::string backendsDir;  // deprecated and ignored; discovery is automatic
   std::string backend;      // backend spec ("" = default; "cpu", "cuda", ...)
   // -1 = auto-detect physical cores: the package-wide default (same as
   // SdCtxConfig / EsrganConfig). GPU-backend walks average ~1 busy core, so

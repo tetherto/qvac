@@ -8,6 +8,7 @@ const modelRegistryEntryAddonSchema = z.enum([
   'whisper',
   'bci',
   'embeddings',
+  'decision',
   'nmt',
   'vad',
   'tts',
@@ -45,6 +46,7 @@ export const modelRegistryEngineSchema = z.enum([
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
+  'ggml-instance-segmentation',
   'onnx-vad'
 ])
 

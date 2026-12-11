@@ -9,6 +9,8 @@
 // the resolve response before the CDN redirect), which we verify downloads
 // against.
 
+import { SHA256_HEX } from '@/utils/checksum'
+
 const HUGGING_FACE_HOSTS = new Set(['huggingface.co', 'hf.co'])
 
 export type HeaderBag = Record<string, string | string[] | number | undefined>
@@ -63,8 +65,6 @@ function normalizeEtag(raw: string): string {
   }
   return value
 }
-
-const SHA256_HEX = /^[0-9a-f]{64}$/i
 
 /**
  * Extract the Hugging Face Hub SHA-256 from a response's headers, if present.

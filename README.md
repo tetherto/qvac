@@ -11,7 +11,8 @@
 </div>
 
 Diffusion uses the shared `@qvac/fabric` runtime for tensor operations and CPU/GPU
-backends. See [diffusion build requirements](packages/diffusion-cpp/README.md).
+backends. Legacy per-model `backendsDir` settings are ignored; Fabric owns backend
+discovery. See [diffusion build requirements](packages/diffusion-cpp/README.md).
 
 
 <p align="center">

@@ -55,7 +55,7 @@ export const MODEL_CONFIG = {
         model: 'LAYA_MULTILINGUAL_322M_Q8_0',
         type: 'llamacpp-decision',
         preload: true,
-        config: { device: 'cpu', threads: 2, threadsBatch: 2 }
+        config: { device: 'cpu', threads: 2 }
       },
       'test-whisper': { model: 'WHISPER_EN_TINY_Q8_0', preload: true },
       'test-whisper-translate': {

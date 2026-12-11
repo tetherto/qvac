@@ -41,6 +41,5 @@ int main() {
   const std::string customPath = "custom-backends";
   loadBackendModulesOnce(customPath);
   loadBackendModulesOnce(customPath);
-  return fabricLoads == 3 && customLoads == 1 && loadedPath == customPath ? 0
-                                                                          : 2;
+  return fabricLoads == 3 && customLoads == 0 && loadedPath.empty() ? 0 : 2;
 }

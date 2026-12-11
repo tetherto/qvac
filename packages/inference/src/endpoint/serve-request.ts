@@ -1,3 +1,4 @@
+import Buffer from 'bare-buffer'
 import {
   PROFILING_KEY,
   type Request,
@@ -21,6 +22,11 @@ import {
 import { createProgressThrottle } from '@/endpoint/progress-throttle'
 
 type Transport = 'reply' | 'stream' | 'progress' | 'duplex' | undefined
+
+// In a browser worker the bytes are a plain Uint8Array, with no `toString('utf8')`.
+function decodeUtf8(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8')
+}
 
 /** A connection from another process: every request on it runs as its session. */
 export interface CallerContext {
@@ -51,7 +57,7 @@ export async function handleRequest(
   let transport: Transport
 
   try {
-    const rawData = req.data?.toString()
+    const rawData = req.data ? decodeUtf8(req.data) : undefined
 
     // Duplex stream request: metadata arrives as the first chunk on the
     // request stream (client used createRequestStream instead of send).
@@ -180,7 +186,7 @@ async function handleDuplexRequest(
     })
 
     const parseStart = nowMs()
-    const jsonData: unknown = JSON.parse(firstChunk.toString())
+    const jsonData: unknown = JSON.parse(decodeUtf8(firstChunk))
     const jsonParseMs = nowMs() - parseStart
 
     const { data: cleanData, profilingMeta } = extractProfilingMeta(jsonData)
