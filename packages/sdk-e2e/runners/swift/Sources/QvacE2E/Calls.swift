@@ -471,18 +471,27 @@ final class Calls: @unchecked Sendable {
             try Wire.requireSuccess(response, "MODEL_LOAD_FAILED")
             return ["modelId": response["modelId"].or(params["modelId"])]
         }
-        if !params["withProgress"].isTrue { return ["modelId": .string(try await resources.loadModel(params))] }
-
         let args = try Resources.loadArgs(params)
-        let request: Value = [
+        let withProgress = params["withProgress"].isTrue
+        // The constant-and-source load API sends no hash, so a descriptor's hash goes on the wire.
+        if !withProgress && args.sha256Checksum == nil {
+            return ["modelId": .string(try await resources.loadModel(params))]
+        }
+
+        let request = Value.object([
             "type": "loadModel",
             "modelSrc": .string(args.src),
             "modelName": Value(args.name),
             "modelType": .string(args.type),
             "modelConfig": args.config ?? .null,
-            "withProgress": true,
+            "sha256Checksum": Value(args.sha256Checksum),
+            "withProgress": .bool(withProgress),
             "requestId": .string(args.requestId ?? Wire.requestId()),
-        ]
+        ]).compacted()
+        if !withProgress {
+            let response = try Wire.requireSuccess(try await wire.send(request), "MODEL_LOAD_FAILED")
+            return ["modelId": response["modelId"]]
+        }
         var progress: [Value] = []
         var modelId: Value = .null
         for try await frame in wire.stream(request) {
@@ -546,6 +555,7 @@ final class Calls: @unchecked Sendable {
         let request = Value.object([
             "type": "downloadAsset",
             "assetSrc": source.object != nil ? source["src"] : source,
+            "sha256Checksum": source["sha256Checksum"].string.flatMap { $0.isEmpty ? nil : Value($0) } ?? .null,
             "withProgress": false,
             "seed": params["seed"].or(false),
             "requestId": params["requestId"].or(.string(Wire.requestId())),

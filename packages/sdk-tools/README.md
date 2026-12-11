@@ -505,7 +505,7 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 | `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
 | `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
 | `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
-| `--cors-origin <origin>`         | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed).                                                                                             |
+| `--cors-origin <origin>`         | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed).                                                                            |
 | `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |
 | `--allow-any-host`               | Accept any `Host` header, turning off DNS-rebinding protection.                                                                                                       |
 | `--enable-admin`                 | Allow the admin-only routes (runtime suspend/resume, plugin invoke, fine-tuning jobs). Needs `--api-key` on a non-loopback bind, even with `--allow-unauthenticated`. |
@@ -519,7 +519,7 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 
 With lazy loading on (the default), the server starts even when some preload models fail; a failed model still loads lazily on the next request. With `--no-lazy-load`, preloaded models are the only ones that can serve, so if every preload model fails the server exits non-zero instead of listening — under a supervisor (systemd, Docker) that surfaces the failure rather than a running-but-empty server. The worker stderr behind the failure (for example a missing addon) is logged either way.
 
-`serve.cors.origins` in `qvac.config.*` and repeatable `--cors-origin` flags are combined. Origins must be exact HTTP(S) origins without credentials, paths, queries, or fragments. `--cors` is only a compatibility validation switch and does not enable CORS itself. It fails without an explicit CLI/config origin, including with `--docs`. Existing `--cors` scripts must add every trusted origin explicitly:
+`serve.cors.origins` in `qvac.config.*` and repeatable `--cors-origin` flags are combined. Origins must be exact HTTP(S) origins, or extension and webview origins such as `chrome-extension://<id>`, without credentials, paths, queries, or fragments. `--cors` is only a compatibility validation switch and does not enable CORS itself. It fails without an explicit CLI/config origin, including with `--docs`. Existing `--cors` scripts must add every trusted origin explicitly:
 
 ```bash
 qvac-sdk serve --openai --cors --cors-origin https://app.example.com

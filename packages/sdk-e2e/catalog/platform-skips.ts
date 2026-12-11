@@ -180,6 +180,15 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^checksum-/,
+    skip: {
+      reason:
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
+  },
+  {
     match: ['kv-cache-shared-prefix-default-isolated', 'kv-cache-shared-prefix-opt-in'],
     skip: {
       reason:

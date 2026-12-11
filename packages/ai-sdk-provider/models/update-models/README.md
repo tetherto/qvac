@@ -8,7 +8,7 @@ This folder is **never bundled** into the published `@qvac/ai-sdk-provider` pack
 
 - A new model lands in the production P2P registry that consumers should be able to introspect at compile time.
 - An existing model's metadata changes (different blob coordinates, new quantization variant, renamed registry path).
-- The SDK adds a new engine / addon in `packages/sdk/schemas/engine-addon-map.ts` — also update [`schemas.ts`](./schemas.ts) here to keep the codegen in lockstep.
+- `@qvac/inference` adds a new engine / addon in `packages/inference/src/schemas/engine-addon-map.ts` — also update [`schemas.ts`](./schemas.ts) here to keep the codegen in lockstep.
 - Before cutting a `@qvac/ai-sdk-provider` release.
 
 ## How to regenerate
@@ -57,16 +57,21 @@ The companion file at `models/history/<short-sha>.txt` records what the regenera
 
 ### Models that get skipped
 
-- `addon: 'vad'` and `addon: 'other'` have no endpoint in the OpenAI HTTP surface, so the codegen filters them out (logged with `⏭️ Skipped …`). They still exist in the P2P registry and remain reachable via `@qvac/sdk` directly.
+- Deprecated registry rows and Core ML bundle components are dropped before their engine is read.
+- Engines with no AI SDK interface in this provider (VAD, BCI, decision, rerank, audio generation, VLA, classification, image embedding, stereo depth, instance segmentation) have no entry in `ENGINE_TO_ENDPOINT_CATEGORY` in [`schemas.ts`](./schemas.ts), so the codegen filters them out. They still exist in the P2P registry and remain reachable via `@qvac/sdk` directly.
 - Models flagged as `isCompanionOnly` (e.g. ONNX `_data` files, Bergamot vocab / lex / metadata pairs, Parakeet Core ML bundle components) are emitted in `allModels` for completeness but don't get a top-level named export — the primary file in the companion set owns the export.
+
+### Unknown engines fail the run
+
+[`schemas.ts`](./schemas.ts) mirrors every engine `@qvac/inference` knows, so a registry row whose engine it cannot resolve means the mirror is behind. Both `update-models` and `check-models` stop with an error that lists every such row (engine, registry path and tags) instead of skipping it, because a skip silently drops the model from the catalog. Mirror the engine from `packages/inference/src/schemas/` and re-run.
 
 ## How it relates to the SDK's codegen
 
-The structure mirrors `packages/sdk/models/update-models/` deliberately so the two stay diff-able. Differences worth knowing:
+The structure mirrors the SDK catalog's codegen, now in `packages/inference/src/models/update-models/`, deliberately so the two stay diff-able. Differences worth knowing:
 
-- **Output location**: this codegen writes to `src/models/constants.ts`; the SDK's writes to `models/registry/models.ts`.
+- **Output location**: this codegen writes to `src/models/constants.ts`; the SDK's writes to `packages/inference/src/models/registry/models.ts`.
 - **Type system**: this codegen emits `ModelConstant<TEndpoint>` (narrowed by endpoint category — chat / embedding / etc.); the SDK's emits `ModelConstant<TEngine>` (narrowed by canonical engine name — llamacpp-completion / whispercpp-transcription / etc.). The provider package consumers think in terms of OpenAI endpoint categories, not raw engines.
-- **Schema dependencies**: the SDK's codegen imports `@/schemas/registry` / `@/schemas/engine-addon-map` / `@/constants` directly. This package can't reach into the SDK's source at build time, so the relevant constants and helpers are reproduced in [`schemas.ts`](./schemas.ts). **Keep them in lockstep with the SDK** when new engines / addons / legacy aliases land there.
+- **Schema dependencies**: the SDK's codegen imports `@/schemas/registry` / `@/schemas/engine-addon-map` / `@/constants` directly. This package can't reach into `@qvac/inference`'s source at build time, so the relevant constants and helpers are reproduced in [`schemas.ts`](./schemas.ts). **Keep them in lockstep with `packages/inference/src/schemas/`** when new engines / addons / legacy aliases land there. The endpoint categories follow `packages/sdk-tools/src/serve/core/config/endpoint-category.ts` instead.
 
 ## Dependencies
 

@@ -27,6 +27,7 @@ export const ERR_CODES = Object.freeze({
   STREAM_INDEX_OUT_OF_BOUNDS: 11011,
   JOB_CANCELLED: 11012,
   DECODED_AUDIO_LIMIT_EXCEEDED: 11013,
+  NO_AUDIO_STREAM: 11014,
 });
 
 addCodes(
@@ -83,6 +84,10 @@ addCodes(
     [ERR_CODES.DECODED_AUDIO_LIMIT_EXCEEDED]: {
       name: "DECODED_AUDIO_LIMIT_EXCEEDED",
       message: "Decoded audio exceeds the configured byte limit",
+    },
+    [ERR_CODES.NO_AUDIO_STREAM]: {
+      name: "NO_AUDIO_STREAM",
+      message: "Input has no audio stream",
     },
   },
   { name, version },
