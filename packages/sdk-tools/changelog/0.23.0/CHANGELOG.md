@@ -21,3 +21,4 @@ Release Date: 2026-12-10
 ## 🧹 Chores
 
 - Run SDK and serve finetunes on the default lrMin. (see PR [#6158](https://github.com/tetherto/qvac/pull/6158))
+- Accept @qvac/rag 0.14. (see PR [#6254](https://github.com/tetherto/qvac/pull/6254))
