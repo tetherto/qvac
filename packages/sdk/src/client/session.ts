@@ -105,6 +105,7 @@ export interface QvacSession {
   ocr: Api['ocr']
   classify: Api['classify']
   estimateDisparity: Api['estimateDisparity']
+  estimateObjectPose: Api['estimateObjectPose']
   diffusion: Api['diffusion']
   upscale: Api['upscale']
   video: Api['video']
@@ -301,6 +302,7 @@ export function createSessionHandle(
     ocr: (params, options) => api.ocr(params, withSession(options)),
     classify: (params, options) => api.classify(params, withSession(options)),
     estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
+    estimateObjectPose: (params, options) => api.estimateObjectPose(params, withSession(options)),
     diffusion: (params, options) => api.diffusion(params, withSession(options)),
     upscale: (params, options) => api.upscale(params, withSession(options)),
     video: (params, options) => api.video(params, withSession(options)),

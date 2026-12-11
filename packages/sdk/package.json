@@ -189,6 +189,10 @@
     "./ggml-stereo-depth/plugin": {
       "types": "./dist/src/worker/plugins/ggml-stereo-depth.d.ts",
       "import": "./dist/src/worker/plugins/ggml-stereo-depth.js"
+    },
+    "./ggml-object-pose/plugin": {
+      "types": "./dist/src/worker/plugins/ggml-object-pose.d.ts",
+      "import": "./dist/src/worker/plugins/ggml-object-pose.js"
     }
   },
   "imports": {

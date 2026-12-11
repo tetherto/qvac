@@ -469,6 +469,9 @@ export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plug
 /** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
 export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
 
+/** 3D object pose and size from prepared RGB-D input with CleanPose. */
+export const PLUGIN_OBJECT_POSE = '@qvac/inference/ggml-object-pose/plugin' as const
+
 /**
  * Speech-to-text transcription plugin (whisper.cpp).
  * Provides: audio transcription, language detection.

@@ -161,6 +161,10 @@
       "types": "./dist/plugins/builtin/ggml-stereo-depth/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-stereo-depth/plugin.js"
     },
+    "./ggml-object-pose/plugin": {
+      "types": "./dist/plugins/builtin/ggml-object-pose/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-object-pose/plugin.js"
+    },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js"
