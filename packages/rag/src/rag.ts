@@ -28,6 +28,7 @@ import {
 import {
   parseDelete,
   parseDropNamespace,
+  parseCompact,
   parseIndexStatus,
   parseExport,
   parseImport,
@@ -61,7 +62,7 @@ import {
   withSnapshot,
   writeGeneration
 } from './writes.js'
-import { withTransaction } from './db/transactions.js'
+import { clearUnlinked, withTransaction } from './db/transactions.js'
 import { listDocumentPage, outOfScope, readDocumentPage } from './documents.js'
 import { dropNamespaceRows, listNamespaceSummaries } from './namespaces.js'
 import { exportFrames } from './transfer/export.js'
@@ -87,6 +88,7 @@ import {
 import { loadSnapshotFileSystem } from './vector-index/snapshots.js'
 import { indexSearch } from './vector-index/search.js'
 import type {
+  Corestore,
   Hypercore,
   HyperDBInstance,
   HyperDBReader,
@@ -108,6 +110,7 @@ import type {
   ImportResult,
   IndexFallbackReason,
   IndexStatus,
+  CompactParams,
   IndexStatusParams,
   IngestedDocument,
   IngestOptions,
@@ -128,6 +131,14 @@ import type {
 } from './types.js'
 
 const CORE_NAME = 'qvac-rag'
+// rocksdb-native's options for a manual compaction: rewrite the last level too,
+// or cleared rows that already reached it stay, and collect every blob file,
+// whatever its age. Rows over 4 KiB, such as f32 chunks, are stored in those.
+const STORAGE_COMPACTION = {
+  bottommostLevelCompaction: 2,
+  blobGarbageCollectionPolicy: 1,
+  blobGarbageCollectionAgeCutoff: 1
+}
 const SEARCH_INDEX_ATTEMPTS = 3
 
 interface SearchHandles {
@@ -149,13 +160,22 @@ interface OpenDatabase {
 interface SharedDatabase {
   opening: Promise<OpenDatabase>
   refs: number
+  // Set by a compaction that asked for it: the storage is compacted once the
+  // database closes.
+  compactStorage: boolean
+  // A Corestore that exposes the core's storage, from whichever RAG brought one.
+  host: Corestore | null
 }
 
 const sharedDatabases = new WeakMap<object, SharedDatabase>()
 
-async function acquireDatabase(
-  core: Hypercore
-): Promise<OpenDatabase & { release: () => Promise<void> }> {
+interface AcquiredDatabase extends OpenDatabase {
+  compact: (storage: boolean) => Promise<void>
+  release: () => Promise<void>
+}
+
+async function acquireDatabase(corestore: Corestore): Promise<AcquiredDatabase> {
+  const core = corestore.get({ name: CORE_NAME })
   let identity: object | null = null
   try {
     await core.ready()
@@ -175,7 +195,12 @@ async function acquireDatabase(
   let entry = sharedDatabases.get(key)
   const reused = entry !== undefined
   if (!entry) {
-    const created: SharedDatabase = { opening: openDatabase(core), refs: 0 }
+    const created: SharedDatabase = {
+      opening: openDatabase(core),
+      refs: 0,
+      compactStorage: false,
+      host: null
+    }
     created.opening.catch(() => {
       if (sharedDatabases.get(key) === created) sharedDatabases.delete(key)
     })
@@ -184,10 +209,20 @@ async function acquireDatabase(
   }
   const acquired = entry
   acquired.refs++
+  if (typeof corestore.storage?.db?.compactRange === 'function') acquired.host ??= corestore
   try {
     if (reused) await core.close()
     const { db, indexes } = await acquired.opening
-    return { db, indexes, release: () => releaseDatabase(key, acquired) }
+    return {
+      db,
+      indexes,
+      compact: async (storage) => {
+        await clearUnlinked(db)
+        await flushStorage(acquired.host)
+        if (storage) acquired.compactStorage = true
+      },
+      release: () => releaseDatabase(key, acquired)
+    }
   } catch (error) {
     acquired.refs--
     throw error
@@ -201,6 +236,33 @@ async function releaseDatabase(key: object, entry: SharedDatabase): Promise<void
   // Snapshots on close prune mutations, which needs the database still open.
   await indexes.close()
   await db.close()
+  if (entry.compactStorage && entry.host) await compactStorage(entry.host)
+}
+
+// RocksDB keeps the files of cleared blocks while a snapshot can still read
+// them, and an open HyperDB always holds one, so this runs once it has closed.
+// The storage is the host's: one that can't be compacted keeps its size, and
+// one the host has closed is left alone, as RocksDB crashes when asked. A
+// failure rejects the close, with the database already closed.
+async function compactStorage(corestore: Corestore): Promise<void> {
+  const storage = corestore.storage?.db
+  if (!storage || storage.closed) return
+  try {
+    await storage.compactRange?.(null, null, STORAGE_COMPACTION)
+  } catch (error) {
+    throw toRagError(error)
+  }
+}
+
+// Each cleared run is a range delete, and RocksDB checks every one still in
+// memory on each read. Flushing them to a file keeps reads, and the next
+// compaction, as fast as before.
+async function flushStorage(corestore: Corestore | null): Promise<void> {
+  const storage = corestore?.storage?.db
+  if (!storage || storage.closed) return
+  try {
+    await storage.flush?.()
+  } catch {}
 }
 
 async function openDatabase(core: Hypercore): Promise<OpenDatabase> {
@@ -274,6 +336,7 @@ export function createRag(options: CreateRagOptions): Rag {
   let indexes: IndexRegistry | null = null
   let runtime: IndexRuntime | null = null
   let release: (() => Promise<void>) | null = null
+  let clear: ((storage: boolean) => Promise<void>) | null = null
   let opening: Promise<void> | null = null
   let closed = false
   let closing: Promise<void> | null = null
@@ -302,7 +365,7 @@ export function createRag(options: CreateRagOptions): Rag {
     // resolves keeps the index.
     runtime ??= await loadIndexRuntime(indexConfig)
     await corestore.ready()
-    const acquired = await acquireDatabase(corestore.get({ name: CORE_NAME }))
+    const acquired = await acquireDatabase(corestore)
     let unclaim: () => Promise<void>
     try {
       unclaim = acquired.indexes.claim(
@@ -316,6 +379,7 @@ export function createRag(options: CreateRagOptions): Rag {
     }
     db = acquired.db
     indexes = acquired.indexes
+    clear = acquired.compact
     release = async () => {
       await unclaim()
       await acquired.release()
@@ -714,6 +778,12 @@ export function createRag(options: CreateRagOptions): Rag {
     return indexRegistry.status(namespace, indexConfig, indexRuntime)
   }
 
+  async function compact(params?: CompactParams): Promise<void> {
+    const storage = parseCompact(params)
+    database()
+    await (clear as (storage: boolean) => Promise<void>)(storage)
+  }
+
   function reportFallback(handles: SearchHandles, namespace: string): void {
     if (!onIndexFallback) return
     const status = handles.indexRegistry.status(namespace, indexConfig, handles.indexRuntime)
@@ -843,6 +913,7 @@ export function createRag(options: CreateRagOptions): Rag {
     listNamespaces: () => track(() => listNamespaces()),
     dropNamespace: (params) => track(() => dropNamespace(params)),
     indexStatus: (params) => track(() => indexStatus(params)),
+    compact: (params) => track(() => compact(params)),
     scoped: (scope) => {
       const handle = scoped(scope)
       return {

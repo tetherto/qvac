@@ -1852,6 +1852,9 @@ importers:
       bare-fs:
         specifier: ^4.7.0
         version: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      hyperbee:
+        specifier: ^2.27.3
+        version: 2.27.3(bare-abort-controller@1.1.2)
       hyperdb:
         specifier: ^6.7.0
         version: 6.7.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)

@@ -76,6 +76,7 @@
     "@qvac/error": "^0.1.1",
     "bare-crypto": "^1.13.4",
     "bare-fs": "^4.7.0",
+    "hyperbee": "^2.27.3",
     "hyperdb": "^6.7.0",
     "hyperschema": "^1.13.0",
     "rag-extract": "^0.2.2",
