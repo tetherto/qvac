@@ -441,6 +441,18 @@ export const llmConfigBaseSchema = z.object({
     .describe(
       "Minimum draft-head probability for a token to extend the draft (0–1, default 0). With a DSpark model it is the confidence head's threshold: the draft stops at the first token below it, and a DSpark model without a confidence head doesn't draft at all when it is above 0. Requires `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
     ),
+  specDraftTypeK: z
+    .string()
+    .optional()
+    .describe(
+      "KV-cache key quantization type of the draft context (`f16`, `q8_0`, `q4_0`, …), as llama-server's `--spec-draft-type-k`. Default `f16`: the draft context keeps its own cache, as large in tokens as the model's, and takes neither `cacheTypeK` nor its backend default. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
+  specDraftTypeV: z
+    .string()
+    .optional()
+    .describe(
+      "KV-cache value quantization type of the draft context, as llama-server's `--spec-draft-type-v`. Default `f16`, whatever `cacheTypeV` is. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
   projectionModelSrc: modelSrcInputSchema
     .optional()
     .describe(
