@@ -168,25 +168,36 @@
     "cmake-runtime": "^4.1.1",
     "llvm-runtime": "^23.1.0",
     "nasm-runtime": "^3.2.0",
-    "ninja-runtime": "^1.13.1"
+    "ninja-runtime": "^1.13.1",
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0"
   },
   "dependencies": {
     "@qvac/infer-base": "^0.8.0",
     "@qvac/logging": "^0.1.0",
     "bare-path": "^3.0.0",
-    "bare-os": "^3.7.1"
+    "bare-os": "^3.7.1",
+    "@qvac/fabric": "^0.38.0"
   },
   "optionalDependencies": {
     "@qvac/diffusion-cpp-linux-x64": "0.38.3",
     "@qvac/diffusion-cpp-linux-arm64": "0.38.3",
     "@qvac/diffusion-cpp-darwin-arm64": "0.38.3",
     "@qvac/diffusion-cpp-darwin-x64": "0.38.3",
-    "@qvac/diffusion-cpp-win32-x64": "0.38.3"
+    "@qvac/diffusion-cpp-win32-x64": "0.38.3",
+    "@qvac/fabric-linux-x64": "^0.38.0",
+    "@qvac/fabric-linux-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-arm64": "^0.38.0",
+    "@qvac/fabric-darwin-x64": "^0.38.0",
+    "@qvac/fabric-win32-x64": "^0.38.0"
   },
   "engines": {
     "bare": ">=1.24.0"
   },
-  "peerDependencies": {},
+  "peerDependencies": {
+    "@qvac/fabric-android-arm64": "^0.38.0",
+    "@qvac/fabric-ios": "^0.38.0"
+  },
   "exports": {
     "./package": "./package.json",
     ".": {
@@ -211,5 +222,13 @@
     "./video.js": "./video.js",
     "./world.js": "./world.js"
   },
-  "types": "index.d.ts"
+  "types": "index.d.ts",
+  "peerDependenciesMeta": {
+    "@qvac/fabric-android-arm64": {
+      "optional": true
+    },
+    "@qvac/fabric-ios": {
+      "optional": true
+    }
+  }
 }

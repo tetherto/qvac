@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Rebuild against the diffusion-compatible shared Fabric tensor layout.
+
 ## [0.2.0] - 2026-12-08
 
 ### Changed
