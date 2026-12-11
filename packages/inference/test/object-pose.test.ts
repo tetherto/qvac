@@ -1,8 +1,10 @@
 import type { CleanPoseInput } from '@qvac/classification-ggml'
 import path from 'bare-path'
 import test from 'brittle'
+import { InferenceCancelledError, RequestRejectedByPolicyError } from '@/errors/index'
 import { close, estimateObjectPose, registerPlugin, unregisterPlugin } from '@/index'
 import { summarizeRequest } from '@/logging/utils'
+import { estimateObjectPose as estimateObjectPoseOp } from '@/plugins/builtin/ggml-object-pose/ops/estimate-object-pose'
 import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -117,6 +119,105 @@ test('CleanPose normalizes a packed 8-bit crop into the planar ImageNet tensor',
   const request = encodeObjectPoseRequest({ modelId, image, ...depthInput() }, 'r')
   t.is(summarizeRequest(request)['image'], `[${request.image!.length} base64 chars]`)
   t.absent(requestSchema.safeParse({ ...request, image: request.image!.slice(4) }).success)
+})
+
+// Registers a stand-in CleanPose under `id` that runs `infer` for the op.
+function fixture(
+  t: { teardown(cleanup: () => void): void },
+  id: string,
+  infer: (input: CleanPoseInput) => Promise<unknown>
+) {
+  registerModel(id, {
+    model: { infer, getRuntimeStats: () => nativeStats } as unknown as AnyModel,
+    path: modelSrc,
+    config: {},
+    modelType
+  })
+  t.teardown(() => {
+    unregisterModel(id)
+  })
+}
+
+function opRequest(id: string, requestId: string, category = 0) {
+  const rgb = new Float32Array(3 * 224 * 224)
+  return encodeObjectPoseRequest({ modelId: id, rgb, ...depthInput(), category }, requestId)
+}
+
+const tick = () => new Promise<void>((resolve) => setTimeout(() => resolve(), 5))
+
+test('CleanPose queues per model, cancels queued work and drops active cancelled results', async (t) => {
+  const starts: number[] = []
+  let finish: (value: unknown) => void = () => {}
+  fixture(t, 'pose-queue', async (input) => {
+    starts.push(input.category)
+    return new Promise((resolve) => {
+      finish = resolve
+    })
+  })
+  const first = estimateObjectPoseOp(opRequest('pose-queue', 'pose-active', 1))
+  const firstFailure = t.exception(
+    () => first,
+    InferenceCancelledError as unknown as new () => Error
+  )
+  await tick()
+  const queued = estimateObjectPoseOp(opRequest('pose-queue', 'pose-queued', 2))
+  const queuedFailure = t.exception(
+    () => queued,
+    InferenceCancelledError as unknown as new () => Error
+  )
+  t.is(getRequestRegistry().cancel({ requestId: 'pose-queued' }), 1)
+  await queuedFailure
+  t.alike(starts, [1])
+
+  t.is(getRequestRegistry().cancel({ requestId: 'pose-active' }), 1)
+  const next = estimateObjectPoseOp(opRequest('pose-queue', 'pose-next', 3))
+  await tick()
+  t.alike(starts, [1])
+  finish(nativeResult)
+  await firstFailure
+  await tick()
+  t.alike(starts, [1, 3])
+  finish(nativeResult)
+  t.ok((await next).rotation)
+  t.absent(getRequestRegistry().get('pose-active'))
+  t.absent(getRequestRegistry().get('pose-next'))
+})
+
+test('CleanPose rejects a request beyond 8 waiting per model', async (t) => {
+  let finish: (value: unknown) => void = () => {}
+  fixture(t, 'pose-cap', async () => {
+    return new Promise((resolve) => {
+      finish = resolve
+    })
+  })
+  const active = estimateObjectPoseOp(opRequest('pose-cap', 'pose-cap-active'))
+  await tick()
+  const waiting = Array.from({ length: 8 }, (_, i) =>
+    estimateObjectPoseOp(opRequest('pose-cap', `pose-cap-${i}`))
+  )
+  await t.exception(
+    () => estimateObjectPoseOp(opRequest('pose-cap', 'pose-cap-overflow')),
+    RequestRejectedByPolicyError as unknown as new () => Error
+  )
+  for (let i = 0; i < waiting.length; i++) {
+    getRequestRegistry().cancel({ requestId: `pose-cap-${i}` })
+  }
+  await Promise.allSettled(waiting)
+  finish(nativeResult)
+  t.ok((await active).rotation)
+})
+
+test('CleanPose op releases the request when the addon throws', async (t) => {
+  let fail = true
+  fixture(t, 'pose-recovery', async () => {
+    if (fail) throw new Error('category is out of range')
+    return nativeResult
+  })
+  const request = opRequest('pose-recovery', 'pose-recovery-call')
+  await t.exception(() => estimateObjectPoseOp(request), /category is out of range/)
+  t.absent(getRequestRegistry().get(request.requestId!))
+  fail = false
+  t.ok((await estimateObjectPoseOp(request)).rotation)
 })
 
 test('CleanPose requests carry exactly one crop', (t) => {
