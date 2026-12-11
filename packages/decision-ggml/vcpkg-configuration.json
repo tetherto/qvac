@@ -1,7 +1,7 @@
 {
   "default-registry": {
     "kind": "git",
-    "reference": "QVAC-29332/cohere-fabric-validation",
+    "reference": "QVAC-29333/cohere-coreml-validation",
     "baseline": "e31be272ecdf9f20970302ebf8a2943d47803001",
     "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git"
   },
