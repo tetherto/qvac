@@ -334,6 +334,12 @@ async function resolveModelPathInner(
     actualModelSrc = pathValue
   }
 
+  // Only a Hyperdrive can be seeded. Check before any source branch, registry
+  // included, so an unsupported seed is refused rather than ignored.
+  if (seed && !hyperdriveKey) {
+    throw new SeedingNotSupportedError()
+  }
+
   // Registry source
   if (srcString.startsWith('registry://')) {
     const { registryPath, registrySource } = registryUrlSchema.parse(srcString)
@@ -421,11 +427,6 @@ async function resolveModelPathInner(
         )
     })
     return pin === undefined ? resolved : { ...resolved, pin }
-  }
-
-  // Validate seeding is only used with hyperdrive models
-  if (seed && !hyperdriveKey) {
-    throw new SeedingNotSupportedError()
   }
 
   const pinned = readPinnedChecksum({

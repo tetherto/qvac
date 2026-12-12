@@ -1,7 +1,15 @@
-import { LLAMA_3_2_1B_INST_Q4_0, downloadAsset } from '@qvac/sdk'
+import { downloadAsset } from '@qvac/sdk'
+
+// Seeding works only for Hyperdrive sources: pass one as pear://<key>/<path>.
+// Registry models (the exported constants) are refused with SEEDING_NOT_SUPPORTED.
+const assetSrc = process.argv[2]
+if (!assetSrc?.startsWith('pear://')) {
+  console.error('Usage: seed-p2p <pear://key/path/to/model.gguf>')
+  process.exit(1)
+}
 
 await downloadAsset({
-  assetSrc: LLAMA_3_2_1B_INST_Q4_0,
+  assetSrc,
   seed: true,
   onProgress: (p) => {
     const mb = (n: number) => (n / 1e6).toFixed(1)
@@ -11,7 +19,7 @@ await downloadAsset({
   }
 })
   .then(() => {
-    console.log('▸ Model loaded and seeding started!')
+    console.log('▸ Model downloaded and seeding started!')
     console.log('▸ Seeding service is running... Press Ctrl+C to stop')
   })
   .catch((error) => {

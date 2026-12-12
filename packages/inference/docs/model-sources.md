@@ -13,6 +13,11 @@ under `src/models/registry/`. The SDK re-exports the inference model registry.
 - Use the live registry input and generator as the authority for names and metadata;
   do not maintain a hand-written model inventory in documentation.
 
+Only a Hyperdrive (`pear://`) source can be seeded. The resolver refuses `seed`
+for every other source, registry constants included, with
+`SeedingNotSupportedError` before it downloads anything; keep that check ahead of
+the source branches.
+
 A constant's name comes from its own registry metadata and filename. When two
 files would get the same name, each takes the registry tags that set it apart
 (`WAN2_1_I2V_14B_480P_Q4_K_M` and `WAN2_1_I2V_14B_720P_Q4_K_M`) or, when the tags
