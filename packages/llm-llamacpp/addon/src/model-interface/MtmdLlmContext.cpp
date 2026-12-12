@@ -43,6 +43,7 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 using namespace qvac_lib_inference_addon_llama::utils;
 
 namespace {
+
 bool isFileInitialized(const std::filesystem::path& path) {
   std::error_code errorCode;
   const auto size = std::filesystem::file_size(path, errorCode);
@@ -821,20 +822,30 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
                   historyCheckpointEntries_ < chunkStart + textTokenCount
               ? std::optional<size_t>(historyCheckpointEntries_ - chunkStart)
               : std::nullopt;
+      // The shared-prefix mark may also end the chunk, before a media item.
+      const std::optional<size_t> prefixOffset =
+          prefixCheckpointEntries_ > chunkStart &&
+                  prefixCheckpointEntries_ <= chunkStart + textTokenCount
+              ? std::optional<size_t>(prefixCheckpointEntries_ - chunkStart)
+              : std::nullopt;
       ledgerEntryIndex += textTokenCount;
       if (skip == textTokenCount) {
         continue;
       }
       // Speculative decoding needs every decoded text batch
       // (`processSpeculativeBatch`), which the mtmd helper does not expose.
-      if (skip > 0 || checkpointOffset.has_value() || spec_.enabled()) {
+      if (skip > 0 || checkpointOffset.has_value() ||
+          prefixOffset.has_value() || spec_.enabled()) {
         LlamaBatch textBatch(params_.n_batch, 0, 1);
         for (size_t offset = skip; offset < textTokenCount;) {
           textBatch->n_tokens = 0;
-          const size_t chunkEnd =
-              checkpointOffset.has_value() && offset < *checkpointOffset
-                  ? *checkpointOffset
-                  : textTokenCount;
+          size_t chunkEnd = textTokenCount;
+          if (prefixOffset.has_value() && offset < *prefixOffset) {
+            chunkEnd = *prefixOffset;
+          } else if (
+              checkpointOffset.has_value() && offset < *checkpointOffset) {
+            chunkEnd = *checkpointOffset;
+          }
           while (offset < chunkEnd && textBatch->n_tokens < params_.n_batch) {
             const int32_t batchIndex = textBatch->n_tokens++;
             textBatch->token[batchIndex] = textTokens[offset++];
@@ -854,6 +865,9 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
           if (cancelRequested && cancelRequested()) {
             stopGeneration_.store(true);
             break;
+          }
+          if (prefixOffset.has_value() && offset == *prefixOffset) {
+            capturePrefixCheckpoint(nPastLocal);
           }
           if (checkpointOffset.has_value() && offset == *checkpointOffset) {
             captureHistoryCheckpoint(nPastLocal);
@@ -1441,6 +1455,8 @@ void MtmdLlmContext::resetStateKeepingMemory(bool resetStats) {
   preRequestCacheSnapshot_.clear();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;
 
@@ -1539,6 +1555,8 @@ void MtmdLlmContext::beginCacheRequest() {
   discardPendingResidentToken();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = true;
   cacheRequestRolledBack_ = false;
   preRequestUsage_ = current_;
@@ -1767,6 +1785,17 @@ PrefillPlan MtmdLlmContext::reconcilePrompt(
       current_ = {};
       checkpoint = "cold";
     }
+    // Checkpoint the re-decoded shared prefix at a message start; see
+    // TextLlmContext::reconcilePrompt.
+    if (cacheCheckpointPolicy_.maxCount > 0) {
+      const size_t messageStart = cache::lastMessageStart(
+          modelCtx_.vocab, fullLedger, reuse, reuseTarget);
+      if (messageStart >= reuse + cache::MIN_PREFIX_CHECKPOINT_ENTRIES) {
+        prefixCheckpointEntries_ = messageStart;
+      } else if (reuseTarget >= reuse + cache::MIN_PREFIX_CHECKPOINT_ENTRIES) {
+        prefixCheckpointEntries_ = reuseTarget;
+      }
+    }
     // Roll back to the restored state, not the pre-request one; see the same
     // branch in TextLlmContext::reconcilePrompt.
     preRequestLedger_ = residentLedger_;
@@ -1845,6 +1874,17 @@ PrefillPlan MtmdLlmContext::reconcilePrompt(
       historyCheckpointEntries_ = 0;
     }
   }
+  // Only inside what is decoded, and before the end-of-history checkpoint
+  // (see TextLlmContext::preparePrefill).
+  if (prefixCheckpointEntries_ > 0) {
+    const size_t limit = historyCheckpointEntries_ > 0
+                             ? historyCheckpointEntries_
+                             : fullLedger.entries.size();
+    if (prefixCheckpointEntries_ <= reuse ||
+        prefixCheckpointEntries_ >= limit) {
+      prefixCheckpointEntries_ = 0;
+    }
+  }
   // What is left is a prefix of this request's own prompt.
   residentStateBorrowed_ = false;
   rebuildSamplerFromLedger(residentLedger_);
@@ -1893,15 +1933,35 @@ void MtmdLlmContext::commitCacheRequest() {
   // Only this request's rollback uses the pre-request snapshot; see
   // `TextLlmContext::commitCacheRequest`.
   preRequestCacheSnapshot_.clear();
+  // Neither pinned class may push the other out under `cache_checkpoints`.
+  const auto bytesOf = [](const CacheCheckpoint& entry) {
+    return entry.state.bytes();
+  };
+  const auto pinClassOf = [](const CacheCheckpoint& entry) {
+    if (entry.sharedPrefix) {
+      return 2;
+    }
+    return entry.endsAtUserTurn ? 1 : 0;
+  };
+  if (pendingPrefixCheckpoint_.has_value()) {
+    cache::appendProcessCheckpointPinnedClasses(
+        cacheCheckpoints_,
+        std::move(*pendingPrefixCheckpoint_),
+        cacheCheckpointPolicy_,
+        bytesOf,
+        pinClassOf);
+    pendingPrefixCheckpoint_.reset();
+  }
   if (pendingHistoryCheckpoint_.has_value()) {
-    cache::appendProcessCheckpoint(
+    cache::appendProcessCheckpointPinnedClasses(
         cacheCheckpoints_,
         std::move(*pendingHistoryCheckpoint_),
         cacheCheckpointPolicy_,
-        [](const CacheCheckpoint& entry) { return entry.state.bytes(); },
-        [](const CacheCheckpoint& entry) { return entry.endsAtUserTurn; });
+        bytesOf,
+        pinClassOf);
     pendingHistoryCheckpoint_.reset();
   }
+  prefixCheckpointEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;
 }
@@ -1945,10 +2005,49 @@ void MtmdLlmContext::captureHistoryCheckpoint(llama_pos pos) {
   pendingHistoryCheckpoint_ = std::move(checkpoint);
 }
 
+void MtmdLlmContext::capturePrefixCheckpoint(llama_pos pos) {
+  if (!needsFullStateSnapshot_ || !cacheRequestActive_ ||
+      prefixCheckpointEntries_ == 0) {
+    return;
+  }
+  // See TextLlmContext::capturePrefixCheckpoint.
+  cache::Ledger ledger = pendingPromptLedger_;
+  ledger.truncate(prefixCheckpointEntries_);
+  if (ledger.positions() != pos) {
+    QLOG_IF(
+        Priority::WARNING,
+        string_format(
+            "[MtmdLlm] skipping shared-prefix checkpoint: memory ends at %d, "
+            "prefix at %d\n",
+            pos,
+            ledger.positions()));
+    return;
+  }
+  CacheCheckpoint checkpoint{
+      .ledger = std::move(ledger),
+      .cacheTokens = pendingPromptLedger_.cacheTokens(prefixCheckpointEntries_),
+      .sharedPrefix = true};
+  if (!snapshotSequenceState(
+          modelCtx_.lctx,
+          seqId_,
+          pos,
+          checkpoint.state,
+          cacheCheckpointPolicy_.storage,
+          snapshotScope_,
+          cacheCheckpointPolicy_.directory)) {
+    QLOG_IF(
+        Priority::WARNING,
+        "[MtmdLlm] failed to capture shared-prefix checkpoint\n");
+    return;
+  }
+  pendingPrefixCheckpoint_ = std::move(checkpoint);
+}
+
 bool MtmdLlmContext::restorePreRequestCacheState() {
   bool ok = true;
   discardPendingResidentToken();
   pendingHistoryCheckpoint_.reset();
+  pendingPrefixCheckpoint_.reset();
   if (!preRequestCacheSnapshot_.empty()) {
     ok = restoreSequenceState(modelCtx_.lctx, seqId_, preRequestCacheSnapshot_);
   } else {
@@ -2658,6 +2757,7 @@ void MtmdLlmContext::restoreCacheStateTokens(
   residentStateBorrowed_ = false;
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
+  pendingPrefixCheckpoint_.reset();
 }
 
 void MtmdLlmContext::clearCacheReconciliationState() {
@@ -2669,6 +2769,8 @@ void MtmdLlmContext::clearCacheReconciliationState() {
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
   historyCheckpointEntries_ = 0;
+  pendingPrefixCheckpoint_.reset();
+  prefixCheckpointEntries_ = 0;
   pendingReuseEntries_ = 0;
   cacheRequestActive_ = false;
   cacheRequestRolledBack_ = false;

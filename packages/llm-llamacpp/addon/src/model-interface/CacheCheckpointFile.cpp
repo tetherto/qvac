@@ -170,11 +170,12 @@ struct SectionEntry {
 bool appendCheckpointSection(
     const std::string& path, const Checkpoints& checkpoints) noexcept {
   // The newest checkpoint serves the next tool round; the newest user-turn
-  // one, when older, serves the next user turn.
+  // one, when older, serves the next user turn. Shared-prefix ones serve this
+  // process only.
   const Checkpoint* newest = nullptr;
   const Checkpoint* userTurn = nullptr;
   for (const Checkpoint& entry : checkpoints) {
-    if (!keepable(entry)) {
+    if (entry.sharedPrefix || !keepable(entry)) {
       continue;
     }
     newest = &entry;

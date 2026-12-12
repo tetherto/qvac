@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <optional>
@@ -220,6 +221,8 @@ public:
 
   void captureHistoryCheckpoint(llama_pos pos) override;
 
+  void capturePrefixCheckpoint(llama_pos pos);
+
   bool adoptResidentState(const std::vector<llama_token>& stateTokens) override;
   [[nodiscard]] std::vector<llama_token> residentStateTokens() const override;
 
@@ -280,6 +283,12 @@ public:
   }
   [[nodiscard]] size_t cacheCheckpointCountForTesting() const noexcept {
     return cacheCheckpoints_.size();
+  }
+  [[nodiscard]] size_t sharedPrefixCheckpointCountForTesting() const noexcept {
+    return static_cast<size_t>(std::count_if(
+        cacheCheckpoints_.begin(),
+        cacheCheckpoints_.end(),
+        [](const CacheCheckpoint& kept) { return kept.sharedPrefix; }));
   }
   /// How many times a load read the checkpoint section of its cacheKey file.
   [[nodiscard]] size_t fileCheckpointReadsForTesting() const noexcept {
@@ -537,6 +546,9 @@ private:
   // 0 when this request takes no end-of-history checkpoint.
   size_t historyCheckpointEntries_ = 0;
   bool historyEndsAtUserTurn_ = false;
+  std::optional<CacheCheckpoint> pendingPrefixCheckpoint_;
+  // 0 when this request takes no shared-prefix checkpoint.
+  size_t prefixCheckpointEntries_ = 0;
   size_t lastCacheReuse_ = 0;
   size_t donorAdoptions_ = 0;
   qvac_lib_inference_addon_llama::cache::CacheSourceProvider

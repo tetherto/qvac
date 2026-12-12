@@ -298,10 +298,15 @@ largest size is that of a full window (`n_swa` positions).
 
 ## When checkpoints are taken
 
-Two states are captured per cached request on a full-state model, at fixed
-points of the pipeline. The **pre-request snapshot** serves only that
-request's rollback; the **end-of-history checkpoint** is the only one kept. A
-sliding-window model captures only the end-of-history checkpoint (②).
+Up to three states are captured per cached request on a full-state model, at
+fixed points of the pipeline. The **pre-request snapshot** serves only that
+request's rollback; the **end-of-history checkpoint** is kept. When the prompt
+shares at least 256 tokens with the memory it found but no checkpoint covers
+them, as requests with the same system prompt and tools but different
+questions do, the prefill also stops where the last chat message within that
+shared prefix starts and keeps a **shared-prefix checkpoint** there for later
+prompts with the same prefix.
+A sliding-window model captures only the end-of-history checkpoint (②).
 
 Where in the conversation, for turn 2 of a chat:
 

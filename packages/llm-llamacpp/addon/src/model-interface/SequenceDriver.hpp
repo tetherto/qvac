@@ -128,6 +128,9 @@ struct PrefillPlan {
   /// calls `captureHistoryCheckpoint`, then resumes. Always after the last
   /// media barrier and before the final token.
   std::optional<size_t> checkpointAtTextTokens;
+  /// Shared-prefix checkpoint position for later prompts. Single-prompt path
+  /// only; the batch scheduler ignores it.
+  std::optional<size_t> prefixCheckpointAtTextTokens;
 
   /// Total positional span of the staged prompt (text + media).
   [[nodiscard]] llama_pos totalPositions() const {

@@ -189,6 +189,28 @@ TEST_F(CacheCheckpointFileTest, NoCheckpointLeavesTheFileUntouched) {
           .empty());
 }
 
+// A shared-prefix checkpoint serves this process only. It can be the newest
+// one, after a request that took no end-of-history checkpoint (a prompt that
+// ends in an assistant message), and the conversation's own is saved then.
+TEST_F(CacheCheckpointFileTest, SharedPrefixCheckpointsAreNotWritten) {
+  cache::Checkpoints checkpoints;
+  checkpoints.push_back(checkpoint(5, 'a'));
+  checkpoints.push_back(checkpoint(8, 'b'));
+  checkpoints.back().sharedPrefix = true;
+
+  ASSERT_TRUE(cache::appendCheckpointSection(path_, checkpoints));
+  const cache::Checkpoints read =
+      cache::readCheckpointSection(path_, stateEnd(), resident(), policy());
+  ASSERT_EQ(read.size(), 1u);
+  EXPECT_EQ(read.front().state.nPast, 5);
+
+  fs::resize_file(path_, stateEnd());
+  checkpoints.pop_front();
+  EXPECT_TRUE(cache::appendCheckpointSection(path_, checkpoints));
+  EXPECT_EQ(fileSize(), stateEnd())
+      << "a file without the conversation's own checkpoint has no section";
+}
+
 TEST_F(CacheCheckpointFileTest, IgnoresADamagedSection) {
   cache::Checkpoints checkpoints;
   checkpoints.push_back(checkpoint(5, 'c'));
