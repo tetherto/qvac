@@ -12538,6 +12538,20 @@
     "deprecationReason": "MTP head from before the official Qwen4 MTP update; the updated head accepts more draft tokens"
   },
   {
+    "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "BF16 vision projector for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct"],
+    "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+    "deprecationReason": "The pinned ggml-org revision is no longer available. Use the Unsloth BF16 vision projector."
+  },
+  {
     "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
     "engine": "llamacpp-completion",
     "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
