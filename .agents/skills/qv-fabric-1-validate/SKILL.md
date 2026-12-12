@@ -2,7 +2,7 @@
 name: qv-fabric-1-validate
 description: >-
   Phase 1 of a qvac-fabric rollout. Pins a vcpkg overlay port of qvac-fabric at an
-  untagged fabric ref on packages/fabric, opens a DO NOT MERGE validation PR, and runs
+  untagged fabric ref on every vcpkg roster manifest, opens a DO NOT MERGE validation PR, and runs
   desktop and mobile CI for every @qvac/fabric consumer on the fabric prebuild built
   from that ref, before the version is tagged or published. Use when validating a
   fabric release branch or fabric PR head against the monorepo consumers, or a
@@ -24,7 +24,7 @@ tag exists, and what is validated is a registry PR's new recipe for it.
 
 | Who | How |
 |---|---|
-| the **vcpkg roster** (`packages/fabric` today) | `overlay-ports` in its `vcpkg-configuration.json` → its build compiles `qvac-fabric` from the overlay's pinned ref |
+| every manifest the **vcpkg roster** lists | `overlay-ports` in the `vcpkg-configuration.json` beside each manifest → its build compiles `qvac-fabric` from the overlay's pinned ref |
 | every **npm consumer** of `@qvac/fabric` | `pr-build-test.yml` builds `fabric` as a provider in the same run and links its prebuild into each consumer's build (`link:platform`); mobile installs the `prebuilds-fabric` bundle |
 
 Derive both rosters as `/qv-fabric-rollout` shows. Overlay only the vcpkg roster: an `overlay-ports` key in a
@@ -150,7 +150,7 @@ Phase 1 — confirm before proceeding:
   since v11739.3.0 10 merged fabric PRs: #429 #525 …   (unpublished tags in between: none)
   API/ABI          common_params_speculative_draft gains n_auto (#525); RPC protocol unchanged
   chat formats     new: none; changed: none
-  overlay on       packages/fabric   (derived: vcpkg roster)
+  overlay on       <each vcpkg roster manifest's directory>   (derived: vcpkg roster)
   CI consumers     <n>: <the npm roster minus excluded>
   excluded         model-fit (default)
   target           validation branch + DO NOT MERGE validation PR
@@ -206,18 +206,23 @@ the overlay path below would be wrong.
 
 ## Step 3 — Point the vcpkg roster at it
 
-In each `packages/<pkg>/vcpkg-configuration.json` of the vcpkg roster, add:
+In the `vcpkg-configuration.json` beside each vcpkg roster manifest, add the overlay path relative to that
+file's directory:
 
 ```json
 "overlay-ports": ["../../vcpkg-overlays/ports"]
 ```
+
+That is the path from a config directly under `packages/<pkg>/`. Add one `../` per directory deeper: a
+config two levels further down (`packages/<pkg>/test/native/`) needs `"../../../../vcpkg-overlays/ports"`.
+A manifest without the key builds and tests the registry's `qvac-fabric` instead of the overlay.
 
 Change nothing else: no baseline, no `version>=`. The overlay bypasses version resolution, so only the
 overlay's own version matters. A wrong path errors nowhere — Step 6 checks that the overlay was used.
 
 ## Step 4 — Assert the diff
 
-Stage the change (`git -C <wt> add vcpkg-overlays/ports/qvac-fabric packages/<pkg>/vcpkg-configuration.json`),
+Stage the change (`git -C <wt> add vcpkg-overlays/ports/qvac-fabric` plus each Step 3 `vcpkg-configuration.json`),
 then `git -C <wt> diff --cached --stat origin/main` must show exactly `<v> + <p>` files: `<v>` configs from
 Step 3 and `<p>` port files from Step 2. An unstaged `git diff` leaves out the new port files, which are
 untracked. State the expected number, then compare. More means something was swept in; fewer means a file
@@ -253,7 +258,7 @@ PR body, in this order:
      `latest`) ships qvac-fabric `<SHIPPED>` ([`v<SHIPPED>`](<url>)) ``, the pair checked in Step 0;
    - how many commits and fabric PRs the ref is past `v<SHIPPED>`, with every PR listed and linked;
    - any unpublished tag in between, named.
-3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which config points
+3. `## 📝 How` — the overlay (copied from which registry port version, what differs), which configs point
    at it, the derived rosters, and that `version>=` and the baseline are untouched.
 4. `## 🧪 Tested` — one line: a `[CI run](<url>)` link and the commit it ran at, filled in as soon as
    Step 6's run starts.
@@ -300,7 +305,7 @@ runs in chat instead.
 
 **Started from the nightly** (Step 0): the nightly's `pr-build-test` run is this step's run. Prove
 provenance and check consumer drift as [references/nightly-start.md](references/nightly-start.md) says,
-and dispatch only the packages it lists for a re-test, if any.
+and dispatch only the packages it lists for a re-test.
 
 Otherwise dispatch one run on the validation branch:
 
@@ -321,6 +326,11 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
   `--registry-pr`) resolved from the overlay (not `Restored … from the binary cache` for an older
   version). A `providers / reuse fabric <config>` job has no build line: follow it to the run it reused
   and check the line there;
+- each `cpp-tests / fabric <config>` log shows the boundary tests' own install,
+  `qvac-fabric[…]:boundary-x64-{linux,windows}@<VERSION> -- <path>` (`@<VERSION>#<n>` under
+  `--registry-pr`), where `<path>` ends in `vcpkg-overlays/ports/qvac-fabric` (Windows prints
+  `vcpkg-overlays/ports\qvac-fabric`). It builds from
+  `packages/fabric/test/native`, not from the provider's prebuild;
 - each consumer's build log shows the same run's `prebuild-fabric-<config>` downloaded and linked. A
   `build / reuse <pkg> <config>` job instead downloads `prebuild-cache-<pkg>-<config>-<hash>` from another
   run: check that run is on the same branch with the same overlay `REF` (an earlier commit is fine when

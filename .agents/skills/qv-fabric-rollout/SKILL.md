@@ -31,7 +31,7 @@ Three version placeholders recur and are never interchangeable:
 
 | Phase | Skill | What it does |
 |---|---|---|
-| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on `packages/fabric`, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model hosted on Hugging Face |
+| 1 | `/qv-fabric-1-validate <fabric-version> <fabric-ref>` | overlay port on every vcpkg roster manifest, `DO NOT MERGE` validation PR, desktop and mobile CI for every consumer on the fabric prebuild built from that ref, and the chat-format check on every registry llm model hosted on Hugging Face |
 | 2 | `/qv-fabric-2-publish <fabric-version> [<fabric-commit>]` | **2a** tag + registry PR, **2b** `@qvac/fabric` bump PR, **2c** watch the `@qvac/fabric` npm release its merge starts, **2d** close the validation PR |
 | 3 | `/qv-fabric-3-release` | **3a** preconditions, **3b** one PR moving every consumer's `@qvac/fabric*` ranges, **3c** watch the consumer npm releases its merge starts |
 
@@ -82,9 +82,14 @@ git -C <repo> grep -l "qvac-fabric" origin/main -- "packages/*/vcpkg.json"
 git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.json"
 ```
 
-- The **vcpkg roster** (first command) is what gets the Phase 1 overlay and the Phase 2b `version>=`
-  floor. It has been `packages/fabric` alone for several rollouts; if it ever returns more, each extra
-  package needs the same overlay and floor.
+- The **vcpkg roster** (first command) lists manifests, not packages, and each one it returns gets the
+  Phase 1 overlay and the Phase 2b `version>=` floor. Git's `*` crosses `/`, so it also returns nested
+  manifests such as fabric's native boundary tests (`packages/fabric/ci/boundary-regressions.mjs`
+  installs from that directory). A manifest left on the old floor makes its tests pass against the
+  previous `qvac-fabric`. For each manifest directly under `packages/<pkg>/`, the
+  `qvac-fabric version lockstep` PR check (`.github/actions/verify-qvac-fabric-lockstep`) also requires
+  the same string in that package's `package.json` `qvac["qvac-fabric"]`; it never reads nested
+  manifests.
 - The **npm roster** (second command, minus `packages/fabric/test/...`) is every addon that loads the
   shared runtime. Phase 1 validates them against the fabric prebuild built in the same CI run; Phase 3
   moves their ranges and releases them.
@@ -94,7 +99,8 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
 
 ## THE GOLDEN RULE — never touch the baseline
 
-A rollout bumps `version>=` in `packages/fabric/vcpkg.json` and package versions. It never bumps
+A rollout bumps `version>=` in each vcpkg roster manifest, the `qvac["qvac-fabric"]` records beside
+them, and package versions. It never bumps
 `default-registry.baseline` in any `vcpkg-configuration.json` — not even in a separate PR. vcpkg resolves
 `version>=` against the registry's published versions, not the baseline commit; the baseline only floors
 ports with no explicit constraint. The only edit to a `vcpkg-configuration.json` in a whole rollout is
@@ -114,8 +120,17 @@ Phase 1's temporary `overlay-ports` key, which never reaches `main`.
   headers. Bump the **patch** for a rebuild of the same `qvac-fabric` source (a registry port-version,
   or a CI toolchain fix), and for a new `qvac-fabric` version that changes none of the above (public
   headers changed in comments only, RPC protocol unchanged) — the existing caret picks it up and no
-  consumer needs a rebuild or Phase 3 (first done for 11739.5.0 → `@qvac/fabric` 0.31.2). Behaviour
+  consumer needs a rebuild or Phase 3 (first done for 11739.5.0 → `@qvac/fabric` 0.31.2), except for
+  the server-context rules below. Behaviour
   changes then reach consumers through the fabric changelog only, so it must list them.
+- **A port change makes it a minor while a package links server-context.** Such a package (find it with
+  `git -C <repo> grep -l qvac_addon_link_fabric_server_context origin/main -- ":(glob)packages/*/CMakeLists.txt"`)
+  checks at load that the runtime's `qvac-fabric` port, port-version included, equals the one it was
+  built with. A patch that changes the port (a new `<VERSION>` or a `#<n>`) would let every published
+  release of it resolve the new runtime on a fresh install and fail to load. Only a `--rebuild ci` patch
+  keeps the port.
+- **A patch releases each server-context package with it.** The 2b PR bumps its version too, so it is
+  rebuilt against the patched runtime (`/qv-fabric-2-publish` 2b).
 - **A consumer code change makes it a minor.** If Phase 1 needed any consumer fix to pass (Step 8), a
   patch would let existing carets pick up the new fabric without that fix, because a patch has no
   Phase 3 to carry it. Bump the minor instead, unless the fix has already merged and been released, and
