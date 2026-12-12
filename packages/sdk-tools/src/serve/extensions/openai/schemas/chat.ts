@@ -19,6 +19,7 @@ import {
   withParallelToolCalls,
   stopParam,
   extractStopSequences,
+  withTopLogprobs,
   UnsupportedImageContentError,
   type GenerationParams,
   type ResponseFormat,
@@ -40,6 +41,8 @@ export const chatCompletionsBody = z
     top_p: z.number().optional(),
     max_tokens: z.number().int().optional(),
     stop: stopParam,
+    logprobs: z.boolean().nullable().optional(),
+    top_logprobs: z.number().int().min(0).max(20).nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     prompt_cache_key: z
       .unknown()
@@ -53,8 +56,6 @@ export const CHAT_UNSUPPORTED_PARAMS = [
   'logit_bias',
   'n',
   'user',
-  'logprobs',
-  'top_logprobs',
   'remove_thinking_from_context'
 ] as const
 
@@ -253,6 +254,8 @@ export interface SdkChatArgs {
   responseFormat: ResponseFormat | undefined
   stopSequences: string[] | undefined
   stream: boolean
+  /** Alternatives per token for `logprobs.content[].top_logprobs`; undefined when logprobs are off. */
+  topLogprobs: number | undefined
 }
 
 // OpenAI suggests one `prompt_cache_key` per user, and a cache holds one
@@ -269,19 +272,24 @@ export function toSdkChatArgs(
 ): SdkChatArgs {
   const responseFmt = extractResponseFormat(body as Record<string, unknown>)
   const tools = openaiToolsToSdk(body.tools as Parameters<typeof openaiToolsToSdk>[0])
+  const topLogprobs = body.logprobs === true ? (body.top_logprobs ?? 0) : undefined
   return {
     kvCache: namedKvCacheKey(rawHeaders, body, conversationOpening(body.messages)),
     history: openaiMessagesToHistory(body.messages as OpenAIMessage[]),
     tools,
-    generationParams: withParallelToolCalls(
-      withToolChoice(
-        extractGenerationParams(body, 'max_completion_tokens', body.reasoning_effort),
-        extractToolChoice(body as Record<string, unknown>, tools)
+    generationParams: withTopLogprobs(
+      withParallelToolCalls(
+        withToolChoice(
+          extractGenerationParams(body, 'max_completion_tokens', body.reasoning_effort),
+          extractToolChoice(body as Record<string, unknown>, tools)
+        ),
+        body.parallel_tool_calls
       ),
-      body.parallel_tool_calls
+      topLogprobs
     ),
     responseFormat: responseFmt,
     stopSequences: extractStopSequences(body.stop),
-    stream: Boolean(body.stream)
+    stream: Boolean(body.stream),
+    topLogprobs
   }
 }

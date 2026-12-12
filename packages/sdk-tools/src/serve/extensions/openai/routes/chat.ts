@@ -11,7 +11,8 @@ import {
   cachedTokensFromStats,
   createStopMatcher,
   formatToolErrors,
-  inputTokensFromStats
+  inputTokensFromStats,
+  type TokenLogprobs
 } from '@/serve/core/completion'
 import {
   drainCompletion,
@@ -42,6 +43,7 @@ import {
 } from '@/serve/extensions/openai/schemas/common'
 import { sdkToolCallsToOpenaiDeltas } from '@/serve/extensions/openai/adapters/tool-calls'
 import { openaiState } from '@/serve/extensions/openai/state'
+import { chatLogprobs, type ChatLogprobs } from '@/serve/extensions/openai/adapters/logprobs'
 import {
   buildUsage,
   chatCompletionChunk,
@@ -59,6 +61,9 @@ interface PreparedRequest extends SdkChatArgs {
 
 function prepare(req: FastifyRequest, body: Parameters<typeof toSdkChatArgs>[0]): PreparedRequest {
   const sdkModelId = req.qvacModel!.sdkModelId
+  if (body.top_logprobs !== undefined && body.top_logprobs !== null && body.logprobs !== true) {
+    throw new HttpError(400, 'invalid_logprobs', '"top_logprobs" requires "logprobs": true.')
+  }
   let sdk: SdkChatArgs
   try {
     sdk = toSdkChatArgs(body, req.raw.rawHeaders)
@@ -216,8 +221,7 @@ TTL, 4 GiB LRU quota) and \`DELETE /qvac/v1/kv_cache\` reclaims them. On a keyed
 request, SDK cache occupancy is reported as \`usage.qvac_cache_tokens\`; this is
 not a per-request count of reused tokens.
 
-**Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`,
-\`logprobs\`, \`top_logprobs\`.
+**Ignored params** (warned, not rejected): \`logit_bias\`, \`n\`, \`user\`.
 
 **\`stop\`**: a string or an array of up to 4 strings. Generation ends at the first
 match in \`content\`, the match is cut from the output, and \`finish_reason\` is
@@ -225,6 +229,12 @@ match in \`content\`, the match is cut from the output, and \`finish_reason\` is
 Matching is case-sensitive and does not look at \`reasoning_content\`. When
 streaming, text that could be the start of a stop string is held back until it
 is ruled out.
+
+**Logprobs**: \`logprobs: true\` returns \`choices[].logprobs.content\`, one entry
+per content token, with \`top_logprobs\` (0 to 20) alternatives each. They are
+computed from the raw logits, before temperature or any other sampler.
+Reasoning, tool-call and end-of-turn tokens are left out. \`top_logprobs\`
+without \`logprobs: true\` is rejected with \`invalid_logprobs\`.
 
 **Reasoning**: models that emit \`<think>\` blocks (e.g. Qwen3.5) have their
 reasoning routed to \`reasoning_content\` (a \`message.reasoning_content\` field
@@ -335,6 +345,10 @@ async function runBlocking(
 
     const { text, thinking, toolCalls, toolErrors, stats, completionTokens, finishReason } =
       stripToolSearchCalls(p.tools, total ?? drained)
+    const logprobs =
+      p.topLogprobs === undefined
+        ? undefined
+        : chatLogprobs((total ?? drained).logprobs, p.topLogprobs)
 
     req.server.qvac.logger.info(
       `  completion done tokens=${completionTokens} finish=${finishReason}` +
@@ -352,7 +366,8 @@ async function runBlocking(
         completionTokens,
         ...promptUsage(drained.stats),
         ...cacheOccupancy(p, drained),
-        finishReason
+        finishReason,
+        ...(logprobs !== undefined ? { logprobs } : {})
       })
     )
   } finally {
@@ -376,13 +391,18 @@ async function runStreaming(
     const id = `chatcmpl-${randomId()}`
     const created = Math.floor(Date.now() / 1000)
 
-    const chunk = (delta: ChatCompletionDelta, finishReason: OpenAiFinishReason | null) =>
+    const chunk = (
+      delta: ChatCompletionDelta,
+      finishReason: OpenAiFinishReason | null,
+      logprobs?: ChatLogprobs
+    ) =>
       chatCompletionChunk({
         id,
         created,
         model: p.modelAlias,
         delta,
-        finishReason
+        finishReason,
+        ...(logprobs !== undefined ? { logprobs } : {})
       })
 
     sendSSE(raw, chunk({ role: 'assistant', content: '' }, null))
@@ -394,8 +414,11 @@ async function runStreaming(
     let turnHistory = history
     let drained
     let total: DrainedOpenAICompletion | undefined
-    function emit(delta: ChatCompletionDelta): void {
-      sendSSE(raw, chunk(delta, null))
+    function scoresFor(tokens: TokenLogprobs[]): ChatLogprobs | undefined {
+      return p.topLogprobs === undefined ? undefined : chatLogprobs(tokens, p.topLogprobs)
+    }
+    function emit(delta: ChatCompletionDelta, logprobs?: ChatLogprobs): void {
+      sendSSE(raw, chunk(delta, null, logprobs))
     }
     // One matcher for the whole stream: a stop string can span two search rounds.
     const stopMatcher = p.stopSequences ? createStopMatcher(p.stopSequences) : undefined
@@ -415,7 +438,7 @@ async function runStreaming(
 
       drained = await drainCompletion(
         result,
-        (token) => emit({ content: token }),
+        (token, tokenLogprobs) => emit({ content: token }, scoresFor(tokenLogprobs)),
         (token) => emit({ reasoning_content: token }),
         undefined,
         stopOptions(p.stopSequences, openaiState(req.server.qvac).cancelOverride, stopMatcher)
@@ -435,12 +458,13 @@ async function runStreaming(
       // The search turn loaded definitions; ask again with them in the history.
       turnHistory = extended
     }
-    const tail = stopMatcher && !drained.stopStringMatched ? stopMatcher.flush() : ''
-    if (tail) emit({ content: tail })
+    const tail =
+      stopMatcher && !drained.stopStringMatched ? stopMatcher.flush() : { text: '', logprobs: [] }
+    if (tail.text) emit({ content: tail.text }, scoresFor(tail.logprobs))
 
     const { toolCalls, toolErrors, stats, completionTokens, finishReason } = stripToolSearchCalls(
       p.tools,
-      appendHeldTail(total ?? drained, tail)
+      appendHeldTail(total ?? drained, tail.text)
     )
     const hasToolCalls = toolCalls.length > 0
 

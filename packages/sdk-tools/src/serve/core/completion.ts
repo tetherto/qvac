@@ -1,6 +1,22 @@
-import type { CompletionRun, CompletionStats, ToolCall, ToolCallError } from '@qvac/sdk'
+import type {
+  CompletionEvent,
+  CompletionRun,
+  CompletionStats,
+  ToolCall,
+  ToolCallError
+} from '@qvac/sdk'
 import { cancel } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
+
+export type TokenLogprobs = NonNullable<
+  Extract<CompletionEvent, { type: 'contentDelta' }>['logprobs']
+>[number]
+
+export interface ReleasedContent {
+  text: string
+  // Scores of the tokens whose text starts in what was released so far.
+  logprobs: TokenLogprobs[]
+}
 
 export interface StopSequenceOptions {
   sequences: string[]
@@ -12,9 +28,9 @@ export interface StopSequenceOptions {
 
 export interface StopMatcher {
   // Returns the text safe to emit now; holds back a tail that may start a stop string.
-  push: (chunk: string) => { text: string; matched: boolean }
+  push: (chunk: string, logprobs?: TokenLogprobs[]) => ReleasedContent & { matched: boolean }
   // The held-back tail, once the stream ended without a match.
-  flush: () => string
+  flush: () => ReleasedContent
 }
 
 // OpenAI semantics: exact, case-sensitive match on content; the stop string
@@ -45,19 +61,48 @@ function advance(stop: StopState, c: number): number {
   return stop.text.charCodeAt(k) === c ? k + 1 : 0
 }
 
+// The normalizer may have trimmed a token's leading whitespace from the content.
+function keptLength(token: string, rest: string): number {
+  const lead = token.length - token.trimStart().length
+  for (let cut = 0; cut <= lead && cut < token.length; cut++) {
+    const kept = token.slice(cut)
+    if (rest.startsWith(kept) || kept.startsWith(rest)) return kept.length
+  }
+  return token.length
+}
+
 export function createStopMatcher(sequences: string[]): StopMatcher {
   const stops: StopState[] = sequences
     .filter((s) => s.length > 0)
     .map((s) => ({ text: s, fail: failureTable(s), state: 0 }))
   let held = ''
+  // Offsets count every character pushed, so scores follow their text out.
+  let pushed = 0
+  let released = 0
+  // Where the next scored token starts; a delta can open with the tail of an earlier token.
+  let next = 0
+  let pending: Array<{ at: number; logprobs: TokenLogprobs }> = []
 
   function reset(): void {
     held = ''
     for (const stop of stops) stop.state = 0
   }
 
+  function release(text: string): ReleasedContent {
+    released += text.length
+    const ready = pending.filter((entry) => entry.at < released)
+    pending = pending.filter((entry) => entry.at >= released)
+    return { text, logprobs: ready.map((entry) => entry.logprobs) }
+  }
+
   return {
-    push(chunk) {
+    push(chunk, logprobs = []) {
+      for (const entry of logprobs) {
+        const at = Math.min(Math.max(next, pushed), pushed + chunk.length - 1)
+        pending.push({ at, logprobs: entry })
+        next = at + keptLength(entry.text, chunk.slice(at - pushed))
+      }
+      pushed += chunk.length
       const text = held + chunk
       for (let i = held.length; i < text.length; i++) {
         const c = text.charCodeAt(i)
@@ -70,19 +115,22 @@ export function createStopMatcher(sequences: string[]): StopMatcher {
           }
         }
         if (matchLength > 0) {
+          const out = release(text.slice(0, i + 1 - matchLength))
+          pending = []
+          released = pushed
           reset()
-          return { text: text.slice(0, i + 1 - matchLength), matched: true }
+          return { ...out, matched: true }
         }
       }
       // A stop string's state is the longest prefix of it that ends the text.
       const keep = stops.reduce((max, stop) => Math.max(max, stop.state), 0)
       held = text.slice(text.length - keep)
-      return { text: text.slice(0, text.length - keep), matched: false }
+      return { ...release(text.slice(0, text.length - keep)), matched: false }
     },
     flush() {
-      const rest = held
+      const out = release(held)
       reset()
-      return rest
+      return out
     }
   }
 }
@@ -118,6 +166,8 @@ export interface DrainedCompletion {
    * this rather than `text`: the model has to see its own call syntax.
    */
   rawFullText: string | undefined
+  /** Log-probabilities of the tokens behind `text`, when the request asked for them. */
+  logprobs: TokenLogprobs[]
 }
 
 /**
@@ -127,7 +177,8 @@ export interface DrainedCompletion {
  * accounting is derived in one place instead of drifting per route.
  *
  * Pass `onToken` to stream content deltas as they arrive (SSE paths); omit
- * it for blocking responses. Pass `onThinking` to stream reasoning deltas the
+ * it for blocking responses; it also gets the log-probabilities of the tokens
+ * behind each delta. Pass `onThinking` to stream reasoning deltas the
  * same way — only produced when the caller enabled `captureThinking` on the
  * SDK request.
  *
@@ -137,7 +188,7 @@ export interface DrainedCompletion {
  */
 export async function drainCompletion(
   result: CompletionRun,
-  onToken?: (token: string) => void,
+  onToken?: (token: string, logprobs: TokenLogprobs[]) => void,
   onThinking?: (token: string) => void,
   onToolCall?: (call: ToolCall) => void,
   stop?: StopSequenceOptions
@@ -149,20 +200,22 @@ export async function drainCompletion(
     toolErrors: [],
     stats: undefined,
     stopReason: undefined,
-    rawFullText: undefined
+    rawFullText: undefined,
+    logprobs: []
   }
   const gate = createStopGate(result.requestId, stop)
 
-  function emitContent(chunk: string): void {
-    if (!chunk) return
-    acc.text += chunk
-    onToken?.(chunk)
+  function emitContent({ text, logprobs }: ReleasedContent): void {
+    if (!text) return
+    acc.text += text
+    acc.logprobs.push(...logprobs)
+    onToken?.(text, logprobs)
   }
 
   try {
     for await (const event of result.events) {
       if (event.type === 'contentDelta' && !gate.matched) {
-        emitContent(gate.push(event.text))
+        emitContent(gate.push(event.text, event.logprobs))
       } else if (!gate.matched || event.type === 'completionStats') {
         applyEvent(acc, event, onThinking, onToolCall)
       }
@@ -198,6 +251,7 @@ interface RunAccumulator {
   stats: CompletionStats | undefined
   stopReason: string | undefined
   rawFullText: string | undefined
+  logprobs: TokenLogprobs[]
 }
 
 // Every event but content, which goes through the stop gate.
@@ -229,10 +283,10 @@ function applyEvent(
 interface StopGate {
   readonly matched: boolean
   // Content safe to emit now; cancels the run on a match.
-  push: (chunk: string) => string
+  push: (chunk: string, logprobs?: TokenLogprobs[]) => ReleasedContent
   // Held-back text once the run ended without a match. A caller-owned matcher
   // spans several runs, so its owner flushes it instead.
-  flush: () => string
+  flush: () => ReleasedContent
 }
 
 function createStopGate(requestId: string, stop: StopSequenceOptions | undefined): StopGate {
@@ -245,18 +299,18 @@ function createStopGate(requestId: string, stop: StopSequenceOptions | undefined
     get matched() {
       return matched
     },
-    push(chunk) {
-      if (!matcher) return chunk
-      const out = matcher.push(chunk)
+    push(chunk, logprobs = []) {
+      if (!matcher) return { text: chunk, logprobs }
+      const out = matcher.push(chunk, logprobs)
       if (out.matched) {
         matched = true
         const cancelFn = stop?.cancelFn ?? cancel
         cancelFn({ requestId }).catch(() => {})
       }
-      return out.text
+      return out
     },
     flush() {
-      return matcher && owned ? matcher.flush() : ''
+      return matcher && owned ? matcher.flush() : { text: '', logprobs: [] }
     }
   }
 }

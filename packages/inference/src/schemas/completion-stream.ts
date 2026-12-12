@@ -65,6 +65,9 @@ export type HistoryContentPart = z.infer<typeof historyContentPartSchema>
 /** A message's content: plain text, or ordered text/media parts. */
 export type HistoryContent = string | HistoryContentPart[]
 
+// Mirrors the add-on's cap on `generationParams.top_logprobs`.
+const TOP_LOGPROBS_MAX = 50
+
 const kvCacheSchema = z.union([
   z.boolean(),
   z.string().min(1, 'KV cache key cannot be empty string')
@@ -117,9 +120,54 @@ export const generationParamsSchema = z
       .optional()
       .describe(
         'Whether one response may carry more than one tool call. `true` (default) lets the chat template and tool-call grammar accept several; `false` keeps one. Only honoured by llama.cpp-backed models; other backends ignore it.'
+      ),
+    continueFinalMessage: z
+      .boolean()
+      .optional()
+      .describe(
+        "Continue the last history message, which must be an assistant message without `toolCalls`, instead of starting a new reply: generation picks up right after its `content`, and the output holds only the new text. Rejected with `kvCache` or `responseFormat` `json_object`/`json_schema`, on gpt-oss and Inkling chat templates, and when the model's chat template forces the reasoning channel open; set `reasoningBudget: 0`. Only honoured by llama.cpp-backed models."
+      ),
+    topLogprobs: z
+      .number()
+      .int()
+      .min(1)
+      .max(TOP_LOGPROBS_MAX)
+      .optional()
+      .describe(
+        `Attach to each \`contentDelta\` event, as \`logprobs\`, the log-probability of each token behind it and the \`topLogprobs\` most likely tokens (1 to ${TOP_LOGPROBS_MAX}), computed from the raw logits before temperature, grammar or any other sampler. Thinking, tool-call and end-of-turn tokens get no scores. Not supported in \`batchCompletion()\` or with speculative decoding. Only honoured by llama.cpp-backed models.`
       )
   })
   .strict()
+
+type ContinuableHistory = { role: string; toolCalls?: unknown[] | undefined }[]
+
+export function refineContinueFinalMessage(
+  data: {
+    history: ContinuableHistory
+    kvCache?: boolean | string | undefined
+    generationParams?: { continueFinalMessage?: boolean | undefined } | undefined
+  },
+  ctx: z.RefinementCtx
+): void {
+  if (data.generationParams?.continueFinalMessage !== true) return
+  // A continued reply is cached as two assistant turns, so the next turn would miss it.
+  if (data.kvCache) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'generationParams.continueFinalMessage cannot be combined with kvCache.',
+      path: ['kvCache']
+    })
+  }
+  const last = data.history.at(-1)
+  if (last?.role !== 'assistant' || (last.toolCalls?.length ?? 0) > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'generationParams.continueFinalMessage needs the last history message to be an assistant message without toolCalls.',
+      path: ['generationParams', 'continueFinalMessage']
+    })
+  }
+}
 
 const TOOL_CHOICE_MODES = new Set(['auto', 'none', 'required'])
 
@@ -442,6 +490,7 @@ export const completionClientParamsSchema = completionClientParamsBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
 
 export const completionStreamRequestSchema = completionClientParamsBaseSchema
   .extend({
@@ -452,6 +501,7 @@ export const completionStreamRequestSchema = completionClientParamsBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
 
 export const completionStreamResponseSchema = z
   .object({
@@ -486,6 +536,18 @@ export const completionOrchestrateRequestSchema = completionClientParamsBaseSche
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
+  .superRefine((data, ctx) => {
+    // Every turn reuses generationParams, so a turn after a tool call would continue a tool result.
+    if (data.generationParams?.continueFinalMessage === true && (data.tools?.length ?? 0) > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'generationParams.continueFinalMessage cannot be combined with tools in an orchestrated completion.',
+        path: ['generationParams', 'continueFinalMessage']
+      })
+    }
+  })
 
 /**
  * Downstream frame of the orchestrated completion duplex stream. Exactly one

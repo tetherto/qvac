@@ -204,51 +204,120 @@ describe('formatToolErrors', () => {
 describe('createStopMatcher', () => {
   it('cuts the text before the earliest match', () => {
     const m = createStopMatcher(['END', 'b'])
-    assert.deepEqual(m.push('aENDb'), { text: 'a', matched: true })
+    assert.deepEqual(m.push('aENDb'), { text: 'a', matched: true, logprobs: [] })
   })
 
   it('holds back a tail that could start a stop string', () => {
     const m = createStopMatcher(['xxx'])
-    assert.deepEqual(m.push('abxx'), { text: 'ab', matched: false })
-    assert.deepEqual(m.push('x'), { text: '', matched: true })
+    assert.deepEqual(m.push('abxx'), { text: 'ab', matched: false, logprobs: [] })
+    assert.deepEqual(m.push('x'), { text: '', matched: true, logprobs: [] })
   })
 
   it('releases a held tail once it can no longer match', () => {
     const m = createStopMatcher(['xxx'])
-    assert.deepEqual(m.push('ax'), { text: 'a', matched: false })
-    assert.deepEqual(m.push('y'), { text: 'xy', matched: false })
-    assert.equal(m.flush(), '')
+    assert.deepEqual(m.push('ax'), { text: 'a', matched: false, logprobs: [] })
+    assert.deepEqual(m.push('y'), { text: 'xy', matched: false, logprobs: [] })
+    assert.deepEqual(m.flush(), { text: '', logprobs: [] })
   })
 
   it('flushes the held tail at the end of the stream', () => {
     const m = createStopMatcher(['xxx'])
     m.push('abxx')
-    assert.equal(m.flush(), 'xx')
+    assert.deepEqual(m.flush(), { text: 'xx', logprobs: [] })
   })
 
   it('matches case-sensitively and ignores empty strings', () => {
     const m = createStopMatcher(['', 'Stop'])
-    assert.deepEqual(m.push('stop'), { text: 'stop', matched: false })
+    assert.deepEqual(m.push('stop'), { text: 'stop', matched: false, logprobs: [] })
   })
 
   it('finds a match after a partial one that shares its start', () => {
     const m = createStopMatcher(['aab'])
-    assert.deepEqual(m.push('aa'), { text: '', matched: false })
-    assert.deepEqual(m.push('aab!'), { text: 'aa', matched: true })
+    assert.deepEqual(m.push('aa'), { text: '', matched: false, logprobs: [] })
+    assert.deepEqual(m.push('aab!'), { text: 'aa', matched: true, logprobs: [] })
   })
 
   it('handles a long repeated stop prefix in linear time', () => {
     const n = 200_000
     const m = createStopMatcher(['a'.repeat(n) + 'b'])
     const started = performance.now()
-    assert.deepEqual(m.push('a'.repeat(n)), { text: '', matched: false })
-    assert.deepEqual(m.push('c'), { text: 'a'.repeat(n) + 'c', matched: false })
+    assert.deepEqual(m.push('a'.repeat(n)), { text: '', matched: false, logprobs: [] })
+    assert.deepEqual(m.push('c'), { text: 'a'.repeat(n) + 'c', matched: false, logprobs: [] })
     assert.ok(performance.now() - started < 1000)
   })
 
+  it('releases a score with the first text of its token and drops scores cut by a match', () => {
+    const m = createStopMatcher(['END'])
+    const score = (text: string) => ({ id: 0, text, logprob: -1, topLogprobs: [] })
+    assert.deepEqual(m.push('Hi', [score('Hi')]), {
+      text: 'Hi',
+      matched: false,
+      logprobs: [score('Hi')]
+    })
+    assert.deepEqual(m.push(' E', [score(' E')]), {
+      text: ' ',
+      matched: false,
+      logprobs: [score(' E')]
+    })
+    assert.deepEqual(m.push('ND', [score('ND')]), { text: '', matched: true, logprobs: [] })
+  })
+
+  it('drops the scores of tokens a match cuts from a delta that carries several', () => {
+    const m = createStopMatcher(['END'])
+    const score = (text: string) => ({ id: 0, text, logprob: -1, topLogprobs: [] })
+    assert.deepEqual(m.push('ok EN', [score('ok '), score('EN')]), {
+      text: 'ok ',
+      matched: false,
+      logprobs: [score('ok ')]
+    })
+    assert.deepEqual(m.push('D more', [score('D more')]), {
+      text: '',
+      matched: true,
+      logprobs: []
+    })
+  })
+
+  it('places a score where its token starts when a delta opens with an earlier token', () => {
+    const m = createStopMatcher(['b'])
+    const score = (text: string) => ({ id: 0, text, logprob: -1, topLogprobs: [] })
+    assert.deepEqual(m.push('a', [score('a<')]), {
+      text: 'a',
+      matched: false,
+      logprobs: [score('a<')]
+    })
+    assert.deepEqual(m.push('<b', [score('b')]), { text: '<', matched: true, logprobs: [] })
+  })
+
+  it('places a score after an earlier token whose leading whitespace was trimmed', () => {
+    const m = createStopMatcher(['there'])
+    const score = (text: string) => ({ id: 0, text, logprob: -1, topLogprobs: [] })
+    m.push('Hi', [score(' Hi')])
+    assert.deepEqual(m.push(' there', [score(' there')]), {
+      text: ' ',
+      matched: true,
+      logprobs: [score(' there')]
+    })
+  })
+
+  it('flushes the scores of the held tail with it', () => {
+    const m = createStopMatcher(['END'])
+    const score = (text: string) => ({ id: 0, text, logprob: -1, topLogprobs: [] })
+    m.push('a', [score('a')])
+    assert.deepEqual(m.push('E', [score('E')]), { text: '', matched: false, logprobs: [] })
+    assert.deepEqual(m.flush(), { text: 'E', logprobs: [score('E')] })
+  })
+
   it('cuts the longest stop string when two end on the same character', () => {
-    assert.deepEqual(createStopMatcher(['c', 'bc']).push('abc'), { text: 'a', matched: true })
-    assert.deepEqual(createStopMatcher(['bc', 'c']).push('abc'), { text: 'a', matched: true })
+    assert.deepEqual(createStopMatcher(['c', 'bc']).push('abc'), {
+      text: 'a',
+      matched: true,
+      logprobs: []
+    })
+    assert.deepEqual(createStopMatcher(['bc', 'c']).push('abc'), {
+      text: 'a',
+      matched: true,
+      logprobs: []
+    })
   })
 })
 

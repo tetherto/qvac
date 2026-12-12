@@ -2806,3 +2806,147 @@ test('bare JSON streaming: a call written with escapes is still a call', (t) => 
     }
   }
 })
+
+test('logprobs: scores ride on the content delta that carries their tokens', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: THINKING_CAPS, captureThinking: true })
+  )
+  const score = (id: number, text: string) => ({
+    id,
+    text,
+    logprob: -id,
+    topLogprobs: [{ id, text, logprob: -id }]
+  })
+  const events: CompletionEvent[] = []
+  for (const [id, text] of [
+    [1, '<think>'],
+    [2, 'hm'],
+    [3, '</think>'],
+    [4, 'Hi'],
+    [5, '!']
+  ] as const) {
+    n.logprobs(score(id, text))
+    events.push(...n.push(text))
+  }
+  n.logprobs(score(6, ''))
+  events.push(...n.finish())
+
+  t.is(n.getAccumulated().contentText, 'Hi!')
+  t.ok(
+    events.every((e) => e.type === 'contentDelta' || !('logprobs' in e)),
+    'only content deltas carry scores'
+  )
+  const scored = events
+    .filter((e) => e.type === 'contentDelta')
+    .flatMap((e) => ('logprobs' in e && e.logprobs ? e.logprobs.map((s) => s.id) : []))
+  t.ok(!scored.includes(2), 'the thinking token is not scored')
+  t.ok(scored.includes(4) && scored.includes(5), 'both content tokens are scored')
+  t.ok(!scored.includes(6), 'a score with no text after it is dropped')
+})
+
+test('logprobs: without scores a content delta has no logprobs key', (t) => {
+  const n = createCompletionNormalizer(baseConfig())
+  const events = [...n.push('Hi'), ...n.finish()]
+  t.absent('logprobs' in events[0]!)
+})
+
+function scoredRun(config: NormalizerConfig, tokens: string[]) {
+  const n = createCompletionNormalizer(config)
+  const events: CompletionEvent[] = []
+  tokens.forEach((text, id) => {
+    n.logprobs({ id, text, logprob: -1, topLogprobs: [{ id, text, logprob: -1 }] })
+    events.push(...n.push(text))
+  })
+  events.push(...n.finish({ stopReason: 'eos' }))
+  return events.flatMap((e) =>
+    e.type === 'contentDelta' ? [[e.text, (e.logprobs ?? []).map((s) => tokens[s.id])]] : []
+  )
+}
+
+test('logprobs: framing the normalizer strips is never scored', (t) => {
+  t.alike(
+    scoredRun(inklingConfig({ tools: [] }), [
+      '<|message_model|>',
+      '<|content_text|>',
+      'Hi',
+      '!',
+      '<|end_message|>'
+    ]),
+    [
+      ['Hi', ['Hi']],
+      ['!', ['!']]
+    ]
+  )
+  t.alike(
+    scoredRun(baseConfig({ toolDialect: 'harmony' }), [
+      '<|channel|>',
+      'final',
+      '<|message|>',
+      'Hi',
+      '<|return|>'
+    ]),
+    [['Hi', ['Hi']]]
+  )
+  t.alike(
+    scoredRun(baseConfig({ toolDialect: 'harmony', captureThinking: true }), [
+      '<|channel|>',
+      'analysis',
+      '<|message|>',
+      'hm',
+      '<|end|>',
+      '<|start|>assistant',
+      '<|channel|>',
+      'final',
+      '<|message|>',
+      'finally',
+      '<|return|>'
+    ]),
+    [['finally', ['finally']]],
+    'a reply that starts like the channel name is scored by its own token'
+  )
+})
+
+test('logprobs: a token that printed nothing is scored with the next text', (t) => {
+  t.alike(scoredRun(baseConfig(), ['', 'é', '!']), [
+    ['é', ['', 'é']],
+    ['!', ['!']]
+  ])
+})
+
+test('logprobs: a token keeps its score when its leading whitespace is trimmed', (t) => {
+  t.alike(
+    scoredRun(baseConfig({ capabilities: THINKING_CAPS, captureThinking: true }), [
+      '<think>',
+      'hm',
+      '</think>',
+      '\n\n',
+      ' Hi'
+    ]),
+    [['Hi', [' Hi']]]
+  )
+})
+
+test('logprobs: a token held back in part is scored once, with its first text', (t) => {
+  t.alike(
+    scoredRun(baseConfig({ capabilities: THINKING_CAPS, captureThinking: true }), ['a<', 'b']),
+    [
+      ['a', ['a<']],
+      ['<b', ['b']]
+    ]
+  )
+})
+
+test('logprobs: a buffered JSON reply keeps the score of every token', (t) => {
+  const tokens = ['{"arguments":"', 'a', 'b', 'cd', 'abcd', '"}']
+  t.alike(
+    scoredRun(
+      baseConfig({
+        capabilities: TEXT_PARSE_CAPS,
+        tools: [GET_WEATHER_TOOL],
+        toolDialect: 'hermes'
+      }),
+      tokens
+    ),
+    [[tokens.join(''), tokens]]
+  )
+})
