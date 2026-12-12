@@ -1,10 +1,10 @@
 #pragma once
 
-#include <js.h>
-
 #include <optional>
 #include <utility>
 #include <vector>
+
+#include <js.h>
 
 #include "../JsBlobsStream.hpp"
 #include "../JsUtils.hpp"
@@ -17,10 +17,34 @@ namespace qvac_lib_inference_addon_cpp {
 /// @brief Extends pure C++ AddonCpp class with JS specific functionality (e.g.
 /// JS blob stream loading for model weights)
 class AddonJs {
+  friend class AddonEnvironment;
+
   std::mutex mtx_;
   js_env_t* env_;
-  js_blobs::WeightsLoader<char> weights_loader_;
-  js::ThreadQueuedRefDeleter weights_deleter_ = {};
+  // Models may retain finalized streams after destroyInstance(), while an
+  // asynchronous task still owns their native addon. Keep the deleter and
+  // incomplete shards alive with that native owner, then release them on the
+  // environment's loop before its deferred teardown finishes.
+  struct Weights {
+    js::ThreadQueuedRefDeleter deleter;
+    js_blobs::WeightsLoader<char> loader;
+
+    ~Weights() {
+      loader = {};
+      deleter.clear<true>();
+    }
+  };
+  std::shared_ptr<Weights> weights_ = std::make_shared<Weights>();
+
+  // Installed by the registry before publishing the instance. The shared
+  // deleter travels with every async task's native owner, even after the JS
+  // wrapper has been removed by explicit destroyInstance().
+  struct NativeDisposer {
+    std::function<void(AddonCpp*)> dispose = [](AddonCpp* p) { delete p; };
+  };
+  std::shared_ptr<NativeDisposer> nativeDisposer_ =
+      std::make_shared<NativeDisposer>();
+  std::shared_ptr<AddonCpp> nativeOwner_;
 
   js_value_t* admissionToJs(const std::optional<JobId>& id) {
     if (!id.has_value()) {
@@ -37,7 +61,15 @@ class AddonJs {
   }
 
 public:
-  const std::shared_ptr<AddonCpp> addonCpp;
+  const std::shared_ptr<AddonCpp>& addonCpp = nativeOwner_;
+
+  void setNativeDisposer(std::function<void(AddonCpp*)> dispose) {
+    nativeDisposer_->dispose = std::move(dispose);
+  }
+
+  // Loop-thread only, after the instance has left the registry. Keep the JS
+  // weights/loaders in this wrapper until the native owner has been destroyed.
+  void releaseNativeOwner() { nativeOwner_.reset(); }
 
   /// @param scheduler Optional caller-supplied admission strategy, forwarded to
   ///        AddonCpp; null selects AddonCpp's default single-job scheduler.
@@ -45,10 +77,13 @@ public:
       js_env_t* env, std::unique_ptr<OutputCallBackInterface>&& outputCallback,
       std::unique_ptr<model::IModel>&& model,
       std::unique_ptr<IJobScheduler> scheduler = nullptr)
-      : env_(env), addonCpp(
-                       std::make_shared<AddonCpp>(
+      : env_(env), nativeOwner_(
+                       new AddonCpp(
                            std::move(outputCallback), std::move(model),
-                           std::move(scheduler))) {}
+                           std::move(scheduler)),
+                       [disposer = nativeDisposer_](AddonCpp* p) {
+                         disposer->dispose(p);
+                       }) {}
 
   ~AddonJs() = default;
 
@@ -124,10 +159,10 @@ public:
       std::scoped_lock lock(mtx_);
 
       js_blobs::WeightsBlob weightsDataBlob(
-          this->env_, weightsData, &this->weights_deleter_);
+          this->env_, weightsData, &weights_->deleter);
 
       std::unique_ptr<js_blobs::FinalizedStream<char>> finalized =
-          weights_loader_.appendBlob(this->env_, std::move(weightsDataBlob));
+          weights_->loader.appendBlob(this->env_, std::move(weightsDataBlob));
       if (finalized) {
         const std::string& filename = finalized->filename;
         std::unique_ptr<std::basic_streambuf<char>> shard_streambuf(
@@ -137,10 +172,10 @@ public:
 
         // Clear blobs marked for deletion on same loading thread.
         constexpr bool force_sync = true;
-        this->weights_deleter_.template clear<force_sync>();
+        weights_->deleter.template clear<force_sync>();
       } else {
         constexpr bool force_sync = false;
-        this->weights_deleter_.template clear<force_sync>();
+        weights_->deleter.template clear<force_sync>();
       }
     }
   }

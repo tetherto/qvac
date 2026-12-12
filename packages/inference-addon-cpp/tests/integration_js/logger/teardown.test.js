@@ -22,7 +22,9 @@ test('logger survives forced worker runtime teardown (QVAC-21544)', async (t) =>
     // background logging, covering the race window across rounds.
     await delay(3 + (i % 7))
     thread.terminate()
-    await delay(3)
+    // terminate() only requests shutdown. Wait for this owner's teardown before
+    // the next worker installs the process-wide logger.
+    thread.join()
   }
 
   t.pass(`main runtime survived ${ROUNDS} forced worker teardowns`)
