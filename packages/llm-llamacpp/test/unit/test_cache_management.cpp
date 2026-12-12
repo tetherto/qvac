@@ -1884,6 +1884,19 @@ TEST(CacheHistoryCheckpointTest, HybridThinkingChatReusesTheHistory) {
   fs::remove(cacheFile);
 }
 
+namespace {
+
+std::string partsCatalogue() {
+  std::string system = "Answer from this parts catalogue.\n";
+  for (int i = 0; i < 60; ++i) {
+    system += "Part " + std::to_string(1000 + i) + " is a bracket rated for " +
+              std::to_string(10 + i) + " kilograms.\n";
+  }
+  return system;
+}
+
+} // namespace
+
 // Keyless requests that share only a long system prompt: before shared-prefix
 // checkpoints every one of them re-prefilled it on a hybrid model.
 TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
@@ -1897,11 +1910,7 @@ TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
       dynamic_cast<TextLlmContext*>(LlamaModelTestPeer::llmContext(*model));
   ASSERT_NE(text, nullptr);
 
-  std::string system = "Answer from this parts catalogue.\n";
-  for (int i = 0; i < 60; ++i) {
-    system += "Part " + std::to_string(1000 + i) + " is a bracket rated for " +
-              std::to_string(10 + i) + " kilograms.\n";
-  }
+  const std::string system = partsCatalogue();
   const auto ask = [&](const std::string& question) {
     LlamaModel::Prompt prompt;
     prompt.input = chatInput({{"system", system}, {"user", question}});
@@ -1912,10 +1921,64 @@ TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
   ASSERT_FALSE(ask("Which part is rated for 40 kilograms?").empty());
   EXPECT_EQ(text->sharedPrefixCheckpointCountForTesting(), 1u);
 
-  ASSERT_FALSE(ask("What is part 1007 rated for?").empty());
+  const std::string reused = ask("What is part 1007 rated for?");
+  ASSERT_FALSE(reused.empty());
   EXPECT_GE(text->lastCacheReuseForTesting(), 256u)
       << "the third request re-prefilled the shared system prompt";
   EXPECT_EQ(text->sharedPrefixCheckpointCountForTesting(), 1u);
+
+  model.reset();
+  model = loadHybridChatModel(modelPath, nullptr);
+  ASSERT_TRUE(model->isLoaded());
+  EXPECT_EQ(reused, ask("What is part 1007 rated for?"))
+      << "the answer from the checkpoint differs from a cold run";
+}
+
+// A prompt that ends in an assistant message takes no end-of-history
+// checkpoint, so the shared-prefix one is the newest when the file is saved.
+// It stays out of the file: read back, it would count as the conversation's.
+TEST(CachePrefixCheckpointTest, HybridSharedPrefixStaysOutOfTheCacheFile) {
+  const test_common::TestModelPath modelPath = hybridModelPath();
+  if (!modelPath.found()) {
+    GTEST_SKIP() << modelPath.missingMessage();
+  }
+  const fs::path cacheFile = "shared_prefix_checkpoint_cache.bin";
+  fs::remove(cacheFile);
+  const std::string system = partsCatalogue();
+  const auto contextOf = [](LlamaModel& model) {
+    return dynamic_cast<TextLlmContext*>(LlamaModelTestPeer::llmContext(model));
+  };
+  LlamaModel::Prompt keyed;
+  keyed.input = chatInput(
+      {{"system", system},
+       {"user", "Which part is rated for 40 kilograms?"},
+       {"assistant", "The part rated for 40 kilograms is"}});
+  keyed.cacheKey = cacheFile.string();
+  {
+    auto model = loadHybridChatModel(modelPath, nullptr);
+    ASSERT_TRUE(model->isLoaded());
+    LlamaModel::Prompt first;
+    first.input = chatInput(
+        {{"system", system},
+         {"user", "Which part is rated for 12 kilograms?"}});
+    ASSERT_FALSE(model->processPrompt(first).empty());
+    ASSERT_FALSE(model->processPrompt(keyed).empty());
+    ASSERT_EQ(contextOf(*model)->sharedPrefixCheckpointCountForTesting(), 1u);
+    model->saveCache(cacheFile.string());
+  }
+
+  auto model = loadHybridChatModel(modelPath, nullptr);
+  ASSERT_TRUE(model->isLoaded());
+  ASSERT_FALSE(model->processPrompt(keyed).empty());
+  const TextLlmContext* text = contextOf(*model);
+  ASSERT_NE(text, nullptr);
+  EXPECT_EQ(
+      text->cacheCheckpointCountForTesting(),
+      text->sharedPrefixCheckpointCountForTesting())
+      << "the file brought the shared-prefix checkpoint back unmarked";
+
+  model.reset();
+  fs::remove(cacheFile);
 }
 
 namespace {
@@ -4717,19 +4780,6 @@ bool visionModelsFound(const std::string& model, const std::string& mmproj) {
 
 } // namespace
 
-namespace {
-
-std::string partsCatalogue() {
-  std::string system = "Answer from this parts catalogue.\n";
-  for (int i = 0; i < 60; ++i) {
-    system += "Part " + std::to_string(1000 + i) + " is a bracket rated for " +
-              std::to_string(10 + i) + " kilograms.\n";
-  }
-  return system;
-}
-
-} // namespace
-
 // A model loaded with its projection runs every request through the vision
 // context, text-only ones included: keyless requests that share a long system
 // prompt reuse it there too.
@@ -4754,10 +4804,17 @@ TEST(CachePrefixCheckpointTest, HybridVisionContextReusesASharedSystemPrompt) {
   ASSERT_FALSE(ask("Which part is rated for 40 kilograms?").empty());
   EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
 
-  ASSERT_FALSE(ask("What is part 1007 rated for?").empty());
+  const std::string reused = ask("What is part 1007 rated for?");
+  ASSERT_FALSE(reused.empty());
   EXPECT_GE(mtmd.lastCacheReuseForTesting(), 256u)
       << "the third request re-prefilled the shared system prompt";
   EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
+
+  model.reset();
+  model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
+  ASSERT_TRUE(model->isLoaded());
+  EXPECT_EQ(reused, ask("What is part 1007 rated for?"))
+      << "the answer from the checkpoint differs from a cold run";
 }
 
 // Image questions that share only the system prompt: the mark sits before the
@@ -4788,11 +4845,18 @@ TEST(CachePrefixCheckpointTest, HybridImageRequestsReuseASharedSystemPrompt) {
   ASSERT_FALSE(ask("news-paper.jpg", K_ANIMAL).empty());
   EXPECT_EQ(mtmd.sharedPrefixCheckpointCountForTesting(), 1u);
 
-  ASSERT_FALSE(ask("elephant.jpg", K_COLOUR).empty());
+  const std::string reused = ask("elephant.jpg", K_COLOUR);
+  ASSERT_FALSE(reused.empty());
   EXPECT_GE(mtmd.lastCacheReuseForTesting(), 256u)
       << "the third request re-prefilled the shared system prompt";
   EXPECT_GT(mtmd.getVisionEncodeTiles(), 0)
       << "the image after the shared prefix was not encoded";
+
+  model.reset();
+  model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
+  ASSERT_TRUE(model->isLoaded());
+  EXPECT_EQ(reused, ask("elephant.jpg", K_COLOUR))
+      << "the answer from the checkpoint differs from a cold run";
 }
 
 // A new key with the same image starts from the conversation set aside and

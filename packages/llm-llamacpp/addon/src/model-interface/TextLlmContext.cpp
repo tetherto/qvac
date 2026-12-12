@@ -39,22 +39,6 @@ using namespace qvac_lib_inference_addon_llama::utils;
 
 namespace {
 
-// Below this a recurrent-state snapshot costs more than the prefill it saves.
-constexpr size_t MIN_PREFIX_CHECKPOINT_ENTRIES = 256;
-
-// End of the last control token in (from, to], where a chat message starts; 0
-// when there is none.
-size_t lastMessageStart(
-    const llama_vocab* vocab, const std::vector<llama_token>& tokens,
-    size_t from, size_t to) {
-  for (size_t i = to; i > from; --i) {
-    if (llama_vocab_is_control(vocab, tokens[i - 1])) {
-      return i;
-    }
-  }
-  return 0;
-}
-
 bool isFileInitialized(const std::filesystem::path& path) {
   std::error_code errorCode;
   const auto size = std::filesystem::file_size(path, errorCode);
@@ -1791,11 +1775,11 @@ std::vector<llama_token> TextLlmContext::reconcilePrompt(
     // Checkpoint the re-decoded shared prefix at a message start, which
     // prompts that differ inside the next message (other questions) share.
     if (cacheCheckpointPolicy_.maxCount > 0) {
-      const size_t messageStart =
-          lastMessageStart(modelCtx_.vocab, fullPrompt, reuse, reuseTarget);
-      if (messageStart >= reuse + MIN_PREFIX_CHECKPOINT_ENTRIES) {
+      const size_t messageStart = cache::lastMessageStart(
+          modelCtx_.vocab, pendingPromptLedger_, reuse, reuseTarget);
+      if (messageStart >= reuse + cache::MIN_PREFIX_CHECKPOINT_ENTRIES) {
         prefixCheckpointEntries_ = messageStart;
-      } else if (reuseTarget >= reuse + MIN_PREFIX_CHECKPOINT_ENTRIES) {
+      } else if (reuseTarget >= reuse + cache::MIN_PREFIX_CHECKPOINT_ENTRIES) {
         prefixCheckpointEntries_ = reuseTarget;
       }
     }

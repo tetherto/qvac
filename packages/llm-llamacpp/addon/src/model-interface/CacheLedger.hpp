@@ -173,6 +173,24 @@ struct Checkpoint {
 };
 using Checkpoints = std::deque<Checkpoint>;
 
+// Below this a recurrent-state snapshot costs more than the prefill it saves.
+inline constexpr size_t MIN_PREFIX_CHECKPOINT_ENTRIES = 256;
+
+// End of the last control-token entry in (from, to], where a chat message
+// starts; 0 when there is none.
+inline size_t lastMessageStart(
+    const llama_vocab* vocab, const Ledger& ledger, size_t from, size_t to) {
+  for (size_t i = to; i > from; --i) {
+    const Entry& entry = ledger.entries[i - 1];
+    if (entry.kind == EntryKind::Token &&
+        llama_vocab_is_control(
+            vocab, static_cast<llama_token>(entry.identity))) {
+      return i;
+    }
+  }
+  return 0;
+}
+
 // Appends `checkpoint` and evicts from the oldest end until both limits of
 // `policy` hold: total payload bytes (measured by `bytesOf`) within
 // `maxBytes` when set, then count within `maxCount`. The newest checkpoint of
