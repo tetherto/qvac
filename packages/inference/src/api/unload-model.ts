@@ -1,4 +1,4 @@
-import { type UnloadModelRequest, type UnloadModelParams } from '@/schemas/index'
+import { type UnloadModelRequest, type UnloadModelParams, type RPCOptions } from '@/schemas/index'
 import { send, close } from '@/dispatch'
 import { stopLoggingStreamForModel } from '@/api/logging-stream-registry'
 import { InvalidResponseError, ModelUnloadFailedError } from '@/errors/index'
@@ -19,16 +19,17 @@ const logger = getAppLogger()
  * @param params.modelId - The unique identifier of the model to unload
  * @param params.clearStorage - Whether to clear the storage for the model
  * @param params.autoClose - Override the runtime-default auto-close behavior
+ * @param rpcOptions - `sessionId` releases that session's lease instead of the owner's.
  * @throws {QvacErrorBase} When the response type is invalid or when the unload operation fails
  */
-export async function unloadModel(params: UnloadModelParams) {
+export async function unloadModel(params: UnloadModelParams, rpcOptions?: RPCOptions) {
   const request: UnloadModelRequest = {
     type: 'unloadModel',
     modelId: params.modelId,
     clearStorage: params.clearStorage ?? false
   }
 
-  const response = await send(request)
+  const response = await send(request, rpcOptions)
   if (response.type !== 'unloadModel') {
     throw new InvalidResponseError('unloadModel')
   }
