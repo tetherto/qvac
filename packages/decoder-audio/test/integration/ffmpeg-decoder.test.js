@@ -453,19 +453,48 @@ async function decodeFile(filePath, config = {}) {
   await decoder.load()
   try {
     const response = decoder.run(fs.createReadStream(filePath), { retainOutput: false })
-    let bytes = 0
+    const chunks = []
     response.onUpdate(({ outputArray }) => {
-      bytes += outputArray.length
+      chunks.push(outputArray)
     })
     await response.await()
-    return { bytes, codecName: response.stats.codecName }
+    const pcm = Buffer.concat(chunks)
+    return { pcm, bytes: pcm.length, codecName: response.stats.codecName }
   } finally {
     await decoder.unload()
   }
 }
 
+// Milliseconds of 16 kHz s16le PCM that are not silent, in 5 ms windows.
+function loudMs(pcm) {
+  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2)
+  let loud = 0
+  for (let start = 0; start + 80 <= samples.length; start += 80) {
+    if (samples.subarray(start, start + 80).some((sample) => Math.abs(sample) > 700)) loud += 5
+  }
+  return loud
+}
+
 // Each fixture is 2 s of example/sample.mp3 in a container with a second stream.
 const TWO_SECONDS_S16LE = 2 * 16000 * 2
+
+// Each fixture is one second long and starts with a 500 ms tone, so a decoder
+// that drops the start of a recording shortens both.
+test('FFmpegDecoder - keeps the start of a recording', { skip: isMobile }, async (t) => {
+  for (const [name, codec] of [
+    ['onset.mp3', 'mp3'],
+    ['onset.m4a', 'aac'],
+    ['onset-opus.ogg', 'opus'],
+    ['onset-vorbis.ogg', 'vorbis']
+  ]) {
+    const { pcm, codecName } = await decodeFile(fixture(name))
+    const lengthMs = pcm.length / 32
+    const toneMs = loudMs(pcm)
+    t.is(codecName, codec, `${name} decodes its ${codec} stream`)
+    t.ok(Math.abs(lengthMs - 1000) <= 10, `${name} lasts one second (${lengthMs} ms)`)
+    t.ok(Math.abs(toneMs - 500) <= 10, `${name} keeps its 500 ms tone (${toneMs} ms)`)
+  }
+})
 
 test('FFmpegDecoder - decodes the audio of files with cover art', { skip: isMobile }, async (t) => {
   for (const [name, codec] of [

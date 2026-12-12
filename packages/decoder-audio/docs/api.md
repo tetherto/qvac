@@ -92,4 +92,4 @@ The `@qvac/decoder-audio/constants` subpath exports two lists of file extensions
 
 - `run()` reads the whole input stream into memory, then decodes it. `maxDecodedBytes` limits the decoded output, not the input.
 - Output is always mono, whatever the channel layout of the input.
-- For MP3, Vorbis, Opus and AAC input, the decoder skips the start of the output (400, 400, 150 and 300 ms) to remove encoder-delay artifacts.
+- The output starts where the recording starts. FFmpeg removes the encoder delay that MP3, MP4 and Ogg files declare; a file that declares none, such as raw AAC (ADTS), keeps it as a few tens of milliseconds of near silence.

@@ -134,8 +134,10 @@ class FFmpegDecoder {
     config;
     logger;
     isLoaded;
-    samplesSkipped;
-    totalSkipSamples;
+    /** @deprecated Always 0: the decoder drops no samples. */
+    samplesSkipped = 0;
+    /** @deprecated Always 0: the decoder drops no samples. */
+    totalSkipSamples = 0;
     _job;
     _runtimeStats;
     _activeRun = null;
@@ -155,9 +157,6 @@ class FFmpegDecoder {
         this.logger = new QvacLogger(logger ?? undefined);
         this.isLoaded = false;
         this._job = (0, infer_base_1.createJobHandler)({ cancel: () => this._cancelCurrent() });
-        // Encoder delay handling
-        this.samplesSkipped = 0;
-        this.totalSkipSamples = 0;
         // Runtime stats
         this._resetStats();
     }
@@ -251,8 +250,6 @@ class FFmpegDecoder {
             rejectWait,
             cancellation,
             waitForConsumer: options.waitForConsumer ?? (() => Promise.resolve()),
-            samplesSkipped: 0,
-            totalSkipSamples: 0,
         };
         this._activeRun = run;
         this._runtimeStats = run.stats;
@@ -333,25 +330,9 @@ class FFmpegDecoder {
                 const samples = new ffmpegRuntime.Samples();
                 samples.fill(output);
                 const count = resampler.convert(raw, output);
-                // Handle encoder delay by skipping initial samples
-                if (run.samplesSkipped < run.totalSkipSamples) {
-                    const samplesToSkip = Math.min(count, run.totalSkipSamples - run.samplesSkipped);
-                    run.samplesSkipped += samplesToSkip;
-                    if (this._activeRun === run)
-                        this.samplesSkipped = run.samplesSkipped;
-                    if (samplesToSkip >= count)
-                        continue; // Skip entire frame
-                    // Skip partial frame
-                    const skipBytes = OUTPUT_FORMAT_BYTE_LENGTH * samplesToSkip * output.channelLayout.nbChannels;
-                    const length = OUTPUT_FORMAT_BYTE_LENGTH * (count - samplesToSkip) * output.channelLayout.nbChannels;
-                    const chunk = Buffer.from(samples.data.subarray(skipBytes, skipBytes + length));
-                    await this._emitDecodedChunk(chunk, count - samplesToSkip, run);
-                }
-                else {
-                    const length = OUTPUT_FORMAT_BYTE_LENGTH * count * output.channelLayout.nbChannels;
-                    const chunk = Buffer.from(samples.data.subarray(0, length));
-                    await this._emitDecodedChunk(chunk, count, run);
-                }
+                const length = OUTPUT_FORMAT_BYTE_LENGTH * count * output.channelLayout.nbChannels;
+                const chunk = Buffer.from(samples.data.subarray(0, length));
+                await this._emitDecodedChunk(chunk, count, run);
             }
             finally {
                 output.destroy();
@@ -394,24 +375,6 @@ class FFmpegDecoder {
             resampler = new ffmpegRuntime.Resampler(stream.codecParameters.sampleRate, stream.codecParameters.channelLayout, stream.codecParameters.format, OUTPUT_SAMPLE_RATE, OUTPUT_CHANNEL_LAYOUT, OUTPUT_FORMAT);
             decoder = stream.decoder();
             decoder.open();
-            // Auto-detect encoder delay: lossy codecs need ~400ms skipped to remove artifacts
-            const codecName = stream.codec.name.toLowerCase();
-            const SKIP_MS = {
-                mp3: 400,
-                vorbis: 400,
-                opus: 150,
-                aac: 300,
-            };
-            const skipMs = SKIP_MS[codecName] || 0;
-            run.samplesSkipped = 0;
-            run.totalSkipSamples = Math.floor((OUTPUT_SAMPLE_RATE * skipMs) / 1000);
-            if (this._activeRun === run) {
-                this.samplesSkipped = 0;
-                this.totalSkipSamples = run.totalSkipSamples;
-            }
-            if (run.totalSkipSamples > 0) {
-                this.logger.info(`[FFmpegDecoder] Skipping ${skipMs}ms (${run.totalSkipSamples} samples) for ${codecName} to remove encoder artifacts`);
-            }
             await this._processPacket(format, packet, raw, decoder, resampler, stream.index, run);
             const output = new ffmpegRuntime.Frame();
             try {

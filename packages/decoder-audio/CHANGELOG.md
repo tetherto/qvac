@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is still decoded as given, and one with no matching stream, negative
   included, still fails with `STREAM_INDEX_OUT_OF_BOUNDS`.
 
+- The start of MP3, AAC, Opus and Vorbis recordings is no longer cut. The
+  decoder dropped the first 400 ms of MP3 and Vorbis, 300 ms of AAC and 150 ms
+  of Opus output as encoder delay, but FFmpeg has already removed that delay,
+  so a recording that starts with speech lost its first word. `samplesSkipped`
+  and `totalSkipSamples` on `FFmpegDecoder` are deprecated and always 0.
+
 ### Changed
 
 - The README is now a short overview in the structure shared by the speech
