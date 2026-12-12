@@ -24,6 +24,7 @@ export type RequestKind =
   | 'embeddings'
   | 'imageEmbedding'
   | 'stereoDepth'
+  | 'instanceSegmentation'
   | 'decision'
   | 'rerank'
   | 'transcribe'
@@ -145,6 +146,13 @@ function installDefaultPolicies(r: RequestRegistry): void {
   // RGB pair is about 134 MB, so 8 waiting requests hold about 1.1 GB.
   r.policy({
     kind: 'stereoDepth',
+    maxConcurrentPerModel: 1,
+    onOverflow: 'queue',
+    maxQueueDepthPerModel: 8
+  })
+  // The segmentation addon runs one inference at a time per model.
+  r.policy({
+    kind: 'instanceSegmentation',
     maxConcurrentPerModel: 1,
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8

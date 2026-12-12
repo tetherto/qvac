@@ -149,6 +149,12 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         partialOperations: []
       },
       { id: 'image-upscaling', version: 1, operations: ['upscaleStream'], partialOperations: [] },
+      {
+        id: 'instance-segmentation',
+        version: 1,
+        operations: ['segmentImage'],
+        partialOperations: []
+      },
       { id: 'ocr', version: 1, operations: ['ocrStream'], partialOperations: [] },
       { id: 'reranking', version: 1, operations: ['rerank'], partialOperations: [] },
       {

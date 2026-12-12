@@ -24,6 +24,8 @@ MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](
 
 [`estimateDisparity()`](/sdk/reference/api#estimatedisparity) behaves the same way per BridgeDepth model, without the batch step. Use `cancel({ modelId, kind: "stereoDepth" })` for all matching calls. See [Stereo depth](/sdk/ai-capabilities/stereo-depth#cancellation).
 
+[`segmentImage()`](/sdk/ai-capabilities/instance-segmentation#cancellation) has the same cancellation behavior per RTMDet-Ins-m model. Use `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls.
+
 **Image generation** supports hard cancellation through `cancel({ modelId, kind: "diffusion" })`. It interrupts the active native job and suppresses subsequent output. The run's `outputs` and `stats` promises reject with `InferenceCancelledError`, and `progressStream` throws the same error. Image and video generation admit one request per model; concurrent calls reject with `RequestRejectedByPolicyError`. After cancelling an image generation, await the original run's settlement before starting another call.
 
 **Broad cancel by `modelId`** additionally covers NMT `translate()`, `textToSpeech()`, `ocr()`, and `upscale()`. These accept `cancel({ modelId })`, and `ocr()` and `upscale()` also `cancel({ requestId })`, but their addons cannot interrupt mid-decode — the in-flight call stops yielding when `signal.aborted` flips on the next yield point, and the C++ work runs to completion in the background.

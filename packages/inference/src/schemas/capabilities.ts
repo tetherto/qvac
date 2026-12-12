@@ -91,6 +91,7 @@ export const CAPABILITY_CONTRACTS = Object.freeze({
   textToSpeech: contract('text-to-speech', ['textToSpeech'], ['textToSpeechStream']),
   ocr: contract('ocr', ['ocrStream']),
   stereoDepthEstimation: contract('stereo-depth-estimation', ['estimateDisparity']),
+  instanceSegmentation: contract('instance-segmentation', ['segmentImage']),
   imageGeneration: contract('image-generation', ['diffusionStream']),
   imageUpscaling: contract('image-upscaling', ['upscaleStream']),
   videoGeneration: contract('video-generation', ['videoStream']),

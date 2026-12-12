@@ -59,6 +59,7 @@ export {
   audioUnderstand,
   classify,
   estimateDisparity,
+  segmentImage,
   decide,
   rerank,
   video,

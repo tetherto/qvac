@@ -31,6 +31,7 @@ const cancelKindSchema = z
     'embeddings',
     'imageEmbedding',
     'stereoDepth',
+    'instanceSegmentation',
     'decision',
     'rerank',
     'transcribe',

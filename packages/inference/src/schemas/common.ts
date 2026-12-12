@@ -149,6 +149,10 @@ import {
   estimateDisparityRequestSchema,
   estimateDisparityResponseSchema
 } from '@/schemas/stereo-depth'
+import {
+  segmentImageRequestSchema,
+  segmentImageResponseSchema
+} from '@/schemas/instance-segmentation'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -216,6 +220,7 @@ export const requestSchema = z.union([
   stateRequestSchema,
   classifyRequestSchema,
   estimateDisparityRequestSchema,
+  segmentImageRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -280,6 +285,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   stateResponseSchema,
   classifyResponseSchema,
   estimateDisparityResponseSchema,
+  segmentImageResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])

@@ -1,6 +1,7 @@
 export { llmPlugin } from '@/plugins/builtin/llamacpp-completion/plugin'
 export { imageEmbeddingPlugin } from '@/plugins/builtin/ggml-image-embedding/plugin'
 export { stereoDepthPlugin } from '@/plugins/builtin/ggml-stereo-depth/plugin'
+export { instanceSegmentationPlugin } from '@/plugins/builtin/ggml-instance-segmentation/plugin'
 export { embeddingsPlugin } from '@/plugins/builtin/llamacpp-embedding/plugin'
 export { decisionPlugin } from '@/plugins/builtin/llamacpp-decision/plugin'
 export { rerankPlugin } from '@/plugins/builtin/llamacpp-rerank/plugin'

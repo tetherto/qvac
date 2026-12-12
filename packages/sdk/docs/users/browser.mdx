@@ -73,6 +73,7 @@ When `close()` starts, calls still running reject with `WorkerShutdownError`, an
 
 ## Limitations
 
+- Instance segmentation with RTMDet-Ins-m requires the native worker.
 - `assessModelFit` returns `unknown`, with a `reason` that depends on the source and the device. Treat it as "can't say", not as "does not fit".
 - Finetuning is much slower in a browser than natively.
 - The worker reads each media file, an image or audio clip, into memory, so one over 512 MiB is refused with `RequestValidationFailedError`.

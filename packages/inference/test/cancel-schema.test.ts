@@ -12,6 +12,7 @@ const ALL_REQUEST_KINDS: Record<RequestKind, true> = {
   embeddings: true,
   imageEmbedding: true,
   stereoDepth: true,
+  instanceSegmentation: true,
   decision: true,
   rerank: true,
   transcribe: true,
