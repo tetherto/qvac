@@ -1,0 +1,718 @@
+{
+  "scope": "Opt-in shared llama-server LLM compatibility validation",
+  "status": "in-progress",
+  "provenance": {
+    "qvacBase": "8764429a18d300a2274bdd4fb6e61e6ecb74b547",
+    "qvacBranch": "poc/llama-server-shared-lib",
+    "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
+    "fabricBranch": "poc/llama-server-service",
+    "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
+    "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+    "fabricPortVersion": "12429.1.0",
+    "fabricArchiveSha512": "ff9a914afd4605c16c81eb7692e5d5119d674065e1912dd65145c07e66f3cd14601bce6c4523e4465ae82d80612c26ce4ccff54d54c45253b8b646fd4029ee6f"
+  },
+  "baseline": {
+    "llm": "0.77.0",
+    "fabric": "0.36.1",
+    "source": "Exact published npm packages, installed into an isolated consumer"
+  },
+  "developmentChecks": [
+    {
+      "name": "Native C ABI conformance including QLDG save/restore and truncated-file recovery",
+      "status": "passed",
+      "backend": "generic CPU",
+      "model": "stories260K.gguf"
+    },
+    {
+      "name": "Thin addon conformance",
+      "status": "passed",
+      "tests": 4,
+      "assertions": 22,
+      "backend": "packaged CPU"
+    },
+    {
+      "name": "Unchanged Linux CPU CI failure reproduction",
+      "status": "passed",
+      "suites": {
+        "continuous-batching": {
+          "tests": 19,
+          "assertions": 194
+        },
+        "model-loading": {
+          "tests": 5,
+          "assertions": 7
+        }
+      }
+    },
+    {
+      "name": "GPU compatibility suites",
+      "status": "passed",
+      "suites": [
+        "grammar",
+        "calc-tokens",
+        "cache-state-machine",
+        "api-behavior",
+        "image-elephant",
+        "ordered-media-parts",
+        "fit",
+        "continuous-batching",
+        "tool-calling",
+        "reasoning",
+        "config-parameters",
+        "speculative-decoding",
+        "generation-params",
+        "kv-cache-type-defaults",
+        "prime-system-tools",
+        "multi-instance",
+        "utf8-output"
+      ],
+      "note": "Development consumer; affected cache, speculative, system/tools prefill and batching suites rerun after native fixes. Clean pinned release suite is separate."
+    },
+    {
+      "name": "CUDA LoRA training, progress, adapter save, reload and inference",
+      "status": "passed",
+      "steps": 20,
+      "progressEvents": 24,
+      "comparison": "Exact published baseline and development candidate complete with identical final training statistics"
+    },
+    {
+      "name": "Published cache-file interchange",
+      "status": "passed",
+      "cases": ["text", "hybrid", "image"],
+      "directions": ["published-to-candidate", "candidate-to-published"],
+      "comparison": "Each imported cache reuses tokens and matches the writer implementation reading a copy of the same file"
+    },
+    {
+      "name": "Hybrid disk checkpoints, RAM/key eviction, explicit save, overflow rollback, budget rejection and unload cleanup",
+      "status": "passed",
+      "backend": "CUDA",
+      "note": "The published baseline passes operations but leaves an empty checkpoint directory after unload"
+    },
+    {
+      "name": "Repeated same-version performance comparison",
+      "status": "passed",
+      "pairs": 3,
+      "backend": ["CPU", "CUDA (NVIDIA RTX 5090)", "Vulkan (AMD integrated GPU)"],
+      "note": "Development measurements only. Final release comparison requires five pairs and runtime device/offload evidence."
+    },
+    {
+      "name": "Prefill timing and checkpoint performance regression",
+      "status": "passed",
+      "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+      "backend": "CUDA",
+      "pairs": 5,
+      "workloads": {
+        "textPromptTokens": 805,
+        "hybridPromptTokens": 805,
+        "longPromptTokens": 6181
+      },
+      "gates": "Equal work; median wall/first-token <=110%, generation/prefill TPS >=90% of exact published baseline",
+      "note": "No history checkpoints for isolated keyless requests; one-checkpoint policy skips redundant user-start snapshots; async decode timing waits for synchronization"
+    },
+    {
+      "name": "CPU-aware reasoning test configuration",
+      "status": "passed",
+      "packages": ["published baseline", "development candidate"],
+      "tests": 4,
+      "assertions": 25,
+      "note": "NO_GPU selects CPU and asserts backendDevice=cpu; GPU runs retain Vulkan pin assertion"
+    },
+    {
+      "name": "Affected cache, speculative, prefill, batching and ordered-media suites",
+      "status": "passed",
+      "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+      "suites": {
+        "cache-state-machine": "26/26, 114/114",
+        "speculative-decoding": "56/56, 48/48",
+        "prime-system-tools": "11/11, 82/82",
+        "continuous-batching": "19/19, 249/249",
+        "ordered-media-parts": "1/1, 17/17"
+      }
+    },
+    {
+      "name": "Training completion releases host job before JS await resolves",
+      "status": "passed",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "tests": 2,
+      "assertions": 5,
+      "comparison": "Published baseline and fixed development candidate pass pause/completion immediate-admission tests; both real CUDA training runs have 20 steps,24 progress events,identical final statistics and a 2309216-byte adapter that reloads and generates",
+      "note": "Additive finetune_ex separates progress from terminal collection; host returns the terminal through the scheduler after slot release. Public JS interface unchanged. Empty scheduler trailers now include zero TPS so the unchanged JS mapper consumes them and retires tagged event routes; baseline and candidate both leave zero routes after follow-up inference."
+    }
+  ],
+  "releaseValidation": {
+    "status": "needs-investigation",
+    "requirements": [
+      "Resolve statistics field and isolated-cache occupancy differences",
+      "Resolve every failed installed performance gate; the current six-workload batch is complete",
+      "Preserve all earlier failed release evidence; keep production implementation as default"
+    ],
+    "iterations": [
+      {
+        "status": "passed",
+        "fabricCommit": "158ac0d43a89437da4bccbf21ab14593c097562d",
+        "qvacCommit": "034b554a20bd00d83c62ec1e87bb1bcc3834193b",
+        "checks": [
+          "Actual pinned-overlay CPU/Vulkan/CUDA build",
+          "Four packages through loopback Verdaccio into a fresh consumer/cache",
+          "CPU/CUDA/Vulkan end-to-end inference",
+          "23 installed native payload hashes",
+          "Additional multi-image, image-tile and mmproj placement suites"
+        ],
+        "note": "This iteration predates the latest timing/checkpoint fixes; a fresh release validation is required for the current pin"
+      },
+      {
+        "status": "failed",
+        "qvacCommit": "c4d427091a368e3847c76360a718c50e4aa47b10",
+        "fabricCommit": "52b0cd96a889cda06eb7444c15f4e39ee49725aa",
+        "passed": [
+          "54-minute actual CPU/Vulkan/CUDA overlay build",
+          "Fresh Verdaccio four-package install and matching non-PoC runtime dependency versions",
+          "CPU/CUDA/Vulkan inference and23 native payload hashes",
+          "Conformance4tests/22assertions on each fixture",
+          "25 installed suites:240tests/1163assertions",
+          "Six cache interchange directions and hybrid disk policy"
+        ],
+        "failure": "Immediate inference after completed finetune returned RUN_BUSY on candidate; same probe passed baseline",
+        "fix": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d"
+      }
+    ],
+    "currentIteration": {
+      "qvacCommit": "35a17cf4dfe6bece93f594a5f55d194b5ddc82f7",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "status": "needs-investigation",
+      "packages": {
+        "llm": "0.77.0-poc.35a17cf4d",
+        "fabric": "0.36.1-poc.35a17cf4d"
+      },
+      "build": "Actual pinned-overlay CPU/Vulkan/full production CUDA architecture build; no private SDK archive replacement",
+      "install": "Four packages through loopback Verdaccio into a fresh consumer/cache; registry stopped after install; no public publication",
+      "passed": [
+        "CPU/CUDA/Vulkan streamed inference and cache save/discard",
+        "23 installed native payload hashes; one shared ggml-base provider",
+        "Both conformance fixtures:4tests/22assertions each",
+        "25 installed capability suites:241tests/1167assertions",
+        "Six text/hybrid/image cache exchange directions",
+        "Hybrid disk/RAM policy,overflow rollback,budget rejection and cleanup",
+        "Baseline and installed CUDA training:20steps,24progress events,identical final statistics;2309216-byte adapters reload and generate in separate model instances",
+        "Training completion admits immediate inference and retires event routes"
+      ],
+      "baseline": {
+        "llm": "0.77.0",
+        "fabric": "0.36.1",
+        "source": "Exact published packages with matching other runtime dependency versions; only fixtures/helpers staged"
+      },
+      "performance": [
+        {
+          "workload": "text",
+          "status": "passed",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cpu",
+              "wallRatio": 1.000245941957698,
+              "firstTokenRatio": 1.0033034450212364,
+              "generationRatio": 0.9931926831664268,
+              "prefillRatio": 0.9962269265079579,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "cuda",
+              "wallRatio": 1.0329218106995885,
+              "firstTokenRatio": 1.0294117647058822,
+              "generationRatio": 1.0121858682125977,
+              "prefillRatio": 0.9547557412226636,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "vulkan",
+              "wallRatio": 1.0019612115929397,
+              "firstTokenRatio": 0.9995138551288284,
+              "generationRatio": 0.9813948578209487,
+              "prefillRatio": 1.000811272476843,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        },
+        {
+          "workload": "hybrid",
+          "status": "needs-investigation",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cpu",
+              "wallRatio": 0.9888500218627022,
+              "firstTokenRatio": 0.9850926672038679,
+              "generationRatio": 1.0106333493715802,
+              "prefillRatio": 1.0155384372844127,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "cuda",
+              "wallRatio": 1.0321428571428573,
+              "firstTokenRatio": 1,
+              "generationRatio": 1.0289951613106014,
+              "prefillRatio": 0.8860518930368017,
+              "equalWork": true,
+              "comparable": false
+            },
+            {
+              "backend": "vulkan",
+              "wallRatio": 0.9947411003236246,
+              "firstTokenRatio": 1.0028074115665357,
+              "generationRatio": 0.9983031916553377,
+              "prefillRatio": 0.9971156460088246,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        },
+        {
+          "workload": "vision",
+          "status": "passed",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cpu",
+              "wallRatio": 1.00316236020054,
+              "firstTokenRatio": 0.9949699964701729,
+              "generationRatio": 0.9777202635498453,
+              "prefillRatio": 1.004930395969123,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "cuda",
+              "wallRatio": 1.0185758513931888,
+              "firstTokenRatio": 1.0223214285714286,
+              "generationRatio": 0.9811058370394502,
+              "prefillRatio": 0.9929889207185314,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "vulkan",
+              "wallRatio": 0.7036247334754797,
+              "firstTokenRatio": 0.661144578313253,
+              "generationRatio": 0.9922765114546821,
+              "prefillRatio": 1.5151426410315003,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        },
+        {
+          "workload": "long-prefill",
+          "status": "passed",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cuda",
+              "wallRatio": 0.9859550561797753,
+              "firstTokenRatio": 0.9801324503311258,
+              "generationRatio": 1.0402580804476218,
+              "prefillRatio": 1.0187667500507065,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        },
+        {
+          "workload": "cached-text",
+          "status": "needs-investigation",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cpu",
+              "wallRatio": 0.9969957081545064,
+              "firstTokenRatio": 0.9954441913439636,
+              "generationRatio": 0.9959780488892958,
+              "prefillRatio": 1.0063797914855848,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "cuda",
+              "wallRatio": 1.0342857142857143,
+              "firstTokenRatio": 1.125,
+              "generationRatio": 0.9576709777958047,
+              "prefillRatio": 0.9581152357746885,
+              "equalWork": true,
+              "comparable": false
+            },
+            {
+              "backend": "vulkan",
+              "wallRatio": 1.0112576391122547,
+              "firstTokenRatio": 0.9720853858784894,
+              "generationRatio": 0.9721861990240477,
+              "prefillRatio": 1.029943276403695,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        },
+        {
+          "workload": "cached-hybrid",
+          "status": "needs-investigation",
+          "pairs": 5,
+          "gates": "Equal measured work; median wall/observed first-token <=110%, generation/native prefill TPS >=90% of baseline",
+          "backends": [
+            {
+              "backend": "cpu",
+              "wallRatio": 0.9879807692307693,
+              "firstTokenRatio": 0.97265625,
+              "generationRatio": 0.9970679161482695,
+              "prefillRatio": 1.0158437310131967,
+              "equalWork": true,
+              "comparable": true
+            },
+            {
+              "backend": "cuda",
+              "wallRatio": 0.9712918660287081,
+              "firstTokenRatio": 0.7272727272727273,
+              "generationRatio": 0.9939289323102802,
+              "prefillRatio": 0.8455317863954228,
+              "equalWork": true,
+              "comparable": false
+            },
+            {
+              "backend": "vulkan",
+              "wallRatio": 0.9935950988582567,
+              "firstTokenRatio": 0.9520958083832335,
+              "generationRatio": 0.99255617704785,
+              "prefillRatio": 0.9927923649473991,
+              "equalWork": true,
+              "comparable": true
+            }
+          ]
+        }
+      ],
+      "statisticsGaps": {
+        "source": "Final installed cold text and named cached text performance samples; raw package/API results preserved",
+        "missingCandidateFields": ["toolDefinitionsDropped"],
+        "toolDefinitionsDropped": {
+          "baseline": 0,
+          "candidatePresent": false
+        },
+        "isolatedKeylessCacheTokens": {
+          "baseline": 0,
+          "candidate": 932
+        },
+        "status": "remaining-stats-parity-work; not a production parity claim",
+        "namedCachedFollowupCacheTokens": {
+          "cpu": {
+            "baseline": {
+              "CacheTokens": 1080,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            },
+            "candidate": {
+              "CacheTokens": 1079,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            }
+          },
+          "cuda": {
+            "baseline": {
+              "CacheTokens": 1080,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            },
+            "candidate": {
+              "CacheTokens": 1079,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            }
+          },
+          "vulkan": {
+            "baseline": {
+              "CacheTokens": 1080,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            },
+            "candidate": {
+              "CacheTokens": 1079,
+              "promptTokens": 151,
+              "generatedTokens": 128
+            }
+          }
+        }
+      },
+      "note": "No full capability/statistics/performance parity or production cutover claim",
+      "performancePhase": {
+        "status": "failed",
+        "completedWorkloads": 6,
+        "backendComparisons": 16,
+        "passedBackendComparisons": 13,
+        "failedBackendComparisons": 3,
+        "note": "All wall and generation-speed gates pass. Failed CUDA gates are cold-hybrid prefill,cached-hybrid prefill,and cached-text first-token latency."
+      },
+      "openPerformanceInvestigation": "Hybrid CUDA prefill TPS ratio0.886 with equal805prompt/128generated tokens; observed first-token40ms on both and wall ratio1.032. Context queue timing boundary needs instrumentation; cause is not established. Cached-hybrid CUDA prefill ratio0.846 with first-token16vs22ms; cached-text CUDA first-token9vs8ms misses the gate. Do not weaken thresholds or claim full parity."
+    }
+  },
+  "ci": {
+    "status": "in-progress-with-failure",
+    "capabilitySuites": [
+      "grammar",
+      "calc-tokens",
+      "cache-state-machine",
+      "api-behavior",
+      "image-elephant",
+      "ordered-media-parts",
+      "fit",
+      "continuous-batching",
+      "tool-calling",
+      "reasoning",
+      "config-parameters",
+      "speculative-decoding",
+      "generation-params",
+      "kv-cache-type-defaults",
+      "prime-system-tools",
+      "multi-instance",
+      "utf8-output"
+    ],
+    "previousRun": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/48376339612",
+      "qvacCommit": "c4d427091a368e3847c76360a718c50e4aa47b10",
+      "poc": "Passed conformance and17 compatibility suites",
+      "production": "All platform builds and test lanes passed; workflow successful",
+      "conclusion": "success"
+    },
+    "currentRun": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/48396610104",
+      "qvacCommit": "35a17cf4dfe6bece93f594a5f55d194b5ddc82f7",
+      "status": "in_progress",
+      "failure": {
+        "job": "cpp-tests / fabric win32-x64",
+        "url": "https://github.com/tetherto/qvac/actions/runs/48396610104/job/148653854221",
+        "stage": "vcpkg dependency resolution before compilation",
+        "message": "spirv-headers does not exist",
+        "scope": "Registry manifest and boundary-regressions runner unchanged from QVAC base; no claim that current workflow is green"
+      }
+    },
+    "native": {
+      "server": "https://github.com/tetherto/qvac-fabric-llm.cpp/actions/runs/48391159833",
+      "serverConclusion": "success",
+      "vulkan": "https://github.com/tetherto/qvac-fabric-llm.cpp/actions/runs/48391160537",
+      "vulkanStatus": "completed",
+      "vulkanConclusion": "success",
+      "note": "Repository-wide editorconfig violations are in untouched files; no relaxed check or unrelated cleanup"
+    }
+  },
+  "cutoverGates": [
+    "No remaining capability-test regressions",
+    "Complete per-request statistics parity",
+    "Cache-file interoperability and extended checkpoint/RAM policy parity",
+    "Comparable same-version performance",
+    "Supported desktop and mobile targets and cooperative Wasm driver",
+    "SDK and HTTP integration validation"
+  ],
+  "baselineLimitations": [
+    {
+      "name": "Opt-in extended KV cache thinking-history comparisons",
+      "published": "Three cached/cold exact-output assertions fail",
+      "candidate": "Same three assertions fail; other 109 assertions pass, including hybrid edits, tool-loop reuse, media, rollback, RAM, cancellation and cache recovery"
+    },
+    {
+      "name": "Truncated cache file",
+      "published": "Native assertion aborts the process",
+      "candidate": "Returns an error and subsequent inference recovers"
+    },
+    {
+      "name": "Sharded Qwen3 IQ1_S optimized CPU warm repeat",
+      "published": "First cold and cached repeat outputs differ",
+      "candidate": "Same repeat instability; generic CPU diagnostic is stable. This fixture is not a passing strict-repeat gate."
+    },
+    {
+      "name": "Published speculative suite teardown",
+      "published": "Assertions finish but one baseline process hangs during teardown and was stopped",
+      "candidate": "Suite exits successfully"
+    }
+  ],
+  "androidValidation": {
+    "date": "2026-12-11",
+    "status": "cpu-functional-validation-passed; performance-and-gpu-gates-open",
+    "device": {
+      "model": "Pixel 10 Pro XL",
+      "platform": "android-arm64",
+      "api": 37,
+      "gpu": "PowerVR D-Series DXT-48-1536 MC1",
+      "pageSizeBytes": 4096
+    },
+    "scope": "Headless Bare over ADB; not APK/React Native lifecycle, UI or foreground performance validation",
+    "source": {
+      "qvacCommit": "be1352d2c321aaf47530e194a3e1fea4007ef7df",
+      "qvacPatch": "PoC CMake SDK header lookup uses NO_DEFAULT_PATH and NO_CMAKE_FIND_ROOT_PATH",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "fabricRepinRequired": false
+    },
+    "runtime": {
+      "bare": "1.38.0",
+      "uv": "1.53.0",
+      "v8": "15.7.112.12",
+      "cxxRuntime": "NDK 29 shared C++ runtime supplied as a headless test fixture"
+    },
+    "baseline": {
+      "llm": "0.77.0",
+      "fabric": "0.36.1",
+      "android": "0.36.1",
+      "source": "Exact published packages; other runtime dependencies match; only fixtures/test helpers added"
+    },
+    "candidate": {
+      "llm": "0.77.0-poc.android.be1352d2c.locked.1",
+      "fabric": "0.36.1-poc.android.be1352d2c.locked.1",
+      "android": "0.36.1-poc.android.be1352d2c.locked.1"
+    },
+    "build": {
+      "toolchain": "Repository lock: bare-make 2.1.1, cmake-toolchains 2.1.2, LLVM 23.1.4",
+      "ndk": "29.0.14206865",
+      "workers": 4,
+      "overlay": "Clean source rebuild of pinned overlay with production Android features; CPU variants, Vulkan, OpenCL and RPC retained",
+      "optimization": "Verified -O3 in ggml-cpu, llama-context, server-context and ggml-vulkan compiler commands",
+      "addon": "Only server-binding.cpp; imports Fabric service; no llama_decode definitions; public JS byte-identical to published 0.77.0",
+      "crossPlatformCheck": "Fresh Linux PoC configure also passes the SDK header lookup fix",
+      "excludedDevelopmentBuild": "Initial global toolchain drift omitted -O3; rebuilt with repository lock. Initial measurements are not release-parity evidence"
+    },
+    "packaging": {
+      "method": "Production Android stageSlice; three prerelease packages published only to loopback Verdaccio and installed into a fresh consumer/cache with normal peer resolution",
+      "manifestNote": "Staged prerelease mobile peer pinned to exact prerelease because the released semver range excludes prereleases; production package manifests unchanged",
+      "nativePayloadHashesVerifiedOnDevice": 15,
+      "sharedGgmlBaseProviders": 1,
+      "registryStopped": true,
+      "publicPublication": false
+    },
+    "functional": {
+      "cpuStreamingTokenCountUnload": "passed",
+      "conformance": {
+        "models": ["stories260K", "Qwen3-0.6B-Q8_0"],
+        "testsPerModel": 4,
+        "assertionsPerModel": 22,
+        "note": "Unchanged PoC fixture; its prototype chat-template alias is not supported by the published baseline, so this is candidate conformance, not a matching baseline test"
+      },
+      "unchangedIntegrationSuites": {
+        "calc-tokens": {
+          "status": "passed",
+          "tests": 5,
+          "assertions": 26,
+          "existingAndroidSkips": 0,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        },
+        "cache-state-machine": {
+          "status": "passed",
+          "tests": 26,
+          "assertions": 114,
+          "existingAndroidSkips": 0,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        },
+        "continuous-batching": {
+          "status": "passed",
+          "tests": 19,
+          "assertions": 5,
+          "existingAndroidSkips": 18,
+          "baseline": "Same unchanged suite passes on exact published packages"
+        }
+      },
+      "matchedBaselineAndCandidate": [
+        "GBNF grammar",
+        "JSON Schema",
+        "required tool call",
+        "no-output prefill",
+        "two-ID ordered batch streaming",
+        "targeted cancellation while peer completes",
+        "Qwen3.5-0.8B image recognition from ordered path and byte-array input: elephant, positive vision encoding counters"
+      ]
+    },
+    "performance": {
+      "textCpu": {
+        "status": "needs-investigation",
+        "pairs": 5,
+        "backend": "Android CPU",
+        "method": "Alternating fresh processes; one warmup and one isolated cold-prefill request; equal work; wall/first-token <=110%, native generation/prefill TPS >=90%",
+        "baseline": {
+          "wallMs": 19508,
+          "firstTokenMs": 12031,
+          "generationTps": 16.981151284648153,
+          "prefillTps": 67.30125248943466,
+          "promptTokens": [805],
+          "generatedTokens": [128]
+        },
+        "candidate": {
+          "wallMs": 20805,
+          "firstTokenMs": 11994,
+          "generationTps": 14.412372942733061,
+          "prefillTps": 67.73337048992514,
+          "promptTokens": [805],
+          "generatedTokens": [128]
+        },
+        "ratios": {
+          "wallMs": 1.0664855443920442,
+          "firstTokenMs": 0.996924611420497,
+          "generationTps": 0.8487276687631067,
+          "prefillTps": 1.006420653175189
+        },
+        "equalWork": true,
+        "dispersion": {
+          "baseline": {
+            "wallMadMs": 1185,
+            "wallMinMs": 13560,
+            "wallMaxMs": 27638
+          },
+          "app-locked": {
+            "wallMadMs": 1723,
+            "wallMinMs": 13318,
+            "wallMaxMs": 27420
+          }
+        }
+      },
+      "imageCpu": {
+        "status": "passed",
+        "pairs": 5,
+        "backend": "Android CPU image input",
+        "method": "Alternating fresh processes; one warmup and one isolated cold-prefill request; equal work; wall/first-token <=110%, native generation/prefill TPS >=90%",
+        "baseline": {
+          "wallMs": 31732,
+          "firstTokenMs": 23962,
+          "generationTps": 16.417689580254,
+          "prefillTps": 44.20596908751472,
+          "promptTokens": [1054],
+          "generatedTokens": [128]
+        },
+        "candidate": {
+          "wallMs": 30821,
+          "firstTokenMs": 22905,
+          "generationTps": 16.18149985685106,
+          "prefillTps": 46.29452515411268,
+          "promptTokens": [1054],
+          "generatedTokens": [128]
+        },
+        "ratios": {
+          "wallMs": 0.9712908105382579,
+          "firstTokenMs": 0.9558884901093397,
+          "generationTps": 0.9856137051289476,
+          "prefillTps": 1.0472460192528126
+        },
+        "equalWork": true
+      }
+    },
+    "gpu": {
+      "status": "blocked-by-published-baseline-failure; no parity claim",
+      "defaultVulkan": "Both exact published baseline and optimized candidate select PowerVR, offload 29/29 layers, and abort at ggml-vulkan.cpp:1710: result.block_cols % result.subgroup_size == 0",
+      "flashAttentionOffDiagnostic": "Candidate controlled generation passes with actual GPU offload; baseline fails with Unexpected empty grammar stack. This is pipeline evidence only, not GPU quality or performance parity"
+    },
+    "incompleteCoverage": [
+      "GPU-configured ordered-media baseline suite forced to CPU reached 10 passing assertions before the 900-second diagnostic limit; its source timeout is 1800 seconds. Incomplete, not a demonstrated engine regression; no test assertions changed",
+      "Full Android integration matrix, training, speculative decoding and APK lifecycle are not validated by this run",
+      "No service validation on iOS, other Android GPUs or 16 KiB page devices"
+    ],
+    "evidence": "Local android-20261211 artifact directory: locked build/package provenance and native hashes, raw PID-scoped phone logs, functional JSON, and all ten samples for each performance workload",
+    "conclusion": "Shared service works on Android CPU including images. Text generation throughput misses the unchanged 90% gate; GPU and full capability/platform parity remain open. Existing statistics and Linux CUDA gates remain open."
+  }
+}

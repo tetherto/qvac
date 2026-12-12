@@ -19,6 +19,29 @@ if(BUILD_FUZZING AND NOT BUILD_TESTING)
   return()
 endif()
 
+# llama / ggml / mtmd / libcommon runtime is the shared @qvac/fabric prebuild
+# (dynamically linked, loaded once per process); sets qvac_fabric_target.
+qvac_addon_use_fabric()
+
+option(QVAC_LLM_SERVER_POC "Build the thin wrapper over Fabric's server service" OFF)
+if(QVAC_LLM_SERVER_POC)
+  if(BUILD_TESTING OR BUILD_FUZZING OR BUILD_CLI)
+    message(FATAL_ERROR "Use the server PoC conformance test; legacy engine tests build the old engine")
+  endif()
+  # The cross-built Fabric SDK is outside the target sysroot.
+  find_path(QVAC_SERVER_INCLUDE_DIR qvac-server.h
+    PATHS "${qvac-fabric_DIR}/../../../include/llama/server-context"
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  add_bare_module(inference-addon-llama EXPORTS)
+  target_sources(${inference-addon-llama} PRIVATE addon/src/js-interface/server-binding.cpp)
+  target_include_directories(${inference-addon-llama} PRIVATE
+    "${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}" "${QVAC_SERVER_INCLUDE_DIR}"
+    "${PROJECT_SOURCE_DIR}/addon/src")
+  qvac_addon_link_fabric(${inference-addon-llama} ${qvac_fabric_target})
+  qvac_addon_finalize(${inference-addon-llama})
+  return()
+endif()
+
 # Required to call llama.cpp's `json_schema_to_grammar()` for per-request
 # JSON-Schema → GBNF conversion. The function lives in libcommon inside the
 # shared runtime but takes a `nlohmann::ordered_json`, so we need the full
@@ -29,9 +52,6 @@ find_package(nlohmann_json CONFIG REQUIRED)
 # request intake: `processBatch` callers enqueue, the worker dequeues.
 find_package(unofficial-concurrentqueue CONFIG REQUIRED)
 
-# llama / ggml / mtmd / libcommon runtime is the shared @qvac/fabric prebuild
-# (dynamically linked, loaded once per process); sets qvac_fabric_target.
-qvac_addon_use_fabric()
 
 if(NOT BUILD_FUZZING)
 add_bare_module(inference-addon-llama EXPORTS)

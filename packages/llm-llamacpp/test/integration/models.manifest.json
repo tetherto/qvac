@@ -6,7 +6,11 @@
         "https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories260K.gguf"
       ],
       "sha256": "270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d",
-      "bytes": 1185376
+      "bytes": 1185376,
+      "targets": [
+        "test:integration",
+        "test:backend"
+      ]
     },
     "Qwen3-0.6B-Q8_0.gguf": {
       "urls": [
@@ -20,7 +24,11 @@
         "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_0.gguf"
       ],
       "sha256": "c876f159707a4e4f70e045106c69db15bfc935a4981706fd4f65c6e7ea1e81c5",
-      "bytes": 1056782912
+      "bytes": 1056782912,
+      "targets": [
+        "test:integration",
+        "test:backend"
+      ]
     },
     "Qwen3.5-0.8B-Q8_0.gguf": {
       "urls": [
