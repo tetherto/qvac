@@ -14,6 +14,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Added
+
+- The optional conversation build supports GPU inference for speech recognition,
+  language generation, and speech synthesis.
+- The conversation binding accepts a speaking pace for Supertonic replies.
+- Live conversation hosts can list devices, request input levels, and record
+  accepted microphone turns and synthesized replies as WAV files.
+
 ### Changed
 
 - ASR source installs omit the decoder package from npm. The decoding examples

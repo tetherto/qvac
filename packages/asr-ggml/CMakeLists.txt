@@ -27,7 +27,15 @@ qvac_addon_fuzz_only_return()
 
 qvac_addon_use_fabric()
 
-qvac_addon_speech_engines(whisper parakeet)
+option(ASR_BUILD_CONVERSATION "Build the experimental native conversation binding" OFF)
+if(ASR_BUILD_CONVERSATION)
+  qvac_addon_speech_engines(
+    SOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/conversation-source.json"
+    whisper parakeet tts conversation
+  )
+else()
+  qvac_addon_speech_engines(whisper parakeet)
+endif()
 
 # Define _DEBUG for debug builds
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -79,6 +87,27 @@ target_link_libraries(
 )
 
 qvac_addon_link_fabric(${asr-ggml} ${qvac_fabric_target})
+if(ASR_BUILD_CONVERSATION)
+  get_target_property(conversation_source qvac-conversation SOURCE_DIR)
+  target_sources(${asr-ggml} PRIVATE
+    addon/src/js-interface/ConversationBinding.cpp
+    addon/src/model-interface/LiveConversation.cpp
+    "${conversation_source}/app/events.cpp"
+    "${conversation_source}/app/startup.cpp"
+  )
+  target_compile_definitions(${asr-ggml} PRIVATE QVAC_ASR_CONVERSATION)
+  option(ASR_CONVERSATION_TEST_HOOKS "Build deterministic conversation test fixtures" OFF)
+  if(ASR_CONVERSATION_TEST_HOOKS)
+    target_sources(${asr-ggml} PRIVATE addon/tests/LiveConversationFixture.cpp)
+    target_compile_definitions(${asr-ggml} PRIVATE QVAC_ASR_CONVERSATION_TEST_HOOKS)
+  endif()
+  target_link_libraries(${asr-ggml} PRIVATE
+    qvac-conversation-adapters
+    qvac-conversation-audio
+    qvac-conversation-live-input
+    qvac-conversation-speech-classifier
+  )
+endif()
 qvac_addon_finalize(${asr-ggml})
 
 if(WIN32)
