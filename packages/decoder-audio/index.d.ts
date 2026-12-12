@@ -65,7 +65,9 @@ declare class FFmpegDecoder {
     config: ResolvedConfig;
     logger: QvacLogger;
     isLoaded: boolean;
+    /** @deprecated Always 0: the decoder drops no samples. */
     samplesSkipped: number;
+    /** @deprecated Always 0: the decoder drops no samples. */
     totalSkipSamples: number;
     private readonly _job;
     private _runtimeStats;
