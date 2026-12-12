@@ -433,6 +433,10 @@ void MtmdLlmContext::tokenizeChat(
   }
   applyReasoningEffort(
       reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  // See TextLlmContext::tokenizeChat.
+  if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
+    inputs.json_schema = *renderOverrides_.jsonSchema;
+  }
 
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
