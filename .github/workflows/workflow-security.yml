@@ -127,7 +127,7 @@ jobs:
       ENFORCE: ${{ github.event.inputs.enforce || 'false' }}
     steps:
       - name: Checkout
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           # Read-only audit: no git operations after checkout (comments go through
           # the github-script token), so don't leave the token in .git/config.
@@ -375,7 +375,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout
-        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        uses: tetherto/qvac-actions/checkout@342190a4e25a97f70169424e81ab149fd447aace # 0.7.0
         with:
           # Full history so a PR / push can be diffed against its base for the
           # changed-file set.
@@ -427,7 +427,7 @@ jobs:
         # mode. "Publish agent findings" and "Report agent outcome" downgrade any
         # failure to a warning.
         continue-on-error: true
-        uses: anthropics/claude-code-action@44423bdec74b97d67543eb16c110546762c110b2 # v1.0.181
+        uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Pass the workflow token so the action never tries to mint a Claude
