@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `coreml-ffn`, `coreml-ffn-cache` and `coreml-ffn-min-tokens` are typed and
+  documented load options. With the matching `qvac-fabric`, Qwen3.5 batches of
+  32 or more tokens (64 on 0.8B) run part of each FFN through Core ML, which
+  includes decode steps under `parallel` with that many active sequences: on a
+  MacBook Air M4, decoding 32 sequences rose 13% on 2B and 20% on 4B, and 64
+  sequences 32% on 2B (docs/continuous-batching.md).
+
 ### Fixed
 
 - A `ctx_size: 0` load starts from the model's trained context and, when that

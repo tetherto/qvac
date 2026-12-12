@@ -295,6 +295,31 @@ declare namespace LlmLlamacpp {
         /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
         openclCacheDir?: string;
         /**
+         * Pass `''` to run part of each FFN through a Core ML sidecar on Apple
+         * Silicon (macOS and iOS) while Metal runs the rest. Supported for
+         * Qwen3.5-0.8B/2B/4B/9B and Qwen3.8-27B; other models, builds and
+         * contexts log a warning and run on Metal. On Qwen3.5, every batch of 32
+         * or more tokens (64 on 0.8B) uses it. That includes decode steps under
+         * `parallel` with that many active sequences, so continuous batching gains
+         * as well as prompt processing. Qwen3.8-27B uses it for batches of 256 or
+         * more tokens. The first load exports and compiles the programs into
+         * `coreml-ffn-cache`; later loads reuse them.
+         */
+        "coreml-ffn"?: string;
+        /**
+         * Writable directory for the compiled Core ML FFN programs, private to the
+         * app: programs already in it are loaded without verification. Defaults to
+         * `$LLAMA_CACHE/coreml-ffn`, else `~/Library/Caches/llama.cpp/coreml-ffn`.
+         */
+        "coreml-ffn-cache"?: string;
+        /**
+         * Smallest batch, in tokens, that runs part of its FFN through Core ML,
+         * `2` to `512`. Defaults to 32 on Qwen3.5-2B/4B/9B, 64 on 0.8B and 256
+         * otherwise. With `parallel`, it is also the number of active sequences
+         * from which decode steps use Core ML.
+         */
+        "coreml-ffn-min-tokens"?: NumericLike;
+        /**
          * Reasoning channel budget. `-1` (default) leaves the model's reasoning
          * channel on; `0` disables it; any positive integer caps the reasoning
          * channel at that many tokens (the sampler force-emits `</think>` once

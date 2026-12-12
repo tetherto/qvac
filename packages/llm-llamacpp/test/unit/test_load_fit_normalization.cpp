@@ -2104,6 +2104,43 @@ TEST_F(LoadFitNormalizationTest, KvUnifiedIsNotAnOption) {
   }
 }
 
+// The Core ML FFN options pass through to fabric, which applies them when it
+// creates the context; the batch threshold also decides batched decode.
+TEST_F(LoadFitNormalizationTest, CoremlFfnOptionsReachFabric) {
+  auto config = baseConfig();
+  config["coreml-ffn"] = "";
+  config["coreml-ffn-cache"] = "/tmp/coreml-ffn";
+  config["coreml-ffn-min-tokens"] = "48";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "none"}));
+  EXPECT_TRUE(result.params.coreml_ffn);
+  EXPECT_EQ(result.params.coreml_ffn_cache, "/tmp/coreml-ffn");
+  EXPECT_EQ(result.params.coreml_ffn_min_tokens, 48);
+}
+
+TEST_F(LoadFitNormalizationTest, CoremlFfnMinTokensOutOfRangeIsRejected) {
+  for (const std::string value : {"1", "513"}) {
+    auto config = baseConfig();
+    config["coreml-ffn-min-tokens"] = value;
+    try {
+      static_cast<void>(lfn::normalizeLoadForFit(
+          "/tmp/model.gguf",
+          std::move(config),
+          metadata_,
+          {},
+          backend({.type = backend_selection::GPU, .name = "none"})));
+      FAIL() << value << " must be rejected";
+    } catch (const qvac_errors::StatusError& error) {
+      EXPECT_THAT(error.what(), ::testing::HasSubstr("coreml-ffn-min-tokens"))
+          << value;
+    }
+  }
+}
+
 TEST_F(LoadFitNormalizationTest, UnknownBooleanValueIsRejected) {
   auto config = baseConfig();
   config["kv-offload"] = "maybe";
