@@ -1,3 +1,4 @@
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
@@ -10,6 +11,7 @@
 
 #include "handlers/GenerationParamHandlers.hpp"
 #include "model-interface/GenerationParamsApply.hpp"
+#include "model-interface/TokenLogprobs.hpp"
 #include "utils/ChatTemplateUtils.hpp"
 
 using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
@@ -82,6 +84,46 @@ TEST(GenerationParamsApplyTest, EmptyNativeReasoningEffortIsUnset) {
   effort = "low";
   applyGenerationParamHandlers(source, params);
   EXPECT_EQ(params.reasoning_effort, "low");
+}
+
+TEST(
+    GenerationParamsApplyTest,
+    ContinueFinalMessageRefusesAnOutputGrammarOrDemandedCall) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  std::string constraint;
+  bool continueFinal = true;
+  const GenerationParamSource source{
+      .number = [](const char*) { return std::nullopt; },
+      .string =
+          [&constraint](std::string_view key) -> std::optional<std::string> {
+        if (key != constraint) {
+          return std::nullopt;
+        }
+        if (key == "tool_choice") {
+          return "required";
+        }
+        return key == "grammar" ? R"(root ::= "a")" : R"({"type":"object"})";
+      },
+      .boolean = [&continueFinal](std::string_view key) -> std::optional<bool> {
+        if (key == "continue_final_message") {
+          return continueFinal;
+        }
+        return std::nullopt;
+      }};
+  for (const char* key : {"grammar", "json_schema", "tool_choice"}) {
+    constraint = key;
+    GenerationParams params;
+    EXPECT_THROW(
+        applyGenerationParamHandlers(source, params), qvac_errors::StatusError)
+        << key;
+  }
+  continueFinal = false;
+  constraint = "json_schema";
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_TRUE(params.json_schema.has_value());
 }
 
 TEST(TemplateDerivedSamplingTest, ToolGrammarTaggedAsToolCalls) {
@@ -807,4 +849,75 @@ TEST(
         << "grammar type " << static_cast<int>(type)
         << " admits the thinking prefix and must keep it";
   }
+}
+
+TEST(GenerationParamsApplyTest, TopLogprobsAcceptsOneToFiftyOnly) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  double value = 0;
+  const GenerationParamSource source{
+      .number = [&value](std::string_view key) -> std::optional<double> {
+        if (key == "top_logprobs") {
+          return value;
+        }
+        return std::nullopt;
+      },
+      .string = [](const char*) { return std::nullopt; },
+      .boolean = [](const char*) { return std::nullopt; }};
+  for (const double bad : {0.0, 51.0, 2.5, -1.0}) {
+    value = bad;
+    GenerationParams params;
+    EXPECT_THROW(
+        applyGenerationParamHandlers(source, params), qvac_errors::StatusError)
+        << bad;
+  }
+  value = 50;
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_EQ(params.top_logprobs, 50);
+  EXPECT_FALSE(params.hasOverrides());
+}
+
+TEST(TokenLogprobsTest, LogSoftmaxOverWholeVocabSortedBestFirst) {
+  const std::vector<float> logits = {1.0F, 3.0F, 2.0F, 3.0F, -1.0F};
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 2, 3, [](int32_t id) {
+        return "t" + std::to_string(id);
+      });
+
+  double norm = 0;
+  for (const float logit : logits) {
+    norm += std::exp(logit);
+  }
+  const double logNorm = std::log(norm);
+  ASSERT_EQ(out.top.size(), 3U);
+  EXPECT_EQ(out.top[0].id, 1);
+  EXPECT_EQ(out.top[1].id, 3);
+  EXPECT_EQ(out.top[2].id, 2);
+  EXPECT_EQ(out.top[2].text, "t2");
+  EXPECT_NEAR(out.top[0].logprob, 3.0 - logNorm, 1e-6);
+  EXPECT_NEAR(out.top[2].logprob, 2.0 - logNorm, 1e-6);
+  EXPECT_EQ(out.token.id, 2);
+  EXPECT_NEAR(out.token.logprob, 2.0 - logNorm, 1e-6);
+
+  const TokenLogprobs all = computeTokenLogprobs(
+      logits.data(),
+      static_cast<int32_t>(logits.size()),
+      0,
+      static_cast<int>(logits.size()),
+      [](int32_t) { return std::string{}; });
+  double total = 0;
+  for (const TokenLogprob& entry : all.top) {
+    total += std::exp(entry.logprob);
+  }
+  EXPECT_NEAR(total, 1.0, 1e-6);
+}
+
+TEST(TokenLogprobsTest, TopKIsCappedAtTheVocabSize) {
+  const std::vector<float> logits = {0.0F, 0.0F};
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), 2, 0, 50, [](int32_t) { return std::string{}; });
+  ASSERT_EQ(out.top.size(), 2U);
+  EXPECT_NEAR(out.top[0].logprob, std::log(0.5), 1e-6);
 }

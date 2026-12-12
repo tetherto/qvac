@@ -364,6 +364,9 @@ void TextLlmContext::tokenizeChat(
   }
   applyReasoningEffort(
       reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  const std::string continuation = renderOverrides_.continueFinalMessage
+                                       ? continueFinalMessage(inputs)
+                                       : std::string{};
 
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
@@ -382,6 +385,9 @@ void TextLlmContext::tokenizeChat(
           : std::nullopt;
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    appendContinuation(rendered, continuation);
+  }
   prompt = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
@@ -1256,6 +1262,8 @@ SequenceStepResult TextLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }

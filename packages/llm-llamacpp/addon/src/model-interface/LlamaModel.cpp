@@ -1175,6 +1175,18 @@ void LlamaModel::cancelById(qvac_lib_inference_addon_cpp::JobId id) const {
   liveJobs_.cancel(id);
 }
 
+void LlamaModel::rejectSpeculativeLogprobs(
+    const Prompt& prompt, const LlmContext& context) {
+  if (prompt.generationParams.top_logprobs.has_value() &&
+      context.getSpeculative() != nullptr) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "generationParams.top_logprobs is not supported with speculative "
+        "decoding");
+  }
+}
+
 LlamaModel::ResolvedPrompt
 LlamaModel::resolveChatAndTools(const Prompt& prompt) {
   ResolvedPrompt resolved;
@@ -1276,6 +1288,8 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
   // Prompt media (both hoisted byte buffers and inline paths) is loaded by
   // resolveChatAndTools in prompt-marker order; see computeMediaLoadOrder.
   std::string out;
+  // Before the cache session is resolved, so a refusal leaves it untouched.
+  rejectSpeculativeLogprobs(prompt, *state_->llmContext_);
   ResolvedPrompt resolved = resolveChatAndTools(prompt);
   state_->llmContext_->setCacheReconciliationEnabled(
       state_->cacheManager_.has_value() &&
@@ -1339,6 +1353,9 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
   // next request's prompt render.
   state_->llmContext_->setRenderOverrides(
       renderOverridesFrom(prompt.generationParams));
+  state_->llmContext_->setTokenLogprobs(
+      prompt.generationParams.top_logprobs.value_or(0),
+      prompt.logprobsCallback);
 
   try {
     // Labelled: `restore()` rebuilds the sampler and is the one guarded
@@ -1346,6 +1363,7 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
     ScopeGuard paramsGuard(
         [&] {
           state_->llmContext_->setRenderOverrides({});
+          state_->llmContext_->setTokenLogprobs(0, {});
           restore();
         },
         "paramsGuard/generationParams-restore");
@@ -1817,6 +1835,7 @@ std::vector<batching::SubmitRequest> LlamaModel::prepareBatchRequests(
           "parallel model: its warmed state would belong to no conversation; "
           "set a cacheKey or load with parallel=1");
     }
+    rejectSpeculativeLogprobs(prompt, *state.llmContext_);
     ParsedPromptPayload parsed = formatPrompt(prompt.input);
     if (parsed.chatMsgs.empty()) {
       throw qvac_errors::StatusError(
@@ -1869,6 +1888,7 @@ std::vector<batching::SubmitRequest> LlamaModel::prepareBatchRequests(
         userCb(piece);
       }
     };
+    sr.streams.onLogprobs = prompt.logprobsCallback;
     sr.streams.onDone =
         [notifySeq, onSeqDone, requestIndex = i](uint32_t seqId) {
           notifySeq(seqId, batching::K_UNKNOWN_ADMISSION_ID);

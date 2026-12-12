@@ -114,3 +114,111 @@ safeTest(
     t.is(defaultTokens, 32, `default run tokens (${defaultTokens}) should be 32`)
   }
 )
+
+const ROUTER_PROMPT = [
+  {
+    role: 'system',
+    content:
+      'Pick the agent that should answer the user. Agents: coding, research, writing. ' +
+      'Reply with JSON like {"agent": "<name>"}.'
+  },
+  { role: 'user', content: 'Fix the null pointer exception in my Java code.' },
+  { role: 'assistant', content: '{"agent": "' }
+]
+
+const ROUTER_PARAMS = {
+  continue_final_message: true,
+  predict: 1,
+  temp: 0,
+  reasoning_budget: 0
+}
+
+async function runWithLogprobs(model, prompt, generationParams) {
+  const response = await model.run(prompt, { generationParams })
+  const events = []
+  response.on('logprobs', (entry) => events.push(entry))
+  const output = await collectResponse(response)
+  return { output, events, kept: response.logprobs }
+}
+
+safeTest(
+  'generationParams | top_logprobs reports the greedy token as the most likely',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t)
+
+    const { output, events } = await runWithLogprobs(model, ROUTER_PROMPT, {
+      ...ROUTER_PARAMS,
+      top_logprobs: 5
+    })
+    t.is(events.length, 1, 'one event for the one generated token')
+    const [entry] = events
+    t.is(entry.topLogprobs.length, 5)
+    t.is(entry.topLogprobs[0].id, entry.id, 'temperature 0 picks the most likely token')
+    t.is(entry.topLogprobs[0].logprob, entry.logprob)
+    t.is(output, entry.text, 'the event names the token the output holds')
+
+    let total = 0
+    for (let i = 0; i < entry.topLogprobs.length; i++) {
+      const { logprob } = entry.topLogprobs[i]
+      t.ok(logprob <= 0, `logprob ${logprob} is at most 0`)
+      if (i > 0) t.ok(logprob <= entry.topLogprobs[i - 1].logprob, 'sorted most likely first')
+      total += Math.exp(logprob)
+    }
+    t.ok(total <= 1 + 1e-5, `top probabilities sum to at most 1 (got ${total})`)
+
+    for (const top of entry.topLogprobs) t.ok(top.text.length > 0, `top token ${top.id} has text`)
+    t.ok(output.startsWith(entry.text), 'the sampled token starts the generated output')
+
+    const late = await model.run(ROUTER_PROMPT, {
+      generationParams: { ...ROUTER_PARAMS, top_logprobs: 5 }
+    })
+    await late.await()
+    // Ids, not values: a cached prompt prefix can shift the logits slightly.
+    const ids = (entries) => entries.map((e) => [e.id, e.topLogprobs.map((top) => top.id)])
+    t.alike(ids(late.logprobs), ids(events), 'read after await(), the response holds the entries')
+
+    const plain = await runWithLogprobs(model, ROUTER_PROMPT, ROUTER_PARAMS)
+    t.is(plain.events.length, 0, 'no logprobs events without top_logprobs')
+    t.is(plain.output, output, 'top_logprobs does not change what is generated')
+  }
+)
+
+safeTest(
+  'generationParams | top_logprobs on a parallel model reports each token of its own run',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t, { parallel: '2' })
+
+    const [first, second] = await Promise.all([
+      runWithLogprobs(model, ROUTER_PROMPT, { ...ROUTER_PARAMS, predict: 3, top_logprobs: 2 }),
+      runWithLogprobs(model, PROMPT, { predict: 2, temp: 0, reasoning_budget: 0, top_logprobs: 1 })
+    ])
+    t.is(first.events.length, 3)
+    t.is(second.events.length, 2)
+    for (const entry of [...first.events, ...second.events]) {
+      t.is(entry.topLogprobs[0].id, entry.id, 'temperature 0 picks the most likely token')
+    }
+    // The event text renders special tokens, so an end-of-turn shows there only.
+    const eventText = first.events.map((entry) => entry.text).join('')
+    t.ok(eventText.startsWith(first.output), `${JSON.stringify(eventText)} holds the output`)
+  }
+)
+
+safeTest(
+  'generationParams | continue_final_message continues the assistant text',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t)
+
+    const continued = await collectResponse(
+      await model.run(ROUTER_PROMPT, {
+        generationParams: { ...ROUTER_PARAMS, predict: 6 }
+      })
+    )
+    t.ok(continued.length > 0, `continued with ${JSON.stringify(continued)}`)
+    t.absent(continued.trimStart().startsWith('{'), 'the reply does not restart the JSON object')
+    t.ok(/^[a-z]/i.test(continued), 'the reply goes on with the agent name')
+    t.absent(continued.includes('"agent"'), 'the prefix is not repeated')
+  }
+)

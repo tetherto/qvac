@@ -433,6 +433,9 @@ void MtmdLlmContext::tokenizeChat(
   }
   applyReasoningEffort(
       reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  const std::string continuation = renderOverrides_.continueFinalMessage
+                                       ? continueFinalMessage(inputs)
+                                       : std::string{};
 
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
@@ -447,6 +450,9 @@ void MtmdLlmContext::tokenizeChat(
   // move out instead of being copied per request.
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    appendContinuation(rendered, continuation);
+  }
   formattedChat = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
@@ -1143,6 +1149,8 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
     const llama_token tokenId =
         common_sampler_sample(smpl_.get(), modelCtx_.lctx, -1);
     common_sampler_accept(smpl_.get(), tokenId, true);
+    reportTokenLogprobs(
+        modelCtx_.lctx, -1, tokenId, topLogprobs_, logprobsCallback_);
     --nRemain;
 
     std::string tokenStr = common_token_to_piece(
@@ -2537,6 +2545,8 @@ SequenceStepResult MtmdLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }

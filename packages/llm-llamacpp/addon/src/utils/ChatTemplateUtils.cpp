@@ -457,6 +457,57 @@ void applyReasoningEffort(
   inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
+std::string continueFinalMessage(common_chat_templates_inputs& inputs) {
+  using qvac_errors::general_error::InvalidArgument;
+  if (inputs.messages.empty() || inputs.messages.back().role != "assistant") {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires the last message "
+        "to be an assistant message");
+  }
+  const common_chat_msg& last = inputs.messages.back();
+  if (!last.tool_calls.empty()) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "with tool_calls");
+  }
+  std::string continuation = last.content;
+  for (const common_chat_msg_content_part& part : last.content_parts) {
+    continuation += part.text;
+  }
+  inputs.messages.pop_back();
+  inputs.add_generation_prompt = true;
+  return continuation;
+}
+
+void appendContinuation(
+    PromptRenderResult& rendered, const std::string& continuation) {
+  // The continued text would land inside the reasoning channel.
+  if (rendered.thinkingForcedOpen) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "while the chat template forces reasoning open; set "
+        "reasoning_budget: 0");
+  }
+  // gpt-oss (Harmony) and Inkling put a channel or content marker here.
+  const std::string_view prompt(rendered.prompt);
+  const std::string_view head =
+      prompt.substr(0, prompt.find_last_not_of(" \t\r\n") + 1);
+  for (const std::string_view header :
+       {"<|start|>assistant", "<|message_model|>"}) {
+    if (head.ends_with(header)) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "generationParams.continue_final_message is not supported by this "
+          "model's chat template, which opens a reply with a channel or "
+          "content marker");
+    }
+  }
+  rendered.prompt += continuation;
+}
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {

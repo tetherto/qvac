@@ -464,6 +464,36 @@ const prompt = await model.calcTokens({
   - Other invalid input, media included, rejects with an error whose `code` is `InvalidArgument` and whose message starts with `calcTokens:`.
   - A conversation the chat template cannot render at all fails as it would in `run()`.
 
+#### Continuing a reply and reading token log-probabilities
+
+`generationParams.continue_final_message: true` leaves the last message, which must be an assistant message, open, so generation continues right after its `content`. `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for each generated token, before its text, with the sampled token and the `k` most likely tokens as `{ id, text, logprob }`. They are computed from the raw logits (log-softmax over the whole vocabulary), before temperature, grammar or any other sampler:
+
+```javascript
+const response = await model.run(
+  [
+    { role: 'user', content: 'Which agent should answer: "fix my Java build"?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ],
+  { generationParams: { continue_final_message: true, top_logprobs: 50, predict: 1, reasoning_budget: 0 } }
+)
+await response.await()
+
+// An option's score: the probability of the top tokens whose text is the start of exactly one option name.
+const options = ['coding', 'research', 'writing']
+const scores = Object.fromEntries(options.map((name) => [name, 0]))
+for (const { text, logprob } of response.logprobs[0].topLogprobs) {
+  const matches = options.filter((name) => text.length > 0 && name.startsWith(text))
+  if (matches.length === 1) scores[matches[0]] += Math.exp(logprob)
+}
+```
+
+This needs options whose names do not share their first token.
+
+Every entry is also emitted live as `response.on('logprobs', cb)`. Events that fire before a listener is attached are not replayed, so read `response.logprobs` when the run may have produced them already.
+
+- `continue_final_message` is rejected when the last message is not an assistant message or carries `tool_calls`, when the chat template forces the reasoning channel open (set `reasoning_budget: 0`), on gpt-oss and Inkling chat templates, which open a reply with a channel or content marker, and together with `grammar`, `json_schema` or a `tool_choice` that demands a call, whose grammar would apply from the start of the reply instead of after the kept text.
+- `top_logprobs` is rejected in a batch `run()` and with speculative decoding.
+
 ### 7. Release Resources
 
 Unload the model when finished:

@@ -12,6 +12,7 @@
 #include <llama.h>
 
 #include "model-interface/LlamaModel.hpp"
+#include "prime_chat_templates.hpp"
 #include "qwen3_chat_template.hpp"
 #include "test_common.hpp"
 #include "utils/ChatTemplateUtils.hpp"
@@ -1410,4 +1411,83 @@ TEST(RendersTokenAsTextTest, RendersPreservedControlTokensOnly) {
   EXPECT_TRUE(rendersTokenAsText(false, preserved, vocab, open));
   EXPECT_FALSE(rendersTokenAsText(false, preserved, vocab, close));
   EXPECT_TRUE(rendersTokenAsText(true, {}, vocab, close));
+}
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageLeavesTheAssistantTurnOpen) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = false;
+  inputs.add_generation_prompt = false;
+  common_chat_msg prefix;
+  prefix.role = "assistant";
+  prefix.content = R"({"agent": ")";
+  inputs.messages.push_back(prefix);
+
+  const std::string continuation = continueFinalMessage(inputs);
+  EXPECT_EQ(continuation, R"({"agent": ")");
+  EXPECT_EQ(inputs.messages.size(), 1U);
+  EXPECT_TRUE(inputs.add_generation_prompt);
+
+  PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  const std::string generationPrompt = rendered.generationPrompt;
+  appendContinuation(rendered, continuation);
+  EXPECT_TRUE(rendered.prompt.ends_with(generationPrompt + continuation))
+      << rendered.prompt;
+  EXPECT_EQ(
+      rendered.prompt.find("<|im_end|>", rendered.prompt.rfind("assistant")),
+      std::string::npos)
+      << rendered.prompt;
+}
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAReplyMarkerTemplate) {
+  for (const std::string header : {"<|start|>assistant", "<|message_model|>"}) {
+    PromptRenderResult rendered;
+    rendered.prompt = "<|start|>user<|message|>Hi<|end|>" + header;
+    EXPECT_THROW(
+        appendContinuation(rendered, R"({"agent": ")"),
+        qvac_errors::StatusError)
+        << header;
+  }
+  PromptRenderResult qwen;
+  qwen.prompt = "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n";
+  appendContinuation(qwen, "{");
+  EXPECT_TRUE(qwen.prompt.ends_with("assistant\n{"));
+}
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageNeedsAnAssistantMessage) {
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_msg call;
+  call.role = "assistant";
+  call.tool_calls = {{"get_weather", R"({"city":"Paris"})", "call_1"}};
+  inputs.messages.push_back(call);
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+}
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAForcedOpenReasoning) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+  for (const bool thinking : {true, false}) {
+    common_chat_templates_inputs inputs = makeQwenInputs();
+    inputs.enable_thinking = thinking;
+    common_chat_msg prefix;
+    prefix.role = "assistant";
+    prefix.content = R"({"agent": ")";
+    inputs.messages.push_back(prefix);
+    const std::string continuation = continueFinalMessage(inputs);
+    PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+    EXPECT_EQ(rendered.thinkingForcedOpen, thinking) << rendered.prompt;
+    if (thinking) {
+      EXPECT_THROW(
+          appendContinuation(rendered, continuation), qvac_errors::StatusError);
+    } else {
+      appendContinuation(rendered, continuation);
+      EXPECT_TRUE(rendered.prompt.ends_with(continuation));
+    }
+  }
 }

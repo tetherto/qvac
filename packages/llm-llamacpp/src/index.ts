@@ -29,6 +29,8 @@ type InferQvacResponseOf<Output> = QvacResponse<Output>;
 type BatchPrompt = LlmLlamacpp.BatchPrompt;
 type BatchResponse = LlmLlamacpp.BatchResponse;
 type CalcTokensInput = LlmLlamacpp.CalcTokensInput;
+type TokenLogprobs = LlmLlamacpp.TokenLogprobs;
+type RunResponse = LlmLlamacpp.RunResponse;
 type FinetuneHandle = LlmLlamacpp.FinetuneHandle;
 type FinetuneOptions = LlmLlamacpp.FinetuneOptions;
 type FinetuneProgressStats = LlmLlamacpp.FinetuneProgressStats;
@@ -64,6 +66,8 @@ interface JobSink {
   finetune?: boolean;
   updateOutput(data: unknown): void;
   updateStats(stats: unknown): void;
+  emit?(event: string, data: unknown): boolean;
+  logprobs?: unknown[];
   ended(result?: unknown): void;
   failed(error: Error): void;
 }
@@ -159,6 +163,15 @@ function promptToAddonMessages(
   const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } =
     normalizeRunOptions(runOptions);
 
+  if (generationParams?.continue_final_message === true) {
+    const turns = prompt.filter((message) => message?.type !== "function");
+    if (turns.at(-1)?.role !== "assistant") {
+      throw new TypeError(
+        "generationParams.continue_final_message requires the last message to be an assistant message",
+      );
+    }
+  }
+
   // Only ever JSON-serialized into the addon's text message: a byte-buffer
   // media part reaches the native side path-less, bound to the hoisted buffer
   // by position, so the wire shape is wider than the public `Message` type.
@@ -232,9 +245,13 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "parallel_tool_calls",
   "reasoning_budget",
   "reasoning_effort",
+  "continue_final_message",
+  "top_logprobs",
 ]);
 
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
@@ -304,6 +321,24 @@ function normalizeGenerationParams(
     );
   }
 
+  if (
+    sanitized.continue_final_message !== undefined &&
+    typeof sanitized.continue_final_message !== "boolean"
+  ) {
+    throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+  }
+
+  if (
+    sanitized.top_logprobs !== undefined &&
+    (!Number.isInteger(sanitized.top_logprobs) ||
+      sanitized.top_logprobs < 1 ||
+      sanitized.top_logprobs > MAX_TOP_LOGPROBS)
+  ) {
+    throw new TypeError(
+      `generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`,
+    );
+  }
+
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
   const hasJsonSchema =
     sanitized.json_schema !== undefined &&
@@ -330,6 +365,14 @@ function normalizeGenerationParams(
     throw new TypeError(
       'generationParams.tool_choice "required" or a function name cannot be combined with ' +
         "generationParams.grammar or generationParams.json_schema",
+    );
+  }
+
+  // The grammar would constrain the continuation from its start, not from after the kept text.
+  if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+    throw new TypeError(
+      "generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+        'generationParams.json_schema or a tool_choice of "required" or a function name',
     );
   }
 
@@ -483,7 +526,7 @@ interface LlmLlamacpp {
    * default for `parallel >= 2`). Use `response.cancel()` to cancel just
    * that call's job or batch group.
    */
-  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
   /**
@@ -620,7 +663,12 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     /// Maps the native-assigned jobId → response for active concurrent requests.
     this._jobSinks = new Map();
     this._batchHandler = new BatchHandler({
-      parsePrompt: promptToAddonMessages,
+      parsePrompt: (prompt, runOptions) => {
+        if (runOptions?.generationParams?.top_logprobs !== undefined) {
+          throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+        }
+        return promptToAddonMessages(prompt, runOptions);
+      },
       cancelHandler: (jobId: number | null) => this.addon?.cancelJob(jobId as number),
       runJob: (items) => (this.addon as LlamaInterface).runJob(items),
     });
@@ -665,12 +713,12 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this.logger.info("Model load completed successfully");
   }
 
-  run(prompt: Message[], runOptions?: RunOptions): Promise<QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   run(
     prompt: Message[] | (Message[] | BatchPrompt)[],
     runOptions?: RunOptions,
-  ): Promise<QvacResponse | BatchResponse> {
+  ): Promise<RunResponse | BatchResponse> {
     if (BatchHandler.isBatchInput(prompt)) {
       if (runOptions !== undefined) {
         throw new TypeError("Batch run options must be set per BatchPrompt item");
@@ -746,7 +794,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   private async _runInternal(
     prompt: Message[],
     runOptions: RunOptions = {},
-  ): Promise<QvacResponse> {
+  ): Promise<RunResponse> {
     if (!this.addon) {
       throw new Error("Addon not initialized. Call load() first.");
     }
@@ -765,9 +813,12 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     const promptMessages = promptToAddonMessages(prompt, runOptions);
 
     let jobId: number | null = null;
-    const response = new QvacResponse({
-      cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
-    });
+    const response: RunResponse = Object.assign(
+      new QvacResponse({
+        cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
+      }),
+      { logprobs: [] as TokenLogprobs[] },
+    );
 
     /// The native addon mints the jobId and hands it back here. Single-threaded
     /// JS guarantees this resolves before any tagged output callback runs, so
@@ -932,6 +983,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
         sink.updateOutput(data);
       } else {
         this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
+      }
+    } else if (eventType === "Logprobs") {
+      if (sink?.logprobs) {
+        sink.logprobs.push(data);
+        sink.emit?.("logprobs", data);
+      } else {
+        this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
       }
     } else if (eventType === "FinetuneProgress") {
       const progress = data as { stats?: FinetuneProgressStats } | null;
@@ -1670,6 +1728,27 @@ namespace LlmLlamacpp {
     tools?: ChatFunctionDefinition[];
   }
 
+  /** One token and its log-probability (natural log). */
+  export interface TokenLogprob {
+    id: number;
+    /** The token's text, special tokens rendered; may be a partial UTF-8 character. */
+    text: string;
+    logprob: number;
+  }
+
+  /**
+   * Emitted as `response.on("logprobs", cb)` for each generated token when
+   * `generationParams.top_logprobs` is set, before that token's text, and
+   * kept in `response.logprobs`.
+   * Computed from the raw logits (log-softmax over the whole vocabulary),
+   * before temperature, grammar or any other sampler.
+   */
+  export interface TokenLogprobs extends TokenLogprob {
+    type: "token_logprobs";
+    /** The `top_logprobs` most likely tokens, most likely first. */
+    topLogprobs: TokenLogprob[];
+  }
+
   export interface GenerationParams {
     temp?: number;
     top_p?: number;
@@ -1733,6 +1812,23 @@ namespace LlmLlamacpp {
      * which levels are supported. Omit to use its default.
      */
     reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+    /**
+     * Leave the last message, which must be an assistant message, open and
+     * generate its continuation right after its `content`, like Hugging
+     * Face's `continue_final_message`. The output holds only the new text.
+     * Rejected when the chat template forces the reasoning channel open (set
+     * `reasoning_budget: 0`), on gpt-oss and Inkling chat templates, on a
+     * message with `tool_calls`, and together with `grammar`, `json_schema`
+     * or a `tool_choice` that demands a call.
+     */
+    continue_final_message?: boolean;
+    /**
+     * Report, for each generated token, the sampled token and this many most
+     * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+     * `TokenLogprobs`). Not supported in a batch `run()` or with
+     * speculative decoding.
+     */
+    top_logprobs?: number;
   }
 
   export interface RunOptions {
@@ -1817,6 +1913,15 @@ namespace LlmLlamacpp {
   export interface BatchResult {
     id: string;
     output: string;
+  }
+
+  /** What a single `run()` resolves to. */
+  export interface RunResponse extends InferQvacResponse {
+    /**
+     * Every `"logprobs"` event of this run so far, in order, so they can be
+     * read after `await()`. Empty without `generationParams.top_logprobs`.
+     */
+    logprobs: TokenLogprobs[];
   }
 
   export interface BatchResponse extends InferQvacResponse {
