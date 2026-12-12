@@ -153,14 +153,6 @@
     {
       "name": "mmproj-visionpsy-nano-460m-q8.gguf",
       "url": "https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs/resolve/4138c5bd6e026d67cebf2dbd2d81c6229c14cdc1/mmproj-visionpsy-nano-460m-q8.gguf"
-    },
-    {
-      "name": "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
-      "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/Qwen3VL-2B-Instruct-Q4_K_M.gguf"
-    },
-    {
-      "name": "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
-      "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
     }
   ],
   "runOrderedMediaPartsTest": [
@@ -241,16 +233,6 @@
     {
       "name": "Llama-3.2-1B-Instruct-Q4_0.gguf",
       "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/067b946cf014b7c697f3654f621d577a3e3afd1c/Llama-3.2-1B-Instruct-Q4_0.gguf"
-    }
-  ],
-  "runOcrLightonTest": [
-    {
-      "name": "LightOnOCR-2-1B-ocr-soup-Q4_K_M.gguf",
-      "url": "https://huggingface.co/noctrex/LightOnOCR-2-1B-ocr-soup-GGUF/resolve/a683d3cac5f26cc2039d117528d3e04e400bad56/LightOnOCR-2-1B-ocr-soup-Q4_K_M.gguf"
-    },
-    {
-      "name": "mmproj-LightOnOCR-2-F16.gguf",
-      "url": "https://huggingface.co/noctrex/LightOnOCR-2-1B-ocr-soup-GGUF/resolve/a683d3cac5f26cc2039d117528d3e04e400bad56/mmproj-F16.gguf"
     }
   ],
   "runOcrUnlimitedTest": [
