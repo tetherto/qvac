@@ -15,7 +15,7 @@ import {
   getShardedModelCacheDir,
   getShardPath,
   checkShardCompleteness,
-  measureChecksum,
+  verifyFile,
   calculatePercentage,
   joinWithinBase
 } from '@/utils/index'
@@ -459,21 +459,20 @@ export async function downloadAndValidateFile(
     // Validate file size
     const stats = await fsPromises.stat(partialPath)
     if (stats.size !== fileSizeToValidate) {
-      throw new ChecksumValidationFailedError(
-        `${path.basename(targetFilePath)}. File size mismatch: expected ${fileSizeToValidate}, got ${stats.size}`
-      )
+      throw new ChecksumValidationFailedError(path.basename(targetFilePath), {
+        expected: `${fileSizeToValidate} bytes`,
+        actual: `${stats.size} bytes`
+      })
     }
 
-    // Validate checksum
-    if (expectedChecksum && expectedChecksum.length === 64) {
-      const checksum = await measureChecksum(partialPath, hooks)
-      if (checksum !== expectedChecksum) {
-        await fsPromises.unlink(partialPath)
-        throw new ChecksumValidationFailedError(
-          `${path.basename(targetFilePath)}. Expected: ${expectedChecksum}. Actual: ${checksum}`
-        )
+    if (expectedChecksum) {
+      try {
+        await verifyFile(partialPath, expectedChecksum, path.basename(targetFilePath), hooks)
+      } catch (error) {
+        await fsPromises.unlink(partialPath).catch(() => {})
+        throw error
       }
-    } else if (!expectedChecksum) {
+    } else {
       logger.warn(`⚠️  No checksum available for validation`)
     }
 

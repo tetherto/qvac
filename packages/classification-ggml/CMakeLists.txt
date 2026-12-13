@@ -50,6 +50,9 @@ if(NOT BUILD_FUZZING)
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
   )
 
   target_sources(

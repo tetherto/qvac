@@ -16,6 +16,7 @@ import os
                 "type": .string("loadModel"),
                 "modelSrc": .string(Models.QWEN3_600M_INST_Q4.src),
                 "modelName": .string("QWEN3_600M_INST_Q4"),
+                "sha256Checksum": .string(Models.QWEN3_600M_INST_Q4.sha256Checksum),
                 "modelType": .string("llamacpp-completion"),
             ]])
     }

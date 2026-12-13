@@ -1134,13 +1134,13 @@ Two generation modes:
 
 ### Endpoints
 
-| Method   | Path                      | Notes                                                                                                                                                                   |
-| -------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/v1/videos`              | Create job → `{ status: "queued" }`                                                                                                                                     |
-| `GET`    | `/v1/videos/{id}`         | Poll status                                                                                                                                                             |
-| `GET`    | `/v1/videos/{id}/content` | Download; defaults to `video/mp4` (lazy ffmpeg transcode + cache). `?format=avi` returns the native MJPG-AVI. `?variant` other than `video` → `501 unsupported_variant` |
-| `GET`    | `/v1/videos`              | Paginated list (`limit` / `order` / `after`)                                                                                                                            |
-| `DELETE` | `/v1/videos/{id}`         | Abort the running job and drop its assets                                                                                                                               |
+| Method   | Path                      | Notes                                                                                                                                                                                                                                             |
+| -------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/v1/videos`              | Create job → `{ status: "queued" }`                                                                                                                                                                                                               |
+| `GET`    | `/v1/videos/{id}`         | Poll status                                                                                                                                                                                                                                       |
+| `GET`    | `/v1/videos/{id}/content` | Download; defaults to `video/mp4` (lazy ffmpeg transcode + cache). `?format=avi` returns the native MJPG-AVI. `?variant` other than `video` → `501 unsupported_variant`. A browser `Origin` outside the CORS allowlist → `403 origin_not_allowed` |
+| `GET`    | `/v1/videos`              | Paginated list (`limit` / `order` / `after`)                                                                                                                                                                                                      |
+| `DELETE` | `/v1/videos/{id}`         | Abort the running job and drop its assets                                                                                                                                                                                                         |
 
 ### Deviations from the OpenAI spec
 

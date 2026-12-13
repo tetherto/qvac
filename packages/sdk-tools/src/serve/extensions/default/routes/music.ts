@@ -374,6 +374,7 @@ function registerJobReads(base: FastifyInstance, route: JobRoute, resource: z.Zo
   app.get(
     `${route.path}/:id/content`,
     {
+      config: { checkOrigin: true },
       schema: {
         params: audioJobIdParam,
         querystring: audioContentQuery,

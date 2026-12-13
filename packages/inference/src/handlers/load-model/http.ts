@@ -49,7 +49,7 @@ import {
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { joinWithinBase } from '@/utils/path-security'
-import { measureChecksum } from '@/utils/checksum'
+import { verifyFile } from '@/utils/checksum'
 import type { DownloadHooks, DownloadSecurityOptions } from '@/handlers/load-model/types'
 
 const logger = getEngineLogger()
@@ -660,7 +660,8 @@ async function downloadVerifyAndPublish(
   requireChecksum: boolean,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
   signal: AbortSignal,
-  hooks?: DownloadHooks
+  hooks?: DownloadHooks,
+  appChecksum?: string
 ): Promise<void> {
   const partialPath = partialDownloadPath(finalPath)
   await fsPromises.unlink(completeMarkerPath(finalPath)).catch(() => {})
@@ -672,7 +673,7 @@ async function downloadVerifyAndPublish(
     progressCallback,
     signal
   )
-  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks)
+  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks, appChecksum)
   // Unchecked sources can end early without an error, so the size must match too.
   const { size } = await fsPromises.stat(partialPath)
   await publishDownload(finalPath)
@@ -710,10 +711,11 @@ export async function downloadHttpFileToPath(options: HttpFileDownloadOptions): 
     )
   }
 
-  const actualChecksum = await measureChecksum(partialPath, options.hooks)
-  if (actualChecksum !== options.expectedChecksum) {
+  try {
+    await verifyFile(partialPath, options.expectedChecksum, options.url, options.hooks)
+  } catch (error) {
     await fsPromises.unlink(partialPath).catch(() => {})
-    throw new ChecksumValidationFailedError(options.url)
+    throw error
   }
   await publishDownload(options.finalPath)
 }
@@ -722,7 +724,8 @@ export async function downloadModelFromHttp(
   url: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   hooks?: DownloadHooks,
-  security?: DownloadSecurityOptions
+  security?: DownloadSecurityOptions,
+  appChecksum?: string
 ) {
   const filename = extractFilenameFromUrl(url)
 
@@ -783,7 +786,8 @@ export async function downloadModelFromHttp(
           requireChecksum,
           ctx.broadcastProgress,
           ctx.signal,
-          hooks
+          hooks,
+          appChecksum
         )
 
         try {
