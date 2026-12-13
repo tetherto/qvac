@@ -721,7 +721,9 @@ func finishCompletion(
         && text.range(of: "^\\s*<think>", options: [.regularExpression, .caseInsensitive]) == nil
     let closedOnly = !calls.isEmpty || promotedAnswer
     // Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
-    let openTail = !channelThinkingOpeners.contains { raw.contains($0) } && raw.replacingOccurrences(
+    let channelFramed = raw.range(of: "^\\s*<think>", options: [.regularExpression, .caseInsensitive]) == nil
+        && channelThinkingOpeners.contains { raw.contains($0) }
+    let openTail = !channelFramed && raw.replacingOccurrences(
         of: "<think>[\\s\\S]*?</think>", with: "", options: [.regularExpression, .caseInsensitive]
     ).range(of: "<think>", options: .caseInsensitive) != nil
     let extracted = assistantReasoning(raw, closedOnly: closedOnly)

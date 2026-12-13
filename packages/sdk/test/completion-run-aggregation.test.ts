@@ -281,6 +281,17 @@ test('buildFinalFromEvents: assistantReasoning leaves out a block left open by c
   )
   t.absent('assistantReasoning' in mentions.final)
 
+  // A think-framed answer that quotes a channel opener is not channel-framed.
+  const quotesOpener = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Gemma uses <|channel>thought.' },
+      { type: 'contentDelta', seq: 1, text: 'Gemma uses <|channel>thought.' },
+      done('<think>Gemma uses <|channel>thought.')
+    ],
+    new Map()
+  )
+  t.absent('assistantReasoning' in quotesOpener.final)
+
   // Gemma 4 frames reasoning in channels: a `<think>` in its call is text.
   const gemma = buildFinalFromEvents(
     [

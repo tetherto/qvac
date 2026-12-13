@@ -240,8 +240,11 @@ def _fold_events(
     )
     closed_only = bool(tool_calls) or promoted_answer
     # Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
+    channel_framed = re.match(r"\s*<think>", full_text, re.IGNORECASE) is None and any(
+        opener in full_text for opener in _CHANNEL_THINKING_OPENERS
+    )
     open_tail = (
-        not any(opener in full_text for opener in _CHANNEL_THINKING_OPENERS)
+        not channel_framed
         and _UNCLOSED_TRAILING_THINK_RE.search(_THINK_BLOCK_RE.sub("", full_text))
         is not None
     )

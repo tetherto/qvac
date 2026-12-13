@@ -69,9 +69,13 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
 const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
 
 // Whether the turn ends inside a `<think>` it never closed. Gemma 4 and Harmony
-// frame reasoning in channels, so a `<think>` in their turns is text.
+// frame reasoning in channels, so a `<think>` in their turns is text; a turn
+// that opens with `<think>` is think-framed even if it quotes a channel opener.
 export function hasOpenThinkTail(content: string): boolean {
-  if (INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))) return false
+  const channelFramed =
+    !/^\s*<think>/i.test(content) &&
+    INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))
+  if (channelFramed) return false
   return UNCLOSED_TRAILING_THINK_RE.test(content.replace(THINK_BLOCK_RE, ''))
 }
 

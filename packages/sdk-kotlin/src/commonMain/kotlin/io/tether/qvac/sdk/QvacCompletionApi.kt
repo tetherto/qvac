@@ -528,7 +528,9 @@ private fun finishCompletion(
     val promotedAnswer = cacheable == "" && text.isNotBlank() && !leadingThinkOpen.containsMatchIn(text)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
     // Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
-    val openTail = channelThinkingOpeners.none { raw.contains(it) } &&
+    val channelFramed = !leadingThinkOpen.containsMatchIn(raw) &&
+        channelThinkingOpeners.any { raw.contains(it) }
+    val openTail = !channelFramed &&
         raw.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
             .contains("<think>", ignoreCase = true)
     val reasoning = thinking?.trim()?.ifEmpty { null }?.takeUnless { closedOnly && openTail }
