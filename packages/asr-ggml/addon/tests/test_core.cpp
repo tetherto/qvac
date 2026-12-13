@@ -1923,3 +1923,25 @@ TEST(WhisperStreamingTimeline, CaptionTagsUseSessionClockTimes) {
   StreamingProcessor::rebaseSliceTranscripts(plain, 10.0, nextId);
   EXPECT_EQ(plain[0].text, "hello");
 }
+
+// With no_timestamps the model reports segment times as 0; moving the slice
+// onto the session clock must keep them 0. Token times still move.
+TEST(WhisperStreamingTimeline, OmittedSegmentTimesStayZero) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::TokenData;
+  using qvac::asrggml::whisper::Transcript;
+
+  std::vector<Transcript> slice(1);
+  slice[0].text = "hello";
+  slice[0].tokens =
+      std::vector<TokenData>{TokenData{"hello", 0.5F, 1.0F, 0.9F}};
+  std::size_t nextId = 0;
+  StreamingProcessor::rebaseSliceTranscripts(
+      slice, 10.0, nextId, {}, false, true);
+
+  EXPECT_FLOAT_EQ(slice[0].start, 0.0F);
+  EXPECT_FLOAT_EQ(slice[0].end, 0.0F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].start, 10.5F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].end, 11.0F);
+  EXPECT_EQ(slice[0].id, 0U);
+}
