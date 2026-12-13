@@ -71,6 +71,7 @@ _CLOSED_THINK_BODY_RE = re.compile(r"<think>(.*?)</think>", re.IGNORECASE | re.D
 _LEADING_THINK_RE = re.compile(
     r"(?:\s*<think>.*?(?:</think>|\Z))+", re.IGNORECASE | re.DOTALL
 )
+_CHANNEL_THINKING_OPENERS = ("<|channel>thought", "<|channel|>analysis<|message|>")
 
 
 def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
@@ -235,11 +236,13 @@ def _fold_events(
     promoted_answer = (
         cacheable == ""
         and content_text.strip() != ""
-        and re.search(r"<think>", content_text, re.IGNORECASE) is None
+        and re.match(r"\s*<think>", content_text, re.IGNORECASE) is None
     )
     closed_only = bool(tool_calls) or promoted_answer
+    # Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
     open_tail = (
-        _UNCLOSED_TRAILING_THINK_RE.search(_THINK_BLOCK_RE.sub("", full_text))
+        not any(opener in full_text for opener in _CHANNEL_THINKING_OPENERS)
+        and _UNCLOSED_TRAILING_THINK_RE.search(_THINK_BLOCK_RE.sub("", full_text))
         is not None
     )
     captured = (thinking_text or "").strip()

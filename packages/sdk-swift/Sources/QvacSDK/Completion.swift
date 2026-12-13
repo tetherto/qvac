@@ -718,9 +718,10 @@ func finishCompletion(
     // holds them too, so only closed raw blocks count then. Without
     // captureThinking the raw blocks are read; the content keeps their tags.
     let promotedAnswer = cacheable == "" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        && text.range(of: "<think>", options: .caseInsensitive) == nil
+        && text.range(of: "^\\s*<think>", options: [.regularExpression, .caseInsensitive]) == nil
     let closedOnly = !calls.isEmpty || promotedAnswer
-    let openTail = raw.replacingOccurrences(
+    // Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
+    let openTail = !channelThinkingOpeners.contains { raw.contains($0) } && raw.replacingOccurrences(
         of: "<think>[\\s\\S]*?</think>", with: "", options: [.regularExpression, .caseInsensitive]
     ).range(of: "<think>", options: .caseInsensitive) != nil
     let extracted = assistantReasoning(raw, closedOnly: closedOnly)
@@ -776,6 +777,7 @@ func cacheableContent(_ raw: String) -> String {
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+private let channelThinkingOpeners = ["<|channel>thought", "<|channel|>analysis<|message|>"]
 private let thinkBody = try! NSRegularExpression(
     pattern: #"<think>([\s\S]*?)(?:</think>|\z)"#, options: [.caseInsensitive])
 private let closedThinkBody = try! NSRegularExpression(

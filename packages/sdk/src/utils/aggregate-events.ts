@@ -120,7 +120,9 @@ export function buildFinalFromEvents(
   // captureThinking the raw blocks are read; the content keeps their tags.
   const madeCalls = attachedToolCalls.length > 0
   const promotedAnswer =
-    cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
+    cacheableAssistantContent === '' &&
+    contentText.trim() !== '' &&
+    !/^\s*<think>/i.test(contentText)
   const closedOnly = madeCalls || promotedAnswer
   const captured = thinkingText?.trim()
   const assistantReasoning =

@@ -270,6 +270,29 @@ test('buildFinalFromEvents: assistantReasoning leaves out a block left open by c
     new Map()
   )
   t.is(cut.final.assistantReasoning, 'Still weighing it')
+
+  const mentions = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Wrap it in <think> tags.' },
+      { type: 'contentDelta', seq: 1, text: 'Wrap it in <think> tags.' },
+      done('<think>Wrap it in <think> tags.')
+    ],
+    new Map()
+  )
+  t.absent('assistantReasoning' in mentions.final)
+
+  // Gemma 4 frames reasoning in channels: a `<think>` in its call is text.
+  const gemma = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Search for it.' },
+      { type: 'toolCall', seq: 1, call: { ...call, arguments: { q: 'what is <think>' } } },
+      done(
+        '<|channel>thought\nSearch for it.<channel|><|tool_call>call:get_weather{q:<|"|>what is <think><|"|>}<tool_call|>'
+      )
+    ],
+    new Map()
+  )
+  t.is(gemma.final.assistantReasoning, 'Search for it.')
 })
 
 test('buildFinalFromEvents: cacheableAssistantContent is the Inkling answer', (t) => {

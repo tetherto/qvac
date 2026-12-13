@@ -64,8 +64,14 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
   return parts.filter(Boolean).join('\n\n')
 }
 
-// Whether the turn ends inside a `<think>` it never closed.
+// Thinking frames the addon splits out of a past turn's content when it has no
+// `reasoning_content`: think blocks, Inkling, Gemma 4 and Harmony.
+const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
+
+// Whether the turn ends inside a `<think>` it never closed. Gemma 4 and Harmony
+// frame reasoning in channels, so a `<think>` in their turns is text.
 export function hasOpenThinkTail(content: string): boolean {
+  if (INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))) return false
   return UNCLOSED_TRAILING_THINK_RE.test(content.replace(THINK_BLOCK_RE, ''))
 }
 
@@ -74,10 +80,6 @@ export function hasOpenThinkTail(content: string): boolean {
 export function hasRawReasoningMarkup(content: string): boolean {
   return content.trimStart().startsWith(INKLING_MESSAGE) || /^\s*<think>/i.test(content)
 }
-
-// Thinking frames the addon splits out of a past turn's content when it has no
-// `reasoning_content`: think blocks, Inkling, Gemma 4 and Harmony.
-const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
 
 export function hasInlineReasoning(content: string): boolean {
   return (

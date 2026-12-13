@@ -234,6 +234,35 @@ test('final.assistantReasoning: an open think block holding calls or the answer 
     new Map()
   )
   t.is(cut.final.assistantReasoning, 'Still weighing it')
+
+  // An answer promoted out of the open block that mentions `<think>` itself.
+  const mentions = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Wrap it in <think> tags.' },
+      { type: 'contentDelta', seq: 1, text: 'Wrap it in <think> tags.' },
+      done('<think>Wrap it in <think> tags.')
+    ],
+    new Map()
+  )
+  t.absent(mentions.final.assistantReasoning)
+})
+
+test('final.assistantReasoning: a <think> in a Gemma 4 call turn is text', (t) => {
+  const { final } = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'Search for it.' },
+      {
+        type: 'toolCall',
+        seq: 1,
+        call: { id: 'c1', name: 'search', arguments: { q: 'what is <think>' } }
+      },
+      done(
+        '<|channel>thought\nSearch for it.<channel|><|tool_call>call:search{q:<|"|>what is <think><|"|>}<tool_call|>'
+      )
+    ],
+    new Map()
+  )
+  t.is(final.assistantReasoning, 'Search for it.')
 })
 
 async function setIsolatedHome(): Promise<void> {

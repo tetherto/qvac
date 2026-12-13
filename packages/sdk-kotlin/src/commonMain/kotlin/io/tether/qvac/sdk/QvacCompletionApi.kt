@@ -525,10 +525,12 @@ private fun finishCompletion(
     // calls or its promoted answer in that block, and the captured thinking
     // holds them too, so only closed raw blocks count then. Without
     // captureThinking the raw blocks are read; the content keeps their tags.
-    val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
+    val promotedAnswer = cacheable == "" && text.isNotBlank() && !leadingThinkOpen.containsMatchIn(text)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
-    val openTail = raw.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
-        .contains("<think>", ignoreCase = true)
+    // Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
+    val openTail = channelThinkingOpeners.none { raw.contains(it) } &&
+        raw.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+            .contains("<think>", ignoreCase = true)
     val reasoning = thinking?.trim()?.ifEmpty { null }?.takeUnless { closedOnly && openTail }
         ?: raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
     val final = QvacCompletionFinal(
@@ -734,6 +736,9 @@ private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match
         else -> match.groups[2]?.value.orEmpty()
     }
 }
+
+private val leadingThinkOpen = Regex("^\\s*<think>", RegexOption.IGNORE_CASE)
+private val channelThinkingOpeners = listOf("<|channel>thought", "<|channel|>analysis<|message|>")
 
 // Same rules as the TypeScript and Python clients' reasoning extractor.
 // `closedOnly` leaves out an unclosed trailing block.
