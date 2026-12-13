@@ -1933,6 +1933,8 @@ TEST(WhisperStreamingTimeline, OmittedSegmentTimesStayZero) {
 
   std::vector<Transcript> slice(1);
   slice[0].text = "hello";
+  slice[0].start = 0.0F;
+  slice[0].end = 0.0F;
   slice[0].tokens =
       std::vector<TokenData>{TokenData{"hello", 0.5F, 1.0F, 0.9F}};
   std::size_t nextId = 0;
