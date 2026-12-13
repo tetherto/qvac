@@ -330,7 +330,8 @@ TEST_F(WhisperHandlersTest, ToWhisperFullParamsValidConfig) {
   EXPECT_EQ(params.n_threads, 4);
   EXPECT_FLOAT_EQ(params.temperature, 0.5f);
   EXPECT_FALSE(params.translate);
-  EXPECT_TRUE(params.no_timestamps);
+  // no_timestamps is output-only; whisper.cpp's decoding mode stays off.
+  EXPECT_FALSE(params.no_timestamps);
 }
 
 TEST_F(WhisperHandlersTest, ToWhisperFullParamsInvalidStrategy) {

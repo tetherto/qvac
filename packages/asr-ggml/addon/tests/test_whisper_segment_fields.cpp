@@ -132,3 +132,58 @@ TEST_F(WhisperSegmentFieldsTest, TdrzReportsSpeakerTurnPerSegment) {
     EXPECT_TRUE(segment.speakerTurnNext.has_value());
   }
 }
+
+namespace {
+const std::filesystem::path LONG_EN_RAW =
+    "../../../examples/samples/LastQuestion_long_EN.raw";
+
+// First `seconds` of a PCM16 mono 16 kHz raw file as float samples.
+std::vector<float> readRawS16(const std::filesystem::path& path, int seconds) {
+  std::ifstream file(path, std::ios::binary);
+  std::vector<uint8_t> pcm(static_cast<size_t>(seconds) * 16000 * 2);
+  file.read(reinterpret_cast<char*>(pcm.data()), pcm.size());
+  pcm.resize(static_cast<size_t>(file.gcount()));
+  return WhisperModel::preprocessAudioData(pcm, "s16le");
+}
+
+std::vector<Transcript>
+transcribeLongEn(const std::vector<float>& audio, bool noTimestamps) {
+  WhisperConfig config;
+  config.whisperContextCfg["model"] = whisperModelPath();
+  config.whisperContextCfg["use_gpu"] = false;
+  config.whisperMainCfg["n_threads"] = 2.0;
+  config.whisperMainCfg["language"] = std::string("en");
+  config.whisperMainCfg["no_timestamps"] = noTimestamps;
+  WhisperModel model(config);
+  model.load();
+  model.process(audio);
+  return model.takeOutput();
+}
+} // namespace
+
+// no_timestamps only drops the times from the output. Audio longer than one
+// 30 s window must come back with the same text as a timed run.
+TEST(WhisperNoTimestamps, OmitsTimesWithoutDroppingText) {
+  if (!std::filesystem::exists(whisperModelPath()) ||
+      !std::filesystem::exists(LONG_EN_RAW)) {
+    GTEST_SKIP() << "Stage ggml-tiny.bin or set QVAC_TEST_WHISPER_MODEL";
+  }
+  const auto audio = readRawS16(LONG_EN_RAW, 60);
+  ASSERT_FALSE(audio.empty());
+
+  const auto timed = transcribeLongEn(audio, false);
+  const auto plain = transcribeLongEn(audio, true);
+  ASSERT_FALSE(plain.empty());
+
+  std::string timedText;
+  for (const auto& segment : timed) {
+    timedText += segment.text;
+  }
+  std::string plainText;
+  for (const auto& segment : plain) {
+    plainText += segment.text;
+    EXPECT_FLOAT_EQ(segment.start, 0.0F) << segment.text;
+    EXPECT_FLOAT_EQ(segment.end, 0.0F) << segment.text;
+  }
+  EXPECT_EQ(plainText, timedText);
+}
