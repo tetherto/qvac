@@ -107,7 +107,7 @@ Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation, classificat
 
 Once the weights are on disk, [`loadModel()`](/sdk/reference/api#loadmodel) runs the same engine fitter against the real files and the resolved load settings before it loads, with the same calculation. The fitter runs in the SDK's worker process on every platform.
 
-A fit that does not finish, because the fitter crashed or the process quit, is retried on the next load with the same settings. A second one in a row resolves to `unknown` for a while. A fitter that does not return within 30 seconds resolves to `unknown` and the load continues. A fitter that rejects the load is logged and resolves to `unknown`, so the check never fails a load on its own. Cancelling a load during its fit stops it before the model loads. Verdicts appear on the SDK log stream as `[advisory-fit:…]` lines.
+A fit that does not finish, because the fitter crashed or the process was killed, is retried on the next load with the same settings. A second one in a row resolves to `unknown` for a while. A fitter that does not return within 30 seconds resolves to `unknown` and the load continues. A fitter that rejects the load is logged and resolves to `unknown`, so the check never fails a load on its own. Cancelling a load during its fit stops it before the model loads. Verdicts appear on the SDK log stream as `[advisory-fit:…]` lines.
 
 [`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo) returns the outcome as `fitProbe`, in the same shape as an `assessModelFit()` result with one model: `verdict`, `pools`, and `models` holding the engine's own fit result.
 

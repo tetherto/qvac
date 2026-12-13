@@ -141,3 +141,66 @@ test('unverified downloads emit a warning', async (t) => {
     'hashless Hugging Face download warned'
   )
 })
+
+test('verifyHttpModelFile: an app checksum verifies a download that has no Hub SHA-256', async (t) => {
+  t.teardown(cleanup)
+  clearAllLoggingStreams()
+  const warnings: string[] = []
+  const handler = (level: string, _ns: string, message: string) => {
+    if (level === 'warn') warnings.push(message)
+  }
+  registerLoggingStream(ALL_LOG_ID, handler)
+  t.teardown(() => {
+    unregisterLoggingStream(ALL_LOG_ID, handler)
+    clearAllLoggingStreams()
+  })
+
+  const hf = writeTempFile('hf-pinned.gguf', 'model-bytes')
+  await verifyHttpModelFile(HF_URL, hf, undefined, true, undefined, sha256Hex('model-bytes'))
+  const byo = writeTempFile('byo-pinned.gguf', 'model-bytes')
+  await verifyHttpModelFile(BYO_URL, byo, undefined, false, undefined, sha256Hex('model-bytes'))
+
+  t.ok(fs.existsSync(hf), 'requireChecksum accepts the app checksum')
+  t.ok(fs.existsSync(byo))
+  t.is(warnings.length, 0, 'neither download is reported unverified')
+})
+
+test('verifyHttpModelFile: a mismatching app checksum throws and deletes the file', async (t) => {
+  t.teardown(cleanup)
+  const content = 'model-bytes'
+  const hf = writeTempFile('hf-pin-mismatch.gguf', content)
+  const byo = writeTempFile('byo-pin-mismatch.gguf', content)
+  const wrong = sha256Hex('different-bytes')
+  await rejects(
+    t,
+    () => verifyHttpModelFile(HF_URL, hf, sha256Hex(content), false, undefined, wrong),
+    ChecksumValidationFailedError
+  )
+  await rejects(
+    t,
+    () => verifyHttpModelFile(BYO_URL, byo, undefined, false, undefined, wrong),
+    ChecksumValidationFailedError
+  )
+  t.absent(fs.existsSync(hf))
+  t.absent(fs.existsSync(byo))
+})
+
+test('verifyHttpModelFile: a matching app checksum does not excuse a mismatching Hub SHA-256', async (t) => {
+  t.teardown(cleanup)
+  const content = 'model-bytes'
+  const hf = writeTempFile('hf-hub-mismatch.gguf', content)
+  await rejects(
+    t,
+    () =>
+      verifyHttpModelFile(
+        HF_URL,
+        hf,
+        sha256Hex('different-bytes'),
+        false,
+        undefined,
+        sha256Hex(content)
+      ),
+    ChecksumValidationFailedError
+  )
+  t.absent(fs.existsSync(hf))
+})

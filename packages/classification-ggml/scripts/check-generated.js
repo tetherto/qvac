@@ -13,6 +13,8 @@ const files = [
   'bridgedepth.d.ts',
   'cleanpose.js',
   'cleanpose.d.ts',
+  'rtmdet-ins.js',
+  'rtmdet-ins.d.ts',
   'ggml-model.js',
   'ggml-model.d.ts',
   'fit.js',
