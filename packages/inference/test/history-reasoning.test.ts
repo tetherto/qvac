@@ -139,6 +139,19 @@ test('final.assistantReasoning: falls back to captured thinking, omitted when th
   t.absent('assistantReasoning' in none.final)
 })
 
+test('final.assistantReasoning: captured reasoning after the answer is kept', (t) => {
+  const { final } = buildFinalFromEvents(
+    [
+      { type: 'thinkingDelta', seq: 0, text: 'first' },
+      { type: 'contentDelta', seq: 1, text: 'answer' },
+      { type: 'thinkingDelta', seq: 2, text: 'second' },
+      done('<think>first</think>answer<think>second</think>')
+    ],
+    new Map()
+  )
+  t.is(final.assistantReasoning, 'firstsecond')
+})
+
 test('final.assistantReasoning: calls made from a closed think block stay out of it', (t) => {
   const call =
     '<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>'

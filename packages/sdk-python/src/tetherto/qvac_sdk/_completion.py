@@ -93,12 +93,6 @@ def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
     return "\n\n".join(part for part in (body.strip() for body in bodies) if part)
 
 
-def _has_raw_reasoning_markup(content: str) -> bool:
-    return content.lstrip().startswith(_INKLING_MESSAGE) or (
-        re.match(r"\s*<think>", content, re.IGNORECASE) is not None
-    )
-
-
 @dataclass
 class ToolCall:
     """One model-requested tool call. `invoke()` runs the caller-registered
@@ -233,27 +227,26 @@ def _fold_events(
 
     full_text = raw_full_text if raw_full_text is not None else content_text
     cacheable = normalize_assistant_cache_content(full_text) if not tool_calls else None
-    # A turn that ends inside an open think block has its calls or its answer
-    # in that block (the answer is promoted to content), so only closed blocks count.
-    # Without captureThinking the content keeps the tag, so it was not promoted.
-    # Captured thinking is only a fallback for formats the raw text cannot
-    # give: for an open block it also holds the call markup and the answer.
+    # The captured thinking is the parser's own split: every reasoning block,
+    # made calls left out. A turn that ends inside an open think block has its
+    # calls or its promoted answer in that block, and the captured thinking
+    # holds them too, so only closed raw blocks count then. Without
+    # captureThinking the raw blocks are read; the content keeps their tags.
     promoted_answer = (
         cacheable == ""
         and content_text.strip() != ""
         and re.search(r"<think>", content_text, re.IGNORECASE) is None
     )
-    # The parser drops the calls it made from the captured thinking, so a call
-    # turn prefers it over the raw blocks, but only when they all closed.
-    extracted = extract_assistant_reasoning(
-        full_text, closed_only=bool(tool_calls) or promoted_answer
+    closed_only = bool(tool_calls) or promoted_answer
+    open_tail = (
+        _UNCLOSED_TRAILING_THINK_RE.search(_THINK_BLOCK_RE.sub("", full_text))
+        is not None
     )
-    all_closed = extracted == extract_assistant_reasoning(full_text)
-    reasoning = (
-        (bool(tool_calls) and extracted and all_closed and thinking_text)
-        or extracted
-        or (None if _has_raw_reasoning_markup(full_text) else thinking_text)
-    )
+    captured = (thinking_text or "").strip()
+    if captured and not (closed_only and open_tail):
+        reasoning = captured
+    else:
+        reasoning = extract_assistant_reasoning(full_text, closed_only=closed_only)
     final = CompletionFinal(
         content_text=content_text,
         thinking_text=thinking_text or None,

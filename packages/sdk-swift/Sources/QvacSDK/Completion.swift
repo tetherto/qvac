@@ -712,21 +712,21 @@ func finishCompletion(
     let raw = done?.rawFullText ?? text
     let stopReason = terminalStopReason ?? done?.stopReason
     let cacheable = calls.isEmpty ? cacheableContent(raw) : nil
-    // A turn ending inside an open think block has its calls or its answer
-    // there (the answer is promoted to content), so only closed blocks count.
-    // Without captureThinking the content keeps the tag, so it was not promoted.
-    // Captured thinking is only a fallback for formats the raw text cannot
-    // give: for an open block it also holds the call markup and the answer.
+    // The captured thinking is the parser's own split: every reasoning block,
+    // made calls left out. A turn ending inside an open think block has its
+    // calls or its promoted answer in that block, and the captured thinking
+    // holds them too, so only closed raw blocks count then. Without
+    // captureThinking the raw blocks are read; the content keeps their tags.
     let promotedAnswer = cacheable == "" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && text.range(of: "<think>", options: .caseInsensitive) == nil
-    let extracted = assistantReasoning(raw, closedOnly: !calls.isEmpty || promotedAnswer)
-    let rawMarksReasoning = raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage)
-        || raw.drop(while: \.isWhitespace).lowercased().hasPrefix("<think>")
-    // The parser drops the calls it made from the captured thinking, so a call
-    // turn prefers it over the raw blocks, but only when they all closed.
-    let allClosed = extracted == assistantReasoning(raw)
-    let reasoning = !calls.isEmpty && !extracted.isEmpty && allClosed && !thinking.isEmpty ? thinking
-        : !extracted.isEmpty ? extracted : (rawMarksReasoning || thinking.isEmpty ? nil : thinking)
+    let closedOnly = !calls.isEmpty || promotedAnswer
+    let openTail = raw.replacingOccurrences(
+        of: "<think>[\\s\\S]*?</think>", with: "", options: [.regularExpression, .caseInsensitive]
+    ).range(of: "<think>", options: .caseInsensitive) != nil
+    let extracted = assistantReasoning(raw, closedOnly: closedOnly)
+    let captured = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+    let reasoning = !captured.isEmpty && !(closedOnly && openTail) ? captured
+        : extracted.isEmpty ? nil : extracted
     let final = QvacCompletionFinal(
         text: text,
         thinking: thinking.isEmpty ? nil : thinking,

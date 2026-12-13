@@ -520,24 +520,17 @@ private fun finishCompletion(
     val raw = done?.rawFullText ?: text
     val stopReason = terminalStopReason ?: done?.stopReason
     val cacheable = raw.normalizeAssistantCacheContent().takeIf { calls.isEmpty() }
-    // A turn that ends inside an open think block has its calls or its answer
-    // in that block (the answer is promoted to content), so only closed blocks count.
-    // Without captureThinking the content keeps the tag, so it was not promoted.
-    // Captured thinking is only a fallback for formats the raw text cannot
-    // give: for an open block it also holds the call markup and the answer.
+    // The captured thinking is the parser's own split: every reasoning block,
+    // made calls left out. A turn that ends inside an open think block has its
+    // calls or its promoted answer in that block, and the captured thinking
+    // holds them too, so only closed raw blocks count then. Without
+    // captureThinking the raw blocks are read; the content keeps their tags.
     val promotedAnswer = cacheable == "" && text.isNotBlank() && !text.contains("<think>", ignoreCase = true)
     val closedOnly = calls.isNotEmpty() || promotedAnswer
-    val rawMarksReasoning = raw.trimStart().startsWith("<|message_model|>") ||
-        raw.trimStart().startsWith("<think>", ignoreCase = true)
-    // The parser drops the calls it made from the captured thinking, so a call
-    // turn prefers it over the raw blocks, but only when they all closed.
-    val extracted = raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
-    val allClosed = extracted == raw.extractAssistantReasoning().ifEmpty { null }
-    val reasoning = thinking?.takeIf {
-        calls.isNotEmpty() && extracted != null && allClosed && it.isNotEmpty()
-    }
-        ?: extracted
-        ?: thinking.takeUnless { rawMarksReasoning }
+    val openTail = raw.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+        .contains("<think>", ignoreCase = true)
+    val reasoning = thinking?.trim()?.ifEmpty { null }?.takeUnless { closedOnly && openTail }
+        ?: raw.extractAssistantReasoning(closedOnly).ifEmpty { null }
     val final = QvacCompletionFinal(
         text = text,
         thinking = thinking,

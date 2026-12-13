@@ -9,7 +9,7 @@ import type {
 } from '@qvac/inference/surface'
 import {
   extractAssistantReasoning,
-  hasRawReasoningMarkup,
+  hasOpenThinkTail,
   normalizeAssistantCacheContent
 } from '@/utils/cache-normalize'
 import { attachHandlersToToolCalls, type ToolHandlerMap } from '@/utils/tool-helpers'
@@ -113,22 +113,20 @@ export function buildFinalFromEvents(
   const fullText = rawFullText ?? contentText
   const cacheableAssistantContent =
     attachedToolCalls.length === 0 ? normalizeAssistantCacheContent(fullText) : undefined
-  // A turn that ends inside an open `<think>` has its calls or its answer in
-  // that block (the answer is promoted to content, without its tag), so only
-  // closed blocks count. Without captureThinking the content keeps the tag.
-  // Captured thinking is only a fallback for formats the raw text cannot
-  // give: for an open block it also holds the call markup and the answer.
+  // The captured thinking is the parser's own split: every reasoning block,
+  // made calls left out. A turn that ends inside an open `<think>` has its
+  // calls or its promoted answer in that block, and the captured thinking
+  // holds them too, so only closed raw blocks count then. Without
+  // captureThinking the raw blocks are read; the content keeps their tags.
   const madeCalls = attachedToolCalls.length > 0
   const promotedAnswer =
     cacheableAssistantContent === '' && contentText.trim() !== '' && !/<think>/i.test(contentText)
-  // The parser drops the calls it made from the captured thinking, so a call
-  // turn prefers it over the raw blocks, but only when they all closed.
-  const extracted = extractAssistantReasoning(fullText, madeCalls || promotedAnswer)
-  const allClosed = extracted === extractAssistantReasoning(fullText)
+  const closedOnly = madeCalls || promotedAnswer
+  const captured = thinkingText?.trim()
   const assistantReasoning =
-    (madeCalls && extracted && allClosed && thinkingText) ||
-    extracted ||
-    (hasRawReasoningMarkup(fullText) ? undefined : thinkingText)
+    captured && !(closedOnly && hasOpenThinkTail(fullText))
+      ? captured
+      : extractAssistantReasoning(fullText, closedOnly) || undefined
 
   const final: CompletionFinal = {
     contentText,
