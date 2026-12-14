@@ -152,6 +152,8 @@ endif()
 # there without an inner manifest posing as @qvac/fabric.
 include(cmake/qvac-fabric-hosts.cmake)
 qvac_fabric_module_name("${_fabric_host}" _fabric_module_name)
+include(cmake/stage-translation.cmake)
+qvac_fabric_stage_translation("${_fabric_host}" "${_fabric_module_name}")
 
 add_bare_module(qvac-fabric NAME ${_fabric_module_name} EXPORTS ${BACKEND_DL_LIBS})
 if(QVAC_FABRIC_SHARED_CORE AND ANDROID)
@@ -450,11 +452,14 @@ target_include_directories(qvac-fabric-headers INTERFACE
 
 # --- Installs ----------------------------------------------------------------
 # Ship the llama / ggml / common / mtmd / gguf public headers from the vcpkg
-# install tree. Exclude tooling headers that are not part of the runtime API.
+# install tree. Keep private dependencies from shadowing consumer headers.
 install(DIRECTORY ${VCPKG_INSTALLED_PATH}/include/ DESTINATION include
   PATTERN "lint-cpp" EXCLUDE
   PATTERN "gtest" EXCLUDE
-  PATTERN "gmock" EXCLUDE)
+  PATTERN "gmock" EXCLUDE
+  PATTERN "absl" EXCLUDE
+  PATTERN "google/protobuf" EXCLUDE
+  PATTERN "sentencepiece*.h" EXCLUDE)
 install(FILES include/qvac-fabric.h DESTINATION include)
 
 # --- qvac-fabric cmake package config ----------------------------------------
@@ -475,6 +480,7 @@ install(FILES
   cmake/qvac-fabric-hosts.cmake
   cmake/qvac-fabric-port.cmake
   cmake/qvac-fabric-shared-core.cmake
+  cmake/qvac-fabric-translation.cmake
   ../../cmake/qvac-addon/windows-runtime.cmake
   ../../cmake/qvac-addon/check-windows-runtime.ps1
   DESTINATION share/qvac-fabric/cmake)

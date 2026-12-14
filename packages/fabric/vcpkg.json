@@ -26,12 +26,13 @@
           "platform": "linux & x64"
         }
       ],
-      "version>=": "12429.3.0"
+      "version>=": "12429.3.0#1"
     },
     {
       "name": "qvac-lint-cpp",
       "version>=": "1.4.5"
-    }
+    },
+    "sentencepiece"
   ],
   "features": {
     "cuda-jetson": {
@@ -74,6 +75,10 @@
     }
   },
   "overrides": [
+    {
+      "name": "abseil",
+      "version": "onnxruntime#1"
+    },
     {
       "name": "dawn",
       "version": "20260410.140140"

@@ -21,10 +21,13 @@ class Response;
 struct ResponseOptions;
 } // namespace marian::bergamot
 
+struct BergamotGgmlRuntime;
+
 // Wrapper for bergamot translator
 struct bergamot_context { // NOLINT(readability-identifier-naming)
   std::shared_ptr<marian::bergamot::BlockingService> service;
   std::shared_ptr<marian::bergamot::TranslationModel> model;
+  std::shared_ptr<BergamotGgmlRuntime> ggmlRuntime;
 
   // Target-language prefix put on every piece Bergamot decodes (see
   // bergamot_params::target_prefix). Empty: inputs go to Bergamot unchanged.

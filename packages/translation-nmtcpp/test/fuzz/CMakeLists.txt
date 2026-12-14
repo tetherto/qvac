@@ -5,16 +5,18 @@ cmake_minimum_required(VERSION 3.25)
 # docs/architecture/ADDON-FUZZING.md and cmake/qvac-addon/qvac-addon.cmake
 # (qvac_addon_add_fuzz_target).
 
-# The GGML weight-header parsers (n_dims / length / name / count) are the
-# addon's untrusted-input front door on load. They touch no ggml/fabric state
-# and no sentencepiece, so LINK_FABRIC is omitted and the target keeps full
-# ASan + LeakSanitizer. ggml.h comes from the npm @qvac/fabric headers.
+include("${CMAKE_CURRENT_LIST_DIR}/../../../fabric/cmake/stage-translation.cmake")
+qvac_fabric_fetch_translation_source(translation_source)
+set(indictrans_source "${translation_source}/indictrans")
+
+# Compile the production parser with full ASan and LeakSanitizer. It only
+# needs GGML headers, so the shared Fabric runtime is unnecessary here.
 qvac_addon_add_fuzz_target(nmt-weight-header-fuzz
   SOURCES
     nmt_weight_header_fuzz.cpp
-    ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader_parse.cpp
+    "${indictrans_source}/nmt_loader_parse.cpp"
   INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/addon/src
+    "${indictrans_source}"
   LINK_LIBS
     qvac-fabric::headers
 )

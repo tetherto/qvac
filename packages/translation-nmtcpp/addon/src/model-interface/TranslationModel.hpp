@@ -7,8 +7,9 @@
 #include <unordered_map>
 #include <variant>
 
+#include <qvac-fabric/translation/indictrans/nmt.hpp>
+
 #include "NmtLazyInitializeBackend.hpp"
-#include "nmt.hpp"
 #ifdef HAVE_BERGAMOT
 #include "bergamot.hpp"
 #endif
