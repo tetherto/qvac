@@ -1,7 +1,7 @@
 {
   "default-registry": {
     "kind": "git",
-    "reference": "c7e96854dc9cd906c41dc2058c8ae743be814ab5",
+    "reference": "main",
     "baseline": "31d24834258487317ba0a15e4edb971d521c036b",
     "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git"
   },
