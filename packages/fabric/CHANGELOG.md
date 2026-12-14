@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Package the Bergamot and IndicTrans static archives with each Fabric host and expose
+  their CMake targets through the Fabric SDK ([#6213](https://github.com/tetherto/qvac/pull/6213)).
+
+### Fixed
+
+- Use `qvac-fabric` `12429.3.0#1` for the corrected source archive checksum
+  ([qvac-registry-vcpkg#539](https://github.com/tetherto/qvac-registry-vcpkg/pull/539)).
+- Keep private Abseil, protobuf, and SentencePiece headers out of the SDK.
+
 ## [0.39.0] - 2026-12-11
 
 ### Breaking
