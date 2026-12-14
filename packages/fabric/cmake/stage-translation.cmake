@@ -7,7 +7,7 @@ function(qvac_fabric_fetch_translation_source source_dir)
   string(JSON revision GET "${manifest}" revision)
   string(JSON checksum GET "${manifest}" sha512)
   FetchContent_Declare(qvac_translation
-    URL "https://github.com/tetherto/qvac-fabric-llm.cpp/archive/${revision}.tar.gz"
+    URL "https://github.com/tetherto/qvac-fabric/archive/${revision}.tar.gz"
     URL_HASH "SHA512=${checksum}"
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     SOURCE_SUBDIR qvac-npm-engine-only)
