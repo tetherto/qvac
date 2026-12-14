@@ -788,9 +788,8 @@ private let closedThinkBody = try! NSRegularExpression(
 private let leadingThink = try! NSRegularExpression(
     pattern: #"^(?:\s*<think>[\s\S]*?(?:</think>|\z))+"#, options: [.caseInsensitive])
 
-/// The reasoning of a raw assistant turn: the bodies of its think blocks (or
-/// Inkling thinking blocks), in order. Same rules as the JS SDK's
-/// extractAssistantReasoning; `closedOnly` leaves out an unclosed trailing block.
+// The bodies of a raw turn's think (or Inkling thinking) blocks, in order, by the
+// JS SDK's rules. `closedOnly` leaves out an unclosed trailing block.
 func assistantReasoning(_ raw: String, closedOnly: Bool = false) -> String {
     let text = raw as NSString
     let range = NSRange(location: 0, length: text.length)

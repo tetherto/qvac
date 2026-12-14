@@ -124,7 +124,7 @@ export function buildFinalFromEvents(
     contentText.trim() !== '' &&
     !/^\s*<think>/i.test(contentText)
   const closedOnly = madeCalls || promotedAnswer
-  const captured = thinkingText?.trim()
+  const captured = thinkingText.trim()
   const assistantReasoning =
     captured && !(closedOnly && hasOpenThinkTail(fullText))
       ? captured

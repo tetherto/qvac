@@ -43,12 +43,9 @@ const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
 // `<think>` later in the answer is text, not reasoning.
 const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
 
-/**
- * The reasoning of a raw assistant turn: the bodies of its `<think>` blocks
- * (or Inkling thinking blocks), in order. Sent back as a history turn's
- * `reasoning`, it never changes the auto-cache key. `closedOnly` leaves out an
- * unclosed trailing block, which can hold tool calls or the promoted answer.
- */
+// The bodies of a raw turn's `<think>` (or Inkling thinking) blocks, in order.
+// `closedOnly` leaves out an unclosed trailing block, which can hold tool calls
+// or the promoted answer.
 export function extractAssistantReasoning(content: string, closedOnly = false): string {
   const parts: string[] = []
   if (content.trimStart().startsWith(INKLING_MESSAGE)) {

@@ -43,12 +43,9 @@ const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
 // `<think>` later in the answer is text, not reasoning.
 const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
 
-/**
- * The reasoning of a raw assistant turn: the bodies of its `<think>` blocks
- * (or Inkling thinking blocks), in order. Sent back as a history turn's
- * `reasoning`, it never changes the auto-cache key. `closedOnly` leaves out an
- * unclosed trailing block, which can hold tool calls or the promoted answer.
- */
+// The bodies of a raw turn's `<think>` (or Inkling thinking) blocks, in order.
+// `closedOnly` leaves out an unclosed trailing block, which can hold tool calls
+// or the promoted answer.
 export function extractAssistantReasoning(content: string, closedOnly = false): string {
   const parts: string[] = []
   if (content.trimStart().startsWith(INKLING_MESSAGE)) {
@@ -64,9 +61,8 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
   return parts.filter(Boolean).join('\n\n')
 }
 
-// Thinking frames the addon splits out of a past turn's content when it has no
-// `reasoning_content`: think blocks, Inkling, Gemma 4 and Harmony.
-const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
+// Gemma 4 and Harmony thinking frames.
+const CHANNEL_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
 
 // Whether the turn ends inside a `<think>` it never closed. Gemma 4 and Harmony
 // frame reasoning in channels, so a `<think>` in their turns is text; a turn
@@ -74,20 +70,18 @@ const INLINE_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|mess
 export function hasOpenThinkTail(content: string): boolean {
   const channelFramed =
     !/^\s*<think>/i.test(content) &&
-    INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))
+    CHANNEL_THINKING_OPENERS.some((opener) => content.includes(opener))
   if (channelFramed) return false
   return UNCLOSED_TRAILING_THINK_RE.test(content.replace(THINK_BLOCK_RE, ''))
 }
 
-// Whether the raw turn marks its reasoning in `<think>` or Inkling blocks, so
-// `extractAssistantReasoning` reads all of it from the raw text.
-export function hasRawReasoningMarkup(content: string): boolean {
-  return content.trimStart().startsWith(INKLING_MESSAGE) || /^\s*<think>/i.test(content)
-}
-
+// Whether the turn carries its reasoning inline, in any frame the addon splits
+// out of a past turn's content when it has no `reasoning_content`: think
+// blocks, Inkling, Gemma 4 and Harmony.
 export function hasInlineReasoning(content: string): boolean {
   return (
-    hasRawReasoningMarkup(content) ||
-    INLINE_THINKING_OPENERS.some((opener) => content.includes(opener))
+    content.trimStart().startsWith(INKLING_MESSAGE) ||
+    /^\s*<think>/i.test(content) ||
+    CHANNEL_THINKING_OPENERS.some((opener) => content.includes(opener))
   )
 }
