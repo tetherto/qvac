@@ -51,6 +51,7 @@ import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
+import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
 import { sharedRuntimeTests } from './shared-runtime-tests.js'
@@ -695,6 +696,9 @@ const catalog: TestDefinition[] = [
 
   // Wrong-model error tests
   ...wrongModelTests,
+
+  // A model descriptor's sha256Checksum is enforced or refused
+  ...checksumTests,
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,

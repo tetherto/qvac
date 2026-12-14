@@ -22,7 +22,7 @@ export function normalizeCorsOrigin(origin: string): string {
   }
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new CorsOriginError(value, `CORS origin must use http:// or https:// (got "${value}")`)
+    return normalizeAppOrigin(value, url)
   }
   if (
     url.username ||
@@ -47,6 +47,36 @@ export function normalizeCorsOrigin(origin: string): string {
   }
 
   return url.origin
+}
+
+// Every page or file using one of these schemes shares its origin, so listing
+// one would trust far more than a single app.
+const SHARED_ORIGIN_SCHEMES = new Set(['file:', 'data:', 'blob:', 'javascript:', 'about:'])
+
+// Browser extensions and desktop webviews send a non-HTTP origin such as
+// `chrome-extension://<id>` or `tauri://localhost`. WHATWG URL reports
+// `origin === 'null'` for these schemes, so the origin is rebuilt from the
+// scheme and host, keeping the host's case as the browser sends it.
+function normalizeAppOrigin(value: string, url: URL): string {
+  if (SHARED_ORIGIN_SCHEMES.has(url.protocol) || url.host === '') {
+    throw new CorsOriginError(
+      value,
+      `CORS origin must be an http(s) origin or an app origin such as chrome-extension://<id> (got "${value}")`
+    )
+  }
+  if (
+    url.username ||
+    url.password ||
+    (url.pathname !== '' && url.pathname !== '/') ||
+    url.search ||
+    url.hash
+  ) {
+    throw new CorsOriginError(
+      value,
+      `CORS origin must not include credentials, a path, query, or fragment (got "${value}")`
+    )
+  }
+  return `${url.protocol}//${url.host}`
 }
 
 export function isLoopbackHost(host: string): boolean {

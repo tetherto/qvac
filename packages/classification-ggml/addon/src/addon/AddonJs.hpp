@@ -32,6 +32,7 @@
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
+#include "model-interface/rtmdet/RtmDetModel.hpp"
 
 namespace classification_ggml::bindings {
 
@@ -147,6 +148,51 @@ struct JsPoseOutputHandler
             }) {}
 };
 
+struct JsSegmentationOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<rtmdet::SegmentationOutput> {
+  JsSegmentationOutputHandler()
+      : JsBaseOutputHandler<rtmdet::SegmentationOutput>(
+            [this](const rtmdet::SegmentationOutput& out) -> js_value_t* {
+              auto result = jsu::Object::create(this->env_);
+              result.setProperty(
+                  this->env_,
+                  "width",
+                  jsu::Number::create(this->env_, out.width));
+              result.setProperty(
+                  this->env_,
+                  "height",
+                  jsu::Number::create(this->env_, out.height));
+              auto instances = jsu::Array::create(this->env_);
+              for (size_t i = 0; i < out.instances.size(); ++i) {
+                const auto& instance = out.instances[i];
+                std::span<const float> box(instance.box);
+                std::span<const uint8_t> mask(instance.mask);
+                auto entry = jsu::Object::create(this->env_);
+                entry.setProperty(
+                    this->env_,
+                    "classId",
+                    jsu::Number::create(this->env_, instance.classId));
+                entry.setProperty(
+                    this->env_,
+                    "score",
+                    jsu::Number::create(this->env_, instance.score));
+                entry.setProperty(
+                    this->env_,
+                    "box",
+                    jsu::TypedArray<float>::create(this->env_, box));
+                entry.setProperty(
+                    this->env_,
+                    "mask",
+                    jsu::TypedArray<uint8_t>::create(this->env_, mask));
+                instances.set(this->env_, static_cast<uint32_t>(i), entry);
+              }
+              result.setProperty(this->env_, "instances", instances);
+              auto array = jsu::Array::create(this->env_);
+              array.set(this->env_, 0, result);
+              return array;
+            }) {}
+};
+
 inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
 
@@ -203,6 +249,9 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   } else if (modelType == "cleanpose") {
     model = std::make_unique<cleanpose::CleanPoseModel>(cleanpose::Config{
         modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+  } else if (modelType == "rtmdet-ins") {
+    model = std::make_unique<rtmdet::RtmDetModel>(rtmdet::Config{
+        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else {
     throw StatusError(
         InvalidArgument, "Unsupported vision modelType: " + modelType);
@@ -217,6 +266,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
           addon_cpp::out_handl::JsTypedArrayOutputHandler<float>>());
   outHandlers.add(std::make_shared<JsDisparityOutputHandler>());
   outHandlers.add(std::make_shared<JsPoseOutputHandler>());
+  outHandlers.add(std::make_shared<JsSegmentationOutputHandler>());
 
   auto callback = std::make_unique<addon_cpp::OutputCallBackJs>(
       env,
@@ -251,6 +301,11 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
   if (dynamic_cast<cleanpose::CleanPoseModel*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
       dynamic_cast<cleanpose::CleanPoseModel&>(addon->model.get()).load();
+    });
+  }
+  if (dynamic_cast<rtmdet::RtmDetModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<rtmdet::RtmDetModel&>(addon->model.get()).load();
     });
   }
   return addon_cpp::JsInterface::activate(env, info);
@@ -355,6 +410,44 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   if (type == "stereo") {
     return instance.runJob(std::any(parseStereoInput(env, inputObj)));
   }
+  if (type == "segment") {
+    rtmdet::SegmentationInput job;
+    job.image.rawRgb =
+        parseRawRgbDims(env, inputObj, "RTMDet-Ins-m", rtmdet::MAX_SIDE, false);
+    const auto data =
+        inputObj
+            .getPropertyAs<jsu::TypedArray<uint8_t>, std::span<const uint8_t>>(
+                env, "content");
+    if (data.empty() || data.size() > rtmdet::MAX_ENCODED_BYTES)
+      throw StatusError(
+          InvalidArgument,
+          "RTMDet-Ins-m image buffer exceeds the supported limits");
+    if (job.image.rawRgb) {
+      const auto& dims = *job.image.rawRgb;
+      rtmdet::inputGeometry(dims.width, dims.height);
+      preprocess::validateRawRgb(data, dims.width, dims.height, dims.channels);
+    }
+    if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
+            env, "scoreThreshold")) {
+      job.scoreThreshold = static_cast<float>(*option);
+      if (!(job.scoreThreshold > 0.F && job.scoreThreshold < 1.F))
+        throw StatusError(
+            InvalidArgument,
+            "RTMDet-Ins-m scoreThreshold must be between 0 and 1, exclusive");
+    }
+    if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
+            env, "maxInstances")) {
+      const auto value = *option;
+      if (!(value >= 1 && value <= rtmdet::MAX_INSTANCES &&
+            std::floor(value) == value))
+        throw StatusError(
+            InvalidArgument,
+            "RTMDet-Ins-m maxInstances must be an integer from 1 to 100");
+      job.maxInstances = static_cast<uint32_t>(value);
+    }
+    job.image.data.assign(data.begin(), data.end());
+    return instance.runJob(std::any(std::move(job)));
+  }
   if (type == "pose") {
     auto read = [&]<typename T>(const char* name, size_t count) {
       const auto values =
@@ -393,8 +486,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   if (type != "image" && type != "embedding") {
     throw StatusError(
         InvalidArgument,
-        "Classification addon accepts 'image', 'embedding', 'stereo', or "
-        "'pose' "
+        "Classification addon accepts 'image', 'embedding', 'stereo', "
+        "'pose', or 'segment' "
         "input types, got '" +
             type + "'");
   }
@@ -458,7 +551,7 @@ JSCATCH
 
 namespace fit_binding {
 
-// measureFootprint takes the BridgeDepth input sides as int; it rejects sizes
+// measureFootprint takes the input sides as int; it rejects sizes
 // inference would not run.
 constexpr double MIN_SIDE = 1;
 constexpr auto MAX_SIDE = static_cast<double>(std::numeric_limits<int>::max());
@@ -471,6 +564,7 @@ struct FitRequest {
   int width = fit::DEFAULT_FIT_WIDTH;
   int height = fit::DEFAULT_FIT_HEIGHT;
   uint64_t marginBytes = fit::DEFAULT_MARGIN_BYTES;
+  std::optional<uint32_t> maxInstances;
 };
 
 // A whole number in [min, max]; the JS layer validates first, this guards
@@ -522,6 +616,14 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
           MIN_SIDE,
           MAX_SIDE,
           "workload.height must be a positive integer"));
+    if (auto maxInstances =
+            workload->getOptionalProperty<jsu::Number>(env, "maxInstances"))
+      parsed.maxInstances = static_cast<uint32_t>(wholeNumber(
+          env,
+          *maxInstances,
+          1,
+          rtmdet::MAX_INSTANCES,
+          "workload.maxInstances must be an integer from 1 to 100"));
   }
   return parsed;
 }
@@ -539,7 +641,8 @@ inline fit::FitResult runFit(const FitRequest& request) {
       request.width,
       request.height,
       request.threads,
-      request.marginBytes);
+      request.marginBytes,
+      request.maxInstances);
 }
 
 inline js_value_t*
