@@ -360,7 +360,8 @@ js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
       encoded.setProperty(env, "id", js::String::create(env, id));
       encoded.setProperty(env, "messages", parseJson(env, input.json));
       encoded.setProperty(
-          env, "mediaCount", js::Number::create(env, input.media.size()));
+          env, "mediaCount",
+          js::Number::create(env, static_cast<double>(input.media.size())));
       items.set(env, i, encoded);
       for (auto& bytes : input.media)
         prompt.media.push_back(std::move(bytes));
