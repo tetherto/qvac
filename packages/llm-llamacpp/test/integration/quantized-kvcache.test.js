@@ -72,7 +72,9 @@ const MODEL_3B = {
 const MODEL_1B = {
   name: 'Llama-3.2-1B-Instruct-Q4_0.gguf',
   url: 'https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_0.gguf',
-  headDim: 64
+  headDim: 64,
+  // turboquant.test.js runs these pairs on the same model and checks the answer.
+  skipRows: new Set(['pq3_0+pq3_0', 'pq4_0+pq4_0', 'tbq4_0+pq4_0', 'tbq4_0+pq3_0'])
 }
 
 const MODEL_QWEN35_08B = {
@@ -223,6 +225,7 @@ async function runHeadDimSmoke(t, modelInfo, label) {
   let tbqpqSkipped = false
 
   for (const cfg of CACHE_CONFIGS) {
+    if (modelInfo.skipRows?.has(cfg.label)) continue
     console.log(
       `\n====== Running ${label} head_dim=${modelInfo.headDim} smoke: ${cfg.label} ======`
     )

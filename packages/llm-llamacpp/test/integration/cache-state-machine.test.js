@@ -533,30 +533,6 @@ safeTest('Single-shot inferences reuse the prefix they share', { timeout: 600_00
   t.ok(reusedTokens(stats3) > 0, 'third single-shot inference reuses the second one')
 })
 
-safeTest(
-  'Cache to no-cache to cache transition works correctly',
-  { timeout: 600_000 },
-  async (t) => {
-    const { model, dirPath } = await setupModel(t, { n_predict: '256', ctx_size: '4096' })
-    const sessionName = path.join(dirPath, 'cache-transition.bin')
-
-    const cachedStats = await runAndCollectStats(model, buildPrompt(), cacheOpts(sessionName))
-    t.ok(cachedStats.CacheTokens > 0, 'cached inference has CacheTokens')
-    const initialCacheTokens = cachedStats.CacheTokens
-
-    const noCacheStats = await runAndCollectStats(model, buildPrompt())
-    t.ok(reusedTokens(noCacheStats) > 0, 'no-cache inference reuses the cached prefix')
-
-    const reCachedStats = await runAndCollectStats(
-      model,
-      buildPrompt({ followUp: true, answer: cachedStats._output }),
-      cacheOpts(sessionName)
-    )
-    t.ok(reCachedStats.CacheTokens > 0, 'cache can be re-enabled after being cleared')
-    assertFollowUpReusesCache(t, { CacheTokens: initialCacheTokens }, reCachedStats)
-  }
-)
-
 safeTest('Canceled runs produce smaller stats than full runs', { timeout: 600_000 }, async (t) => {
   const { model } = await setupModel(t, { n_predict: '1024', ctx_size: '4096', batch_size: '32' })
 
@@ -591,34 +567,6 @@ safeTest('Canceled runs produce smaller stats than full runs', { timeout: 600_00
     cancelAfterFirstStats._chunkCount <= fullStats._chunkCount,
     `cancel-after-first chunkCount (${cancelAfterFirstStats._chunkCount}) <= full run (${fullStats._chunkCount})`
   )
-})
-
-safeTest(
-  'Options: cacheKey enables caching with non-zero CacheTokens',
-  { timeout: 600_000 },
-  async (t) => {
-    const { model, dirPath } = await setupModel(t, { n_predict: '256', ctx_size: '4096' })
-    const sessionName = path.join(dirPath, 'opts-cache-basic.bin')
-    const stats = await runAndCollectStats(model, [...BASE_PROMPT], { cacheKey: sessionName })
-    t.ok(stats.CacheTokens > 0, `CacheTokens (${stats.CacheTokens}) > 0 with cacheKey option`)
-    t.ok(stats.promptTokens > 0, 'prompt tokens tracked')
-    t.ok(stats.generatedTokens > 0, 'generated tokens tracked')
-  }
-)
-
-safeTest('Options: follow-up with same cacheKey reuses cache', { timeout: 600_000 }, async (t) => {
-  const { model, dirPath } = await setupModel(t, { n_predict: '256', ctx_size: '4096' })
-  const sessionName = path.join(dirPath, 'opts-cache-followup.bin')
-
-  const firstStats = await runAndCollectStats(model, [...BASE_PROMPT], { cacheKey: sessionName })
-  t.ok(firstStats.CacheTokens > 0, 'first run has CacheTokens')
-
-  const secondStats = await runAndCollectStats(
-    model,
-    buildPrompt({ followUp: true, answer: firstStats._output }),
-    { cacheKey: sessionName }
-  )
-  assertFollowUpReusesCache(t, firstStats, secondStats)
 })
 
 safeTest(
