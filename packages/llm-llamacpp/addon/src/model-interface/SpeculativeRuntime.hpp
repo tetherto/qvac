@@ -24,6 +24,12 @@ inline constexpr const char* SPEC_DRAFT_N_MIN_KEY = "spec_draft_n_min";
 inline constexpr const char* SPEC_DRAFT_N_MIN_KEY_DASHED = "spec-draft-n-min";
 inline constexpr const char* SPEC_DRAFT_P_MIN_KEY = "spec_draft_p_min";
 inline constexpr const char* SPEC_DRAFT_P_MIN_KEY_DASHED = "spec-draft-p-min";
+inline constexpr const char* SPEC_DRAFT_N_SHORT_KEY = "spec_draft_n_short";
+inline constexpr const char* SPEC_DRAFT_N_SHORT_KEY_DASHED =
+    "spec-draft-n-short";
+inline constexpr const char* SPEC_DRAFT_LONG_COST_KEY = "spec_draft_long_cost";
+inline constexpr const char* SPEC_DRAFT_LONG_COST_KEY_DASHED =
+    "spec-draft-long-cost";
 inline constexpr const char* SPEC_DRAFT_MODEL_KEY = "spec_draft_model";
 inline constexpr const char* SPEC_DRAFT_MODEL_KEY_DASHED = "spec-draft-model";
 
@@ -45,6 +51,11 @@ struct SpeculativeConfig {
   std::optional<int32_t> draftNMax;
   std::optional<int32_t> draftNMin;
   std::optional<float> draftPMin;
+  /// Lattice drafters (DFlash2, DSpine, LiliCorr) only: keep `draftNShort`
+  /// drafts unless the full draft's expected accepted tokens pay for
+  /// `draftLongCost` (`--spec-draft-n-short`, `--spec-draft-long-cost`).
+  std::optional<int32_t> draftNShort;
+  std::optional<float> draftLongCost;
   /// The draft model file (`spec-draft-model`, llama-server's `-md`): the
   /// DFlash or DSpark model, or an external MTP head for `draft-mtp`.
   std::string draftModelPath;
@@ -66,7 +77,8 @@ struct SpeculativeConfig {
 /// value, both spellings of one key, draft options without a type,
 /// `draft-dflash`, `draft-dspark` or `auto` without `spec-draft-model`, a
 /// `spec-draft-model` that is not an absolute local path, or one without a
-/// type.
+/// type, `spec-draft-n-short` with a type other than `draft-dflash` or
+/// `auto`, or a nonzero `spec-draft-n-short` below `spec-draft-n-min`.
 SpeculativeConfig
 parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config);
 
@@ -89,7 +101,8 @@ common_speculative_type detectSpeculativeType(const std::string& path);
 /// `spec-draft-n-max`, `n_max` takes fabric's default for the resolved type
 /// (`common_speculative_set_default_n_max`: 5 for `draft-dflash`, 3
 /// otherwise); throws `std::invalid_argument` when `spec-draft-n-min`
-/// exceeds it. A draft
+/// exceeds it, and when a nonzero `spec-draft-n-short` is below
+/// `spec-draft-n-min`. A draft
 /// model (DFlash or an external MTP head) is placed like the target model
 /// (its GPU layers and devices), since the addon has no separate options for
 /// it. `n_max` is
@@ -206,7 +219,9 @@ public:
   /// context cannot remove sequence tails at all or the speculative state
   /// fails to initialize: llama-server keeps serving without speculation in
   /// both cases. Throws when the draft model or context cannot be created,
-  /// which llama-server treats as a load failure.
+  /// which llama-server treats as a load failure, and when the speculative
+  /// state fails to initialize with `spec-draft-n-short` set, as fabric does
+  /// for a draft that is not a lattice drafter.
   static std::unique_ptr<SpeculativeRuntime>
   create(common_params& params, llama_model* modelTgt, llama_context* ctxTgt);
 

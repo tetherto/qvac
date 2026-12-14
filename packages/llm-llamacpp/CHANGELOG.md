@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `spec-draft-n-short` and `spec-draft-long-cost` for lattice drafters
+  (DFlash2, DSpine and LiliCorr drafts, run by `draft-dflash` or `auto`). A
+  nonzero `spec-draft-n-short` fails the load with `InvalidArgument` below
+  `spec-draft-n-min`, with another type, or with a draft that is not a lattice
+  drafter.
+- `coreml-ffn-vision` (and `no-coreml-ffn-vision`) runs part of the Qwen3.5-2B
+  and 4B vision encoder FFN through Core ML on macOS arm64 and iOS. Fabric
+  offers the option only to its multimodal tools, so the addon now reads it and
+  passes `coreml-ffn-cache` to the vision context.
+- README rows for options that already passed through to fabric: `repack`
+  (needed off for a DSpine draft whose output head stays on the CPU),
+  `moe-cache-cpu-share`, `spec-draft-type-k` / `-v`, and the `f8_e4m3`
+  KV-cache type (GPU kernels on CUDA only).
+
 ## [0.80.1] - 2026-12-15
 
 ### Fixed

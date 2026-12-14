@@ -301,6 +301,12 @@ void MtmdLlmContext::initVisionContext() {
       gguf_free(gc);
     }
   }
+  // coreml-ffn-vision, as fabric's mtmd tools pass it: the cache directory
+  // turns the sidecar on, and mtmd keeps its own copy.
+  const std::string coremlFfnCache =
+      params_.coreml_ffn_vision ? common_coreml_ffn_cache(params_) : "";
+  mparams.coreml_ffn_cache =
+      coremlFfnCache.empty() ? nullptr : coremlFfnCache.c_str();
   ctxVision_.reset(mtmd_init_from_file(clipPath, modelCtx_.model, mparams));
   if (ctxVision_.get() == nullptr) {
     std::string errorMsg = string_format(

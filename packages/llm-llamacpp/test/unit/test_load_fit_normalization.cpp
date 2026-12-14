@@ -2161,6 +2161,57 @@ TEST_F(LoadFitNormalizationTest, AgreeingSpellingsAreAccepted) {
   EXPECT_EQ(result.params.n_parallel, 2);
 }
 
+// Fabric offers --coreml-ffn-vision only to its multimodal tools, so the
+// addon reads it instead of the passthrough.
+TEST_F(LoadFitNormalizationTest, CoremlFfnVisionIsReadByTheAddon) {
+  const std::vector<std::pair<std::pair<std::string, std::string>, bool>>
+      cases = {
+          {{"coreml-ffn-vision", ""}, true},
+          {{"coreml-ffn-vision", "true"}, true},
+          {{"coreml_ffn_vision", "on"}, true},
+          {{"coreml-ffn-vision", "false"}, false},
+          {{"no-coreml-ffn-vision", ""}, false},
+          {{"no-coreml-ffn-vision", "0"}, true},
+  };
+  for (const auto& [entry, expected] : cases) {
+    auto config = baseConfig();
+    config[entry.first] = entry.second;
+    const auto result = lfn::normalizeLoadForFit(
+        "/tmp/model.gguf",
+        std::move(config),
+        metadata_,
+        {},
+        backend({.type = backend_selection::GPU, .name = "none"}));
+    EXPECT_EQ(result.params.coreml_ffn_vision, expected)
+        << entry.first << "=" << entry.second;
+  }
+}
+
+TEST_F(LoadFitNormalizationTest, CoremlFfnVisionRejectsBadValuesAndTwoKeys) {
+  auto badValue = baseConfig();
+  badValue["coreml-ffn-vision"] = "maybe";
+  EXPECT_THROW(
+      static_cast<void>(lfn::normalizeLoadForFit(
+          "/tmp/model.gguf",
+          std::move(badValue),
+          metadata_,
+          {},
+          backend({.type = backend_selection::GPU, .name = "none"}))),
+      qvac_errors::StatusError);
+
+  auto twoKeys = baseConfig();
+  twoKeys["coreml-ffn-vision"] = "";
+  twoKeys["no-coreml-ffn-vision"] = "";
+  EXPECT_THROW(
+      static_cast<void>(lfn::normalizeLoadForFit(
+          "/tmp/model.gguf",
+          std::move(twoKeys),
+          metadata_,
+          {},
+          backend({.type = backend_selection::GPU, .name = "none"}))),
+      qvac_errors::StatusError);
+}
+
 TEST_F(
     LoadFitNormalizationTest,
     DeprecatedAliasesSelectingDifferentModesAreRejected) {
