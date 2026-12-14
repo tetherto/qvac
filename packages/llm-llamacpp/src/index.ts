@@ -165,10 +165,21 @@ function promptToAddonMessages(
 
   if (generationParams?.continue_final_message === true) {
     const turns = prompt.filter((message) => message?.type !== "function");
-    if (turns.at(-1)?.role !== "assistant") {
+    const last = turns.at(-1) as UserTextMessage | undefined;
+    if (last?.role !== "assistant") {
       throw new TypeError(
         "generationParams.continue_final_message requires the last message to be an assistant message",
       );
+    }
+    // A native refusal would reset the resident KV state of a request without a cacheKey.
+    if (Array.isArray(last.tool_calls) && last.tool_calls.length > 0) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with tool_calls");
+    }
+    const hasText = Array.isArray(last.content)
+      ? last.content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text !== "")
+      : typeof last.content === "string" && last.content.length > 0;
+    if (!hasText) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with empty content");
     }
   }
 

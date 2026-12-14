@@ -258,6 +258,38 @@ test('continue_final_message must be a boolean and needs a final assistant messa
   t.is(model.addon.runJob.callCount, 2)
 })
 
+test('continue_final_message refuses a message with tool_calls or empty content', async (t) => {
+  const model = createModel()
+  const user = { role: 'user', content: 'Which agent?' }
+  const continueParams = { generationParams: { continue_final_message: true } }
+
+  await t.exception.all(
+    () =>
+      model.run(
+        [user, { role: 'assistant', content: '', tool_calls: [{ name: 'lookup', arguments: {} }] }],
+        continueParams
+      ),
+    /cannot continue a message with tool_calls/
+  )
+  for (const content of ['', [], [{ type: 'text', text: '' }]]) {
+    await t.exception.all(
+      () => model.run([user, { role: 'assistant', content }], continueParams),
+      /cannot continue a message with empty content/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run(
+    [user, { role: 'assistant', content: '{"agent": "', tool_calls: [] }],
+    continueParams
+  )
+  await model.run(
+    [user, { role: 'assistant', content: [{ type: 'text', text: '{"agent": "' }] }],
+    continueParams
+  )
+  t.is(model.addon.runJob.callCount, 2)
+})
+
 test('continue_final_message is refused with an output grammar or a demanded tool call', async (t) => {
   const model = createModel()
   const prompt = [
