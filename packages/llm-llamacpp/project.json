@@ -519,7 +519,8 @@
         "ios-arm64": {
           "ci": {
             "runner": "macos_15"
-          }
+          },
+          "command": "node ci/prepare-apple-diagnostics.mjs"
         }
       },
       "metadata": {
