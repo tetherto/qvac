@@ -75,13 +75,14 @@ export function hasOpenThinkTail(content: string): boolean {
   return UNCLOSED_TRAILING_THINK_RE.test(content.replace(THINK_BLOCK_RE, ''))
 }
 
-// Whether the turn carries its reasoning inline, in any frame the addon splits
-// out of a past turn's content when it has no `reasoning_content`: think
-// blocks, Inkling, Gemma 4 and Harmony.
+// Whether the turn opens with its reasoning inline (think block, Inkling,
+// Gemma 4 or Harmony frame, closed or cut off), so sending `reasoning` as well
+// would render it twice. A frame quoted later in the answer is text.
 export function hasInlineReasoning(content: string): boolean {
+  const head = content.trimStart()
   return (
-    content.trimStart().startsWith(INKLING_MESSAGE) ||
-    /^\s*<think>/i.test(content) ||
-    CHANNEL_THINKING_OPENERS.some((opener) => content.includes(opener))
+    head.startsWith(INKLING_MESSAGE) ||
+    /^<think>/i.test(head) ||
+    CHANNEL_THINKING_OPENERS.some((opener) => head.startsWith(opener))
   )
 }

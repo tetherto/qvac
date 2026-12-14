@@ -79,6 +79,54 @@ test('transformMessages: content with inline reasoning does not get it twice', (
   )
 })
 
+test('transformMessages: a turn cut off inside a channel frame does not get it twice', (t) => {
+  t.alike(
+    transformMessages([
+      { role: 'assistant', content: '<|channel>thought\nplan cut', reasoning: 'plan cut' },
+      {
+        role: 'assistant',
+        content: '<|channel|>analysis<|message|>plan cut',
+        reasoning: 'plan cut'
+      }
+    ]),
+    [
+      { role: 'assistant', content: '<|channel>thought\nplan cut' },
+      { role: 'assistant', content: '<|channel|>analysis<|message|>plan cut' }
+    ]
+  )
+})
+
+test('transformMessages: an answer quoting a channel opener keeps its reasoning', (t) => {
+  t.alike(
+    transformMessages([
+      { role: 'assistant', content: 'Gemma uses <|channel>thought.', reasoning: 'plan' },
+      {
+        role: 'assistant',
+        content: 'Harmony uses <|channel|>analysis<|message|>.',
+        reasoning: 'plan'
+      },
+      {
+        role: 'assistant',
+        content: 'Gemma wraps it in <|channel>thought and <channel|>.',
+        reasoning: 'plan'
+      }
+    ]),
+    [
+      { role: 'assistant', content: 'Gemma uses <|channel>thought.', reasoning_content: 'plan' },
+      {
+        role: 'assistant',
+        content: 'Harmony uses <|channel|>analysis<|message|>.',
+        reasoning_content: 'plan'
+      },
+      {
+        role: 'assistant',
+        content: 'Gemma wraps it in <|channel>thought and <channel|>.',
+        reasoning_content: 'plan'
+      }
+    ]
+  )
+})
+
 test('extractAssistantReasoning: think blocks, unclosed tails and Inkling thinking', (t) => {
   t.is(extractAssistantReasoning('<think>\nplan\n</think>\n\nParis.'), 'plan')
   t.is(extractAssistantReasoning('<think>a</think>\n<THINK> b </THINK>y'), 'a\n\nb')
