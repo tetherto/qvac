@@ -158,6 +158,86 @@ const cases: Array<[string, Direction, unknown, unknown, RegExp | undefined]> = 
     /cannot compare/
   ],
   [
+    'request: new optional field beside an unchanged if/then',
+    'request',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    undefined
+  ],
+  [
+    'request: field removed beside an unchanged if/then',
+    'request',
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['b'] } },
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['b'] } },
+    /"b"/
+  ],
+  [
+    'request: a changed if/then',
+    'request',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    { ...object({ a: text }), if: { required: ['a'] }, else: { required: ['a'] } },
+    /cannot compare/
+  ],
+  [
+    'request: an unchanged if/then using a keyword the check does not compare',
+    'request',
+    {
+      ...object({ a: text, b: text }),
+      if: { not: { required: ['a'] } },
+      then: { required: ['b'] }
+    },
+    {
+      ...object({ a: text, b: text, c: text }),
+      if: { not: { required: ['a'] } },
+      then: { required: ['b'] }
+    },
+    undefined
+  ],
+  [
+    'request: new optional field in a nested object with an unchanged if/then',
+    'request',
+    object({ n: { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } } }),
+    object({
+      n: { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } }
+    }),
+    undefined
+  ],
+  [
+    'response: new optional field beside an unchanged if/then',
+    'response',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    undefined
+  ],
+  [
+    'response: new field in a strict object beside an unchanged if/then',
+    'response',
+    {
+      ...object({ a: text }),
+      if: { required: ['a'] },
+      then: { required: ['a'] },
+      'x-strict': true
+    },
+    {
+      ...object({ a: text, b: text }),
+      if: { required: ['a'] },
+      then: { required: ['a'] },
+      'x-strict': true
+    },
+    /new field "b" is in a strict object/
+  ],
+  [
+    'response: field type widened beside an unchanged if/then',
+    'response',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    {
+      ...object({ a: { type: ['string', 'number'] } }),
+      if: { required: ['a'] },
+      then: { required: ['a'] }
+    },
+    /"a" can now be number/
+  ],
+  [
     'response: new optional field',
     'response',
     object({ a: text }, ['a']),
@@ -439,6 +519,34 @@ test('a renamed request key nested in a renamed block is still accepted', functi
     }
   }
   t.alike(findMajorProblems(published, current, renames), [])
+})
+
+test('an unchanged if/then is compared through $ref on each side', function (t) {
+  const conditional = { if: { required: ['a'] }, then: { $ref: '#/$defs/Then' } }
+  const ref = { $ref: '#/$defs/Item' }
+  t.is(
+    findIncompatibility(
+      ref,
+      { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a'] } },
+      ref,
+      { Item: { ...object({ a: text, b: text }), ...conditional }, Then: { required: ['a'] } },
+      { direction: 'request' }
+    ),
+    undefined,
+    'the new definition adds an optional field'
+  )
+  t.ok(
+    /cannot compare/.test(
+      findIncompatibility(
+        ref,
+        { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a'] } },
+        ref,
+        { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a', 'b'] } },
+        { direction: 'request' }
+      ) ?? ''
+    ),
+    'a definition the conditional points at changed'
+  )
 })
 
 test('x-replaced-by is a label, not a constraint', function (t) {
