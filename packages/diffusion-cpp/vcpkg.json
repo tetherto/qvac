@@ -1,9 +1,5 @@
 {
   "dependencies": [
-    {
-      "name": "ggml",
-      "version>=": "2026-11-01#3"
-    },
     "picojson",
     {
       "name": "qvac-lib-inference-addon-cpp",
@@ -13,51 +9,20 @@
       "name": "qvac-lint-cpp",
       "version>=": "1.4.4#3"
     },
-    {
-      "name": "stable-diffusion-cpp",
-      "version>=": "2026-11-01#7",
-      "features": [
-        {
-          "name": "coreml",
-          "platform": "osx | ios"
-        }
-      ]
-    },
     "stb"
   ],
   "features": {
     "cuda": {
-      "description": "Enable CUDA GPU backend",
-      "dependencies": [
-        {
-          "name": "stable-diffusion-cpp",
-          "features": [
-            "cuda"
-          ]
-        }
-      ]
+      "description": "Compatibility option; GPU backends are provided by the shared Fabric runtime",
+      "dependencies": []
     },
     "metal": {
-      "description": "Enable Metal GPU backend (macOS/iOS)",
-      "dependencies": [
-        {
-          "name": "stable-diffusion-cpp",
-          "features": [
-            "metal"
-          ]
-        }
-      ]
+      "description": "Compatibility option; GPU backends are provided by the shared Fabric runtime",
+      "dependencies": []
     },
     "opencl": {
-      "description": "Enable OpenCL GPU backend (Android/Adreno)",
-      "dependencies": [
-        {
-          "name": "stable-diffusion-cpp",
-          "features": [
-            "opencl"
-          ]
-        }
-      ]
+      "description": "Compatibility option; GPU backends are provided by the shared Fabric runtime",
+      "dependencies": []
     },
     "fuzz": {
       "description": "Build fuzz targets (Google FuzzTest dependencies)",
@@ -94,20 +59,8 @@
       ]
     },
     "vulkan": {
-      "description": "Enable Vulkan GPU backend",
-      "dependencies": [
-        {
-          "name": "spirv-headers",
-          "platform": "!osx & !ios",
-          "version>=": "1.4.341.0"
-        },
-        {
-          "name": "stable-diffusion-cpp",
-          "features": [
-            "vulkan"
-          ]
-        }
-      ]
+      "description": "Compatibility option; GPU backends are provided by the shared Fabric runtime",
+      "dependencies": []
     }
   }
 }

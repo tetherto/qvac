@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 // addon and project.json holds the build commands and per-configuration settings. Linker maps, export lists and config
 // templates shape the module, and the ci/build-* and ci/verify-* scripts are the build commands' own steps.
 export const NATIVE =
-  /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|cu|cuh|m|mm|S|asm|map|def)$|(^|\/)CMakeLists\.txt$|\.cmake$|\.cmake\.in$|(^|\/)exports\.txt$|(^|\/)vcpkg(-configuration)?\.json$|\/vcpkg\/|(^|\/)(package|project)\.json$|(^|\/)ci\/(build|verify)-[^/]+$/
+  /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|cu|cuh|m|mm|S|asm|map|def)$|(^|\/)CMakeLists\.txt$|\.cmake$|\.cmake\.in$|(^|\/)cmake\/[^/]+\.json$|(^|\/)exports\.txt$|(^|\/)vcpkg(-configuration)?\.json$|\/vcpkg\/|(^|\/)(package|project)\.json$|(^|\/)ci\/(build|verify)-[^/]+$/
 
 export const WEB =
   /^packages\/llm-llamacpp\/(addon\/src\/js-interface\/web\/|web\/|scripts\/(build-web\.mjs|validate-web-prebuild\.mjs|npm-command\.cjs)$)/

@@ -1,13 +1,10 @@
 # Qwen-Image-2.1
 
-The integration uses the native QVAC engine through `ImgStableDiffusion`.
-The package's `vcpkg-configuration.json` selects the versioned
-`stable-diffusion-cpp` port from the QVAC registry at revision `2026-08-11#7`.
-That port pins merged native engine commit
-[`4ec33ca21eec64b9778b6fd16d58e88cd501936d`](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/commit/4ec33ca21eec64b9778b6fd16d58e88cd501936d)
-from [native PR #57](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/57),
-with a verified archive SHA-512. It retains ggml
-`9f94f330ac196e0a2e3176e798b36226b22091a5` and the existing platform features.
+The integration uses [Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric/tree/temp-12429/engines/diffusion)
+through `ImgStableDiffusion`. The [addon manifest](../vcpkg.json) selects the
+`stable-diffusion-cpp` port from the QVAC registry. The
+[portfile](https://github.com/tetherto/qvac-registry-vcpkg/blob/main/ports/stable-diffusion-cpp/portfile.cmake)
+pins the Fabric commit and verifies its archive checksum.
 
 Build from this package directory using the normal CUDA commands:
 
@@ -15,13 +12,8 @@ Build from this package directory using the normal CUDA commands:
 npm run build:cuda
 ```
 
-No package-local port overlay or uncommitted native patch is needed.
-[Registry PR #432](https://github.com/tetherto/qvac-registry-vcpkg/pull/432)
-is merged. The manifest requires `stable-diffusion-cpp >= 2026-08-11#7`, resolved
-from the existing default QVAC registry on `main`. No separate registry entry
-is needed, and the existing registry baselines are retained.
-Existing binaries built with native port #6 do not provide the new context
-capability APIs; rebuild the addon with the updated registry configuration.
+Rebuild the addon if you have an older binary that lacks the context
+capability APIs required by Qwen-Image-2.1.
 
 ## Model files
 
