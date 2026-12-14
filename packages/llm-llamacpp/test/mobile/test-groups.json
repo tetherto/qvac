@@ -4,16 +4,37 @@
       "runFinetuningPauseResumeTest",
       "runFinetuningCancelSlotReleaseTest"
     ],
-    "finetuningArchs": ["runFinetuningArchsTest"],
-    "toolCalling": ["runToolCallingTest"],
-    "reasoning": ["runReasoningTest"],
-    "imageFruitPlate": ["runImageFruitPlateTest", "runOrderedMediaPartsTest"],
-    "imageMmprojGpu": ["runImageMmprojGpuTest"],
-    "imageTileMode": ["runQwen35ImageTileModeTokensTest"],
-    "multiImageEncode": ["runQwen35MultiImageEncodeTest"],
-    "gemma": ["runGemma4Test"],
-    "quantizedKvcache": ["runQuantizedKvcacheTest"],
-    "continuousBatching": ["runContinuousBatchingTest"],
+    "finetuningArchs": [
+      "runFinetuningArchsTest"
+    ],
+    "toolCalling": [
+      "runToolCallingTest"
+    ],
+    "reasoning": [
+      "runReasoningTest"
+    ],
+    "imageFruitPlate": [
+      "runImageFruitPlateTest",
+      "runOrderedMediaPartsTest"
+    ],
+    "imageMmprojGpu": [
+      "runImageMmprojGpuTest"
+    ],
+    "imageTileMode": [
+      "runQwen35ImageTileModeTokensTest"
+    ],
+    "multiImageEncode": [
+      "runQwen35MultiImageEncodeTest"
+    ],
+    "gemma": [
+      "runGemma4Test"
+    ],
+    "quantizedKvcache": [
+      "runQuantizedKvcacheTest"
+    ],
+    "continuousBatching": [
+      "runContinuousBatchingTest"
+    ],
     "lightA": [
       "runApiBehaviorTest",
       "runCalcTokensTest",
@@ -35,10 +56,15 @@
       "runTurboquantTest",
       "runUtf8OutputTest",
       "runSpeculativeDecodingTest"
+    ],
+    "serverPocParity": [
+      "runServerPocIosParityTest"
     ]
   },
   "android": {
-    "continuousBatching": ["runContinuousBatchingTest"],
+    "continuousBatching": [
+      "runContinuousBatchingTest"
+    ],
     "funcShardA": [
       "runFinetuningPauseResumeTest",
       "runFinetuningCancelSlotReleaseTest",
@@ -104,6 +130,9 @@
       "runQwen35ImageElephantPerfTest",
       "runQwen35ImageFruitPlatePerfTest",
       "runQwen35ImageHighResAuroraPerfTest"
+    ],
+    "serverPocIosProbe": [
+      "runServerPocIosParityTest"
     ]
   },
   "iosWeekly": {

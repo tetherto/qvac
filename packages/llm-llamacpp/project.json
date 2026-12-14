@@ -497,7 +497,13 @@
         "ios-arm64": {
           "ci": {
             "runner": "macos_15"
-          }
+          },
+          "commands": [
+            {
+              "command": "node ci/prepare-ios-release-poc.mjs",
+              "forwardAllArgs": false
+            }
+          ]
         }
       },
       "metadata": {
@@ -516,7 +522,8 @@
         "timeoutMinutes": 165,
         "secrets": [
           "HF_TOKEN",
-          "MODEL_S3_BUCKET"
+          "MODEL_S3_BUCKET",
+          "GITHUB_TOKEN"
         ]
       }
     },

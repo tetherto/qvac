@@ -576,6 +576,11 @@ async function runReasoningTest (options = {}) { // eslint-disable-line no-unuse
   return runIntegrationModule('../integration/reasoning.test.js', options)
 }
 
+async function runServerPocIosParityTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runServerPocIosParityTest')) return __FILTERED
+  return runIntegrationModule('../integration/server-poc-ios-parity.test.js', options)
+}
+
 async function runSpeculativeDecodingTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runSpeculativeDecodingTest')) return __FILTERED
   return runIntegrationModule('../integration/speculative-decoding.test.js', options)
