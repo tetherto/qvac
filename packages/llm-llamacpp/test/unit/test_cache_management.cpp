@@ -1410,14 +1410,21 @@ bool mentions(std::string text, const std::string& word) {
   return text.find(word) != std::string::npos;
 }
 
-// Exact text on Apple only: the restore splits the prefill into other batch
-// shapes, and greedy output drifts on CUDA and Vulkan.
-void expectSameAsColdRun(const std::string& reused, const std::string& cold) {
+// The restore splits the prefill into other batch shapes, and greedy output
+// drifts on CUDA and Vulkan: there both answers only have to give the fact.
+void expectSameAsColdRun(
+    const std::string& reused, const std::string& cold,
+    const std::vector<std::string>& spellings) {
+  for (const std::string& answer : {reused, cold}) {
+    EXPECT_TRUE(
+        std::any_of(
+            spellings.begin(),
+            spellings.end(),
+            [&](const std::string& fact) { return mentions(answer, fact); }))
+        << "expected " << spellings.front() << " in: " << answer;
+  }
 #if defined(__APPLE__)
-  EXPECT_EQ(reused, cold)
-      << "the answer from the checkpoint differs from a cold run";
-#else
-  EXPECT_EQ(reused.empty(), cold.empty());
+  EXPECT_EQ(reused, cold);
 #endif
 }
 
@@ -1925,6 +1932,8 @@ TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
   const auto ask = [&](const std::string& question) {
     LlamaModel::Prompt prompt;
     prompt.input = chatInput({{"system", system}, {"user", question}});
+    prompt.generationParams.reasoning_budget = 0;
+    prompt.generationParams.n_predict = 24;
     return model->processPrompt(prompt);
   };
 
@@ -1941,7 +1950,7 @@ TEST(CachePrefixCheckpointTest, HybridRequestsReuseASharedSystemPrompt) {
   model.reset();
   model = loadHybridChatModel(modelPath, nullptr);
   ASSERT_TRUE(model->isLoaded());
-  expectSameAsColdRun(reused, ask("What is part 1007 rated for?"));
+  expectSameAsColdRun(reused, ask("What is part 1007 rated for?"), {"17"});
 }
 
 // A prompt that ends in an assistant message takes no end-of-history
@@ -4807,6 +4816,8 @@ TEST(CachePrefixCheckpointTest, HybridVisionContextReusesASharedSystemPrompt) {
   const auto ask = [&](const std::string& question) {
     LlamaModel::Prompt prompt;
     prompt.input = chatInput({{"system", system}, {"user", question}});
+    prompt.generationParams.reasoning_budget = 0;
+    prompt.generationParams.n_predict = 24;
     return model->processPrompt(prompt);
   };
 
@@ -4823,7 +4834,7 @@ TEST(CachePrefixCheckpointTest, HybridVisionContextReusesASharedSystemPrompt) {
   model.reset();
   model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
   ASSERT_TRUE(model->isLoaded());
-  expectSameAsColdRun(reused, ask("What is part 1007 rated for?"));
+  expectSameAsColdRun(reused, ask("What is part 1007 rated for?"), {"17"});
 }
 
 // Image questions that share only the system prompt: the mark sits before the
@@ -4847,6 +4858,8 @@ TEST(CachePrefixCheckpointTest, HybridImageRequestsReuseASharedSystemPrompt) {
     LlamaModel::Prompt prompt;
     prompt.input = messages.dump();
     prompt.media.push_back(readMediaFixture(image));
+    prompt.generationParams.reasoning_budget = 0;
+    prompt.generationParams.n_predict = 24;
     return model->processPrompt(prompt);
   };
 
@@ -4864,7 +4877,7 @@ TEST(CachePrefixCheckpointTest, HybridImageRequestsReuseASharedSystemPrompt) {
   model.reset();
   model = loadVisionModel(modelPath.path, qwen35ProjectionPath());
   ASSERT_TRUE(model->isLoaded());
-  expectSameAsColdRun(reused, ask("elephant.jpg", K_COLOUR));
+  expectSameAsColdRun(reused, ask("elephant.jpg", K_COLOUR), {"grey", "gray"});
 }
 
 // A new key with the same image starts from the conversation set aside and
