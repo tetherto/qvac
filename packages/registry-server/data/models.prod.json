@@ -10127,6 +10127,28 @@
     "link": "https://huggingface.co/nvidia/GR00T-N1.7-3B"
   },
   {
+    "source": "s3:///qvac_models_compiled/vla/molmoact2/2026-12-04/molmoact2-f16.gguf",
+    "engine": "ggml-vla",
+    "description": "Ai2 MolmoAct2 5B vision-language-action model, multi-embodiment. Single GGUF bundling a SigLIP-class vision tower, a Qwen3-shaped language model and a flow-matching action expert. Carries 7 robots as norm tags (default franka_droid), selected at load or switched at runtime by tag. Takes 1 up to the norm tag's camera count and a discrete robot state written into the prompt (~10.5 GB).",
+    "quantization": "f16",
+    "params": "5B",
+    "licenseId": "Apache-2.0",
+    "tags": ["vla", "molmoact2", "multi-embodiment", "robotics"],
+    "notes": "f16 profile: F16 matmul weights and token embedding, F32 adaLN modulation, position embedding, norms and biases. No quantised profile yet. Requires @qvac/vla-ggml >= 0.43.0. Converted from allenai/MolmoAct2 via convert_molmoact2_to_gguf.py. The upstream card states no license; Apache-2.0 follows its base model, allenai/Molmo2-ER.",
+    "link": "https://huggingface.co/allenai/MolmoAct2"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/vla/molmoact2-think-libero/2026-12-04/molmoact2-think-libero-f16.gguf",
+    "engine": "ggml-vla",
+    "description": "Ai2 MolmoAct2-Think 5B vision-language-action model, LIBERO fine-tuned, with depth reasoning. Same architecture as MolmoAct2 plus a learned per-layer depth gate: before the actions it decodes a depth map as text tokens, which the action expert also reads. Supports an adaptive depth cache that re-decodes only the depth cells that changed between frames (~11.3 GB).",
+    "quantization": "f16",
+    "params": "5B",
+    "licenseId": "Apache-2.0",
+    "tags": ["vla", "molmoact2", "depth-reasoning", "libero", "robotics"],
+    "notes": "f16 profile: F16 matmul weights and token embedding, F32 adaLN modulation, position embedding, depth gate, norms and biases. Includes the LM head, which depth reasoning needs. No quantised profile yet. Requires @qvac/vla-ggml >= 0.43.0. Converted from allenai/MolmoAct2-Think-LIBERO via convert_molmoact2_to_gguf.py. The upstream card states no license; Apache-2.0 follows its base model, allenai/Molmo2-ER.",
+    "link": "https://huggingface.co/allenai/MolmoAct2-Think-LIBERO"
+  },
+  {
     "source": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "SmolLM2 360M instruction-tuned GGUF model from Hugging Face, useful as a small text-generation canary.",
