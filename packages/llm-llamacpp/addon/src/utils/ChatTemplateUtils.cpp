@@ -478,7 +478,7 @@ void markResponseFormat(
 
 } // namespace
 
-std::string continueFinalMessage(common_chat_templates_inputs& inputs) {
+void continueFinalMessage(common_chat_templates_inputs& inputs) {
   using qvac_errors::general_error::InvalidArgument;
   if (inputs.messages.empty() || inputs.messages.back().role != "assistant") {
     throw qvac_errors::StatusError(
@@ -493,40 +493,26 @@ std::string continueFinalMessage(common_chat_templates_inputs& inputs) {
         "generationParams.continue_final_message cannot continue a message "
         "with tool_calls");
   }
-  std::string continuation = last.content;
-  for (const common_chat_msg_content_part& part : last.content_parts) {
-    continuation += part.text;
-  }
-  inputs.messages.pop_back();
-  inputs.add_generation_prompt = true;
-  return continuation;
-}
-
-void appendContinuation(
-    PromptRenderResult& rendered, const std::string& continuation) {
-  // The continued text would land inside the reasoning channel.
-  if (rendered.thinkingForcedOpen) {
+  // Only the content is continued, so an empty one leaves nothing to continue.
+  const bool hasText =
+      !last.content.empty() ||
+      std::ranges::any_of(
+          last.content_parts, [](const common_chat_msg_content_part& part) {
+            return part.type == "text" && !part.text.empty();
+          });
+  if (!hasText) {
     throw qvac_errors::StatusError(
-        qvac_errors::general_error::InvalidArgument,
+        InvalidArgument,
         "generationParams.continue_final_message cannot continue a message "
-        "while the chat template forces reasoning open; set "
-        "reasoning_budget: 0");
+        "with empty content");
   }
-  // gpt-oss (Harmony) and Inkling put a channel or content marker here.
-  const std::string_view prompt(rendered.prompt);
-  const std::string_view head =
-      prompt.substr(0, prompt.find_last_not_of(" \t\r\n") + 1);
-  for (const std::string_view header :
-       {"<|start|>assistant", "<|message_model|>"}) {
-    if (head.ends_with(header)) {
-      throw qvac_errors::StatusError(
-          qvac_errors::general_error::InvalidArgument,
-          "generationParams.continue_final_message is not supported by this "
-          "model's chat template, which opens a reply with a channel or "
-          "content marker");
-    }
+  // The legacy renderer ignores `continue_final_message`.
+  if (!inputs.use_jinja) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires Jinja");
   }
-  rendered.prompt += continuation;
+  inputs.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
 }
 
 PromptRenderResult getPrompt(
@@ -611,6 +597,14 @@ PromptRenderResult getPrompt(
     }
   }
 
+  // The legacy renderer ignores it.
+  if (inputs.continue_final_message != COMMON_CHAT_CONTINUATION_NONE) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "the chat template could not render the request with "
+        "continue_final_message: " +
+            forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC));
+  }
   QLOG_IF(
       fallbackPriority,
       string_format(

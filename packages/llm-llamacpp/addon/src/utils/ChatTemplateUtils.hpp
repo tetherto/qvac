@@ -215,14 +215,9 @@ void applyReasoningEffort(
     const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
     const std::optional<std::string>& effort);
 
-/// Takes the trailing assistant message out of @p inputs and asks for the
-/// generation prompt, as llama-server's assistant prefill does. Returns the
-/// text to append to the rendered prompt.
-std::string continueFinalMessage(common_chat_templates_inputs& inputs);
-
-/// Appends @p continuation to a render made after `continueFinalMessage`.
-void appendContinuation(
-    PromptRenderResult& rendered, const std::string& continuation);
+/// Has the render leave the trailing assistant message open after its
+/// content, as llama-server's assistant prefill does.
+void continueFinalMessage(common_chat_templates_inputs& inputs);
 
 /**
  * @brief Applies chat templates to generate a prompt, with fallback handling

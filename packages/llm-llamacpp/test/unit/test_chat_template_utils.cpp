@@ -1494,81 +1494,112 @@ TEST(RendersTokenAsTextTest, RendersPreservedControlTokensOnly) {
   EXPECT_TRUE(rendersTokenAsText(true, {}, vocab, close));
 }
 
+namespace {
+
+constexpr const char* AGENT_PREFIX = R"({"agent": ")";
+
+common_chat_templates_inputs makeContinueInputs(bool thinking) {
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = thinking;
+  inputs.add_generation_prompt = false;
+  common_chat_msg prefix;
+  prefix.role = "assistant";
+  prefix.content = AGENT_PREFIX;
+  inputs.messages.push_back(prefix);
+  return inputs;
+}
+
+} // namespace
+
 TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageLeavesTheAssistantTurnOpen) {
   common_chat_templates_ptr tmpls = common_chat_templates_init(
       nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
   ASSERT_NE(tmpls, nullptr);
 
-  common_chat_templates_inputs inputs = makeQwenInputs();
-  inputs.enable_thinking = false;
-  inputs.add_generation_prompt = false;
-  common_chat_msg prefix;
-  prefix.role = "assistant";
-  prefix.content = R"({"agent": ")";
-  inputs.messages.push_back(prefix);
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  EXPECT_EQ(inputs.messages.size(), 2U);
+  EXPECT_EQ(inputs.continue_final_message, COMMON_CHAT_CONTINUATION_CONTENT);
 
-  const std::string continuation = continueFinalMessage(inputs);
-  EXPECT_EQ(continuation, R"({"agent": ")");
-  EXPECT_EQ(inputs.messages.size(), 1U);
-  EXPECT_TRUE(inputs.add_generation_prompt);
-
-  PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
-  const std::string generationPrompt = rendered.generationPrompt;
-  appendContinuation(rendered, continuation);
-  EXPECT_TRUE(rendered.prompt.ends_with(generationPrompt + continuation))
-      << rendered.prompt;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  EXPECT_TRUE(rendered.renderedByJinja);
+  EXPECT_TRUE(rendered.prompt.ends_with(AGENT_PREFIX)) << rendered.prompt;
+  EXPECT_EQ(
+      rendered.prompt.find(AGENT_PREFIX), rendered.prompt.rfind(AGENT_PREFIX))
+      << "the kept text is rendered once: " << rendered.prompt;
   EXPECT_EQ(
       rendered.prompt.find("<|im_end|>", rendered.prompt.rfind("assistant")),
       std::string::npos)
       << rendered.prompt;
 }
 
-TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAReplyMarkerTemplate) {
-  for (const std::string header : {"<|start|>assistant", "<|message_model|>"}) {
-    PromptRenderResult rendered;
-    rendered.prompt = "<|start|>user<|message|>Hi<|end|>" + header;
-    EXPECT_THROW(
-        appendContinuation(rendered, R"({"agent": ")"),
-        qvac_errors::StatusError)
-        << header;
-  }
-  PromptRenderResult qwen;
-  qwen.prompt = "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n";
-  appendContinuation(qwen, "{");
-  EXPECT_TRUE(qwen.prompt.ends_with("assistant\n{"));
+// Inkling opens a reply with a model header and a text block.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageOpensInklingsTextBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  EXPECT_TRUE(rendered.prompt.ends_with(
+      std::string("<|end_message|><|message_model|><|content_text|>") +
+      AGENT_PREFIX))
+      << rendered.prompt;
 }
 
-TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageNeedsAnAssistantMessage) {
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesWhatItCannotContinue) {
   common_chat_templates_inputs inputs = makeQwenInputs();
   EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
 
   common_chat_msg call;
   call.role = "assistant";
+  call.content = AGENT_PREFIX;
   call.tool_calls = {{"get_weather", R"({"city":"Paris"})", "call_1"}};
   inputs.messages.push_back(call);
   EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_msg empty;
+  empty.role = "assistant";
+  empty.reasoning_content = "thinking";
+  inputs.messages.back() = empty;
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+  inputs.messages.back().content_parts = {{"text", ""}};
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_templates_inputs legacy = makeContinueInputs(false);
+  legacy.use_jinja = false;
+  EXPECT_THROW(continueFinalMessage(legacy), qvac_errors::StatusError);
+  EXPECT_EQ(legacy.continue_final_message, COMMON_CHAT_CONTINUATION_NONE);
 }
 
-TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAForcedOpenReasoning) {
+// The legacy renderer would drop the open message instead of continuing it.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesTheLegacyFallback) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, ALWAYS_RAISING_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  EXPECT_THROW(getPrompt(tmpls.get(), inputs), qvac_errors::StatusError);
+}
+
+// With reasoning on, the kept text goes after a closed reasoning block.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageClosesTheReasoningFirst) {
   common_chat_templates_ptr tmpls = common_chat_templates_init(
       nullptr, qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE);
   ASSERT_NE(tmpls, nullptr);
   for (const bool thinking : {true, false}) {
-    common_chat_templates_inputs inputs = makeQwenInputs();
-    inputs.enable_thinking = thinking;
-    common_chat_msg prefix;
-    prefix.role = "assistant";
-    prefix.content = R"({"agent": ")";
-    inputs.messages.push_back(prefix);
-    const std::string continuation = continueFinalMessage(inputs);
-    PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
-    EXPECT_EQ(rendered.thinkingForcedOpen, thinking) << rendered.prompt;
-    if (thinking) {
-      EXPECT_THROW(
-          appendContinuation(rendered, continuation), qvac_errors::StatusError);
-    } else {
-      appendContinuation(rendered, continuation);
-      EXPECT_TRUE(rendered.prompt.ends_with(continuation));
-    }
+    common_chat_templates_inputs inputs = makeContinueInputs(thinking);
+    continueFinalMessage(inputs);
+    const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+    EXPECT_FALSE(rendered.thinkingForcedOpen) << rendered.prompt;
+    EXPECT_TRUE(rendered.prompt.ends_with(AGENT_PREFIX)) << rendered.prompt;
+    EXPECT_EQ(
+        rendered.prompt.find(AGENT_PREFIX), rendered.prompt.rfind(AGENT_PREFIX))
+        << "the kept text is rendered once: " << rendered.prompt;
+    EXPECT_GT(
+        rendered.prompt.rfind("</think>"), rendered.prompt.rfind("<think>"))
+        << rendered.prompt;
   }
 }

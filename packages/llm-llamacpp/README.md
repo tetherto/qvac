@@ -491,7 +491,7 @@ This needs options whose names do not share their first token.
 
 Every entry is also emitted live as `response.on('logprobs', cb)`. Events that fire before a listener is attached are not replayed, so read `response.logprobs` when the run may have produced them already.
 
-- `continue_final_message` is rejected when the last message is not an assistant message or carries `tool_calls`, when the chat template forces the reasoning channel open (set `reasoning_budget: 0`), on gpt-oss and Inkling chat templates, which open a reply with a channel or content marker, and together with `grammar`, `json_schema` or a `tool_choice` that demands a call, whose grammar would apply from the start of the reply instead of after the kept text.
+- `continue_final_message` is rejected when the last message is not an assistant message, carries `tool_calls` or has empty `content`, when the conversation can only be rendered by the legacy (non-Jinja) renderer, which cannot leave a message open, and together with `grammar`, `json_schema` or a `tool_choice` that demands a call, whose grammar would apply from the start of the reply instead of after the kept text. With reasoning on, the kept text follows a closed reasoning block that holds the message's `reasoning_content`, so the model does not reason before continuing.
 - `top_logprobs` is rejected in a batch `run()` and with speculative decoding.
 
 ### 7. Release Resources
