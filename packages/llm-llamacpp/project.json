@@ -508,7 +508,12 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/llm-llamacpp",
-        "command": "node ci/prepare-mobile.mjs"
+        "commands": [
+          {
+            "command": "node ci/prepare-mobile.mjs",
+            "forwardAllArgs": false
+          }
+        ]
       },
       "configurations": {
         "android-arm64": {
@@ -520,7 +525,12 @@
           "ci": {
             "runner": "macos_15"
           },
-          "command": "node ci/prepare-apple-diagnostics.mjs"
+          "commands": [
+            {
+              "command": "node ci/prepare-apple-diagnostics.mjs",
+              "forwardAllArgs": false
+            }
+          ]
         }
       },
       "metadata": {
