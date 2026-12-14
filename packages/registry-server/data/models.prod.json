@@ -12596,6 +12596,39 @@
     "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
   },
   {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 1/2; use the Swift BF16 mmproj as projectionModelSrc for image input. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 2/2; use the Swift BF16 mmproj as projectionModelSrc for image input. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/mmproj-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "BF16 vision projector for Swift Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4"],
+    "notes": "Use as projectionModelSrc with Swift Qwen4 35B-A3B for image input.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
     "source": "s3:///qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
     "engine": "ggml-instance-segmentation",
     "description": "RTMDet-Ins-m instance segmentation for 80 COCO classes, with a bounding box and pixel mask per object",
