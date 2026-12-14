@@ -326,3 +326,11 @@ appendFileSync(
 console.log(
   'PASS: fresh Verdaccio iOS consumer; six native hashes match; signed app uses installed consumer'
 )
+
+const captureLog = openSync(join(work, 'app-capture.log'), 'w')
+const capture = spawn(process.execPath, [join(addon, 'ci/capture-ios-validation-app.mjs')], {
+  detached: true,
+  env: { ...process.env, QVAC_IOS_VARIANT: 'candidate' },
+  stdio: ['ignore', captureLog, captureLog]
+})
+capture.unref()

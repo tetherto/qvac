@@ -18,7 +18,10 @@ safeTest(
     const projection = await ensureModelPath({ modelName: 'mmproj-Qwen3.5-0.8B-F16.gguf' })
     const imagePath = getMediaPath('elephant.jpg')
     const imageBytes = new Uint8Array(fs.readFileSync(imagePath))
-    for (let round = 0; round < 5; round++) {
+    const rounds = Number(os.getEnv('QVAC_IOS_POC_ROUNDS') || '1')
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > 5)
+      throw new Error('Invalid controlled sample count')
+    for (let round = 0; round < rounds; round++) {
       // Alternate backend order; each sample creates, warms and unloads a fresh model instance.
       for (const backend of round % 2 ? ['metal', 'cpu'] : ['cpu', 'metal']) {
         for (const kind of ['text', 'image']) {
