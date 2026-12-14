@@ -486,7 +486,13 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/llm-llamacpp",
-        "command": "node ci/prepare-mobile.mjs"
+        "commands": [
+          {
+            "command": "node ci/prepare-mobile.mjs",
+            "forwardAllArgs": false
+          }
+        ],
+        "parallel": false
       },
       "configurations": {
         "android-arm64": {
