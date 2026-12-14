@@ -42,6 +42,7 @@ js_value_t* qvacLibInferVlaExports(js_env_t* env, js_value_t* exports) {
   V("getVlaHparams", qvac_lib_infer_vla_ggml::getVlaHparams)
   V("setVlaEmbodiment", qvac_lib_infer_vla_ggml::setVlaEmbodiment)
   V("getVlaBackendName", qvac_lib_infer_vla_ggml::getVlaBackendName)
+  V("getVlaDepthBins", qvac_lib_infer_vla_ggml::getVlaDepthBins)
   V("setVerbosity", qvac_lib_infer_vla_ggml::setVerbosity)
 #undef V
   // NOLINTEND(cppcoreguidelines-macro-usage)

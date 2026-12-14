@@ -667,8 +667,6 @@ inline FitResult runFit(FitRequest request) {
   llama_model_params mparams = common_model_params_to_llama(loadParams);
   llama_context_params cparams = common_context_params_to_llama(loadParams);
 
-  // `fit-ctx 0` stores `UINT32_MAX` in the signed field to mean "do not
-  // reduce", so the round trip through unsigned restores the sentinel.
   const uint32_t minCtx =
       request.minCtxSize.has_value()
           ? static_cast<uint32_t>(*request.minCtxSize)

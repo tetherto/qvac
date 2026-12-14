@@ -1700,6 +1700,11 @@ namespace LlmLlamacpp {
      *
      * Accepts either a JSON Schema object literal or a pre-stringified
      * JSON Schema. Mutually exclusive with `grammar` — passing both throws.
+     *
+     * On Inkling the JSON comes inside the template's text block, as every
+     * other Inkling reply does: `<|message_model|><|content_text|>` JSON
+     * `<|end_message|>`, after a thinking block when reasoning is on. Strip
+     * that framing before `JSON.parse`; `@qvac/sdk` does it for you.
      */
     json_schema?: string | Record<string, unknown>;
     /**

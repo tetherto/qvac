@@ -40,6 +40,7 @@ const ENDPOINT_CATEGORY: Record<CanonicalModelType, string> & Record<string, str
   'ggml-classification': 'classification',
   'ggml-image-embedding': 'image-embedding',
   'ggml-stereo-depth': 'stereo-depth',
+  'ggml-instance-segmentation': 'instance-segmentation',
   vad: 'vad',
   'onnx-vad': 'vad'
 }

@@ -69,15 +69,15 @@ The following table lists all supported configuration options for `qvac.config.*
 
 | Option | Description | Type | Required | Default |
 | --- | --- | --- | --- | --- |
-| [`plugins`](/sdk/configuration/plugins) | Plugin specifiers to bundle (built-in and/or custom). | `string[]` | No | [All built-in plugins](/sdk/configuration/plugins#built-in) |
+| [`plugins`](/sdk/configuration/plugins) | Plugin specifiers to bundle (built-in and/or custom). | `string[]` | No | [All built-in plugins](/sdk/configuration/plugins#built-in-plugins) |
 | `loggerConsoleOutput` | Enable or disable console output for SDK loggers. | `boolean` | No | `true` |
 | `loggerLevel` | Global log level for all SDK loggers. | `"error" \| "warn" \| "info" \| "debug"` | No | `"info"` |
 | `swarmRelays` | Hyperswarm relay public keys (hex strings) for improved P2P connectivity (blind relays). | `string[]` | No | — |
 | `cacheDirectory` | Absolute path to the directory where models and other cached assets are stored. | `string` | No | `~/.qvac/models` |
-| `appName` | Names this app's storage. Model files are shared by every app; each app keeps links to the models it uses under this name, with its KV caches and registry stores, and a model leaves the disk only when no app links it. Apps with the same name share one set of links, so set it when the default would be a launcher such as `uvicorn` or `MainKt`. `QVAC_APP_NAME` sets the default. | `string` | No | Package name (Node, Electron), entry script (Python), jar or main class (desktop Kotlin), else `default` |
+| `appName` | Names this app's storage. Model files are shared by every app; each app keeps links to the models it uses under this name, with its KV caches and registry stores, and a model leaves the disk only when no app links it. Apps with the same name share one set of links, so set it when the default would be a launcher such as `uvicorn` or `MainKt`. `QVAC_APP_NAME` sets the default. | `string` | No | Package name (Node, Electron), entry script (Python), jar or main class (desktop Kotlin), bundle identifier or process name (Swift), else `default` |
 | `httpDownloadConcurrency` | Maximum number of concurrent HTTP downloads for sharded models. | `number` | No | `3` |
 | `httpConnectionTimeoutMs` | Timeout in milliseconds for HTTP connection establishment (applies to HEAD and GET requests). | `number` | No | `10000` |
-| `requireHttpChecksum` | Reject a Hugging Face download that exposes no usable SHA-256 (instead of downloading it unverified). Hugging Face downloads are always verified when a hash is available regardless of this flag. | `boolean` | No | `false` |
+| `requireHttpChecksum` | Reject a Hugging Face download that exposes no usable SHA-256 and has no `sha256Checksum` in its descriptor (instead of downloading it unverified). Hugging Face downloads are always verified when a hash is available regardless of this flag. | `boolean` | No | `false` |
 | `requireSecureTransport` | Reject plaintext `http://` and HTTPS→HTTP downgrade redirects for **every** HTTP source (loopback exempt). When off, this is enforced only for Hugging Face sources; bring-your-own HTTP is left as-is. | `boolean` | No | `false` |
 | `modelFitPolicy` | What the engine fitter's verdict does to a load: `"log"` reports it and loads anyway, `"refuse"` rejects a load the fitter projects will not fit, `"off"` skips the check. Overridden per load by `modelFitPolicy` on [`loadModel()`](/sdk/models/assess-model-fit#modelfitpolicy). | `"log" \| "refuse" \| "off"` | No | `"log"` |
 | `registryDownloadMaxRetries` | Maximum retry attempts for registry (P2P) downloads on timeout. | `number` | No | `3` |
@@ -140,7 +140,7 @@ Polling defaults are defined by the QVAC addons and may differ from upstream lla
 | `publicBaseUrl` | Externally reachable origin (e.g., `"https://api.example.com"`). Required for image `response_format=url`. Must start with `http://` or `https://`. The CLI flag `--public-base-url` overrides this value.                                                                           | `string`                               | No       | —       |
 | `cors`          | Browser origins trusted to make cross-origin requests. See [`CorsOptions`](#corsoptions).                                                                                                                                                                                            | `CorsOptions`                          | No       | —       |
 | `allowedHosts`  | Hostnames accepted in the `Host` header besides loopback names, IP addresses, the bind host and the `publicBaseUrl` host. `.example.com` also covers subdomains. `true` accepts any host and turns off DNS-rebinding protection. CLI `--allowed-host` values are added to this list. | `string[] \| true`                     | No       | `[]`    |
-| `openai`        | Options for the `openai` extension, mounted with `qvac serve --openai`. See [`OpenAIOptions`](#openaioptions).                                                                                                                                                                       | `OpenAIOptions`                        | No       | —       |
+| `openai`        | Options for the `openai` extension, mounted with `qvac-sdk serve --openai`. See [`OpenAIOptions`](#openaioptions).                                                                                                                                                                       | `OpenAIOptions`                        | No       | —       |
 
 #### `CorsOptions`
 
@@ -167,8 +167,8 @@ Configuring one or more origins enables CORS. `--docs` also enables CORS for sam
 The `serve.models` field is a map of model aliases to model entries. Keys are the **model aliases** — the names that HTTP clients use in the `model` field of their requests. Values can be either a **string** (SDK model constant name, e.g., `"QWEN3_600M_INST_Q4"`) or a `ModelEntry` object:
 
 <Callout type="success">
-  **Tip:** you can generate or extend `serve.models` interactively with [`qvac
-  configure`](/cli#qvac-configure) instead of writing entries by hand.
+  **Tip:** you can generate or extend `serve.models` interactively with [`qvac-sdk
+  configure`](/cli#qvac-sdk-configure) instead of writing entries by hand.
 </Callout>
 
 | Field     | Description                                                                                                                               | Type      | Required                                               |
@@ -200,7 +200,7 @@ Example:
 
 #### `LoadOptions` (`serve.load`)
 
-Controls how models are loaded on demand. Each field has a matching CLI flag on `qvac serve`.
+Controls how models are loaded on demand. Each field has a matching CLI flag on `qvac-sdk serve`.
 
 | Field                | Description                                                                                                                                                               | Type             | Required | Default |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------- | ------- |

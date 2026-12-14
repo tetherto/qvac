@@ -208,7 +208,7 @@ const config = {
 |-------------------|---------------------------------------------|------------------------------|-------------------------------------------------------|
 | device            | `"gpu"`, `"cpu"` or `"npu"`                 | — (required)                 | Device class to run inference on. `"npu"` is the AMD XDNA NPU on Linux x64 (see the note on the AMD XDNA NPU above) |
 | gpu_layers        | integer                                     | 0                            | Number of model layers to offload to GPU              |
-| ctx_size          | 0 – model-dependent                         | 4096 (0 = loaded from model) | Context window size                                   |
+| ctx_size          | 0 – model-dependent                         | 0 (the model's trained context, shortened down to `fit-ctx` when it does not fit) | Context window size                                   |
 | poll              | integer 0 – 100                             | 0                            | Main GGML threadpool busy-wait level. `0` sleeps while idle; higher values can reduce wake latency but consume CPU during GPU work |
 | poll-batch        | integer 0 – 100                             | `poll`                       | Batch GGML threadpool busy-wait level                  |
 | lora              | string                                      | —                            | Path to LoRA adapter file                             |

@@ -85,13 +85,16 @@ export function loadModel<S extends ModelDescriptor>(
  *     hardened (plaintext http:// and https://→http:// downgrades rejected, loopback excepted). Other HTTP(S) URLs
  *     are downloaded as-is and unverified (bring-your-own — plaintext on any host is allowed). Set
  *     `requireHttpChecksum` in the SDK config to reject Hugging Face downloads that expose no usable checksum.
+ *     A descriptor's `sha256Checksum` (64 hex characters) is checked on every load from any source, and the
+ *     load fails on a mismatch; outside the catalog it is refused for a split or archived model, a Core ML
+ *     bundle or folder, or any directory.
  *   - modelType: The canonical type of model ("llamacpp-completion",
  *     "whispercpp-transcription", "llamacpp-embedding", "nmtcpp-translation",
  *     "tts-ggml", ...). May be omitted when `modelSrc` is a registry descriptor
  *     that already carries the engine.
  *   - modelConfig: Model-specific configuration options (companion sources, model parameters, etc.)
  *   - fallbackSrc: For a built-in catalog model, an HTTP URL or local file path to load from when the registry is unreachable (validated against the model checksum)
- *   - requireHttpChecksum: Per-call override — reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Defaults to the engine config (false).
+ *   - requireHttpChecksum: Per-call override — reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no `sha256Checksum` instead of downloading it unverified. Defaults to the engine config (false).
  *   - requireSecureTransport: Per-call override — reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source (loopback exempt); when unset, only Hugging Face transport is hardened. Defaults to the engine config (false).
  *   - modelFitPolicy: Per-call override — "log" reports the engine fitter's verdict and loads anyway, "refuse" rejects a load it projects will not fit, "off" skips the check. Defaults to the engine config ("log").
  *   - onProgress: Callback for download progress updates

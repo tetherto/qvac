@@ -11,6 +11,7 @@
     "browser",
     "python-sdk",
     "kotlin-sdk",
+    "swift-sdk",
     "configuration",
     "---Models---",
     "...models",

@@ -44,6 +44,8 @@ struct GenerationParams {
   // `json_schema_to_grammar()` and applied identically to `grammar`.
   // Mutually exclusive with `grammar` — the JS wrapper rejects requests
   // that set both. Mirrors the load-time `--json-schema` flag.
+  // On Inkling the schema goes to the template instead, and the JSON comes
+  // inside its text block; see `isInklingTemplate`.
   std::optional<std::string> json_schema;
   // Reasoning channel budget override. `-1` keeps reasoning unrestricted, `0`
   // disables it, and positive values cap the reasoning channel at that many
@@ -77,7 +79,8 @@ inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
   return RenderOverrides{
       .toolChoice = p.tool_choice,
       .parallelToolCalls = p.parallel_tool_calls,
-      .reasoningEffort = p.reasoning_effort};
+      .reasoningEffort = p.reasoning_effort,
+      .jsonSchema = p.json_schema};
 }
 
 struct CommonSamplerDeleter {

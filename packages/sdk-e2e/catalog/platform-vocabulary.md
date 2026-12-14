@@ -15,6 +15,8 @@ expensive: it has to mean the same thing on every client.
 | `desktop-python`                                       | the Python client on desktop |
 | `kotlin-android`                                       | the Kotlin client on Android |
 | `desktop-kotlin`                                       | the Kotlin client on desktop |
+| `swift-macos`                                          | the Swift client on macOS    |
+| `swift-ios`                                            | the Swift client on iOS      |
 
 `desktop-python` and `desktop-kotlin` carry no OS: each is one label on Linux,
 macOS and Windows alike. A coarse `desktop` entry does not cover them (see
@@ -53,13 +55,14 @@ inherit its skips.
 
 ## Shared devices
 
-`kotlin-android` runs on the same phones as `mobile-android`, so
-`SAME_DEVICE` in `platform-skips.ts` adds it to every device skip that applies
-there: a model too large for the device is too large whichever client loads it.
-A skip that belongs to one client rather than to the device goes under that
-client's label. When that label is the device leg's own, as `mobile-android`
-is for the JS mobile consumer, the rule sets `client: true` and stays off the
-legs that share the device.
+`kotlin-android` runs on the same phones as `mobile-android`, `swift-ios` on
+the same phones as `mobile-ios`, and `swift-macos` on the same Macs as
+`desktop-macos`, so `SAME_DEVICE` in `platform-skips.ts` adds each to every
+device skip that applies there: a model too large for the device is too large
+whichever client loads it. A skip that belongs to one client rather than to the
+device goes under that client's label. When that label is the device leg's own,
+as `mobile-android` is for the JS mobile consumer, the rule sets `client: true`
+and stays off the legs that share the device.
 
 ## Equivalence
 

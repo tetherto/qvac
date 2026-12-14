@@ -78,6 +78,9 @@ export const SDK_SERVER_ERROR_CODES = {
   REGISTRY_DOWNLOAD_FAILED: 53015,
   INSECURE_MODEL_SOURCE: 53016,
   CHECKSUM_UNAVAILABLE: 53017,
+  CHECKSUM_INVALID: 53018,
+  CHECKSUM_CONFLICT: 53019,
+  CHECKSUM_UNSUPPORTED_SOURCE: 53020,
 
   // Cache Operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -408,7 +411,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
   },
   [SDK_SERVER_ERROR_CODES.CHECKSUM_VALIDATION_FAILED]: {
     name: 'CHECKSUM_VALIDATION_FAILED',
-    message: (fileName: string) => `Checksum validation failed for ${fileName}`
+    message: (source: string, expected?: string, actual?: string) =>
+      expected === undefined
+        ? `Checksum validation failed for ${source}`
+        : `Checksum validation failed for ${source}: expected ${expected}, got ${actual}`
   },
   [SDK_SERVER_ERROR_CODES.HTTP_ERROR]: {
     name: 'HTTP_ERROR',
@@ -452,6 +458,21 @@ const serverErrorDefinitions: ErrorCodesMap = {
     message: (url: string) =>
       `Model download from ${url} could not be verified against a trusted checksum ` +
       `and requireHttpChecksum is enabled`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_INVALID]: {
+    name: 'CHECKSUM_INVALID',
+    message: (source: string, value: string) =>
+      `sha256Checksum for ${source} must be 64 hex characters, got "${value}"`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_CONFLICT]: {
+    name: 'CHECKSUM_CONFLICT',
+    message: (source: string, given: string, catalog: string) =>
+      `sha256Checksum for ${source} is ${given}, but the catalog lists ${catalog} for this model`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE]: {
+    name: 'CHECKSUM_UNSUPPORTED_SOURCE',
+    message: (source: string) =>
+      `sha256Checksum cannot verify ${source}: the model is made of several files`
   },
   [SDK_SERVER_ERROR_CODES.INVALID_SHARD_URL_PATTERN]: {
     name: 'INVALID_SHARD_URL_PATTERN',

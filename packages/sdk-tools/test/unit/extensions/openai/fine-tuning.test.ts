@@ -545,7 +545,9 @@ describe('fine-tuning jobs', () => {
     const failed = await get(job.id)
     assert.equal(failed.error?.code, 'fine_tuning_failed')
     assert.match(failed.error!.message, /out of memory/)
-    assert.equal(existsSync(ops.runs[0]!.params.options.trainDatasetDir), false)
+    // The run removes the job's files after it reports the failure.
+    const { trainDatasetDir } = ops.runs[0]!.params.options
+    await waitFor(() => !existsSync(trainDatasetDir), 'the dataset removal')
   })
 
   it('pauses and resumes from the same options', async () => {
@@ -819,7 +821,7 @@ describe('fine-tuning jobs', () => {
     await waitFor(() => stored(job.id).status === 'failed', 'failure')
     const failed = await get(job.id)
     assert.equal(failed.error?.code, 'model_unloaded')
-    assert.equal(existsSync(options.trainDatasetDir), false)
+    await waitFor(() => !existsSync(options.trainDatasetDir), 'the dataset removal')
     const resume = await app.inject({
       method: 'POST',
       url: `/v1/fine_tuning/jobs/${job.id}/resume`
