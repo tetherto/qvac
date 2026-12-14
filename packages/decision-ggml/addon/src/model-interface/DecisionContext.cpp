@@ -301,7 +301,8 @@ bool acceptsScore(
     body["state"] = "x";
     body["questions"] = questions;
     try {
-      (void)decision.parse_questions(body);
+      // The probe question is not spoken, so audio support does not matter.
+      (void)decision.parse_questions(body, /*support_audio_input=*/false);
       return true;
     } catch (const std::exception&) {
     }
