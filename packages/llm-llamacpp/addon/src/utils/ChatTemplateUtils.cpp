@@ -102,6 +102,16 @@ bool isMedPsyBasename(std::string_view basename) {
   return !basename.empty() && toLower(basename) == MEDPSY_BASENAME_LOWER;
 }
 
+bool isInklingTemplate(const struct common_chat_templates* tmpls) {
+  if (tmpls == nullptr) {
+    return false;
+  }
+  // Same markers fabric's `is_inkling_template` keys its handler on.
+  const std::string src = common_chat_templates_source(tmpls);
+  return src.find("<|message_user|>") != std::string::npos &&
+         src.find("<|content_image|>") != std::string::npos;
+}
+
 bool isGemma4Basename(std::string_view basename) {
   if (basename.empty()) {
     return false;
@@ -457,6 +467,17 @@ void applyReasoningEffort(
   inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
+namespace {
+
+// Marks a render that was given the request's `json_schema`, so its grammar
+// is the template's response-format grammar.
+void markResponseFormat(
+    PromptRenderResult& out, const common_chat_templates_inputs& inputs) {
+  out.responseFormatRendered = inputs.use_jinja && !inputs.json_schema.empty();
+}
+
+} // namespace
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {
@@ -495,10 +516,12 @@ PromptRenderResult getPrompt(
       // grammar being applied for tools the model cannot have read.
       inputs.tools.clear();
     }
-    return exportParams(
+    PromptRenderResult out = exportParams(
         std::move(params),
         /* renderedByJinja = */ inputs.use_jinja,
         /* toolDefinitionsDropped = */ droppedTools);
+    markResponseFormat(out, inputs);
+    return out;
   } catch (const std::exception& e) {
     firstError = e.what();
   } catch (...) {
@@ -525,10 +548,12 @@ PromptRenderResult getPrompt(
               "definitions; rendering without tools. Error: %s\n",
               forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC).c_str()));
       inputs.tools.clear();
-      return exportParams(
+      PromptRenderResult out = exportParams(
           std::move(params),
           /* renderedByJinja = */ inputs.use_jinja,
           /* toolDefinitionsDropped = */ true);
+      markResponseFormat(out, withoutTools);
+      return out;
     } catch (...) {
       // Falls through: the template rejects this conversation with or
       // without tools, so tools were not the cause.
@@ -1177,6 +1202,22 @@ bool configureTemplateDerivedSampling(
   next.grammar_lazy = false;
   next.grammar_triggers.clear();
   next.preserved_tokens.clear();
+
+  // The template built the response-format grammar for the request's
+  // json_schema (see `isInklingTemplate`): it replaces the bare
+  // OUTPUT_FORMAT grammar `applyGenerationOverridesToSampling` installed, so
+  // the answer may open its block before the JSON. Eager only: a lazy
+  // response-format grammar would leave the schema unenforced.
+  if (rendered.responseFormatRendered && rendered.renderedByJinja &&
+      !rendered.grammar.empty() && !rendered.grammarLazy &&
+      next.grammar.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT) {
+    next.grammar =
+        common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, rendered.grammar);
+    next.preserved_tokens =
+        preservedTokenIds(tokenize, rendered.preservedTokens);
+    // The grammar sampler must skip the assistant prefix already in the prompt.
+    next.generation_prompt = rendered.generationPrompt;
+  }
 
   bool toolGrammarApplied = false;
   if (toolsRequested && rendered.renderedByJinja && !rendered.grammar.empty() &&

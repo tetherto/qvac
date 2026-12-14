@@ -10,6 +10,11 @@
 
 </div>
 
+Diffusion uses the shared `@qvac/fabric` runtime for tensor operations and CPU/GPU
+backends. Legacy per-model `backendsDir` settings are ignored; Fabric owns backend
+discovery. See [diffusion build requirements](packages/diffusion-cpp/README.md).
+
+
 <p align="center">
   <a href="https://qvac.tether.io">Website</a> &nbsp;•&nbsp;
   <a href="https://docs.qvac.tether.io">Docs</a>

@@ -95,6 +95,9 @@ function checkBindings(
         const fromQvac = qvacProviders.some((provider) => sameFile(binding.provider, provider))
         let bad = false
         if (kind === 'qvac' && runtime) bad = !fromQvac
+        if (kind === 'qvac' && /^(?:ggml|gguf)_/.test(binding.symbol)) {
+          bad = !coreProviders.some((provider) => sameFile(binding.provider, provider))
+        }
         if (kind === 'gnu' && runtime) bad = path.basename(binding.provider) !== 'libstdc++.so.6'
         if (kind === 'private' && (runtime || /^(?:ggml|gguf)_/.test(binding.symbol))) {
           bad = coreProviders.some((provider) => sameFile(binding.provider, provider))
@@ -111,7 +114,13 @@ function checkBindings(
 }
 
 async function main(args) {
-  const options = { bare: 'bare', providers: [], gnuClients: [], qvacClients: [] }
+  const options = {
+    bare: 'bare',
+    providers: [],
+    gnuClients: [],
+    qvacClients: [],
+    'diffusion-backends': ''
+  }
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i]
     const value = args[i + 1]
@@ -125,7 +134,7 @@ async function main(args) {
       options[key.slice(2)] = value
     } else throw new Error('Unknown argument: ' + key)
   }
-  for (const key of ['fabric', 'diffusion', 'diffusion-backends', 'report-dir']) {
+  for (const key of ['fabric', 'diffusion', 'report-dir']) {
     if (!options[key]) throw new Error('Required: --' + key)
     options[key] = path.resolve(options[key])
   }
@@ -145,7 +154,7 @@ async function main(args) {
   for (const file of [
     options.fabric,
     options.diffusion,
-    options['diffusion-backends'],
+    ...(options['diffusion-backends'] ? [options['diffusion-backends']] : []),
     ...providers,
     ...options.gnuClients,
     ...options.qvacClients
@@ -222,10 +231,10 @@ async function main(args) {
       fs.readFileSync(path.join(options['report-dir'], order + '.stdout.log'), 'utf8')
     )
     const failures = checkBindings(bindings, {
-      qvacClients: [options.fabric, ...options.qvacClients],
+      qvacClients: [options.fabric, options.diffusion, ...options.qvacClients],
       qvacProviders: providers,
       coreProviders,
-      privateClients: [options.diffusion],
+      privateClients: [],
       gnuClients: options.gnuClients
     })
     if (spawnError || timedOut || result.status !== 0) {
