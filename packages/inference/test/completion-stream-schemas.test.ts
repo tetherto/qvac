@@ -400,7 +400,7 @@ test('generationParamsSchema: topLogprobs is an integer from 1 to 50', (t) => {
   }
 })
 
-test('request schemas: continueFinalMessage needs a trailing assistant message without toolCalls', (t) => {
+test('request schemas: continueFinalMessage needs a trailing assistant message with content and without toolCalls', (t) => {
   const schemas = [
     [completionClientParamsSchema, {}],
     [completionStreamRequestSchema, { type: 'completionStream' }]
@@ -428,6 +428,11 @@ test('request schemas: continueFinalMessage needs a trailing assistant message w
       'a trailing tool call is refused'
     )
     t.is(
+      parse([...baseCompletion.history, { role: 'assistant', content: '' }]).success,
+      false,
+      'an empty trailing message is refused'
+    )
+    t.is(
       schema.safeParse({
         ...baseCompletion,
         ...extra,
@@ -447,6 +452,23 @@ test('request schemas: continueFinalMessage needs a trailing assistant message w
       t.is(result.success, false, `kvCache ${String(kvCache)} is refused`)
       t.alike(result.error?.issues[0]?.path, ['kvCache'])
     }
+    const withFormat = (responseFormat: unknown) =>
+      schema.safeParse({
+        ...baseCompletion,
+        ...extra,
+        history: prefilled,
+        responseFormat,
+        generationParams: { continueFinalMessage: true }
+      })
+    for (const responseFormat of [
+      { type: 'json_object' },
+      { type: 'json_schema', jsonSchema: { name: 'agent', schema: { type: 'object' } } }
+    ]) {
+      const result = withFormat(responseFormat)
+      t.is(result.success, false, `${responseFormat.type} is refused`)
+      t.alike(result.error?.issues[0]?.path, ['responseFormat'])
+    }
+    t.is(withFormat({ type: 'text' }).success, true, 'a text responseFormat is accepted')
   }
 })
 

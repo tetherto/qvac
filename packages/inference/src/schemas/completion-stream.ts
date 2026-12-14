@@ -124,7 +124,7 @@ export const generationParamsSchema = z
       .boolean()
       .optional()
       .describe(
-        "Continue the last history message, which must be an assistant message without `toolCalls`, instead of starting a new reply: generation picks up right after its `content`, and the output holds only the new text. Rejected with `kvCache` or `responseFormat` `json_object`/`json_schema`, on gpt-oss and Inkling chat templates, and when the model's chat template forces the reasoning channel open; set `reasoningBudget: 0`. Only honoured by llama.cpp-backed models."
+        'Continue the last history message, which must be an assistant message with `content` and without `toolCalls`, instead of starting a new reply: generation picks up right after its `content`, and the output holds only the new text. With reasoning on, the model does not reason first. Rejected with `kvCache` or `responseFormat` `json_object`/`json_schema`. Only honoured by llama.cpp-backed models.'
       ),
     topLogprobs: z
       .number()
@@ -138,12 +138,13 @@ export const generationParamsSchema = z
   })
   .strict()
 
-type ContinuableHistory = { role: string; toolCalls?: unknown[] | undefined }[]
+type ContinuableHistory = { role: string; content?: unknown; toolCalls?: unknown[] | undefined }[]
 
 export function refineContinueFinalMessage(
   data: {
     history: ContinuableHistory
     kvCache?: boolean | string | undefined
+    responseFormat?: { type: string } | undefined
     generationParams?: { continueFinalMessage?: boolean | undefined } | undefined
   },
   ctx: z.RefinementCtx
@@ -157,12 +158,21 @@ export function refineContinueFinalMessage(
       path: ['kvCache']
     })
   }
-  const last = data.history.at(-1)
-  if (last?.role !== 'assistant' || (last.toolCalls?.length ?? 0) > 0) {
+  // Its grammar would constrain the reply from the start, not from after the kept text.
+  if (data.responseFormat && data.responseFormat.type !== 'text') {
     ctx.addIssue({
       code: 'custom',
       message:
-        'generationParams.continueFinalMessage needs the last history message to be an assistant message without toolCalls.',
+        'generationParams.continueFinalMessage cannot be combined with a json_object or json_schema responseFormat.',
+      path: ['responseFormat']
+    })
+  }
+  const last = data.history.at(-1)
+  if (last?.role !== 'assistant' || !last.content || (last.toolCalls?.length ?? 0) > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'generationParams.continueFinalMessage needs the last history message to be an assistant message with content and without toolCalls.',
       path: ['generationParams', 'continueFinalMessage']
     })
   }
