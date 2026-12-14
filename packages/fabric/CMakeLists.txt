@@ -452,11 +452,13 @@ target_include_directories(qvac-fabric-headers INTERFACE
 
 # --- Installs ----------------------------------------------------------------
 # Ship the llama / ggml / common / mtmd / gguf public headers from the vcpkg
-# install tree. Exclude tooling headers that are not part of the runtime API.
+# install tree. Keep private dependencies from shadowing consumer headers.
 install(DIRECTORY ${VCPKG_INSTALLED_PATH}/include/ DESTINATION include
   PATTERN "lint-cpp" EXCLUDE
   PATTERN "gtest" EXCLUDE
   PATTERN "gmock" EXCLUDE
+  PATTERN "absl" EXCLUDE
+  PATTERN "google/protobuf" EXCLUDE
   PATTERN "sentencepiece*.h" EXCLUDE)
 install(FILES include/qvac-fabric.h DESTINATION include)
 
