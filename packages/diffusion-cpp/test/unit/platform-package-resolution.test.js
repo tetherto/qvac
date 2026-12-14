@@ -35,9 +35,9 @@ function importsTargetForHost(host) {
   return target
 }
 
-test('binding.js is the one line the module lexer can follow', (t) => {
+test('binding.js loads Fabric before the statically discoverable host addon', (t) => {
   const source = fs.readFileSync(path.join(PACKAGE_ROOT, 'binding.js'), 'utf8')
-  t.is(source, "module.exports = require('#host-addon')\n")
+  t.is(source, "require('@qvac/fabric')\n\nmodule.exports = require('#host-addon')\n")
 })
 
 test('the meta package is not an addon: its platform packages are', (t) => {

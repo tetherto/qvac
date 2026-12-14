@@ -329,6 +329,10 @@ Third-Party Model Licenses
     https://huggingface.co/qvac/VisionPsy-Nano-460M-Flash-GGUFs
   VisionPsy-Nano-460M-GGUFs
     https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs
+  VisionPsy2-490M-GGUF
+    https://huggingface.co/qvac/VisionPsy2-490M-GGUF
+  VisionPsy2-850M-GGUF
+    https://huggingface.co/qvac/VisionPsy2-850M-GGUF
   voice-en
     https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512
   voice-zh-2
@@ -885,6 +889,8 @@ Third-Party Model Licenses
     https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF
   model
     https://huggingface.co/gpustack/stable-diffusion-xl-base-1.0-GGUF
+  sdxs-512-tinySDdistilled-GGUF
+    https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
   stable-diffusion-v2-1-GGUF
     https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF
   stable-diffusion-xl-base-1.0-GGUF
@@ -945,7 +951,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-buffer
   bare-cpu-info@0.1.2
     https://github.com/holepunchto/bare-cpu-info
-  bare-crypto@1.16.1
+  bare-crypto@1.18.0
     https://github.com/holepunchto/bare-crypto
   bare-dns@2.3.5
     https://github.com/holepunchto/bare-dns
@@ -983,6 +989,8 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-posix
   bare-process@4.5.1
     https://github.com/holepunchto/bare-process
+  bare-rpc@2.2.0
+    https://github.com/holepunchto/bare-rpc
   bare-semver@1.1.0
     https://github.com/holepunchto/bare-semver
   bare-signals@5.0.1
@@ -993,7 +1001,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-stream
   bare-tcp@2.6.1
     https://github.com/holepunchto/bare-tcp
-  bare-tls@4.2.1
+  bare-tls@4.2.2
     https://github.com/holepunchto/bare-tls
   bare-tty@5.2.2
     https://github.com/holepunchto/bare-tty
@@ -1027,7 +1035,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/hypercore-id-encoding
   hypercore-stats@2.6.0
     https://github.com/holepunchto/hypercore-stats
-  hypercore-storage@3.4.0
+  hypercore-storage@3.5.0
     https://github.com/holepunchto/hypercore-storage
   hyperdb@6.11.2
     https://github.com/holepunchto/hyperdb
@@ -1051,7 +1059,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/mirror-drive
   noise-handshake@4.2.1
     https://github.com/holepunchto/noise-handshake
-  paparam@1.15.0
+  paparam@1.16.0
     https://github.com/holepunchto/paparam
   passive-core-watcher@1.0.2
     https://github.com/holepunchto/passive-core-watcher
@@ -1069,7 +1077,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/require-addon
   resource-on-exit@1.0.0
     https://github.com/holepunchto/bare-teardown
-  rocksdb-native@3.21.0
+  rocksdb-native@3.21.1
     https://github.com/holepunchto/rocksdb-native
   scope-lock@1.2.4
     https://github.com/holepunchto/scope-lock
@@ -1110,7 +1118,7 @@ JavaScript Dependencies
 
 --- mit (MIT License) ---
 
-  @noble/hashes@2.4.0
+  @noble/hashes@2.5.0
     https://github.com/paulmillr/noble-hashes
   base64-js@1.5.1
     https://github.com/beatgammit/base64-js
@@ -1142,7 +1150,7 @@ JavaScript Dependencies
     https://github.com/mafintosh/generate-string
   hyperbee@2.27.3
     https://github.com/holepunchto/hyperbee
-  hypercore@11.41.0
+  hypercore@11.41.4
     https://github.com/holepunchto/hypercore
   hypercore-crypto@3.7.0
     https://github.com/mafintosh/hypercore-crypto

@@ -94,6 +94,24 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
 5. **Chat-format owners.** Every **new** chat-format finding from Phase 1 Step 9 has a fix PR or a
    ticket before this phase's PR merges (`qv-fabric-1-validate/references/chat-format-check.md`
    § Classifying findings). If one has neither, say so and ask.
+6. **Consumers that depend on each other.** List every roster package whose `package.json` names another
+   roster package, in any dependency section:
+
+   ```bash
+   git -C <repo> grep -n -E "\"@qvac/(<roster names joined by |>)\":" origin/<base-branch> -- packages/<roster pkg>/package.json packages/<roster pkg>/package.json ...
+   ```
+
+   The pathspec lists only the roster's own `package.json` files: packages outside the roster (the SDK,
+   for one) name roster packages too, and Phase 3 does not move their ranges. A hit under
+   `peerDependenciesMeta` is a key with an object value, not a range. 3b moves each such range; 3c
+   releases the dependent after its dependency. Per mode:
+   - `--changelog unreleased`: no version moves, so these ranges move in the later version-bump PR, with
+     the same check.
+   - `--release-only`: run it anyway. 3c needs the pairs to order the releases, and each range must
+     already name the dependency's new version on `origin/<base-branch>`.
+   - A dependency that is excluded, or gets no version bump, has no new release to move to. Its dependent
+     would install the dependency's current release, which peers the previous `@qvac/fabric-*`, and its
+     publish would fail with `ERESOLVE`. Stop and ask: release both, or exclude both.
 
 **Under `--release-only`** the bump has merged, so checks 2 and 3 invert: each package in the release
 set must have an unpublished version on `origin/<base-branch>` (not in
@@ -118,6 +136,19 @@ string values under `dependencies`, `devDependencies`, `peerDependencies` and `o
 entry on the old minor; mixed minors resolve two runtimes. Excluded packages move too, always:
 `workspace-ranges` in `pr-checks.yml` fails while any range excludes the workspace `@qvac/fabric`. The PR
 says why they are not released.
+
+After a minor bump, a package that links server-context has not been able to build since the 2b merge
+(`/qv-fabric-2-publish` 2b). This PR's range move is what fixes it, so open it soon after 2c, and keep
+each such package in the CI dispatch below even when it is not released.
+
+**Ranges between consumers.** Move each range 3a check 6 found to the dependency's new version
+(`^<ver>`), in the same PR. PR CI can pass with an old range: pnpm links the workspace package only
+when the range admits it (or an override in `pnpm-workspace.yaml` forces it, as
+`"@qvac/tts-ggml>@qvac/asr-ggml": "workspace:*"` did), and otherwise installs the previous release and
+only warns about its peers. The publish build's plain `npm install` installs the previous release, which
+peers the previous `@qvac/fabric-*`, and fails with `ERESOLVE` (tts-ggml 0.18.0, fixed by
+[#6115](https://github.com/tetherto/qvac/pull/6115) and a re-cut of its release branch; tts-ggml 0.19.0
+again). Under `--changelog unreleased` no version moves, so these ranges move in the later bump PR.
 
 **Consumer code.** Bring any consumer fix from Phase 1's validation branch, line by line with the editor,
 never by checking out whole files. A behaviour change the fabric forces on a consumer (e.g. an API that
@@ -193,6 +224,14 @@ unpublished version on npm 11, the same error a mistyped name gives.)
 **Ordering.** The auto-release starts every bumped package in parallel. When the RPC protocol version
 moved, `llm-llamacpp` and `ggml-rpc-server` must both reach `latest`; until both gates are approved,
 `latest` pairs mismatched protocols. Say so at the gate.
+
+A dependent from 3a check 6 publishes only after its dependency is on npm. The auto-release waits on
+`dependencies`, `peerDependencies` and `optionalDependencies`, not `devDependencies`, so a dependent that
+names its dependency only in `devDependencies` starts its publish beside the dependency's, and its
+`npm install` fails with `ETARGET` (no `^<ver>` on npm yet). Expect it, and say so at the gate. Once the
+dependent's run has completed and `<ver>` is in `npm view @qvac/<dependency> versions --json`, ask, then
+`gh run rerun <id> --failed` it: the release branch already has the new range, so the rerun installs the
+published dependency and returns to the gate.
 
 1. **Find the auto-release `push` run** for the merge commit (full 40-character sha) and print its row
    for every package:
