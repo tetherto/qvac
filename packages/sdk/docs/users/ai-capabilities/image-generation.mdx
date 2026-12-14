@@ -149,6 +149,7 @@ Supported model families and their file layouts:
 - **Ideogram 4**: split layout — diffusion model `*.gguf` + unconditional diffusion model `*.gguf` (via `uncondModelSrc`) + LLM text encoder `*.gguf` (via `llmModelSrc`) + VAE `*.safetensors` (via `vaeModelSrc`).
 - **MOSS-Image**: split layout — diffusion model `*.safetensors` + Qwen3.5 LLM text encoder `*.gguf` (via `llmModelSrc`) + VAE `*.safetensors` (via `vaeModelSrc`) + the encoder's external `tokenizer.json` (via `tokenizerSrc`). Available constants: `MOSS_IMAGE_SFT_5B_BF16`, `QWEN3_5_9B_MULTIMODAL_Q4_K_M`, `MOSS_IMAGE_VAE` and `MOSS_IMAGE_SFT_TOKENIZER`.
 - **SD1.x, SD2.x**: single all-in-one `*.gguf` file. No companion files needed.
+- **SDXS**: single all-in-one `*.gguf` file with a built-in tiny autoencoder, for 512×512 images: `SDXS_512_TINYSDDISTILLED_0_4B_Q8_0`.
 - **SDXL, SD3**: may require separate CLIP/T5 text encoder files (`clipLModelSrc`, `clipGModelSrc`, `t5XxlModelSrc`) in `modelConfig` depending on the model variant.
 - **ESRGAN**: post-generation upscaler, `*.pth` format. Two ways to load:
   - **Paired with a diffusion model** — set `modelConfig.upscaler.modelSrc` at `loadModel()` time alongside the diffusion `modelSrc`.
