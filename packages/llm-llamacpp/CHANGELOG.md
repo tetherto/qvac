@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A `json_schema` reply from Inkling 1 or 2 now opens its text block before
+  the JSON, as `<|message_model|><|content_text|>{...}<|end_message|>`. The
+  JSON grammar used to start at the first generated token, so the reply could
+  not open that block and its string fields filled with `...` or words copied
+  from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
+  thinking block, since Inkling's template asks for thinking anyway and it
+  would spend `predict` before the JSON; with reasoning on it thinks first, so
+  give it enough `predict`. The reply keeps that framing, as every Inkling
+  reply does, so strip it before `JSON.parse`; `@qvac/sdk` already does. Other
+  models' `json_schema` grammar is unchanged
+  ([#6268](https://github.com/tetherto/qvac/pull/6268)).
+
 ## [0.80.0] - 2026-12-11
 
 ### Changed
