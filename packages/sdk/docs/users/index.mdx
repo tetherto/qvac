@@ -24,7 +24,7 @@ Install the JS/TS, Python, Kotlin, or Swift client in your project. Then, load m
 The SDK has two layers:
 
 - **Worker** — the runtime that actually runs the models. Today the worker ships as the `@qvac/sdk` npm package.
-- **Clients** — per-language APIs that drive the worker. JS/TS (`@qvac/sdk` on npm), Python (`tetherto-qvac-sdk` on PyPI), Kotlin (`io.tether:qvac-sdk-kotlin` on GitHub Releases), and Swift (`QvacSDK`, a Swift package from the QVAC repository) use the same generated contract. Android can embed the worker through capability-specific AARs, and iOS and macOS apps through worker profile frameworks.
+- **Clients** — per-language APIs that drive the worker. JS/TS (`@qvac/sdk` on npm), Python (`tetherto-qvac-sdk` on PyPI), Kotlin (`io.tether:qvac-sdk-kotlin` on GitHub Releases), and Swift (`QvacSDK`, a Swift package from `tetherto/qvac-sdk-swift`) use the same generated contract. Android can embed the worker through capability-specific AARs, and iOS and macOS apps through worker profile frameworks.
 
 Pick the client that matches your stack:
 
@@ -128,6 +128,14 @@ Models can be loaded from three different locations:
 * Our distributed model registry
 
 SDK packages do not ship with built-in models, **but** their APIs expose constants representing preconfigured models (e.g., `LLAMA_3_2_1B_INST_Q4_0`). Each constant maps a model already published to our model registry. When loading a model, you can provide one of these constants instead of a location, making model retrieval transparent.
+
+To search the constants at runtime, import `catalog` from `@qvac/sdk/models`. It lists every constant as a `RegistryItem`:
+
+```typescript
+import { catalog, WHISPER_TINY } from '@qvac/sdk/models'
+
+const model = catalog.find((m) => m.name === name) ?? WHISPER_TINY
+```
 
 <Card href="https://github.com/tetherto/qvac/blob/main/packages/sdk/models/registry/models.ts" title="Model registry index">
   See the index of models available in our distributed model registry.
