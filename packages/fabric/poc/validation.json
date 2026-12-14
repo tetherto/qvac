@@ -1170,6 +1170,84 @@
         "meteredJobs": 0,
         "deviceFarmTotalSeconds": 900
       }
+    },
+    "vmComparison": {
+      "device": "Apple iPhone 17 Pro",
+      "iOS": "26.3",
+      "runner": "runGemma4Test",
+      "nativeInstrumentationSha256": "c7e2c8de1c27e23b80a946d72f0878081acaf4099e974e35e2869a4dee9db939",
+      "unmeteredJobs": 2,
+      "meteredJobs": 0,
+      "activeDeviceFarmJobs": 0,
+      "baseline": {
+        "fabricNativeBase": "c51c2e4999158088ae4a3085081ffd5869867eac",
+        "instrumentedFabricCommit": "7a9cc36d8fffe051101ab10e2b0d6b751c3b2477",
+        "fabricBuild": "https://github.com/tetherto/qvac/actions/runs/49314692487",
+        "addonBuild": "https://github.com/tetherto/qvac/actions/runs/49252663918",
+        "mobileSourceRef": "fb22e51141a3c2c20100b879a41c4a77f8b924e9",
+        "mobileRun": "https://github.com/tetherto/qvac/actions/runs/49318707337",
+        "completedGemmaTests": 6,
+        "passingAssertions": 37,
+        "successfulModelMaps": 11,
+        "successfulSchedulerAllocations": 26,
+        "schedulerFreesWithAddressStillMapped": 26,
+        "deviceFarmTotalSeconds": 960,
+        "firstImageModelMapping": {
+          "address": "0x3372e4000",
+          "virtualBytes": 421966544896,
+          "physicalFootprintBytes": 177194288,
+          "largestScannedInternalGapBytes": 53835055104,
+          "largeMallocRegionBytes": 1080934400
+        },
+        "nextSuccessfulImageModelMapping": {
+          "address": "0x3372e4000",
+          "virtualBytes": 422381043712,
+          "physicalFootprintBytes": 208455056,
+          "largestScannedInternalGapBytes": 49606737920,
+          "largeMallocRegionBytes": 1485471744
+        }
+      },
+      "originalPoc": {
+        "fabricNativeBase": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+        "instrumentedFabricCommit": "f0de7c2199e17e6f3f2e7c5a35bf06e861461f41",
+        "fabricBuild": "https://github.com/tetherto/qvac/actions/runs/49314700208",
+        "addonBuild": "https://github.com/tetherto/qvac/actions/runs/49257011674",
+        "mobileSourceRef": "44d0ae445d22820b59d56e3bdd9efb964aac8f78",
+        "mobileRun": "https://github.com/tetherto/qvac/actions/runs/49318709650",
+        "completedGemmaTests": 2,
+        "passingAssertions": 12,
+        "successfulModelMaps": 2,
+        "successfulSchedulerAllocations": 6,
+        "schedulerFreesWithAddressStillMapped": 6,
+        "deviceFarmTotalSeconds": 990,
+        "firstImageModelMappingFailure": {
+          "bytes": 3462678272,
+          "errno": 12,
+          "error": "ENOMEM",
+          "beforeMmap": {
+            "virtualBytes": 422351060992,
+            "physicalFootprintBytes": 169968944,
+            "largestScannedInternalGapBytes": 50370117632,
+            "largeMallocRegionBytes": 1463107584
+          },
+          "atFailure": {
+            "virtualBytes": 422355255296,
+            "physicalFootprintBytes": 170067248,
+            "largestScannedInternalGapBytes": 50370117632,
+            "largeMallocRegionBytes": 1463107584
+          },
+          "priorSuccessfulModelMapAddress": "0x300000000",
+          "projectorEstimateSchedulerAddress": "0x300000000",
+          "projectorRegionBytesAfterFree": 393560064,
+          "textSchedulerAddress": "0x3ce800000",
+          "textSchedulerRegionBytesAfterFree": 926220288,
+          "estimatedSpanBetweenRegionsBytes": 3070935040,
+          "requestExceedsSpanBytes": 391743232,
+          "activeTracedModelMappings": 0,
+          "activeSchedulerAllocations": 0
+        }
+      },
+      "conclusion": "Address placement after the early projector estimate differs from the released LLM-first sequence. The original PoC mmap fails with no live traced scheduler allocations or model maps. The eligible VM range and the separate effect of the sampler default remain undetermined."
     }
   }
 }

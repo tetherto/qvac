@@ -437,6 +437,41 @@ not executed here. All dispatched CI runs completed; cleanup stopped failed
 allocations successfully, while successful allocations had already finished. Private signed-app captures and raw evidence are retained
 for reproduction. Full capability and performance parity remain open.
 
+### Baseline VM comparison
+
+The [released baseline trace](https://github.com/tetherto/qvac/actions/runs/49318707337)
+and the [original PoC trace](https://github.com/tetherto/qvac/actions/runs/49318709650)
+use identical opt-in probes and the original addon binaries. The released
+baseline is LLM 0.77.0 with Fabric 0.36.1. Each runs only
+`runGemma4Test` on one iPhone 17 Pro with iOS 26.3. The baseline completes
+6/6 tests and 37/37 assertions. The original PoC completes two text tests
+and 12 assertions, then its first image load fails when `mmap` returns
+`ENOMEM` for the 3,462,678,272-byte model. The UI runner reports failure.
+
+In the baseline, the text fit allocation is freed, the model maps at
+`0x3372e4000`, and the projector then loads. In the original PoC, the projector
+estimate makes and frees a 393,546,192-byte allocation at `0x300000000` before
+the model map. That address started both preceding successful text mappings.
+The region still appears mapped after `free`, as does the text scheduler region
+starting at `0x3ce800000`. The recorded addresses and region sizes leave an
+estimated span of 3,070,935,040 bytes, 391,743,232 bytes short of the model request. Every traced
+scheduler allocation and earlier model map had been freed or unmapped at the
+failure. The smaller text fit allocation also reuses the larger region that
+the backend-sampling context previously used.
+
+All 26 freed baseline scheduler addresses also still appear mapped immediately
+after `free`. The baseline later maps the same file with higher virtual
+size, physical footprint, and aggregate large-malloc mappings than the original
+PoC had at failure. Both processes report unlimited `RLIMIT_AS` and
+`RLIMIT_DATA`. The traces point to placement of retained regions after the
+early projector estimate. The kernel's eligible range for the failed call and
+the independent effect of the sampler default remain undetermined.
+[XNU VM map range handling](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/vm/vm_map.c)
+
+Each comparison used one unmetered Device Farm allocation. The earlier fixed
+PoC still provides the passing regression check for the restored LLM-first
+load order.
+
 ## CI
 
 The LLM package's `test:backend:linux-x64-serverpoc` configuration builds the
