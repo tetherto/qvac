@@ -161,7 +161,7 @@ Start the HTTP server. `qvac serve openai` is a deprecated alias for
 | `--api-key-file <path>` | Read the Bearer token from a file instead of argv |
 | `--allow-unauthenticated` | Permit binding to a non-loopback host without a key |
 | `--cors` | Compatibility validation switch; fails unless `--cors-origin` or `serve.cors.origins` supplies an explicit origin |
-| `--cors-origin <origin>` | Trust an exact HTTP(S) CORS origin (repeatable; wildcard is not allowed) |
+| `--cors-origin <origin>` | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed) |
 | `--allowed-host <host>` | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` also covers subdomains (repeatable) |
 | `--allow-any-host` | Accept any `Host` header, turning off DNS-rebinding protection |
 | `--public-base-url <url>` | Externally reachable origin (required for image `response_format=url`) |

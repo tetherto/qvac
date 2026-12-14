@@ -127,7 +127,14 @@ class Resources(
     }
 
     /** What a `loadModel` step asks for, resolved the way the JS client resolves it. */
-    class LoadArgs(val src: String, val type: String, val name: String?, val requestId: String?, val config: JsonObject?)
+    class LoadArgs(
+        val src: String,
+        val type: String,
+        val name: String?,
+        val requestId: String?,
+        val config: JsonObject?,
+        val sha256Checksum: String?,
+    )
 
     fun loadArgs(params: Map<String, Any?>): LoadArgs {
         val source = params["modelSrc"]
@@ -141,6 +148,7 @@ class Resources(
             name = params["modelName"]?.toString() ?: descriptor?.get("name")?.toString(),
             requestId = params["requestId"]?.toString(),
             config = wireConfig(asMap(params["modelConfig"]).takeIf { params["modelConfig"] != null }),
+            sha256Checksum = descriptor?.get("sha256Checksum")?.toString()?.takeIf { it.isNotEmpty() },
         )
     }
 
