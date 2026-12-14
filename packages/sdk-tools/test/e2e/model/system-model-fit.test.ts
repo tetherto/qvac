@@ -138,7 +138,7 @@ describe('qvac system and models/fit: real host', () => {
   it('gives the same answer as qvac-sdk fit for the same input', async (t) => {
     const res = await fit({
       models: [
-        { model: ALIAS, modelConfig: { ctx_size: 4096 } },
+        { model: ALIAS, modelConfig: { ctxSize: 4096 } },
         { model: 'EMBEDDINGGEMMA_300M_Q4_0' }
       ]
     })
@@ -146,7 +146,7 @@ describe('qvac system and models/fit: real host', () => {
     const fromRoute = res.json() as FitResult
 
     const cli = await runCli(
-      ['fit', ALIAS, 'EMBEDDINGGEMMA_300M_Q4_0', '--set', `${ALIAS}:ctx_size=4096`, '--json'],
+      ['fit', ALIAS, 'EMBEDDINGGEMMA_300M_Q4_0', '--set', `${ALIAS}:ctxSize=4096`, '--json'],
       { cwd: await writeConfigDir(t, FIT_CONFIG), timeoutMs: 120_000 }
     )
     const fromCli = JSON.parse(cli.stdout) as FitResult

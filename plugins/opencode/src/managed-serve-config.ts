@@ -58,8 +58,8 @@ export function managedServeOptions(config: ManagedServeHostConfig): QvacManaged
       {
         name: config.modelId,
         config: {
-          ctx_size: config.ctxSize,
-          reasoning_budget: config.reasoningBudget,
+          ctxSize: config.ctxSize,
+          reasoningBudget: config.reasoningBudget,
           tools: config.tools,
           ...(config.projectionModel !== undefined
             ? { projectionModelSrc: config.projectionModel }
