@@ -7,9 +7,9 @@
     "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
     "fabricBranch": "poc/llama-server-service",
     "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
-    "fabricCommit": "8e5fdbbdab3b7f4645b7a6a5b287015df2d67525",
+    "fabricCommit": "80c419cc7de58c8bf28b5ef0846b9b3957302a88",
     "fabricPortVersion": "12429.1.0",
-    "fabricArchiveSha512": "ee86b0c85ccd1401aa71baaabfabb44dab56f980454215b4dbd224ba89af7259567c57aba9b5674bc424fbb66588c434d0307c974dba135408b8c9a0c0853ab1"
+    "fabricArchiveSha512": "d3b495f9a4c4f4de853bf472766fa93801c1d813eff6e71c58cd19fc732fa87d01fe4b20b7860d1b83062db32910f39b684f16ac86ef5418b27c68315f7e8297"
   },
   "baseline": {
     "llm": "0.77.0",
@@ -1132,6 +1132,23 @@
       "additionalLifecycleFailure": "Immediate native create/destroy can hang: destructor joins worker, start_loop overwrites an earlier running=false termination. Local probe stack captured and probe stopped.",
       "falseGreenCause": "Fatal rejection latch is checked only at beforeExit; persistent mobile worklet finishes a runner without complete TAP and UI/Device Farm report passed.",
       "nextMemoryProbe": "Record applicable VM limits/ranges and allocator retained space at failed mapping; use a controlled retry/cache-release experiment, rather than assuming physical OOM or sampler causality."
+    },
+    "parityFixes": {
+      "status": "local checks passed; Apple verification in CI",
+      "nativeCommit": "80c419cc7de58c8bf28b5ef0846b9b3957302a88",
+      "qvacAppleRef": "6f5a60f22",
+      "appleCI": "https://github.com/tetherto/qvac/actions/runs/49302299447",
+      "phoneRuns": 0,
+      "localChecks": [
+        "Qwen3.5 reasoning opener and 64 generated tokens",
+        "Gemma control token and four generated tokens",
+        "native conformance and immediate load/unload",
+        "forced scheduler allocation failure returns a model-load error",
+        "draft mismatch matches the baseline InvalidArgument message",
+        "GPU training emits baseline NaN and reloads the saved adapter",
+        "generated Gemma runner rejects a fatal load error despite passing partial counts"
+      ],
+      "memoryConstraint": "unresolved; validate LLM-first load and graceful scheduler failure on iOS"
     }
   }
 }

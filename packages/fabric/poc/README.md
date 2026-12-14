@@ -11,7 +11,7 @@ QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
 
 Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
 based on the fork's master at `755a3e149`. The overlay pins commit
-`8e5fdbbdab3b7f4645b7a6a5b287015df2d67525` and its archive SHA512. It does not
+`80c419cc7de58c8bf28b5ef0846b9b3957302a88` and its archive SHA512. It does not
 follow a moving branch head or replace the registry's released port.
 
 ## Code boundary
@@ -34,7 +34,16 @@ unchanged. There is no decode/sampling loop or server-internal C++ header in the
 new wrapper. Generic addon workers dispatch requests; the server batches and
 executes them on its context loop.
 
-The service currently reuses server route objects in memory, including their
+The original llama-server routes, scheduler, slots, sampling and decode loop
+continue to run from the native fork. The PoC patches those components where
+the addon contract needs extra behavior, including cached conversation
+identity, raw token output and bounded admission. The service owns compatibility
+policy and exposes the C ABI; Fabric packages the service and the shared ggml
+backends. The same server core can also back an HTTP host. Sharing live state
+between the embedded addon and HTTP requires both to use the same context and
+queue instance.
+
+The service reuses server route objects in memory, including their
 stream serialization. It starts no HTTP listener or child process. Extracting
 transport-neutral result preparation is a later optimization inside Fabric,
 without changing the addon's C interface.
@@ -358,6 +367,25 @@ that function unconditionally sets `running=true`, allowing it to overwrite a
 termination issued before startup. The stalled probe was stopped after its
 stack was saved. This is a separate lifecycle issue, not evidence of the
 Apple allocation failure.
+
+The compatibility patch restores the baseline’s raw reasoning opener,
+rendering of template control tokens with an explicit grammar, JS NaN training
+metrics and the fit-specific draft mismatch error. It also restores the
+baseline’s backend sampling default and LLM-first multimodal load order.
+A scheduler metadata allocation failure now returns through graph reservation
+as a model load error. A Linux probe that forces the exact scheduler allocation
+to fail verifies the error path. The remaining iPhone VM constraint and actual
+device behavior require validation. The mobile runner now checks captured
+fatal errors before reporting its result. A Bare probe verifies that the
+generated Gemma runner rejects a native load failure even when the framework
+returns passing partial counts. An incompatible DSpark draft returns the same
+error class and message as the published baseline. In the local GPU training
+comparison, both versions emit the first loss uncertainty as NaN, complete
+training and reload the saved adapter for inference.
+
+The [targeted Apple parity CI](https://github.com/tetherto/qvac/actions/runs/49302299447)
+compares the unchanged Gemma suite on Mac and builds the iOS device and
+simulator payloads.
 
 A [macOS release simulation](https://github.com/tetherto/qvac/actions/runs/49260395720)
 passes on iPhone 16 Pro. Production iOS slicing, loopback Verdaccio and a fresh
