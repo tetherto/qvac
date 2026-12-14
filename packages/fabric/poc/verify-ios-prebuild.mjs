@@ -5,11 +5,19 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const [pkg, host] = process.argv.slice(2)
-if (!['fabric', 'llm-llamacpp'].includes(pkg) || !/^ios-(arm64|x64)(-simulator)?$/.test(host)) {
-  throw new Error('Expected fabric|llm-llamacpp and an iOS host')
+if (
+  !['fabric', 'llm-llamacpp'].includes(pkg) ||
+  !/^(ios-(arm64|x64)(-simulator)?|darwin-arm64)$/.test(host)
+) {
+  throw new Error('Expected fabric|llm-llamacpp and an Apple host')
 }
 const directory = resolve('prebuilds', host)
-const stem = pkg === 'fabric' ? 'qvac__fabric-ios' : 'qvac__llm-llamacpp'
+const stem =
+  pkg === 'fabric'
+    ? host === 'darwin-arm64'
+      ? 'qvac__fabric-darwin-arm64'
+      : 'qvac__fabric-ios'
+    : 'qvac__llm-llamacpp'
 const file = join(directory, stem + '.bare')
 if (!existsSync(file)) throw new Error('Missing native module: ' + file)
 const symbols = execFileSync('xcrun', ['nm', '-g', file], { encoding: 'utf8' })
@@ -21,7 +29,7 @@ for (const name of service) {
     throw new Error(`${pkg}: incorrect boundary for qvac_fabric_server_${name}: ${type}`)
   }
 }
-if (pkg === 'fabric') {
+if (pkg === 'fabric' && host.startsWith('ios-')) {
   for (const backend of ['cpu', 'metal']) {
     if (!new RegExp(`\\b[TDBS] _ggml_backend_${backend}_reg$`, 'm').test(symbols)) {
       throw new Error('Missing packaged backend: ' + backend)
@@ -53,7 +61,10 @@ const record = {
   pkg,
   host,
   qvacCommit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  fabricCommit: 'ebe571192c5ef14b754f1f74c89fa98b3390cb9d',
+  fabricCommit: readFileSync(
+    resolve('../fabric/poc/overlay-ports/qvac-fabric/portfile.cmake'),
+    'utf8'
+  ).match(/\bREF ([a-f0-9]{40})/)[1],
   serviceBoundary:
     pkg === 'fabric'
       ? 'defines service ABI'

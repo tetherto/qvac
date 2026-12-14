@@ -169,10 +169,28 @@
           }
         },
         "darwin-arm64": {
-          "args": "--platform=darwin --arch=arm64",
+          "args": "--platform=darwin --arch=arm64 -D QVAC_FABRIC_SERVER_POC=ON -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
           "ci": {
             "runner": "macos_15"
-          }
+          },
+          "commands": [
+            {
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF",
+              "forwardAllArgs": true
+            },
+            {
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make build",
+              "forwardAllArgs": false
+            },
+            {
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make install",
+              "forwardAllArgs": false
+            },
+            {
+              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric darwin-arm64",
+              "forwardAllArgs": false
+            }
+          ]
         },
         "darwin-x64": {
           "args": "--platform=darwin --arch=x64",
