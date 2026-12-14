@@ -21,10 +21,10 @@ function configure(dir, source) {
 
 test('tensor layout probe leaves engine thread detection in executable mode', (t) => {
   const dir = fixture(t)
-  mkdirSync(join(dir, 'engine'))
+  mkdirSync(join(dir, 'engines', 'diffusion'), { recursive: true })
   writeFileSync(join(dir, 'ggml.h'), '#define GGML_MAX_NAME 160\n')
   writeFileSync(
-    join(dir, 'engine', 'CMakeLists.txt'),
+    join(dir, 'engines', 'diffusion', 'CMakeLists.txt'),
     `
 if(DEFINED CMAKE_TRY_COMPILE_TARGET_TYPE)
   message(FATAL_ERROR "Tensor probe leaked its target type into the engine")
@@ -50,7 +50,7 @@ cmake_minimum_required(VERSION 3.25)
 project(diffusion_probe CXX)
 add_library(qvac-fabric::headers INTERFACE IMPORTED)
 set_target_properties(qvac-fabric::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${sourceDir}")
-set(FETCHCONTENT_SOURCE_DIR_QVAC_DIFFUSION "${sourceDir}/engine")
+set(FETCHCONTENT_SOURCE_DIR_QVAC_DIFFUSION "${sourceDir}")
 include("${root}packages/diffusion-cpp/cmake/FabricDiffusion.cmake")
 qvac_addon_diffusion_engine()
 `

@@ -2,7 +2,7 @@
 
 Native C++ addon for image, video, interactive world-walk, and ESRGAN
 inference through
-[qvac-ext-stable-diffusion.cpp](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp),
+[Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric/tree/temp-12429/engines/diffusion),
 built for the Bare Runtime. Tensor operations and CPU/GPU backend discovery use
 the shared `@qvac/fabric` runtime. Fabric and diffusion must be rebuilt together
 with matching tensor layouts; existing 128-byte-name Fabric binaries are incompatible.
@@ -118,8 +118,8 @@ previously published native binaries do not expose the tokenizer option.
 
 Dependencies:
 
-- `qvac-ext-stable-diffusion.cpp`
-- `ggml`
+- `qvac-fabric/engines/diffusion`
+- `@qvac/fabric`
 - Bare Runtime >= 1.24.0
 - CMake >= 3.25 and a C++20-capable compiler
 
@@ -142,8 +142,8 @@ Do not depend on desktop platform packages directly. Supported installers are
 npm 7+, pnpm, bun, and Yarn Berry. Yarn v1 and `--omit=optional` installs skip
 the platform package and fail at require time, and at `bare-pack` time, naming
 the missing package. Each platform package is an ordinary Bare addon whose
-`prebuilds/<host>/` holds the native module and, next to it, the dynamically
-loaded ggml backends the module finds on its own. A source build becomes
+`prebuilds/<host>/` holds the native module. Fabric supplies and loads the
+GGML backends. A source build becomes
 loadable once `npm run link:platform` (run by `npm run build`, `build:vulkan`,
 and `build:cuda`) stages it as the host's platform package in `node_modules/`.
 
@@ -163,7 +163,8 @@ Build and link the matching `@qvac/fabric` platform package first, then build
 this addon. In the workspace, `pnpm exec nx run @qvac/diffusion-cpp:build:<host>`
 builds that dependency automatically. See [build.md](build.md) for prerequisites.
 
-Diffusion compiles its pinned engine against Fabric's headers and shared core.
+[The source manifest](cmake/diffusion-source.json) pins the Fabric revision and archive checksum.
+Diffusion compiles `engines/diffusion` against Fabric's headers and shared core.
 Fabric owns CPU and GPU backends, including CUDA, Vulkan and Metal. The diffusion
 platform package contains the addon; GPU modules and Spark license notices are
 provided by the Fabric platform packages. `SD_CUDA` and `SD_OPENCL` remain
@@ -279,7 +280,7 @@ These select eligible devices; they do not guarantee ANE execution. The first
 load can take longer while Core ML specializes and caches the model.
 `assessFit()` returns `unknown` with empty device rows for Core ML loads.
 
-See the [engine Core ML guide](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/blob/9e544e85276f330f861dd8f4e60d5953df7fae55/docs/coreml.md)
+See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
@@ -887,12 +888,8 @@ bash packages/diffusion-cpp/scripts/download-minimax-h3-convrot.sh --dry-run
 bash packages/diffusion-cpp/scripts/download-minimax-h3-convrot.sh
 ```
 
-The four files total about 55 GB. The QVAC vcpkg registry pins
-`stable-diffusion-cpp 2026-08-11#4` to
-`qvac-ext-stable-diffusion.cpp` commit
-`107121df3ee9664cd47f80b19add495002d0232f` (merged PR #44) and
-`ggml 2026-08-11#1` to
-`qvac-ext-ggml` commit `9a7d2b36e96a198c1c67c013cafcde4e4c2c60eb`.
+The four files total about 55 GB. See [vcpkg.json](./vcpkg.json) for the
+Fabric diffusion engine and GGML port versions used by the addon.
 
 At the validated model revision, the four checkpoint SHA-256 hashes are:
 
