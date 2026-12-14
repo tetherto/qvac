@@ -271,9 +271,9 @@ started with `--enable-admin` (or `"enableAdmin": true` under `serve`).
 `--enable-admin` on a non-loopback `--host` needs `--api-key` or `--api-key-file`;
 `--allow-unauthenticated` does not lift that. The API key is the same one every route uses.
 
-Admin routes also refuse a request whose `Origin` header is outside `--cors-origin` /
-`serve.cors.origins` with `403 origin_not_allowed`, so a web page cannot suspend a local server.
-Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
+Like every `POST` and `DELETE` route, admin routes refuse a request whose `Origin` header is
+outside `--cors-origin` / `serve.cors.origins` with `403 origin_not_allowed`; admin routes check
+`GET` requests too. Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
 
 While the runtime is `suspending`, `suspended` or `resuming`, every route except
 `GET /qvac/v1/runtime/state`, `suspend` and `resume` answers `503 runtime_suspended`.
@@ -1156,7 +1156,8 @@ preprocess camera frames and pad the buffers, so read the model's sizes first.
 ### `GET /qvac/v1/vla/models/{model}`
 
 The model's hyperparameters, verbatim from `vlaHparams()`, and its ggml backend. Loads the
-model if it is not loaded yet.
+model if it is not loaded yet, so a browser `Origin` outside the CORS allowlist gets
+`403 origin_not_allowed`, as on a `POST`.
 
 ```json
 {

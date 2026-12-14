@@ -57,6 +57,8 @@ Both options above leave the document store, the chunking, and the query loop to
 
 It is JavaScript and TypeScript only, and it does not depend on `@qvac/sdk` — you pass embeddings in through a port, which can wrap the SDK's [`embed()`](/sdk/reference/api#embed). Choose it when you want a document store you don't have to build; stay on this page when you already have one, or when you work in Python or Kotlin. See the [RAG collection](/rag) for what it adds.
 
+With this SDK, use `@qvac/rag` 0.14 or later. Earlier releases declare `@qvac/turbovec-ggml` `^0.11.0`, and this SDK's addons need `^0.12.0`.
+
 ## Examples
 
 ### TurboVec index with your own document store
