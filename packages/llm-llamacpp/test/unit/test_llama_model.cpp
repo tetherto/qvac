@@ -188,7 +188,11 @@ TEST_F(LlamaModelTest, RuntimeStatsBeforeProcessing) {
   // The stats are reported before any request, all at zero.
   auto stats = model.runtimeStats();
   for (const char* key :
-       {"TTFT", "TPS", "ppTPS", "CacheTokens", "generatedTokens",
+       {"TTFT",
+        "TPS",
+        "ppTPS",
+        "CacheTokens",
+        "generatedTokens",
         "promptTokens"}) {
     EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
   }
@@ -367,8 +371,13 @@ TEST_F(LlamaModelTest, RuntimeStatsAfterProcessing) {
 
     auto stats = model.runtimeStats();
     for (const char* key :
-         {"TTFT", "TPS", "ppTPS", "CacheTokens", "generatedTokens",
-          "promptTokens", "backendDevice"}) {
+         {"TTFT",
+          "TPS",
+          "ppTPS",
+          "CacheTokens",
+          "generatedTokens",
+          "promptTokens",
+          "backendDevice"}) {
       EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
     }
     const double promptTokens = getStatValue(stats, "promptTokens");

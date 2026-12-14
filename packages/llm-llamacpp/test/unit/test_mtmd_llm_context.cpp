@@ -227,8 +227,14 @@ TEST_F(MtmdLlmContextTest, ProcessAndGetRuntimeStats) {
   EXPECT_NO_THROW((void)model->processPrompt(prompt));
   auto stats = model->runtimeStats();
   for (const char* key :
-       {"TTFT", "TPS", "ppTPS", "CacheTokens", "generatedTokens",
-        "promptTokens", "visionEncodeMs", "visionEncodeTiles"}) {
+       {"TTFT",
+        "TPS",
+        "ppTPS",
+        "CacheTokens",
+        "generatedTokens",
+        "promptTokens",
+        "visionEncodeMs",
+        "visionEncodeTiles"}) {
     EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
   }
   EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0);
