@@ -360,7 +360,8 @@ js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
       encoded.setProperty(env, "id", js::String::create(env, id));
       encoded.setProperty(env, "messages", parseJson(env, input.json));
       encoded.setProperty(
-          env, "mediaCount",
+          env,
+          "mediaCount",
           js::Number::create(env, static_cast<double>(input.media.size())));
       items.set(env, i, encoded);
       for (auto& bytes : input.media)
@@ -401,9 +402,9 @@ js_value_t* activeSlots(js_env_t* env, js_callback_info_t* info) try {
   auto addon = JsInterface::getInstance(env, args.get(0, "instance")).addonCpp;
   auto& model = dynamic_cast<ServerModel&>(addon->model.get());
   return js::Number::create(
-      env, static_cast<double>(model.parallel() > 1
-                                   ? model.activeSlots(addon->liveJobIds())
-                                   : 0));
+      env,
+      static_cast<double>(
+          model.parallel() > 1 ? model.activeSlots(addon->liveJobIds()) : 0));
 }
 JSCATCH
 
