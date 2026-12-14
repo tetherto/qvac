@@ -31,6 +31,7 @@ import {
 } from './registry.js'
 import { runnerSpawnSpec, writeRunnerParamsFile } from './runner.js'
 import type { RunnerParams } from './runner.js'
+import { MANAGED_SERVE_APP_NAME, serveEnv } from './serve-process.js'
 
 interface Resolved {
   readonly apiKey: string
@@ -173,7 +174,14 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
   // Validate models eagerly (throws UnknownManagedModelError) and derive the
   // fleet key from the exact serve config we'd launch.
   const config = synthesizeServeConfig(options.models)
-  const sharedKey = computeFleetKey(config, host, options.serveBinPath, options.servePort)
+  const appName = serveEnv()['QVAC_APP_NAME']?.trim()
+  const sharedKey = computeFleetKey(
+    config,
+    host,
+    options.serveBinPath,
+    options.servePort,
+    appName === MANAGED_SERVE_APP_NAME ? undefined : appName
+  )
 
   // Reuse defaults on, except when a port is pinned (a pin signals "this exact
   // private serve"). A private serve gets a unique key so it never collides

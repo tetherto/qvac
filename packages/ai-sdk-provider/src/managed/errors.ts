@@ -72,8 +72,8 @@ export class CliNotFoundError extends QvacManagedModeError {
   constructor(cause?: unknown) {
     super(
       'CLI_NOT_FOUND',
-      'Managed mode requires the `@qvac/cli` package. Install it (e.g. `npm i @qvac/cli`) ' +
-        'or pass `serveBinPath` pointing at a `qvac` executable.',
+      'Managed mode requires the `@qvac/sdk-tools` package. Install it ' +
+        '(e.g. `npm i @qvac/sdk-tools`) or pass `serveBinPath` pointing at a `qvac-sdk` executable.',
       cause === undefined ? undefined : { cause }
     )
     this.name = 'CliNotFoundError'
@@ -84,8 +84,9 @@ export class CliUpgradeRequiredError extends QvacManagedModeError {
   constructor() {
     super(
       'CLI_UPGRADE_REQUIRED',
-      'This `@qvac/cli` cannot report the port it bound (`--ready-fd`), so managed mode ' +
-        'cannot verify the listener before sending it a key. Upgrade `@qvac/cli`.'
+      'The `serveBinPath` binary cannot report the port it bound (`--ready-fd`), so managed ' +
+        'mode cannot verify the listener before sending it a key. Upgrade it, or unset ' +
+        '`serveBinPath` to run `@qvac/sdk-tools`.'
     )
     this.name = 'CliUpgradeRequiredError'
   }

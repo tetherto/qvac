@@ -27,8 +27,8 @@ export interface ResolvedOptions {
   readonly shim: boolean
   // Path to the node/bun runtime that hosts the serve. Auto-detected when unset.
   readonly runtime: string | undefined
-  // Absolute path to the `qvac` executable for the serve. Unset uses the
-  // bundled `@qvac/cli`.
+  // Absolute path to the `qvac-sdk` executable for the serve. Unset uses the
+  // bundled `@qvac/sdk-tools`.
   readonly serveBinPath: string | undefined
   // Budget for the serve to become healthy, including a cold model download.
   readonly readyTimeoutMs: number

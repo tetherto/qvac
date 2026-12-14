@@ -2,7 +2,7 @@
 
 Run [OpenCode](https://opencode.ai) against a **local, on-device** QVAC model
 with no second terminal and no manual server. Add the plugin to a project's
-`opencode.json` and `opencode` brings up a managed `qvac serve` by itself,
+`opencode.json` and `opencode` brings up a managed `qvac-sdk serve` by itself,
 points OpenCode at it, and stops it when OpenCode unloads the project: after
 60 minutes without session activity (`experimental.location_idle_timeout`), or
 when the OpenCode service stops.
@@ -110,20 +110,20 @@ Set from any of these sources (lowest to highest precedence): built-in defaults,
 a `qvac.json` in the project dir, the plugin entry's `options` in
 `opencode.json`, and `QVAC_*` environment variables.
 
-| Option (`qvac.json` / plugin entry) | Env                      | Default      | Meaning                                                                                    |
-| ----------------------------------- | ------------------------ | ------------ | ------------------------------------------------------------------------------------------ |
-| `model`                             | `QVAC_MODEL`             | `qwen3.5-9b` | friendly id or a raw QVAC constant                                                         |
-| `ctxSize`                           | `QVAC_CTX_SIZE`          | `32768`      | serve context window (an agent's prompt + tool schemas need ≥ 32768)                       |
-| `reasoningBudget`                   | `QVAC_REASONING_BUDGET`  | `-1`         | `-1` = reasoning on, `0` = off                                                             |
-| `tools`                             | `QVAC_TOOLS`             | `true`       | enable the tool-calling chat template                                                      |
-| `images`                            | `QVAC_IMAGES`            | `true`       | load the model's projection model so it reads images (`false` skips that download)         |
-| `shim`                              | `QVAC_SHIM`              | `true`       | apply the OpenAI-compat transforms (see below)                                             |
-| `runtime`                           | `QVAC_RUNTIME`           | auto         | path to the node/bun runtime that hosts the serve                                          |
-| `serveBinPath`                      | `QVAC_SERVE_BIN_PATH`    | auto         | absolute path to the `qvac` executable for the serve (unset or empty: bundled `@qvac/cli`) |
-| `readyTimeoutMs`                    | `QVAC_READY_TIMEOUT_MS`  | `1800000`    | budget for the serve to become healthy, incl. a cold model download                        |
-| `listenTimeoutMs`                   | `QVAC_LISTEN_TIMEOUT_MS` | `30000`      | budget for the host proxy to listen and hand over its handshake                            |
-| `setDefaultModel`                   | `QVAC_SET_DEFAULT_MODEL` | `true`       | force `qvac/<model>` as the project default model                                          |
-| `debug`                             | `QVAC_DEBUG`             | `false`      | mirror host milestones + per-request traces to stderr                                      |
+| Option (`qvac.json` / plugin entry) | Env                      | Default      | Meaning                                                                                              |
+| ----------------------------------- | ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------- |
+| `model`                             | `QVAC_MODEL`             | `qwen3.5-9b` | friendly id or a raw QVAC constant                                                                   |
+| `ctxSize`                           | `QVAC_CTX_SIZE`          | `32768`      | serve context window (an agent's prompt + tool schemas need ≥ 32768)                                 |
+| `reasoningBudget`                   | `QVAC_REASONING_BUDGET`  | `-1`         | `-1` = reasoning on, `0` = off                                                                       |
+| `tools`                             | `QVAC_TOOLS`             | `true`       | enable the tool-calling chat template                                                                |
+| `images`                            | `QVAC_IMAGES`            | `true`       | load the model's projection model so it reads images (`false` skips that download)                   |
+| `shim`                              | `QVAC_SHIM`              | `true`       | apply the OpenAI-compat transforms (see below)                                                       |
+| `runtime`                           | `QVAC_RUNTIME`           | auto         | path to the node/bun runtime that hosts the serve                                                    |
+| `serveBinPath`                      | `QVAC_SERVE_BIN_PATH`    | auto         | absolute path to the `qvac-sdk` executable for the serve (unset or empty: bundled `@qvac/sdk-tools`) |
+| `readyTimeoutMs`                    | `QVAC_READY_TIMEOUT_MS`  | `1800000`    | budget for the serve to become healthy, incl. a cold model download                                  |
+| `listenTimeoutMs`                   | `QVAC_LISTEN_TIMEOUT_MS` | `30000`      | budget for the host proxy to listen and hand over its handshake                                      |
+| `setDefaultModel`                   | `QVAC_SET_DEFAULT_MODEL` | `true`       | force `qvac/<model>` as the project default model                                                    |
+| `debug`                             | `QVAC_DEBUG`             | `false`      | mirror host milestones + per-request traces to stderr                                                |
 
 Via the plugin entry in `opencode.json`:
 
@@ -198,7 +198,7 @@ running `opencode` from the terminal.
 To run the server yourself instead, start it with an explicit port:
 
 ```bash
-qvac serve --openai --port 11435
+qvac-sdk serve --openai --port 11435
 ```
 
 Then point OpenCode's `qvac` provider at it. Each key under `models` must match
@@ -219,7 +219,7 @@ an alias in your `serve.models` config:
 
 Connect QVAC in OpenCode with any API key, or the key you started the server
 with. The QVAC entry in OpenCode's model catalog defaults to port 11435, the
-`qvac serve` default; `@qvac/cli` 0.18 and earlier listen on 11434, so set
+`qvac-sdk serve` default; `@qvac/cli` 0.18 and earlier listen on 11434, so set
 `baseURL` to match your server. You manage the server's lifetime and model yourself;
 nothing is torn down when OpenCode exits.
 
@@ -231,10 +231,10 @@ nothing is torn down when OpenCode exits.
   for managed mode (AI SDK 7). The host proxies on behalf of the managed serve,
   so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
   [Provider compatibility](#provider-compatibility).
-- [`@qvac/cli@^0.23.0`](https://www.npmjs.com/package/@qvac/cli) available so the
-  host can run `qvac serve` (SDK 0.26 runtime). `--api-key-file`, which keeps the
-  managed serve's bearer key out of the process command line, has been accepted
-  since CLI 0.11.0.
+- [`@qvac/sdk-tools@^0.23.0`](https://www.npmjs.com/package/@qvac/sdk-tools)
+  available so the host can run `qvac-sdk serve` (SDK 0.27 runtime). It runs as
+  app `@qvac/cli`, so model links and KV caches from earlier plugin releases
+  carry over.
 - Node.js 22 or newer.
 
 ### Provider compatibility

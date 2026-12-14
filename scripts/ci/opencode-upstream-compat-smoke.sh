@@ -37,6 +37,7 @@ npm ls --json \
   @opencode/cli \
   @qvac/opencode-plugin \
   @qvac/ai-sdk-provider \
+  @qvac/sdk-tools \
   @qvac/cli \
   @qvac/sdk \
   ai \
@@ -53,6 +54,7 @@ const names = [
   '@opencode/cli',
   '@qvac/opencode-plugin',
   '@qvac/ai-sdk-provider',
+  '@qvac/sdk-tools',
   '@qvac/cli',
   '@qvac/sdk',
   'ai',
@@ -102,9 +104,13 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat "$ARTIFACT_DIR/versions.md" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac"
+# Plugin releases before the switch to @qvac/sdk-tools bring only `qvac`.
+QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac-sdk"
 if [[ ! -x "$QVAC_REAL_BIN" ]]; then
-  echo "QVAC CLI not installed at $QVAC_REAL_BIN; @qvac/opencode-plugin should bring @qvac/cli" >&2
+  QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac"
+fi
+if [[ ! -x "$QVAC_REAL_BIN" ]]; then
+  echo "Neither qvac-sdk nor qvac is installed under $SMOKE_DIR/node_modules/.bin; @qvac/opencode-plugin should bring @qvac/sdk-tools" >&2
   exit 1
 fi
 
@@ -120,9 +126,9 @@ exec "$QVAC_REAL_BIN" "\$@" \
 WRAPPER
 chmod +x "$QVAC_SERVE_WRAPPER"
 
-echo "QVAC CLI version:" | tee "$ARTIFACT_DIR/qvac-version.txt"
+echo "QVAC serve version:" | tee "$ARTIFACT_DIR/qvac-version.txt"
 if ! "$QVAC_REAL_BIN" --version | tee -a "$ARTIFACT_DIR/qvac-version.txt"; then
-  echo "Unable to read QVAC CLI version from $QVAC_REAL_BIN" | tee -a "$ARTIFACT_DIR/qvac-version.txt"
+  echo "Unable to read QVAC serve version from $QVAC_REAL_BIN" | tee -a "$ARTIFACT_DIR/qvac-version.txt"
 fi
 
 # OpenCode 2.x installs a plugin named by package into its own cache, so point it

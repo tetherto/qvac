@@ -2,14 +2,14 @@
 
 Run [OpenClaw](https://openclaw.ai) against a **local, on-device** QVAC model.
 The plugin registers a `qvac` provider, lists models from the shared QVAC model
-catalog, and starts `qvac serve --openai --no-default` itself when the provider
-is used.
-Requires `@qvac/cli` 0.23.0 or newer.
+catalog, and starts `qvac-sdk serve --openai --no-default` itself when the
+provider is used.
+Requires `@qvac/sdk-tools` 0.23.0 or newer.
 
 ## Install
 
 ```bash
-npm install -g openclaw @qvac/openclaw-plugin @qvac/cli @qvac/sdk
+npm install -g openclaw @qvac/openclaw-plugin @qvac/sdk-tools @qvac/sdk
 openclaw plugins install npm:@qvac/openclaw-plugin --force --accept-capabilities
 openclaw plugins enable qvac --accept-capabilities
 openclaw config set plugins.allow '["qvac"]' --strict-json
@@ -24,7 +24,7 @@ openclaw onboard --auth-choice provider-plugin:qvac
 > **OpenClaw 2026.11.5 resolves a bare package name on ClawHub only.** The
 > plugin is published to npm, so keep the `npm:` prefix on `plugins install`.
 
-`@qvac/sdk` must be available next to the `qvac` command so serve can resolve
+`@qvac/sdk` must be available next to the `qvac-sdk` command so serve can resolve
 model constants from the catalog. Installing and enabling the plugin alone does
 not materialize the QVAC provider credential or private key; onboarding is
 required.
@@ -48,12 +48,12 @@ They modify your local OpenClaw config under `~/.openclaw`.
 
 ### 1. Install the local tools
 
-Install OpenClaw and make sure the `qvac` command is available:
+Install OpenClaw and make sure the `qvac-sdk` command is available:
 
 ```bash
-npm install -g openclaw @qvac/cli @qvac/sdk
+npm install -g openclaw @qvac/sdk-tools @qvac/sdk
 openclaw --version
-qvac --version
+qvac-sdk --version
 ```
 
 ### 2. Build, pack, and install the plugin
@@ -83,9 +83,9 @@ plugins and explicitly trusts the local `qvac` plugin.
 ### 3. Let the plugin configure OpenClaw's provider entry
 
 Run OpenClaw's provider setup path. The plugin writes `models.providers.qvac`
-for you and runs the `@qvac/cli` installed alongside it. You do not need to supply a binary path, create
+for you and runs the `@qvac/sdk-tools` installed alongside it. You do not need to supply a binary path, create
 `qvac.config.json`, or paste a `models.providers.qvac` JSON block by hand. Set
-`qvacCommand` only to point at a different `qvac` (see below).
+`qvacCommand` only to point at a different `qvac-sdk` (see below).
 
 ```bash
 openclaw config set plugins.entries.qvac.config \
@@ -151,12 +151,16 @@ step above, the plugin reads the same private key file for every request.
 ## Configure
 
 The plugin defaults to `qwen3.5-9b`. On first use it writes a temporary QVAC
-serve config and starts `qvac serve` on `127.0.0.1` with `--port 0 --ready-fd 3`:
+serve config and starts `qvac-sdk serve` on `127.0.0.1` with `--port 0 --ready-fd 3`:
 the serve binds a free port and reports it on a pipe only the plugin can read.
 The key is sent only to that port. OpenClaw's configured base URL for the
 provider is `http://qvac.invalid/v1`, which cannot resolve, so a request that
 does not go through the plugin fails instead of reaching another listener. The
 serve stops when OpenClaw exits.
+
+The serve runs with `QVAC_APP_NAME=@qvac/cli`, the app name it used when the
+plugin ran it through `@qvac/cli`, so the model links and KV caches it already
+has carry over. Set `QVAC_APP_NAME` yourself to run it under another name.
 
 On first setup the plugin generates a random 32-byte base64url bearer key and
 stores it at `~/.openclaw/plugins/qvac/api-key` (or under `OPENCLAW_STATE_DIR`).
@@ -176,7 +180,7 @@ Plugin config can override how the serve is started:
         enabled: true,
         config: {
           model: 'qwen3.5-9b',
-          qvacCommand: '/absolute/path/to/qvac',
+          qvacCommand: '/absolute/path/to/qvac-sdk',
           ctxSize: 32768,
           tools: true
         }
@@ -206,16 +210,15 @@ changes take effect only after re-running
 Setting `port` pins the serve to that port instead. If another process already
 holds it, the serve fails to start and no key is sent.
 
-The `qvac serve` child is not handed the key in its process arguments: the serve is started with `--api-key-file`, pointing at the
+The `qvac-sdk serve` child is not handed the key in its process arguments: the serve is started with `--api-key-file`, pointing at the
 same owner-only file, so the key cannot be recovered from `ps` or
 `/proc/<pid>/cmdline`.
 
-Whether that is possible depends on the CLI version, so the plugin runs the
-`@qvac/cli` installed with the plugin — the same install it reads the version
-from — through the current Node executable. A `qvacCommand` set to an explicit
-path is spawned verbatim instead, and its version cannot be determined; that
-case, and a resolved `@qvac/cli` older than 0.11.0, fall back to `--api-key
-<key>`, where the key is visible to local process inspection.
+Every `@qvac/sdk-tools` release supports that, so the plugin runs the
+`@qvac/sdk-tools` installed with the plugin through the current Node executable.
+A `qvacCommand` set to an explicit path is spawned verbatim instead, and its
+version cannot be determined, so it falls back to `--api-key <key>`, where the
+key is visible to local process inspection.
 
 The key file is re-checked on every launch, not just at onboarding: a path that
 is no longer a regular file, or that has become readable beyond its owner, stops
@@ -223,13 +226,21 @@ the launch rather than being used.
 
 ## Upgrading
 
+### `@qvac/sdk-tools` instead of `@qvac/cli`
+
+The plugin now runs the serve from `@qvac/sdk-tools` (`qvac-sdk serve`) rather
+than `@qvac/cli` (`qvac serve`), and `qvacCommand` defaults to `qvac-sdk`. A bare
+`qvacCommand: 'qvac'` still runs the bundled serve; if you set it to a path to a
+`qvac` binary, point it at `qvac-sdk` instead. Model links
+and KV caches carry over: the serve keeps the `@qvac/cli` app name.
+
 ### Plugin-owned serve
 
 Earlier plugin releases asked OpenClaw's `localService` to start `qvac serve` on
 port `11434`. OpenClaw probes that port with the bearer key before it starts
 anything, so another local process holding the port received the key and the
 prompts. The plugin now starts the serve itself and only talks to the port the
-serve reports. Upgrade `@qvac/cli` to 0.16.0 or newer alongside the plugin.
+serve reports.
 
 **Re-onboard once after upgrading:**
 
@@ -271,16 +282,17 @@ remove it yourself and rerun onboarding.
 
 If requests fail with `created by an older plugin version`, see
 [Upgrading](#upgrading). If they fail with `cannot report the port it bound`,
-upgrade `@qvac/cli` to 0.16.0 or newer.
+install `@qvac/sdk-tools` beside the plugin, or point `qvacCommand` at a newer
+`qvac-sdk`.
 
 ## What It Registers
 
 - Provider id: `qvac`
 - API adapter: `openai-completions`
 - Bearer authentication: the configured provider `apiKey` is required by the
-  managed `qvac serve --openai` process through a file SecretRef
+  managed `qvac-sdk serve --openai` process through a file SecretRef
 - Base URL: `http://qvac.invalid/v1` in config; each run uses the port reported
-  by the plugin's own `qvac serve --openai --no-default`
+  by the plugin's own `qvac-sdk serve --openai --no-default`
 - Model catalog: these ids from the shared `@qvac/ai-sdk-provider` catalog:
   `qwen3.5-0.8b`, `qwen3.5-2b`, `qwen3.5-4b`, `qwen3.5-9b`,
   `qwen3.6-27b`, `qwen3.6-35b-a3b`, `gpt-oss-20b`, and `gemma4-31b`. The

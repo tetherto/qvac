@@ -5,14 +5,15 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import {
-  MIN_CLI_VERSION_READY_FD,
+  SERVE_APP_NAME,
   buildQvacLaunch,
   createLocalServiceServeConfig,
   ensureQvacServe,
   formatSpawnError,
   loadApiKey,
   prepareLocalServiceLaunch,
-  resolveQvacCli,
+  resolveQvacServe,
+  serveEnv,
   stopQvacServe,
   type LocalServiceOptions
 } from '../src/local-service.ts'
@@ -199,7 +200,7 @@ test('spawn errors are formatted without args or secret-bearing properties', () 
 })
 
 test('a custom command keeps the key on argv, since its version is unknowable', async () => {
-  const custom = resolveQvacCli('/opt/custom/qvac')
+  const custom = resolveQvacServe('/opt/custom/qvac')
   assert.equal(custom.supportsApiKeyFile, false)
   assert.equal(custom.command, '/opt/custom/qvac')
   assert.deepEqual(custom.baseArgs, [])
@@ -215,29 +216,34 @@ test('a custom command keeps the key on argv, since its version is unknowable', 
   })
 })
 
-test('the version gate describes the binary the launcher actually spawns', async () => {
-  // The gate reads its version out of the resolved `@qvac/cli`, so that is what
-  // has to run: a bare `qvac` off PATH can be an unrelated older global install.
-  const resolved = resolveQvacCli('qvac')
+test('the default command runs the @qvac/sdk-tools installed beside the plugin', async () => {
+  // A bare `qvac-sdk` off PATH can be an unrelated older global install.
+  const resolved = resolveQvacServe('qvac-sdk')
   assert.equal(resolved.command, process.execPath)
   assert.equal(resolved.baseArgs.length, 1)
-  assert.match(String(resolved.baseArgs[0]), /@qvac[/\\]cli[/\\]/)
+  assert.match(String(resolved.baseArgs[0]), /sdk-tools[/\\]dist[/\\]index\.js$/)
+  assert.equal(resolved.supportsApiKeyFile, true)
 
   await withKeyFile((apiKeyFile, dir) => {
-    const options = serviceOptions({ qvacCommand: 'qvac', apiKeyFile })
-    const build = () => buildQvacLaunch(options, join(dir, 'qvac.config.json'))
-    const [major = 0, minor = 0] = (resolved.version ?? '0.0.0').split('.').map(Number)
-    const [wantMajor = 0, wantMinor = 0] = MIN_CLI_VERSION_READY_FD.split('.').map(Number)
-    if (major < wantMajor || (major === wantMajor && minor < wantMinor)) {
-      assert.throws(build, /cannot report the port it bound/)
-      return
-    }
-    const launch = build()
+    const options = serviceOptions({ qvacCommand: 'qvac-sdk', apiKeyFile })
+    const launch = buildQvacLaunch(options, join(dir, 'qvac.config.json'))
     assert.equal(launch.command, resolved.command)
     assert.equal(launch.args[1], 'serve')
     assert.ok(launch.args.includes('--ready-fd'))
-    assert.equal(launch.args.includes('--api-key-file'), resolved.supportsApiKeyFile)
+    assert.equal(launch.args[launch.args.indexOf('--api-key-file') + 1], apiKeyFile)
+    assert.equal(launch.args.includes('--api-key'), false)
   })
+})
+
+test('a bare qvac, the old default command, still runs the bundled serve', () => {
+  assert.deepEqual(resolveQvacServe('qvac'), resolveQvacServe('qvac-sdk'))
+})
+
+test('the serve keeps the @qvac/cli app name unless the caller sets one', () => {
+  assert.equal(SERVE_APP_NAME, '@qvac/cli')
+  assert.equal(serveEnv({})['QVAC_APP_NAME'], '@qvac/cli')
+  assert.equal(serveEnv({ QVAC_APP_NAME: ' ' })['QVAC_APP_NAME'], '@qvac/cli')
+  assert.equal(serveEnv({ QVAC_APP_NAME: 'my-app' })['QVAC_APP_NAME'], 'my-app')
 })
 
 test('ensureQvacServe returns the port its own serve reported', { skip }, async () => {
@@ -261,6 +267,28 @@ test('ensureQvacServe returns the port its own serve reported', { skip }, async 
   } finally {
     stopQvacServe()
     fake.cleanup()
+  }
+})
+
+test('ensureQvacServe starts the serve under the @qvac/cli app name', { skip }, async () => {
+  const fake = makeFakeQvac()
+  const dir = mkdtempSync(join(tmpdir(), 'qvac-openclaw-app-name-'))
+  const appNameFile = join(dir, 'app-name')
+  const previous = process.env['QVAC_APP_NAME']
+  delete process.env['QVAC_APP_NAME']
+  setFakeQvacEnv('APP_NAME_FILE', appNameFile)
+  try {
+    await withKeyFile(async (apiKeyFile) => {
+      await ensureQvacServe(serviceOptions({ qvacCommand: fake.command, apiKeyFile }))
+    })
+    assert.equal(readFileSync(appNameFile, 'utf8'), '@qvac/cli')
+  } finally {
+    if (previous === undefined) delete process.env['QVAC_APP_NAME']
+    else process.env['QVAC_APP_NAME'] = previous
+    setFakeQvacEnv('APP_NAME_FILE', undefined)
+    stopQvacServe()
+    fake.cleanup()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -303,7 +331,7 @@ test('a ready line naming another process is not trusted', { skip }, async () =>
   }
 })
 
-test('a CLI without --ready-fd fails closed with an upgrade hint', { skip }, async () => {
+test('a serve without --ready-fd fails closed with an upgrade hint', { skip }, async () => {
   const fake = makeFakeQvac()
   const dir = mkdtempSync(join(tmpdir(), 'qvac-openclaw-argv-'))
   const argvFile = join(dir, 'argv.json')
@@ -315,7 +343,8 @@ test('a CLI without --ready-fd fails closed with an upgrade hint', { skip }, asy
         ensureQvacServe(serviceOptions({ qvacCommand: fake.command, apiKeyFile })),
         (error: unknown) =>
           error instanceof Error &&
-          error.message.includes(`Install @qvac/cli ${MIN_CLI_VERSION_READY_FD}`)
+          error.message.includes('cannot report the port it bound') &&
+          error.message.includes('Install @qvac/sdk-tools')
       )
     })
     assert.ok((JSON.parse(readFileSync(argvFile, 'utf8')) as string[]).includes('--ready-fd'))

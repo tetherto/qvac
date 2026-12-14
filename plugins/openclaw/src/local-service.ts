@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 
@@ -105,82 +105,47 @@ export function createLocalServiceServeConfig(
   }
 }
 
-// First `@qvac/cli` able to take the key from a file instead of argv.
-const MIN_CLI_VERSION_API_KEY_FILE = '0.11.0'
-// First `@qvac/cli` able to report the port it bound on an inherited descriptor.
-export const MIN_CLI_VERSION_READY_FD = '0.16.0'
+// The serve keeps the app name it ran under through `@qvac/cli`, so upgrading
+// users keep their model links and KV caches.
+export const SERVE_APP_NAME = '@qvac/cli'
 
-function isAtLeast(version: string, minimum: string): boolean {
-  const parts = (value: string): number[] =>
-    (value.split('-')[0] ?? '').split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const actual = parts(version)
-  const wanted = parts(minimum)
-  for (let index = 0; index < 3; index += 1) {
-    const left = actual[index] ?? 0
-    const right = wanted[index] ?? 0
-    if (left !== right) return left > right
-  }
-  return true
+// A blank value counts as unset, as the serve itself reads it.
+export function serveEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (env['QVAC_APP_NAME']?.trim()) return env
+  return { ...env, QVAC_APP_NAME: SERVE_APP_NAME }
 }
 
-// Walked up from the entry rather than asked for by subpath: the published CLI
-// ships a string `exports`, which makes `@qvac/cli/package.json` unresolvable.
-function cliVersionFor(entry: string): string | undefined {
-  let dir = dirname(entry)
-  for (let depth = 0; depth < 8; depth += 1) {
-    try {
-      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
-        name?: string
-        version?: string
-      }
-      if (pkg.name === '@qvac/cli' && typeof pkg.version === 'string') return pkg.version
-    } catch {
-      // Not this level; keep walking.
-    }
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  return undefined
-}
-
-export interface ResolvedQvacCli {
+export interface ResolvedQvacServe {
   readonly command: string
   readonly baseArgs: readonly string[]
-  readonly version: string | undefined
   readonly supportsApiKeyFile: boolean
 }
 
 // `--api-key <key>` puts the credential in the process list, which /proc exposes
-// to every local account on Linux. An older CLI rejects `--api-key-file` and
-// would never start, so the version has to come from the binary that actually
-// runs — a bare `qvac` on PATH can be an unrelated global install. Running the
-// resolved entry through the current executable keeps the two in step without
-// relying on the bin's exec bit. A custom command is unversionable, so it stays
-// on argv.
-export function resolveQvacCli(qvacCommand: string): ResolvedQvacCli {
-  const onPath: ResolvedQvacCli = {
+// to every local account on Linux. Every published `@qvac/sdk-tools` takes
+// `--api-key-file`, so the default command runs the one installed beside the
+// plugin through the current executable: a bare `qvac-sdk` on PATH can be an
+// unrelated global install, and this skips the bin's exec bit. A custom command
+// is unversionable, so it stays on argv. A bare `qvac`, the old default, still
+// means the bundled serve.
+const LEGACY_DEFAULT_COMMAND = 'qvac'
+
+export function resolveQvacServe(qvacCommand: string): ResolvedQvacServe {
+  const onPath: ResolvedQvacServe = {
     command: qvacCommand,
     baseArgs: [],
-    version: undefined,
     supportsApiKeyFile: false
   }
-  if (qvacCommand !== DEFAULT_OPTIONS.qvacCommand) return onPath
-
-  let entry: string
-  try {
-    entry = createRequire(import.meta.url).resolve('@qvac/cli')
-  } catch {
-    // Not installed beside the plugin; PATH is all there is.
+  if (qvacCommand !== DEFAULT_OPTIONS.qvacCommand && qvacCommand !== LEGACY_DEFAULT_COMMAND) {
     return onPath
   }
 
-  const version = cliVersionFor(entry)
-  return {
-    command: process.execPath,
-    baseArgs: [entry],
-    version,
-    supportsApiKeyFile: version !== undefined && isAtLeast(version, MIN_CLI_VERSION_API_KEY_FILE)
+  try {
+    const entry = createRequire(import.meta.url).resolve('@qvac/sdk-tools')
+    return { command: process.execPath, baseArgs: [entry], supportsApiKeyFile: true }
+  } catch {
+    // Not installed beside the plugin; PATH is all there is.
+    return onPath
   }
 }
 
@@ -195,11 +160,11 @@ export interface QvacLaunch {
 const READY_FD = 3
 const READY_PREFIX = 'QVAC_SERVE_READY '
 
-function cliUpgradeError(): TypeError {
+function readyFdUnsupportedError(command: string): TypeError {
   return new TypeError(
-    `This @qvac/cli cannot report the port it bound (--ready-fd), so the QVAC plugin cannot ` +
-      `verify the local service before sending it a key. Install @qvac/cli ` +
-      `${MIN_CLI_VERSION_READY_FD} or newer.`
+    `${command} cannot report the port it bound (--ready-fd), so the QVAC plugin cannot ` +
+      `verify the local service before sending it a key. Install @qvac/sdk-tools beside ` +
+      `the plugin, or point qvacCommand at a qvac-sdk that supports --ready-fd.`
   )
 }
 
@@ -208,14 +173,11 @@ function cliUpgradeError(): TypeError {
 // replaces exposed `/v1/*` alone. Keeping both preserves that and keeps the
 // extra surface off a port the plugin authenticates and owns.
 function qvacLaunch(options: LocalServiceOptions, configPath: string, apiKey: string): QvacLaunch {
-  const cli = resolveQvacCli(options.qvacCommand)
-  if (cli.version !== undefined && !isAtLeast(cli.version, MIN_CLI_VERSION_READY_FD)) {
-    throw cliUpgradeError()
-  }
+  const serve = resolveQvacServe(options.qvacCommand)
   return {
-    command: cli.command,
+    command: serve.command,
     args: [
-      ...cli.baseArgs,
+      ...serve.baseArgs,
       'serve',
       '--openai',
       '--no-default',
@@ -229,7 +191,7 @@ function qvacLaunch(options: LocalServiceOptions, configPath: string, apiKey: st
       String(READY_FD),
       '--model',
       options.model,
-      ...(cli.supportsApiKeyFile ? ['--api-key-file', options.apiKeyFile] : ['--api-key', apiKey])
+      ...(serve.supportsApiKeyFile ? ['--api-key-file', options.apiKeyFile] : ['--api-key', apiKey])
     ]
   }
 }
@@ -298,9 +260,11 @@ function collectOutputTail(child: ChildProcess, maxChars = 4000): () => string {
   return () => tail
 }
 
+// `command` is what was spawned; `label` is the configured command a user can act on.
 function waitForReady(
   child: ChildProcess,
   command: string,
+  label: string,
   timeoutMs: number,
   getTail: () => string
 ): Promise<number> {
@@ -326,7 +290,7 @@ function waitForReady(
     function onClose(code: number | null, signal: NodeJS.Signals | null): void {
       const tail = getTail()
       if (/unknown option '--ready-fd'/.test(tail)) {
-        settle(() => reject(cliUpgradeError()))
+        settle(() => reject(readyFdUnsupportedError(label)))
         return
       }
       const status = signal === null ? `code ${String(code)}` : `signal ${signal}`
@@ -338,7 +302,7 @@ function waitForReady(
     function onError(error: unknown): void {
       settle(() => reject(new Error(formatSpawnError(error, command))))
     }
-    // `close`, not `exit`: an older CLI's rejection must be in the tail first.
+    // `close`, not `exit`: an older binary's rejection must be in the tail first.
     child.once('close', onClose)
     child.once('error', onError)
     lines.on('line', (line) => {
@@ -388,6 +352,7 @@ function startServe(options: LocalServiceOptions, fingerprint: string): RunningS
   try {
     child = spawn(launch.command, launch.args, {
       stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      env: serveEnv(),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd })
     })
   } catch (error) {
@@ -406,7 +371,13 @@ function startServe(options: LocalServiceOptions, fingerprint: string): RunningS
   const entry: RunningServe = {
     fingerprint,
     child,
-    ready: waitForReady(child, launch.command, options.readyTimeoutMs, getTail).then((port) => ({
+    ready: waitForReady(
+      child,
+      launch.command,
+      options.qvacCommand,
+      options.readyTimeoutMs,
+      getTail
+    ).then((port) => ({
       baseUrl: `http://${formatHost(options.host)}:${port}/v1`,
       pid: child.pid ?? 0
     })),

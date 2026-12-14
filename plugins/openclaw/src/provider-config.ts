@@ -220,7 +220,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
   host: '127.0.0.1',
   port: 0,
   apiKeyFile: resolveQvacApiKeyFile(resolveFallbackOpenClawStateDir()),
-  qvacCommand: 'qvac',
+  qvacCommand: 'qvac-sdk',
   cwd: undefined,
   ctxSize: 32768,
   reasoningBudget: -1,
