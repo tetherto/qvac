@@ -183,26 +183,6 @@ TEST_F(MtmdLlmContextTest, Constructor) {
   EXPECT_TRUE(model->isLoaded());
 }
 
-TEST_F(MtmdLlmContextTest, ProcessWithStringInput) {
-  if (!hasValidModel()) {
-    FAIL() << "Multimodal model or projection file not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello, how are you?"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
 TEST_F(MtmdLlmContextTest, ProcessWithCallback) {
   if (!hasValidModel()) {
     FAIL() << "Multimodal model or projection file not found";
@@ -223,10 +203,12 @@ TEST_F(MtmdLlmContextTest, ProcessWithCallback) {
 
   EXPECT_NO_THROW({
     std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
+    // With a callback the text is streamed, not returned.
+    EXPECT_TRUE(output.empty());
     EXPECT_GT(generatedTokens.size(), 0);
     auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
+    EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0);
+    EXPECT_GT(getStatValue(stats, "generatedTokens"), 0.0);
   });
 }
 
@@ -242,12 +224,15 @@ TEST_F(MtmdLlmContextTest, ProcessAndGetRuntimeStats) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  auto stats = model->runtimeStats();
+  for (const char* key :
+       {"TTFT", "TPS", "ppTPS", "CacheTokens", "generatedTokens",
+        "promptTokens", "visionEncodeMs", "visionEncodeTiles"}) {
+    EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
+  }
+  EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0);
+  EXPECT_GT(getStatValue(stats, "CacheTokens"), 0.0);
 }
 
 // A text conversation counts what a fresh request decodes; media is rejected,
@@ -458,23 +443,19 @@ TEST_F(MtmdLlmContextTest, ResetState) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  EXPECT_GT(getStatValue(model->runtimeStats(), "CacheTokens"), 0.0);
 
   EXPECT_NO_THROW(model->reset());
+  EXPECT_EQ(getStatValue(model->runtimeStats(), "CacheTokens"), 0.0)
+      << "reset must drop the resident conversation";
 
   LlamaModel::Prompt prompt2;
   prompt2.input = R"([{"role": "user", "content": "Another hello"}])";
-  EXPECT_NO_THROW({
-    std::string output2 = model->processPrompt(prompt2);
-    EXPECT_GE(output2.length(), 0);
-    auto stats2 = model->runtimeStats();
-    EXPECT_GE(stats2.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt2));
+  auto stats2 = model->runtimeStats();
+  EXPECT_GT(getStatValue(stats2, "promptTokens"), 0.0);
+  EXPECT_GT(getStatValue(stats2, "CacheTokens"), 0.0);
 }
 
 TEST_F(MtmdLlmContextTest, ResetMedia) {
@@ -496,12 +477,8 @@ TEST_F(MtmdLlmContextTest, ResetMedia) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  EXPECT_GT(getStatValue(model->runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(MtmdLlmContextTest, MultimodalMessages) {
@@ -517,12 +494,8 @@ TEST_F(MtmdLlmContextTest, MultimodalMessages) {
   LlamaModel::Prompt prompt;
   prompt.input =
       R"([{"role": "user", "content": "What do you see in this image?"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  EXPECT_GT(getStatValue(model->runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(MtmdLlmContextTest, CacheTokensMatchesLlamaMemoryTokenCount) {
@@ -546,8 +519,7 @@ TEST_F(MtmdLlmContextTest, CacheTokensMatchesLlamaMemoryTokenCount) {
       R"( {"role": "user", "content": "Describe this image briefly."}])";
   prompt.media.push_back(readBinaryFile(imagePath));
 
-  std::string output = model->processPrompt(prompt);
-  EXPECT_GE(output.length(), 0);
+  (void)model->processPrompt(prompt);
 
   auto* mem = llama_get_memory(model->getContext());
   ASSERT_NE(mem, nullptr);
@@ -678,8 +650,7 @@ TEST_F(
   // inside an unfinished reasoning block; transactional rollback is covered by
   // the dedicated cutoff test below.
 
-  std::string output = model->processPrompt(prompt);
-  EXPECT_GE(output.length(), 0);
+  (void)model->processPrompt(prompt);
 
   auto* mem = llama_get_memory(model->getContext());
   ASSERT_NE(mem, nullptr);
@@ -1029,23 +1000,17 @@ TEST_F(MtmdLlmContextTest, ProcessWithSessionCache) {
   prompt1.input = R"([{"role": "user", "content": "Hello"}])";
   prompt1.cacheKey = cacheKey;
   prompt1.ephemeral = true;
-  EXPECT_NO_THROW({
-    std::string output1 = model->processPrompt(prompt1);
-    EXPECT_GE(output1.length(), 0);
-    auto stats1 = model->runtimeStats();
-    EXPECT_GE(stats1.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt1));
+  EXPECT_GT(getStatValue(model->runtimeStats(), "CacheTokens"), 0.0);
 
   LlamaModel::Prompt prompt2;
   prompt2.input = R"([{"role": "user", "content": "Follow up message"}])";
   prompt2.cacheKey = cacheKey;
   prompt2.ephemeral = true;
-  EXPECT_NO_THROW({
-    std::string output2 = model->processPrompt(prompt2);
-    EXPECT_GE(output2.length(), 0);
-    auto stats2 = model->runtimeStats();
-    EXPECT_GE(stats2.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt2));
+  auto stats2 = model->runtimeStats();
+  EXPECT_GT(getStatValue(stats2, "promptTokens"), 0.0);
+  EXPECT_GT(getStatValue(stats2, "CacheTokens"), 0.0);
 }
 
 // Repeating the exact authoritative prompt trims the previously generated
@@ -1525,42 +1490,6 @@ TEST_F(MtmdLlmContextTest, BatchPreservesMixedByteAndPathMediaOrder) {
          "never bound both bitmaps in prompt-marker order";
 }
 
-TEST_F(MtmdLlmContextTest, ProcessWithTools) {
-  if (!hasValidModel()) {
-    FAIL() << "Multimodal model or projection file not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([
-    {"role": "user", "content": "What is the weather in Tokyo?"},
-    {
-      "type": "function",
-      "name": "getWeather",
-      "description": "Get weather forecast for a city",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "city": {"type": "string", "description": "City name"},
-          "date": {"type": "string", "description": "Date in YYYY-MM-DD"}
-        },
-        "required": ["city", "date"]
-      }
-    }
-  ])";
-
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
 TEST_F(MtmdLlmContextTest, ProcessWithMultipleTools) {
   if (!hasValidModel()) {
     FAIL() << "Multimodal model or projection file not found";
@@ -1603,12 +1532,8 @@ TEST_F(MtmdLlmContextTest, ProcessWithMultipleTools) {
     }
   ])";
 
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  EXPECT_GT(getStatValue(model->runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(MtmdLlmContextTest, RejectMediaMarkerWithoutBuffer) {
