@@ -1,6 +1,6 @@
 include(FetchContent)
 
-function(qvac_fabric_stage_translation host module)
+function(qvac_fabric_fetch_translation_source source_dir)
   set(pin "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/translation-source.json")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
   file(READ "${pin}" manifest)
@@ -12,6 +12,11 @@ function(qvac_fabric_stage_translation host module)
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     SOURCE_SUBDIR qvac-npm-engine-only)
   FetchContent_MakeAvailable(qvac_translation)
+  set(${source_dir} "${qvac_translation_SOURCE_DIR}/engines/translation" PARENT_SCOPE)
+endfunction()
+
+function(qvac_fabric_stage_translation host module)
+  qvac_fabric_fetch_translation_source(source)
 
   add_library(ggml INTERFACE)
   target_link_libraries(ggml INTERFACE ggml::ggml)
@@ -24,8 +29,7 @@ function(qvac_fabric_stage_translation host module)
     IMPORTED_LOCATION "${TRANSLATION_SPM_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${TRANSLATION_SPM_INCLUDE}")
   set(TRANSLATION_BUILD_INDICTRANS ON)
-  set(source "${qvac_translation_SOURCE_DIR}/engines/translation")
-  add_subdirectory("${source}" "${qvac_translation_BINARY_DIR}/translation")
+  add_subdirectory("${source}" "${CMAKE_CURRENT_BINARY_DIR}/translation-engines")
   # Keep the existing thread cap available to translation-nmtcpp's C++ tests.
   target_compile_definitions(fabric-indictrans PRIVATE QVAC_TRANSLATION_NMTCPP_TESTING)
   if(MSVC)

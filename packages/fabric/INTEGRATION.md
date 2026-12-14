@@ -29,7 +29,7 @@ build against the forked llama.cpp + ggml runtime:
 - **ggml compute backends** — on **Linux, Android, and Windows**, shipped as
   shared libraries under `prebuilds/<host>/<module>/` in the platform package,
   or the CUDA backend package on Linux x64
-- **Translation engines** — starting in Fabric 0.38.1, the meta package ships
+- **Translation engines** — starting in Fabric 0.39.1, the meta package ships
   the headers and each host package ships the Bergamot and IndicTrans static
   archives under `prebuilds/<host>/<module>/translation/`. They use
   `.archive` on Unix so the prebuild stripping step preserves these development
