@@ -266,7 +266,15 @@
             "runner": "win_2025_x64"
           }
         }
-      }
+      },
+      "dependsOn": [
+        {
+          "projects": [
+            "@qvac/fabric"
+          ],
+          "target": "link:platform"
+        }
+      ]
     },
     "cpp:tests": {
       "executor": "nx:run-commands",
