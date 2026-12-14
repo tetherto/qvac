@@ -506,7 +506,7 @@
           },
           "commands": [
             {
-              "command": "node ci/prepare-ios-baseline-probe.mjs",
+              "command": "node ci/prepare-ios-release-poc.mjs",
               "forwardAllArgs": false
             }
           ]
