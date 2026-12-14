@@ -216,6 +216,8 @@ private:
   /// Caches the model handles and rejects models that cannot embed.
   void onLoaded(llama_model* model, llama_context* ctx);
 
+  /// Set from the load config, before the model is created.
+  bool ctxSizeConfigured_ = false;
   std::string projectionPath_;
   /// Projector options taken out of the load config.
   MultimodalOptions multimodalOptions_;
