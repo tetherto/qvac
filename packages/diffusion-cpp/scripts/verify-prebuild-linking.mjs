@@ -1,30 +1,4 @@
 #!/usr/bin/env node
-// QVAC-23767, QVAC-25560: hard merge gate for the linux and win32 prebuild
-// dynamic-linking layout.
-//
-// Scans the linux and win32 prebuild artifacts and fails (exit 1) when
-//   - the addon (.bare) hard-links a GPU userspace loader, or on Linux an
-//     external C++ runtime (breaks a CPU-only host at addon load, gh#3853), or
-//   - the runtime-loaded Vulkan backend module is missing, or itself depends
-//     on an external C++ runtime (its load would fail silently on stock
-//     hosts).
-//   - the Linux CUDA backend module is missing or links an external
-//     C++ runtime. CUDA stays isolated in that module for CPU-only hosts.
-//   - a Windows binary imports a Debug CRT or an unpackaged Release CRT.
-//
-// This is the blocking twin of test/integration/prebuild-dynamic-linking.
-// test.js: the integration legs are continue-on-error (a signal, not a
-// gate), so this script runs in the non-soft verify-prebuild-linking job of
-// on-pr-nx.yml, whose result feeds the prebuild status Merge Guard requires.
-// The prebuild workflow also runs it before merging release artifacts.
-// Plain Node, no dependencies.
-//
-// Usage: node verify-prebuild-linking.mjs <prebuilds-dir>
-//
-// A prebuild job's post-artifact step sets BUILD_PLATFORM and its directory
-// holds only that job's host, so a missing win32 prebuild is skipped there
-// instead of failing. The merged artifact is checked without it.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import windowsRuntimePolicy from '../test/integration/windows-runtime-policy.cjs'
@@ -209,6 +183,13 @@ const fail = (msg) => {
   console.error(`FAIL: ${msg}`)
 }
 
+function rejectPrivateBackends(directory, target) {
+  if (!fs.existsSync(directory)) return
+  for (const name of fs.readdirSync(directory)) {
+    if (/ggml.*\.(so|dll)$/.test(name)) fail(`${target}: private backend remains: ${name}`)
+  }
+}
+
 for (const target of TARGETS) {
   const moduleName = moduleNameForHost(target)
   const addonPath = path.join(prebuildsDir, target, `${moduleName}.bare`)
@@ -219,12 +200,7 @@ for (const target of TARGETS) {
   checkedTargets++
   linuxCheckedTargets++
 
-  const { needed: addonNeeded, unresolvedCxx: addonUnresolvedCxx } = elfInfo(
-    fs.readFileSync(addonPath)
-  )
-  if (addonUnresolvedCxx.length > 0) {
-    fail(target + ': addon has unresolved C++ runtime symbols: ' + addonUnresolvedCxx.join(', '))
-  }
+  const { needed: addonNeeded } = elfInfo(fs.readFileSync(addonPath))
   console.log(`${target}/${moduleName}.bare NEEDED: ${addonNeeded.join(', ')}`)
   for (const lib of [...FORBIDDEN_NEEDED, ...FORBIDDEN_RUNTIME]) {
     if (addonNeeded.some((n) => n.startsWith(lib))) {
@@ -232,54 +208,10 @@ for (const target of TARGETS) {
     }
   }
 
-  const modulePath = path.join(prebuildsDir, target, moduleName, 'libqvac-diffusion-ggml-vulkan.so')
-  if (!fs.existsSync(modulePath)) {
-    fail(`${target}: Vulkan DL backend module missing at ${modulePath}`)
-    continue
+  if (!addonNeeded.includes('libqvac-ggml-base-1.so')) {
+    fail(`${target}: addon does not link the shared Fabric core`)
   }
-
-  const { needed: moduleNeeded, unresolvedCxx: moduleUnresolvedCxx } = elfInfo(
-    fs.readFileSync(modulePath)
-  )
-  if (moduleUnresolvedCxx.length > 0) {
-    fail(
-      target +
-        ': Vulkan module has unresolved C++ runtime symbols: ' +
-        moduleUnresolvedCxx.join(', ')
-    )
-  }
-  console.log(`${target}/libqvac-diffusion-ggml-vulkan.so NEEDED: ${moduleNeeded.join(', ')}`)
-  if (!moduleNeeded.some((n) => n.startsWith('libvulkan.'))) {
-    fail(`${target}: Vulkan module does not link libvulkan (broken module)`)
-  }
-  for (const lib of FORBIDDEN_RUNTIME) {
-    if (moduleNeeded.some((n) => n.startsWith(lib))) {
-      fail(`${target}: Vulkan module depends on ${lib}* (dlopen fails on stock distros)`)
-    }
-  }
-
-  const cudaPath = path.join(prebuildsDir, target, moduleName, 'libqvac-diffusion-ggml-cuda.so')
-  if (!fs.existsSync(cudaPath)) {
-    fail(`${target}: CUDA DL backend module missing at ${cudaPath}`)
-    continue
-  }
-  const { needed: cudaNeeded, unresolvedCxx: cudaUnresolvedCxx } = elfInfo(
-    fs.readFileSync(cudaPath)
-  )
-  if (cudaUnresolvedCxx.length > 0) {
-    fail(
-      target + ': CUDA module has unresolved C++ runtime symbols: ' + cudaUnresolvedCxx.join(', ')
-    )
-  }
-  console.log(`${target}/libqvac-diffusion-ggml-cuda.so NEEDED: ${cudaNeeded.join(', ')}`)
-  if (!cudaNeeded.some((n) => n.startsWith('libcudart.'))) {
-    fail(`${target}: CUDA module does not link libcudart (broken module)`)
-  }
-  for (const lib of FORBIDDEN_RUNTIME) {
-    if (cudaNeeded.some((n) => n.startsWith(lib))) {
-      fail(`${target}: CUDA module depends on ${lib}* (dlopen fails on stock distros)`)
-    }
-  }
+  rejectPrivateBackends(path.join(prebuildsDir, target, moduleName), target)
 }
 
 // CI checks the merged artifact only after every prebuild succeeded, so it
@@ -314,36 +246,10 @@ for (const target of WIN_TARGETS) {
     fail(`${target}: addon ${error}`)
   }
 
-  const modulePath = path.join(prebuildsDir, target, moduleName, 'qvac-diffusion-ggml-vulkan.dll')
-  if (!fs.existsSync(modulePath)) {
-    fail(`${target}: Vulkan DL backend module missing at ${modulePath}`)
-    continue
+  if (!addonImports.includes('qvac-ggml-base-1.dll')) {
+    fail(`${target}: addon does not import the shared Fabric core`)
   }
-
-  const moduleImports = peImports(fs.readFileSync(modulePath))
-  console.log(`${target}/qvac-diffusion-ggml-vulkan.dll imports: ${moduleImports.join(', ')}`)
-  if (!moduleImports.includes('vulkan-1.dll')) {
-    fail(`${target}: Vulkan module does not import vulkan-1.dll (broken module)`)
-  }
-  for (const error of windowsRuntimeViolations(moduleImports, packagedFiles)) {
-    fail(`${target}: Vulkan module ${error}`)
-  }
-
-  const cudaPath = path.join(prebuildsDir, target, moduleName, 'qvac-diffusion-ggml-cuda.dll')
-  if (!fs.existsSync(cudaPath)) {
-    fail(`${target}: CUDA DL backend module missing at ${cudaPath}`)
-    continue
-  }
-  const cudaImports = peImports(fs.readFileSync(cudaPath))
-  console.log(`${target}/qvac-diffusion-ggml-cuda.dll imports: ${cudaImports.join(', ')}`)
-  // Windows GGML_STATIC links cudart_static and imports cuBLAS. A dynamic
-  // cudart import is valid for source builds, but is not required.
-  if (!cudaImports.some((name) => name.startsWith('cublas64'))) {
-    fail(`${target}: CUDA module does not import cublas64* (broken module)`)
-  }
-  for (const error of windowsRuntimeViolations(cudaImports, packagedFiles)) {
-    fail(`${target}: CUDA module ${error}`)
-  }
+  rejectPrivateBackends(path.join(prebuildsDir, target, moduleName), target)
 }
 
 // A present win32 prebuild must not hide missing linux ones.

@@ -59,38 +59,6 @@
         "commands": [
           "echo no system packages"
         ]
-      },
-      "configurations": {
-        "linux-arm64": {
-          "commands": [
-            "dpkg -s libopenblas-dev liblapack-dev libfftw3-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libopenblas-dev liblapack-dev libfftw3-dev)"
-          ]
-        },
-        "android-arm64": {
-          "commands": [
-            "dpkg -s libopenblas-dev liblapack-dev libfftw3-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libopenblas-dev liblapack-dev libfftw3-dev)"
-          ]
-        },
-        "ios-arm64": {
-          "commands": [
-            "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
-          ]
-        },
-        "ios-arm64-simulator": {
-          "commands": [
-            "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
-          ]
-        },
-        "ios-x64-simulator": {
-          "commands": [
-            "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
-          ]
-        },
-        "darwin-arm64": {
-          "commands": [
-            "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
-          ]
-        }
       }
     },
     "build": {

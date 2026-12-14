@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Use the shared Fabric runtime and its CPU/GPU backends for diffusion instead of bundling a separate GGML copy.
+
 ## [0.38.3] - 2026-12-02
 
 ### Features
