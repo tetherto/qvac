@@ -2,7 +2,7 @@
 
 Native C++ addon for image, video, interactive world-walk, and ESRGAN
 inference through
-[Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/temp-12429/engines/diffusion),
+[Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric/tree/temp-12429/engines/diffusion),
 built for the Bare Runtime.
 
 The package exposes four JS entry points:
@@ -116,7 +116,7 @@ previously published native binaries do not expose the tokenizer option.
 
 Dependencies:
 
-- `qvac-fabric-llm.cpp/engines/diffusion`
+- `qvac-fabric/engines/diffusion`
 - `ggml`
 - Bare Runtime >= 1.24.0
 - CMake >= 3.25 and a C++20-capable compiler
@@ -321,7 +321,7 @@ These select eligible devices; they do not guarantee ANE execution. The first
 load can take longer while Core ML specializes and caches the model.
 `assessFit()` returns `unknown` with empty device rows for Core ML loads.
 
-See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
+See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.

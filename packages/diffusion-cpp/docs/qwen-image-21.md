@@ -1,6 +1,6 @@
 # Qwen-Image-2.1
 
-The integration uses [Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/temp-12429/engines/diffusion)
+The integration uses [Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric/tree/temp-12429/engines/diffusion)
 through `ImgStableDiffusion`. The [addon manifest](../vcpkg.json) selects the
 `stable-diffusion-cpp` port from the QVAC registry. The
 [portfile](https://github.com/tetherto/qvac-registry-vcpkg/blob/main/ports/stable-diffusion-cpp/portfile.cmake)
