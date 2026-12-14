@@ -390,7 +390,7 @@ Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices
 
 `kind` names the model class the load runs, and the projection applies that class's own context setup, with the code that load runs:
 
-* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is the model's trained context or `batch_size`, whichever is smaller. A configured `ctx_size` is used as is, capped at the trained context.
 * `rerank`, for `Reranker`: one pass scores the whole batch, so the context and micro-batch both follow `batch-size`, with rank pooling and a unified KV cache.
 
 Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
