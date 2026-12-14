@@ -288,14 +288,76 @@ Apple memory records include virtual size, resident size and physical
 footprint; crash traces flush directly to stderr despite `verbosity=0`. The
 current pin also relays them to the embedded app log capture; a small C ABI
 probe verifies both enabled and disabled modes.
-The native conformance test and 194 CI contract/trust checks pass. The
-[targeted Apple diagnostic run](https://github.com/tetherto/qvac/actions/runs/49280032226)
-builds the instrumented Mac/iOS slices at native `ae160664a` and compares only the unchanged Gemma
-integration file on Mac against registry LLM 0.77.0 / Fabric 0.36.1. It allocates
-no phones. A prepared device configuration restricts any follow-up to
-`runGemma4Test`; it has not been dispatched. Its [capture-relay build](https://github.com/tetherto/qvac/actions/runs/49281049180)
-uses native `8e5fdbbda`, whose only additional change is the log relay. No compatibility fix or assertion
-change is included, and diagnostic timing is not a performance result.
+The native conformance test and 194 CI contract/trust checks pass.
+The [targeted Mac diagnostic run](https://github.com/tetherto/qvac/actions/runs/49280032226)
+builds Mac arm64 plus iOS device and both simulator slices at native
+`ae160664a` and compares only the unchanged
+Gemma integration file against registry LLM 0.77.0 / Fabric 0.36.1. Baseline:
+6/6 tests and 37/37 assertions. Candidate: 5/6 tests and 34/37 assertions, with
+only the three preserved-token assertions failing. The trace confirms
+`preserved_before=5` and `preserved_after=0` for each explicit-grammar case.
+No Mac allocation fails: 30 scheduler allocations have 30 matching frees,
+with no live schedulers left. Peak simultaneous scheduler metadata is
+1,320,185,488 bytes; maximum observed physical footprint is 1,092,686,384 bytes.
+This does not reproduce the iPhone failure or establish speed parity.
+
+One default differs from the baseline: native compatibility normalization uses
+`LLAMA_EXAMPLE_SERVER`, enabling automatic backend sampling, whereas the old
+addon uses `LLAMA_EXAMPLE_COMMON`, where it is disabled. Gemma's graph reserve
+grows from 19,264 nodes without these samplers to 19,273/19,282 with one/two
+sequences. A local Qwen control with one generated token confirms the allocation
+effect: disabled reserves 476,716,208 bytes for 9,920 nodes; enabled reserves
+477,580,496 bytes for 9,938 nodes. Both complete and unload. This proves default
+and reserve-size drift; its causal role in the iPhone abort is not yet proven.
+
+The original iPhone crash records VM return `0x3`, meaning
+[`KERN_NO_SPACE`](https://github.com/apple/darwin-xnu/blob/main/osfmk/mach/kern_return.h).
+[Apple's allocation call site](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/vm/vm_kern.c#L1364)
+confirms the triage argument is the VM-map result. It establishes a VM allocation
+failure, not which address range or resource limit caused it. No fixed virtual
+address-space cap or physical-RAM limit is inferred from the 7.6G crash summary.
+The large scheduler-sizing policy also exists in the released native tag
+`v12429.1.0`; the sampler default and projector-estimation order are differences
+to isolate, rather than treating that policy itself as newly introduced.
+
+The [single iPhone 17 Pro diagnostic](https://github.com/tetherto/qvac/actions/runs/49283998684)
+uses the existing `runGemma4Test` only and the verified six post-strip payloads
+from the [capture-relay build](https://github.com/tetherto/qvac/actions/runs/49281049180).
+Native `8e5fdbbda` adds only the embedded log relay to the Mac-tested
+instrumentation. One UNMETERED device run completed; no METERED fallback or
+additional phone run was used. It had a configured 15-minute execution timeout,
+six-minute UI and eight-minute test-spec limits; total Device Farm time,
+including preparation/collection, was 960 seconds.
+
+**The green workflow is not a capability pass.** Raw TAP completes only two
+text tests / 12 assertions. The first multimodal/sliding-window load then fails
+mapping the 3,462,678,272-byte LLM file: `mmap failed: Cannot allocate memory`.
+Four unhandled-rejection messages follow, with no final TAP summary. The UI
+runner nevertheless reports passed, and Device Farm/CI follow that result.
+The package runtime records fatal rejections but enforces failure only on
+`beforeExit`; that does not provide a reliable completion/failure gate for the
+persistent mobile worklet. Fatal errors and incomplete TAP must fail validation.
+
+All six traced scheduler allocations have matching frees, with no live
+scheduler at the failed map. The server's projector memory estimator allocates
+393,546,192 metadata bytes before mapping the real LLM; the legacy addon
+initializes its projector after the LLM context. The trace reaches 425.5 GB
+of task virtual size, with maximum observed physical footprint 224,462,152
+bytes; these counters do not establish the applicable mapping limit or largest
+available range. The original parallel-context SIGABRT was **not reproduced**:
+this run fails earlier. A controlled VM-range/limit and allocator-retention
+probe is still needed before selecting a memory fix. Sampler-default drift is
+confirmed, but its causal role in either allocation failure is not proven.
+No inference fix or weakened assertion is included; diagnostic timing is not a
+performance result.
+
+A local load-only control also exposes a startup/teardown race: immediate
+service create/destroy can wait indefinitely in the destructor's worker join.
+Captured stacks show the worker still waiting in `server_queue::start_loop()`;
+that function unconditionally sets `running=true`, allowing it to overwrite a
+termination issued before startup. The stalled probe was stopped after its
+stack was saved. This is a separate lifecycle issue, not evidence of the
+Apple allocation failure.
 
 A [macOS release simulation](https://github.com/tetherto/qvac/actions/runs/49260395720)
 passes on iPhone 16 Pro. Production iOS slicing, loopback Verdaccio and a fresh

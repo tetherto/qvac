@@ -1055,16 +1055,16 @@
     },
     "diagnostics": {
       "date": "2026-12-14",
-      "status": "awaiting-Apple-runtime-traces",
+      "status": "compatibility-and-lifecycle-causes-identified; VM allocation mechanism still open",
       "nativeCommit": "ae160664aa3d9bfe90f886cc5bced30cf44ecd1d",
       "sourceRef": "20a9d0046ecd2074420a46a2bdba1daa4efd33db",
       "buildAndMacRun": "https://github.com/tetherto/qvac/actions/runs/49280032226",
       "appleNativeBuildStatus": "passed: Mac arm64, iOS device arm64 and both simulator slices; Fabric owns service, addon imports only",
-      "macRuntimeStatus": "queued",
+      "macRuntimeStatus": "baseline 6 tests / 37 assertions pass; candidate 5 tests / 34 assertions pass, 1 test / 3 assertions fail; no crash",
       "embeddedCaptureBuild": "https://github.com/tetherto/qvac/actions/runs/49281049180",
       "embeddedCaptureNativeCommit": "8e5fdbbdab3b7f4645b7a6a5b287015df2d67525",
       "embeddedCaptureSourceRef": "8c31206e1a78e0450ef365ee43f1c274f342c1c1",
-      "phoneRuns": 0,
+      "phoneRuns": 1,
       "runtimeComparisonNativeCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
       "confirmed": [
         "CPU deterministic Qwen3.5 response differs only by missing prefilled reasoning opener; 64 generated tokens each",
@@ -1073,15 +1073,65 @@
         "Fit validation rejects correctly but configure emits loader-formatted diagnostic before assessFit-specific handling",
         "Original iPhone17Pro crash binary maps ggml_init+432 to ctx->mem_buffer != NULL assertion"
       ],
-      "unresolved": "Why the iPhone17Pro scheduler buffer allocation fails: runtime allocation sizes, lifetime overlap and Apple process-memory trace pending",
+      "unresolved": "Exact VM range/limit or allocator retention causing failed model mmap and the original parallel-context allocation abort; original SIGABRT not reproduced.",
       "checks": {
         "nativeConformance": "passed",
         "ciContractAndTrust": {
           "passed": 194,
           "failed": 0
-        }
+        },
+        "embeddedDiagnosticRelay": "passed: native markers captured despite verbosity=0",
+        "postStripIosBoundaries": "six payloads verified for source, service ownership, CPU/Metal and no addon decode"
       },
-      "performanceVerdict": "not measured; diagnostics only"
+      "performanceVerdict": "not measured; diagnostics only",
+      "macMemory": {
+        "allocations": 30,
+        "frees": 30,
+        "allocationFailures": 0,
+        "remainingSchedulers": 0,
+        "peakActiveMetadataBytes": 1320185488,
+        "maxObservedFootprintBytes": 1092686384
+      },
+      "defaultDrift": {
+        "legacyParser": "LLAMA_EXAMPLE_COMMON",
+        "serviceParser": "LLAMA_EXAMPLE_SERVER",
+        "automaticBackendSampling": "disabled in legacy; enabled in service",
+        "qwenControlDisabled": {
+          "nodes": 9920,
+          "metadataBytes": 476716208
+        },
+        "qwenControlEnabled": {
+          "nodes": 9938,
+          "metadataBytes": 477580496
+        },
+        "phoneCausality": "unproven; targeted run fails earlier during real model mmap"
+      },
+      "phoneDiagnostic": {
+        "url": "https://github.com/tetherto/qvac/actions/runs/49283998684",
+        "sourceRef": "3a176d5761eed94319ac71ad3e83d1d41b1a649b",
+        "prebuildRunId": 49281049180,
+        "scope": "One iPhone 17 Pro; runGemma4Test only",
+        "status": "failed/incomplete despite green workflow/UI pass",
+        "deviceFarmCapMinutes": 15,
+        "deviceFarmBilling": "1 UNMETERED, 0 METERED",
+        "deviceFarmTotalSeconds": 960,
+        "executedTopLevelPasses": 2,
+        "passingAssertionLines": 12,
+        "tapComplete": false,
+        "originalSigabrtReproduced": false,
+        "failure": "mmap of 3462678272-byte real LLM fails during first multimodal/sliding-window load",
+        "nativeError": "mmap failed: Cannot allocate memory",
+        "schedulerAllocations": 6,
+        "schedulerFrees": 6,
+        "remainingSchedulers": 0,
+        "projectorProbeMetadataBytes": 393546192,
+        "maxObservedFootprintBytes": 224462152,
+        "maxObservedVirtualBytes": 425525133312,
+        "activeOwnedDeviceFarmRuns": 0
+      },
+      "additionalLifecycleFailure": "Immediate native create/destroy can hang: destructor joins worker, start_loop overwrites an earlier running=false termination. Local probe stack captured and probe stopped.",
+      "falseGreenCause": "Fatal rejection latch is checked only at beforeExit; persistent mobile worklet finishes a runner without complete TAP and UI/Device Farm report passed.",
+      "nextMemoryProbe": "Record applicable VM limits/ranges and allocator retained space at failed mapping; use a controlled retry/cache-release experiment, rather than assuming physical OOM or sampler causality."
     }
   }
 }
