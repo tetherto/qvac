@@ -289,6 +289,28 @@ function bindTransportSignal(request: Request, signal: AbortSignalLike | undefin
   return getRequestRegistry().bindTransportSignal(tracked.requestId, tracked.sessionId, signal)
 }
 
+/**
+ * Copies `options.sessionId` and `options.deadline` onto the request, as the
+ * SDK transport does before a request reaches the worker, so an in-process
+ * call made with them runs as that session and within that deadline instead
+ * of as the owner without one. The options' session replaces any session the
+ * request names; `openSession` and `closeSession` name the session they act
+ * on themselves. Request types that register no work take no deadline.
+ */
+function applyCallOptions<T extends Request>(request: T, options?: AbortableRPCOptions): T {
+  const sessionId = options?.sessionId
+  const deadline = options?.deadline
+  const stampSession =
+    sessionId !== undefined && request.type !== 'openSession' && request.type !== 'closeSession'
+  const stampDeadline = deadline !== undefined && !UNTRACKED_REQUEST_TYPES.has(request.type)
+  if (!stampSession && !stampDeadline) return request
+  return {
+    ...request,
+    ...(stampSession && { sessionId }),
+    ...(stampDeadline && { deadline })
+  }
+}
+
 interface OpenDeadline {
   clock: DeadlineClock
   close: () => void
@@ -484,7 +506,7 @@ export async function send<T extends Request>(
   )
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(applyCallOptions(request, options))
   const entry = getHandlerEntry(processed.type)
   const handler = selectHandler(entry)
 
@@ -519,7 +541,7 @@ export async function* stream<T extends Request>(
   await ensureReady(request.type, request.type === 'watchReadiness')
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(applyCallOptions(request, options))
   const entry = getHandlerEntry(processed.type)
   const handler = selectHandler(entry)
   const signal = entry.endsOnAbort ? options?.signal : undefined
@@ -576,7 +598,7 @@ export async function duplex<T extends Request>(
   await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(applyCallOptions(request, options))
   const entry = registry[processed.type]
   if (!entry || entry.type !== 'duplex') {
     throw new RPCNoHandlerError(processed.type)

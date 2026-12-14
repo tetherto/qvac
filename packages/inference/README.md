@@ -197,6 +197,33 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 If a model fails to unload, for example because its state could not be saved, `close()` still releases everything and then rejects with that error. Pass `close({ keepFailedModels: true })` to keep that model loaded instead, along with the storage-root lock and its RPC servers, and call `close()` again to retry.
 
+## Sessions in this process
+
+A call made without a session runs as the owner. `openSession()` opens a session on the runtime this process owns; a call with the session's id in its `rpcOptions` runs as that session, and a call with `rpcOptions.deadline` runs within that deadline:
+
+```js
+import { openSession, loadModel, completion } from '@qvac/inference'
+
+const session = await openSession({ name: 'eval-run', grant, limits })
+const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 120_000 } }
+const modelId = await loadModel({ modelSrc, modelType: 'llm' }, rpcOptions)
+await completion({ modelId, history, rpcOptions }).text
+await session.close()
+```
+
+`loadModel` takes a lease for the session. `unloadModel` with the same `rpcOptions` releases only that lease, and `cancel` with them reaches only the session's requests. `close()` cancels the session's requests, disposes the vector indexes it opened and releases its leases; a model no other holder keeps is unloaded. The grant and limits apply as they do to a session in another process. Every call takes `rpcOptions` in the same place as in `@qvac/sdk`, so code that opens a session and passes its id on each call runs against either package.
+
+A call's `deadline` can shorten the runtime configuration's deadline for the same field and never lengthens it. The configuration's `deadlines.capabilities.default` entry applies to every capability that has no entry of its own, including image, video and world generation, so give long-running capabilities their own entry. `idleMs` restarts on each response, and `worldCreateScene` sends none until the scene is encoded.
+
+A cancel, a session close or an expired deadline stops the native work on most operations. On these it stops only the delivery of results; the native work runs to completion and holds the model until it ends, so the next request on the model waits for it:
+
+| Operation          | Native work after a cancel or deadline |
+| ------------------ | -------------------------------------- |
+| `upscale`          | runs to completion                     |
+| `worldCreateScene` | runs to completion                     |
+| `ocr`              | runs to completion                     |
+| `classify`         | runs to completion                     |
+
 ## Sessions in another process
 
 A process that runs the engine owns its runtime. `mintSessionToken({ grant })` returns a `descriptor` that lets one other process of the same user connect to that runtime as one session, limited to the grant:

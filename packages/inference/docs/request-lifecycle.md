@@ -33,6 +33,29 @@ no public cancel method, so cancelling an active call discards its result after
 native inference finishes. The model slot stays occupied until that point. Its
 plugin declares `cancel: { scope: 'none' }`.
 
+## Session and deadline of a request
+
+Every request runs as one caller: the owner, or the session named by its
+`sessionId`. Dispatch takes both from the call's `rpcOptions` before validation,
+for in-process calls the same way the SDK transport stamps them on the wire:
+`rpcOptions.sessionId` replaces the request's, except on `openSession` and
+`closeSession`, and `rpcOptions.deadline` is set on every request type the
+registry tracks. A request naming a session that is not open fails with
+`SessionNotOpenError` instead of running as the owner; owner-only operations,
+the session's grant and its limits are checked before the handler runs.
+
+`cancel` reaches only the requests of its own caller. `loadModel` from a session
+takes a lease on the model, and `unloadModel` from it releases only that lease;
+the model unloads when its last holder releases it. `closeSession` cancels the
+session's requests and waits for them, disposes the vector indexes it opened and
+releases its leases.
+
+A deadline from the call can only shorten the one the runtime configuration
+gives the capability (`deadlines.capabilities`). `idleMs` restarts each time the
+request yields a response, so an operation that yields nothing for a long stretch
+needs an `idleMs` longer than that stretch. When a deadline expires the request is
+cancelled through the registry, with the same capability limits as `cancel`.
+
 ## Caller-ended streams
 
 A stream that waits on a source outside the registry, such as a log subscription,
