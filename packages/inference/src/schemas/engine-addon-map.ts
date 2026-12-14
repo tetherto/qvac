@@ -27,7 +27,7 @@ export const ENGINE_TO_ADDON = {
   [ModelType.whispercppTranscription]: 'whisper',
   [ModelType.bciWhispercppTranscription]: 'bci',
   [ModelType.llamacppEmbedding]: 'embeddings',
-  [ModelType.llamacppDecision]: 'embeddings',
+  [ModelType.llamacppDecision]: 'decision',
   [ModelType.llamacppRerank]: 'embeddings',
   [ModelType.nmtcppTranslation]: 'nmt',
   [ModelType.onnxTts]: 'tts',
@@ -41,6 +41,7 @@ export const ENGINE_TO_ADDON = {
   [ModelType.ggmlClassification]: 'classification',
   [ModelType.ggmlImageEmbedding]: 'classification',
   [ModelType.ggmlStereoDepth]: 'classification',
+  'ggml-instance-segmentation': 'classification',
   'onnx-vad': 'vad'
 } as const satisfies Record<ModelRegistryEngine, ModelRegistryEntryAddon>
 
@@ -68,6 +69,7 @@ export const LEGACY_ENGINE_TO_CANONICAL: Record<string, ModelRegistryEngine> = {
   transcription: ModelType.whispercppTranscription,
   bci: ModelType.bciWhispercppTranscription,
   embedding: ModelType.llamacppEmbedding,
+  decision: ModelType.llamacppDecision,
   translation: ModelType.nmtcppTranslation,
   vad: 'onnx-vad',
   tts: ModelType.ttsGgml,

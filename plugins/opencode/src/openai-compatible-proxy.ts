@@ -12,6 +12,7 @@ import {
   makeThinkSplitter,
   transformSSEChunk,
   type ChatCompletionBody,
+  type ImageInput,
   type SSEChunk,
   type SplitResult,
   type ThinkSplitter
@@ -31,6 +32,9 @@ export interface ProxyOptions {
   readonly getApiKey: () => string | undefined
   readonly whenUpstream: Promise<void>
   readonly openAICompatTransforms: boolean
+  // Read per request: a projection model that fails to load turns images off
+  // after the proxy is already listening.
+  readonly getImageInput: () => ImageInput
   readonly upstreamTimeoutMs: number
   readonly logger: HostLogger
 }
@@ -246,6 +250,9 @@ async function forwardToUpstream(
   apiKey: string,
   options: ProxyOptions
 ): Promise<void> {
+  // A caller that gave up while queued must not start work: its `close` already
+  // fired, so nothing below would cancel the upstream request.
+  if (res.destroyed) return
   await new Promise<void>((resolve) => {
     let settled = false
     const finish = (): void => {
@@ -306,6 +313,17 @@ async function handleRequest(
     return
   }
 
+  try {
+    await options.whenUpstream
+  } catch (err) {
+    // Managed startup failed or the host is stopping. The reason is a structured
+    // plugin error, never anything carrying a credential.
+    writeProxyError(res, 503, err instanceof Error ? err.message : 'qvac serve is not available')
+    return
+  }
+
+  // After the wait: a request queued during startup must see the image support
+  // the serve ended up with, not the one it was asked to start with.
   let body = rawBody
   const contentType = req.headers['content-type'] ?? ''
   if (
@@ -314,7 +332,9 @@ async function handleRequest(
     body.length > 0
   ) {
     try {
-      const parsed = flattenMessages(JSON.parse(body.toString('utf8')) as ChatCompletionBody)
+      const parsed = flattenMessages(JSON.parse(body.toString('utf8')) as ChatCompletionBody, {
+        images: options.getImageInput()
+      })
       body = Buffer.from(JSON.stringify(parsed))
       const msgs = Array.isArray(parsed.messages) ? parsed.messages.length : 0
       options.logger.trace(
@@ -325,14 +345,6 @@ async function handleRequest(
     }
   }
 
-  try {
-    await options.whenUpstream
-  } catch (err) {
-    // Managed startup failed or the host is stopping. The reason is a structured
-    // plugin error, never anything carrying a credential.
-    writeProxyError(res, 503, err instanceof Error ? err.message : 'qvac serve is not available')
-    return
-  }
   const upstream = options.getUpstream()
   const apiKey = options.getApiKey()
   if (upstream === undefined || apiKey === undefined) {

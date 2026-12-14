@@ -130,3 +130,26 @@ export function applyReloadableConfig(
     throw error;
   }
 }
+
+export interface PreparedReload {
+  /** The native parameters of the new configuration. */
+  parameters: TTSConfigurationParams;
+  /** Puts back the configuration the instance had before this reload. */
+  restore: () => void;
+}
+
+/**
+ * `applyReloadableConfig` that can be undone after it succeeded: a reload
+ * whose native activation fails keeps the last configuration that loaded.
+ */
+export function prepareReload(
+  setup: EngineSetup,
+  newConfig: Record<string, unknown>,
+): PreparedReload {
+  const snapshot = captureReloadableState(setup);
+  const parameters = applyReloadableConfig(setup, newConfig);
+  return {
+    parameters,
+    restore: () => restoreReloadableState(setup, snapshot),
+  };
+}

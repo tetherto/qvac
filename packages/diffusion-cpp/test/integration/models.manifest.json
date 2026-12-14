@@ -13,6 +13,14 @@
         "cpp:tests"
       ]
     },
+    "sdxs-512-tinySDdistilled_Q8_0.gguf": {
+      "urls": [
+        "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf"
+      ],
+      "sha256": "409ab23582ee074c6b9d5395784fc0741b0599fb9d138686c69087c71678eb6a",
+      "bytes": 682847200,
+      "group": "base"
+    },
     "stable-diffusion-xl-base-1.0-Q4_0.gguf": {
       "urls": [
         "https://huggingface.co/gpustack/stable-diffusion-xl-base-1.0-GGUF/resolve/f00927e80a399ecb0bcacca868131d5e9d4e77aa/stable-diffusion-xl-base-1.0-Q4_0.gguf"

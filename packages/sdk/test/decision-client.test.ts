@@ -5,19 +5,12 @@ import { InvalidResponseError, RequestValidationFailedError } from '@/utils/erro
 import type { DecideRequest, DecisionResult } from '@qvac/inference/surface'
 
 const result: DecisionResult = {
-  model: 'laya',
-  answers: {},
-  usage: {
-    inputTokens: 1,
-    outputTokens: 0,
-    stateTokens: 1,
-    stateTokensDropped: 0,
-    truncated: false,
-    truncatedQuestions: []
-  }
+  model: 'openjev',
+  answers: { refund: { type: 'noul', noul: 0.9 } },
+  usage: { inputTokens: 1, outputTokens: 0 }
 }
 const params = {
-  modelId: 'laya',
+  modelId: 'openjev',
   state: 'Refund',
   questions: { refund: { type: 'noul' as const, instructions: 'Refund requested.' } }
 }
@@ -49,7 +42,7 @@ test('decide client rejects input before RPC and rejects malformed or mismatched
     return { type: 'decide', result }
   }
   await t.exception(
-    createDecisionCall({ ...params, maxLen: -1 }, undefined, send as never),
+    createDecisionCall({ ...params, files: ['/tmp/receipt.png'] }, undefined, send as never),
     RequestValidationFailedError as unknown as new () => Error
   )
   t.is(sends, 0)
@@ -88,7 +81,12 @@ test('decide client preserves cancellation and native failures', async (t) => {
     }
   }
   try {
-    await createDecisionCall({ ...params, maxLen: -1 }, undefined, (async () => {}) as never)
+    await createDecisionCall(
+      { ...params, files: ['/tmp/receipt.png'] },
+      undefined,
+      (async () => {}) as never
+    )
+    t.fail('A file that is not a data URL must reject')
   } catch (error) {
     t.ok(error instanceof RequestValidationFailedError)
   }

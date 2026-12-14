@@ -8,6 +8,8 @@ import {
   mapAddonEvent,
   type ClassificationBinding,
   type ImageEmbeddingJob,
+  type PoseJob,
+  type SegmentationJob,
   type StereoDepthJob,
 } from "./addon";
 import type { ImageClassifierLogger } from "./index";
@@ -19,6 +21,7 @@ export interface GgmlModelOptions {
   /** Exact GGML device name, such as CPU, CUDA0 or Vulkan0. Default: GPU, then CPU. */
   backend?: string;
   threads?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   logger?: ImageClassifierLogger;
 }
@@ -36,9 +39,10 @@ export interface GgmlRuntimeStats {
   backend_id?: number;
   cpu_fallback_nodes?: number;
   weight_bytes?: number;
+  compute_bytes?: number;
 }
 
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes"] as const;
+const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes"] as const;
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 
@@ -59,7 +63,7 @@ export abstract class GgmlModel {
   /** `name` starts every error message; `modelType` selects the native model. */
   protected constructor(
     private readonly name: string,
-    private readonly modelType: "megaloc" | "bridgedepth",
+    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose" | "rtmdet-ins",
     options: GgmlModelOptions,
   ) {
     if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
@@ -118,7 +122,7 @@ export abstract class GgmlModel {
    * for an output of the wrong shape, which rejects with `invalidMessage`.
    */
   protected runJob<T>(
-    input: ImageEmbeddingJob | StereoDepthJob,
+    input: ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob,
     jobName: string,
     extract: (collected: unknown) => T | null,
     invalidMessage: string,
@@ -181,7 +185,7 @@ export abstract class GgmlModel {
 }
 
 /** Copies the raw RGB dimensions onto a job; JPEG/PNG input passes none. */
-export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob>(input: J, options?: RawRgbOptions): J {
+export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob | SegmentationJob>(input: J, options?: RawRgbOptions): J {
   if (options) {
     if (options.width !== undefined) input.width = options.width;
     if (options.height !== undefined) input.height = options.height;

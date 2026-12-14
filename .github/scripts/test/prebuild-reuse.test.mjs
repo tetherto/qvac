@@ -11,6 +11,15 @@ const row = {
   providers: []
 }
 
+test('changing the executing workflow invalidates a prebuild for the same source checkout', () => {
+  const tree = () => 'same PR source'
+  assert.notEqual(legKey(row, tree), legKey(row, tree, 'trusted workflow'))
+  assert.notEqual(
+    legKey(row, tree, 'old trusted workflow'),
+    legKey(row, tree, 'new trusted workflow')
+  )
+})
+
 const inputs = [
   'packages/llm-llamacpp/scripts/build-web.mjs',
   'packages/llm-llamacpp/scripts/validate-web-prebuild.mjs',

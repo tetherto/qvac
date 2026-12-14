@@ -19,10 +19,7 @@ open class QvacClient private constructor(
 ) : QvacCaller(ownerModels, json) {
     constructor(
         transport: QvacTransport,
-        json: Json = Json {
-            ignoreUnknownKeys = true
-            explicitNulls = true
-        },
+        json: Json = defaultClientJson,
     ) : this(OwnerModelTransport(transport), json)
 
     /** The transport a session handle wraps; see [openSession]. */
@@ -79,4 +76,10 @@ open class QvacClient private constructor(
             scope.cancel()
         }
     }
+}
+
+/** The JSON configuration of a client, and of a [connectSession] handle, which has no client. */
+internal val defaultClientJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = true
 }

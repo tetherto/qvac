@@ -7,8 +7,9 @@ import {
 } from '@/schemas/model-types'
 import { resolveCanonicalEngine } from '@/schemas/engine-addon-map'
 
-// Addon field accepts model type inputs plus "vad"
-const addonSchema = z.union([modelTypeInputSchema, z.literal('vad')])
+// Addon field accepts model type inputs plus the registry categories that are
+// not model types ("vad", "decision")
+const addonSchema = z.union([modelTypeInputSchema, z.literal('vad'), z.literal('decision')])
 
 // Shared phrasing for the accepted model-source locations, reused by every
 // field-level `.describe()` that documents a model/asset source.
@@ -40,7 +41,14 @@ export const modelDescriptorSchema = z.object({
     .optional()
     .describe('Canonical inference engine identifier, e.g. `llamacpp-completion`.'),
   expectedSize: z.number().optional().describe('Expected total size of the model file in bytes.'),
-  sha256Checksum: z.string().optional().describe('Expected SHA-256 checksum of the model file.'),
+  sha256Checksum: z
+    .string()
+    .optional()
+    .describe(
+      'Expected SHA-256 of the model file, as 64 hex characters. When set, the load fails ' +
+        'unless the file matches. Not accepted outside the catalog for a split or archived ' +
+        'model, a Core ML bundle or folder, or any directory.'
+    ),
   addon: addonSchema
     .optional()
     .describe('Inference addon / capability category this model belongs to.')
@@ -69,6 +77,11 @@ export const modelInputToNameSchema = modelSrcInputSchema.transform((modelSrc) =
   }
   return undefined
 })
+
+/** The descriptor's `sha256Checksum`, as given, for the request to carry to the resolver. */
+export function modelInputChecksum(modelSrc: ModelSrcInput | undefined): string | undefined {
+  return typeof modelSrc === 'object' ? modelSrc.sha256Checksum : undefined
+}
 
 export function inferModelTypeFromModelSrc(modelSrc: unknown): string | undefined {
   if (typeof modelSrc !== 'object' || modelSrc === null) {

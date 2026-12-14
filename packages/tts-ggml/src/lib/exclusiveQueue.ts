@@ -1,47 +1,54 @@
 /**
- * Exclusive execution (`exclusiveRun: true`): plain runs go through
- * infer-base's serialized queue, and streaming responses line up behind the
- * previous response until it has settled.
+ * Exclusive execution (`exclusiveRun: true`): every synthesis entry point
+ * (plain and streaming runs, `runStream`, `runStreaming`, `warmUp`) takes the
+ * same single slot. A request keeps it until its response has settled and the
+ * native side is idle, so the next request never reaches a busy addon or
+ * replaces a response that is still synthesizing.
  */
-import { exclusiveRunQueue } from "@qvac/infer-base";
 
-export type ExclusiveRunner = <T>(fn: () => Promise<T>) => Promise<T>;
-
-/** What `run()` goes through: one at a time under `exclusiveRun`, at once otherwise. */
-export function resolveExclusiveRunner(exclusiveRun: boolean): ExclusiveRunner {
-  if (exclusiveRun) return exclusiveRunQueue();
-  return async function runNow<T>(callback: () => Promise<T>): Promise<T> {
-    return callback();
-  };
-}
-
-interface SettlingResponse {
+export interface SettlingResponse {
   await(): Promise<unknown>;
 }
 
-/**
- * Serializes streaming responses. `enqueue` resolves with the new response
- * once every earlier one has settled; a `run` that throws releases its slot
- * at once so the next stream is not held up.
- */
 export class ExclusiveResponseQueue {
-  private waiter: Promise<void> = Promise.resolve();
+  private tail: Promise<void> = Promise.resolve();
 
-  async enqueue<T extends SettlingResponse>(run: () => T): Promise<T> {
-    const previous = this.waiter;
-    let releaseSlot: () => void = () => {};
-    this.waiter = new Promise<void>((resolve) => {
-      releaseSlot = resolve;
+  /**
+   * @param nativeIdle resolves once native work a settled response left
+   *   behind has stopped: an aborted response settles at once, while the
+   *   cancel it started is still running.
+   */
+  constructor(
+    private readonly nativeIdle: () => Promise<void> = () => Promise.resolve(),
+  ) {}
+
+  /**
+   * Resolves with the new response once every earlier one has settled. A
+   * `start` that throws releases its slot at once so the next request is not
+   * held up.
+   */
+  async enqueue<T extends SettlingResponse>(
+    start: () => T | Promise<T>,
+  ): Promise<T> {
+    const previous = this.tail;
+    let release: () => void = () => {};
+    this.tail = new Promise<void>((resolve) => {
+      release = resolve;
     });
     await previous;
     let response: T;
     try {
-      response = run();
+      response = await start();
     } catch (error) {
-      releaseSlot();
+      release();
       throw error;
     }
-    void response.await().finally(releaseSlot).catch(() => {});
+    void response
+      .await()
+      .catch(() => {})
+      .then(() => this.nativeIdle())
+      .catch(() => {})
+      .finally(release);
     return response;
   }
 }

@@ -23,7 +23,8 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "command": "npm run test:unit"
+        "parallel": false,
+        "commands": ["npm run test:unit", "npm run test:decoder-examples"]
       }
     },
     "verify:generated": {

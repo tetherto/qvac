@@ -145,14 +145,18 @@ void ParakeetStreamingProcessor::onAsrSegment(
     const pkt::StreamingSegment& seg) {
   if (seg.text.empty() && !seg.is_eou_boundary && !seg.is_final)
     return;
-  seg_buffer_.push_back(ParakeetModel::toStreamingTranscript(seg));
+  Transcript transcript = ParakeetModel::toStreamingTranscript(seg);
+  transcript.id = nextSegmentId_++;
+  seg_buffer_.push_back(std::move(transcript));
 }
 
 void ParakeetStreamingProcessor::onDiarSegment(
     const pkt::StreamingDiarizationSegment& seg) {
   if (seg.speaker_id < 0 && !seg.is_final)
     return;
-  seg_buffer_.push_back(ParakeetModel::toStreamingDiarizationTranscript(seg));
+  Transcript transcript = ParakeetModel::toStreamingDiarizationTranscript(seg);
+  transcript.id = nextSegmentId_++;
+  seg_buffer_.push_back(std::move(transcript));
 }
 
 void ParakeetStreamingProcessor::onStreamEvent(

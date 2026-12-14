@@ -6,6 +6,7 @@ import io.tether.qvac.sdk.generated.schema.CompletionOrchestrateRequest
 import io.tether.qvac.sdk.generated.schema.CompletionOrchestrateResponseToolCallback
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequest
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestGenerationParams
+import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestGenerationParamsReasoningEffort
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItem
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContent
 import io.tether.qvac.sdk.generated.schema.CompletionStreamRequestHistoryItemContentItemMedia
@@ -104,6 +105,11 @@ data class QvacGenerationOptions(
     val presencePenalty: Double? = null,
     val repeatPenalty: Double? = null,
     val reasoningBudget: Long? = null,
+    /**
+     * Reasoning effort level for this request: "minimal", "low", "medium", "high", "xhigh" or "max".
+     * Each model supports only some levels.
+     */
+    val reasoningEffort: String? = null,
 )
 
 sealed interface QvacResponseFormat {
@@ -627,6 +633,9 @@ private fun QvacGenerationOptions.toStreamParams() = CompletionStreamRequestGene
     presencePenalty = presencePenalty,
     repeatPenalty = repeatPenalty,
     reasoningBudget = reasoningBudget,
+    reasoningEffort = reasoningEffort?.let {
+        wireEnum<CompletionStreamRequestGenerationParamsReasoningEffort>("reasoningEffort", it)
+    },
 )
 
 private fun QvacKvCache.toWire(): CompletionStreamRequestKvCache = when (this) {

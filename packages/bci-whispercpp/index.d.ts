@@ -67,11 +67,7 @@ export interface BCIWhispercppConfig {
     miscConfig?: {
         caption_enabled?: boolean;
     };
-    /**
-     * Directory scanned, as given, for the dynamically-loaded ggml backend
-     * modules. When omitted the `@qvac/fabric` runtime loads the backends it
-     * ships.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 export interface BCIWhispercppState {

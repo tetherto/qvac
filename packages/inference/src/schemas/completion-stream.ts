@@ -21,8 +21,9 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"qwen35"`:   `<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`
  * - `"gemma4"`:   `<|tool_call>call:NAME{key:<|"|>val<|"|>,...}<tool_call|>`
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
- *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4)
+ *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4; V4.1 writes `<｜DSML｜ calls>` and `<｜DSML｜ invoke …>`)
  * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
+ * - `"glm"`:      `<tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>` (GLM 4.5+)
  */
 export const toolDialectSchema = z.enum([
   'hermes',
@@ -32,7 +33,8 @@ export const toolDialectSchema = z.enum([
   'qwen35',
   'gemma4',
   'dsml',
-  'inkling'
+  'inkling',
+  'glm'
 ])
 
 /**
@@ -68,6 +70,8 @@ const kvCacheSchema = z.union([
   z.string().min(1, 'KV cache key cannot be empty string')
 ])
 
+export const reasoningEffortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const generationParamsSchema = z
   .object({
     temperature: z.number().optional().describe('Sampling temperature (typically 0–2).'),
@@ -95,6 +99,11 @@ export const generationParamsSchema = z
       .optional()
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
+      ),
+    reasoningEffort: reasoningEffortSchema
+      .optional()
+      .describe(
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
       ),
     toolChoice: z
       .string()
@@ -527,6 +536,7 @@ export const toolCallbackResultSchema = z.object({
   error: z.string().optional()
 })
 
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>
 export type GenerationParams = z.infer<typeof generationParamsSchema>
 export type CompletionParams = z.infer<typeof completionParamsSchema>
 export type ToolDialect = z.infer<typeof toolDialectSchema>

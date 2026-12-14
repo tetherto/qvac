@@ -1,0 +1,15 @@
+{
+  "package": "@qvac/rag",
+  "kind": "product",
+  "path": "/rag",
+  "paths": [
+    "packages/rag/docs/users"
+  ],
+  "retired": [],
+  "lines": [
+    {
+      "version": "v0.12",
+      "inPlace": true
+    }
+  ]
+}

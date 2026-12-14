@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       languages:
-        description: "Comma-separated languages: js, python, kotlin"
+        description: "Comma-separated languages: js, python, kotlin, swift"
         type: string
-        default: js,python,kotlin
+        default: js,python,kotlin,swift
       platforms:
         description: "Comma-separated platforms: linux, mac, windows, android, ios, electron, snap"
         type: string
@@ -47,6 +47,10 @@ on:
         description: Test filters for every leg, comma-separated categories or prefixes; empty runs all
         type: string
         default: ""
+      expo-bare-kit:
+        description: Build the mobile apps with expo-bare-kit adding Bare Kit and the SDK worker
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -91,7 +95,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           branches: main, release-*, feature-*, tmp-*
-          paths: packages/sdk/ packages/sdk-e2e/ packages/inference/ packages/test-suite/ packages/sdk-python/ packages/sdk-kotlin/
+          paths: packages/sdk/ packages/sdk-e2e/ packages/inference/ packages/test-suite/ packages/sdk-python/ packages/sdk-kotlin/ packages/sdk-swift/
       # main's kinds of run: a newer run of the same kind cancels this one's tests.
       - id: kind
         if: steps.pr.outputs.ok == 'true'
@@ -136,7 +140,7 @@ jobs:
     with:
       targets: test:integration,test:mobile
       # Every language's e2e configurations; plan keeps the languages and platforms the label or dispatch names.
-      packages: sdk,sdk-python,sdk-kotlin
+      packages: sdk,sdk-python,sdk-kotlin,sdk-swift
       labels: ${{ github.event_name == 'workflow_dispatch' && 'test-e2e-full,electron,snap' || '' }}
       tags: ci:sdk
       event: ${{ needs.context.outputs.event }}
@@ -355,6 +359,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       # The PR's base for the baseline comparison; a workflow_run build has no GITHUB_BASE_REF.
       CI_BASE_REF: ${{ needs.context.outputs.base-ref }}
+      QVAC_E2E_EXPO_BARE_KIT: ${{ inputs.expo-bare-kit && '1' || '' }}
     steps:
       - name: Checkout actions
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
@@ -478,6 +483,7 @@ jobs:
             test-results.txt
             testconsumer-logarchive.log
             appium.log
+            crash-reports/*
           skip-extensions: ${{ env.PLATFORM == 'Android' && 'mp4' || '' }}
       - if: always() && steps.logs.outcome == 'success'
         uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
