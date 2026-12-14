@@ -10144,7 +10144,7 @@
     "quantization": "f16",
     "params": "5B",
     "licenseId": "Apache-2.0",
-    "tags": ["vla", "molmoact2", "depth-reasoning", "libero", "robotics"],
+    "tags": ["vla", "molmoact2", "libero", "robotics", "depth-reasoning"],
     "notes": "f16 profile: F16 matmul weights and token embedding, F32 adaLN modulation, position embedding, depth gate, norms and biases. Includes the LM head, which depth reasoning needs. No quantised profile yet. Requires @qvac/vla-ggml >= 0.43.0. Converted from allenai/MolmoAct2-Think-LIBERO via convert_molmoact2_to_gguf.py. The upstream card states no license; Apache-2.0 follows its base model, allenai/Molmo2-ER.",
     "link": "https://huggingface.co/allenai/MolmoAct2-Think-LIBERO"
   },
