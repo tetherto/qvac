@@ -12626,5 +12626,207 @@
     "tags": ["instance-segmentation", "object-detection", "rtmdet", "coco"],
     "notes": "Converted to FP16 GGUF from the LibreYOLO repack of OpenMMLab's COCO checkpoint. Load the GGUF using RtmDetIns from @qvac/classification-ggml.",
     "link": "https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 1/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00002-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 2/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00003-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 3/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00004-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 4/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00005-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 5/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00006-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 6/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00007-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 7/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00008-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 8/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00009-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 9/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00010-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 10/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Vision projector (mmproj) for DeepSeek V4.1 Flash 1214 552B-A16B",
+    "licenseId": "MIT",
+    "quantization": "bf16",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct"
+    ],
+    "notes": "Required for image input with DeepSeek V4.1 Flash 1214.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/DeepSeek-V4.1-Flash-1214-DSpark.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DSpark MXFP4 draft model for DeepSeek V4.1 Flash 1214",
+    "licenseId": "MIT",
+    "quantization": "mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "dspark",
+      "deepseek-v4.1-flash-1214",
+      "draft"
+    ],
+    "notes": "DSpark speculative-decoding drafter for DeepSeek V4.1 Flash 1214. Params is the target model size.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
   }
 ]
