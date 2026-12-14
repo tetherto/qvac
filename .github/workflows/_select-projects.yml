@@ -68,10 +68,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      matrices: ${{ steps.select.outputs.matrices }}
-      projects: ${{ steps.select.outputs.projects }}
+      matrices: ${{ steps.present.outputs.matrices }}
+      projects: ${{ steps.present.outputs.projects }}
       runners: ${{ steps.select.outputs.runners }}
-      any: ${{ steps.select.outputs.any }}
+      any: ${{ steps.present.outputs.any }}
       base: ${{ steps.select.outputs.base }}
       head: ${{ steps.select.outputs.head }}
     steps:
@@ -105,3 +105,38 @@ jobs:
           NX_DAEMON: "false"
           NX_NO_CLOUD: "true"
         run: node .github/scripts/select-projects.mjs
+      # The trusted graph still contains a package this head deletes. Read only
+      # Git metadata: keep partial directories and malformed manifests selected.
+      - id: present
+        shell: bash
+        env:
+          BASE: ${{ steps.select.outputs.base }}
+          HEAD: ${{ steps.select.outputs.head }}
+          PROJECTS: ${{ steps.select.outputs.projects }}
+          MATRICES: ${{ steps.select.outputs.matrices }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { appendFileSync } from 'node:fs'
+          const { BASE, HEAD, PROJECTS, MATRICES, GITHUB_OUTPUT } = process.env
+          const projects = JSON.parse(PROJECTS)
+          const matrices = JSON.parse(MATRICES)
+          if (!Array.isArray(projects) || !matrices || Array.isArray(matrices) || typeof matrices !== 'object')
+            throw new Error('invalid project selection')
+          const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)
+          let deleted = new Set()
+          let paths = []
+          if (BASE || HEAD) {
+            if (![BASE, HEAD].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
+              throw new Error('comparison requires exact base and head commits')
+            deleted = new Set(git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', '--diff-filter=D', BASE, HEAD, '--'))
+            paths = git('ls-tree', '-rz', '--name-only', HEAD)
+          }
+          const keep = (row) => {
+            if (typeof row.dir !== 'string' || !row.dir) throw new Error('selection row has no directory')
+            return !deleted.has(`${row.dir}/package.json`) || paths.some((path) => path === row.dir || path.startsWith(`${row.dir}/`))
+          }
+          const present = projects.filter(keep)
+          const filtered = Object.fromEntries(Object.entries(matrices).map(([target, rows]) => [target, rows.filter(keep)]))
+          appendFileSync(GITHUB_OUTPUT, `projects=${JSON.stringify(present)}\nmatrices=${JSON.stringify(filtered)}\nany=${present.length > 0}\n`)
+          NODE
