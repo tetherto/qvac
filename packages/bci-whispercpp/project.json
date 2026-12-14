@@ -90,11 +90,6 @@
           "commands": [
             "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
           ]
-        },
-        "darwin-x64": {
-          "commands": [
-            "brew list --versions openblas lapack fftw >/dev/null 2>&1 || brew install --quiet openblas lapack fftw"
-          ]
         }
       }
     },
