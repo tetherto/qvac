@@ -506,7 +506,7 @@
           },
           "commands": [
             {
-              "command": "node ci/prepare-ios-release-poc.mjs",
+              "command": "node ci/prepare-ios-paired.mjs",
               "forwardAllArgs": false
             }
           ]
