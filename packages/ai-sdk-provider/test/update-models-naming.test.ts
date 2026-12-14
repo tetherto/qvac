@@ -207,6 +207,23 @@ test('generated Parakeet names match the SDK and work in managed config', () => 
   }
 })
 
+test('MOSS transcribe constants are transcription models with SDK names that managed mode accepts', () => {
+  for (const name of [
+    'MOSS_TRANSCRIBE_DIARIZE_F16',
+    'MOSS_TRANSCRIBE_DIARIZE_Q5_0',
+    'MOSS_TRANSCRIBE_DIARIZE_Q8_0'
+  ]) {
+    const model = (modelConstants as Record<string, unknown>)[name] as
+      (typeof allModels)[number] | undefined
+    assert.ok(model, `${name} is exported`)
+    assert.equal(model.endpointCategory, 'transcription')
+    assert.equal(model.engine, 'moss-transcribe')
+    const sdkModel = inferenceModels[name] as { registryPath: string } | undefined
+    assert.equal(model.registryPath, sdkModel?.registryPath, `${name} loads the SDK's file`)
+    assert.equal(synthesizeServeConfig([name]).serve.models[name]?.model, name)
+  }
+})
+
 function processed(
   registryPath: string,
   overrides: Partial<Parameters<typeof generateModelsFileContent>[0][number]> = {}

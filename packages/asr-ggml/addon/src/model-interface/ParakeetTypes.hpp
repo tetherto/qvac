@@ -33,7 +33,7 @@ struct Transcript {
   bool toAppend;
   float start;
   float end;
-  size_t id;
+  size_t id = 0;
   // True when this segment ends on a recognised end-of-utterance boundary
   // (EOU streaming: `<EOU>` token; CTC/TDT/Sortformer always leave this
   // false). The text field still carries any speech tokens decoded in the

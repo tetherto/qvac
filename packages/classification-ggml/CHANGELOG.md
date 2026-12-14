@@ -7,6 +7,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.47.0] - 2026-12-11
+
+This release adds RTMDet-Ins-m for detecting and segmenting individual objects
+across 80 COCO classes. The FP16 GGUF is available from the QVAC P2P Registry.
+
+### Added
+
+- `RtmDetIns` accepts JPEG, PNG, or packed RGB and returns a class, confidence
+  score, bounding box, and pixel mask for each detected object. Use
+  `assessFit()` with the image dimensions and instance limit to estimate memory
+  before loading. The addon supports CPU, Metal, CUDA, and Vulkan for this model.
+  The [model guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/rtmdet-ins-conversion.md)
+  explains how to download the checkpoint and use it in the addon.
+
+### Changed
+
+- Fabric now discovers native backends automatically. The deprecated
+  `backendsDir` option is ignored when configuring a model or calling
+  `assessFit()`. Omit it and use `backend` to select an installed device
+  explicitly, or omit `backend` for automatic selection.
+
+### Pull Requests
+
+- [#6215](https://github.com/tetherto/qvac/pull/6215) adds RTMDet-Ins-m
+  instance segmentation.
+- [#6142](https://github.com/tetherto/qvac/pull/6142) changes native backend
+  discovery.
+- [#6257](https://github.com/tetherto/qvac/pull/6257) publishes the model in the
+  QVAC P2P Registry.
+
 ## [0.46.0] - 2026-12-08
 
 ### Added

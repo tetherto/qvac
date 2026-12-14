@@ -194,6 +194,9 @@ for try await event in session {
 }
 ```
 
+Leaving the loop early closes the session, so a later `write` throws, and a
+loop whose task is cancelled throws `CancellationError`.
+
 `withDeadline(queueMs:idleMs:runMs:loadMs:)` returns a client whose requests
 carry deadlines; the worker fails a call whose deadline passes with a
 `QvacError` of kind `.serverDeadlineExceeded`. `openSession(name:grant:)` opens
