@@ -29,6 +29,7 @@ const NATIVE_KEYS: Partial<Record<keyof LlmConfig, string>> = {
   cpuMoe: 'cpu-moe',
   nCpuMoe: 'n-cpu-moe',
   kvOffload: 'kv-offload',
+  repack: 'repack',
   imageMaxTokens: 'image-max-tokens',
   imageMinTokens: 'image-min-tokens',
   imageMaxMegapixels: 'image-max-megapixels',
@@ -39,11 +40,13 @@ const NATIVE_KEYS: Partial<Record<keyof LlmConfig, string>> = {
   overrideTensor: 'override-tensor',
   nCpuFfn: 'n-cpu-ffn',
   moeCacheMib: 'moe-cache-mib',
+  moeCacheCpuShare: 'moe-cache-cpu-share',
   prefetchWeights: 'prefetch-weights',
   tensorReadLazy: 'tensor-read-lazy',
   coremlFfn: 'coreml-ffn',
   coremlFfnSplit: 'coreml-ffn-split',
   coremlFfnCache: 'coreml-ffn-cache',
+  coremlFfnVision: 'coreml-ffn-vision',
   fitTarget: 'fit-target',
   fitCtx: 'fit-ctx',
   reasoningBudget: 'reasoning_budget',
@@ -51,6 +54,10 @@ const NATIVE_KEYS: Partial<Record<keyof LlmConfig, string>> = {
   specDraftNMax: 'spec_draft_n_max',
   specDraftNMin: 'spec_draft_n_min',
   specDraftPMin: 'spec_draft_p_min',
+  specDraftNShort: 'spec_draft_n_short',
+  specDraftLongCost: 'spec_draft_long_cost',
+  specDraftTypeK: 'spec-draft-type-k',
+  specDraftTypeV: 'spec-draft-type-v',
   imageTileMode: 'image_tile_mode',
   imageNoUpscale: 'image_no_upscale',
   mmprojUseGpu: 'mmproj-use-gpu'
@@ -79,18 +86,21 @@ export function transformLlmConfig(llmConfig: LlmConfig) {
     }
   }
 
-  if (transformed['coreml-ffn'] === 'true') {
-    transformed['coreml-ffn'] = ''
-  } else {
-    // A cache directory set in device defaults reaches every LLM load; forward it only with the sidecar on.
-    delete transformed['coreml-ffn']
-    delete transformed['coreml-ffn-cache']
-  }
+  const coremlFfn = transformed['coreml-ffn'] === 'true'
+  const coremlFfnVision = transformed['coreml-ffn-vision'] === 'true'
+  delete transformed['coreml-ffn']
+  delete transformed['coreml-ffn-vision']
+  if (coremlFfn) transformed['coreml-ffn'] = ''
+  if (coremlFfnVision) transformed['coreml-ffn-vision'] = ''
+  // A cache directory set in device defaults reaches every LLM load; forward it only with a sidecar on.
+  if (!coremlFfn && !coremlFfnVision) delete transformed['coreml-ffn-cache']
 
-  if ('kv-offload' in transformed) {
-    const enabled = transformed['kv-offload'] === 'true'
-    delete transformed['kv-offload']
-    transformed[enabled ? 'kv-offload' : 'no-kv-offload'] = ''
+  for (const key of ['kv-offload', 'repack']) {
+    if (key in transformed) {
+      const enabled = transformed[key] === 'true'
+      delete transformed[key]
+      transformed[enabled ? key : `no-${key}`] = ''
+    }
   }
 
   if (transformed['prefetch-weights'] === 'true') {

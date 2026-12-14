@@ -175,7 +175,7 @@ export const llmConfigBaseSchema = z.object({
     .string()
     .optional()
     .describe(
-      'KV-cache key quantization type (`f16`, `f32`, `bf16`, `q8_0`, `q4_0`, …). Unset selects a backend-safe default.'
+      'KV-cache key quantization type (`f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `f8_e4m3`, …). Unset selects a backend-safe default. `f8_e4m3` has GPU kernels only on CUDA.'
     ),
   cacheTypeV: z
     .string()
@@ -256,6 +256,12 @@ export const llmConfigBaseSchema = z.object({
     .optional()
     .describe(
       'Whether to hold the KV cache in accelerator memory. Default true. Set false to keep it in system memory, which frees accelerator memory at the cost of decode speed.'
+    ),
+  repack: z
+    .boolean()
+    .optional()
+    .describe(
+      "Repack the weights kept on the CPU for the CPU's optimized kernels. Default true. Set false for a DSpine draft when the model's output head stays on the CPU, since the draft cannot read a repacked head."
     ),
   imageMaxTokens: z
     .number()
@@ -344,6 +350,14 @@ export const llmConfigBaseSchema = z.object({
     .describe(
       "Persistent accelerator cache for Mixture-of-Experts weights, in MiB. Default `'auto'`, which sizes it during `fit`."
     ),
+  moeCacheCpuShare: z
+    .number()
+    .min(0)
+    .max(1)
+    .optional()
+    .describe(
+      'Share of Mixture-of-Experts cache misses the CPU computes from the experts in system memory instead of uploading them once the cache (`moeCacheMib`) is full, from 0 to 1. Default 0.'
+    ),
   prefetchWeights: z
     .union([z.boolean(), z.literal('auto')])
     .optional()
@@ -374,7 +388,13 @@ export const llmConfigBaseSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Writable directory for the compiled Core ML FFN programs. Unset uses `$LLAMA_CACHE/coreml-ffn`, else `~/Library/Caches/llama.cpp/coreml-ffn`. Pass an absolute path private to the app: programs already in it are loaded without verification and never pruned. Ignored unless `coremlFfn` is true, so it can be set once in device defaults.'
+      'Writable directory for the compiled Core ML FFN programs. Unset uses `$LLAMA_CACHE/coreml-ffn`, else `~/Library/Caches/llama.cpp/coreml-ffn`. Pass an absolute path private to the app: programs already in it are loaded without verification and never pruned. Ignored unless `coremlFfn` or `coremlFfnVision` is true, so it can be set once in device defaults.'
+    ),
+  coremlFfnVision: z
+    .boolean()
+    .optional()
+    .describe(
+      'Run part of the vision encoder FFN through a Core ML sidecar on macOS arm64 and iOS: Qwen3.5-2B and 4B projectors, for images of 256 or more patches. The programs are compiled into `coremlFfnCache`. Other projectors and builds keep the normal FFN. Multimodal models only. Default false.'
     ),
   fit: z
     .boolean()
@@ -413,7 +433,7 @@ export const llmConfigBaseSchema = z.object({
     .enum(['none', 'draft-mtp', 'draft-dflash', 'draft-dspark', 'auto'])
     .optional()
     .describe(
-      "Speculative decoding, as llama-server's `--spec-type`. `'draft-mtp'` drafts with the model's own multi-token-prediction head, or with an external MTP head given as `draftModelSrc`; the head, when given, otherwise the model, must ship MTP layers, and a head must match the model, or the load fails. `'draft-dflash'` drafts with the DFlash model given as `draftModelSrc`, and `'draft-dspark'` with the DSpark model given as `draftModelSrc`; both require it. `'auto'` reads which of the three from the `draftModelSrc` header, as llama-server does for `-md` without `--spec-type`, and requires it too; the load fails when the header shows none, and a Gemma 4 assistant isn't detected, so give it `'draft-mtp'`. A DFlash or DSpark model made for another model fails the load. The model verifies every draft, so output keeps the distribution of plain decoding. `'none'` (default) decodes one token per step. Works with multimodal prompts, `parallel` and `kvCache`. Completion stats then report `draftTokens` and `draftAcceptedTokens`."
+      "Speculative decoding, as llama-server's `--spec-type`. `'draft-mtp'` drafts with the model's own multi-token-prediction head, or with an external MTP head given as `draftModelSrc`; the head, when given, otherwise the model, must ship MTP layers, and a head must match the model, or the load fails. `'draft-dflash'` drafts with the DFlash model given as `draftModelSrc`, and `'draft-dspark'` with the DSpark model given as `draftModelSrc`; both require it. `'auto'` reads which of the three from the `draftModelSrc` header, as llama-server does for `-md` without `--spec-type`, and requires it too; the load fails when the header shows none, and a Gemma 4 assistant isn't detected, so give it `'draft-mtp'`. A DFlash or DSpark model made for another model fails the load. `'draft-dflash'` and `'auto'` also run DFlash2, DSpine and LiliCorr drafts, the lattice drafters `specDraftNShort` applies to. The model verifies every draft, so output keeps the distribution of plain decoding. `'none'` (default) decodes one token per step. Works with multimodal prompts, `parallel` and `kvCache`. Completion stats then report `draftTokens` and `draftAcceptedTokens`."
     ),
   specDraftNMax: z
     .number()
@@ -440,6 +460,34 @@ export const llmConfigBaseSchema = z.object({
     .optional()
     .describe(
       "Minimum draft-head probability for a token to extend the draft (0–1, default 0). With a DSpark model it is the confidence head's threshold: the draft stops at the first token below it, and a DSpark model without a confidence head doesn't draft at all when it is above 0. Requires `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
+  specDraftNShort: z
+    .number()
+    .int()
+    .min(0)
+    .max(64)
+    .optional()
+    .describe(
+      "Lattice drafters only (DFlash2, DSpine and LiliCorr drafts): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `specDraftLongCost`. 0 (default) keeps the whole draft; otherwise at least `specDraftNMin`. Greedy drafts only. A nonzero value requires `specType` `'draft-dflash'` or `'auto'`, and a draft that is not a lattice drafter fails the load."
+    ),
+  specDraftLongCost: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "Cost of a step that verifies the full draft relative to one that verifies `specDraftNShort` tokens (above 0, default 1). Requires `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
+  specDraftTypeK: z
+    .string()
+    .optional()
+    .describe(
+      'KV-cache key type of the draft context (MTP, DFlash or DSpark), with the `cacheTypeK` values. Default `f16`; it does not follow `cacheTypeK`.'
+    ),
+  specDraftTypeV: z
+    .string()
+    .optional()
+    .describe(
+      'KV-cache value type of the draft context, with the `cacheTypeV` values. Default `f16`; it does not follow `cacheTypeV`.'
     ),
   projectionModelSrc: modelSrcInputSchema
     .optional()
@@ -513,6 +561,18 @@ export const llmConfigSchema = llmConfigBaseSchema
         code: 'custom',
         path: ['draftModelSrc'],
         message: `specType '${data.specType}' requires draftModelSrc.`
+      })
+    }
+    // The addon rejects it too, but only after the target is downloaded.
+    if (
+      (data.specDraftNShort ?? 0) > 0 &&
+      data.specType !== 'draft-dflash' &&
+      data.specType !== 'auto'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['specDraftNShort'],
+        message: "specDraftNShort requires specType 'draft-dflash' or 'auto'."
       })
     }
     if (data.coremlFfn !== true && data.coremlFfnSplit !== undefined) {

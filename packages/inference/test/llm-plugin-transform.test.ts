@@ -48,6 +48,7 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
       cpuMoe: true,
       nCpuMoe: 4,
       kvOffload: true,
+      repack: false,
       imageMaxTokens: 1024,
       imageMinTokens: 64,
       imageMaxMegapixels: 12,
@@ -60,6 +61,7 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
       overrideTensor: 'blk\\.1\\.ffn_up_exps=CPU',
       nCpuFfn: 2,
       moeCacheMib: 'auto',
+      moeCacheCpuShare: 0.25,
       prefetchWeights: true,
       tensorReadLazy: 'auto',
       fit: true,
@@ -71,6 +73,10 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
       specDraftNMax: 4,
       specDraftNMin: 1,
       specDraftPMin: 0.5,
+      specDraftNShort: 0,
+      specDraftLongCost: 1.5,
+      specDraftTypeK: 'q8_0',
+      specDraftTypeV: 'q4_0',
       imageTileMode: 'batched',
       imageNoUpscale: 'on',
       mmprojUseGpu: false
@@ -124,6 +130,7 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
     'override-tensor': 'blk\\.1\\.ffn_up_exps=CPU',
     'n-cpu-ffn': '2',
     'moe-cache-mib': 'auto',
+    'moe-cache-cpu-share': '0.25',
     'prefetch-weights': '1',
     'tensor-read-lazy': 'auto',
     fit: 'true',
@@ -134,13 +141,18 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
     spec_draft_n_max: '4',
     spec_draft_n_min: '1',
     spec_draft_p_min: '0.5',
+    spec_draft_n_short: '0',
+    spec_draft_long_cost: '1.5',
+    'spec-draft-type-k': 'q8_0',
+    'spec-draft-type-v': 'q4_0',
     image_tile_mode: 'batched',
     image_no_upscale: 'on',
     'mmproj-use-gpu': 'false',
     'poll-batch': '25',
     reverse_prompt: '</s>, END',
     openclCacheDir: '/data/cache',
-    'kv-offload': ''
+    'kv-offload': '',
+    'no-repack': ''
   })
 })
 
@@ -185,6 +197,28 @@ test('transformLlmConfig: coremlFfnCache is not forwarded without coremlFfn', (t
   const off = transformLlmConfig(makeConfig({ coremlFfn: false, coremlFfnCache: cache }))
   t.absent('coreml-ffn-cache' in off)
   t.absent('coreml-ffn-cache' in transformLlmConfig(makeConfig({ coremlFfnCache: cache })))
+})
+
+test('transformLlmConfig: coremlFfnVision becomes a valueless flag and keeps the cache', (t) => {
+  const cache = '/app/cache/coreml-ffn'
+  const vision = transformLlmConfig(makeConfig({ coremlFfnVision: true, coremlFfnCache: cache }))
+  t.is(vision['coreml-ffn-vision'], '')
+  t.is(vision['coreml-ffn-cache'], cache)
+  t.absent('coreml-ffn' in vision)
+
+  const off = transformLlmConfig(makeConfig({ coremlFfnVision: false, coremlFfnCache: cache }))
+  t.absent('coreml-ffn-vision' in off)
+  t.absent('coreml-ffn-cache' in off)
+})
+
+test('transformLlmConfig: repack picks the spelling that carries its polarity', (t) => {
+  const enabled = transformLlmConfig(makeConfig({ repack: true }))
+  t.is(enabled.repack, '')
+  t.absent('no-repack' in enabled)
+
+  const disabled = transformLlmConfig(makeConfig({ repack: false }))
+  t.is(disabled['no-repack'], '')
+  t.absent('repack' in disabled)
 })
 
 test('transformLlmConfig: kvOffload picks the spelling that carries its polarity', (t) => {
