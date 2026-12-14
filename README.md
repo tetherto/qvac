@@ -243,7 +243,7 @@ cd qvac-server
 4. Start the server (bound to `127.0.0.1:11435` by default):
 
 ```bash
-qvac serve openai
+qvac sdk serve --openai
 ```
 
 The model downloads on first start and is preloaded into memory. You'll see progress in the server output.

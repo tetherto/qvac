@@ -46,6 +46,7 @@ import {
 import type { ModelEntry } from '@/serve/core/model-registry'
 import type { ResolvedModelEntry } from '@/serve/core/config/types'
 import { openaiState, type OpenAIState } from '@/serve/extensions/openai/state'
+import { sdkCommand } from '@/cli/command-name'
 
 type SpeechMatchMode = 'voice_map' | 'hyphen' | 'model'
 
@@ -400,7 +401,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         throw new HttpError(
           503,
           'transcode_unavailable',
-          `response_format "${formatMapping.format}" requires ffmpeg on the server's PATH (not found). Use "wav" or "pcm", or install ffmpeg. See: qvac-sdk doctor`
+          `response_format "${formatMapping.format}" requires ffmpeg on the server's PATH (not found). Use "wav" or "pcm", or install ffmpeg. See: ${sdkCommand('doctor')}`
         )
       }
 

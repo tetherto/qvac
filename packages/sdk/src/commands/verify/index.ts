@@ -246,7 +246,7 @@ export async function verifyBundle(options: VerifyBundleOptions): Promise<Verify
         `Bundle at ${resolvedAddonsSource} has no resolutions in its bare-pack header ` +
         '(0 packages discoverable). The verifier cannot inspect any addons in this bundle; ' +
         '`Native addon verification passed` would be vacuous. Regenerate the bundle via ' +
-        '`qvac bundle sdk` and re-run, or check for a corrupted/empty bundle file.'
+        '`qvac sdk bundle` (or `qvac-sdk bundle`) and re-run, or check for a corrupted/empty bundle file.'
     })
   }
 

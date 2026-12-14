@@ -7,7 +7,7 @@ let pearRuntime: PearRuntime | null = null
 
 /**
  * Starts the SDK worker through `pear` from then on, from the `pear-runtime`
- * bundle that `qvac bundle sdk --target pear-runtime` writes. Call it before
+ * bundle that `qvac sdk bundle --target pear-runtime` writes. Call it before
  * the first SDK call.
  */
 export function usePearRuntime(pear: PearRuntime): void {

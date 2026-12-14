@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCoverageReport, DEFAULT_ROUTER } from '@/openai/coverage/build-report'
 import { categorize } from '@/openai/coverage/categorize'
+import { setCommandName } from '@/cli/command-name'
 import { filterCoverageRows, formatCoverageReportHuman } from '@/openai/coverage/format'
 import { parseRouter } from '@/openai/coverage/parse-router'
 import { parseSpec } from '@/openai/coverage/parse-spec'
@@ -150,6 +151,20 @@ describe('openai coverage live report (fixture)', () => {
     assert.ok(specIdx > noticeIdx)
     assert.match(text, /do not map to any coverage category/)
     assert.match(text, /tag: NewlyAddedThing/)
+  })
+
+  it('names the command the tools ran as', async (t) => {
+    t.after(() => setCommandName('qvac-sdk'))
+    setCommandName('qvac sdk')
+    const report = await buildCoverageReport({
+      specPath: FIXTURE_SPEC,
+      routerPath: FIXTURE_ROUTER
+    })
+    const text = formatCoverageReportHuman(report, report.rows)
+    assert.ok(text.startsWith('qvac sdk serve --openai — coverage'))
+    assert.match(text, /List affected endpoints: qvac sdk openai coverage --unknown/)
+    assert.match(text, /qvac sdk serve --openai --docs/)
+    assert.doesNotMatch(text, /qvac-sdk/)
   })
 
   it('filters unknown category rows', async () => {

@@ -11,6 +11,8 @@ import { writeConfigDir } from './config.js'
 
 // The built CLI entrypoint, run as `node dist/index.js`.
 export const CLI_BIN = fileURLToPath(new URL('../../../dist/index.js', import.meta.url))
+// The entry @qvac/cli runs `qvac sdk` through.
+const CLI_RUN = new URL('../../../dist/cli/run.js', import.meta.url).href
 
 export interface CliResult {
   stdout: string
@@ -23,9 +25,20 @@ export interface CliResult {
 // Run the CLI to completion and capture stdout/stderr/exit code.
 export async function runCli(
   args: string[],
-  opts: { cwd?: string; timeoutMs?: number } = {}
+  opts: { cwd?: string; timeoutMs?: number; name?: string } = {}
 ): Promise<CliResult> {
-  const child = spawn(process.execPath, [CLI_BIN, ...args], {
+  // With a name, run the tools the way @qvac/cli runs them, under that name.
+  const entry =
+    opts.name === undefined
+      ? [CLI_BIN]
+      : [
+          '--input-type=module',
+          '-e',
+          `import { runSdkTools } from ${JSON.stringify(CLI_RUN)}; ` +
+            `runSdkTools({ name: ${JSON.stringify(opts.name)}, args: process.argv.slice(1) })`,
+          '--'
+        ]
+  const child = spawn(process.execPath, [...entry, ...args], {
     ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
     env: process.env
   })
