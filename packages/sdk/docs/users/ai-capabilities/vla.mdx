@@ -13,7 +13,7 @@ The same `vla()` interface drives multiple policy families that differ in (i) ho
 
 `imageInputMode` is either `"pixels"` or `"patches"`:
 - `"pixels"`: each `images[]` entry is a `3·w·h` pixel plane, as prepared by `vlaPreprocessImage()`.
-- `"patches"`: each `images[]` entry is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, not a `3·w·h` pixel plane. A real consumer patchifies each camera frame the way `Gr00tPolicy` does, and the model's learned patch-embed runs inside the addon.
+- `"patches"`: each `images[]` entry is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, not a `3·w·h` pixel plane. For GR00T, a real consumer patchifies each camera frame the way `Gr00tPolicy` does, and the model's learned patch-embed runs inside the addon. For MolmoAct2, `vlaPreprocessMolmoAct2Image()` builds the buffer.
 
 `vla()` returns the produced action chunk together with per-stage timing stats.
 
@@ -25,11 +25,12 @@ Use the following sequence of function calls:
 3. [`vla()`](/sdk/reference/api#vla)
 4. [`unloadModel()`](/sdk/reference/api#unloadmodel)
 
-The SDK also exposes two helpers to prepare the wire-format tensors expected by `vla()`:
+The SDK also exposes helpers to prepare the wire-format tensors expected by `vla()`:
 - `vlaPreprocessImage()`: prepares raw camera pixels into the image tensor `vla()` expects.
+- `vlaPreprocessMolmoAct2Image()`: turns one RGB frame into a MolmoAct2 patch buffer, as the checkpoint's image processor does: stretched to `VLA_MOLMOACT2_IMAGE_SIZE` (378) square, mapped to `[-1, 1]` and cut into `VLA_MOLMOACT2_PATCH_SIZE` (14) patches.
 - `vlaPadState()`: zero-pads a robot-state vector to `hparams.maxStateDim` (continuous-state models only).
 
-Both helpers are inlined client-side (no native binding required), so they work under Node, Bun, and Expo even without VLA prebuilds. The natural-language instruction must be tokenized on the consumer side using the model's tokenizer.
+These helpers are inlined client-side (no native binding required), so they work under Node, Bun, and Expo even without VLA prebuilds. The natural-language instruction must be tokenized on the consumer side using the model's tokenizer.
 
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
@@ -42,6 +43,7 @@ Supported model families:
 - **NVIDIA GR00T N1.7-3B (LIBERO)**: single all-in-one `*.gguf` file converted from the [LIBERO checkpoint](https://huggingface.co/nvidia/GR00T-N1.7-LIBERO). Expects **2 camera views** and **stores a single embodiment row** — `vlaSetEmbodiment()` is rejected. Reports `imageInputMode: "patches"` — each camera view is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, so `vlaPreprocessImage()` does not apply. Uses a **continuous** robot state (pad with `vlaPadState()`); the `noise` prior is required (flow-matching). Available constants: `GROOT_Q8_VF16` (desktop) and `GROOT_Q5_VF16` (mobile). Preferred for LIBERO-only use.
 - **NVIDIA GR00T N1.7-3B (base, multi-embodiment)**: single all-in-one `*.gguf` file converted from the [base checkpoint](https://huggingface.co/nvidia/GR00T-N1.7-3B), carrying **multiple embodiments** — 17 rows shipped (out of up to 32), camera count per embodiment (see [GR00T embodiments](#gr00t-embodiments) below). Same input contract as the LIBERO build: `imageInputMode: "patches"` (each camera view is a pre-patchified buffer of `vlaHparams().imagePatchElems` floats, so `vlaPreprocessImage()` does not apply), **continuous** robot state (pad with `vlaPadState()`), `noise` prior required (flow-matching). Available constants: `GROOT_MULTI_Q8_VF16` (desktop) and `GROOT_MULTI_Q5_VF16` (mobile).
 - **UMI Diffusion Policy**: single all-in-one `*.gguf` file converted from a UMI checkpoint with the [Diffusion Policy converter](https://github.com/tetherto/qvac/blob/main/packages/vla-ggml/scripts/README-diffusion-policy-converter.md): a CLIP ViT encoder, a 1D U-Net and a DDIM loop. Reports `architecture: "diffusion_policy"`. Takes **no instruction**: `vlaHparams().tokenizerMaxLength` is `0`, so pass empty `tokens` and `mask`. `images` holds one frame per observation step, camera-major and oldest first, `vlaHparams().numCameras` in all. Each frame is a full `3·w·h` plane in `[0, 1]` with no letterbox, so `vlaPreprocessImage()` does not apply. By default the model center-crops every frame; load with `modelConfig: { centerCrop: false }` to pass frames you already cropped (other models reject `centerCrop`). `state` must be exactly `vlaHparams().maxStateDim` values with no padding, and the `noise` prior is required. No registry constant yet: load a local GGUF path.
+- **MolmoAct2** and **MolmoAct2-Think**: single all-in-one `*.gguf` file converted with the [MolmoAct2 converter](https://github.com/tetherto/qvac/blob/main/packages/vla-ggml/scripts/README-molmoact2-converter.md). Reports `architecture: "molmoact2"`. One GGUF carries several robots as norm tags (see [MolmoAct2 norm tags](#molmoact2-norm-tags)). Reports `imageInputMode: "patches"`: pass 1 to `vlaHparams().numCameras` buffers from `vlaPreprocessMolmoAct2Image()`, with `imgWidth` and `imgHeight` set to `visionImageSize` (378). Uses a **discrete** robot state written into the prompt, so pass an empty `state`. `tokenizerMaxLength` is `0` because the prompt has no fixed length, but `tokens` must not be empty: it holds one image block per camera, then the task and the binned state, tokenised with the checkpoint's tokenizer (`mask` must match its length and is not read). The `noise` prior is required. MolmoAct2-Think also decodes a depth map before the actions (see [MolmoAct2-Think depth](#molmoact2-think-depth)). MolmoAct2 is not in the model registry, so load it from a local GGUF path.
 
 For models available as constants, see [SDK — Models](/sdk#models).
 
@@ -60,6 +62,40 @@ Multi-embodiment selection applies to the `GROOT_MULTI_*` constants. The LIBERO-
 **Switch at runtime** with `vlaSetEmbodiment({ modelId, embodiment })` — same selector shape, except a switch must name an embodiment (a `tag` or a `catId`; the bare `{ numCameras }` form is rejected). A switch reads ~20 MB from the GGUF versus reloading the whole ~4 GB file — rejected on a single-embodiment GGUF (`GROOT_Q8_VF16` / `GROOT_Q5_VF16`), and while a `vla()` response is outstanding (the queued switch throws `JOB_ALREADY_RUNNING` — await the in-flight `vla()` first).
 
 `vlaHparams()` reports the resolved embodiment as `selectedEmbodimentTag` and `selectedEmbodimentCatId`, together with the active `numCameras` and `actionDim`. These fields are also present on the single-embodiment `GROOT_Q*` constants (they surface the baked-in row), so their presence is not a capability check — a switch may still be rejected. Rebuild your inference buffers from `vlaHparams()` after every `vlaSetEmbodiment()`.
+
+### MolmoAct2 norm tags
+
+A MolmoAct2 GGUF stores one norm tag per robot, each with its own action shape, camera count and statistics; `franka_droid` is the default. Select one with `modelConfig.embodiment` at load or `vlaSetEmbodiment()` at runtime, **by tag only**: a numeric `catId` is rejected with `INVALID_CONFIG`. `numCameras` in the object form sets the maximum camera count, and it is required for a tag that stores none. `vlaHparams()` reports the active tag as `selectedEmbodimentTag`, and `chunkSize`, `actionDim` and `numCameras` follow it.
+
+```ts
+const modelId = await loadModel({
+  modelSrc: "/path/to/molmoact2-f16.gguf",
+  modelType: "ggml-vla",
+  modelConfig: { embodiment: "widowx_bridge" },
+});
+const { hparams } = await vlaSetEmbodiment({ modelId, embodiment: "franka_droid" });
+```
+
+### MolmoAct2-Think depth
+
+A MolmoAct2-Think GGUF reports `depthReasoning: true` and `depthCodes`, the number of cells in its depth grid. Each `vla()` call then decodes a depth map before the actions and returns it as `depthBins`, an `Int32Array` with one depth code per cell, row-major. `stats.depthMs` is the time that took.
+
+Adaptive depth is on by default. Pass the RGB frame of the first camera as `depthImage`, and from the second call on a camera stream, pass the `depthCache` the previous call returned. Only the cells whose part of the frame changed are decoded again, so `depthMs` drops. Keep one cache per camera stream. Set `adaptiveDepth: false` to decode the whole map every call.
+
+```ts
+let depthCache;
+for (const frame of cameraStream) {
+  const result = await vla({
+    modelId, images, imgWidth: 378, imgHeight: 378,
+    state: new Float32Array(0), tokens, mask, noise,
+    depthImage: { pixels: frame.rgb, width: frame.width, height: frame.height },
+    ...(depthCache && { depthCache }),
+  });
+  depthCache = result.depthCache;
+}
+```
+
+`depthCache` is absent when the call had no `depthImage` or decoded less than a full grid.
 
 ## Examples
 
@@ -200,6 +236,28 @@ The following script loads a Diffusion Policy GGUF from a local path, runs a sin
 <WrapCode>
 
 ```ts file=<rootDir>/packages/sdk/examples/vla-diffusion-policy.ts title="vla-diffusion-policy.ts" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>
+
+### MolmoAct2
+
+The following script loads a MolmoAct2 GGUF from a local path, optionally with a norm tag, and runs inference with synthetic inputs: gray frames through `vlaPreprocessMolmoAct2Image()`, a prompt laid out by hand with one image block per camera, and a random `noise` prior. On a MolmoAct2-Think GGUF it runs twice on the same frame and passes the first call's `depthCache` to the second:
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/vla-molmoact2.js title="vla-molmoact2.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/vla-molmoact2.ts title="vla-molmoact2.ts" lineNumbers
 ```
 </WrapCode>
 </Tab>
