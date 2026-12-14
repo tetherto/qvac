@@ -164,7 +164,7 @@ export const runtimeCapabilitySchema = z.object({
 })
 
 export const getRuntimeCapabilitiesRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('getRuntimeCapabilities')
   })
   .extend(sessionScopedRequestSchema.shape)

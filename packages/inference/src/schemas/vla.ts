@@ -32,7 +32,7 @@ const embodimentCatIdSchema = z
   .describe("The embodiment's numeric `cat_id` (0..31).")
 
 const embodimentObjectSchema = z
-  .object({
+  .strictObject({
     tag: embodimentTagSchema.optional(),
     catId: embodimentCatIdSchema.optional(),
     numCameras: z
@@ -98,7 +98,7 @@ export type VlaEmbodimentSelection =
 // Load-time config
 // ============================================
 
-export const vlaConfigSchema = z.object({
+export const vlaConfigSchema = z.strictObject({
   backend: z
     .array(z.enum(['auto', 'cpu', 'cuda', 'vulkan', 'metal', 'opencl', 'hip', 'rocm', 'sycl']))
     .min(1)

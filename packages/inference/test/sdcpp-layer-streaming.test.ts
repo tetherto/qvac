@@ -133,19 +133,17 @@ for (const mode of ['diffusion', 'video'] as const) {
   })
 }
 
-test('diffusion config preserves existing unknown-key handling', (t) => {
+test('diffusion config rejects an unknown key on every path', (t) => {
   const modelConfig = { ...controls, unknown_option: true }
-  t.alike(sdcppConfigSchema.parse(modelConfig), { mode: 'diffusion', ...controls })
+  t.absent(sdcppConfigSchema.safeParse(modelConfig).success, 'the config schema')
   const input = {
     modelSrc: '/models/diffusion.gguf',
     modelType: 'sdcpp-generation',
     modelConfig
   }
-  const wire = loadModelSrcRequestSchema.parse({ ...input, type: 'loadModel' })
-  t.alike(wire.modelConfig, { mode: 'diffusion', ...controls })
-  t.is(
-    loadModelOptionsBaseSchema.safeParse(input).success,
-    false,
-    'public load options stay strict'
+  t.absent(
+    loadModelSrcRequestSchema.safeParse({ ...input, type: 'loadModel' }).success,
+    'the wire request'
   )
+  t.absent(loadModelOptionsBaseSchema.safeParse(input).success, 'the public load options')
 })

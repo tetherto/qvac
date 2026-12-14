@@ -10,8 +10,8 @@ import { LEGACY_EMBED_STATS_KEYS, legacyResponseFields } from '@/schemas/legacy-
 
 const mediaSourceSchema = z
   .discriminatedUnion('type', [
-    z.object({ type: z.literal('base64'), value: base64String().min(1) }),
-    z.object({ type: z.literal('filePath'), value: z.string().min(1) })
+    z.strictObject({ type: z.literal('base64'), value: base64String().min(1) }),
+    z.strictObject({ type: z.literal('filePath'), value: z.string().min(1) })
   ])
   .describe(
     'Image or WAV/MP3/FLAC bytes as base64, or a file path accessible to the inference worker.'
@@ -21,10 +21,10 @@ export const embedMediaSourceSchema = mediaSourceSchema.meta({ title: 'EmbedMedi
 export const embedInputPartSchema = z
   .union([
     z.string(),
-    z.object({ media: embedMediaSourceSchema }).meta({ title: 'EmbedMediaInputPart' })
+    z.strictObject({ media: embedMediaSourceSchema }).meta({ title: 'EmbedMediaInputPart' })
   ])
   .meta({ title: 'EmbedInputPart' })
-const inputPartSchema = z.union([z.string(), z.object({ media: mediaSourceSchema })])
+const inputPartSchema = z.union([z.string(), z.strictObject({ media: mediaSourceSchema })])
 
 function textMediaInputSchema(parts: typeof inputPartSchema) {
   return z.union([
@@ -71,7 +71,7 @@ function titledInputSchema(title: string) {
 // Field order matters: the Kotlin generator emits constructor parameters in this order.
 const modelId = z.string().describe('The identifier of the embedding model to use')
 const absent = z.never().optional()
-const textEmbedParamsSchema = z.object({
+const textEmbedParamsSchema = z.strictObject({
   modelId,
   text: z
     .union([
@@ -84,7 +84,7 @@ const textEmbedParamsSchema = z.object({
   inputs: absent,
   input: absent
 })
-const inputsEmbedParamsSchema = z.object({
+const inputsEmbedParamsSchema = z.strictObject({
   modelId,
   inputs: z
     .array(embedInputSchema)
@@ -98,13 +98,13 @@ const inputsEmbedParamsSchema = z.object({
 const singleInputDescription =
   'One text, ordered text/media input, or image supported by the model.'
 const batchInputsDescription = 'One vector per input, in input order.'
-const singleEmbedParamsSchema = z.object({
+const singleEmbedParamsSchema = z.strictObject({
   modelId,
   input: embedWireInputSchema.describe(singleInputDescription),
   text: absent,
   inputs: absent
 })
-export const embedBatchParamsSchema = z.object({
+export const embedBatchParamsSchema = z.strictObject({
   modelId,
   inputs: z
     .array(embedWireInputSchema)
