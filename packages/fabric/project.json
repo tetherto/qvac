@@ -241,7 +241,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-arm64",
+              "command": "node poc/verify-ios-vm-prebuild.mjs old-server ios-arm64 f0de7c2199e17e6f3f2e7c5a35bf06e861461f41",
               "forwardAllArgs": false
             }
           ]
@@ -265,7 +265,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-arm64-simulator",
+              "command": "node poc/verify-ios-vm-prebuild.mjs old-server ios-arm64-simulator f0de7c2199e17e6f3f2e7c5a35bf06e861461f41",
               "forwardAllArgs": false
             }
           ]
@@ -289,7 +289,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-x64-simulator",
+              "command": "node poc/verify-ios-vm-prebuild.mjs old-server ios-x64-simulator f0de7c2199e17e6f3f2e7c5a35bf06e861461f41",
               "forwardAllArgs": false
             }
           ]
