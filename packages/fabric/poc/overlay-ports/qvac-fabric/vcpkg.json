@@ -1,6 +1,7 @@
 {
   "name": "qvac-fabric",
-  "version": "12429.1.0",
+  "version": "11739.0.0",
+  "port-version": 1,
   "description": "LLM inference in C/C++",
   "homepage": "https://github.com/tetherto/qvac-fabric-llm.cpp",
   "license": "MIT",
@@ -18,7 +19,10 @@
       "host": true
     }
   ],
-  "default-features": ["gpu-backends", "llama"],
+  "default-features": [
+    "gpu-backends",
+    "llama"
+  ],
   "features": {
     "cuda-backend": {
       "description": "Build the NVIDIA CUDA GPU backend as a runtime-loaded module alongside Vulkan. Supports Linux x64 and arm64, and Windows x64. Requires a CUDA toolkit at build time. On Windows the CUDA 13 runtime is loaded from the user's CUDA install, %CUDA_PATH%\\bin\\x64. An absent or unloadable CUDA module is skipped so selection falls through to Vulkan and then CPU.",
@@ -27,7 +31,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["gpu-backends"]
+          "features": [
+            "gpu-backends"
+          ]
         }
       ]
     },
@@ -38,7 +44,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["cuda-backend"]
+          "features": [
+            "cuda-backend"
+          ]
         }
       ]
     },
@@ -83,17 +91,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["llama"]
-        }
-      ]
-    },
-    "server-context": {
-      "description": "Build and install upstream's tools/server server-context library on its own (no HTTP server, web UI, CLI or llama-server executable), with its headers under include/llama/server-context. @qvac/decision-ggml links the archive statically and resolves its llama, common and mtmd references from the @qvac/fabric runtime. Requires the llama feature.",
-      "dependencies": [
-        {
-          "name": "qvac-fabric",
-          "default-features": false,
-          "features": ["llama"]
+          "features": [
+            "llama"
+          ]
         }
       ]
     },
@@ -120,25 +120,17 @@
       ]
     },
     "xdna-backend": {
-      "description": "Build the AMD XDNA (Ryzen AI NPU) backend as a runtime-loaded module, libqvac-ggml-xdna.so, with its kernel artifacts next to it. The module links XRT's C++ API, so it is built against the system libstdc++ (dynamically) and imports the shared ggml-base through its C API. Requires the system XRT (through the xrt port) and QVAC_XDNA_IRON_PYTHON, an interpreter with IRON (mlir-aie + llvm-aie). Where XRT is not installed the module fails to load and is skipped.",
+      "description": "Build the AMD XDNA (Ryzen AI NPU) backend as a runtime-loaded module, libqvac-ggml-xdna.so, with its kernel artifacts next to it. The module links XRT's C++ API, so it is built against the system libstdc++ (dynamically) using ggml-base-libstdcxx (also used by CUDA when enabled). Requires the system XRT (through the xrt port) and QVAC_XDNA_IRON_PYTHON, an interpreter with IRON (mlir-aie + llvm-aie). Where XRT is not installed the module fails to load and is skipped.",
       "supports": "linux & x64",
       "dependencies": [
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["gpu-backends"]
+          "features": [
+            "gpu-backends"
+          ]
         },
         "xrt"
-      ]
-    },
-    "server-service": {
-      "description": "Experimental C ABI for the shared Fabric server service",
-      "dependencies": [
-        {
-          "name": "qvac-fabric",
-          "default-features": false,
-          "features": ["server-context"]
-        }
       ]
     }
   }

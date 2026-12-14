@@ -223,13 +223,13 @@
           }
         },
         "ios-arm64-serverpoc": {
-          "args": "--platform=ios --arch=arm64 -D QVAC_FABRIC_SERVER_POC=ON -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
+          "args": "--platform=ios --arch=arm64 -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
           "ci": {
             "runner": "macos_15"
           },
           "commands": [
             {
-              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF",
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF -D VCPKG_OVERLAY_PORTS=\"$PWD/poc/overlay-ports\"",
               "forwardAllArgs": true
             },
             {
@@ -241,19 +241,19 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-arm64",
+              "command": "node poc/verify-ios-vm-prebuild.mjs baseline ios-arm64 7a9cc36d8fffe051101ab10e2b0d6b751c3b2477",
               "forwardAllArgs": false
             }
           ]
         },
         "ios-arm64-serverpocsim": {
-          "args": "--platform=ios --arch=arm64 --simulator -D QVAC_FABRIC_SERVER_POC=ON -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
+          "args": "--platform=ios --arch=arm64 --simulator -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
           "ci": {
             "runner": "macos_15"
           },
           "commands": [
             {
-              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF",
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF -D VCPKG_OVERLAY_PORTS=\"$PWD/poc/overlay-ports\"",
               "forwardAllArgs": true
             },
             {
@@ -265,19 +265,19 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-arm64-simulator",
+              "command": "node poc/verify-ios-vm-prebuild.mjs baseline ios-arm64-simulator 7a9cc36d8fffe051101ab10e2b0d6b751c3b2477",
               "forwardAllArgs": false
             }
           ]
         },
         "ios-x64-serverpocsim": {
-          "args": "--platform=ios --arch=x64 --simulator -D QVAC_FABRIC_SERVER_POC=ON -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
+          "args": "--platform=ios --arch=x64 --simulator -D BUILD_TESTING=OFF -D BUILD_FUZZING=OFF -D CMAKE_EXPORT_COMPILE_COMMANDS=ON",
           "ci": {
             "runner": "macos_15"
           },
           "commands": [
             {
-              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF",
+              "command": "CMAKE_BUILD_PARALLEL_LEVEL=4 VCPKG_MAX_CONCURRENCY=4 pnpm exec bare-make generate -D BUILD_TESTING=OFF -D VCPKG_OVERLAY_PORTS=\"$PWD/poc/overlay-ports\"",
               "forwardAllArgs": true
             },
             {
@@ -289,7 +289,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../fabric/poc/verify-ios-prebuild.mjs fabric ios-x64-simulator",
+              "command": "node poc/verify-ios-vm-prebuild.mjs baseline ios-x64-simulator 7a9cc36d8fffe051101ab10e2b0d6b751c3b2477",
               "forwardAllArgs": false
             }
           ]

@@ -1,9 +1,8 @@
 vcpkg_from_github(
   OUT_SOURCE_PATH SOURCE_PATH
   REPO tetherto/qvac-fabric-llm.cpp
-  # Branch: poc/llama-server-service; pin its commit for reproducible validation.
-  REF 80c419cc7de58c8bf28b5ef0846b9b3957302a88
-  SHA512 d3b495f9a4c4f4de853bf472766fa93801c1d813eff6e71c58cd19fc732fa87d01fe4b20b7860d1b83062db32910f39b684f16ac86ef5418b27c68315f7e8297
+  REF 7a9cc36d8fffe051101ab10e2b0d6b751c3b2477
+  SHA512 0cf55732f08da872adef0d20db705c7470eae39f0cb9ae7c979da70395f56720fda3035ec9f91896ced98bbaf67d49279d812c91a192f98d7355d5c9e36847ec
 )
 
 # Upstream CMake options only — passed through to vcpkg_cmake_configure.
@@ -13,17 +12,7 @@ vcpkg_check_features(
     force-profiler FORCE_GGML_VK_PERF_LOGGER
     llama BUILD_LLAMA
     vector-index GGML_VECTOR_INDEX
-    server-context QVAC_FABRIC_SERVER_CONTEXT
-    server-service QVAC_FABRIC_SERVER_SERVICE
 )
-
-# server-context builds upstream's tools/server execution library on its own
-# (no HTTP server, UI, CLI or executable). @qvac/decision-ggml builds this port
-# with it and links the archive statically.
-# It is part of the llama tree, so it needs the llama feature (common + mtmd).
-if("server-context" IN_LIST FEATURES AND NOT "llama" IN_LIST FEATURES)
-  message(FATAL_ERROR "qvac-fabric: the server-context feature requires the llama feature")
-endif()
 
 # Portfile-only feature flags (drive PLATFORM_OPTIONS; not upstream cache vars).
 vcpkg_check_features(
@@ -93,7 +82,7 @@ endif()
 # and CPU variants are runtime-loaded modules. This keeps optional backend DLL
 # dependencies out of the core Windows module and lets CPU variant scoring pick
 # the best instruction set at runtime.
-if(VCPKG_TARGET_IS_ANDROID OR ((VCPKG_TARGET_IS_LINUX OR VCPKG_TARGET_IS_WINDOWS) AND (BUILD_GPU_BACKENDS OR "server-service" IN_LIST FEATURES)))
+if(VCPKG_TARGET_IS_ANDROID OR ((VCPKG_TARGET_IS_LINUX OR VCPKG_TARGET_IS_WINDOWS) AND BUILD_GPU_BACKENDS))
   # Without DL, the desktop build links a single static GPU backend and a
   # second backend cannot be stacked.
   # GGML_NATIVE is incompatible with DL, so CPU variants are dispatched via
@@ -198,44 +187,13 @@ if(BUILD_CUDA_BACKEND)
     -DGGML_CUDA=ON
     "-DCMAKE_CUDA_ARCHITECTURES=${QVAC_CUDA_ARCHS}"
     "-DCMAKE_CUDA_COMPILER=${NVCC_EXECUTABLE}"
-    # Graphs and flash attention stay on whatever ggml defaults to. The
-    # flash-attention K/V quant pairs are ggml's own GGML_CUDA_FA_QUANTS
-    # default, as in a llama.cpp build: that list only moves with the fabric
-    # source, which changes the port hash, so one cache identity is still one
-    # module.
+    # Pin the kernel set rather than inheriting defaults that can move on a
+    # fabric sync. The same cache identity must always mean the same module.
     -DGGML_CUDA_GRAPHS=ON
-    -DGGML_CUDA_FA=ON)
+    -DGGML_CUDA_FA=ON
+    "-DGGML_CUDA_FA_QUANTS=q4_0-q4_0\;q8_0-q8_0\;f16-f16\;bf16-bf16")
   if(QVAC_CUDA_MODULE_SUFFIX)
     list(APPEND PLATFORM_OPTIONS "-DGGML_CUDA_MODULE_SUFFIX=${QVAC_CUDA_MODULE_SUFFIX}")
-  endif()
-  # CUTLASS block-scaled MXFP4/NVFP4 matmuls for Blackwell (sm_120f/sm_121f),
-  # used at run time only on those GPUs. It needs CUDA 12.9+, so the Jetson
-  # 12.6 module is left out. FetchContent is disconnected, so vcpkg fetches
-  # the headers, and the tag must match the one fabric pins.
-  if(NOT BUILD_CUDA_JETSON_BACKEND)
-    set(QVAC_CUTLASS_REF "v4.7.0")
-    file(READ "${SOURCE_PATH}/ggml/src/ggml-cuda/CMakeLists.txt" _qvac_cuda_cmake)
-    string(REGEX MATCH "cutlass\\.git[ \t\r\n]+GIT_TAG[ \t]+([^ \t\r\n]+)" _ "${_qvac_cuda_cmake}")
-    if(NOT CMAKE_MATCH_1 STREQUAL QVAC_CUTLASS_REF)
-      message(FATAL_ERROR "qvac-fabric: fabric pins CUTLASS '${CMAKE_MATCH_1}', port fetches ${QVAC_CUTLASS_REF}")
-    endif()
-    vcpkg_from_github(
-      OUT_SOURCE_PATH QVAC_CUTLASS_SOURCE_PATH
-      REPO NVIDIA/cutlass
-      REF ${QVAC_CUTLASS_REF}
-      SHA512 0725370991c997c1285e205f3ead58e2bb234974e50073a59698cb4f960aeffc2f70c15765c746826bd30d8a88ae5a2b26011878120196ba40dc65f739ab5b8f
-    )
-    list(APPEND PLATFORM_OPTIONS
-      -DGGML_CUDA_CUTLASS=ON
-      "-DFETCHCONTENT_SOURCE_DIR_CUTLASS=${QVAC_CUTLASS_SOURCE_PATH}")
-  endif()
-  # Fabric's NVRTC pass fuses each graph's elementwise ops into generated
-  # kernels (GGML_CUDA_NVRTC_FUSION=0 turns it off at run time). The module
-  # then links libnvrtc beside cudart and cuBLAS, and caches the kernels under
-  # ~/.cache/ggml-nvrtc. Linux CUDA 13 only: the Jetson and Windows modules
-  # are not built with it yet.
-  if(VCPKG_TARGET_IS_LINUX AND NOT BUILD_CUDA_JETSON_BACKEND)
-    list(APPEND PLATFORM_OPTIONS -DGGML_CUDA_NVRTC_FUSION=ON)
   endif()
   # The CUDA host compiler and -allow-unsupported-compiler come from the
   # consumer's toolchain, e.g. qvac's linux-clang.cmake.
@@ -249,7 +207,7 @@ if(BUILD_CUDA_BACKEND)
 endif()
 
 # XDNA (AMD NPU) backend, opt-in via 'xdna-backend': a runtime-loaded module
-# importing the shared GGML core, with its own embedded CPU backend.
+# sharing the libstdc++ GGML core with CUDA, with its own embedded CPU backend.
 # Requesting it without XRT or IRON is an error, never a silent skip: ggml skips
 # the kernels when IRON is missing, and a module without them would share the
 # real build's binary-cache ABI. The xrt port checks XRT and, through its
@@ -330,6 +288,22 @@ if(BUILD_GPU_BACKENDS AND NOT VCPKG_TARGET_IS_OSX AND NOT VCPKG_TARGET_IS_IOS)
   endif()
 endif()
 
+# Under GGML_BACKEND_DL the per-microarch backends ship as standalone
+# libqvac-ggml-*.so modules that the consumer dlopen's at runtime. Built with
+# -stdlib=libc++ they otherwise carry a runtime NEEDED dependency on the system
+# libc++.so.1 / libc++abi.so.1, so they silently fail to dlopen on any target
+# without libc++ installed (e.g. stock ubuntu-24.04 — no CPU backend registers,
+# inference aborts). Statically link the C++ runtime into the modules so they
+# are self-contained, matching how the addons link themselves. The module<->addon
+# boundary is the C ggml-backend ABI, so per-module libc++ copies never exchange
+# C++ objects. Linux only: Apple/iOS use Metal frameworks, Android ships
+# libc++_shared via the NDK STL, Windows uses the MSVC runtime.
+if(VCPKG_TARGET_IS_LINUX AND DL_BACKENDS)
+  string(APPEND VCPKG_LINKER_FLAGS " -static-libstdc++")
+  list(APPEND PLATFORM_OPTIONS
+    "-DCMAKE_PROJECT_ggml_INCLUDE=${CMAKE_CURRENT_LIST_DIR}/linux-cxx-runtime.cmake")
+endif()
+
 set(LLAMA_OPTIONS)
 if("llama" IN_LIST FEATURES)
   list(APPEND LLAMA_OPTIONS -DLLAMA_MTMD=ON)
@@ -397,8 +371,10 @@ if(BUILD_CUDA_BACKEND)
   endif()
 endif()
 
-# The shared base exports libc++; CUDA keeps private static libstdc++ and
-# XDNA imports the system GNU runtime. Validate the installed binary imports.
+# Modules other than XDNA link their C++ runtime statically, which requires every
+# source to compile against that runtime. CUDA and HIP compile through
+# their own drivers, and a module that misses this loads only in processes
+# which already map libstdc++.
 if(VCPKG_TARGET_IS_LINUX AND DL_BACKENDS)
   include("${CMAKE_CURRENT_LIST_DIR}/qvac-check-cxx-runtime.cmake")
   file(GLOB QVAC_MODULES
@@ -408,19 +384,7 @@ if(VCPKG_TARGET_IS_LINUX AND DL_BACKENDS)
   if(BUILD_XDNA_BACKEND)
     list(APPEND QVAC_RUNTIME_OPTIONS WITH_XDNA)
   endif()
-  include("${CMAKE_CURRENT_LIST_DIR}/qvac-check-shared-core.cmake")
-  qvac_check_shared_core(${QVAC_RUNTIME_OPTIONS} ${QVAC_MODULES})
-
-  # The release modules ship in the npm platform packages, which npm caps in
-  # size. dlopen needs only the dynamic symbols, so drop the static symbol
-  # table; debug modules keep theirs.
-  find_program(QVAC_STRIP NAMES llvm-strip strip REQUIRED)
-  file(GLOB QVAC_RELEASE_MODULES "${CURRENT_PACKAGES_DIR}/lib/libqvac-ggml-*.so")
-  foreach(_qvac_module IN LISTS QVAC_RELEASE_MODULES)
-    execute_process(
-      COMMAND "${QVAC_STRIP}" --strip-unneeded "${_qvac_module}"
-      COMMAND_ERROR_IS_FATAL ANY)
-  endforeach()
+  qvac_check_cxx_runtime(${QVAC_RUNTIME_OPTIONS} ${QVAC_MODULES})
 endif()
 
 if(BUILD_LLAMA)
@@ -505,39 +469,12 @@ endif()
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/share")
 
-# Intentional mixed linkage: the dynamic-backend core overrides the static triplet.
-# https://learn.microsoft.com/en-us/vcpkg/reference/policies#vcpkg_policy_dlls_in_static_library
-if(DL_BACKENDS AND VCPKG_LIBRARY_LINKAGE STREQUAL "static")
-  set(VCPKG_POLICY_DLLS_IN_STATIC_LIBRARY enabled)
-endif()
-
-# Runtime-loaded backend MODULEs install in lib; shared core DLLs stay in bin.
-if(VCPKG_TARGET_IS_WINDOWS AND DL_BACKENDS)
-  set(VCPKG_POLICY_ALLOW_DLLS_IN_LIB enabled)
-endif()
-
-if (VCPKG_LIBRARY_LINKAGE MATCHES "static" AND NOT DL_BACKENDS)
+if (VCPKG_LIBRARY_LINKAGE MATCHES "static")
   file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/bin")
   file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/bin")
 endif()
 
-# Tool relocation can leave empty bin directories; keep directories with DLLs.
-foreach(_qvac_bin_dir IN ITEMS "${CURRENT_PACKAGES_DIR}/bin" "${CURRENT_PACKAGES_DIR}/debug/bin")
-  if(IS_DIRECTORY "${_qvac_bin_dir}")
-    file(GLOB _qvac_bin_contents "${_qvac_bin_dir}/*")
-    if(NOT _qvac_bin_contents)
-      file(REMOVE_RECURSE "${_qvac_bin_dir}")
-    endif()
-  endif()
-endforeach()
-
 set(QVAC_LICENSE_FILES "${SOURCE_PATH}/LICENSE")
-if("server-service" IN_LIST FEATURES)
-  list(APPEND QVAC_LICENSE_FILES "${SOURCE_PATH}/tools/server/qvac-compat/LICENSE")
-endif()
-if(QVAC_CUTLASS_SOURCE_PATH)
-  list(APPEND QVAC_LICENSE_FILES "${QVAC_CUTLASS_SOURCE_PATH}/LICENSE.txt")
-endif()
 if(BUILD_XDNA_BACKEND)
   list(APPEND QVAC_LICENSE_FILES
     "${SOURCE_PATH}/ggml/src/ggml-xdna/LICENSE"
