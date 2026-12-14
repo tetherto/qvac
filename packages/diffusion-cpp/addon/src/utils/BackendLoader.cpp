@@ -186,7 +186,7 @@ void loadBackendModulesOnce(const std::string& backendsDir) {
   static std::once_flag backendsLoaded;
   std::call_once(backendsLoaded, [&backendsDir]() {
     using Priority = qvac_lib_inference_addon_cpp::logger::Priority;
-    // A configured directory is scanned as given. An empty one resolves to the
+    // The legacy directory is ignored; discovery resolves relative to the
     // directory next to this module (see ModuleBackendsDir.hpp).
     const std::filesystem::path backendsDirPath =
         resolveBackendsDir(backendsDir);

@@ -749,7 +749,11 @@ std::any LlamaModel::process(const std::any& input) {
     // holds stateMtx_ while this one runs.
     lock.unlock();
     std::string status = finetuner_.finetune(
-        *prompt.finetuningParams, &stats, prompt.progressCallback);
+        *prompt.finetuningParams,
+        &stats,
+        prompt.progressCallback,
+        prompt.controlCallback,
+        prompt.checkpointCallback);
     FinetuneTerminalResult result{"finetune", std::move(status)};
     if (stats.globalSteps > 0 || stats.epochsCompleted > 0) {
       result.stats = stats;
@@ -1512,6 +1516,11 @@ void LlamaModel::discardCache(const std::string& cacheKey) {
       (!state_->batchScheduler_ || activeBatchJobs_.load() == 0)) {
     state_->cacheManager_->discard(cacheKey);
   }
+}
+
+void LlamaModel::flushCachesForUnload() {
+  std::unique_lock lock(stateMtx_);
+  flushResidentCaches();
 }
 
 std::future<LlamaModel::CooperativeCacheOutcome>

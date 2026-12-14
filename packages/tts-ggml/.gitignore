@@ -96,6 +96,8 @@ vcpkg_installed/*
 !benchmarks/assets/ref.wav
 !test/reference-audio/*.wav
 !test/mobile/testAssets/*.wav
+# Bundled into the mobile test app by ci/prepare-mobile.mjs from the pinned manifest entry
+test/mobile/testAssets/Cangjie5_TC.json
 
 # Package lock file
 package-lock.json

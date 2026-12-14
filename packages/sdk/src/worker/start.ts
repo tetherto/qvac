@@ -1,10 +1,8 @@
 import type { Duplex } from 'bare-stream'
-import { close as closeEngine } from '@qvac/inference/engine'
+import { close as closeEngine, createWorkerRpc, handleRequest } from '@qvac/inference/engine'
 import { registerPlugins } from '@qvac/inference/plugins'
 import { registerRpcServerProvider } from '@qvac/inference/rpc-server-provider'
 import type { QvacPlugin, RpcServerProvider } from '@qvac/inference/surface'
-import { handleRequest } from '@/worker/handle-request'
-import { createWorkerRpc } from '@/server/rpc/rpc-utils'
 import { getServerLogger } from '@/logging'
 
 const logger = getServerLogger()

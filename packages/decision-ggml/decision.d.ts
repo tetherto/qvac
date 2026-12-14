@@ -171,6 +171,7 @@ export interface DecisionEngineBinding extends ModelBinding {
     createInstance(owner: DecisionEngineInterface, configurationParams: {
         path: string;
         config: DecisionEngineConfig;
+        /** @deprecated Ignored. Native backend discovery is automatic. */
         backendsDir?: string;
     }, outputCallback: AddonOutputCallback): object;
     decisionInfo(handle: unknown): string;

@@ -10,12 +10,12 @@ import {
 // DeepSeek marks DSML tags with a fullwidth vertical line (U+FF5C `｜`), not
 // the ASCII pipe used by the visually similar `<|...|>` markers of the harmony
 // and gemma4 dialects — the two must not be conflated. V4 wraps calls in
-// `tool_calls`; V3.2 used `function_calls`. Both carry the same invoke/
-// parameter grammar, so only the wrapper name differs.
-const OPENER_REGEX = /<｜DSML｜(?:tool_calls|function_calls|invoke)/
-const INVOKE_OPEN_REGEX = /<｜DSML｜invoke([ \t\r\n][^>]*)?>/g
-const INVOKE_CLOSE_TAG = '</｜DSML｜invoke>'
-const PARAMETER_REGEX = /<｜DSML｜parameter([ \t\r\n][^>]*)?>([\s\S]*?)<\/｜DSML｜parameter>/g
+// `tool_calls`, V3.2 in `function_calls`, and V4.1 in `calls` with a space
+// after the token (`<｜DSML｜ invoke`). The invoke/parameter grammar is shared.
+const OPENER_REGEX = /<｜DSML｜ ?(?:tool_calls|function_calls|calls|invoke)/
+const INVOKE_OPEN_REGEX = /<｜DSML｜ ?invoke([ \t\r\n][^>]*)?>/g
+const INVOKE_CLOSE_REGEX = /<\/｜DSML｜ ?invoke>/
+const PARAMETER_REGEX = /<｜DSML｜ ?parameter([ \t\r\n][^>]*)?>([\s\S]*?)<\/｜DSML｜ ?parameter>/g
 const NAME_ATTR_REGEX = /(?:^|\s)name="([^"]*)"/
 const STRING_ATTR_REGEX = /(?:^|\s)string="(true|false)"/i
 const FALLBACK_DIALECT_REGEX = /<tool_call>|"name"\s*:/
@@ -70,10 +70,10 @@ function collectInvokes(text: string) {
     const start = opener.index
     const bodyStart = start + opener[0].length
     const limit = openers[i + 1]?.index ?? text.length
-    const rel = text.slice(bodyStart, limit).indexOf(INVOKE_CLOSE_TAG)
-    const closed = rel !== -1
-    const closeAt = bodyStart + rel
-    const end = closed ? closeAt + INVOKE_CLOSE_TAG.length : limit
+    const close = INVOKE_CLOSE_REGEX.exec(text.slice(bodyStart, limit))
+    const closed = close !== null
+    const closeAt = bodyStart + (close?.index ?? 0)
+    const end = closed ? closeAt + close[0].length : limit
     return {
       attrs: opener[1] ?? '',
       body: closed ? text.slice(bodyStart, closeAt) : '',
@@ -96,7 +96,7 @@ function textOutsideInvokes(text: string, invokes: ReturnType<typeof collectInvo
   return parts.join('\n')
 }
 
-// Parses DeepSeek's DSML tool-call dialect (V3.2 / V4):
+// Parses DeepSeek's DSML tool-call dialect (V3.2 / V4 / V4.1):
 //   <｜DSML｜tool_calls>
 //   <｜DSML｜invoke name="NAME">
 //   <｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter>
@@ -137,7 +137,7 @@ export function parseDsmlFormat(text: string, tools: Tool[]): ParserResult {
     if (!invoke.closed) {
       errors.push({
         code: 'PARSE_ERROR',
-        message: `DSML invoke is missing its ${INVOKE_CLOSE_TAG} close tag`,
+        message: 'DSML invoke is missing its close tag',
         raw
       })
       continue

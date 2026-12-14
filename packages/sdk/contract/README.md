@@ -38,6 +38,8 @@ registry` (`ModelType`, `Verbosity`, `PluginId`,
   to number.
 - `numeric-constants.json` — the SDK's numeric public vocabularies, name to
   number.
+- `log-ids.json` — the reserved logging stream ids, `SDK_LOG_ID` for the
+  worker's own logs and `SDK_ALL_LOG_ID` for the stream every log fans into.
 
 - `legacy-keys.json` — request and `loadModel` model-config keys the worker
   still accepts under their legacy spelling for one release, renaming each

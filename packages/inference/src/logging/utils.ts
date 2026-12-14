@@ -105,6 +105,11 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
     return summary
   }
 
+  if (request.type === 'decide' && request.files !== undefined) {
+    const chars = request.files.reduce((sum, file) => sum + file.length, 0)
+    return { ...request, files: `[${request.files.length} files, ${chars} chars]` }
+  }
+
   // All other requests - return full request (no large payloads)
   return request
 }

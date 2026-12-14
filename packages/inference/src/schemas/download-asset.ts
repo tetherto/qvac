@@ -4,6 +4,7 @@ import type { ModelProgressUpdate } from '@/schemas/load-model'
 import {
   modelSrcInputSchema,
   modelInputToSrcSchema,
+  modelInputChecksum,
   MODEL_SOURCE_URI_HINT
 } from '@/schemas/model-src-utils'
 import { trackedRequestSchema } from '@/schemas/request-base'
@@ -34,6 +35,7 @@ export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchem
       assetSrc: string
       withProgress: boolean
       seed: boolean
+      sha256Checksum?: string
       requestId?: string
       requireHttpChecksum?: boolean
       requireSecureTransport?: boolean
@@ -43,6 +45,8 @@ export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchem
       withProgress: data.withProgress ?? !!data.onProgress,
       seed: data.seed ?? false
     }
+    const sha256Checksum = modelInputChecksum(data.assetSrc)
+    if (sha256Checksum !== undefined) out.sha256Checksum = sha256Checksum
     if (data.requestId !== undefined) out.requestId = data.requestId
     if (data.requireHttpChecksum !== undefined) out.requireHttpChecksum = data.requireHttpChecksum
     if (data.requireSecureTransport !== undefined) {
@@ -57,11 +61,15 @@ export const downloadAssetRequestSchema = z
     assetSrc: z.string().describe(ASSET_SRC_DESCRIPTION),
     withProgress: z.boolean().optional(),
     seed: z.boolean().optional(),
+    sha256Checksum: z
+      .string()
+      .optional()
+      .describe("The asset descriptor's sha256Checksum, checked against the resolved file."),
     requireHttpChecksum: z
       .boolean()
       .optional()
       .describe(
-        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
+        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no sha256Checksum instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
       ),
     requireSecureTransport: z
       .boolean()

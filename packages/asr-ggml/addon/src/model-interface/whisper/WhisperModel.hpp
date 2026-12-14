@@ -86,6 +86,16 @@ public:
 
   static auto formatCaptionOutput(Transcript& transcript) -> void;
 
+  // A streaming session moves each VAD slice onto the session clock after
+  // process() returns, so it adds the caption tags itself. While deferred,
+  // process() leaves segment text untagged.
+  void setCaptionFormattingDeferred(bool deferred) {
+    captionFormattingDeferred_.store(deferred, std::memory_order_relaxed);
+  }
+  bool isCaptionFormattingDeferred() const {
+    return captionFormattingDeferred_.load(std::memory_order_relaxed);
+  }
+
   // Process methods
   std::string getName() const override { return "WhisperModel"; }
   std::any process(const std::any& input) override;
@@ -241,6 +251,7 @@ private:
   double whisperBatchdMs_ = 0.0;
   double whisperPromptMs_ = 0.0;
   mutable std::atomic_bool cancelRequested_{false};
+  std::atomic_bool captionFormattingDeferred_{false};
 };
 
 } // namespace qvac::asrggml::whisper

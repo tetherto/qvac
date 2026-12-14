@@ -1,5 +1,4 @@
 import type { AbortSignal } from 'bare-abort-controller'
-import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import { QvacErrorBase } from '@qvac/error'
 import { getTurboVecBackend } from '@/plugins/turbovec-backend'
@@ -16,7 +15,8 @@ import type {
   VectorIdWire,
   VectorIndexHit,
   VectorIndexIvfSettings,
-  VectorIndexStorage
+  VectorIndexStorage,
+  VectorIndexWriteDurability
 } from '@/schemas/index'
 import {
   RequestValidationFailedError,
@@ -172,12 +172,16 @@ function indexState(index: VectorIndexState) {
 export async function createVectorIndex(params: {
   dim: number
   storage: VectorIndexStorage
+  threads?: number | undefined
   sessionId?: string | undefined
 }) {
   const backend = requireBackend()
-  const { index, indexId } = await openVectorIndex(resolveSessionId(params), () =>
-    backend.create(params.dim, params.storage)
-  )
+  const sessionId = resolveSessionId(params)
+  const { index, indexId } = await openVectorIndex(sessionId, async () => {
+    const index = await backend.create(params.dim, params.storage)
+    if (params.threads !== undefined) await applyThreads(index, params.threads, sessionId)
+    return index
+  })
   return {
     indexId,
     dim: index.dim,
@@ -187,14 +191,40 @@ export async function createVectorIndex(params: {
   }
 }
 
+// A new or loaded index starts at 1 thread (snapshots do not save the count)
+// and takes the requested count before anything else runs on it. The index is
+// not registered yet, so a failure here frees it. If that fails too, keep the
+// index registered so shutdown can retry, as after a cancelled load.
+async function applyThreads(index: OpenVectorIndex, threads: number, sessionId: string) {
+  try {
+    await index.setThreads(threads)
+  } catch (error) {
+    try {
+      await index.dispose()
+    } catch (disposeError) {
+      track(index, sessionId)
+      getEngineLogger().warn(
+        'Failed to dispose a vector index whose thread count could not be set:',
+        disposeError
+      )
+    }
+    throw error
+  }
+}
+
 export async function loadVectorIndex(
-  params: { path: string; sessionId?: string | undefined },
+  params: { path: string; threads?: number | undefined; sessionId?: string | undefined },
   signal?: AbortSignal
 ) {
   const backend = requireBackend()
+  const sessionId = resolveSessionId(params)
   const { index, indexId } = await openVectorIndex(
-    resolveSessionId(params),
-    () => backend.load(resolveVectorIndexPath(params.path)),
+    sessionId,
+    async () => {
+      const index = await backend.load(resolveVectorIndexPath(params.path))
+      if (params.threads !== undefined) await applyThreads(index, params.threads, sessionId)
+      return index
+    },
     signal
   )
   return {
@@ -322,20 +352,22 @@ export async function containsVectors(
 }
 
 export async function writeVectorIndex(
+  params: { indexId: string; path: string; durability?: VectorIndexWriteDurability | undefined },
+  signal?: AbortSignal
+) {
+  const index = getIndex(params.indexId)
+  const snapshotPath = resolveVectorIndexPath(params.path)
+  await runBackend(() => index.write(snapshotPath, params.durability, signal), signal)
+  return { path: snapshotPath }
+}
+
+export async function syncVectorIndex(
   params: { indexId: string; path: string },
   signal?: AbortSignal
 ) {
   const index = getIndex(params.indexId)
   const snapshotPath = resolveVectorIndexPath(params.path)
-  try {
-    await fsPromises.mkdir(path.dirname(snapshotPath), { recursive: true })
-  } catch (error) {
-    throw new VectorIndexFailedError(
-      `cannot create the snapshot directory for ${snapshotPath}: ${error instanceof Error ? error.message : String(error)}`,
-      error
-    )
-  }
-  await runBackend(() => index.write(snapshotPath, signal), signal)
+  await runBackend(() => index.sync(snapshotPath, signal), signal)
   return { path: snapshotPath }
 }
 

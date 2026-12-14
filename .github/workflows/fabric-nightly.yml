@@ -161,8 +161,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Points the qvac-fabric overlay port at the fabric SHA on a short-lived
-  # branch, the same way a fabric rollout Phase A PR does, then dispatches the
-  # build and tests on it.
+  # branch and overlays it on every vcpkg manifest under packages/ that pins
+  # qvac-fabric, as a fabric rollout Phase A PR does, then dispatches the build
+  # and tests on it.
   prepare:
     needs: gate
     if: needs.gate.outputs.run == 'true'
@@ -214,9 +215,28 @@ jobs:
             exit 1
           }
           mv "$port/portfile.cmake.new" "$port/portfile.cmake"
-          cfg=packages/fabric/vcpkg-configuration.json
-          jq '."overlay-ports" = ((."overlay-ports" // []) + ["./vcpkg-overlays/ports"] | unique)' "$cfg" > "$cfg.tmp"
-          mv "$cfg.tmp" "$cfg"
+          # Every vcpkg manifest under packages/ that mentions qvac-fabric (the lockstep
+          # action's test; git's * also matches nested directories, so fabric's
+          # test/native is included) builds it from this overlay. One linking fabric's
+          # server-context (decision-ggml) stops at configure unless its port matches
+          # the fabric prebuild's exactly. jq exits 1 for no match; anything else is an
+          # unreadable manifest.
+          for manifest in $(git ls-files -- 'packages/*/vcpkg.json'); do
+            rc=0
+            jq -e '[.. | strings, (objects | .name?) | select(. == "qvac-fabric")] | length > 0' "$manifest" >/dev/null || rc=$?
+            [ "$rc" != 1 ] || continue
+            if [ "$rc" != 0 ]; then
+              echo "::error::jq could not read $manifest (exit $rc)"
+              exit 1
+            fi
+            dir=$(dirname "$manifest")
+            rel=$(realpath --relative-to="$dir" packages/fabric/vcpkg-overlays/ports)
+            cfg=$dir/vcpkg-configuration.json
+            # vcpkg takes the first overlay that has the port, so this one goes first.
+            jq --arg p "$rel" '."overlay-ports" = [$p] + ((."overlay-ports" // []) - [$p])' "$cfg" > "$cfg.tmp"
+            mv "$cfg.tmp" "$cfg"
+            echo "overlay $rel in $cfg"
+          done
           sed -n '1,6p' "$port/portfile.cmake"
       - name: Push the nightly branch
         id: push
@@ -228,7 +248,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add packages/fabric
+          git add -- packages/fabric/vcpkg-overlays/ports/qvac-fabric 'packages/*/vcpkg-configuration.json'
           git commit -m "ci: fabric nightly overlay at $FABRIC_REPO@$SHA"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"

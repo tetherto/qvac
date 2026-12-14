@@ -14,7 +14,6 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 
 std::mutex LlamaLazyInitializeBackend::g_initMutex;
 bool LlamaLazyInitializeBackend::g_initialized = false;
-std::string LlamaLazyInitializeBackend::g_recordedBackendsDir;
 int LlamaLazyInitializeBackend::g_refCount = 0;
 
 bool LlamaLazyInitializeBackend::initialize(
@@ -32,21 +31,9 @@ void LlamaLazyInitializeBackend::acquire(
 }
 
 bool LlamaLazyInitializeBackend::initializeLocked(
-    const std::string& backendsDir, const std::string& openclCacheDir) {
+    const std::string& /*backendsDir*/, const std::string& openclCacheDir) {
   if (g_initialized) {
-    if (!backendsDir.empty() && !g_recordedBackendsDir.empty() &&
-        backendsDir != g_recordedBackendsDir) {
-      QLOG_IF(
-          Priority::WARNING,
-          "Backend already initialized with different backendsDir. "
-          "Previously initialized at: " +
-              g_recordedBackendsDir + ", requested: " + backendsDir);
-    }
     return false;
-  }
-
-  if (!backendsDir.empty()) {
-    g_recordedBackendsDir = backendsDir;
   }
 
   llama_log_set(llamaLogCallback, nullptr);
@@ -59,17 +46,11 @@ bool LlamaLazyInitializeBackend::initializeLocked(
   }
 #endif
 
-  if (!backendsDir.empty()) {
-    QLOG_IF(
-        Priority::INFO, "Loading backends from directory: " + backendsDir);
-    ggml_backend_load_all_from_path(backendsDir.c_str());
-  } else {
-    QLOG_IF(
-        Priority::DEBUG,
-        std::string("Loading backends shipped with @qvac/fabric from: ") +
-            qvac_fabric_backends_dir());
-    qvac_fabric_load_backends();
-  }
+  QLOG_IF(
+      Priority::DEBUG,
+      std::string("Loading backends shipped with @qvac/fabric from: ") +
+          qvac_fabric_backends_dir());
+  qvac_fabric_load_backends();
 
   llama_backend_init();
   g_initialized = true;
@@ -90,7 +71,6 @@ void LlamaLazyInitializeBackend::decrementRefCount() {
           Priority::DEBUG, "Freeing backend (reference count reached zero)");
       llama_backend_free();
       g_initialized = false;
-      g_recordedBackendsDir.clear();
     }
   }
 }

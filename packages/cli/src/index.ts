@@ -1,42 +1,19 @@
 #!/usr/bin/env node
-
 import { createRequire } from 'node:module'
-import { Command } from 'commander'
-import { registerBundleCommand } from '@/bundle-sdk/command'
-import { registerConfigureCommand } from '@/configure/command'
-import { registerDoctorCommand } from '@/doctor/command'
-import { registerFitCommand } from '@/fit/command'
-import { registerOpenAiCommand } from '@/openai/command'
-import { registerServeCommand } from '@/serve/command'
-import { registerStorageCommand } from '@/storage/command'
-import { CLI_APP_NAME } from '@/app-name'
-import { registerVerifyCommand } from '@/verify/command'
+import { deprecationNotice, LEGACY_APP_NAME } from '@/deprecation'
 
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { version: string }
+const args = process.argv.slice(2)
+process.stderr.write(deprecationNotice(args))
 
-function setupCli(): void {
-  // The CLI keeps its own model links and stores, whatever project it runs in.
-  // A blank value counts as unset, as the SDK and the KV cache sweeper read it.
-  if (!process.env['QVAC_APP_NAME']?.trim()) process.env['QVAC_APP_NAME'] = CLI_APP_NAME
-
-  const program = new Command()
-
-  program
-    .name('qvac')
-    .description('Command-line interface for the QVAC ecosystem')
-    .version(pkg.version)
-
-  registerBundleCommand(program)
-  registerDoctorCommand(program)
-  registerFitCommand(program)
-  registerConfigureCommand(program)
-  registerVerifyCommand(program)
-  registerOpenAiCommand(program)
-  registerServeCommand(program)
-  registerStorageCommand(program)
-
-  program.parse()
+// sdk-tools would print its own version, so the installed @qvac/cli answers itself.
+if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
+  const pkg = createRequire(import.meta.url)('../package.json') as { version: string }
+  process.stdout.write(`${pkg.version}\n`)
+  process.exit(0)
 }
 
-setupCli()
+if (!process.env['QVAC_APP_NAME']?.trim()) process.env['QVAC_APP_NAME'] = LEGACY_APP_NAME
+
+// Not a literal, so typecheck does not need @qvac/sdk-tools built.
+const tools: string = '@qvac/sdk-tools'
+await import(tools)

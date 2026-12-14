@@ -1,7 +1,7 @@
 import type { AbortSignal } from 'bare-abort-controller'
 import type { ModelProgressUpdate, ResolveContext } from '@/schemas/index'
 import { resolveModelPath, resolveModelPathWithStats } from '@/handlers/load-model/resolve'
-import { cancelTransfer } from '@/handlers/load-model/download-manager'
+import { cancelTransfer, leaveTransfer } from '@/handlers/load-model/download-manager'
 import type {
   DownloadRequestBinding,
   ResolveResult,
@@ -150,9 +150,11 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
     }
   }
 
+  // Other requests may share these downloads, so a bound session leaves them instead.
   function cancelAll() {
     for (const key of activeDownloadKeys) {
-      cancelTransfer(key)
+      if (requestBinding) leaveTransfer(key, requestBinding)
+      else cancelTransfer(key)
     }
     activeDownloadKeys.clear()
   }

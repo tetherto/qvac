@@ -438,6 +438,16 @@ export class WhisperInterface {
     }
   }
 
+  /**
+   * Drops audio buffered for a job that never reached native, because its
+   * source failed before end-of-input. Unlike `cancel()`, it emits nothing:
+   * the caller fails the request with the source's own error.
+   */
+  discardBufferedAudio(): void {
+    this._bufferedAudio = [];
+    this._bufferedBytes = 0;
+  }
+
   async append(data: AudioData): Promise<number> {
     try {
       if (data?.type === END_OF_INPUT) {

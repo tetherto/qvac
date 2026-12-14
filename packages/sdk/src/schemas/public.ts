@@ -28,3 +28,5 @@ export {
 export { configSchemaForModelType, MODEL_CONFIG_SCHEMA_BY_TYPE } from '@qvac/inference/surface'
 
 export { modelFitPolicySchema, type ModelFitPolicy } from '@qvac/inference/surface'
+
+export { reasoningEffortSchema, type ReasoningEffort } from '@qvac/inference/surface'

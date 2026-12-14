@@ -19,6 +19,7 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
+import { clearRegistryBlobs, findRegistryBlobBinding } from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   tryAcquireDownloadLocks,
@@ -91,10 +92,7 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
       const units = unitsForSharedPaths(plan.targets)
       assertNotLoaded(modelSrc, units)
 
-      if (plan.bindings.length > 0) {
-        const client = await getRegistryClient()
-        for (const binding of plan.bindings) await client.clearBlob(binding)
-      }
+      await clearRegistryBlobs(plan.bindings)
 
       // Only this app's links go; files another app links stay until it drops them.
       // A resolve in progress may be about to link the files, so then only the links go.
@@ -248,11 +246,10 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  const client = await getRegistryClient()
-  const model = await client.getModel(registryPath, registrySource)
+  const binding = await findRegistryBlobBinding(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
-    bindings: model?.blobBinding ? [model.blobBinding] : [],
+    bindings: binding ? [binding] : [],
     registryPaths: [registryPath]
   }
 }

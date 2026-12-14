@@ -365,6 +365,8 @@ bool addDraftMemory(
                        const common_device_memory_data& from) {
     if (countWeights) {
       into.model += from.model;
+      into.model_copied += from.model_copied;
+      into.model_wrapped += from.model_wrapped;
     }
     into.context += from.context;
     into.compute += from.compute;

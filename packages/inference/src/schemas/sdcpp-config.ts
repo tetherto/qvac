@@ -399,31 +399,52 @@ export const sdcppConfigSchema = z.object({
   taesdModelSrc: modelSrcInputSchema
     .optional()
     .describe(
-      'Tiny autoencoder weights (TAESD `taesd.safetensors`; TAESDXL for SDXL) — image ' +
-        'diffusion only. Replaces the full VAE for every encode and decode, so the ' +
-        "model's own VAE and `vaeModelSrc` go unused. Required by " +
+      'Tiny autoencoder weights (TAESD `taesd.safetensors`; TAESDXL for SDXL; TAEF2 ' +
+        '`taef2.safetensors` for FLUX.2) — image diffusion only. Replaces the full VAE for ' +
+        "every encode and decode, so the model's own VAE and `vaeModelSrc` go unused, except " +
+        'that FLUX.2 still encodes reference images with `vaeModelSrc`. Required by ' +
         '`coremlTaeDecoderModelSrc` unless the model has a built-in tiny autoencoder (SDXS).'
+    ),
+  coremlDiffusionModelSrc: modelSrcInputSchema
+    .optional()
+    .describe(
+      'Apple Core ML denoiser sidecar: a compiled `.mlmodelc` directory or a folder of ' +
+        '`.mlmodelc` chunks, as a local path or a `registry://` address (a registry folder ' +
+        'may end in `/`). Runs the FLUX.2 [klein] 4B denoiser, or the SD 1.x/2.x (SDXS ' +
+        'included) or SDXL UNet, on Core ML, which places it on the Neural Engine, GPU or ' +
+        "CPU; the GGUF's denoiser weights are skipped and sampling stays on ggml. macOS " +
+        'and iOS only, image diffusion only. The export fixes the image sizes it accepts ' +
+        '(the SD exports also the batch and the 77-token prompt), so a request at another ' +
+        'size fails, and requests with a LoRA are rejected. FLUX.2 text-to-image exports ' +
+        "also run `initImageMode: 'initial'` edits; reference editing needs a reference " +
+        'export. Set `prediction` when an SD export does not record its prediction type: ' +
+        "`'eps'` for the SD 2.1-base sidecar on SD 2.1. The load-time fit check reports " +
+        '`unknown` for Core ML loads. `coremlUnetModelSrc` is an alias; provide only one.'
     ),
   coremlUnetModelSrc: modelSrcInputSchema
     .optional()
     .describe(
-      'Apple Core ML UNet sidecar: a compiled `.mlmodelc` directory, as a local path or a ' +
-        '`registry://` bundle. Runs the SD 1.x/2.x UNet (SDXS included) on Core ML, ' +
-        "which places it on the Neural Engine, GPU or CPU; the GGUF's UNet weights are " +
-        'skipped and text encoding and sampling stay on ggml. macOS and iOS only, image ' +
-        'diffusion only. The export fixes the image size, batch and 77-token prompt ' +
-        'length; requests with a LoRA are rejected. Set `prediction` when the export does ' +
-        "not record its prediction type: `'eps'` for the SD 2.1-base sidecar on SD 2.1. " +
-        'The load-time fit check reports `unknown` for Core ML loads.'
+      'Alias of `coremlDiffusionModelSrc` for the SD 1.x/2.x (SDXS included) and SDXL ' +
+        'UNet: a compiled `.mlmodelc` directory or a folder of `.mlmodelc` chunks. Provide ' +
+        'only one of the two. macOS and iOS only, image diffusion only.'
+    ),
+  coremlTextEncoderModelSrc: modelSrcInputSchema
+    .optional()
+    .describe(
+      'Apple Core ML text encoder sidecar for FLUX.2 [klein] 4B: a folder of compiled ' +
+        '`.mlmodelc` chunks of the Qwen3 encoder (or one `.mlmodelc` directory), as a local ' +
+        'path or a `registry://` address. Runs the text encoding on Core ML. Requires ' +
+        '`llmModelSrc`, whose GGUF then only tokenizes the prompt; its weights are not ' +
+        'loaded. macOS and iOS only, image diffusion only.'
     ),
   coremlTaeDecoderModelSrc: modelSrcInputSchema
     .optional()
     .describe(
       'Apple Core ML tiny-autoencoder decoder sidecar: a compiled `.mlmodelc` directory, ' +
         'as a local path or a `registry://` bundle. Decodes latents on Core ML. Needs a ' +
-        "tiny autoencoder: SDXS's built-in one or `taesdModelSrc`. Tiled decoding and " +
-        'image encoding use the ggml tiny autoencoder. macOS and iOS only, image ' +
-        'diffusion only.'
+        "tiny autoencoder: SDXS's built-in one or `taesdModelSrc` (TAEF2 for FLUX.2). The " +
+        'export fixes the image sizes it decodes. Tiled decoding and image encoding use ' +
+        'the ggml tiny autoencoder. macOS and iOS only, image diffusion only.'
     ),
   taehvModelSrc: modelSrcInputSchema
     .optional()
@@ -890,6 +911,20 @@ export const diffusionRequestSchema = z
           'Qwen-Image-2.1 requires projectionModelSrc for editing and preserves reference alpha. ' +
           'Mutually exclusive with initImages.'
       ),
+    initImageMode: z
+      .enum(['initial', 'reference'])
+      .optional()
+      .describe(
+        'How initImage conditions the generation; requires initImage. ' +
+          "'initial' noises the image by `strength` and denoises it (SDEdit), which opts " +
+          'FLUX.2 in to the SD-style edit; with a Core ML denoiser it runs on the ' +
+          "text-to-image export at the output size. 'reference' selects reference " +
+          'conditioning on a model that supports it; with a Core ML denoiser it needs a ' +
+          'reference export at the output size. Either mode keeps the requested width and ' +
+          "height; omitted ones come from the image. When omitted, the model's own default " +
+          'applies: reference conditioning for FLUX.2, FLUX.3, Qwen-Image-2.1 and Fibo, ' +
+          'SDEdit otherwise.'
+      ),
     initImages: z
       .array(base64StringSchema)
       .min(1)
@@ -938,7 +973,7 @@ export const diffusionRequestSchema = z
       .max(1)
       .optional()
       .describe(
-        'img2img denoising strength for SD/SDXL SDEdit. ' +
+        "img2img denoising strength for SDEdit: SD/SDXL, and FLUX.2 with initImageMode: 'initial'. " +
           'Does not control reference-editing strength for FLUX.2, FLUX.3, Qwen-Image-2.1 or Fibo; ' +
           'these models start the target from noise.'
       ),
@@ -966,6 +1001,10 @@ export const diffusionRequestSchema = z
   })
   .refine((d) => d.initImage === undefined || d.initImages === undefined, {
     message: 'initImage and initImages are mutually exclusive — pass one or the other, not both.'
+  })
+  .refine((d) => d.initImageMode === undefined || d.initImage !== undefined, {
+    message: 'initImageMode requires initImage; it does not apply to initImages.',
+    path: ['initImageMode']
   })
 
 export type DiffusionRequest = z.input<typeof diffusionRequestSchema>

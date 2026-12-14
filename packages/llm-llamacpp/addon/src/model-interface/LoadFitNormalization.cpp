@@ -2129,6 +2129,9 @@ NormalizedLoad normalizeLoadForFit(
   // otherwise apply in an arbitrary order and the last one would win.
   std::unordered_map<const common_arg*, bool> appliedBooleans;
 
+  const common_arg* fitCtxOption = argToOptions.at("--fit-ctx").first;
+  std::optional<int> configuredFitCtx;
+
   for (int argIndex = 0; argIndex < size; argIndex++) {
     const std::string argPrefix = "--";
 
@@ -2214,6 +2217,9 @@ NormalizedLoad normalizeLoadForFit(
       const std::string& val = configVector[++argIndex];
       if (opt.handler_int != nullptr) {
         opt.handler_int(params, std::stoi(val));
+        if (entry.first == fitCtxOption) {
+          configuredFitCtx = std::stoi(val);
+        }
         continue;
       }
       if (opt.handler_string != nullptr) {
@@ -2240,6 +2246,14 @@ NormalizedLoad normalizeLoadForFit(
               qvac_errors::general_error::InvalidArgument),
           errorMsg);
     }
+  }
+
+  // llama's `ctx-size 0` also sets fit-ctx to "never reduce", which keeps the
+  // trained context even where it does not fit. The load fits the longest
+  // context down to fit-ctx instead, whatever order the two keys came in.
+  if (params.n_ctx == 0) {
+    params.fit_params_min_ctx =
+        configuredFitCtx.value_or(common_params{}.fit_params_min_ctx);
   }
 
   // QVAC-24253: auto-fit is disabled for tensor mode HERE, after the generic
