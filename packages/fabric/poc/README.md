@@ -218,10 +218,88 @@ A GPU-configured ordered-media baseline suite forced onto CPU reached ten
 passing assertions before the 900-second diagnostic limit; its source timeout
 is 1,800 seconds. It remains incomplete, with no assertion weakened or skipped.
 The focused CPU image checks do not replace the full Android integration matrix.
-Other Android GPUs, 16 KiB page devices, iOS and APK lifecycle still need service
+Other Android GPUs, 16 KiB page devices and APK lifecycle still need service
 validation. Detailed provenance and remaining gates are in
 [`validation.json`](validation.json); raw logs, native hashes and all performance
 samples are preserved in the local Android validation artifacts.
+
+## iPhone validation
+
+The shared service and release packaging work on an iPhone with CPU and Metal,
+but the full suite finds capability regressions against published packages.
+iOS parity does not pass.
+
+The shared-service path builds for iOS arm64 and both arm64/x64 simulator
+slices. [Native build CI](https://github.com/tetherto/qvac/actions/runs/49257011674)
+uses QVAC `67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97` and the unchanged native
+`ebe571192` pin. All six post-strip payloads were independently inspected:
+Fabric defines the service ABI, and the addon imports it, compiles only the
+wrapper and defines no decode loop. Simulator slices were compiled, not run.
+Two Apple `size_t` overload ambiguities were fixed with explicit JS-number
+conversions. The generic mobile installer now scopes an iOS provider override
+to iOS while retaining the normal registry source for the framework's Android
+JS bundle. Existing CI contract/trust/installer checks pass (214 tests).
+
+The [exact published baseline matrix](https://github.com/tetherto/qvac/actions/runs/49256316495)
+passes on iPhone 16 Pro and iPhone 17 Pro: 13 groups and 31 UI runners per phone,
+with 158 executed top-level tests, 1,014 passing assertion lines and 105 existing
+skips. All six staged baseline payloads are byte-identical to published LLM
+0.77.0 / Fabric iOS 0.36.1. The staging workflow's package artifacts pass; its
+report step failed because the build-only dispatch used the wrong benchmark
+argument syntax. The [candidate full matrix](https://github.com/tetherto/qvac/actions/runs/49260136456)
+fails. Counts use raw UI and TAP results because the structured summary labels
+some executed passing runners as skipped.
+
+| Phone | Candidate runners | Executed top-level tests | Existing skips |
+| --- | --- | --- | --- |
+| iPhone 16 Pro | 27 pass, 4 fail | 152 pass, 6 fail | 105 |
+| iPhone 17 Pro | 27 pass, 3 fail, 1 crash | 151 pass, 5 fail, 2 unfinished | 105 |
+
+The unchanged assertions expose four compatibility gaps on both phones:
+training uncertainty values become JSON `null` where the baseline exposes NaN;
+Qwen3.5 output omits its opening `<think>` tag; Gemma 4 output omits the
+preserved `<|turn>` token; and DSpark fit rejects an incompatible drafter with
+a different diagnostic. Training itself completes, including pause/resume and
+adapter inference; its progress-number representation fails the checks.
+The iPhone 17 Pro Gemma runner also aborts with SIGABRT while creating the
+parallel multimodal context. Its Fabric stack reaches graph reservation and
+`ggml_init`; the crash report records a VM allocation failure. The cause is
+not established, and this is not classified as an OOM kill. Its unfinished UI
+runner status is counted as a crash, not a pass or skip. No assertion changed.
+
+A [macOS release simulation](https://github.com/tetherto/qvac/actions/runs/49260395720)
+passes on iPhone 16 Pro. Production iOS slicing, loopback Verdaccio and a fresh
+consumer/cache install LLM `0.77.0-poc.ios.5e36caaac` and Fabric/iOS
+`0.36.1-poc.ios.5e36caaac` with normal peer resolution. All six iOS native hashes
+match, and the signed React Native/Bare app is built from the installed
+consumer. Four private packages are staged: the fourth supplies exact published
+Android Fabric payloads for the framework's unexecuted Android JS bundle. This
+does not add Android service coverage. No public packages are published.
+
+The installed PoC and [matching baseline probe](https://github.com/tetherto/qvac/actions/runs/49260340332)
+each pass all 22 checks: explicit CPU/Metal text and image input, controlled
+128-token generation, positive vision counters, and elephant recognition from
+both paths and byte arrays. Text uses 805 prompt tokens; image uses 1,054 on
+both implementations. Signed-app capture checks confirm one inference provider
+in each app and one service provider in the candidate. The local registry has
+a bounded guardian and the hosted job owns process cleanup.
+
+The [five-pair same-phone attempt](https://github.com/tetherto/qvac/actions/runs/49263753226)
+is blocked before measurement on both phones. IPA hashes passed, but the first
+alternate install failed with `ApplicationVerificationFailed` / `0xe8008015`:
+its original provisioning profile is not valid for the Device Farm phone.
+Zero paired samples completed. This is a harness/signing failure, not an
+inference performance result. Single-round probes do not establish parity, and
+the existing equal-work, 110% latency and 90% throughput gates remain unchanged.
+
+[Device Farm re-signs the initial app](https://docs.aws.amazon.com/devicefarm/latest/developerguide/apps.html),
+which explains why ordinary CI execution succeeds while installing a captured
+IPA directly fails. A follow-up same-phone harness can use a remote access
+session and [managed app installation](https://docs.aws.amazon.com/devicefarm/latest/developerguide/appium-endpoint-interaction.html)
+for each variant, retaining the same physical session. That path was reviewed,
+not executed here. All dispatched CI runs completed; cleanup stopped failed
+allocations successfully, while successful allocations had already finished. Private signed-app captures and raw evidence are retained
+for reproduction. Full capability and performance parity remain open.
 
 ## CI
 

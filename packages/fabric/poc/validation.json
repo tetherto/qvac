@@ -459,7 +459,7 @@
     }
   },
   "ci": {
-    "status": "in-progress-with-failure",
+    "status": "completed-with-failure",
     "capabilitySuites": [
       "grammar",
       "calc-tokens",
@@ -489,7 +489,8 @@
     "currentRun": {
       "url": "https://github.com/tetherto/qvac/actions/runs/48396610104",
       "qvacCommit": "35a17cf4dfe6bece93f594a5f55d194b5ddc82f7",
-      "status": "in_progress",
+      "status": "completed",
+      "conclusion": "failure",
       "failure": {
         "job": "cpp-tests / fabric win32-x64",
         "url": "https://github.com/tetherto/qvac/actions/runs/48396610104/job/148653854221",
@@ -710,9 +711,347 @@
     "incompleteCoverage": [
       "GPU-configured ordered-media baseline suite forced to CPU reached 10 passing assertions before the 900-second diagnostic limit; its source timeout is 1800 seconds. Incomplete, not a demonstrated engine regression; no test assertions changed",
       "Full Android integration matrix, training, speculative decoding and APK lifecycle are not validated by this run",
-      "No service validation on iOS, other Android GPUs or 16 KiB page devices"
+      "Other Android GPUs and 16 KiB page devices are not validated by this Android run"
     ],
     "evidence": "Local android-20261211 artifact directory: locked build/package provenance and native hashes, raw PID-scoped phone logs, functional JSON, and all ten samples for each performance workload",
     "conclusion": "Shared service works on Android CPU including images. Text generation throughput misses the unchanged 90% gate; GPU and full capability/platform parity remain open. Existing statistics and Linux CUDA gates remain open."
+  },
+  "iosValidation": {
+    "date": "2026-12-14",
+    "status": "needs-investigation",
+    "devices": [
+      "Apple iPhone 16 Pro",
+      "Apple iPhone 17 Pro"
+    ],
+    "scope": "Signed React Native/Bare device app through existing Device Farm CI; simulator slices compiled but not executed",
+    "source": {
+      "qvacNativeBuild": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+      "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "fabricRepinRequired": false,
+      "qvacPortabilityFixes": [
+        "38be18639",
+        "e740226ba"
+      ],
+      "mobileInstallerFix": "2929d5664"
+    },
+    "build": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/49257011674",
+      "status": "passed",
+      "hosts": [
+        "ios-arm64",
+        "ios-arm64-simulator",
+        "ios-x64-simulator"
+      ],
+      "nativePayloadsVerified": [
+        {
+          "package": "fabric",
+          "host": "ios-arm64",
+          "sha256": "0d6e23bebe7edb5bb18de775153b2c152b8aedc734cfa079565631888260b45b",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "defines service ABI"
+        },
+        {
+          "package": "fabric",
+          "host": "ios-arm64-simulator",
+          "sha256": "1b2b1907ef7049355aa00892ed5e104e7341d63e4a730ee198782cb7c83161b9",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "defines service ABI"
+        },
+        {
+          "package": "fabric",
+          "host": "ios-x64-simulator",
+          "sha256": "c6eec2edea8bfa44ccb5e1a90d329901a78ca75d80147945e128c327f187d318",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "defines service ABI"
+        },
+        {
+          "package": "llm-llamacpp",
+          "host": "ios-arm64",
+          "sha256": "5afc637fc358f5807043a3808942e590f1005ac72ba98f18f1458f4bb91fc1d2",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "imports service ABI; wrapper source only; no decode definition"
+        },
+        {
+          "package": "llm-llamacpp",
+          "host": "ios-arm64-simulator",
+          "sha256": "1bd17d93a2034a745cf5f9d02fb6d6e8fe505fec54596cb6a08ee46028d7c6a9",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "imports service ABI; wrapper source only; no decode definition"
+        },
+        {
+          "package": "llm-llamacpp",
+          "host": "ios-x64-simulator",
+          "sha256": "588f48b1bfcde4c4ce87beba78bb6d46e50a4bfba35acd9688fa7f15a0d3647e",
+          "sourceSha": "67925a6cfe6fbe4ad9c5fe66355bc3be5b7fbf97",
+          "serviceBoundary": "imports service ABI; wrapper source only; no decode definition"
+        }
+      ],
+      "boundary": "Fabric defines service ABI; addon imports it, compiles only server-binding.cpp and defines no llama_decode; CPU and Metal retained"
+    },
+    "baseline": {
+      "llm": "0.77.0",
+      "fabric": "0.36.1",
+      "source": "Exact published artifacts; six post-strip iOS native payloads verified byte-identical; no native compilation",
+      "stagingRun": "https://github.com/tetherto/qvac/actions/runs/49252663918",
+      "stagingNote": "All package staging and merged artifacts passed; workflow report failed because the build-only dispatch supplied the wrong benchmark argument syntax"
+    },
+    "capabilities": {
+      "baseline": {
+        "url": "https://github.com/tetherto/qvac/actions/runs/49256316495",
+        "status": "passed",
+        "groupsPerPhone": 13,
+        "runnersPassedPerPhone": 31,
+        "executedTestsPassedPerPhone": 158,
+        "assertionLinesPassedPerPhone": 1014,
+        "existingTopLevelSkipsPerPhone": 105
+      },
+      "candidate": {
+        "url": "https://github.com/tetherto/qvac/actions/runs/49260136456",
+        "status": "failed",
+        "rawResults": {
+          "Apple iPhone 16 Pro": {
+            "rawUiRunners": {
+              "passed": 27,
+              "failed": 4
+            },
+            "rootTapCases": {
+              "skipped": 105,
+              "passed": 152,
+              "failed": 6
+            },
+            "indentedTapChecks": {
+              "passed": 1007,
+              "failed": 13
+            },
+            "canonicalBareLogs": 13
+          },
+          "Apple iPhone 17 Pro": {
+            "rawUiRunners": {
+              "passed": 27,
+              "failed": 3,
+              "running": 1
+            },
+            "rootTapCases": {
+              "skipped": 105,
+              "passed": 151,
+              "failed": 5
+            },
+            "indentedTapChecks": {
+              "passed": 997,
+              "failed": 12
+            },
+            "canonicalBareLogs": 13,
+            "crashedRunners": 1
+          }
+        },
+        "baselineComparison": {
+          "Apple_iPhone_16_Pro": {
+            "sameTopLevelCasesAndOutcomes": false,
+            "baselineCases": 263,
+            "candidateCases": 263,
+            "changedOrUnfinishedTests": [
+              "Gemma 4 streams its preserved <|turn> token from every context",
+              "Qwen3.5-0.8B n_predict exhaustion mid-reasoning does not abort",
+              "Qwen3.5-0.8B per-request generationParams.reasoning_budget overrides load-time default",
+              "Qwen3.5-0.8B reasoning-budget=0 disables thinking",
+              "a DSpark drafter for another model is refused",
+              "finetuning pause and resume"
+            ]
+          },
+          "Apple_iPhone_17_Pro": {
+            "sameTopLevelCasesAndOutcomes": false,
+            "baselineCases": 263,
+            "candidateCases": 261,
+            "changedOrUnfinishedTests": [
+              "Gemma 4 reasoning-budget=0 disables thinking",
+              "Gemma 4 streams its preserved <|turn> token from every context",
+              "Qwen3.5-0.8B n_predict exhaustion mid-reasoning does not abort",
+              "Qwen3.5-0.8B per-request generationParams.reasoning_budget overrides load-time default",
+              "Qwen3.5-0.8B reasoning-budget=0 disables thinking",
+              "a DSpark drafter for another model is refused",
+              "finetuning pause and resume"
+            ]
+          }
+        },
+        "regressions": [
+          {
+            "area": "Training progress",
+            "observation": "Non-finite loss uncertainty is serialized as JSON null; public baseline exposes NaN, so the unchanged finite-value checks fail",
+            "phones": "both"
+          },
+          {
+            "area": "Qwen3.5 reasoning",
+            "observation": "Missing <think> opening tag fails three unchanged reasoning-budget/cutoff/override tests",
+            "phones": "both"
+          },
+          {
+            "area": "Gemma 4 special tokens",
+            "observation": "Preserved <|turn> token is absent in text and multimodal output",
+            "phones": "both; iPhone 17 Pro aborts before all contexts finish"
+          },
+          {
+            "area": "DSpark assessFit",
+            "observation": "Wrong-drafter load is refused, but assessFit does not preserve the expected mismatch diagnostic",
+            "phones": "both"
+          },
+          {
+            "area": "Gemma 4 parallel multimodal context load",
+            "observation": "iPhone 17 Pro SIGABRT in Fabric during context graph reservation; crash log records a VM allocation failure. Cause not established; not classified as an OOM kill",
+            "phones": "iPhone 17 Pro"
+          }
+        ],
+        "note": "iPhone 16 Pro:27/31 UI runners pass,4 fail;152 top-level tests pass,6 fail,105 existing skips. iPhone 17 Pro:27 pass,3 fail,1 runner crashes with unfinished UI status;151 top-level tests pass,5 fail,2 unfinished,105 existing skips."
+      },
+      "counting": "Raw UI runner results and top-level TAP outcomes; indented TAP checks counted separately. Structured summary incorrectly labels some executed passing runners as skipped."
+    },
+    "releaseSimulation": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/49260395720",
+      "status": "passed",
+      "packageInstall": "passed",
+      "llm": "0.77.0-poc.ios.5e36caaac",
+      "fabric": "0.36.1-poc.ios.5e36caaac",
+      "method": "Production iOS slicing; loopback Verdaccio on macOS; four private prerelease packages into a fresh consumer/cache with normal peer resolution; all six iOS native hashes match; signed app built from installed consumer",
+      "androidCarrier": "Fourth package contains exact published Fabric Android 0.36.1 payload for the framework\u2019s unexecuted Android JS bundle; it is not Android PoC validation",
+      "publicPublication": false,
+      "device": "Apple iPhone 16 Pro",
+      "tests": 1,
+      "assertions": 22,
+      "functionalCases": [
+        "CPU text",
+        "CPU image",
+        "Metal text",
+        "Metal image",
+        "Path and byte image recognition on both backends"
+      ],
+      "signedAppBoundary": "Capture gates passed: one llama_decode provider and one service provider in the final candidate IPA; baseline has one llama_decode provider and no service provider",
+      "registryCleanup": "Loopback registry guardian bounded to 30 minutes; hosted-job cleanup owns orphan processes",
+      "observedBackendAndWork": [
+        {
+          "backend": "cpu",
+          "kind": "text",
+          "backendDevice": "cpu",
+          "promptTokens": 805,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 0
+        },
+        {
+          "backend": "cpu",
+          "kind": "image",
+          "backendDevice": "cpu",
+          "promptTokens": 1054,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 1
+        },
+        {
+          "backend": "metal",
+          "kind": "text",
+          "backendDevice": "gpu",
+          "promptTokens": 805,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 0
+        },
+        {
+          "backend": "metal",
+          "kind": "image",
+          "backendDevice": "gpu",
+          "promptTokens": 1054,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 1
+        }
+      ]
+    },
+    "focusedBaseline": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/49260340332",
+      "status": "passed",
+      "device": "Apple iPhone 16 Pro",
+      "tests": 1,
+      "assertions": 22,
+      "cases": [
+        "CPU text",
+        "CPU image",
+        "Metal text",
+        "Metal image",
+        "Path and byte image recognition on both backends"
+      ],
+      "observedBackendAndWork": [
+        {
+          "backend": "cpu",
+          "kind": "text",
+          "backendDevice": "cpu",
+          "promptTokens": 805,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 0
+        },
+        {
+          "backend": "cpu",
+          "kind": "image",
+          "backendDevice": "cpu",
+          "promptTokens": 1054,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 1
+        },
+        {
+          "backend": "metal",
+          "kind": "text",
+          "backendDevice": "gpu",
+          "promptTokens": 805,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 0
+        },
+        {
+          "backend": "metal",
+          "kind": "image",
+          "backendDevice": "gpu",
+          "promptTokens": 1054,
+          "generatedTokens": 128,
+          "visionEncodeTiles": 1
+        }
+      ]
+    },
+    "pairedPerformance": {
+      "url": "https://github.com/tetherto/qvac/actions/runs/49263753226",
+      "status": "blocked-before-measurement",
+      "method": "Attempted five alternating AB/BA pairs per physical allocation; captured original IPA hashes checked; direct alternate installation rejected by iOS",
+      "gates": "Equal measured work; median wall/first-token <=110%, generation/prefill TPS >=90% of exact published baseline",
+      "requestedPairsPerPhone": 5,
+      "completedPairsPerPhone": 0,
+      "measuredSamples": 0,
+      "workflowConclusion": "failure",
+      "phones": [
+        "Apple iPhone 16 Pro",
+        "Apple iPhone 17 Pro"
+      ],
+      "error": "First baseline alternate install: ApplicationVerificationFailed / 0xe8008015, valid provisioning profile not found",
+      "classification": "Harness/signing failure before inference, not a performance gate result",
+      "next": "Use a Device Farm remote access session and managed InstallToRemoteAccessSession for each variant, preserving the same physical session; reviewed but not executed",
+      "documentation": "https://docs.aws.amazon.com/devicefarm/latest/developerguide/appium-endpoint-interaction.html"
+    },
+    "evidence": "ios-20261214 local artifact directory: native build provenance/hashes, baseline raw logs, capability and focused/paired device artifacts",
+    "conclusion": "Shared service, explicit CPU/Metal image input and fresh Verdaccio packaging work on an iPhone. Exact-baseline full capability comparison fails; paired performance is blocked before measurement by provisioning. No iOS parity or production cutover claim.",
+    "followUp": [
+      {
+        "area": "Training event boundary",
+        "action": "Preserve non-finite JS number semantics across the Fabric progress transport instead of JSON null; inference policy remains in Fabric"
+      },
+      {
+        "area": "Chat output compatibility",
+        "action": "Restore reasoning-prefix and preserved-special-token behavior in Fabric/server preparation and streaming"
+      },
+      {
+        "area": "Fit compatibility",
+        "action": "Match the published incompatible-drafter assessFit diagnostic"
+      },
+      {
+        "area": "Gemma context allocation",
+        "action": "Reproduce and measure parallel multimodal context graph allocation on iPhone 17 Pro; root cause remains unresolved"
+      }
+    ],
+    "cleanup": {
+      "allDispatchedRunsCompleted": true,
+      "deviceFarmCancelSteps": "Passed for failed runs; skipped for already completed successful runs",
+      "activeOwnedDeviceFarmRuns": 0,
+      "privateSignedCaptures": "Retained privately for reproduction",
+      "publicPublication": false
+    }
   }
 }
