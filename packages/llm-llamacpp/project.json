@@ -544,7 +544,8 @@
           "perfReport": {
             "title": "LLM Mobile Performance Report",
             "merge": true
-          }
+          },
+          "jobTimeoutMinutes": 15
         },
         "timeoutMinutes": 165,
         "secrets": [

@@ -5,5 +5,7 @@ import { emitOutputs } from '../../../scripts/ci/mobile-prestage.mjs'
 
 emitOutputs({
   'test-groups': JSON.stringify([{ name: 'gemma4Diagnostics', grep: 'runGemma4Test' }]),
-  'device-env': 'QVAC_SERVER_DIAGNOSTICS=1'
+  'device-env': 'QVAC_SERVER_DIAGNOSTICS=1',
+  'mocha-timeout-ms': '360000',
+  'per-test-timeout-minutes': '8'
 })
