@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
+const root = fileURLToPath(new URL('../../../', import.meta.url)).replaceAll(sep, '/')
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'diffusion-cmake-'))
@@ -42,15 +42,16 @@ endif()
 add_library(stable-diffusion INTERFACE)
 `
   )
+  const sourceDir = dir.replaceAll(sep, '/')
   const output = configure(
     dir,
     `
 cmake_minimum_required(VERSION 3.25)
 project(diffusion_probe CXX)
 add_library(qvac-fabric::headers INTERFACE IMPORTED)
-set_target_properties(qvac-fabric::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${dir}")
-set(FETCHCONTENT_SOURCE_DIR_QVAC_DIFFUSION "${dir}/engine")
-include("${root}/packages/diffusion-cpp/cmake/FabricDiffusion.cmake")
+set_target_properties(qvac-fabric::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${sourceDir}")
+set(FETCHCONTENT_SOURCE_DIR_QVAC_DIFFUSION "${sourceDir}/engine")
+include("${root}packages/diffusion-cpp/cmake/FabricDiffusion.cmake")
 qvac_addon_diffusion_engine()
 `
   )
@@ -78,7 +79,7 @@ extern "C" int bare_register_module_v0() { return addon_implementation().size();
       `
 cmake_minimum_required(VERSION 3.25)
 project(diffusion_exports CXX)
-include("${root}/cmake/qvac-addon/qvac-addon.cmake")
+include("${root}cmake/qvac-addon/qvac-addon.cmake")
 add_library(addon OBJECT addon.cpp)
 set_target_properties(addon PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(addon_module SHARED $<TARGET_OBJECTS:addon>)
