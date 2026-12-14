@@ -8,6 +8,11 @@
   "retired": [],
   "lines": [
     {
+      "version": "v0.14",
+      "ref": "release-rag-0.14.0",
+      "sha": "3ae25d35044571318a39655c030deb407c2878cb"
+    },
+    {
       "version": "v0.12",
       "inPlace": true
     }
