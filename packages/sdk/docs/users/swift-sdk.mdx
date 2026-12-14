@@ -23,11 +23,10 @@ worklet on the system's JavaScriptCore.
 
 ## Install
 
-The Swift SDK is a Swift package published from the QVAC repository. Each SDK
-release tags the repository with its version without the `sdk-v` prefix of the
-GitHub release, and that tag carries the ready-made workers as prebuilt
-frameworks attached to the release. Swift Package Manager resolves the whole repository, so the first
-resolve takes a while.
+The Swift SDK is a Swift package. Each SDK release publishes it to
+[tetherto/qvac-sdk-swift](https://github.com/tetherto/qvac-sdk-swift) under the
+SDK's plain version tag, without the `sdk-v` prefix of the GitHub release, and
+that tag carries the ready-made workers as prebuilt frameworks.
 
 An app adds three products: the client, `QvacSDK`; the worker host,
 `QvacBareKit`; and one worker profile, which bundles the worker and the native
