@@ -577,6 +577,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/v1/vector_stores/:id/files',
     {
+      // Migrating an old store's record loads the embedding model.
+      config: { checkOrigin: true },
       schema: {
         params: vectorStoreIdParams,
         querystring: vectorStoreFilesListQuery,
@@ -609,6 +611,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/v1/vector_stores/:id/files/:file_id',
     {
+      config: { checkOrigin: true },
       schema: {
         params: vectorStoreFileParams,
         tags: ['Vector Stores'],

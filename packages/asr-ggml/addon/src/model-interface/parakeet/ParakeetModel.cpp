@@ -1123,6 +1123,7 @@ void ParakeetModel::openStreamingSession() {
   {
     std::lock_guard<std::mutex> lk(streaming_mutex_);
     pending_streaming_segments_.clear();
+    nextStreamingSegmentId_ = 0;
     lastVadSpeaking_.reset();
   }
 
@@ -1176,6 +1177,7 @@ void ParakeetModel::openAsrStreamingSession(pkt::Engine& engine) {
 
 void ParakeetModel::pushPendingSegment(Transcript segment) {
   std::lock_guard<std::mutex> lk(streaming_mutex_);
+  segment.id = nextStreamingSegmentId_++;
   pending_streaming_segments_.push_back(std::move(segment));
 }
 
