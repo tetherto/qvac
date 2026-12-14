@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { base64String } from '@/schemas/base64'
-import { LEGACY_VLA_STATS_KEYS, legacyResponseFields } from '@/schemas/legacy-response-keys'
 
 // ============================================
 // Embodiment selection (GR00T only)
@@ -210,7 +209,7 @@ export type VlaHparams = z.infer<typeof vlaHparamsSchema>
 // Stats
 // ============================================
 
-const vlaStatsShape = {
+export const vlaStatsSchema = z.object({
   visionMs: z.number().optional(),
   prefillComputeMs: z.number().optional(),
   prefillTotalMs: z.number().optional(),
@@ -220,11 +219,6 @@ const vlaStatsShape = {
     .number()
     .optional()
     .describe('0 = CPU backend, 1 = GPU backend, including CUDA, ROCm, Vulkan, Metal, or OpenCL.')
-}
-
-export const vlaStatsSchema = z.object({
-  ...vlaStatsShape,
-  ...legacyResponseFields(vlaStatsShape, LEGACY_VLA_STATS_KEYS)
 })
 
 export type VlaStats = z.infer<typeof vlaStatsSchema>
