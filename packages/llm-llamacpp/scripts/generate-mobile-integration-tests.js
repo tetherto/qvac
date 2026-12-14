@@ -56,7 +56,7 @@ function buildFileContents(files) {
   lines.push('// Each function mirrors a single file under test/integration/.')
   lines.push('// Functions are invoked dynamically by the mobile test runner framework.')
   lines.push('')
-  lines.push('/* global runIntegrationModule */')
+  lines.push('/* global runIntegrationModule, __checkIntegrationResult */')
   lines.push('')
 
   lines.push('/* global __shouldRunTest */')
@@ -74,7 +74,7 @@ function buildFileContents(files) {
     lines.push(
       `  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('${fnName}')) return __FILTERED`
     )
-    lines.push(`  return runIntegrationModule('${relativePath}', options)`)
+    lines.push(`  return __checkIntegrationResult(await runIntegrationModule('${relativePath}', options))`)
     lines.push('}')
     if (i < files.length - 1) {
       lines.push('')

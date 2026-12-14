@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 
@@ -56,12 +57,43 @@ struct Prompt {
 
 struct JsonOutput {
   std::string json;
+  bool training = false;
 };
 struct JsonOutputHandler : out_handl::JsBaseOutputHandler<JsonOutput> {
   JsonOutputHandler()
       : out_handl::JsBaseOutputHandler<JsonOutput>(
             [this](const JsonOutput& value) {
-              return parseJson(this->env_, value.json);
+              auto* env = this->env_;
+              auto* result = parseJson(env, value.json);
+              if (value.training) {
+                // Fabric sends non-finite numbers as JSON null. The training
+                // API uses NaN for metrics that are not yet defined.
+                auto stats = js::Object(env, result)
+                                 .getProperty<js::Object>(env, "stats");
+                for (auto key :
+                     {"loss",
+                      "loss_uncertainty",
+                      "accuracy",
+                      "accuracy_uncertainty",
+                      "train_loss",
+                      "train_loss_uncertainty",
+                      "val_loss",
+                      "val_loss_uncertainty",
+                      "train_accuracy",
+                      "train_accuracy_uncertainty",
+                      "val_accuracy",
+                      "val_accuracy_uncertainty",
+                      "learning_rate"}) {
+                  if (js::typeOf(env, stats.getProperty(env, key)) == js_null) {
+                    stats.setProperty(
+                        env,
+                        key,
+                        js::Number::create(
+                            env, std::numeric_limits<double>::quiet_NaN()));
+                  }
+                }
+              }
+              return result;
             }) {}
 };
 
@@ -241,7 +273,7 @@ public:
         std::rethrow_exception(output.error);
       if (output.terminal.empty())
         throw std::runtime_error("Fabric returned no training result");
-      return JsonOutput{std::move(output.terminal)};
+      return JsonOutput{std::move(output.terminal), true};
     }
     check(
         qvac_fabric_server_run(
@@ -360,7 +392,8 @@ js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
       encoded.setProperty(env, "id", js::String::create(env, id));
       encoded.setProperty(env, "messages", parseJson(env, input.json));
       encoded.setProperty(
-          env, "mediaCount",
+          env,
+          "mediaCount",
           js::Number::create(env, static_cast<double>(input.media.size())));
       items.set(env, i, encoded);
       for (auto& bytes : input.media)
@@ -401,9 +434,9 @@ js_value_t* activeSlots(js_env_t* env, js_callback_info_t* info) try {
   auto addon = JsInterface::getInstance(env, args.get(0, "instance")).addonCpp;
   auto& model = dynamic_cast<ServerModel&>(addon->model.get());
   return js::Number::create(
-      env, static_cast<double>(model.parallel() > 1
-                                   ? model.activeSlots(addon->liveJobIds())
-                                   : 0));
+      env,
+      static_cast<double>(
+          model.parallel() > 1 ? model.activeSlots(addon->liveJobIds()) : 0));
 }
 JSCATCH
 
@@ -453,7 +486,7 @@ js_value_t* finetune(js_env_t* env, js_callback_info_t* info) try {
   prompt.json = stringify(env, args.get(1, "finetuningParams"));
   auto output = makeQueueCallback<JsonOutput>(addon->outputQueue, future);
   prompt.output = [output = std::move(output)](const std::string& json) {
-    output({json});
+    output({json, true});
   };
   auto id = addon->runExclusiveJob(std::move(prompt));
   promise->set_value(id.value_or(kNoJobId));
