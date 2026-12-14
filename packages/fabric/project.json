@@ -275,6 +275,17 @@
               "forwardAllArgs": false
             }
           ]
+        },
+        "ios-arm64-published": {
+          "commands": [
+            {
+              "command": "node ../fabric/poc/stage-ios-baseline.mjs fabric",
+              "forwardAllArgs": false
+            }
+          ],
+          "ci": {
+            "runner": "macos_15"
+          }
         }
       },
       "inputs": [
