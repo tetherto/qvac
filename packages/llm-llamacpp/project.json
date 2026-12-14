@@ -550,7 +550,8 @@
         "timeoutMinutes": 165,
         "secrets": [
           "HF_TOKEN",
-          "MODEL_S3_BUCKET"
+          "MODEL_S3_BUCKET",
+          "GITHUB_TOKEN"
         ]
       }
     },

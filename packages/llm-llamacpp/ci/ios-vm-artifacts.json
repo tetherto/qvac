@@ -1,0 +1,22 @@
+{
+  "variant": "old-server",
+  "providerRun": 49314700208,
+  "addonRun": 49257011674,
+  "hosts": {
+    "ios-arm64": {
+      "providerArtifact": "prebuild-fabric-ios-arm64-serverpoc",
+      "providerSha256": "badba6aeef92401f7cac7d782f4310fcc727f411cf2d002944ffdc16c2ddd643",
+      "addonSha256": "5afc637fc358f5807043a3808942e590f1005ac72ba98f18f1458f4bb91fc1d2"
+    },
+    "ios-arm64-simulator": {
+      "providerArtifact": "prebuild-fabric-ios-arm64-serverpocsim",
+      "providerSha256": "d4d0da50cce4880ae7e707c371b35dcb5b8f86a53288ea1915a242b902facde7",
+      "addonSha256": "1bd17d93a2034a745cf5f9d02fb6d6e8fe505fec54596cb6a08ee46028d7c6a9"
+    },
+    "ios-x64-simulator": {
+      "providerArtifact": "prebuild-fabric-ios-x64-serverpocsim",
+      "providerSha256": "32bc94482f56eb49a4b12f7cbf03a82997a2fd362aad385d50bcf4adf9884d6d",
+      "addonSha256": "588f48b1bfcde4c4ce87beba78bb6d46e50a4bfba35acd9688fa7f15a0d3647e"
+    }
+  }
+}
