@@ -11,7 +11,7 @@ QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
 
 Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
 based on the fork's master at `755a3e149`. The overlay pins commit
-`ebe571192c5ef14b754f1f74c89fa98b3390cb9d` and its archive SHA512. It does not
+`8e5fdbbdab3b7f4645b7a6a5b287015df2d67525` and its archive SHA512. It does not
 follow a moving branch head or replace the registry's released port.
 
 ## Code boundary
@@ -262,10 +262,40 @@ preserved `<|turn>` token; and DSpark fit rejects an incompatible drafter with
 a different diagnostic. Training itself completes, including pause/resume and
 adapter inference; its progress-number representation fails the checks.
 The iPhone 17 Pro Gemma runner also aborts with SIGABRT while creating the
-parallel multimodal context. Its Fabric stack reaches graph reservation and
-`ggml_init`; the crash report records a VM allocation failure. The cause is
-not established, and this is not classified as an OOM kill. Its unfinished UI
+parallel multimodal context. The original crash binary resolves `ggml_init+432` to the assertion
+`ctx->mem_buffer != NULL`; the crash report also records a VM allocation
+failure. Scheduler-buffer allocation failure is the immediate cause. The
+reason for the allocation pressure is still under investigation; this is not
+classified as an OOM kill. Its unfinished UI
 runner status is counted as a crash, not a pass or skip. No assertion changed.
+
+The targeted diagnosis reproduces the Qwen3.5 and Gemma differences on Linux
+CPU against the same published versions. Qwen emits the same 64 generated
+tokens and body, but the service omits the baseline's template-prefilled
+`<think>\n`. Gemma samples four tokens in both implementations; its explicit
+grammar override clears the server's template-derived preservation set before
+rendering, dropping `<|turn>`. The baseline keeps a separate rendering set.
+A small reproduction using the vendored JSON library confirms NaN becomes
+`null`, which explains the uncertainty assertions without rerunning training.
+The fit check is present: shared `configure()` throws its loader-formatted
+mismatch before `assessFit` can return its fit-specific diagnostic. The local
+fit probe uses an already-cached incompatible Qwen draft rather than the
+original phone fixture.
+
+Opt-in `QVAC_SERVER_DIAGNOSTICS=1` instrumentation records preparation,
+preservation counts, non-finite progress transport and scheduler allocations.
+Apple memory records include virtual size, resident size and physical
+footprint; crash traces flush directly to stderr despite `verbosity=0`. The
+current pin also relays them to the embedded app log capture; a small C ABI
+probe verifies both enabled and disabled modes.
+The native conformance test and 194 CI contract/trust checks pass. The
+[targeted Apple diagnostic run](https://github.com/tetherto/qvac/actions/runs/49280032226)
+builds the instrumented Mac/iOS slices at native `ae160664a` and compares only the unchanged Gemma
+integration file on Mac against registry LLM 0.77.0 / Fabric 0.36.1. It allocates
+no phones. A prepared device configuration restricts any follow-up to
+`runGemma4Test`; it has not been dispatched. Its [capture-relay build](https://github.com/tetherto/qvac/actions/runs/49281049180)
+uses native `8e5fdbbda`, whose only additional change is the log relay. No compatibility fix or assertion
+change is included, and diagnostic timing is not a performance result.
 
 A [macOS release simulation](https://github.com/tetherto/qvac/actions/runs/49260395720)
 passes on iPhone 16 Pro. Production iOS slicing, loopback Verdaccio and a fresh

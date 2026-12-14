@@ -7,9 +7,9 @@
     "fabricRepository": "https://github.com/tetherto/qvac-fabric-llm.cpp",
     "fabricBranch": "poc/llama-server-service",
     "fabricBase": "755a3e14935a1a07ceed00fe8e06505c8aed9335",
-    "fabricCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+    "fabricCommit": "8e5fdbbdab3b7f4645b7a6a5b287015df2d67525",
     "fabricPortVersion": "12429.1.0",
-    "fabricArchiveSha512": "ff9a914afd4605c16c81eb7692e5d5119d674065e1912dd65145c07e66f3cd14601bce6c4523e4465ae82d80612c26ce4ccff54d54c45253b8b646fd4029ee6f"
+    "fabricArchiveSha512": "ee86b0c85ccd1401aa71baaabfabb44dab56f980454215b4dbd224ba89af7259567c57aba9b5674bc424fbb66588c434d0307c974dba135408b8c9a0c0853ab1"
   },
   "baseline": {
     "llm": "0.77.0",
@@ -1052,6 +1052,36 @@
       "activeOwnedDeviceFarmRuns": 0,
       "privateSignedCaptures": "Retained privately for reproduction",
       "publicPublication": false
+    },
+    "diagnostics": {
+      "date": "2026-12-14",
+      "status": "awaiting-Apple-runtime-traces",
+      "nativeCommit": "ae160664aa3d9bfe90f886cc5bced30cf44ecd1d",
+      "sourceRef": "20a9d0046ecd2074420a46a2bdba1daa4efd33db",
+      "buildAndMacRun": "https://github.com/tetherto/qvac/actions/runs/49280032226",
+      "appleNativeBuildStatus": "passed: Mac arm64, iOS device arm64 and both simulator slices; Fabric owns service, addon imports only",
+      "macRuntimeStatus": "queued",
+      "embeddedCaptureBuild": "https://github.com/tetherto/qvac/actions/runs/49281049180",
+      "embeddedCaptureNativeCommit": "8e5fdbbdab3b7f4645b7a6a5b287015df2d67525",
+      "embeddedCaptureSourceRef": "8c31206e1a78e0450ef365ee43f1c274f342c1c1",
+      "phoneRuns": 0,
+      "runtimeComparisonNativeCommit": "ebe571192c5ef14b754f1f74c89fa98b3390cb9d",
+      "confirmed": [
+        "CPU deterministic Qwen3.5 response differs only by missing prefilled reasoning opener; 64 generated tokens each",
+        "CPU Gemma forced preserved token is sampled but omitted from candidate rendering; four generated tokens each",
+        "Native NaN serializes to JSON null and changes JS uncertainty assertions",
+        "Fit validation rejects correctly but configure emits loader-formatted diagnostic before assessFit-specific handling",
+        "Original iPhone17Pro crash binary maps ggml_init+432 to ctx->mem_buffer != NULL assertion"
+      ],
+      "unresolved": "Why the iPhone17Pro scheduler buffer allocation fails: runtime allocation sizes, lifetime overlap and Apple process-memory trace pending",
+      "checks": {
+        "nativeConformance": "passed",
+        "ciContractAndTrust": {
+          "passed": 194,
+          "failed": 0
+        }
+      },
+      "performanceVerdict": "not measured; diagnostics only"
     }
   }
 }
