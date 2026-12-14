@@ -1134,21 +1134,42 @@
       "nextMemoryProbe": "Record applicable VM limits/ranges and allocator retained space at failed mapping; use a controlled retry/cache-release experiment, rather than assuming physical OOM or sampler causality."
     },
     "parityFixes": {
-      "status": "local checks passed; Apple verification in CI",
+      "status": "local parity checks passed and targeted iPhone Gemma passed; Mac runtime queued",
       "nativeCommit": "80c419cc7de58c8bf28b5ef0846b9b3957302a88",
-      "qvacAppleRef": "6f5a60f22",
+      "qvacAppleRef": "6f5a60f22190484f5f88f2bdd0c1dcfafa992f92",
       "appleCI": "https://github.com/tetherto/qvac/actions/runs/49302299447",
-      "phoneRuns": 0,
+      "nativeAppleBuild": "passed on Mac arm64, iOS arm64 and both iOS simulator slices",
+      "phoneRun": "https://github.com/tetherto/qvac/actions/runs/49305546344",
+      "phoneRuns": 1,
       "localChecks": [
         "Qwen3.5 reasoning opener and 64 generated tokens",
         "Gemma control token and four generated tokens",
-        "native conformance and immediate load/unload",
+        "fresh Bare consumer uses the exact pinned CPU Fabric carrier and matches published Qwen and Gemma response bytes and token counts",
+        "native conformance and ten immediate load/unload repetitions",
         "forced scheduler allocation failure returns a model-load error",
         "draft mismatch matches the baseline InvalidArgument message",
-        "GPU training emits baseline NaN and reloads the saved adapter",
-        "generated Gemma runner rejects a fatal load error despite passing partial counts"
+        "GPU training matches baseline NaN, 24 progress events, terminal stats and reload of the saved adapter",
+        "vision probe matches baseline elephant recognition and two generated tokens",
+        "generated Gemma runner rejects a fatal load error despite passing partial counts",
+        "final Bare packages recognize the baseline image with two generated tokens and report 13 vision tiles"
       ],
-      "memoryConstraint": "unresolved; validate LLM-first load and graceful scheduler failure on iOS"
+      "memoryConstraint": "exact original iPhone VM limit and contribution of each baseline-derived change remain unknown; prior failure scenario passes on the one targeted iPhone 17 Pro",
+      "macRuntime": "queued for Mac arm64 Metal runner",
+      "phoneResult": {
+        "status": "passed",
+        "device": "Apple iPhone 17 Pro",
+        "runner": "runGemma4Test",
+        "topLevelTests": 6,
+        "passingAssertions": 37,
+        "schedulerAllocations": 30,
+        "schedulerFrees": 30,
+        "schedulerDenials": 0,
+        "crashed": false,
+        "modelMappingFailure": false,
+        "unmeteredJobs": 1,
+        "meteredJobs": 0,
+        "deviceFarmTotalSeconds": 900
+      }
     }
   }
 }

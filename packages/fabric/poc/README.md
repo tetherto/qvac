@@ -341,8 +341,9 @@ including preparation/collection, was 960 seconds.
 **The green workflow is not a capability pass.** Raw TAP completes only two
 text tests / 12 assertions. The first multimodal/sliding-window load then fails
 mapping the 3,462,678,272-byte LLM file: `mmap failed: Cannot allocate memory`.
-Four unhandled-rejection messages follow, with no final TAP summary. The UI
-runner nevertheless reports passed, and Device Farm/CI follow that result.
+Four unhandled-rejection messages follow before the other four Gemma tests
+complete. The UI runner nevertheless reports passed, and Device Farm and CI
+follow that result.
 The package runtime records fatal rejections but enforces failure only on
 `beforeExit`; that does not provide a reliable completion/failure gate for the
 persistent mobile worklet. Fatal errors and incomplete TAP must fail validation.
@@ -374,18 +375,33 @@ metrics and the fit-specific draft mismatch error. It also restores the
 baseline’s backend sampling default and LLM-first multimodal load order.
 A scheduler metadata allocation failure now returns through graph reservation
 as a model load error. A Linux probe that forces the exact scheduler allocation
-to fail verifies the error path. The remaining iPhone VM constraint and actual
-device behavior require validation. The mobile runner now checks captured
+to fail verifies the error path. The exact iPhone VM allocation constraint
+remains undetermined. The mobile runner now checks captured
 fatal errors before reporting its result. A Bare probe verifies that the
 generated Gemma runner rejects a native load failure even when the framework
 returns passing partial counts. An incompatible DSpark draft returns the same
 error class and message as the published baseline. In the local GPU training
 comparison, both versions emit the first loss uncertainty as NaN, complete
-training and reload the saved adapter for inference.
+training and reload the saved adapter for inference. A fresh local Bare
+consumer with the rebuilt addon and exact pinned CPU Fabric release carrier
+matches the published Qwen and Gemma response bytes, prompt tokens and
+generated tokens.
 
 The [targeted Apple parity CI](https://github.com/tetherto/qvac/actions/runs/49302299447)
-compares the unchanged Gemma suite on Mac and builds the iOS device and
-simulator payloads.
+built the Fabric provider and thin addon on Mac arm64, iOS arm64 and both
+iOS simulator slices. The iOS device addon job passed on retry after a vcpkg
+checkout error. The unchanged Gemma runtime comparison on Mac is queued for
+a Metal runner. Six post-strip iOS payloads passed independent symbol checks.
+
+The [targeted iPhone 17 Pro run](https://github.com/tetherto/qvac/actions/runs/49305546344)
+uses those artifacts and selects only `runGemma4Test`. Raw phone logs
+match the published baseline with six completed tests and 37 passing
+assertions, including the image checkpoint and parallel multimodal cases.
+All 30 scheduler allocations succeeded and were freed. There was no crash
+or model mapping failure. One unmetered run completed in 900 seconds,
+including Device Farm preparation and collection. This verifies the
+regression scenario on one phone. It does not establish the exact earlier
+VM limit or performance parity.
 
 A [macOS release simulation](https://github.com/tetherto/qvac/actions/runs/49260395720)
 passes on iPhone 16 Pro. Production iOS slicing, loopback Verdaccio and a fresh
