@@ -3,16 +3,26 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-test('the checked-in release lock matches both real workspace manifests', async () => {
-  const { validateReleaseLock } = await import('./release-dependencies.mjs')
-  const root = fileURLToPath(new URL('../../../', import.meta.url))
-  const read = (name) =>
-    JSON.parse(readFileSync(new URL('./release-dependencies/' + name, import.meta.url), 'utf8'))
+const read = (name) =>
+  JSON.parse(readFileSync(new URL('./release-dependencies/' + name, import.meta.url), 'utf8'))
+
+test('the nested worker can resolve undeclared and optional imports from the release root', () => {
+  const { packages } = read('package-lock.json')
+  const { dependencies } = read('package.json')
+  for (const name of ['hypercore-crypto', 'quickbit-native', 'simdle-native']) {
+    const entry = packages['node_modules/' + name]
+    assert.match(dependencies[name] || '', /^\d+\.\d+\.\d+$/, name)
+    assert.equal(entry.version, dependencies[name])
+    assert.ok(!entry.optional && !entry.devOptional && !entry.link)
+  }
+})
+
+test('the checked-in release lock resolves the local inference workspace', async () => {
+  const { validateLockedPackages } = await import('./release-dependencies.mjs')
   const manifest = read('package.json')
   const lock = read('package-lock.json')
-  validateReleaseLock(root, manifest, lock)
+  validateLockedPackages(manifest, lock)
   for (const path of [
     'node_modules/@qvac/inference',
     'packages/sdk/node_modules/@qvac/inference',
@@ -20,20 +30,12 @@ test('the checked-in release lock matches both real workspace manifests', async 
   ]) {
     const shadowed = structuredClone(lock)
     shadowed.packages[path] = { version: lock.packages['packages/inference'].version }
-    assert.throws(() => validateReleaseLock(root, manifest, shadowed), /local inference workspace/)
-  }
-  for (const workspace of ['packages/sdk', 'packages/inference']) {
-    const stale = structuredClone(lock)
-    stale.packages[workspace].version += '-stale'
-    assert.throws(() => validateReleaseLock(root, manifest, stale), /manifest drift.*version/)
+    assert.throws(() => validateLockedPackages(manifest, shadowed), /local inference workspace/)
   }
 })
 
 test('Apple runtimes must survive omission of optional dependencies across both workspaces', async () => {
-  const { validateReleaseLock, appleDependencies } = await import('./release-dependencies.mjs')
-  const root = fileURLToPath(new URL('../../../', import.meta.url))
-  const read = (name) =>
-    JSON.parse(readFileSync(new URL('./release-dependencies/' + name, import.meta.url), 'utf8'))
+  const { validateLockedPackages, appleDependencies } = await import('./release-dependencies.mjs')
   const manifest = read('package.json')
   const lock = read('package-lock.json')
   const fabric = 'node_modules/@qvac/fabric'
@@ -46,18 +48,19 @@ test('Apple runtimes must survive omission of optional dependencies across both 
     const path = fabric + suffix
     assert.equal(required['@qvac/fabric' + suffix], version)
     const saved = lock.packages[path]
-    for (const invalid of [undefined, { ...saved, optional: true }, { ...saved, version: '0.0.0' }]) {
+    for (const invalid of [
+      undefined,
+      { ...saved, optional: true },
+      { ...saved, version: '0.0.0' }
+    ]) {
       if (invalid) lock.packages[path] = invalid
       else delete lock.packages[path]
-      assert.throws(
-        () => validateReleaseLock(root, manifest, lock),
-        /Apple dependency|native version/
-      )
+      assert.throws(() => validateLockedPackages(manifest, lock), /Apple dependency|native version/)
     }
     lock.packages[path] = saved
   }
   lock.packages[nested] = { ...lock.packages[fabric], version: '0.0.0' }
-  assert.throws(() => validateReleaseLock(root, manifest, lock), /native version/)
+  assert.throws(() => validateLockedPackages(manifest, lock), /native version/)
 })
 
 test('each locked esbuild gets its own matching binaries without running install scripts', async () => {
@@ -145,6 +148,14 @@ test('release dependency lock accepts the canonical manifests and rejects depend
       }
     }
     validateReleaseLock(root, manifest, lock)
+    for (const workspace of ['packages/sdk', 'packages/inference']) {
+      const stale = structuredClone(lock)
+      stale.packages[workspace].version += '-stale'
+      assert.throws(
+        () => validateReleaseLock(root, manifest, stale),
+        /manifest drift.*version.*npm@11\.20\.0 .*release-dependencies\.mjs refresh/
+      )
+    }
     const changed = structuredClone(lock)
     changed.packages['packages/sdk'].dependencies.example = '^2.0.0'
     assert.throws(() => validateReleaseLock(root, manifest, changed), /manifest|refresh/)

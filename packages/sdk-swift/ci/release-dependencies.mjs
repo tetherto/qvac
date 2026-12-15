@@ -97,20 +97,15 @@ export function appleDependencies(lock) {
   return required
 }
 
+const refreshCommand =
+  'npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh'
+
 export function validateReleaseLock(directory, manifest, lock, readManifest = read) {
-  assert.equal(lock.lockfileVersion, 3, 'release lock must use lockfileVersion 3')
   assert.equal(
     canonical(manifest.overrides || {}),
     canonical(releaseOverrides(readManifest(join(directory, 'packages/sdk/package.json')))),
-    'release override manifest drift; refresh the lock'
+    `release override manifest drift. Run ${refreshCommand}`
   )
-  for (const field of ['name', 'version', 'dependencies', 'workspaces']) {
-    assert.equal(
-      canonical(lock.packages[''][field] || (field === 'dependencies' ? {} : undefined)),
-      canonical(manifest[field] || (field === 'dependencies' ? {} : undefined)),
-      'release root manifest drift; refresh the lock'
-    )
-  }
   for (const workspace of workspaces) {
     const source = readManifest(join(directory, workspace, 'package.json'))
     const pinned = lock.packages[workspace]
@@ -119,9 +114,23 @@ export function validateReleaseLock(directory, manifest, lock, readManifest = re
       assert.equal(
         canonical(source[field]),
         canonical(pinned[field]),
-        `${workspace} manifest drift; refresh the release lock (${field})`
+        `${workspace} manifest drift (${field}). Run ${refreshCommand}`
       )
     }
+  }
+  validateLockedPackages(manifest, lock)
+}
+
+// Ordinary PRs check the snapshot itself. Only release checks compare it
+// with the current SDK and inference workspace manifests.
+export function validateLockedPackages(manifest, lock) {
+  assert.equal(lock.lockfileVersion, 3, 'release lock must use lockfileVersion 3')
+  for (const field of ['name', 'version', 'dependencies', 'workspaces']) {
+    assert.equal(
+      canonical(lock.packages[''][field] || (field === 'dependencies' ? {} : undefined)),
+      canonical(manifest[field] || (field === 'dependencies' ? {} : undefined)),
+      `release root manifest drift. Run ${refreshCommand}`
+    )
   }
   // The worker must resolve the inference build from this commit. An
   // incompatible SDK range can make npm install a nearer registry copy.
@@ -218,13 +227,27 @@ function refresh() {
       version: '0.0.0',
       private: true,
       workspaces,
-      dependencies: {},
+      dependencies: {
+        // hyperdrive 13.3.4 imports this without declaring it. A nested
+        // install cannot resolve another package's private copy.
+        'hypercore-crypto': '3.7.0',
+        // Bare traverses both native imports even though the universal
+        // wrappers mark them optional and have JS fallbacks.
+        'quickbit-native': '2.4.9',
+        'simdle-native': '1.3.10'
+      },
       overrides
     }
     write(join(scratch, 'package.json'), manifest)
+    // Keep every compatible resolution from the reviewed lock, including
+    // versions deliberately pinned below the newest in-range release.
+    copyFileSync(
+      join(here, 'release-dependencies/package-lock.json'),
+      join(scratch, 'package-lock.json')
+    )
     npm(['install', '--package-lock-only', '--install-strategy=nested'], scratch)
     const initial = read(join(scratch, 'package-lock.json'))
-    manifest.dependencies = appleDependencies(initial)
+    Object.assign(manifest.dependencies, appleDependencies(initial))
     // Optional packages are omitted during the cross-architecture install. These
     // binaries are explicit so either macOS runner architecture can execute tsx.
     const esbuildVersions = new Set(
@@ -256,8 +279,8 @@ function refresh() {
   }
 }
 
-// CI's workspace, published and train installs rewrite package.json before
-// verify:deps. Compare the four files from the same checked-out commit.
+// CI installs can rewrite package.json before the publication checks.
+// Compare the four files from the same checked-out commit.
 function checkCommittedLock() {
   const committed = (path) =>
     JSON.parse(

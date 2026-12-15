@@ -22,6 +22,44 @@ function requireOrder(section, ...patterns) {
   }
 }
 
+test('Swift release PR checks stop after the local consumer test', () => {
+  assert.match(
+    source,
+    /^  pull_request:\n[\s\S]*?packages\/sdk-swift\/ci\/release-dependencies\/\*\*/m
+  )
+  const build = job('build')
+  assert.match(
+    build,
+    /GH_TOKEN: \$\{\{ github.event_name != 'pull_request' && github.token \|\| '' \}\}/
+  )
+  assert.match(
+    build,
+    /if \[\[ "\$GITHUB_EVENT_NAME" == "pull_request" \]\]; then[\s\S]*?done=false[\s\S]*?else\n +node .*release-artifacts\.mjs check/
+  )
+  assert.match(
+    build,
+    /id: upload\n +if: github.event_name != 'pull_request' && steps.published.outputs.done == 'false'/
+  )
+  assert.match(
+    job('publish'),
+    /^    if: github.event_name != 'pull_request' && needs.build.result == 'success'/m
+  )
+})
+
+test('only release checks require the SDK and inference manifests to match the Swift lock', () => {
+  const { targets } = JSON.parse(
+    readFileSync(new URL('../../../packages/sdk/project.json', import.meta.url))
+  )
+  const check = 'node packages/sdk-swift/ci/release-dependencies.mjs check'
+  assert.ok(!targets['verify:deps'].options.commands.includes(check))
+  assert.equal(targets['publish:pre'].options.command, check)
+  assert.ok(
+    readFileSync(new URL('../../workflows/release-train.yml', import.meta.url), 'utf8').includes(
+      'run: ' + check
+    )
+  )
+})
+
 test('Swift build and tests cannot publish or request OIDC; only tested artifacts reach the protected publisher', () => {
   const build = job('build')
   const publish = job('publish')

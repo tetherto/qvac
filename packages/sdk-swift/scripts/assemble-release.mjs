@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { manifestPath, packageRoot } from './manifest.mjs'
+import { isNativeArchive } from '../ci/native-archive.mjs'
 
 const { values: options } = parseArgs({
   options: {
@@ -31,6 +32,20 @@ const repoRoot = path.resolve(packageRoot, '..', '..')
 const { profiles, artifacts } = JSON.parse(
   await readFile(path.join(packageRoot, 'build', 'profiles', 'manifest.json'), 'utf8')
 )
+for (const [name, { file }] of Object.entries(artifacts)) {
+  if (!isNativeArchive(file) || file !== `${name}.xcframework.zip`) {
+    throw new Error('Invalid native artifact name')
+  }
+}
+for (const { framework, addons } of Object.values(profiles)) {
+  if (
+    ![framework, ...addons].every(
+      (name) => typeof name === 'string' && Object.hasOwn(artifacts, name)
+    )
+  ) {
+    throw new Error('Unknown native artifact in worker profile')
+  }
+}
 
 const MARKER = '// Worker profiles of this release.'
 const SWIFT_PLATFORMS = { ios: '.iOS', macos: '.macOS' }
@@ -73,9 +88,6 @@ for (const [name, { file, checksum }] of Object.entries(artifacts)) {
   if (options['local-artifacts']) {
     // Test the same archives before they are public. This variant is never
     // published; the final package keeps its GitHub asset URLs and checksums.
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || file !== `${name}.xcframework.zip`) {
-      throw new Error('Invalid native artifact name')
-    }
     const archive = path.join(packageRoot, 'build', 'profiles', file)
     if (
       createHash('sha256')

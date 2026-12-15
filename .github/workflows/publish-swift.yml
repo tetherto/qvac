@@ -4,6 +4,18 @@ name: Publish SDK Swift
 # attest the package and checksum list and attach the verified release files.
 # Run from that SDK tag: the consumer repository verifies its exact source SHA.
 on:
+  # Exercise the actual macOS release build without a tag, upload or approval.
+  pull_request:
+    paths:
+      - '.github/workflows/publish-swift.yml'
+      - 'packages/sdk-swift/ci/release-dependencies/**'
+      - 'packages/sdk-swift/ci/release-dependencies.mjs'
+      - 'packages/sdk-swift/ci/release-artifacts.mjs'
+      - 'packages/sdk-swift/ci/native-archive.mjs'
+      - 'packages/sdk-swift/Package.resolved'
+      - 'packages/sdk-swift/scripts/assemble-release.mjs'
+      - 'packages/sdk-swift/scripts/build-profiles.mjs'
+      - 'packages/sdk-swift/scripts/check-release-consumer.mjs'
   workflow_dispatch:
     inputs:
       version:
@@ -21,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-swift-${{ inputs.version }}
+  group: publish-swift-${{ inputs.version || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -46,12 +58,22 @@ jobs:
         with:
           node-version: 22
 
-      - name: Verify the source and existing publication
+      - name: Select the PR build version or verify the release source
         id: published
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
           VERSION: ${{ inputs.version }}
-        run: node packages/sdk-swift/ci/release-artifacts.mjs check
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            VERSION=$(node -p "require('./packages/sdk/package.json').version")
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          else
+            node packages/sdk-swift/ci/release-artifacts.mjs check
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         if: steps.published.outputs.done == 'false'
@@ -89,7 +111,7 @@ jobs:
         working-directory: packages/sdk-swift
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.published.outputs.version }}
         run: |
           set -euo pipefail
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/sdk-v$VERSION"
@@ -105,7 +127,7 @@ jobs:
         working-directory: packages/sdk-swift
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.published.outputs.version }}
         run: |
           set -euo pipefail
           node scripts/check-release-consumer.mjs --package "file://$PWD/build/consumer-package" --version "$VERSION" --local
@@ -113,7 +135,7 @@ jobs:
 
       - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         id: upload
-        if: steps.published.outputs.done == 'false'
+        if: github.event_name != 'pull_request' && steps.published.outputs.done == 'false'
         with:
           name: swift-package-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: packages/sdk-swift/build/release/
@@ -123,7 +145,7 @@ jobs:
   publish:
     name: Attach the verified Swift package
     needs: build
-    if: needs.build.result == 'success' && needs.build.outputs.done == 'false'
+    if: github.event_name != 'pull_request' && needs.build.result == 'success' && needs.build.outputs.done == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: swift

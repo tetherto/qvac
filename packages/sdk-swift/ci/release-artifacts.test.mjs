@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -13,6 +21,57 @@ const consumer = 'tetherto/qvac-sdk-swift'
 const merged = 'b'.repeat(40)
 const head = 'c'.repeat(40)
 const trailer = `Source: tetherto/qvac@${source}`
+
+test('both assembly modes accept versioned addons and reject mismatched archive names', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'swift-assembly-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const swift = join(root, 'packages/sdk-swift')
+  for (const dir of ['scripts', 'ci', 'Sources', 'Tests', 'release', 'build/profiles', '../sdk']) {
+    mkdirSync(join(swift, dir), { recursive: true })
+  }
+  for (const path of [
+    'scripts/assemble-release.mjs',
+    'scripts/manifest.mjs',
+    'ci/native-archive.mjs'
+  ]) {
+    copyFileSync(new URL('../' + path, import.meta.url), join(swift, path))
+  }
+  for (const path of ['Package.swift', 'release/README.md', '../sdk/NOTICE', '../../LICENSE']) {
+    writeFileSync(join(swift, path), '')
+  }
+  const name = 'bare-tcp.2.6.1'
+  const file = name + '.xcframework.zip'
+  writeFileSync(join(swift, 'build/profiles', file), 'corrupt archive')
+  const assemble = (archive, ...args) => {
+    const artifacts = { [name]: { file: archive, checksum: '0'.repeat(64) } }
+    writeFileSync(
+      join(swift, 'build/profiles/manifest.json'),
+      JSON.stringify({ profiles: {}, artifacts })
+    )
+    return spawnSync(
+      process.execPath,
+      [
+        'scripts/assemble-release.mjs',
+        '--base-url',
+        'https://example.org',
+        '--out',
+        'out',
+        ...args
+      ],
+      { cwd: swift, encoding: 'utf8' }
+    )
+  }
+  const result = assemble(file)
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(
+    readFileSync(join(swift, 'out/Package.swift'), 'utf8').includes('https://example.org/' + file)
+  )
+  // Local staging must reach checksum verification before attempting extraction.
+  assert.match(assemble(file, '--local-artifacts').stderr, /Invalid native artifact checksum/)
+  for (const args of [[], ['--local-artifacts']]) {
+    assert.match(assemble('other.xcframework.zip', ...args).stderr, /Invalid native artifact name/)
+  }
+})
 
 test('consumer tag identifies the merged release PR and its original head trailer', async () => {
   const { verifyConsumerTag } = await import('./release-artifacts.mjs')
@@ -76,7 +135,10 @@ test('a changed native asset and matching replacement checksum list cannot pass 
     retry()
     assert.deepEqual(new Set(verified), new Set(names.slice(-2)))
     const changed = 'f'.repeat(64)
-    const list = readFileSync(join(directory, sums), 'utf8').replace(manifest.files[names[0]], changed)
+    const list = readFileSync(join(directory, sums), 'utf8').replace(
+      manifest.files[names[0]],
+      changed
+    )
     writeFileSync(join(directory, sums), list)
     manifest.files[names[0]] = changed
     manifest.files[sums] = createHash('sha256').update(list).digest('hex')
@@ -90,7 +152,11 @@ function artifacts(dir) {
   const names = ['All', 'Assistant', 'LLM', 'Speech', 'Vision', 'Media', 'Robotics'].map(
     (name) => `QvacWorker${name}.xcframework.zip`
   )
-  names.push(`qvac-sdk-swift-${version}.zip`, `qvac-sdk-swift-${version}-SHA256SUMS`)
+  names.push(
+    'bare-tcp.2.6.1.xcframework.zip',
+    `qvac-sdk-swift-${version}.zip`,
+    `qvac-sdk-swift-${version}-SHA256SUMS`
+  )
   const manifest = {
     version,
     source,
@@ -138,6 +204,11 @@ test('publication verifies every file before allowing uploads and rejects change
   try {
     const { names, manifest } = artifacts(dir)
     validateArtifacts(dir, manifest, version, source)
+    for (const name of ['../escape', 'a/b', 'a\\b', '-flag', '.hidden', 'a..b', 'a b', 'a\nb']) {
+      const invalid = structuredClone(manifest)
+      invalid.files[name + '.xcframework.zip'] = manifest.files[names[0]]
+      assert.throws(() => validateArtifacts(dir, invalid, version, source), /invalid asset name/)
+    }
     const existing = [{ name: names[0], digest: 'sha256:' + manifest.files[names[0]] }]
     const missing = planPublication(manifest, existing)
     assert.deepEqual(new Set(missing), new Set(names.slice(1)))

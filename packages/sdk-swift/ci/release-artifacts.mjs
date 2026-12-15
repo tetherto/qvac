@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { isNativeArchive } from './native-archive.mjs'
 
 const workers = ['All', 'Assistant', 'LLM', 'Speech', 'Vision', 'Media', 'Robotics'].map(
   (name) => `QvacWorker${name}.xcframework.zip`
@@ -67,7 +68,7 @@ function namesOf(manifest) {
     assert.ok(
       name === packageName(manifest.version) ||
         name === sumsName(manifest.version) ||
-        /^[A-Za-z][A-Za-z0-9_]*\.xcframework\.zip$/.test(name),
+        isNativeArchive(name),
       'invalid asset name'
     )
     assert.match(manifest.files[name], /^[0-9a-f]{64}$/, 'invalid asset digest')

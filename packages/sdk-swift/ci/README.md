@@ -1,6 +1,6 @@
 # Swift source release preparation
 
-`publish-swift.yml` runs from an existing `sdk-v<version>` tag. Its macOS build
+`publish-swift.yml` verifies the `sdk-v<version>` tag for a release. Its macOS build
 job has read-only repository access and no publishing environment or OIDC
 permission. It compiles the SDK and inference sources from that commit,
 generates the client, builds native profiles, and links an iOS/macOS consumer
@@ -8,7 +8,10 @@ against the archives staged locally. The final package uses the corresponding
 GitHub release URLs; its source and native archive checksums are the same ones
 used by the local consumer.
 
-Only after that test passes does the build upload a workflow artifact. The
+PRs that change the Swift release workflow, its build scripts or its locks
+run the same macOS build and local consumer test. They stop before any upload.
+
+For releases, the build uploads a workflow artifact after the test passes. The
 separate publisher requires approval of the `swift` environment. It checks
 the artifact's ID, run, source and digest, verifies all files and existing
 public assets, attests the final package and checksum list together, then
@@ -24,22 +27,24 @@ disabled. Refresh scans both workspace trees for native hosts, including
 transitive Fabric. The lock check requires matching, non-optional root packages
 for iOS and both macOS architectures, plus Fabric itself. It also requires
 the SDK to resolve the local inference workspace built from the tag. The install
-includes macOS binaries for every locked esbuild version. Bundling never
-installs missing packages.
+includes macOS binaries for every locked esbuild version. The root pins
+`hypercore-crypto` so the nested `hyperdrive` install can resolve it. It also
+pins `quickbit-native` and `simdle-native` because Bare follows their imports
+even when a JavaScript fallback exists. Bundling never installs missing packages.
 `--force` permits the explicitly selected iOS and both macOS architectures,
 while optional platform downloads remain omitted. Integrity checks remain on.
 
-Refresh the lock in the same reviewed change as an SDK/inference version or
-dependency change, from the repository root:
+Refresh the lock from the repository root when preparing the SDK release PR,
+after the SDK and inference versions and dependencies are final.
 
 ```sh
 npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh
 ```
 
-Refresh reads package metadata and writes the lock without building or publishing.
-Review the generated manifest and lock, including the native package versions.
-The SDK's `verify:deps` target and Swift release trains compare the committed
-lock with the committed SDK and inference manifests before publishing or tagging.
+Refresh starts from the committed lock to preserve compatible resolutions.
+Review and commit the generated manifest and lock, including the native package
+versions. The SDK's `publish:pre` target and Swift release trains compare them
+with the committed SDK and inference manifests before publishing or tagging.
 To check a local commit offline, use
 `node packages/sdk-swift/ci/release-dependencies.mjs check`. This reads `HEAD`
 because CI installs can rewrite working copies of the manifests. Release-time
@@ -48,8 +53,7 @@ installation also checks the files on disk.
 The consumer uses the revisions in `../Package.resolved` as direct requirements,
 checks the complete resolved graph against those pins, and disables automatic
 resolution for both builds. Refresh that file in a reviewed dependency change,
-never as a fallback in the release workflow. Public package version ranges are
-unchanged; the pins freeze this release's build/test inputs.
+never as a fallback in the release workflow.
 
 ## Interrupted publication
 
@@ -66,8 +70,7 @@ A retry verifies the source and signer of both the package ZIP and checksum
 list before trusting the native asset digests. If the consumer tag exists,
 it must point to the merged commit of the same-repository `release/<version>`
 PR into `main`. Its original PR head must have exactly one matching `Source`
-trailer. The merge message need not carry that trailer. An SDK tag cut before
-these workflow changes still uses its original workflow.
+trailer. The merge message need not carry that trailer.
 
 Reusable callers must grant `actions: read` for artifact metadata verification,
 as well as the publisher's `contents: write`, `id-token: write` and
