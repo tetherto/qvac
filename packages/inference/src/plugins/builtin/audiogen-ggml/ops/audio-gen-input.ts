@@ -27,10 +27,12 @@ export type AudioGenAudioInputName = 'referenceAudio' | 'sourceAudio'
  * - `base64` inputs (client `Buffer`/`Uint8Array`) must already be raw
  *   interleaved stereo 48 kHz Float32 LE PCM; they are handed over as-is
  *   (a copy is made only when the bytes are not 4-byte aligned).
- * - `filePath` inputs with a decodable extension (`.wav`, `.mp3`, `.m4a`,
- *   `.ogg`, `.flac`, `.aac`) are decoded through the SDK's FFmpeg decoder to
- *   48 kHz mono float PCM and duplicated onto both channels. Any other
- *   extension is streamed in as raw interleaved stereo 48 kHz Float32 LE PCM.
+ * - `filePath` inputs with an extension in `FORMATS_NEEDING_DECODE` (`.wav`,
+ *   `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.webm`, `.mp4`, `.opus` and the
+ *   other recording formats listed there) are decoded through the SDK's
+ *   FFmpeg decoder to 48 kHz mono float PCM and duplicated onto both
+ *   channels. Any other extension is streamed in as raw interleaved stereo
+ *   48 kHz Float32 LE PCM.
  *
  * Every path is bounded by `AUDIOGEN_INPUT_MAX_SECONDS` and rejects
  * non-finite samples, so malformed or oversized input fails with
