@@ -181,7 +181,7 @@ export const llmConfigBaseSchema = z.object({
     .string()
     .optional()
     .describe(
-      'KV-cache value quantization type; quantizing the value cache requires flash attention. Unset selects a backend-safe default.'
+      'KV-cache value quantization type (`f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `f8_e4m3`, …); quantizing the value cache requires flash attention. Unset selects a backend-safe default. `f8_e4m3` has GPU kernels only on CUDA.'
     ),
   mainGpu: z
     .union([z.number().int().min(0), z.enum(['integrated', 'dedicated'])])
@@ -394,7 +394,7 @@ export const llmConfigBaseSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Run part of the vision encoder FFN through a Core ML sidecar on macOS arm64 and iOS: Qwen3.5-2B and 4B projectors, for images of 256 or more patches. The programs are compiled into `coremlFfnCache`. Other projectors and builds keep the normal FFN. Multimodal models only. Default false.'
+      'Run part of the vision encoder FFN through a Core ML sidecar on macOS arm64 and iOS: Qwen3.5-2B and 4B projectors, for images of 256 or more patches. The programs are compiled into `coremlFfnCache`. Other projectors and builds keep the normal FFN, with a warning. Multimodal models only. Default false.'
     ),
   fit: z
     .boolean()
@@ -468,7 +468,7 @@ export const llmConfigBaseSchema = z.object({
     .max(64)
     .optional()
     .describe(
-      "Lattice drafters only (DFlash2, DSpine and LiliCorr drafts): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `specDraftLongCost`. 0 (default) keeps the whole draft; otherwise at least `specDraftNMin`. Greedy drafts only. A nonzero value requires `specType` `'draft-dflash'` or `'auto'`, and a draft that is not a lattice drafter fails the load."
+      "Lattice drafters only (DFlash2, DSpine and LiliCorr drafts): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `specDraftLongCost`. 0 (default) keeps the whole draft; otherwise at least `specDraftNMin`. Greedy drafts only. A nonzero value requires `specType` `'draft-dflash'`, or `'auto'` detecting a DFlash-family draft (the model fit check rejects an MTP head too), and fails the load whenever speculation cannot be set up, such as for a draft that is not a lattice drafter."
     ),
   specDraftLongCost: z
     .number()
