@@ -198,7 +198,9 @@ A transcription yields `.text`, or `.segment` when it asks for `metadata`, and
 `.vad` and `.endOfTurn` when it asks for VAD events or a Parakeet streaming
 config. A synthesis takes text, such as a completion's tokens, and yields each
 audio frame, the final `done` frame included. `stats` holds the last stats the
-worker sent, `close()` stops both directions, and a session can be iterated once.
+worker sent, and a session can be iterated once. `close()` stops both directions,
+as does leaving the loop early, so a later `write` throws. A loop whose task is
+cancelled throws `CancellationError`.
 
 ## Cancelling, deadlines and caches
 

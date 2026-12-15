@@ -17,6 +17,13 @@ the exported inference surface rather than maintaining an independent schema.
 Read the current source before documenting defaults; configuration fields and
 defaults are intentionally not duplicated here.
 
+Every request and configuration object rejects a key its schema does not
+declare, with `REQUEST_VALIDATION_FAILED` (50010). That covers `modelConfig`,
+model sources and the runtime config's `deviceDefaults`; keys are camelCase.
+A model constant is a valid model source anywhere one is accepted.
+`test/request-schemas-strict.test.ts` fails for a request object that strips
+unknown keys, and for a model constant the model source schema refuses.
+
 The diffusion addon selects the performance profile. See the
 [diffusion config schema](../src/schemas/sdcpp-config.ts) for defaults and
 overrides and the [video generation guide](../../sdk/docs/users/ai-capabilities/video-generation.mdx#performance-profiles)

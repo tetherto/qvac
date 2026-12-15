@@ -22,7 +22,7 @@ import {
   type VideoStreamResponse,
   type VideoStats
 } from '@/schemas/sdcpp-config'
-import type { TrackedRequest } from '@/schemas/request-base'
+import { requestParams, type TrackedRequest } from '@/schemas/request-base'
 
 interface ResponseWithStats {
   stats?: VideoRuntimeStats
@@ -44,8 +44,8 @@ export function markMoeCapableVideoModel(model: VideoStableDiffusion) {
   moeCapableVideoModels.add(model)
 }
 
-function parseVideoRequest(schema: z.ZodType, request: VideoRequest) {
-  const result = schema.safeParse(request)
+function parseVideoRequest(schema: z.ZodType, request: VideoRequest & TrackedRequest) {
+  const result = schema.safeParse(requestParams(request))
   if (!result.success) {
     throw new PluginRequestValidationFailedError('videoStream', formatZodError(result.error))
   }

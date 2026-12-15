@@ -43,7 +43,7 @@ export const sessionUsageSchema = z.object({
 })
 
 export const getSessionUsageRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('getSessionUsage')
   })
   .extend(sessionScopedRequestSchema.shape)

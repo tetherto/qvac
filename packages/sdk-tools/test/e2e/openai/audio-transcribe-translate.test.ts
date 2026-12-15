@@ -21,6 +21,42 @@ const TIMED_SEGMENTS: TranscribeSegment[] = [
   { id: 1, startMs: 1_250, endMs: 2_500, text: ' world', append: true }
 ]
 
+// MOSS-Transcribe-Diarize and Parakeet speaker attribution trim every segment.
+const TRIMMED_SEGMENTS_BY_MODEL: Record<string, TranscribeSegment[]> = {
+  'sdk-moss-transcription': [
+    {
+      id: 0,
+      startMs: 0,
+      endMs: 3_200,
+      text: 'And so, my fellow Americans,',
+      append: false,
+      speakerId: 0,
+      speaker: 'S01'
+    },
+    {
+      id: 1,
+      startMs: 3_200,
+      endMs: 7_600,
+      text: 'ask not what your country can do for you,',
+      append: true,
+      speakerId: 0,
+      speaker: 'S01'
+    }
+  ],
+  'sdk-parakeet-transcription': [
+    { id: 0, startMs: 0, endMs: 1_000, text: 'Good morning.', append: true, speakerId: 0 },
+    {
+      id: 1,
+      startMs: 1_000,
+      endMs: 2_500,
+      text: 'Morning, how are you?',
+      append: true,
+      speakerId: 1,
+      startsWord: true
+    }
+  ]
+}
+
 const AUDIO_CONFIG = {
   serve: {
     models: {
@@ -56,7 +92,10 @@ const AUDIO_CONFIG = {
 function makeTranscribeOverride(calls: TranscribeClientParams[]) {
   function transcribeOverride(opts: TranscribeClientParams) {
     calls.push(opts)
-    const value = opts.metadata === true ? TIMED_SEGMENTS : 'Hello world'
+    const value =
+      opts.metadata === true
+        ? (TRIMMED_SEGMENTS_BY_MODEL[opts.modelId] ?? TIMED_SEGMENTS)
+        : 'Hello world'
     const promise = Promise.resolve(value) as Promise<string | TranscribeSegment[]> & {
       requestId: string
     }
@@ -448,6 +487,45 @@ describe('serve: MOSS transcription', () => {
     assert.equal(res.json().segments.length, 2)
   })
 
+  it('spaces trimmed segments in verbose JSON text and keeps them as cues', async (t) => {
+    const { app } = await createReadyAudioServer(t)
+    const verbose = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      ...multipart([
+        { name: 'model', value: 'moss-transcription' },
+        { name: 'response_format', value: 'verbose_json' },
+        EMPTY_FILE
+      ])
+    })
+    assert.equal(verbose.statusCode, 200)
+    const body = verbose.json()
+    assert.equal(
+      body.text,
+      'And so, my fellow Americans, ask not what your country can do for you,'
+    )
+    assert.deepEqual(
+      body.segments.map((segment: { text: string }) => segment.text),
+      ['And so, my fellow Americans,', 'ask not what your country can do for you,']
+    )
+
+    const srt = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      ...multipart([
+        { name: 'model', value: 'moss-transcription' },
+        { name: 'response_format', value: 'srt' },
+        EMPTY_FILE
+      ])
+    })
+    assert.equal(srt.statusCode, 200)
+    assert.equal(
+      srt.body,
+      '1\n00:00:00,000 --> 00:00:03,200\nAnd so, my fellow Americans,\n\n' +
+        '2\n00:00:03,200 --> 00:00:07,600\nask not what your country can do for you,\n'
+    )
+  })
+
   it('rejects conflicting prompts and MOSS options on Whisper before inference', async (t) => {
     const { app, calls } = await createReadyAudioServer(t)
     for (const [model, prompt] of [
@@ -486,5 +564,6 @@ describe('serve: Parakeet diarization metadata', () => {
     assert.equal(res.statusCode, 200)
     assert.equal(calls[0]?.metadata, true)
     assert.equal(res.json().segments.length, 2)
+    assert.equal(res.json().text, 'Good morning. Morning, how are you?')
   })
 })

@@ -131,6 +131,25 @@ bool isMedPsyBasename(std::string_view basename);
 bool isGemma4Basename(std::string_view basename);
 
 /**
+ * @brief Whether the template is Inkling 1 or 2, so a per-request
+ * `json_schema` is handed to the render.
+ *
+ * Inkling writes every answer as `<|message_model|><|content_text|>` ...
+ * `<|end_message|>`. A bare JSON grammar active from the first generated
+ * token forces `{` before that opener, and the string fields fill with junk.
+ * fabric's Inkling handler builds the response-format grammar inside the text
+ * block, so the addon takes that grammar instead. With thinking off it admits
+ * no thinking block, since the templates ask for thinking whatever
+ * `enable_thinking` says.
+ *
+ * Matches the way fabric's `is_inkling_template` selects that handler. Every
+ * other template keeps the bare OUTPUT_FORMAT grammar: several of fabric's
+ * other response-format handlers change the reply's shape (a fenced block,
+ * a reasoning prefix), which would change what callers receive.
+ */
+[[nodiscard]] bool isInklingTemplate(const struct common_chat_templates* tmpls);
+
+/**
  * @brief Everything a chat-template render produces besides the prompt text.
  *
  * Filled in one place for every render path (Jinja success, tools-stripped
@@ -176,6 +195,12 @@ struct PromptRenderResult {
   /// reports no drop. Closing that residual needs the renderer to report what
   /// it consumed, which fabric does not currently expose.
   bool toolDefinitionsDropped = false;
+
+  /// True when the Jinja render was given the request's `json_schema`, so
+  /// `grammar` is the template's response-format grammar rather than a tool
+  /// grammar. `configureTemplateDerivedSampling` then installs it in place of
+  /// the bare OUTPUT_FORMAT grammar.
+  bool responseFormatRendered = false;
 };
 
 struct ReasoningEffortLevels {

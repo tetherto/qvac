@@ -11172,7 +11172,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-Flash-GGUFs"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11183,7 +11183,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11194,7 +11194,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/mmproj-VisionPsy2-490M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/mmproj-VisionPsy2-490M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 490M",
     "quantization": "q8_0",
@@ -11205,7 +11205,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11216,7 +11216,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11227,7 +11227,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/mmproj-VisionPsy2-850M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/mmproj-VisionPsy2-850M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 850M",
     "quantization": "q8_0",
@@ -12518,7 +12518,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "deprecationReason": "Replaced by the unsloth UD-Q4_K_M build, which ships with the updated official MTP head"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf",
@@ -12529,7 +12532,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "mtp", "qwen4", "draft"],
     "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "deprecationReason": "MTP head from before the official Qwen4 MTP update; the updated head accepts more draft tokens"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf",
@@ -12540,6 +12546,85 @@
     "params": "35B-A3B",
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+    "deprecationReason": "The pinned ggml-org revision is no longer available. Use the Unsloth BF16 vision projector."
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 1/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 2/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Q8_0 external MTP draft head for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "35B-A3B",
+    "tags": ["generation", "mtp", "qwen4", "draft"],
+    "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Unsloth BF16 vision projector for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "unsloth-qwen4", "instruct", "qwen4"],
+    "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 1/2; use the Unsloth BF16 mmproj for Qwen4 35B-A3B as projectionModelSrc for image input; Swift ships the same projector weights. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 2/2; use the Unsloth BF16 mmproj for Qwen4 35B-A3B as projectionModelSrc for image input; Swift ships the same projector weights. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
+    "engine": "ggml-instance-segmentation",
+    "description": "RTMDet-Ins-m instance segmentation for 80 COCO classes, with a bounding box and pixel mask per object",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["instance-segmentation", "object-detection", "rtmdet", "coco"],
+    "notes": "Converted to FP16 GGUF from the LibreYOLO repack of OpenMMLab's COCO checkpoint. Load the GGUF using RtmDetIns from @qvac/classification-ggml.",
+    "link": "https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c"
   }
 ]

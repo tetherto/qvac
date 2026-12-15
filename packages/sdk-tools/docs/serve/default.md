@@ -271,9 +271,9 @@ started with `--enable-admin` (or `"enableAdmin": true` under `serve`).
 `--enable-admin` on a non-loopback `--host` needs `--api-key` or `--api-key-file`;
 `--allow-unauthenticated` does not lift that. The API key is the same one every route uses.
 
-Admin routes also refuse a request whose `Origin` header is outside `--cors-origin` /
-`serve.cors.origins` with `403 origin_not_allowed`, so a web page cannot suspend a local server.
-Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
+Like every `POST` and `DELETE` route, admin routes refuse a request whose `Origin` header is
+outside `--cors-origin` / `serve.cors.origins` with `403 origin_not_allowed`; admin routes check
+`GET` requests too. Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
 
 While the runtime is `suspending`, `suspended` or `resuming`, every route except
 `GET /qvac/v1/runtime/state`, `suspend` and `resume` answers `503 runtime_suspended`.
@@ -1156,7 +1156,8 @@ preprocess camera frames and pad the buffers, so read the model's sizes first.
 ### `GET /qvac/v1/vla/models/{model}`
 
 The model's hyperparameters, verbatim from `vlaHparams()`, and its ggml backend. Loads the
-model if it is not loaded yet.
+model if it is not loaded yet, so a browser `Origin` outside the CORS allowlist gets
+`403 origin_not_allowed`, as on a `POST`.
 
 ```json
 {
@@ -1206,7 +1207,7 @@ Each `images` entry is one of:
   "chunk_size": 50,
   "action_dim": 7,
   "actions": [[0.01, -0.12, 0.33, 0.0, 0.05, -0.02, 1.0], "..."],
-  "stats": { "vision_ms": 41.2, "prefill_total_ms": 63.0, "ode_ms": 120.5, "total_ms": 230.1 }
+  "stats": { "visionMs": 41.2, "prefillTotalMs": 63.0, "odeMs": 120.5, "totalTime": 230.1 }
 }
 ```
 
@@ -1349,7 +1350,7 @@ curl -sSN http://localhost:11435/qvac/v1/bci/transcriptions \
         "model": "BCI_WINDOWED",
         "config": {
           "whisperConfig": { "language": "en", "temperature": 0.0 },
-          "bciConfig": { "day_idx": 1 }
+          "bciConfig": { "dayIdx": 1 }
         }
       }
     }

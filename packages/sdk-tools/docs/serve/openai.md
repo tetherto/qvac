@@ -719,7 +719,7 @@ Transcribes audio in its source language using a transcription model.
   - `max_new_tokens` (optional, MOSS only) — integer decoding limit; `0` uses the model default
   - `response_format` (optional) — `json` (default), `text`, `srt`, `vtt`, or `verbose_json`
 - `json` and `text` work with Whisper, Parakeet, and MOSS. SRT and WebVTT require Whisper or MOSS segment metadata. Parakeet supports `verbose_json`, including Nemotron diarization. Requesting SRT or WebVTT from Parakeet returns `400 unsupported_response_format`.
-- In partial `verbose_json`, `duration` is the latest segment or speaker-turn end, not the submitted audio length. MOSS segments also include `speaker` and `speaker_id` when available. Parakeet offline diarization includes `speaker_segments` with zero-based `speaker_id` and start/end times in seconds; overlapping turns are preserved.
+- In partial `verbose_json`, `duration` is the latest segment or speaker-turn end, not the submitted audio length. MOSS segments, and Parakeet segments with speaker attribution, arrive trimmed, so the top-level `text` for those models puts one space between segments, and none where a segment already starts with a space or either side is Chinese, Japanese, Thai or full-width text; each segment's own `text` is returned as the engine sent it. Whisper's top-level `text` joins its segments as they are. MOSS segments also include `speaker` and `speaker_id` when available. Parakeet offline diarization includes `speaker_segments` with zero-based `speaker_id` and start/end times in seconds; overlapping turns are preserved.
 - `language` is configured when the model loads; a per-request override is ignored with a warning. `temperature` is also ignored with a warning. These warnings report parameter names without values.
 
 ```bash
@@ -1134,13 +1134,13 @@ Two generation modes:
 
 ### Endpoints
 
-| Method   | Path                      | Notes                                                                                                                                                                   |
-| -------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/v1/videos`              | Create job → `{ status: "queued" }`                                                                                                                                     |
-| `GET`    | `/v1/videos/{id}`         | Poll status                                                                                                                                                             |
-| `GET`    | `/v1/videos/{id}/content` | Download; defaults to `video/mp4` (lazy ffmpeg transcode + cache). `?format=avi` returns the native MJPG-AVI. `?variant` other than `video` → `501 unsupported_variant` |
-| `GET`    | `/v1/videos`              | Paginated list (`limit` / `order` / `after`)                                                                                                                            |
-| `DELETE` | `/v1/videos/{id}`         | Abort the running job and drop its assets                                                                                                                               |
+| Method   | Path                      | Notes                                                                                                                                                                                                                                             |
+| -------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/v1/videos`              | Create job → `{ status: "queued" }`                                                                                                                                                                                                               |
+| `GET`    | `/v1/videos/{id}`         | Poll status                                                                                                                                                                                                                                       |
+| `GET`    | `/v1/videos/{id}/content` | Download; defaults to `video/mp4` (lazy ffmpeg transcode + cache). `?format=avi` returns the native MJPG-AVI. `?variant` other than `video` → `501 unsupported_variant`. A browser `Origin` outside the CORS allowlist → `403 origin_not_allowed` |
+| `GET`    | `/v1/videos`              | Paginated list (`limit` / `order` / `after`)                                                                                                                                                                                                      |
+| `DELETE` | `/v1/videos/{id}`         | Abort the running job and drop its assets                                                                                                                                                                                                         |
 
 ### Deviations from the OpenAI spec
 

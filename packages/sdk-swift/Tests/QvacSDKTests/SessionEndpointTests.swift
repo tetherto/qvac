@@ -83,6 +83,8 @@ private final class FakeRuntime: @unchecked Sendable {
     private let listener: Int32
     private let connections = Locked<[(EndpointSocket, RPC)]>([])
     private let ended = Locked(0)
+    private let stopped = Locked(false)
+    private let acceptLoopEnded = DispatchSemaphore(value: 0)
 
     init(_ admission: Admission) throws {
         listener = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -100,12 +102,24 @@ private final class FakeRuntime: @unchecked Sendable {
             }
         }
         guard bound == 0, listen(listener, 4) == 0 else { throw POSIXError(.EADDRINUSE) }
+        // The loop closes the listener itself once it is done with it, so a
+        // runtime of a parallel test cannot get the same descriptor while this
+        // loop still accepts on it.
         let thread = Thread { [self] in
             while true {
                 let fd = accept(listener, nil, nil)
-                if fd < 0 { return }
+                if stopped.withLock({ $0 }) {
+                    if fd >= 0 { Darwin.close(fd) }
+                    break
+                }
+                if fd < 0 {
+                    if errno == EINTR || errno == ECONNABORTED { continue }
+                    break
+                }
                 serve(EndpointSocket(fd: fd), admission)
             }
+            Darwin.close(listener)
+            acceptLoopEnded.signal()
         }
         thread.start()
     }
@@ -169,7 +183,15 @@ private final class FakeRuntime: @unchecked Sendable {
     }
 
     func stop() async {
-        Darwin.close(listener)
+        stopped.withLock { $0 = true }
+        // Wakes the loop if it waits in accept.
+        if let wake = try? EndpointSocket.connect(path: address) { await wake.close() }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async { [acceptLoopEnded] in
+                acceptLoopEnded.wait()
+                done.resume()
+            }
+        }
         unlink(address)
         for (socket, rpc) in connections.withLock({ $0 }) {
             await socket.close()
