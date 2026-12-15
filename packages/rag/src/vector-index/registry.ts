@@ -172,6 +172,8 @@ export function createIndexRegistry(db: HyperDBInstance, coreKey: string): Index
   // never reads one sidecar and deletes another written in between.
   const disk = new Map<string, Promise<unknown>>()
   const retiring = new Set<Promise<void>>()
+  // Prunes a search started and did not wait for.
+  const pruning = new Set<Promise<void>>()
   let closed = false
 
   function onDisk<T>(namespace: string, run: () => Promise<T>): Promise<T> {
@@ -489,7 +491,12 @@ export function createIndexRegistry(db: HyperDBInstance, coreKey: string): Index
       await reader.close()
     }
     if (entry.store && entry.revision - entry.persistedRevision >= entry.snapshotEvery) {
-      await persistAndPrune(entry)
+      await persist(entry).catch(() => {})
+      // The prune is a write, so it queues behind every other one, a compaction
+      // included. The search that synced does not wait for it; close() does.
+      const pruned = pruneSnapshotted(entry.namespace)
+      pruning.add(pruned)
+      void pruned.then(() => pruning.delete(pruned))
     }
   }
 
@@ -678,9 +685,17 @@ export function createIndexRegistry(db: HyperDBInstance, coreKey: string): Index
   async function persistAndPrune(entry: Entry): Promise<void> {
     try {
       await persist(entry)
-      if (!prunable.has(entry.namespace)) return
+    } catch {
+      return
+    }
+    await pruneSnapshotted(entry.namespace)
+  }
+
+  async function pruneSnapshotted(namespace: string): Promise<void> {
+    if (!prunable.has(namespace)) return
+    try {
       await withTransaction(db, async (tx) => {
-        await prune(tx, entry.namespace)
+        await prune(tx, namespace)
         await tx.flush()
       })
     } catch {}
@@ -735,6 +750,7 @@ export function createIndexRegistry(db: HyperDBInstance, coreKey: string): Index
     const all = Array.from(entries.values())
     entries.clear()
     await retireEntries(all)
+    await Promise.all(pruning)
     await Promise.all(retiring)
   }
 

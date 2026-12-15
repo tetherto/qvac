@@ -464,6 +464,36 @@ const prompt = await model.calcTokens({
   - Other invalid input, media included, rejects with an error whose `code` is `InvalidArgument` and whose message starts with `calcTokens:`.
   - A conversation the chat template cannot render at all fails as it would in `run()`.
 
+#### Continuing a reply and reading token log-probabilities
+
+`generationParams.continue_final_message: true` leaves the last message, which must be an assistant message, open, so generation continues right after its `content`. `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for each sampled token, before any text it adds, with the sampled token and the `k` most likely tokens as `{ id, text, logprob }`. They are computed from the raw logits (log-softmax over the whole vocabulary), before temperature, grammar or any other sampler:
+
+```javascript
+const response = await model.run(
+  [
+    { role: 'user', content: 'Which agent should answer: "fix my Java build"?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ],
+  { generationParams: { continue_final_message: true, top_logprobs: 50, predict: 1, reasoning_budget: 0 } }
+)
+await response.await()
+
+// An option's score: the probability of the top tokens whose text is the start of exactly one option name.
+const options = ['coding', 'research', 'writing']
+const scores = Object.fromEntries(options.map((name) => [name, 0]))
+for (const { text, logprob } of response.logprobs[0].topLogprobs) {
+  const matches = options.filter((name) => text.length > 0 && name.startsWith(text))
+  if (matches.length === 1) scores[matches[0]] += Math.exp(logprob)
+}
+```
+
+This needs options whose names do not share their first token, and whose first token is a complete character: each token's `text` is decoded on its own, so a character split across tokens arrives as U+FFFD and matches no option.
+
+Every entry is also emitted live as `response.on('logprobs', cb)`. Events that fire before a listener is attached are not replayed, so read `response.logprobs` when the run may have produced them already. `response.logprobs` keeps every entry for the life of the response, listener or not, so a long `predict` with a large `top_logprobs` holds many entries. Entries and output text do not match one to one: an end-of-generation token has an entry but no text, an incomplete UTF-8 character's text is held back until it completes, and a reasoning opener the template forces open is text with no entry.
+
+- `continue_final_message` is rejected when the last message is not an assistant message, carries `tool_calls` or has empty `content` (also once an inline reasoning block is moved out of it), when its `content` opens a reasoning block and does not close it, when the conversation can only be rendered by the legacy (non-Jinja) renderer, which cannot leave a message open, and together with `grammar`, `json_schema` or a `tool_choice` that demands a call, or with a grammar or JSON schema set at load, whose grammar would apply from the start of the reply instead of after the kept text. With reasoning on, the kept text follows a closed reasoning block that holds the message's `reasoning_content`, so the model does not reason before continuing.
+- `top_logprobs` is rejected in a batch `run()`, with speculative decoding and with backend sampling (llama.cpp's `--backend-sampling`, passed through as the `backend-sampling` config key at load), which keeps only the sampler's candidates instead of the raw logits.
+
 ### 7. Release Resources
 
 Unload the model when finished:

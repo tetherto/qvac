@@ -71,7 +71,6 @@ describe('qvac vla: validation', () => {
       400,
       'invalid_images'
     )
-    assertStatusAndError(await post({ ...BODY, tokens: undefined }), 400, 'invalid_tokens')
     assertStatusAndError(await post({ ...BODY, tokens: [5, -1] }), 400, 'invalid_tokens')
     assertStatusAndError(await post({ ...BODY, attentionMask: [2] }), 400, 'invalid_attention_mask')
     assertStatusAndError(await post({ ...BODY, prompt: 'pick' }), 400, 'invalid_request')
@@ -249,6 +248,53 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
     assert.deepEqual(calls, [
       { modelId: 'sdk-vla', embodiment: { tag: 'real_droid', numCameras: 1 } }
     ])
+  })
+
+  it('needs tokens for a model with an instruction, without running it', async () => {
+    stubHparams()
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const { tokens: _, ...body } = BODY
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload: body })
+    assertStatusAndError(res, 400, 'invalid_tokens')
+    assert.equal(calls.length, 0)
+  })
+
+  it('runs Diffusion Policy with no instruction and its state unpadded', async () => {
+    const dp: VlaHparams = {
+      ...HPARAMS,
+      architecture: 'diffusion_policy',
+      tokenizerMaxLength: 0,
+      maxStateDim: 2
+    }
+    stubHparams(dp)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const tensor = Buffer.from(new Float32Array(3 * SIZE * SIZE).fill(0.25).buffer).toString(
+      'base64'
+    )
+    const { tokens: _, ...rest } = BODY
+    const body = { ...rest, images: [{ tensor }, { tensor }], noise: new Array(8).fill(0) }
+
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload: body })
+    assert.equal(res.statusCode, 200, res.body)
+    const call = calls[0]!
+    assert.equal(call.tokens.length, 0)
+    assert.equal(call.mask.length, 0)
+    assert.deepEqual([...call.state], [...Float32Array.from([0.1, 0.2])])
+    assert.ok(call.images[0]!.every((v) => v === 0.25))
+
+    assertStatusAndError(
+      await server().inject({ method: 'POST', url: ACTIONS, payload: { ...body, tokens: [7] } }),
+      400,
+      'invalid_tokens'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'POST', url: ACTIONS, payload: { ...body, state: [0.1] } }),
+      400,
+      'invalid_state'
+    )
+    assert.equal(calls.length, 1)
   })
 
   it('sends a GR00T prompt unpadded, since its tokenizerMaxLength is 0', async () => {

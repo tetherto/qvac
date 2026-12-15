@@ -76,8 +76,7 @@ describe('vlaActionsBody', () => {
     )
   })
 
-  it('requires tokens and rejects a mask that is not 0 or 1', () => {
-    assert.deepEqual(failedPaths(vlaActionsBody.safeParse({ ...BODY, tokens: [] })), ['tokens'])
+  it('rejects out-of-range token IDs and a mask that is not 0 or 1', () => {
     assert.deepEqual(
       failedPaths(vlaActionsBody.safeParse({ ...BODY, tokens: [1, 2 ** 31, -(2 ** 31) - 1] })),
       ['tokens/1', 'tokens/2']
@@ -159,6 +158,16 @@ describe('buildRunParams', () => {
     )
   })
 
+  it('needs tokens for a model with an instruction', () => {
+    const { tokens: _, ...noTokens } = BODY
+    for (const body of [noTokens, { ...BODY, tokens: [] }]) {
+      assert.equal(
+        httpCode(() => buildRunParams(vlaActionsBody.parse(body), HPARAMS)),
+        'invalid_tokens'
+      )
+    }
+  })
+
   it('rejects inputs that do not match the model', () => {
     const parse = (extra: object) => vlaActionsBody.parse({ ...BODY, ...extra })
     assert.equal(
@@ -207,6 +216,85 @@ describe('buildRunParams', () => {
     )
     const params = buildRunParams(parse({ ...tensors, noise: new Array(8).fill(0) }), groot)
     assert.equal(params.noise!.length, 8)
+  })
+})
+
+describe('buildRunParams for Diffusion Policy', () => {
+  const DP: VlaHparams = {
+    ...HPARAMS,
+    architecture: 'diffusion_policy',
+    tokenizerMaxLength: 0,
+    maxStateDim: 3
+  }
+  const STATE = [0.1, 0.2, 0.3]
+  const DP_BODY = { model: 'dp', images: [tensor(48), tensor(48)], state: STATE, noise: NOISE }
+  const parse = (extra: object) => vlaActionsBody.parse({ ...DP_BODY, ...extra })
+
+  it('sends empty tokens and mask and the state unpadded', () => {
+    const params = buildRunParams(parse({}), DP)
+    assert.equal(params.tokens.length, 0)
+    assert.equal(params.mask.length, 0)
+    assert.deepEqual([...params.state], [...Float32Array.from(STATE)])
+    assert.equal(params.noise!.length, NOISE.length)
+    assert.ok(params.images[0]!.every((v) => v === 0.5))
+  })
+
+  it('accepts empty tokens and mask, and refuses an instruction', () => {
+    assert.equal(buildRunParams(parse({ tokens: [], attentionMask: [] }), DP).tokens.length, 0)
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ tokens: [1] }), DP)),
+      'invalid_tokens'
+    )
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ attentionMask: [1] }), DP)),
+      'invalid_attention_mask'
+    )
+  })
+
+  it('needs exactly maxStateDim state values and a noise prior', () => {
+    for (const state of [[], [0.1, 0.2], [0.1, 0.2, 0.3, 0.4]]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse({ state }), DP)),
+        'invalid_state'
+      )
+    }
+    const { noise: _, ...noNoise } = DP_BODY
+    assert.equal(
+      httpCode(() => buildRunParams(vlaActionsBody.parse(noNoise), DP)),
+      'invalid_noise'
+    )
+  })
+
+  it('scales vision-size pixels to [0, 1] CHW without a letterbox', () => {
+    const hwc = Buffer.alloc(SIZE * SIZE * 3)
+    for (let i = 0; i < SIZE * SIZE; i++) hwc.set([255, 51, 0], i * 3)
+    const frame = { pixels: hwc.toString('base64'), width: SIZE, height: SIZE }
+    const plane = SIZE * SIZE
+    const [image] = buildRunParams(parse({ images: [frame, frame] }), DP).images
+    assert.ok(image!.subarray(0, plane).every((v) => v === 1))
+    assert.ok(image!.subarray(plane, 2 * plane).every((v) => Math.abs(v - 0.2) < 1e-6))
+    assert.ok(image!.subarray(2 * plane).every((v) => v === 0))
+
+    const chw = Buffer.alloc(3 * plane)
+    chw.fill(255, 0, plane)
+    const [planar] = buildRunParams(
+      parse({
+        images: [
+          { pixels: chw.toString('base64'), width: SIZE, height: SIZE, layout: 'chw' },
+          frame
+        ]
+      }),
+      DP
+    ).images
+    assert.ok(planar!.subarray(0, plane).every((v) => v === 1))
+    assert.ok(planar!.subarray(plane).every((v) => v === 0))
+  })
+
+  it('refuses pixels at another size', () => {
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ images: [pixels(), pixels()] }), DP)),
+      'invalid_images'
+    )
   })
 })
 
