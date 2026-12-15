@@ -292,6 +292,19 @@ declare namespace LlmLlamacpp {
          * selected (ignored with a warning on CPU).
          */
         "mmproj-use-gpu"?: string;
+        /**
+         * Run part of the vision encoder's FFN through a Core ML sidecar on
+         * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
+         * projectors, for images of 256 or more patches. `''`, `'true'`,
+         * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
+         * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+         * vision encoders and builds keep the normal FFN, with a warning. The
+         * compiled programs go to `coreml-ffn-cache`. Also accepted as
+         * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+         * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+         * supplying more than one spelling is an error.
+         */
+        "coreml-ffn-vision"?: string;
         /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
         openclCacheDir?: string;
         /**
@@ -453,6 +466,28 @@ declare namespace LlmLlamacpp {
          * `spec-draft-p-min`.
          */
         spec_draft_p_min?: NumericLike;
+        /**
+         * Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, run by
+         * `'draft-dflash'` or `'auto'`): keep this many drafted tokens unless
+         * the full draft's expected accepted tokens pay for
+         * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
+         * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
+         * 64. Greedy drafts only. A nonzero value fails the load with
+         * `InvalidArgument` when the type, including the one `'auto'` detects,
+         * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+         * throws while initializing the speculative state, such as for a draft
+         * that is not a lattice drafter, where llama-server logs it and decodes
+         * without speculation. A model whose context cannot remove sequence
+         * tails still loads without speculation, with a warning. Also accepted
+         * as `spec-draft-n-short`.
+         */
+        spec_draft_n_short?: NumericLike;
+        /**
+         * The cost of a step that verifies the full draft relative to one that
+         * verifies `spec_draft_n_short` tokens (default 1, above 0), as
+         * `--spec-draft-long-cost`. Also accepted as `spec-draft-long-cost`.
+         */
+        spec_draft_long_cost?: NumericLike;
         [key: string]: string | number | boolean | string[] | undefined;
     }
     interface LlmLlamacppArgs {

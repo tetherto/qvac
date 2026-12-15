@@ -11,6 +11,7 @@
 #include <common/log.h>
 #include <gguf.h>
 #include <inference-addon-cpp/Errors.hpp>
+#include <llama-coreml-ffn.h>
 #include <llama/mtmd/mtmd-helper.h>
 #include <llama/mtmd/mtmd.h>
 
@@ -304,6 +305,22 @@ void MtmdLlmContext::initVisionContext() {
       gguf_free(gc);
     }
   }
+  // coreml-ffn-vision, as fabric's mtmd tools pass it: the cache directory
+  // turns the sidecar on, and mtmd keeps its own copy. Resolving the default
+  // directory can throw, so only builds with the sidecar do it.
+  std::string coremlFfnCache;
+  if (params_.coreml_ffn_vision) {
+    if (llama_supports_coreml_ffn()) {
+      coremlFfnCache = common_coreml_ffn_cache(params_);
+    } else {
+      QLOG_IF(
+          Priority::WARNING,
+          "Core ML FFN is unavailable in this build; the vision encoder uses "
+          "the normal FFN\n");
+    }
+  }
+  mparams.coreml_ffn_cache =
+      coremlFfnCache.empty() ? nullptr : coremlFfnCache.c_str();
   ctxVision_.reset(mtmd_init_from_file(clipPath, modelCtx_.model, mparams));
   if (ctxVision_.get() == nullptr) {
     std::string errorMsg = string_format(

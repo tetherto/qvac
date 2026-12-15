@@ -21,6 +21,23 @@
   reasoning block it does not close, when only the legacy (non-Jinja) renderer
   can render the conversation, and together with `grammar`, `json_schema`, a
   `tool_choice` that demands a call, or a grammar or JSON schema set at load.
+- `spec-draft-n-short` and `spec-draft-long-cost` for lattice drafters
+  (DFlash2, DSpine and LiliCorr drafts, run by `draft-dflash` or `auto`). A
+  nonzero `spec-draft-n-short` fails the load with `InvalidArgument` below
+  `spec-draft-n-min`, with another type (including one `auto` detects), or
+  when fabric throws while initializing the speculative state, such as for a
+  draft that is not a lattice drafter
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- `coreml-ffn-vision` (and `no-coreml-ffn-vision`) runs part of the Qwen3.5-2B
+  and 4B vision encoder FFN through Core ML on macOS arm64 and iOS. Fabric
+  offers the option only to its multimodal tools, so the addon now reads it and
+  passes `coreml-ffn-cache` (now documented) to the vision context
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- README rows for options that already passed through to fabric: `repack`
+  (needed off for a DSpine draft whose output head stays on the CPU),
+  `moe-cache-cpu-share`, `spec-draft-type-k` / `-v`, and the `f8_e4m3`
+  KV-cache type (GPU kernels on CUDA only)
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
 
 ## [0.80.2] - 2026-12-15
 
