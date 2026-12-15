@@ -1,8 +1,15 @@
 # Changelog
 
-## [0.80.1] - 2026-12-15
+## [0.80.2] - 2026-12-15
+
+0.80.1 was not published: its web build failed on the old Fabric archive pin.
 
 ### Fixed
+
+- The web build pins the Fabric `v12429.3.0` archive at its renamed
+  `tetherto/qvac-fabric` repo and its new SHA-256, since the rename changed
+  the archive's top folder and so its hash
+  ([#6315](https://github.com/tetherto/qvac/pull/6315)).
 
 - A `json_schema` reply from Inkling 1 or 2 now opens its text block before
   the JSON, as `<|message_model|><|content_text|>{...}<|end_message|>`. The
