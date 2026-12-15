@@ -12,8 +12,42 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `b3845ac7182327eae2a66e2d7ffdf213b01c6504` and archive SHA512.
+commit `b9f0116764f488c4a1191eb83cf7ab7ed010554e` and archive SHA512.
 The historical results below retain their original source and package pins.
+
+## Rebased Linux CUDA results
+
+On 15 December 2026, a fresh Bare app installed the PoC from a local Verdaccio
+registry and ran streamed inference and cache save/discard on an RTX 5090.
+The Qwen 1.7B smoke test offloaded 29 of 29 layers and loaded one shared
+ggml core. The native payload matched all 23 expected hashes. The comparison
+used published LLM 0.80.2 and Fabric 0.39.0 against PoC builds at those
+same base versions.
+
+The unchanged grammar, cache state machine, API behavior, configuration and
+fine-tuning cancellation integration suites passed on both installs.
+Each ran 72 tests and 241 assertions. The caller-facing JS and types have
+no changes against the QVAC base.
+
+| CUDA workload | Wall time | Time to first token | Decode throughput | Prefill throughput | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Cold hybrid | 97.8% | 94.7% | 109.2% | 97.3% | Pass |
+| Cached text | 102.2% | 104.6% | 97.7% | 97.9% | Pass |
+| Cached hybrid | 98.0% | 67.9% | 98.2% | 94.6% | Pass |
+
+Results are candidate medians as a percentage of the published baseline.
+Each workload used five alternating fresh-process pairs with equal prompt
+and output token counts. The latency limit is 110% and the throughput floor
+is 90%. These results use the locally relinked Fabric carrier at the updated
+pin, with the backend and addon binaries from the full rebased build. All five
+integration suites also passed with this carrier.
+
+The initial build reached 84.4% of the baseline's cached-hybrid prefill
+throughput. Both builds processed 154 prompt tokens and generated 128 tokens.
+Traces isolated the difference to checkpoint capture. In Fabric, the fix
+initializes new host buffer pages while CUDA is still processing the prompt.
+The default checkpoint path then reached 94.6% of baseline prefill throughput.
+Its first token arrived in 14.10 ms versus 20.78 ms on the published baseline.
 
 ## Code boundary
 
