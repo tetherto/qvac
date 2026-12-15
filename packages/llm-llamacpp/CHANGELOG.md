@@ -5,7 +5,7 @@
 ### Added
 
 - `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for
-  each generated token, before its text, with the sampled token and the `k`
+  each sampled token, before any text it adds, with the sampled token and the `k`
   most likely tokens as `{ id, text, logprob }`, and collects them in
   `response.logprobs` ([#6199](https://github.com/tetherto/qvac/pull/6199)).
   They come from the raw logits (log-softmax over the whole vocabulary), before

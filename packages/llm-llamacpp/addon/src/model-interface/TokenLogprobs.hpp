@@ -64,7 +64,11 @@ inline TokenLogprobs computeTokenLogprobs(
   out.token = {sampled, pieceOf(sampled), logprobOf(sampled)};
   out.top.reserve(k);
   for (size_t i = 0; i < k; ++i) {
-    out.top.push_back({ids[i], pieceOf(ids[i]), logprobOf(ids[i])});
+    if (ids[i] == sampled) {
+      out.top.push_back(out.token);
+    } else {
+      out.top.push_back({ids[i], pieceOf(ids[i]), logprobOf(ids[i])});
+    }
   }
   return out;
 }

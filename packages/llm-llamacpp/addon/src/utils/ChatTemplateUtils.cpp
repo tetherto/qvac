@@ -560,7 +560,7 @@ void continueFinalMessage(common_chat_templates_inputs& inputs) {
 
 void requireClosedReasoning(const PromptRenderResult& rendered) {
   if (rendered.thinkingForcedOpen) {
-    throw qvac_errors::StatusError(
+    throw ContinuationRefusal(
         qvac_errors::general_error::InvalidArgument,
         "generationParams.continue_final_message cannot continue a message "
         "whose reasoning block is not closed");
@@ -651,7 +651,7 @@ PromptRenderResult getPrompt(
 
   // The legacy renderer ignores it.
   if (inputs.continue_final_message != COMMON_CHAT_CONTINUATION_NONE) {
-    throw qvac_errors::StatusError(
+    throw ContinuationRefusal(
         qvac_errors::general_error::InvalidArgument,
         "the chat template could not render the request with "
         "continue_final_message: " +

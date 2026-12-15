@@ -232,6 +232,17 @@ test('top_logprobs is refused in a batch run', async (t) => {
   t.is(model.addon.runJob.called, false)
 })
 
+test('an inherited top_logprobs does not refuse a batch run', async (t) => {
+  const model = createModel()
+  const generationParams = Object.create({ top_logprobs: 3 })
+  generationParams.temp = 0
+  await model.run([{ prompt: [{ role: 'user', content: 'a' }], runOptions: { generationParams } }])
+  t.is(model.addon.runJob.callCount, 1, 'the batch is admitted, as a single run would be')
+  const forwarded = model.addon.runJob.lastArgs[0][0].generationParams
+  t.is(forwarded.top_logprobs, undefined, 'the inherited value never reaches the addon')
+  t.is(forwarded.temp, 0)
+})
+
 test('continue_final_message must be a boolean and needs a final assistant message', async (t) => {
   const model = createModel()
   const user = { role: 'user', content: 'Which agent?' }

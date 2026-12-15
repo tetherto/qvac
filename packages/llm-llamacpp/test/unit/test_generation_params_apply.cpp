@@ -1000,6 +1000,31 @@ TEST(TokenLogprobsTest, LogSoftmaxOverWholeVocabSortedBestFirst) {
   EXPECT_NEAR(total, 1.0, 1e-6);
 }
 
+TEST(TokenLogprobsTest, TheSampledTokenIsRenderedOnce) {
+  const std::vector<float> logits = {1.0F, 3.0F, 2.0F, 3.0F, -1.0F};
+  int conversions = 0;
+  const auto counted = [&conversions](int32_t id) {
+    ++conversions;
+    return "t" + std::to_string(id);
+  };
+
+  // Token 2 is among the top 3: k conversions, and its entry matches `token`.
+  const TokenLogprobs in = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 2, 3, counted);
+  EXPECT_EQ(conversions, 3);
+  ASSERT_EQ(in.top.size(), 3U);
+  EXPECT_EQ(in.top[2].id, 2);
+  EXPECT_EQ(in.top[2].text, in.token.text);
+  EXPECT_EQ(in.top[2].logprob, in.token.logprob);
+
+  // Token 4 is not: k + 1 conversions.
+  conversions = 0;
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 4, 3, counted);
+  EXPECT_EQ(conversions, 4);
+  EXPECT_EQ(out.token.text, "t4");
+}
+
 TEST(TokenLogprobsTest, TopKIsCappedAtTheVocabSize) {
   const std::vector<float> logits = {0.0F, 0.0F};
   const TokenLogprobs out = computeTokenLogprobs(

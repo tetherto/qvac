@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <inference-addon-cpp/Errors.hpp>
+
 #include "ReasoningUtils.hpp"
 #include "common/chat.h"
 #include "common/common.h"
@@ -214,6 +216,13 @@ ReasoningEffortLevels loadReasoningEffortLevels(
 void applyReasoningEffort(
     const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
     const std::optional<std::string>& effort);
+
+/// A `continue_final_message` refusal raised while rendering, before the KV
+/// state or the cache is touched, so a caller may keep that state.
+class ContinuationRefusal : public qvac_errors::StatusError {
+public:
+  using qvac_errors::StatusError::StatusError;
+};
 
 /// Refuses a `continue_final_message` request whose trailing message cannot be
 /// continued: not an assistant message, with `tool_calls`, with no text, on

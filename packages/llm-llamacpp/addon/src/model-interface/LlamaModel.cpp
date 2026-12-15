@@ -1457,6 +1457,16 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
         resetAndInvalidateActiveCache();
       }
     }
+  } catch (const qvac_lib_inference_addon_llama::utils::ContinuationRefusal&) {
+    // Refused while rendering, before reconciliation or any decode, so a
+    // keyless request keeps the state it found. A keyed one rolls back as
+    // below.
+    const bool cachedRequest = state_->cacheManager_.has_value() &&
+                               state_->cacheManager_->hasActiveCache();
+    if (cachedRequest && !state_->llmContext_->rollbackFailedRequest()) {
+      resetAndInvalidateActiveCache();
+    }
+    throw;
   } catch (...) {
     // Once `handleCache()` has activated or loaded a cache session, restore the
     // request transaction before deciding whether the session must be dropped.

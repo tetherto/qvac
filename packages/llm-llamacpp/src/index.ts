@@ -675,7 +675,8 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this._jobSinks = new Map();
     this._batchHandler = new BatchHandler({
       parsePrompt: (prompt, runOptions) => {
-        if (runOptions?.generationParams?.top_logprobs !== undefined) {
+        // Own keys only, as a single run reads them.
+        if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
           throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
         }
         return promptToAddonMessages(prompt, runOptions);
@@ -1743,15 +1744,22 @@ namespace LlmLlamacpp {
   /** One token and its log-probability (natural log). */
   export interface TokenLogprob {
     id: number;
-    /** The token's text, special tokens rendered; may be a partial UTF-8 character. */
+    /**
+     * The token's text, special tokens rendered. Each token is decoded on its
+     * own, so a character split across tokens arrives as U+FFFD; compare `id`
+     * when an exact match matters.
+     */
     text: string;
     logprob: number;
   }
 
   /**
-   * Emitted as `response.on("logprobs", cb)` for each generated token when
-   * `generationParams.top_logprobs` is set, before that token's text, and
-   * kept in `response.logprobs`.
+   * Emitted as `response.on("logprobs", cb)` for each sampled token when
+   * `generationParams.top_logprobs` is set, before any text that token adds,
+   * and kept in `response.logprobs`. Entries and output chunks do not match
+   * one to one: an end-of-generation token has an entry but no text, an
+   * incomplete UTF-8 character's text is held back until it completes, and a
+   * reasoning opener the template forces open is text with no entry.
    * Computed from the raw logits (log-softmax over the whole vocabulary),
    * before temperature, grammar or any other sampler.
    */
@@ -1941,6 +1949,8 @@ namespace LlmLlamacpp {
     /**
      * Every `"logprobs"` event of this run so far, in order, so they can be
      * read after `await()`. Empty without `generationParams.top_logprobs`.
+     * Every entry is kept for the life of the response, listener or not:
+     * `top_logprobs` + 1 tokens per generated token.
      */
     logprobs: TokenLogprobs[];
     on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;

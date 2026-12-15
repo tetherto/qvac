@@ -433,7 +433,8 @@ const LlmLlamacpp = class LlmLlamacpp {
         this._jobSinks = new Map();
         this._batchHandler = new BatchHandler({
             parsePrompt: (prompt, runOptions) => {
-                if (runOptions?.generationParams?.top_logprobs !== undefined) {
+                // Own keys only, as a single run reads them.
+                if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
                     throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
                 }
                 return promptToAddonMessages(prompt, runOptions);

@@ -1581,7 +1581,8 @@ TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesTheLegacyFallback) {
 
   common_chat_templates_inputs inputs = makeContinueInputs(false);
   continueFinalMessage(inputs);
-  EXPECT_THROW(getPrompt(tmpls.get(), inputs), qvac_errors::StatusError);
+  // The dedicated type tells the caller nothing was touched yet.
+  EXPECT_THROW(getPrompt(tmpls.get(), inputs), ContinuationRefusal);
 }
 
 // With reasoning on, the kept text goes after a closed reasoning block.
@@ -1650,7 +1651,7 @@ TEST_F(
   continueFinalMessage(open);
   const PromptRenderResult openRender = getPrompt(tmpls.get(), open);
   EXPECT_TRUE(openRender.thinkingForcedOpen) << openRender.prompt;
-  EXPECT_THROW(requireClosedReasoning(openRender), qvac_errors::StatusError);
+  EXPECT_THROW(requireClosedReasoning(openRender), ContinuationRefusal);
 
   common_chat_templates_inputs closed = makeContinueInputs(true);
   continueFinalMessage(closed);
