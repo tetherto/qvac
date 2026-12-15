@@ -74,7 +74,7 @@ runs:
     - name: Restore ROCm SDK cache (TheRock dist)
       if: steps.preinstalled.outputs.hit != 'true'
       id: cache-rocm
-      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # 5.0.4
+      uses: tetherto/qvac-actions/cache-restore@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/rocm
         key: rocm-therock-${{ inputs.gfx }}-${{ inputs.rocm-version }}-${{ inputs.sha256 }}
@@ -107,7 +107,7 @@ runs:
         steps.preinstalled.outputs.hit != 'true' &&
         steps.cache-rocm.outputs.cache-hit != 'true' &&
         contains(fromJSON('["push","workflow_dispatch","merge_group","schedule","pull_request"]'), github.event_name)
-      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # 5.0.4
+      uses: tetherto/qvac-actions/cache-save@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ runner.temp }}/rocm
         key: rocm-therock-${{ inputs.gfx }}-${{ inputs.rocm-version }}-${{ inputs.sha256 }}

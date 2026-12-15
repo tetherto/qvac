@@ -28,7 +28,7 @@ Every step is mandatory. Do **not** ask the user whether to do `CHANGELOG_LLM.md
 
 If the user doesn't specify, ask which SDK pod package they want to generate a changelog for.
 
-Package slugs match git tags (`sdk`, `inference`, `cli`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`.
+Package slugs match git tags (`sdk`, `inference`, `sdk-tools`, `ai-sdk-provider`, `opencode-plugin`, `openclaw-plugin`, …). Directory resolution (including `plugins/*`) is in `scripts/sdk/package-paths.cjs`, along with the `cli-v0.22.0` tag and `packages/cli` history that `sdk-tools` falls back to until it has a tag of its own.
 
 **On a release train** (`qv-release-train`), run this once per train package;
 the changelogs land on the one train branch. Step 7 differs
@@ -47,18 +47,19 @@ makes the files disagree.
 Step 2 when that floor is a patch.
 
 The SDK is the consumer-facing full notes. `--package=sdk` also scans
-`packages/inference`, `packages/sdk-python` and `packages/sdk-kotlin`
-(`CHANGELOG_EXTRA_SCAN_DIRS` in `scripts/sdk/package-paths.cjs`). The Python
-client (`tetherto-qvac-sdk`) and the Kotlin client (`io.tether:qvac-sdk-kotlin`
-and the `io.tether:qvac-sdk-android` AARs) ship at the SDK's version and have
-no changelog of their own; their PRs land in the SDK notes, and their release
-artifacts attach to the SDK's GitHub release, whose body is
+`packages/inference`, `packages/sdk-python`, `packages/sdk-kotlin` and
+`packages/sdk-swift` (`CHANGELOG_EXTRA_SCAN_DIRS` in
+`scripts/sdk/package-paths.cjs`). The Python client (`tetherto-qvac-sdk`), the
+Kotlin client (`io.tether:qvac-sdk-kotlin` and the `io.tether:qvac-sdk-android`
+AARs) and the Swift client (the `tetherto/qvac-sdk-swift` package) ship at the
+SDK's version and have no changelog of their own; their PRs land in the SDK
+notes, and their release artifacts attach to the SDK's GitHub release, whose body is
 `packages/sdk/CHANGELOG.md`. The inference changelog is the engine-only slice
 of that same set. A patch on either side is one release of its own.
 
 **Working branch (when cutting from a release line):** use
 `chore/<pkg>-<x.y.z>-changelog` (e.g. `chore/sdk-0.17.0-changelog`). Do **not**
-name the head `release-*`: the cli / ai-sdk-provider / plugin publish
+name the head `release-*`: the sdk-tools / ai-sdk-provider / plugin publish
 workflows trigger on push to `release-*` and publish to npm. The release cut itself must be
 three-part `release-<pkg>-x.y.z`. Full rules live in
 `qv-sdk-pr-create` → "Release PR branch naming".
@@ -102,12 +103,14 @@ git log --first-parent --format='%s' <prev-lockstep-.0-backmerge>..<patch-backme
 # keep subjects whose merge diff touches packages/inference or packages/sdk
 ```
 
-- **Standalone** (cli, plugins, anything not lockstep): omit the flags. The
+- **Standalone** (sdk-tools, plugins, anything not lockstep): omit the flags. The
   generator auto-detects (minor → previous `.0`, patch → highest tag).
   Cutting a patch behind current needs `--base-version` passed explicitly. A
   previous `.0` still includes main-only work in the patch window; drop PR
   numbers already in `changelog/<patch>/` if they re-list. If no tags exist,
-  ask for `--base-commit` and `--base-version`.
+  ask for `--base-commit` and `--base-version`. The first `sdk-tools` release
+  passes `--base-commit=$(git merge-base cli-v0.22.0 upstream/main)
+  --base-version=0.22.0`: `cli-v0.22.0` is not an ancestor of `main`.
 
 `--base-commit` is only the generate range. The published-version audit after
 generate is the consumer delta, for every package.
@@ -186,6 +189,9 @@ git diff "$LAST" HEAD -- "$DIR"
 ```
 
 `<base-version>` is Step 2's `--base-version` (the version this cut supersedes).
+For the first `sdk-tools` release the base is `@qvac/cli@0.22.0`: use that for
+`PKG@<base-version>`, and diff `packages/cli` from `$LAST` to the parent of the
+commit that created `packages/sdk-tools`, then `packages/sdk-tools` from that commit on.
 Do not `npm view "$PKG" version`: that is dist-tag `latest`, which is a
 different line when you cut a patch behind current.
 
@@ -198,20 +204,21 @@ source. Every user-facing add, remove, or rename in that diff must appear in
 `--update-root-changelog` only — do not re-run a full generate. New public
 exports under an older umbrella PR still get their own `api.md` example.
 
-**`--package=sdk` also audits the clients.** The Python and Kotlin clients are
+**`--package=sdk` also audits the clients.** The Python, Kotlin and Swift clients are
 built from the same commit as `@qvac/sdk`, so `$LAST` is their floor too. Their
 hand-written code is in git; their generated types are made at build time from
 the SDK's schemas, so the schemas' diff is theirs as well:
 
 ```bash
-git diff "$LAST" HEAD -- packages/sdk-python packages/sdk-kotlin
+git diff "$LAST" HEAD -- packages/sdk-python packages/sdk-kotlin packages/sdk-swift
 git diff "$LAST" HEAD -- packages/sdk/src/schemas packages/inference/src/schemas packages/sdk/scripts/contract
 ```
 
 Changes to a client's public surface (Python wrappers and literals, Kotlin
-client classes, and the generated types a schema change reshapes) go in
-`api.md` and `breaking.md` under a `### Python client` / `### Kotlin client`
-heading, with the example in that language. A generated type whose shape
+client classes, the Swift friendly API, and the generated types a schema change
+reshapes) go in `api.md` and `breaking.md` under a `### Python client` /
+`### Kotlin client` / `### Swift client` heading, with the example in that
+language. A generated type whose shape
 changes (an enum that becomes a string, a renamed request field) is breaking
 for that client even when the JS API only gained an option. Skip a client whose
 own diff is tests, CI or build files only and whose types no schema change
@@ -237,8 +244,9 @@ Skip backmerges, automated bumps, and entries that only repeat a previous
 release. Models body stays concise; the full constant lists live in `models.md`
 and in the LLM `### Added` / `### Removed` blocks.
 
-For `--package=sdk`, the Python and Kotlin client entries from the audit keep
-their `### Python client` / `### Kotlin client` headings under Breaking Changes
+For `--package=sdk`, the Python, Kotlin and Swift client entries from the audit
+keep their `### Python client` / `### Kotlin client` / `### Swift client`
+headings under Breaking Changes
 and New APIs, so a reader of one client finds its changes in one place.
 
 After writing the file, rebuild the root aggregate so
@@ -356,27 +364,44 @@ node .agents/skills/qv-sdk-inference-version/scripts/set-inference-version.mjs -
 
 `<x.y.z>` is the `@qvac/inference` version this release ships against, already
 published. Include the `packages/sdk-kotlin/package.json` repin in the release
-commit. The Python and Kotlin clients do not get their own changelogs — history
+commit. The Python, Kotlin and Swift clients do not get their own changelogs — history
 lives in `packages/sdk/CHANGELOG.md`.
 
-### Step 8: Cut the documentation line of the version being released
+### Step 8: Pin the documentation line of the version being released
 
-Only for a package with a versioned documentation collection —
-`@qvac/sdk` → `/sdk`, `@qvac/cli` → `/cli`, per
-`docs/website/src/lib/versions.ts`. Any other `--package` value documents
-nothing versioned and skips this step.
+Only for a package with a versions file under `docs/website/versions/`. Any
+other `--package` value documents nothing versioned and skips this step.
 
-A release publishes the documentation line written for it. Invoke
-`qv-docs-cutoff` with the version being released, that one collection, and the
-release branch — `release-<package>-<x.y.z>`, which is what tells it the release
-base, since the cutoff publishes the tree the release was cut from and not
-`main`'s tip. It opens **one** PR into `main`, separate from the release PR, and
-reports its URL. Do not approve or merge it: the documentation engineer reviews it, and
-that review is the only gate on the documentation side of the release.
+For a new minor of `@qvac/sdk`, first regenerate its API summary into the
+release PR, from the source the release ships (step 5 of
+`docs/ci/RELEASE-TRAIN.md`), and confirm the page body changed, not only its
+title:
+
+```bash
+cd docs/website && bun run scripts/generate-api-docs.ts <x.y.z> --force-extract
+```
+
+A patch keeps the summary of its minor; the generator refuses a line already
+released.
+
+A release publishes the documentation line written for it by pinning it in
+the package's versions file. Do not open that PR yourself. Merging the release
+PR, which carries the version bump, starts `docs-pin-update.yml`. It opens
+**one** PR into `main`, separate from the release PR:
+
+- a minor release declares its line first in `lines`:
+  `{ "version": "v<x.y>", "ref": "release-<package>-<x.y.z>", "sha": "<merge commit>" }`;
+- a patch release moves its minor's existing line to the new release branch and
+  its head, and declares no line.
+
+Report the PR's URL. If it did not open, report the workflow run instead, and
+dispatch it with the release branch. Do not approve or merge it: the
+documentation engineer reviews, approves, and merges it, and that review is the
+only gate on the documentation side of the release.
 
 This is the same step a release train runs at `docs/ci/RELEASE-TRAIN.md` step
-6; the only difference is that a train cuts every collection it moves and this
-cuts one.
+6; the only difference is that a train pins every package it moves and this
+pins one.
 
 The documentation does not reach production on merge. After the version is on
 npm, the merged commit goes to `promote-docs-production.yml` — step 3 of the
@@ -466,7 +491,7 @@ Before completing:
 - [ ] Generated markdown is prettier-clean with **prettier-config-holepunch** resolved (never `--no-config`; do not `npm install` against unpublished lockstep deps)
 - [ ] announcement-post.txt generated (mandatory, gitignored)
 - [ ] Published-version audit done: `npm view "$PKG@<base-version>" gitHead` vs HEAD under `getPackageDir(<slug>)` (`$DIR`, not `package.json`) matches `api.md` / `breaking.md` / `models.md`
-- [ ] When `--package=sdk`: the same diff over `packages/sdk-python` and `packages/sdk-kotlin` is reflected under `### Python client` / `### Kotlin client` in `api.md` / `breaking.md` and in `CHANGELOG_LLM.md`; a client's first release gets a first-release section
+- [ ] When `--package=sdk`: the same diff over `packages/sdk-python`, `packages/sdk-kotlin` and `packages/sdk-swift` is reflected under `### Python client` / `### Kotlin client` / `### Swift client` in `api.md` / `breaking.md` and in `CHANGELOG_LLM.md`; a client's first release gets a first-release section
 - [ ] `models.md` is the full added/removed set (inline `CHANGELOG.md` may still use `(and N more)`); catalog-as-API removals are in `breaking.md`
 - [ ] NOTICE updated; JS section not emptied by a failed install
 - [ ] When `--package=sdk`: `qv-sdk-inference-version` run (engine version published, sdk version and `@qvac/inference` range sharing a major.minor, `packages/sdk-kotlin` repinned to the sdk version)
@@ -474,7 +499,7 @@ Before completing:
 - [ ] Versions sorted in descending semver order
 - [ ] No duplicated versions
 - [ ] Root file is deterministic (fully regenerated)
-- [ ] For a package with a versioned docs collection: `qv-docs-cutoff` invoked, its PR URL reported, neither approved nor merged
+- [ ] For a package with a versions file: the documentation pin PR opened by `docs-pin-update.yml` once the release PR merged, its URL reported, neither approved nor merged
 - [ ] Org remote (`upstream` when that is tetherto/qvac) is the push target, not the fork
 
 ## References
@@ -485,4 +510,4 @@ Before completing:
 - NOTICE generation: `.agents/skills/qv-notice-generate/SKILL.md`
 - sdk @qvac/inference version: `.agents/skills/qv-sdk-inference-version/SKILL.md`
 - Release PR branch naming (org `release-*` push / Merge Guard): `.agents/skills/qv-sdk-pr-create/SKILL.md`
-- Documentation cutoff: `.agents/skills/qv-docs-cutoff/SKILL.md`
+- Documentation versions files: `docs/website/versions/`

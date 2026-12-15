@@ -274,6 +274,14 @@ Reports how `namespace` is searched, without building its index:
 
 A namespace that doesn't exist fails with `NAMESPACE_NOT_FOUND`.
 
+### `compact({ storage? }?)`
+
+Clears the storage blocks that replaced and deleted documents left behind. The store is an append-only log, so re-ingesting or deleting a document writes new blocks and leaves the old ones on disk; nothing reclaims them until this is called. Reads, search and later writes see the same rows before and after.
+
+- Clearing the blocks does not shrink the files: RocksDB can't drop them while the open database can still read them. `compact({ storage: true })` also compacts the Corestore's storage when the last RAG on the store closes, with the Corestore still open, and that returns the space. It is off by default because it covers the whole Corestore, cores of other owners included: on a store shared with other data the close takes longer and needs free disk for the files it rewrites. A Corestore wrapper that doesn't expose its storage keeps its size. If the storage compaction fails, that `close()` rejects with `DB_OPERATION_FAILED`; the RAG is closed all the same and the next `compact({ storage: true })` retries.
+- Writes wait while it runs, and so does an `exportNamespace` that is starting; searches and reads don't. It walks every block the store ever wrote, so its time grows with the store's history, not with what is live (see [Disk](#disk)).
+- A compacted store can't be replicated to another peer, because Hypercore drops the hashes a peer needs to verify the blocks next to a cleared one. `exportNamespace` and `importNamespace` are unaffected.
+
 ### `scoped(scope)`
 
 Returns `{ search, readDocument, listDocuments }` bound to `scope`. The `scope` passed to its `search` is optional and is intersected with the bound one: it can narrow to fewer documents but never add a document or switch namespace. Its `search` takes the same `vector` and `spaceId`, or `query`, plus `k`, `perDocument`, `minScore` and `signal`, as `search`. A handle never fails on document identity: an ID that the namespace does not have, whether it was never ingested or has since been deleted, is skipped, so a handle whose documents are gone returns no hits instead of an error. Only the shape of the scope can fail (`INVALID_SCOPE`), and a namespace that does not exist fails with `NAMESPACE_NOT_FOUND`.
@@ -400,6 +408,20 @@ bare scripts/bench-disk.ts /tmp/rag-disk --chunks 10400 --dims 768 --encoding f1
 bare scripts/bench-f16.ts  /tmp/rag-f16 --clusters 200 --noise 0.05   # recall@10 and score change against f32
 ```
 
+Replaced and deleted documents stay on disk until [`compact({ storage: true })`](#compact-storage-). The same 10,400 chunks as 104 documents, each replaced five times, measured with `scripts/bench-compact.ts` on Hypercore 11.41 after a reopen:
+
+| Store                         | `f32` vectors | `f16` vectors |
+| ----------------------------- | ------------- | ------------- |
+| Live content only             | 46.7 MB       | 30.4 MB       |
+| Every document replaced 5×    | 296.2 MB      | 198.1 MB      |
+| After `compact` and `close()` | 48.7 MB       | 32.4 MB       |
+
+`compact` took about 8 s for the 230,000 blocks those writes left and the close about 0.2 s; the process peaked at about 600 MB RSS. On Hypercore before 11.39.6 it took about 5 s and left 70.0 MB and 53.6 MB: those versions keep the hashes of the blocks inside a cleared run.
+
+```bash
+bare scripts/bench-compact.ts /tmp/rag-compact --chunks 10400 --dims 768 --replaces 5 --encoding f16
+```
+
 ## Errors
 
 Every error is a `QvacErrorRAG` with a code from `ERR_CODES`, importable from `@qvac/rag` or `@qvac/rag/errors`. Corestore and HyperDB failures, including `ready()` on storage another process holds, surface as `DB_OPERATION_FAILED` with the original error as `cause`. An index that can't be built or searched is never an error: that namespace's searches scan until the RAG is reopened, and `indexStatus` and `onIndexFallback` say why.
@@ -414,6 +436,7 @@ npm run test:unit                      # index tests need @qvac/turbovec-ggml to
 bare scripts/bench-index.ts --help     # index RAM and open-time benchmark, not run in CI
 bare scripts/bench-transfer.ts --help  # export/import time and RAM, not run in CI
 bare scripts/bench-disk.ts --help      # on-disk size by component, not run in CI
+bare scripts/bench-compact.ts --help   # store size before and after compact(), not run in CI
 bare scripts/bench-f16.ts --help       # f16 recall and score change, not run in CI
 ```
 

@@ -23,6 +23,7 @@ import {
   finetune,
   getLoadedModelInfo,
   getModelInfo,
+  getReadiness,
   getSystemResources,
   heartbeat,
   invokePlugin,
@@ -50,6 +51,7 @@ import {
   worldStep,
   AUDIOGEN_INPUT_SAMPLE_RATE,
   AUDIOGEN_INPUT_CHANNELS,
+  type Readiness,
   type VectorIndexIvfSettings
 } from '@qvac/sdk'
 import { StepIncompleteError, type CollectMode, type StepBindings } from '@qvac/test-suite'
@@ -87,6 +89,31 @@ async function createLocalRag() {
       return embedding
     }
   })
+}
+
+interface ReadinessViewParams {
+  capability?: string
+  modelId?: string
+}
+
+/**
+ * The fields of a readiness state a test asserts on, flattened so a step can project them. The
+ * Python and Kotlin runners build the same view.
+ */
+function readinessView(readiness: Readiness, params: ReadinessViewParams) {
+  const capability = readiness.capabilities.find((c) => c.id === params.capability)
+  const model = readiness.models.find((m) => m.modelId === params.modelId)
+  const failures = readiness.models
+    .filter((m) => m.state === 'failed')
+    .sort((a, b) => b.changedAt - a.changedAt)
+  return {
+    runtimeId: readiness.runtime.runtimeId,
+    runtimeState: readiness.runtime.state,
+    capabilityState: capability?.state ?? 'absent',
+    capabilityModelCount: capability?.modelIds.length ?? 0,
+    modelState: model?.state ?? 'absent',
+    latestFailureReason: failures[0]?.reason ?? 'none'
+  }
 }
 
 /** Contract method name -> the SDK function that serves it. */
@@ -162,6 +189,8 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { resumed: true }
   },
   state: async () => ({ state: await state() }),
+  getReadiness: async (params) =>
+    readinessView(await getReadiness(), (params ?? {}) as ReadinessViewParams),
   close: async () => {
     await close()
     return { closed: true }
@@ -193,13 +222,20 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return await vectorIndex(p.indexId).setIvf(p.ivf)
   },
   vectorIndexSearch: async (params: never) => {
-    const p = params as { indexId: string; query: number[]; k: number; nProbe?: number }
+    const p = params as {
+      indexId: string
+      query: number[]
+      k: number
+      nProbe?: number
+      allowedIds?: string[]
+    }
     const index = vectorIndex(p.indexId)
     return {
       results: await index.search({
         query: p.query,
         k: p.k,
-        ...(p.nProbe !== undefined && { nProbe: p.nProbe })
+        ...(p.nProbe !== undefined && { nProbe: p.nProbe }),
+        ...(p.allowedIds !== undefined && { allowedIds: p.allowedIds })
       })
     }
   },
@@ -221,8 +257,15 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { present: await vectorIndex(p.indexId).contains({ ids: p.ids as never }) }
   },
   vectorIndexWrite: async (params: never) => {
+    const p = params as { indexId: string; path: string; durability?: 'durable' | 'fast' }
+    return await vectorIndex(p.indexId).write({
+      path: p.path,
+      ...(p.durability !== undefined && { durability: p.durability })
+    })
+  },
+  vectorIndexSync: async (params: never) => {
     const p = params as { indexId: string; path: string }
-    return await vectorIndex(p.indexId).write({ path: p.path })
+    return await vectorIndex(p.indexId).sync({ path: p.path })
   },
   vectorIndexDispose: async (params: never) => {
     const p = params as { indexId: string }
@@ -354,13 +397,27 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { markedAt: state.cutoffMs }
   },
 
-  /** Reads until enough entries have arrived past the mark, or the window closes. */
+  /**
+   * Reads until enough entries have arrived past the mark, or the window closes. With
+   * `containing`, only entries whose message holds that text count and are returned.
+   */
   loggingStreamCollect: async (params: never) => {
-    const p = params as { streamId: string; target?: number; timeoutMs?: number }
+    const p = params as {
+      streamId: string
+      target?: number
+      timeoutMs?: number
+      containing?: string
+    }
     const state = loggingStreamState(p.streamId)
     const target = p.target ?? 1
     const deadline = Date.now() + (p.timeoutMs ?? 5000)
-    const since = () => state.collected.filter((entry) => entry.timestamp >= state.cutoffMs)
+    const { containing } = p
+    const since = () =>
+      state.collected.filter(
+        (entry) =>
+          entry.timestamp >= state.cutoffMs &&
+          (containing === undefined || entry.message.includes(containing))
+      )
     while (since().length < target && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -850,6 +907,11 @@ const vectorIndex = (indexId: string) => {
  * nothing else on the machine.
  */
 const scratchDirectories = new Set<string>()
+
+export function createScratchDirectory() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+  return { path: root, remove: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
 
 /** Is this path one of this run's scratch roots, or inside one? */
 const withinScratch = (candidate: string): boolean => {
@@ -2107,7 +2169,7 @@ export function createStepBindings(
       }
       /** A fresh directory the test may write into, and a look at what landed there. */
       if (method === 'scratchDirectory') {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+        const { path: root } = createScratchDirectory()
         const names = ((params as { subdirectories?: string[] }).subdirectories ?? []) as string[]
         const directories: Record<string, string> = {}
         for (const name of names) {

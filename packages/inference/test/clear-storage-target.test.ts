@@ -8,6 +8,7 @@ import { unloadModel } from '@/plugins/ops/unload-model'
 import { generateShardFilenames } from '@/utils/index'
 import { ModelType } from '@/schemas'
 import { useTestCacheDir } from './fixtures/test-cache'
+import { holdModelsWhileResolving } from '@/utils/cache/model-links'
 
 const CACHE = '/home/user/.qvac/models'
 
@@ -162,4 +163,20 @@ test('unloadModel clearStorage on a cached sharded model removes only its shard 
 
   t.absent(fs.existsSync(shardDir), "the model's shard folder is removed")
   t.ok(fs.existsSync(path.join(otherDir, SHARD)), 'another cached sharded model survives')
+})
+
+test('unloadModel clearStorage while a model is being resolved: the shared files stay', async (t) => {
+  const cacheDir = useTestCacheDir()
+  const shardDir = path.join(cacheDir, 'sharded', `resolving-${os.pid()}-${Date.now()}`)
+  t.teardown(() => fs.rmSync(shardDir, { recursive: true, force: true }))
+  const { modelId, modelFiles } = registerShardedModel(shardDir)
+  // Another download's freshly published shards have no link yet.
+  const releaseModels = await holdModelsWhileResolving()
+  t.teardown(() => releaseModels())
+
+  await unloadModel({ modelId, clearStorage: true })
+
+  for (const name of modelFiles) {
+    t.ok(fs.existsSync(path.join(shardDir, name)), `${name} stays`)
+  }
 })

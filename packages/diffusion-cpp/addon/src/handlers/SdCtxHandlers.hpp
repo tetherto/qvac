@@ -71,6 +71,8 @@ struct SdCtxConfig {
                               // (OpenCLIP ViT-H/14) for Wan 2.1 I2V
   std::string esrganPath; // ESRGAN upscaler model for post-generation upscale
   std::string coremlUnetPath;
+  std::string coremlDiffusionPath;
+  std::string coremlTextEncoderPath;
   std::string coremlTaeDecoderPath;
   std::string taesdPath; // Tiny AutoEncoder decoder/preview weights
   // -- LTX-2 (LTXAV) video model inputs --------------------------------------
@@ -184,7 +186,7 @@ struct SdCtxConfig {
   int upscalerThreads = -1;
 
   // -- Backend loading --------------------------------------------------------
-  std::string backendsDir; // directory containing DL backend .so/.dll modules
+  std::string backendsDir; // deprecated and ignored; discovery is automatic
 
   // -- Internal --------------------------------------------------------------
   // Historical knob from engines whose sd_ctx_params_t had

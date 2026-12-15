@@ -30,7 +30,7 @@ The SDK uses this package through `@qvac/inference` to decode audio input. Use i
 
 | Direction | Formats | Notes |
 | --- | --- | --- |
-| Input | MP3, M4A, OGG, FLAC, AAC, WAV | Listed as `FORMATS_NEEDING_DECODE` in `@qvac/decoder-audio/constants`; FFmpeg does the decoding |
+| Input | MP3, M4A, OGG, FLAC, AAC, WAV | Listed as `FORMATS_NEEDING_DECODE` in `@qvac/decoder-audio/constants`; FFmpeg does the decoding. The audio stream is found in a video or beside cover art |
 | Output | Raw mono PCM, `s16le` (default) or `f32le` | Resampled to `sampleRate`, 16000 Hz by default |
 
 See [Configuration](docs/configuration.md) for the output options and [Constants](docs/api.md#constants) for the format lists.
@@ -179,6 +179,9 @@ runtime stats, and [Configuration](docs/configuration.md) for decoder options.
 - **Development:** [Development](docs/development.md) (unit tests, coverage)
 
 ## Development
+
+With a root pnpm install, the ASR decoding examples pick up this checkout of
+`decoder-audio`, including changes to its generated JavaScript after a rebuild.
 
 ```bash
 npm install

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// asr's test:integration, as main's asr integration workflow ran it: the package installs with npm (it is outside the
-// pnpm workspace) and links its local build again, then both engines' suite, the whisper GPU suite and, on the
-// Vulkan host, the GPU smoke test. The manifest supplies the models.
+// Run both engines' integration suites, both engines' GPU suites and, on the Vulkan host, the GPU smoke test.
+// The manifest supplies the models.
 //
 //   node ci/integration.mjs [--no-gpu] [--whisper-gpu] [--cuda-lib <dir>] [--vulkan-smoke] [--set NAME=value]...
+//
+// On Windows it also runs the package contract and generated-output checks.
 
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -51,16 +52,14 @@ const must = (status) => {
   if (status !== 0) process.exit(status ?? 1)
 }
 
-// npm install restores the published platform package over the local link, so link again after it.
-export function install() {
-  must(run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund']))
+export function linkPlatform() {
   must(run('npm', ['run', 'link:platform']))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const o = options(process.argv.slice(2))
   const base = { ...process.env, ...o.set }
-  install()
+  linkPlatform()
   const noGpu = o['no-gpu'] ? 'true' : 'false'
   must(
     run('npm', ['run', 'test:integration'], {
@@ -70,11 +69,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       INTEGRATION_TEST_TIMEOUT: '1800'
     })
   )
+  // Each engine's GPU suite asserts the backend its run actually selected. They run separately because
+  // --whisper-gpu turns on only Whisper's GPU half (with its relaxed gate) on a host whose GPU Parakeet's strict
+  // gate does not accept.
   must(
-    run('npm', ['run', 'test:integration:gpu'], {
+    run('npm', ['run', 'test:integration:whisper:gpu'], {
       ...base,
       ...libEnv(o['cuda-lib']),
       NO_GPU: o['whisper-gpu'] ? 'false' : noGpu,
+      INTEGRATION_TEST_TIMEOUT: WIN ? '1800' : '600'
+    })
+  )
+  must(
+    run('npm', ['run', 'test:integration:parakeet:gpu'], {
+      ...base,
+      ...libEnv(o['cuda-lib']),
+      NO_GPU: noGpu,
       INTEGRATION_TEST_TIMEOUT: WIN ? '1800' : '600'
     })
   )
@@ -85,4 +95,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         LD_LIBRARY_PATH: libEnv().LD_LIBRARY_PATH
       })
     )
+  // The package contract and generated-output checks drive npm themselves, and Windows spawns npm unlike the
+  // Linux host the PR checks run them on, so the Windows host runs them as well, after the suites built the package.
+  if (WIN) {
+    must(run('node', ['--test', 'test/package/package-contract.test.js']))
+    must(run('node', ['scripts/check-generated.mjs']))
+  }
 }

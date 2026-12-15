@@ -10,7 +10,9 @@ from typing import Any
 from tetherto.qvac_sdk import _api as api
 from tetherto.qvac_sdk.logging_streams import (
     SDK_ALL_LOG_ID,
+    SDK_LOG_ID,
     has_active_stream_for_model,
+    logging_stream,
     start_logging_stream_for_model,
     stop_logging_stream_for_model,
     subscribe_server_logs,
@@ -169,6 +171,16 @@ async def test_subscribe_server_logs_uses_all_stream_and_unsubscribes():
     assert transport.stream_sent == {"type": "loggingStream", "id": SDK_ALL_LOG_ID}
     unsubscribe()
     await _drain()
+
+
+async def test_sdk_log_id_subscribes_to_the_worker_log_id():
+    # The worker publishes its own logs under LOG_ID in inference/src/logging/namespaces.ts.
+    transport = FakeTransport(
+        stream_items=[_log("__engine__", "info", "ready")], hang=False
+    )
+    seen = [log.message async for log in logging_stream(transport, SDK_LOG_ID)]
+    assert seen == ["ready"]
+    assert transport.stream_sent == {"type": "loggingStream", "id": "__engine__"}
 
 
 async def test_load_model_logger_side_effect_and_unload_cleanup():

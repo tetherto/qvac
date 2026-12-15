@@ -7,7 +7,7 @@ import Hyperdrive from 'hyperdrive'
 import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { getRunPath } from '@/runtime/app-storage'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -15,7 +15,7 @@ import {
   getShardedModelCacheDir,
   getShardPath,
   checkShardCompleteness,
-  measureChecksum,
+  verifyFile,
   calculatePercentage,
   joinWithinBase
 } from '@/utils/index'
@@ -72,7 +72,7 @@ interface ProgressContext {
 }
 
 function getCorestoreDir(hyperdriveKey: string): string {
-  return getQvacPath('corestore', hyperdriveKey)
+  return getRunPath('corestore', hyperdriveKey)
 }
 
 async function setupHyperdrive(
@@ -117,6 +117,16 @@ async function setupHyperdrive(
   })
 
   return { corestore, drive, swarm, corestoreDir }
+}
+
+// A seeded store stays open after its download, until the engine closes it.
+const seeding = new Set<HyperdriveSetup>()
+
+/** Close the stores kept open for seeding. Used by engine shutdown, before the run folder is released. */
+export async function closeSeedingHyperdrives(): Promise<void> {
+  const setups = [...seeding]
+  seeding.clear()
+  await Promise.allSettled(setups.map((setup) => cleanupHyperdrive(setup)))
 }
 
 async function cleanupHyperdrive(setup: HyperdriveSetup): Promise<void> {
@@ -334,6 +344,8 @@ async function downloadSingleFileToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial file if user explicitly requested clearCache
@@ -447,21 +459,20 @@ export async function downloadAndValidateFile(
     // Validate file size
     const stats = await fsPromises.stat(partialPath)
     if (stats.size !== fileSizeToValidate) {
-      throw new ChecksumValidationFailedError(
-        `${path.basename(targetFilePath)}. File size mismatch: expected ${fileSizeToValidate}, got ${stats.size}`
-      )
+      throw new ChecksumValidationFailedError(path.basename(targetFilePath), {
+        expected: `${fileSizeToValidate} bytes`,
+        actual: `${stats.size} bytes`
+      })
     }
 
-    // Validate checksum
-    if (expectedChecksum && expectedChecksum.length === 64) {
-      const checksum = await measureChecksum(partialPath, hooks)
-      if (checksum !== expectedChecksum) {
-        await fsPromises.unlink(partialPath)
-        throw new ChecksumValidationFailedError(
-          `${path.basename(targetFilePath)}. Expected: ${expectedChecksum}. Actual: ${checksum}`
-        )
+    if (expectedChecksum) {
+      try {
+        await verifyFile(partialPath, expectedChecksum, path.basename(targetFilePath), hooks)
+      } catch (error) {
+        await fsPromises.unlink(partialPath).catch(() => {})
+        throw error
       }
-    } else if (!expectedChecksum) {
+    } else {
       logger.warn(`⚠️  No checksum available for validation`)
     }
 
@@ -678,6 +689,8 @@ async function downloadShardedFilesToFilesystem(
       if (downloadSucceeded) {
         await deleteCorestoreDirectory(corestoreDir)
       }
+    } else {
+      seeding.add(setup)
     }
 
     // Only delete corestore and partial files if user explicitly requested clearCache

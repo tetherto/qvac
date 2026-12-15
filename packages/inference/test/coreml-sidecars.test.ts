@@ -515,8 +515,25 @@ test('Core ML sidecars: the full TranscribePsy EU GGUF looks for its bundles on 
   )
 })
 
+test('Core ML sidecars: the generated catalog describes the published full TranscribePsy EU bundles', (t) => {
+  const modern = findCatalogCoremlCompanionSet(TRANSCRIBEPSY_EU, 'darwin', 24)
+  t.alike(stagedBundles(modern), [`${EU}-decoder`, `${EU}-encoder-shared`], 'macOS 15 / iOS 18')
+  t.is(modern?.files.length, 1 + 2 * 4, 'the GGUF and four files per bundle')
+  t.ok(
+    modern?.files.every((file, i) => i === 0 || file.registryPath.startsWith(TRANSCRIBEPSY_EU_DIR)),
+    "the bundles come from the GGUF's later registry directory"
+  )
+
+  const older = findCatalogCoremlCompanionSet(TRANSCRIBEPSY_EU, 'ios', 23)
+  t.alike(
+    stagedBundles(older),
+    [`${EU}-decoder`],
+    'macOS 14 / iOS 17 cannot load the shared encoder'
+  )
+  t.absent(findCatalogCoremlCompanionSet(TRANSCRIBEPSY_EU, 'linux', 24))
+})
+
 test('Core ML sidecars: nothing published for full TranscribePsy EU keeps GGUF-only loading', async (t) => {
-  t.absent(findCatalogCoremlCompanionSet(TRANSCRIBEPSY_EU, 'darwin', 24), 'no catalog bundles')
   t.absent(await findCoremlCompanionSet(client([]), TRANSCRIBEPSY_EU, 'darwin', 24))
   // EU-sub bundles are another model's: the addon rejects them for full EU.
   t.absent(

@@ -208,7 +208,7 @@ const config = {
 |-------------------|---------------------------------------------|------------------------------|-------------------------------------------------------|
 | device            | `"gpu"`, `"cpu"` or `"npu"`                 | — (required)                 | Device class to run inference on. `"npu"` is the AMD XDNA NPU on Linux x64 (see the note on the AMD XDNA NPU above) |
 | gpu_layers        | integer                                     | 0                            | Number of model layers to offload to GPU              |
-| ctx_size          | 0 – model-dependent                         | 4096 (0 = loaded from model) | Context window size                                   |
+| ctx_size          | 0 – model-dependent                         | 0 (the model's trained context, shortened down to `fit-ctx` when it does not fit) | Context window size                                   |
 | poll              | integer 0 – 100                             | 0                            | Main GGML threadpool busy-wait level. `0` sleeps while idle; higher values can reduce wake latency but consume CPU during GPU work |
 | poll-batch        | integer 0 – 100                             | `poll`                       | Batch GGML threadpool busy-wait level                  |
 | lora              | string                                      | —                            | Path to LoRA adapter file                             |
@@ -237,14 +237,21 @@ const config = {
 | cache_ram_mib | 0 – 1048576 (MiB)                               | 0 (off)                      | Host-RAM budget for conversations that are not running. A `cacheKey` switch or a batch slot eviction moves the conversation there instead of writing its file, and the next request on that key restores it; unless `cache_share_across_keys` is `"false"`, a request on another key that shares its prompt prefix starts from a copy of it. A write-back cache: unsaved turns reach the file on `saveCache()`, when the budget pushes the entry out, or at unload; ephemeral entries are dropped instead. Also accepted as `cache-ram-mib` ([details](./docs/cache-api.md#keep-switched-away-conversations-in-ram)) |
 | cache_share_across_keys | `"true"`/`"on"`/`"1"`, `"false"`/`"off"`/`"0"` | `"true"`                     | Whether a request on a decoder-only model may start from state another conversation left (keyless memory, another key's state, a `cacheKey` file the model used). `"false"` keeps every request to its own key's state, for callers who must not learn through `cacheTokens` or timing whether another conversation shares their prompt. Also accepted as `cache-share-across-keys` ([details](./docs/cache-api.md#keep-conversations-apart)) |
 | flash-attn        | `"on"`/`"enabled"`/`"true"`/`"1"`, `"off"`/`"disabled"`/`"false"`/`"0"`, or `"auto"` | `"on"`, except when finetuning or on a BitNet model, where it is forced off | Flash attention. The four truthy and four falsey spellings are equivalent; `"auto"` is a third state that defers to qvac-fabric's runtime capability probe. Lower-case only — matching is case-sensitive and any other value is rejected. Affects the KV-cache auto-default — see below. Also accepted as `flash_attn`; supplying both spellings is an error |
-| cache-type-k      | `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, …      | auto (see below)             | KV-cache **key** quantization type. Unset = auto-default (see KV-cache type below) |
-| cache-type-v      | `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, …      | auto (see below)             | KV-cache **value** quantization type. Quantizing V requires `flash-attn` on |
+| cache-type-k      | `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `f8_e4m3`, … | auto (see below)       | KV-cache **key** quantization type. Unset = auto-default (see KV-cache type below). `f8_e4m3` has GPU kernels only on CUDA |
+| cache-type-v      | `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `f8_e4m3`, … | auto (see below)       | KV-cache **value** quantization type. Quantizing V requires `flash-attn` on. `f8_e4m3` has GPU kernels only on CUDA |
 | mmproj-use-gpu    | `"true"`/`"on"`/`"1"` or `"false"`/`"off"`/`"0"` | auto (see below)         | Run the multimodal projector (mmproj / vision encoder) on the GPU. Only honoured when a GPU or NPU backend is selected (ignored with a warning on CPU / GPU-fallback). Unset = auto-default (see mmproj backend below) |
 | spec-type         | `"none"`, `"draft-mtp"`, `"draft-dflash"`, `"draft-dspark"` or `"auto"` | `"none"` | Speculative decoding, as llama-server's `--spec-type`: `draft-mtp` drafts with the model's own multi-token-prediction head, `draft-dflash` with the DFlash model in `spec-draft-model`, `draft-dspark` with the DSpark model in `spec-draft-model`, `auto` with whichever of the three the `spec-draft-model` header names (see [Speculative decoding](#speculative-decoding-mtp-dflash-dspark) below). Also accepted as `spec_type` |
 | spec-draft-model  | absolute path                               | –                            | Draft model, as llama-server's `--spec-draft-model` (`-md`): the DFlash or DSpark model, required by `spec-type: "draft-dflash"` and `"draft-dspark"`, or an external MTP head for `spec-type: "draft-mtp"`. Placed like the model (`device`, `gpu-layers`). Also accepted as `spec_draft_model` |
 | spec-draft-n-max  | 1 – 64                                      | 3, or 5 for `draft-dflash`   | Longest draft per step. Also accepted as `spec_draft_n_max` |
 | spec-draft-n-min  | 0 – `spec-draft-n-max`                      | 0                            | Drafts shorter than this are not verified. Also accepted as `spec_draft_n_min` |
 | spec-draft-p-min  | 0 – 1                                       | 0                            | Minimum draft-head probability for a token to extend the draft; with `draft-dspark`, the confidence head's threshold. Also accepted as `spec_draft_p_min` |
+| spec-draft-n-short | 0, or `spec-draft-n-min` – 64              | 0 (off)                      | Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, with `draft-dflash` or `auto`): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `spec-draft-long-cost`. Greedy drafts only. A nonzero value fails the load with `InvalidArgument` (and `assessFit` rejects it) when the type, including the one `auto` detects, is not `draft-dflash`. With a nonzero value, any error fabric throws while initializing the speculative state, such as for a draft that is not a lattice drafter, also fails the load with `InvalidArgument`, where llama-server logs it and decodes without speculation. A model whose context cannot remove sequence tails still loads without speculation, with a warning. Also accepted as `spec_draft_n_short` |
+| spec-draft-long-cost | number above 0                           | 1                            | Cost of a step that verifies the full draft relative to one that verifies `spec-draft-n-short` tokens. Also accepted as `spec_draft_long_cost` |
+| spec-draft-type-k / spec-draft-type-v | the `cache-type-k` / `-v` values | `f16`                  | KV-cache types of the draft context (MTP, DFlash, DSpark), as llama-server's `--spec-draft-type-k` / `-v`. They do not follow `cache-type-k` / `-v`, and the addon's KV-cache checks below cover only the model's cache |
+| repack            | `"true"`/`"on"`/`"1"`, `"false"`/`"off"`/`"0"` | `"true"`                  | CPU weight repacking. `"false"` (or `no-repack`) keeps CPU weights in their file layout; a DSpine draft needs it when the model's output head stays on the CPU, since fabric cannot read a repacked head |
+| moe-cache-cpu-share | 0 – 1                                     | 0                            | For the GPU cache of MoE experts kept on the CPU (`moe-cache-mib`), the share of cache misses the CPU computes from the host experts instead of uploading them once the cache is full |
+| coreml-ffn-vision | `""`/`"true"`/`"on"`/`"enabled"`/`"1"`, `"false"`/`"off"`/`"disabled"`/`"0"` | `"false"` | Run part of the vision encoder's FFN through a Core ML sidecar on macOS arm64 and iOS: Qwen3.5-2B and 4B projectors, images of 256 or more patches. `""` turns it on. Other vision encoders and builds keep the normal FFN, with a warning. The programs are compiled into `coreml-ffn-cache`. Lower-case only. Also accepted as `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` / `no_coreml_ffn_vision`, where `""` or a true value turns it off; supplying more than one spelling is an error |
+| coreml-ffn-cache  | directory path                              | `$LLAMA_CACHE/coreml-ffn`, else `~/Library/Caches/llama.cpp/coreml-ffn` | Where the Core ML FFN sidecars (`coreml-ffn-vision`, and fabric's `coreml-ffn`) keep their compiled programs. Programs already in it are loaded without verification, so use a directory only the app can write to; on mobile, the app's cache directory |
 
 
 #### KV-cache type & auto-default
@@ -301,7 +308,9 @@ For a model without MTP layers, give an external MTP head as `spec-draft-model` 
 
 `spec-type: 'draft-dspark'` drafts with a DSpark model, given as `spec-draft-model` like a DFlash model (llama-server's `--spec-type draft-dspark -md <model>`). A DSpark model is a DFlash model with a Markov head, which conditions each drafted token on the one before it, and a confidence head; some, such as LiquidAI's LFM2.5 DSpark GGUFs, borrow the model's embeddings and output head. A step drafts up to its block size tokens, and `spec-draft-p-min` sets the confidence head's threshold: the draft stops at the first token below it (0, the default, keeps the whole block). The model is loaded, placed, fitted and run like a DFlash model. A DFlash or DSpark model for another model (another vocabulary or hidden width, or a target layer past the model's last) fails the load, and `assessFit` rejects it, by fabric's header check. With `spec-draft-p-min` above 0 and a DSpark model that has no confidence head, fabric refuses to draft, and the model decodes without speculation, as llama-server does.
 
-`spec-type: 'auto'` reads the type from the `spec-draft-model` header, as llama-server does for `-md` without `--spec-type`, using fabric's own detection: a `dflash` model with a Markov head (`markov_w1.weight`) drafts as `draft-dspark`, one without as `draft-dflash`, and a model whose last block has an MTP projection (`blk.N.nextn.eh_proj.weight`) as `draft-mtp`. The load logs the type it detected, and the draft then runs exactly as with that type given explicitly. The load fails with `InvalidArgument`, and `assessFit` rejects, when it detects none of the three. A Gemma 4 assistant is not detected, as in llama-server: its MTP tensors are named differently, so give it `spec-type: 'draft-mtp'`.
+`spec-type: 'auto'` reads the type from the `spec-draft-model` header, as llama-server does for `-md` without `--spec-type`, using fabric's own detection: a `dflash` model drafts as `draft-dflash`, and a model whose last block has an MTP projection (`blk.N.nextn.eh_proj.weight`) as `draft-mtp`. `draft-dflash` runs any DFlash-family model with the driver its head names, so a model with a Markov head (`markov_w1.weight`) runs as DSpark and keeps DSpark's default draft length. The load logs the type it detected, and the draft then runs exactly as with that type given explicitly. The load fails with `InvalidArgument`, and `assessFit` rejects, when it detects none of the three. A Gemma 4 assistant is not detected, as in llama-server: its MTP tensors are named differently, so give it `spec-type: 'draft-mtp'`.
+
+`draft-dflash` and `auto` also run DFlash2, DSpine and LiliCorr drafts, the lattice drafters. For them, `spec-draft-n-short` cuts a step's draft to that many tokens unless the full draft's expected accepted tokens, weighed by `spec-draft-long-cost`, make the longer verification step worth it (greedy drafts only). A DSpine draft reads the model's output head row by row, so a head that stays on the CPU must not be repacked: load the model with `repack: 'false'`, since fabric refuses a repacked head.
 
 MTP, DFlash and DSpark work on single prompts, multimodal prompts and continuous batching (`parallel >= 2`), together with `cacheKey` conversations: the draft context's state travels with checkpoints and the RAM tier, and a `cacheKey` file (target state only, like llama-server's slot files) restarts drafting from the next decoded token.
 
@@ -464,6 +473,36 @@ const prompt = await model.calcTokens({
   - Other invalid input, media included, rejects with an error whose `code` is `InvalidArgument` and whose message starts with `calcTokens:`.
   - A conversation the chat template cannot render at all fails as it would in `run()`.
 
+#### Continuing a reply and reading token log-probabilities
+
+`generationParams.continue_final_message: true` leaves the last message, which must be an assistant message, open, so generation continues right after its `content`. `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for each sampled token, before any text it adds, with the sampled token and the `k` most likely tokens as `{ id, text, logprob }`. They are computed from the raw logits (log-softmax over the whole vocabulary), before temperature, grammar or any other sampler:
+
+```javascript
+const response = await model.run(
+  [
+    { role: 'user', content: 'Which agent should answer: "fix my Java build"?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ],
+  { generationParams: { continue_final_message: true, top_logprobs: 50, predict: 1, reasoning_budget: 0 } }
+)
+await response.await()
+
+// An option's score: the probability of the top tokens whose text is the start of exactly one option name.
+const options = ['coding', 'research', 'writing']
+const scores = Object.fromEntries(options.map((name) => [name, 0]))
+for (const { text, logprob } of response.logprobs[0].topLogprobs) {
+  const matches = options.filter((name) => text.length > 0 && name.startsWith(text))
+  if (matches.length === 1) scores[matches[0]] += Math.exp(logprob)
+}
+```
+
+This needs options whose names do not share their first token, and whose first token is a complete character: each token's `text` is decoded on its own, so a character split across tokens arrives as U+FFFD and matches no option.
+
+Every entry is also emitted live as `response.on('logprobs', cb)`. Events that fire before a listener is attached are not replayed, so read `response.logprobs` when the run may have produced them already. `response.logprobs` keeps every entry for the life of the response, listener or not, so a long `predict` with a large `top_logprobs` holds many entries. Entries and output text do not match one to one: an end-of-generation token has an entry but no text, an incomplete UTF-8 character's text is held back until it completes, and a reasoning opener the template forces open is text with no entry.
+
+- `continue_final_message` is rejected when the last message is not an assistant message, carries `tool_calls` or has empty `content` (also once an inline reasoning block is moved out of it), when its `content` opens a reasoning block and does not close it, when the conversation can only be rendered by the legacy (non-Jinja) renderer, which cannot leave a message open, and together with `grammar`, `json_schema` or a `tool_choice` that demands a call, or with a grammar or JSON schema set at load, whose grammar would apply from the start of the reply instead of after the kept text. With reasoning on, the kept text follows a closed reasoning block that holds the message's `reasoning_content`, so the model does not reason before continuing.
+- `top_logprobs` is rejected in a batch `run()`, with speculative decoding and with backend sampling (llama.cpp's `--backend-sampling`, passed through as the `backend-sampling` config key at load), which keeps only the sampler's candidates instead of the raw logits.
+
 ### 7. Release Resources
 
 Unload the model when finished:
@@ -529,6 +568,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // one row per device the model is assigned to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // { ctxSize, gpuLayers }
+fit.reason // set when `unknown`, e.g. 'cpu-load'
 ```
 
 Each device row gives the memory the load takes on that device, as `usedBytes`, and the device's free and total memory. `id` is the PCI bus ID when the backend reports one, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. With `load_mode: 'mmap'`, the host row leaves out the mapped weights, which the OS can evict.
@@ -537,7 +577,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project: one placed on the CPU, one with a LoRA adapter or a multimodal projector, one with `fit` turned off, or one the fitter cannot break down per device, the host CPU included. `devices` is then empty and `stats` is `{}`.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a multimodal projector, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 
@@ -547,7 +587,7 @@ With `spec-type: 'draft-mtp'` the MTP draft context is fitted next to the model,
 
 Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices the load claimed, so the answer is for that exact placement. Leave it unset for a projection that can place the model itself.
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers its backends automatically.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 

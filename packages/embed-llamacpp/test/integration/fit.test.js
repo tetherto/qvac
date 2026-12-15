@@ -110,12 +110,47 @@ test('a load the engine cannot parse rejects', { timeout: 600_000 }, async (t) =
   await t.exception(assess(await modelPath(), { 'gpu-layers': 'not-a-number' }))
 })
 
+// A rerank load scores its whole batch in one pass, so its context is the batch
+// size, not the trained context.
+async function rerankerPath() {
+  const [name, dir] = await ensureModel({ modelName: 'jina-reranker-v1-tiny-en-f16.gguf' })
+  return path.join(dir, name)
+}
+
+test('a rerank load is projected at its batch size', { timeout: 600_000 }, async (t) => {
+  const reranker = await rerankerPath()
+  const sized = await assess(reranker, { batch_size: '512' }, { kind: 'rerank' })
+  const unsized = await assess(reranker, {}, { kind: 'rerank' })
+
+  t.ok(isVerdict(sized), 'a verdict')
+  t.is(sized.stats.ctxSize, 512, 'the context is the batch size')
+  t.is(unsized.stats.ctxSize, 2048, 'an unset batch size is the default of 2048')
+})
+
+test('a model the load of that kind refuses rejects', { timeout: 600_000 }, async (t) => {
+  const model = await modelPath()
+
+  await t.exception(assess(model, {}, { kind: 'rerank' }), /not a reranker/)
+  await t.exception(assess(model, { pooling: 'rank' }), /rank pooling/)
+  await t.exception(assess(model, {}, { kind: 'chat' }), /kind must be/)
+})
+
 test('a cpu load is unknown', { timeout: 600_000 }, async (t) => {
   const fit = await assess(await modelPath(), { device: 'cpu' })
 
   t.is(fit.status, 'unknown')
+  t.is(fit.reason, 'cpu-load')
   t.alike(fit.devices, [])
   t.alike(fit.stats, {})
+})
+
+// The fitter answers these without reading the second file, so any path names it.
+test('an unknown load names why', { timeout: 600_000 }, async (t) => {
+  const file = await modelPath()
+
+  t.is((await assess(file, { lora: file })).reason, 'lora-adapter')
+  t.is((await assess(file, { fit: 'off' })).reason, 'fit-disabled')
+  t.absent((await assess(file)).reason, 'a verdict carries no reason')
 })
 
 // The fitter does not count a projector, so a multimodal load would be
@@ -125,6 +160,7 @@ test('a multimodal load is unknown', { timeout: 600_000 }, async (t) => {
 
   const withProjector = await assess(model, {}, { projectionModel: '/models/mmproj.gguf' })
   t.is(withProjector.status, 'unknown', 'a projection model is unknown')
+  t.is(withProjector.reason, 'projector')
   t.alike(withProjector.devices, [])
 
   await t.exception(

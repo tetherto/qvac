@@ -93,6 +93,28 @@ test('a projection lists the device it uses, the host last', async (t) => {
   }
 })
 
+test(
+  'a Whisper Core ML encoder sidecar returns an unsized fit result',
+  { skip: !['darwin', 'ios'].includes(os.platform()) },
+  async (t) => {
+    const directory = fs.mkdtempSync(path.join(scratchRoot(), SCRATCH_PREFIX))
+    t.teardown(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const stagedModel = path.join(directory, 'bci.fit.gguf')
+    fs.copyFileSync(MODEL_DESCRIPTION_PATH, stagedModel)
+    const request = { modelPath: stagedModel, embedderPath: SMALL_EMBEDDER_PATH }
+
+    const plain = await assessFit(request)
+    t.ok(isVerdict(plain), 'the ggml model can be projected without a sidecar')
+
+    fs.mkdirSync(path.join(directory, 'bci-encoder.mlmodelc'))
+    const coreml = await assessFit(request)
+    t.is(coreml.status, 'unknown')
+    t.is(coreml.reason, 'coreml-memory-estimate-unavailable')
+    t.alike(coreml.devices, [])
+    t.alike(coreml.stats, {})
+  }
+)
+
 test('the embedder is part of the host demand', async (t) => {
   const small = await assessFit({
     modelPath: MODEL_DESCRIPTION_PATH,

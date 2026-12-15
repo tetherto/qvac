@@ -1,0 +1,9 @@
+commit=0c28bafb0899f505d865ccb3ff1dcb7e8281c447
+timestamp=2026-12-03T12:22:15.893Z
+previous_count=968
+new_count=970
+
+[added]
+INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4
+QWEN3_8_27B_MULTIMODAL_NVFP4
+

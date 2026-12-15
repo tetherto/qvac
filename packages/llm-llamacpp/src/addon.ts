@@ -104,11 +104,20 @@ export interface LlamaBinding {
   cancel(handle: unknown, savePauseCheckpoint: number): Promise<void> | void;
   cancelJob(handle: unknown, id: number): Promise<void> | void;
   finetune?(handle: unknown, params: FinetuneOptions): Promise<number | false> | number | false;
+  clearsPauseCheckpoints?: boolean;
   saveCache(handle: unknown, cacheKey: string): Promise<void>;
   discardCache(handle: unknown, cacheKey: string): Promise<void>;
   calcTokens(handle: unknown, params: AddonCalcTokensParams): Promise<number>;
-  runJob(handle: unknown, data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
-  runJob(handle: unknown, data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
+  runJob(
+    handle: unknown,
+    data: AddonRunJobMessage[],
+    rejectWhenBusy?: boolean,
+  ): Promise<AddonRunJobResult>;
+  runJob(
+    handle: unknown,
+    data: AddonBatchRunItem[],
+    rejectWhenBusy?: boolean,
+  ): Promise<AddonBatchRunResult>;
   destroyInstance(handle: unknown): Promise<void> | void;
 }
 
@@ -120,7 +129,7 @@ export type MappedAddonEvent = {
 
 /**
  * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 export function mapAddonEvent(
   rawEvent: unknown,
@@ -161,6 +170,9 @@ export function mapAddonEvent(
   // Per-iteration finetune metrics.
   if (dataRecord && dataRecord.type === "finetune_progress") {
     return { type: "FinetuneProgress", data: rawData, error: null };
+  }
+  if (dataRecord && dataRecord.type === "token_logprobs") {
+    return { type: "Logprobs", data: rawData, error: null };
   }
   if (
     dataRecord &&
@@ -303,6 +315,10 @@ export class LlamaInterface {
     return Promise.resolve(this._binding.finetune(this._handle, finetuningParams));
   }
 
+  get clearsPauseCheckpoints(): boolean {
+    return this._binding.clearsPauseCheckpoints === true;
+  }
+
   /**
    * Run one inference job with an array of message objects, or a batch of
    * jobs with an array of `{id?, messages}` items. The binding mints
@@ -310,13 +326,14 @@ export class LlamaInterface {
    * can be routed; a batch result also carries the per-item `ids` assigned
    * to each sequence.
    */
-  runJob(data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
-  runJob(data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
+  runJob(data: AddonRunJobMessage[], rejectWhenBusy?: boolean): Promise<AddonRunJobResult>;
+  runJob(data: AddonBatchRunItem[], rejectWhenBusy?: boolean): Promise<AddonBatchRunResult>;
   runJob(
     data: AddonRunJobMessage[] | AddonBatchRunItem[],
+    rejectWhenBusy?: boolean,
   ): Promise<AddonRunJobResult | AddonBatchRunResult> {
     return Promise.resolve(
-      this._binding.runJob(this._handle, data as AddonRunJobMessage[]),
+      this._binding.runJob(this._handle, data as AddonRunJobMessage[], rejectWhenBusy),
     );
   }
 

@@ -138,42 +138,16 @@ test('calcTokens contract requires text or a non-empty history', (t) => {
       toolSearch: { defaultLimit: 4, maxLimit: 2 }
     }).success
   )
+})
+
+test('calcTokens accepts completion-compatible text histories', (t) => {
   t.absent(
     calcTokensRequestSchema.safeParse({
       type: 'calcTokens',
       modelId: 'llm',
-      history: [
-        { role: 'user', content: 'Describe this image', attachments: [{ path: '/tmp/image.png' }] }
-      ]
-    }).success
-  )
-})
-
-test('calcTokens accepts completion-compatible text histories', (t) => {
-  const request = calcTokensRequestSchema.parse({
-    type: 'calcTokens',
-    modelId: 'llm',
-    history: [
-      {
-        role: 'user',
-        content: 'Hello',
-        attachments: [],
-        name: 'ignored-by-completion'
-      }
-    ]
-  })
-
-  t.alike(request, {
-    type: 'calcTokens',
-    modelId: 'llm',
-    history: [{ role: 'user', content: 'Hello', attachments: [] }]
-  })
-  t.ok(
-    calcTokensRequestSchema.safeParse({
-      type: 'calcTokens',
-      modelId: 'llm',
-      history: [{ role: 'user', content: 'Hello', attachments: undefined }]
-    }).success
+      history: [{ role: 'user', content: 'Hello', name: 'unknown-to-completion' }]
+    }).success,
+    'a history key completion rejects is rejected here too'
   )
   t.ok(
     calcTokensRequestSchema.safeParse({
@@ -229,39 +203,6 @@ test('calcTokens accepts completion-compatible text histories', (t) => {
   t.absent(invalidContent.success)
   if (!invalidContent.success) {
     t.absent(formatZodError(invalidContent.error).includes('does not support media content'))
-  }
-
-  const withAttachment = calcTokensRequestSchema.safeParse({
-    type: 'calcTokens',
-    modelId: 'llm',
-    history: [
-      {
-        role: 'user',
-        content: 'Describe this image',
-        attachments: [{ path: '/tmp/image.png' }]
-      }
-    ]
-  })
-  t.absent(withAttachment.success)
-  if (!withAttachment.success) {
-    t.ok(withAttachment.error.message.includes('use completion() for attachments'))
-  }
-
-  const textWithAttachment = calcTokensRequestSchema.safeParse({
-    type: 'calcTokens',
-    modelId: 'llm',
-    text: 'What is in this image?',
-    history: [
-      {
-        role: 'user',
-        content: 'Describe this image',
-        attachments: [{ path: '/tmp/image.png' }]
-      }
-    ]
-  })
-  t.absent(textWithAttachment.success)
-  if (!textWithAttachment.success) {
-    t.ok(textWithAttachment.error.message.includes('use completion() for attachments'))
   }
 })
 

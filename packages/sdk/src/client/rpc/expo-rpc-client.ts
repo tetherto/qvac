@@ -2,6 +2,7 @@ import RPC from 'bare-rpc'
 import type { IPC as WorkerIPC } from 'bare-stow-host'
 import {
   RPCConnectionFailedError,
+  SessionConnectUnavailableError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError
@@ -20,6 +21,7 @@ import { getClientLogger } from '@/logging'
 import { getDeviceInfo } from '@/client/rpc/expo-device-info'
 import { getHomeDir } from '@/client/rpc/expo-home-dir'
 import type { QvacConfig, RuntimeContext } from '@qvac/inference/surface'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 /** The bare-stow harness the Expo plugin copies into the SDK during prebuild. */
 interface MobileHarness {
@@ -29,6 +31,8 @@ interface MobileHarness {
 const logger = getClientLogger()
 
 let rpcInstance: RPC | null = null
+// Connections a close retired, so a call that took one before cannot send on it.
+const retiredConnections = new WeakSet<RPC>()
 let rpcPromise: Promise<RPC> | null = null
 let workerIpc: WorkerIPC | null = null
 let workerLifeController: AbortController | null = null
@@ -250,6 +254,7 @@ export async function close(): Promise<void> {
   if (closePromise) return closePromise
 
   generation++
+  if (rpcInstance) retiredConnections.add(rpcInstance)
   closePromise = (async () => {
     const pending = rpcPromise
     rpcPromise = null
@@ -285,4 +290,35 @@ export async function createDuplexSession(payload: string, commandId: number) {
   // Pre-encode payload — RN/Hermes lacks a global `Buffer`, so `write(string, "utf-8")` would throw.
   requestStream.write(new TextEncoder().encode(payload))
   return { requestStream, responseStream }
+}
+
+export function mountBrowserFile(_file: File): never {
+  throw new Error('mountBrowserFile is only available in a browser.')
+}
+
+export function mountBrowserFiles(_files: BrowserFiles): never {
+  throw new Error('mountBrowserFiles is only available in a browser.')
+}
+
+/** Browser only: forget mounted files when close() finds no worker running. */
+export function releaseBrowserMounts(): void {}
+
+/** Whether a close retired this connection: a call holding it must not send on it. */
+export function isConnectionRetired(rpc: RPC): boolean {
+  return retiredConnections.has(rpc)
+}
+
+// React Native JavaScript has no Unix domain sockets, and a runtime on iOS or
+// Android accepts no session connections: the app uses `openSession()`.
+function connectUnavailable(): never {
+  throw new SessionConnectUnavailableError('React Native')
+}
+
+export const endpointCrypto = {
+  hmac: connectUnavailable,
+  randomBytes: connectUnavailable
+}
+
+export function openEndpointSocket(): Promise<never> {
+  return Promise.reject(new SessionConnectUnavailableError('React Native'))
 }

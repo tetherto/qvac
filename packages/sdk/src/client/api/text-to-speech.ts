@@ -1,4 +1,5 @@
 import {
+  errorResponseSchema,
   textToSpeechStreamResponseSchema,
   textToSpeechStreamRequestSchema,
   ttsClientParamsSchema,
@@ -20,6 +21,7 @@ import {
 import { stream as streamRpc, duplex, type DuplexReadable } from '@/client/rpc/rpc-client'
 import { getClientLogger } from '@/logging'
 import { TextToSpeechStreamFailedError } from '@/utils/errors-client'
+import { reconstructError } from '@/client/rpc/rpc-error'
 import { parseClientInput } from '@/client/parse-input'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 
@@ -673,7 +675,7 @@ export async function textToSpeechStream(
   }
 }
 
-async function* parseTextToSpeechStreamLines(
+export async function* parseTextToSpeechStreamLines(
   responseStream: DuplexReadable
 ): AsyncGenerator<TextToSpeechStreamResponse, void, unknown> {
   let buf = ''
@@ -716,6 +718,11 @@ function processTextToSpeechStreamLine(line: string): TextToSpeechStreamResponse
 
   const obj = parsed as Record<string, unknown>
   if (obj['type'] === 'error') {
+    // The worker's error rides along as `cause` so its code survives.
+    const frame = errorResponseSchema.safeParse(parsed)
+    if (frame.success) {
+      throw new TextToSpeechStreamFailedError(frame.data.message, reconstructError(frame.data))
+    }
     throw new TextToSpeechStreamFailedError((obj['message'] as string) ?? 'Unknown server error')
   }
 

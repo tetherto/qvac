@@ -1,5 +1,6 @@
 import fs from 'bare-fs'
 import path from 'bare-path'
+import os from 'bare-os'
 import { getQvacPath } from '@/utils/qvac-paths'
 import {
   CacheDirNotAbsoluteError,
@@ -7,9 +8,7 @@ import {
   ConfigAlreadySetError
 } from '@/errors/index'
 import type { QvacConfig, RuntimeContext, CanonicalModelType } from '@/schemas/index'
-import { renameLegacyConfigKeys } from '@/schemas/legacy-keys'
 import { getEngineLogger, setGlobalConsoleOutput, setGlobalLogLevel } from '@/logging/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 
 export {
   CANONICAL_TO_ALIAS,
@@ -34,6 +33,7 @@ const logger = getEngineLogger()
 
 const configRegistry: QvacConfig = {
   cacheDirectory: undefined,
+  appName: undefined,
   swarmRelays: undefined,
   loggerLevel: undefined,
   loggerConsoleOutput: undefined,
@@ -72,7 +72,8 @@ export function setConfig(config: QvacConfig) {
     try {
       fs.mkdirSync(config.cacheDirectory, { recursive: true })
 
-      const testFile = path.join(config.cacheDirectory, '.qvac-test')
+      // Unique per process: processes starting together share the folder.
+      const testFile = path.join(config.cacheDirectory, `.qvac-test-${os.pid()}-${Date.now()}`)
       fs.writeFileSync(testFile, 'test')
       fs.unlinkSync(testFile)
     } catch (error) {
@@ -85,6 +86,11 @@ export function setConfig(config: QvacConfig) {
 
     configRegistry.cacheDirectory = config.cacheDirectory
     logger.info(`✅ Cache directory set to: ${config.cacheDirectory}`)
+  }
+
+  if (config.appName !== undefined && config.appName !== null) {
+    configRegistry.appName = config.appName
+    logger.info(`✅ App name set to: ${config.appName}`)
   }
 
   if (config.swarmRelays !== undefined && config.swarmRelays !== null) {
@@ -143,7 +149,7 @@ export function setConfig(config: QvacConfig) {
   }
 
   if (config.deviceDefaults !== undefined && config.deviceDefaults !== null) {
-    configRegistry.deviceDefaults = renameLegacyConfigKeys(config, warnLegacyKey).deviceDefaults
+    configRegistry.deviceDefaults = config.deviceDefaults
     logger.info(`✅ Device defaults configured: ${config.deviceDefaults.length} pattern(s)`)
   }
 

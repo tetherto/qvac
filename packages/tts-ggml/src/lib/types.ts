@@ -278,11 +278,7 @@ export interface TTSGgmlOptions
    * streaming (batch synthesis only).
    */
   denoiser?: LavaSRDenoiserOptions;
-  /**
-   * Directory the addon scans for dynamically loaded ggml backends, as given.
-   * Unset scans the addon's own: the one its platform package or the app
-   * installed next to the native module.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /** Directory where ggml-opencl persists its compiled program binary. */
   openclCacheDir?: string;
@@ -505,6 +501,8 @@ export interface SentenceStreamOptions
   locale?: string;
   /** Maximum graphemes per chunk; defaults to 300, or 120 for Korean. */
   maxChunkScalars?: number;
+  /** Cancels the stream; see `TTSRunInput.signal`. */
+  signal?: AbortSignal;
 }
 
 export interface RunStreamingOptions
@@ -517,6 +515,8 @@ export interface RunStreamingOptions
   sentenceDelimiterPreset?: SentenceDelimiterPreset;
   maxBufferScalars?: number;
   flushAfterMs?: number;
+  /** Cancels the stream; see `TTSRunInput.signal`. */
+  signal?: AbortSignal;
 }
 
 /** Input accepted by `runStreaming`. */
@@ -539,8 +539,10 @@ export interface TTSRunInput
   locale?: string;
   maxChunkScalars?: number;
   /**
-   * Cancels non-streaming `run()`. An already-aborted signal rejects without
-   * native dispatch. Ignored by all streaming paths.
+   * Cancels the request. An already-aborted signal rejects without native
+   * dispatch. An abort during synthesis fails the response with the signal's
+   * reason, cancels the native job and, when streaming, dispatches no further
+   * chunks.
    */
   signal?: AbortSignal;
 }

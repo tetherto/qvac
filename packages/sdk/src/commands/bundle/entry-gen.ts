@@ -29,7 +29,7 @@ export function generateWorkerEntry(
 
   return `${imports.join('\n')}
 
-export default function start(ipc, ready) {
+export default function start({ ipc }, ready) {
   return startWorker(ipc, ready, { ${options.join(', ')} })
 }
 `

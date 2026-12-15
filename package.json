@@ -2,7 +2,7 @@
   "name": "qvac",
   "private": true,
   "version": "0.0.0",
-  "packageManager": "pnpm@11.28.2",
+  "packageManager": "pnpm@11.29.0",
   "scripts": {
     "errors:check": "node --import tsx scripts/error-codes/cli.ts",
     "errors:test": "node --import tsx --test scripts/error-codes/*.test.ts",

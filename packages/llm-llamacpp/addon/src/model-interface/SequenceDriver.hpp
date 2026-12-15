@@ -17,6 +17,7 @@
 #include "MediaLoadOrder.hpp"
 #include "RenderOverrides.hpp"
 #include "SpeculativeSequence.hpp"
+#include "TokenLogprobs.hpp"
 #include "addon/LlmErrors.hpp"
 
 class LlamaBatch;
@@ -224,6 +225,12 @@ public:
   /// `preparePrefill`; the driver is destroyed with its slot, so no clear.
   virtual void setRenderOverrides(RenderOverrides overrides) {
     (void)overrides;
+  }
+
+  /// Per-request `top_logprobs` sink, set like `setRenderOverrides`.
+  virtual void setTokenLogprobs(int topK, TokenLogprobsCallback callback) {
+    (void)topK;
+    (void)callback;
   }
 
   virtual void setCacheReconciliationEnabled(bool enabled) { (void)enabled; }

@@ -143,18 +143,30 @@ static int nmt_process_chunk(struct nmt_context* ctx) {
   ctx->state->t_encode_us += t_encode_us;
   ctx->state->n_encode += 1;
 
-  nmtBatchFree(ctx->state->batch);
-  ctx->state->batch = nmtBatchInit(ctx->model.hparams.n_decoder_ctx, 1);
+  // Checked before the width is narrowed to int or anything is allocated.
+  const int64_t beam_size_config = ctx->model.config.beam_size;
+  if (beam_size_config > 1 &&
+      nmtBeamKvCells(beam_size_config, ctx->model.hparams.n_decoder_ctx) < 0) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        "Beam size " + std::to_string(beam_size_config) +
+            " is too large for the beam search KV cache");
+    return -1;
+  }
+  const int beam_size = static_cast<int>(beam_size_config);
 
-  const int beam_size = ctx->model.config.beam_size;
+  nmtBatchFree(ctx->state->batch);
+  // Beam search decodes one batch row per live beam, so the batch needs at
+  // least beam_size rows.
+  ctx->state->batch = nmtBatchInit(
+      std::max<int>(ctx->model.hparams.n_decoder_ctx, beam_size), 1);
   int max_tokens = 50;
   max_tokens = ctx->model.config.max_length > 0 ? ctx->model.config.max_length
                                                 : max_tokens;
   // The self-attention KV cache holds n_decoder_ctx positions, one per decode
   // step. Both decoders count BOS in max_tokens, so at most n_decoder_ctx + 1
-  // tokens fit. Decoding past that fails (greedy) or silently drops beams
-  // (beam search), so when the configured limit is above it, stop there and
-  // report the output as incomplete instead.
+  // tokens fit. Decoding past that fails, so when the configured limit is
+  // above it, stop there and report the output as incomplete instead.
   const int decoder_ceiling = ctx->model.hparams.n_decoder_ctx + 1;
   const bool capped_by_capacity = max_tokens > decoder_ceiling;
   if (capped_by_capacity) {

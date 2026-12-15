@@ -396,6 +396,19 @@ test('links a source build as local platform packages for the built hosts', asyn
   )
 })
 
+test('links the requested host even when another prebuild is stale', async (t) => {
+  const { linkLocalPlatformPackages } = await slicerPromise
+  const { root, workdir } = makeFixture(['linux-x64', 'android-arm64'])
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.unlinkSync(
+    path.join(workdir, 'prebuilds', 'android-arm64', `${moduleName('android-arm64')}.bare`)
+  )
+
+  assert.deepEqual(linkLocalPlatformPackages({ workdir, host: 'linux-x64' }), [
+    path.join(workdir, 'node_modules', '@qvac', 'fake-ggml-linux-x64')
+  ])
+})
+
 test('fails when a slice exceeds the size budget', async (t) => {
   const { slicePlatformPackages } = await slicerPromise
   const { root, workdir, outDir } = makeFixture(ALL_HOSTS)

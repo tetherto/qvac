@@ -1,7 +1,7 @@
 import QvacLogger = require("@qvac/logging");
 import { type QvacResponse } from "@qvac/infer-base";
 import { QvacErrorAddonASRGgml } from "./lib/error";
-import { assessFit as assessFitImpl, type AsrFitDevice, type AsrFitRequest, type AsrFitResult, type AsrFitStats, type AsrFitStatus, type MossTranscribeFitRequest, type ParakeetFitRequest, type WhisperFitRequest } from "./lib/fit";
+import { assessFit as assessFitImpl, type AsrFitDevice, type AsrFitRequest, type AsrFitResult, type AsrFitStats, type AsrFitStatus, type AsrFitUnknownReason, type MossTranscribeFitRequest, type ParakeetFitRequest, type WhisperFitRequest } from "./lib/fit";
 import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrNativeInterface, EngineType } from "./engines/types";
 import { type VadParams, type WhisperConfig, type WhisperEngineConfig, type WhisperStreamingOptions } from "./engines/whisper/driver";
@@ -155,6 +155,7 @@ type AsrFitRequestShape = AsrFitRequest;
 type AsrFitResultShape = AsrFitResult;
 type AsrFitStatsShape = AsrFitStats;
 type AsrFitStatusShape = AsrFitStatus;
+type AsrFitUnknownReasonShape = AsrFitUnknownReason;
 type MossTranscribeFitRequestShape = MossTranscribeFitRequest;
 type ParakeetFitRequestShape = ParakeetFitRequest;
 type WhisperFitRequestShape = WhisperFitRequest;
@@ -197,6 +198,7 @@ declare namespace ASRGgml {
     type AsrFitResult = AsrFitResultShape;
     type AsrFitStats = AsrFitStatsShape;
     type AsrFitStatus = AsrFitStatusShape;
+    type AsrFitUnknownReason = AsrFitUnknownReasonShape;
     type MossTranscribeFitRequest = MossTranscribeFitRequestShape;
     type ParakeetFitRequest = ParakeetFitRequestShape;
     type WhisperFitRequest = WhisperFitRequestShape;

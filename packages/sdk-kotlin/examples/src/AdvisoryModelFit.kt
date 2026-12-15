@@ -16,6 +16,7 @@
 import io.tether.qvac.sdk.QvacClient
 import io.tether.qvac.sdk.generated.Models
 import io.tether.qvac.sdk.generated.QvacKnownException
+import io.tether.qvac.sdk.generated.SDK_LOG_ID
 import io.tether.qvac.sdk.generated.schema.LoadModelRequest
 import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequest
 import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestLlamacppCompletion
@@ -29,9 +30,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-
-// The worker's SDK log namespace (`SDK_LOG_ID` in the JS and Python SDKs).
-private const val SDK_LOG_ID = "__sdk__"
 
 fun main(): Unit = runBlocking {
     val client = QvacClient(JvmBareKitTransport.connect())

@@ -5,7 +5,6 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
-  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -13,7 +12,8 @@ import {
 } from '@/schemas/index'
 import { loadModel } from '@/plugins/ops/load-model'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
-import { createResolveSession } from '@/handlers/load-model/resolve-session'
+import { createResolveSession, type ResolveSession } from '@/handlers/load-model/resolve-session'
+import { attachModelFileHolds } from '@/runtime/model-file-holds'
 import { nowMs, generateProfileId } from '@/profiling/clock'
 import { getModelEntry, updateModelConfig } from '@/runtime/model-registry'
 import {
@@ -33,16 +33,17 @@ import {
   ModelTypeMismatchError,
   ModelNotFoundError,
   ModelLoadFailedError,
-  ModelRegistryBusyError,
   PluginLoadConfigValidationFailedError,
   PluginNotFoundError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { withoutBackendsDir } from '@/utils/backends-dir'
 import { formatZodError } from '@/utils/zod-error'
 import { getPlugin } from '@/plugins/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
+import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 
 const logger = getEngineLogger()
 
@@ -58,8 +59,15 @@ export async function handleLoadModel(
     return handleConfigReload(request)
   }
 
-  const { modelSrc, modelName, seed, fallbackSrc, requireHttpChecksum, requireSecureTransport } =
-    request
+  const {
+    modelSrc,
+    modelName,
+    seed,
+    sha256Checksum,
+    fallbackSrc,
+    requireHttpChecksum,
+    requireSecureTransport
+  } = request
   const canonicalModelType = normalizeModelType(request.modelType)
 
   const profilingMeta = (request as Record<string, unknown>)[PROFILING_KEY] as
@@ -68,11 +76,9 @@ export async function handleLoadModel(
 
   const requestId = request.requestId ?? generateRandomRequestId()
   const sessionId = resolveSessionId(request)
-  // The handler `modelId` is derived from the config hash below — it
-  // isn't known until after `resolveConfig` runs. The registry context
-  // is opened with `modelId: undefined` so a cancel-by-modelId fired
-  // before the load completes is a clean no-op (rather than matching a
-  // half-built entry). Cancel-by-`requestId` works from `begin(...)` on.
+  // The registry context is opened without a `modelId`, so a cancel by
+  // model ID fired before the load completes is a no-op instead of matching
+  // a half-built entry. Cancel by `requestId` works from `begin(...)` on.
   await using ctx = await getRequestRegistry().begin({
     requestId,
     sessionId,
@@ -81,13 +87,23 @@ export async function handleLoadModel(
   const log = withRequestContext(getEngineLogger(), ctx)
   log.debug(`loadModel start modelSrc=${String(modelSrc ?? '')}`)
 
+  // Set while this load counts toward the model's `loading` readiness.
+  let loadingModelId: string | undefined
+  // Releases the file marks of a load that fails.
+  let resolveSession: ResolveSession | undefined
   try {
+    const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
+    const configStr = canonicalConfigString(requestModelConfig)
+    const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
+    markModelLoading(modelId, canonicalModelType)
+    loadingModelId = modelId
+
     const plugin = getPlugin(canonicalModelType)
     if (!plugin) {
       throw new PluginNotFoundError(canonicalModelType)
     }
 
-    let resolvedModelConfig = request.modelConfig ?? {}
+    let resolvedModelConfig = requestModelConfig ?? {}
 
     const parseResult = plugin.loadConfigSchema.safeParse(resolvedModelConfig)
     if (!parseResult.success) {
@@ -113,8 +129,12 @@ export async function handleLoadModel(
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
+    resolveSession = session
 
-    const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
+    const primaryResolve = session.resolvePrimaryModelPath(
+      sha256Checksum === undefined ? modelSrc : { src: modelSrc, sha256Checksum },
+      fallbackSrc
+    )
 
     let resolvedModelPath: string
     let pluginResolveResult:
@@ -149,11 +169,7 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const identityConfig = modelConfigIdentity(canonicalModelType, request.modelConfig)
-    const configStr = canonicalConfigString(identityConfig)
-    const modelHashInput = `${request.modelType}:${modelSrc}:${configStr}`
-    const modelId = generateShortHash(modelHashInput)
-    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(requestModelConfig))
     await recordKvCacheDirId(
       modelId,
       generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)
@@ -198,6 +214,8 @@ export async function handleLoadModel(
         sessionId
       }
     )
+    // Held while the model is loaded, so a removal from any process of this app skips it.
+    if (getModelEntry(modelId)) attachModelFileHolds(modelId, session.takeFileHolds())
 
     if (ctx.signal.aborted) {
       throw new InferenceCancelledError(requestId)
@@ -242,8 +260,13 @@ export async function handleLoadModel(
       ] = operationEvent
     }
 
+    loadingModelId = undefined
+    markModelLoadSettled(modelId)
     return response
   } catch (error) {
+    if (loadingModelId !== undefined) {
+      markModelLoadSettled(loadingModelId, ctx.deadlineError ?? error)
+    }
     // `InferenceCancelledError` rides the rejection path verbatim: the
     // client side wants a typed cancel error on the promise it `await`s,
     // not a `{ success: false, error }` envelope that surfaces as a
@@ -255,14 +278,14 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
-    // Typed so callers can tell another process has the registry.
-    if (error instanceof ModelRegistryBusyError) throw error
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
+  } finally {
+    resolveSession?.releaseFileHolds()
   }
 }
 
@@ -334,7 +357,7 @@ async function reloadConfig(request: ReloadConfigRequest): Promise<LoadModelResp
 
   const mergedConfig = {
     ...(currentConfig as Record<string, unknown>),
-    ...(modelConfig as Record<string, unknown>)
+    ...withoutBackendsDir((modelConfig ?? {}) as Record<string, unknown>)
   }
 
   const nativeConfig = transformConfigForReload(storedModelType, mergedConfig)

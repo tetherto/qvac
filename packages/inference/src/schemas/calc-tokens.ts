@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  historyMessageWithoutAttachmentsSchema,
+  calcTokensHistoryMessageSchema,
   type CompletionClientParams
 } from '@/schemas/completion-stream'
 import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
@@ -11,7 +11,7 @@ const text = z
   .string()
   .describe('Raw text, or the final user turn when history or enabled tools are present.')
 const history = z
-  .array(historyMessageWithoutAttachmentsSchema.meta({ title: 'CalcTokensHistoryMessage' }))
+  .array(calcTokensHistoryMessageSchema.meta({ title: 'CalcTokensHistoryMessage' }))
   .describe('Text-only conversation to render with the loaded model chat template.')
 const tools = z
   .array(toolSchema.meta({ title: 'CalcTokensTool' }))

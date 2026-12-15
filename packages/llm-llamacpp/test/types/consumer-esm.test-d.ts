@@ -81,3 +81,7 @@ void anyModel;
 
 const fit: Promise<LlmLlamacpp.FitResult> = assessFit({ modelPath: "/abs/model.gguf" });
 void fit;
+async function readFitReason(): Promise<LlmLlamacpp.FitUnknownReason | undefined> {
+  return (await fit).reason;
+}
+void readFitReason;

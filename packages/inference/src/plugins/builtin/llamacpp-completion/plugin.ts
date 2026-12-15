@@ -1,5 +1,6 @@
 import { requestParent } from '@/schemas/plugin'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { requestParams } from '@/schemas/request-base'
 import LlmLlamacpp from '@qvac/llm-llamacpp'
 import {
   definePlugin,
@@ -367,11 +368,6 @@ export const llmPlugin = definePlugin({
       cancel: { scope: 'request', hard: true },
 
       handler: async function* (request, _inputStream, context) {
-        const filteredHistory = request.history.map((message) => ({
-          ...message,
-          attachments: message.attachments ?? []
-        }))
-
         const modelCfg = getModelConfig(request.modelId)
         const toolsActive =
           (request.tools?.length ?? 0) > 0 && (modelCfg as { tools?: boolean }).tools === true
@@ -429,7 +425,7 @@ export const llmPlugin = definePlugin({
 
         const stream = completion(
           {
-            history: filteredHistory,
+            history: request.history,
             modelId: request.modelId,
             kvCache: request.kvCache,
             prefill: request.prefill,
@@ -562,7 +558,12 @@ export const llmPlugin = definePlugin({
       cancel: { scope: 'request', hard: true },
 
       handler: async function* (request, _inputStream, context) {
-        const stream = translate(request, request.requestId, request.sessionId, context)
+        const stream = translate(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
         try {
           let result = await stream.next()
 

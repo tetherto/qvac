@@ -74,24 +74,30 @@ function contract(
  * referencing these entries.
  */
 export const CAPABILITY_CONTRACTS = Object.freeze({
-  completion: contract('completion', ['completionStream'], ['batchCompletionStream', 'calcTokens']),
-  fineTuning: contract('fine-tuning', ['finetune'], [], 2),
+  completion: contract(
+    'completion',
+    ['completionStream'],
+    ['batchCompletionStream', 'calcTokens'],
+    2
+  ),
+  fineTuning: contract('fine-tuning', ['finetune'], [], 3),
   translation: contract('translation', ['translate']),
   embedding: contract('embedding', ['embed', 'embedBatch']),
   reranking: contract('reranking', ['rerank']),
-  decision: contract('decision', ['decide']),
+  decision: contract('decision', ['decide'], [], 2),
   classification: contract('classification', ['classify']),
   transcription: contract('transcription', ['transcribe'], ['transcribeStream']),
   bciTranscription: contract('bci-transcription', ['bciTranscribe'], ['bciTranscribeStream']),
   textToSpeech: contract('text-to-speech', ['textToSpeech'], ['textToSpeechStream']),
   ocr: contract('ocr', ['ocrStream']),
   stereoDepthEstimation: contract('stereo-depth-estimation', ['estimateDisparity']),
+  objectPoseEstimation: contract('object-pose-estimation', ['estimateObjectPose']),
   imageGeneration: contract('image-generation', ['diffusionStream']),
   imageUpscaling: contract('image-upscaling', ['upscaleStream']),
   videoGeneration: contract('video-generation', ['videoStream']),
   worldSimulation: contract('world-simulation', ['worldStepStream', 'worldSceneStream']),
-  audioGeneration: contract('audio-generation', ['audioGenStream'], ['audioEditStream']),
-  audioUnderstanding: contract('audio-understanding', ['audioUnderstand']),
+  audioGeneration: contract('audio-generation', ['audioGenStream'], ['audioEditStream'], 2),
+  audioUnderstanding: contract('audio-understanding', ['audioUnderstand'], [], 2),
   visionLanguageAction: contract('vision-language-action', [
     'vlaRun',
     'vlaHparams',
@@ -158,7 +164,7 @@ export const runtimeCapabilitySchema = z.object({
 })
 
 export const getRuntimeCapabilitiesRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('getRuntimeCapabilities')
   })
   .extend(sessionScopedRequestSchema.shape)

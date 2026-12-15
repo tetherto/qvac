@@ -92,6 +92,8 @@ class SdInterface {
         this._spatialAlign = configurationParams.embeddingsConnectorsPath ? 32 : 16;
         // Older SdInterface callers omit these optional image paths; native reads strings.
         configurationParams.taesdPath ??= '';
+        configurationParams.coremlDiffusionPath ??= '';
+        configurationParams.coremlTextEncoderPath ??= '';
         configurationParams.coremlUnetPath ??= '';
         configurationParams.coremlTaeDecoderPath ??= '';
         if (!configurationParams.config) {

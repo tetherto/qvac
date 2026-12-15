@@ -10,17 +10,11 @@ import { handleLoadModel } from '@/handlers/load-model/handler'
 import { clearPlugins, registerPlugin, unregisterPlugin } from '@/plugins'
 import { deleteCache, getCacheFilePath, resolveCacheFilePath } from '@/plugins/ops/kv-cache-utils'
 import { unregisterModel } from '@/runtime/model-registry'
-import { ModelType, modelConfigIdentity } from '@/schemas'
+import { ModelType } from '@/schemas'
 import type { LoadModelResponse, Request } from '@/schemas'
 import type { QvacPlugin } from '@/schemas/plugin'
-import {
-  __kvCacheDirIdTestHooks,
-  canonicalConfigString,
-  generateShortHash,
-  kvCacheDirIdFor,
-  kvCacheIdentityConfig
-} from '@/utils/index'
-import { getQvacPath } from '@/utils/qvac-paths'
+import { __kvCacheDirIdTestHooks, kvCacheDirIdFor, kvCacheIdentityConfig } from '@/utils/index'
+import { getKvCacheDirIdsRoot } from '@/runtime/app-storage'
 import { makeFakePlugin } from './fixtures/fake-plugin'
 import { useTestCacheDir } from './fixtures/test-cache'
 
@@ -83,19 +77,15 @@ async function loadThroughDispatch(
 test('kvCacheIdentityConfig pins sent policy keys to their defaults and drops runtime-only keys', (t) => {
   t.alike(
     kvCacheIdentityConfig({
-      ctx_size: 4096,
-      cache_share_across_keys: true,
+      ctxSize: 4096,
+      cacheShareAcrossKeys: true,
       openclCacheDir: '/data/app/opencl-cache/sdk-0.24.0',
       verbosity: 2,
-      cache_ram_mib: 256
+      cacheRamMib: 256
     }),
-    { ctx_size: 4096, cache_share_across_keys: false, verbosity: 0 }
+    { ctxSize: 4096, cacheShareAcrossKeys: false, verbosity: 0 }
   )
-  t.alike(
-    kvCacheIdentityConfig({ ctx_size: 4096 }),
-    { ctx_size: 4096 },
-    'an absent key stays absent'
-  )
+  t.alike(kvCacheIdentityConfig({ ctxSize: 4096 }), { ctxSize: 4096 }, 'an absent key stays absent')
   t.is(kvCacheIdentityConfig(undefined), undefined)
 })
 
@@ -122,49 +112,6 @@ test('kv cache folder: a real load that omits cacheShareAcrossKeys shares its fo
   t.is(kvCacheDirIdFor(sharingId), defaultId, 'turning sharing on reads the same folder')
 })
 
-test('modelConfigIdentity spells each renamed key, nested ones included, as before the rename', (t) => {
-  t.alike(modelConfigIdentity('llm', { ctxSize: 2048, cacheShareAcrossKeys: true, verbosity: 0 }), {
-    ctx_size: 2048,
-    cache_share_across_keys: true,
-    verbosity: 0
-  })
-  t.alike(modelConfigIdentity('whisper', { threads: 4, vadParams: { speechPadMs: 30 } }), {
-    n_threads: 4,
-    vad_params: { speech_pad_ms: 30 }
-  })
-  const custom = { someKey: 1 }
-  t.is(modelConfigIdentity(PLUGIN_TYPE, custom), custom, 'a type without renames keeps its config')
-  t.is(modelConfigIdentity('llm', undefined), undefined)
-})
-
-test('kv cache folder: a camelCase load keeps the model id and folder of its previous spelling', async (t) => {
-  useTestCacheDir()
-  clearPlugins()
-  registerPlugin(makeFakePlugin(ModelType.llamacppCompletion))
-  t.teardown(async () => {
-    await close()
-    clearPlugins()
-  })
-  const modelSrc = writeModelFile()
-
-  const modelId = await loadThroughDispatch(modelSrc, { ctxSize: 1536, flashAttention: 'on' })
-  t.teardown(() => unregisterModel(modelId))
-
-  // The config the previous release hashed for this load, its defaults included.
-  const previousConfig = {
-    ctx_size: 1536,
-    'flash-attn': 'on',
-    device: 'gpu',
-    image_tile_mode: 'sequential',
-    cache_share_across_keys: false
-  }
-  const previousId = generateShortHash(
-    `${ModelType.llamacppCompletion}:${modelSrc}:${canonicalConfigString(previousConfig)}`
-  )
-  t.is(modelId, previousId, 'the model id is the one the previous spelling gave')
-  t.is(kvCacheDirIdFor(modelId), previousId, 'the KV cache folder is the one caches were saved in')
-})
-
 test('kv cache folder: a real load keeps its folder of today with or without verbosity', async (t) => {
   useTestCacheDir()
   clearPlugins()
@@ -189,8 +136,8 @@ test('kv cache folder: turning on sharing and raising verbosity keeps the folder
   const modelSrc = writeModelFile()
 
   const quietId = await load(modelSrc, {
-    ctx_size: 2304,
-    cache_share_across_keys: false,
+    ctxSize: 2304,
+    cacheShareAcrossKeys: false,
     verbosity: 0
   })
   t.teardown(() => unregisterModel(quietId))
@@ -199,8 +146,8 @@ test('kv cache folder: turning on sharing and raising verbosity keeps the folder
   t.is(path.basename(path.dirname(savedPath)), quietId)
 
   const verboseId = await load(modelSrc, {
-    ctx_size: 2304,
-    cache_share_across_keys: true,
+    ctxSize: 2304,
+    cacheShareAcrossKeys: true,
     verbosity: 2
   })
   t.teardown(() => unregisterModel(verboseId))
@@ -209,11 +156,11 @@ test('kv cache folder: turning on sharing and raising verbosity keeps the folder
   t.is(resolveCacheFilePath(verboseId, CONFIG_HASH, 'chat-v'), savedPath)
 })
 
-test('kv cache folder: turning on cache_share_across_keys keeps the folder an existing chat wrote', async (t) => {
+test('kv cache folder: turning on cacheShareAcrossKeys keeps the folder an existing chat wrote', async (t) => {
   registerFakePlugin(t)
   const modelSrc = writeModelFile()
 
-  const isolatedId = await load(modelSrc, { ctx_size: 2048, cache_share_across_keys: false })
+  const isolatedId = await load(modelSrc, { ctxSize: 2048, cacheShareAcrossKeys: false })
   t.teardown(() => unregisterModel(isolatedId))
   const savedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-k')
   fs.writeFileSync(savedPath, 'kv')
@@ -223,7 +170,7 @@ test('kv cache folder: turning on cache_share_across_keys keeps the folder an ex
     'a load with sharing off keeps writing under its model id, as before'
   )
 
-  const sharingId = await load(modelSrc, { ctx_size: 2048, cache_share_across_keys: true })
+  const sharingId = await load(modelSrc, { ctxSize: 2048, cacheShareAcrossKeys: true })
   t.teardown(() => unregisterModel(sharingId))
 
   t.is(
@@ -238,16 +185,16 @@ test('kv cache folder: runtime-only settings do not move the folder', async (t) 
   const modelSrc = writeModelFile()
 
   const beforeId = await load(modelSrc, {
-    ctx_size: 3072,
-    cache_share_across_keys: false,
+    ctxSize: 3072,
+    cacheShareAcrossKeys: false,
     openclCacheDir: '/data/app/opencl-cache/sdk-0.24.0'
   })
   t.teardown(() => unregisterModel(beforeId))
   const afterId = await load(modelSrc, {
-    ctx_size: 3072,
-    cache_share_across_keys: true,
+    ctxSize: 3072,
+    cacheShareAcrossKeys: true,
     openclCacheDir: '/data/app/opencl-cache/sdk-0.25.0',
-    cache_ram_mib: 256
+    cacheRamMib: 256
   })
   t.teardown(() => unregisterModel(afterId))
 
@@ -259,9 +206,9 @@ test('kv cache folder: other config changes still give a new folder', async (t) 
   registerFakePlugin(t)
   const modelSrc = writeModelFile()
 
-  const smallId = await load(modelSrc, { ctx_size: 1024, cache_share_across_keys: false })
+  const smallId = await load(modelSrc, { ctxSize: 1024, cacheShareAcrossKeys: false })
   t.teardown(() => unregisterModel(smallId))
-  const largeId = await load(modelSrc, { ctx_size: 8192, cache_share_across_keys: true })
+  const largeId = await load(modelSrc, { ctxSize: 8192, cacheShareAcrossKeys: true })
   t.teardown(() => unregisterModel(largeId))
 
   t.not(
@@ -274,9 +221,9 @@ test('kv cache folder: deleteCache by the sharing model id removes the shared fo
   registerFakePlugin(t)
   const modelSrc = writeModelFile()
 
-  const isolatedId = await load(modelSrc, { ctx_size: 512, cache_share_across_keys: false })
+  const isolatedId = await load(modelSrc, { ctxSize: 512, cacheShareAcrossKeys: false })
   t.teardown(() => unregisterModel(isolatedId))
-  const sharingId = await load(modelSrc, { ctx_size: 512, cache_share_across_keys: true })
+  const sharingId = await load(modelSrc, { ctxSize: 512, cacheShareAcrossKeys: true })
   t.teardown(() => unregisterModel(sharingId))
 
   const savedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-d')
@@ -292,8 +239,8 @@ test('kv cache folder: deleteCache by model id finds the shared folder in a proc
   registerFakePlugin(t)
   const modelSrc = writeModelFile()
 
-  const isolatedId = await load(modelSrc, { ctx_size: 640, cache_share_across_keys: false })
-  const sharingId = await load(modelSrc, { ctx_size: 640, cache_share_across_keys: true })
+  const isolatedId = await load(modelSrc, { ctxSize: 640, cacheShareAcrossKeys: false })
+  const sharingId = await load(modelSrc, { ctxSize: 640, cacheShareAcrossKeys: true })
   const sharedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-f')
   fs.writeFileSync(sharedPath, 'kv')
   const isolatedOnlyPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-g')
@@ -313,11 +260,11 @@ test('kv cache folder: a damaged saved mapping falls back to the model id', asyn
   registerFakePlugin(t)
   const modelSrc = writeModelFile()
 
-  const isolatedId = await load(modelSrc, { ctx_size: 768, cache_share_across_keys: false })
-  const sharingId = await load(modelSrc, { ctx_size: 768, cache_share_across_keys: true })
+  const isolatedId = await load(modelSrc, { ctxSize: 768, cacheShareAcrossKeys: false })
+  const sharingId = await load(modelSrc, { ctxSize: 768, cacheShareAcrossKeys: true })
   unregisterModel(isolatedId)
   unregisterModel(sharingId)
-  const mappingPath = getQvacPath('kv-cache-dir-ids', sharingId)
+  const mappingPath = path.join(getKvCacheDirIdsRoot(), sharingId)
   t.is(fs.readFileSync(mappingPath).toString(), isolatedId, 'the load saved the full mapping')
   t.absent(
     fs.readdirSync(path.dirname(mappingPath)).some((name) => name.includes('.tmp-')),

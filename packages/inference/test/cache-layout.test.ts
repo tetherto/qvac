@@ -9,8 +9,8 @@ import {
 } from '@/handlers/load-model/coreml-sidecars'
 
 const catalog: readonly RegistryItem[] = models
-const layoutOf = (model: RegistryItem, platform: string) =>
-  getModelCacheLayout(model, platform, generateShortHash)
+const layoutOf = (model: RegistryItem, platform: string, darwinMajor?: number) =>
+  getModelCacheLayout(model, platform, generateShortHash, darwinMajor)
 
 // .github/actions/sdk-e2e-model-cache pins the same vector for its Node copy.
 test('generateShortHash matches the e2e cache planner', (t) => {
@@ -54,18 +54,23 @@ test('a Core ML model on darwin is the set the loader builds from the catalog', 
   const coreml = catalog.filter((entry) => findCatalogCoremlCompanionSet(entry, 'darwin'))
   t.ok(coreml.length > 0, 'the catalog has Core ML models')
   for (const model of coreml) {
-    const set = findCatalogCoremlCompanionSet(model, 'darwin')!
-    const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, 'darwin')!
-    t.is(set.setKey, getCoremlSetKey(model, spec))
-    t.alike(layoutOf(model, 'darwin'), {
-      path: `sets/${set.setKey}`,
-      files: set.files.map((file) => ({
-        path: `sets/${set.setKey}/${file.targetName}`,
-        size: file.expectedSize,
-        sha256: file.sha256Checksum
-      }))
-    })
-    t.not(layoutOf(model, 'linux')?.path, `sets/${set.setKey}`, 'no Core ML set off Apple')
+    // Pass the Darwin major explicitly: the loader otherwise reads the host
+    // kernel, which differs between a Mac and a Linux runner. 23 is macOS 14
+    // (no shared-weight bundles), 24 is macOS 15.
+    for (const darwinMajor of [23, 24]) {
+      const set = findCatalogCoremlCompanionSet(model, 'darwin', darwinMajor)!
+      const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, 'darwin')!
+      t.is(set.setKey, getCoremlSetKey(model, spec))
+      t.alike(layoutOf(model, 'darwin', darwinMajor), {
+        path: `sets/${set.setKey}`,
+        files: set.files.map((file) => ({
+          path: `sets/${set.setKey}/${file.targetName}`,
+          size: file.expectedSize,
+          sha256: file.sha256Checksum
+        }))
+      })
+      t.not(layoutOf(model, 'linux')?.path, `sets/${set.setKey}`, 'no Core ML set off Apple')
+    }
   }
 })
 

@@ -25,7 +25,7 @@ A package without the tag runs the workflows it names itself, such as the regist
 
 Each group names the tags it serves in `_select-projects.yml`'s `tags`. `pr-checks.yml`, `pr-build-test.yml` and `mobile-tests.yml` serve `ci:addons`; the publish groups also serve `ci:libs`, the JavaScript libraries that run no other group; the SDK pod's two workflows serve `ci:sdk`: `sdk-checks.yml` runs their check targets in each package's own install, with the pod's release guard and PR rules, and `release-train.yml` calls it for a train; `sdk-e2e.yml` routes each run through its `plan` job (`packages/sdk/ci/e2e-report.mjs`): their labelled `test:integration` configurations through `_desktop.yml`, each language's Device Farm app on the same labels or by dispatch, then a `report` job that comments every language's results on the PR. The publish, benchmark and cache groups serve both tags.
 
-Two registries have one workflow each outside the groups: `publish-pypi.yml` releases `tetherto-qvac-sdk` from `release-sdk-<x.y.z>` once npm serves `@qvac/sdk` at that version, then attaches the fat wheels to the `sdk-v<version>` release; `publish-kotlin.yml` publishes the Kotlin SDK's Maven artifacts from an `sdk-kotlin-v<version>` tag. `sdk-scheduled-checks.yml` holds the daily checks of what users install from npm.
+Three registries have one workflow each outside the groups: `publish-pypi.yml` releases `tetherto-qvac-sdk` from `release-sdk-<x.y.z>` once npm serves `@qvac/sdk` at that version, then attaches the fat wheels to the `sdk-v<version>` release; `publish-kotlin.yml` publishes the Kotlin SDK's Maven artifacts from an `sdk-kotlin-v<version>` tag; `publish-swift.yml`, which `publish-npm.yml` and `release-train.yml` call once the `sdk-v<version>` release exists, attaches the Swift SDK's worker profile zips and its attested package to that release, which `tetherto/qvac-sdk-swift`'s release workflow verifies and publishes under the plain `<version>` tag. `sdk-scheduled-checks.yml` holds the scheduled checks of what users install from npm: daily install and agent smokes, and a weekly comparison of the models.dev QVAC model list with `@qvac/ai-sdk-provider`.
 
 Each group calls `_select-projects.yml` for its rows, then the templates `_build.yml`, `_cpp-lint.yml`, `_cpp-tests.yml`, `_desktop.yml` and `_mobile.yml` run them. `.github/scripts/select-projects.mjs` is the only code that reads a package's CI settings. A group that builds calls `_build.yml` twice: first for its providers' rows (see [Native dependencies](#native-dependencies)), then for the packages' own.
 
@@ -79,12 +79,14 @@ Each platform a target runs on is an Nx configuration of that target, named `<pl
 |---|---|---|
 | `timeoutMinutes` | any | the job's timeout |
 | `toolchain` | `build` | toolchain pins; set once in `nx.json`'s build `targetDefaults` |
+| `workspaceInstall` | `build` | Extra workspace package names by platform. Build and desktop jobs install these packages and their workspace dependencies. Standalone release installs use the package manifest. |
 | `mobile` | `test:mobile` | `devicefarmProject`, `enablesPerf`, `mochaTimeoutMs`, `waitforTimeoutMs`, `perTestTimeoutMinutes`, `jobTimeoutMinutes` (the Device Farm job timeout, 120 by default), `perfReport`; for a producer, `mode: producer`, `projectArnVar` (the repository variable holding its Device Farm project ARN) and `devicePoolsVar` (`{Android, iOS}`, the variables holding its pool lists) in place of `devicefarmProject` |
 | `publish` | `publish` | `tagPrefix` for the release tag; `platformPackages: true` publishes one npm package per platform before the meta; `nameTransform: rename-prefix` renames the `qvac_` prebuild files and `binding.js` references to `tetherto_` in the GitHub Packages build; `githubRelease` names the GitHub release created after the npm publish; `releaseGuard: true` runs the release merge guard and the CHANGELOG section check on the package's release PR; `releaseNotes: true` needs the version's CHANGELOG section before the npm publish; `maxTarballBytes` (with `platformPackages`) warns, before the `npm` approval and again at publish, on a platform package whose packed tarball is over that many bytes, and publishes those first, largest first |
 | `prebuildExtraDirs` | `publish` | prebuild directories besides the platform ones that the meta package ships, such as fabric's `include` and `share` |
 | `secrets` | `test:integration`, `test:backend`, `benchmark`, `test:mobile`, `cpp:tests`, `cache:models` | secrets the command reads from its environment, from `SECRETS` in `select-projects.mjs` (`QASE_API_TOKEN`, `HF_TOKEN`, `MODEL_S3_BUCKET`, `GITHUB_TOKEN` (the job's token), and the six `MQTT_*` broker secrets, which also bring the `MQTT_PROTOCOL` and `MQTT_PORT` variables) |
 | `modelCache` | `test:integration` | models no manifest lists: `path`, the one directory they land in, relative to the package, and either `keyFiles` or `plan: true`. With `keyFiles`, whose contents key the cache, the desktop job restores the directory and sets `MODELS_CACHE_HIT` to `true` on an exact hit; on a miss, `cache-warm.yml` runs the package's `cache:models` to fill it, then saves it. With `plan: true`, the target restores only what it runs: the desktop job runs it first with `CI_MODELS_PHASE=plan`, which writes a per-model plan's path to the step output `plan`, restores the plan's entries with `.github/actions/sdk-e2e-model-cache`, then runs it with `MODELS_PLAN`, `MODELS_COMPLETE` and `MODELS_MISSING`; `cache-warm.yml` skips the target, and `on-merge-sdk-e2e-model-cache.yml` seeds the entries on `main` |
 | `setup` | `lint`, `typecheck`, `test:unit`, `verify:generated`, `verify:deps` | toolkits the package's checks job installs: `python`, `java`, `android-ndk` (`nx.json`'s NDK), `bare` (the Bare runtime on PATH) |
+| `runner` | `lint`, `typecheck`, `test:unit`, `verify:generated`, `verify:deps` | the runner key (`reusable-runner-names.yml`) the package's checks job runs on instead of `ubuntu-latest`, such as `macos_26` for sdk-swift, which only Apple's toolchain builds; every check target that names one names the same |
 | `sources` | `test:unit` | how the checks install the package instead of the pnpm workspace: `npm` (alone, as a consumer would), `workspace` (its `sdk-source:workspace` script) or `self` (nothing; its targets install what they need, as sdk-kotlin's checks build and install this commit's SDK); `published` also checks it against npm's ranges on its own `release-<slug>-*` PRs and on a dispatch. The publish groups use the same install |
 
 `test:mobile` may set step outputs for its run: `test-groups`, `device-env`, `mocha-timeout-ms`, `per-test-timeout-minutes`, `enables-perf` (`true` turns on the perf report for a run whose metadata leaves `enablesPerf` off), `after-hook-pulls` (a JSON list of `{device_path, artifact_name}` copied off the device into the run's logs), and `workdir` (the directory of the addon the test app bundles, when it is not the package's own).
@@ -104,6 +106,21 @@ The jobs that run a target fetch its models first, from the package's one manife
 `targets` lists the targets that need the entry, by default `test:integration` only; `skip` lists `<platform>-<arch>` hosts that never need it; `warm: false` leaves it to the tests.
 
 `nx.json`'s build `toolchain` pins the toolkit versions (`cuda` 13.0.3 and `cudaJetson` 12.6.3 among them; `setup-cuda`'s default is the same CUDA 13 pin), and its `hostSetup` names the toolkits each host installs for build and C++ lint jobs, whose native dependencies' exported CMake configs may look for them.
+
+Compilation jobs set `QVAC_SETUP_MSVC=true` on the locked Bare toolchain
+installer to activate the Microsoft toolset and
+Release CRT pinned in [windows.json](../../.github/bare-toolchain/windows.json)
+on Windows, including consumers that do not compile CUDA. Desktop tests that
+only load prebuilds use the packaged CRT and do not require those versions
+installed; a desktop configuration requesting CUDA toolkit setup opts in to
+the pinned host compiler too. Compilation and toolchain validation runners
+must have those versions installed; selection never falls back to a
+newer Visual Studio installation. The pin names the CRT's actual DLL file
+version, which can differ from its installation directory name. CMake uses
+`QVAC_MSVC_REDIST_DIR` for both packaging and consumer checks, and the vcpkg
+fingerprint includes the selected compiler and CRT versions. Update the pins
+together after provisioning the runners and validating CUDA compatibility;
+servicing updates require rebuilding the runtime owner and its consumers.
 
 ### Native dependencies
 
@@ -161,7 +178,7 @@ A pull request that changes only the groups, `select-projects.mjs` or an action 
 - `.github/scripts/test/ci-contract-standard.test.mjs` checks every tagged package against this standard: target names, configurations, metadata, runner keys, `forwardAllArgs` on the host targets, and a build configuration for every configuration that restores one. It also checks that the groups request only standard targets.
 - `select-projects.mjs` applies the same rules when it builds rows, and rejects a request for a target outside the standard.
 - `ci-trust-policy.test.mjs` checks the trust gate in `pr-build-test.yml` and that every check in `.github/merge-rules.yml` names a job its producer defines and a producer Merge Guard listens to.
-- `scripts/ci/check-workspace-ranges.mjs` runs in `pr-checks.yml` on every pull request, as does `scripts/ci/check-disallowed-deps.mjs`: no git URLs and no `-dev` or `-tmp` prerelease pins outside `@tetherto/*` in a contract package's dependencies.
+- `scripts/ci/check-workspace-ranges.mjs` runs in `pr-checks.yml` on every pull request, as does `scripts/ci/check-disallowed-deps.mjs`: no git URLs and no `-dev` or `-tmp` prerelease pins outside `@tetherto/*` in a contract package's dependencies. So does `verify-qvac-fabric-lockstep`: every `packages/*/vcpkg.json` that lists `qvac-fabric` pins the same `version>=`, and its `package.json` records it as `qvac["qvac-fabric"]`.
 - On a PR into `release-*`, `sdk-checks.yml`'s release-guard job checks a release train's versions against npm, or a package's release branch, version bump and CHANGELOG section when its publish metadata sets `releaseGuard`.
 - On a PR that changes a path `.github/teams/sdk.json` owns, `sdk-checks.yml`'s pod-rules job checks the title and description with `packages/sdk/ci/validator.cjs`, and reruns on edits.
 - With a `train` input, `sdk-checks.yml` resolves the train (`scripts/ci/checks-source.mjs`), packs its packages once, and checks each against the train's tarballs, or against npm for `source: published`; a `backmerge/release-train-*` PR into the default branch does the same.

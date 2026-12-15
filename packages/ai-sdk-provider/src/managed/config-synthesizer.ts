@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { allModels } from '../models/constants.js'
+import * as constants from '../models/constants.js'
 import { isCatalogId, resolveModelConstant } from '../models/catalog.js'
 import type { QvacManagedModel } from '../types.js'
 import {
@@ -36,7 +36,14 @@ export interface SynthesizedServeConfig {
   }
 }
 
-const KNOWN_MODEL_NAMES: ReadonlySet<string> = new Set(allModels.map((m) => m.name))
+// Every catalog entry, plus every exported constant: a deprecated alias keeps
+// its old name, which the CLI still resolves to the same model.
+const KNOWN_MODEL_NAMES: ReadonlySet<string> = new Set([
+  ...constants.allModels.map((m) => m.name),
+  ...Object.values(constants).flatMap((value) =>
+    !Array.isArray(value) && typeof value === 'object' && 'src' in value ? [value.name] : []
+  )
+])
 
 // A model name is valid if it is a generated SDK constant or a public catalog
 // id (which resolves to a constant). Anything else is rejected up front.

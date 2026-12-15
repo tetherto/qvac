@@ -75,6 +75,23 @@ for await (const out of response.iterate()) {
 }
 ```
 
+### Timestamps and segment ids
+
+Every segment's `start` and `end`, its `tokens[].start` and `tokens[].end`,
+and the `<|start|>`/`<|end|>` tags caption mode (`miscConfig.caption_enabled`)
+puts in `text` are seconds from the start of the session. Leading silence,
+pauses between utterances, and audio dropped because the session fell more
+than `vad_params.max_speech_duration_s` behind all count. Segment `id`s
+number every segment of the session in order, from 0.
+
+Before the `[Unreleased]` release, each VAD slice was timed from its own start
+and numbered from 0. Callers that added a slice offset to these times, or kept
+their own segment counter, should drop it.
+
+`vad_params.max_speech_duration_s` is a finite number of seconds greater than
+0. Leave it out, or pass `0`, for the 30-second default. `NaN`, negative and
+infinite values reject `runStreaming()` with `INVALID_CONFIG`.
+
 For the per-call options, see
 [Whisper `runStreaming()` options](configuration.md#whisper-runstreaming-options).
 [Streaming](streaming.md) covers the session rules every engine shares.

@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.39.0] - 2026-12-15
+
+### Changed
+
+- Use the shared Fabric runtime and its CPU/GPU backends for diffusion
+  instead of bundling a separate GGML copy. Requires `@qvac/fabric`
+  `^0.39.0`, and the addon throws at load if the Fabric runtime's port
+  version differs from the one it was built with
+  ([#6236](https://github.com/tetherto/qvac/pull/6236)).
+- Build the diffusion engine from Fabric's `engines/diffusion` instead of
+  `qvac-ext-stable-diffusion.cpp`
+  ([#6164](https://github.com/tetherto/qvac/pull/6164),
+  [#6236](https://github.com/tetherto/qvac/pull/6236)).
+- Video jobs that set neither `cache_mode` nor `cache_preset` use the
+  engine's automatic cache mode instead of disabling step caching
+  ([#6166](https://github.com/tetherto/qvac/pull/6166)).
+- `backendsDir` is deprecated and ignored; native backend discovery is
+  automatic ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+
+### Fixes
+
+- Write the engine's interleaved stereo samples to AVI in their original
+  order ([#6166](https://github.com/tetherto/qvac/pull/6166)).
+
+## [0.38.3] - 2026-12-02
+
+### Features
+
+- Run the FLUX.2-klein denoiser and optional text encoder through Core ML
+  on macOS and iOS. The addon accepts `files.coremlDiffusion` and
+  `files.coremlTextEncoder` ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+- Support initial-image editing and single-reference editing with the
+  FLUX.2 Core ML denoiser ([#6081](https://github.com/tetherto/qvac/pull/6081)).
+
+### Changed
+
+- Update the engine pin to include on-demand Core ML loading on iOS and
+  the FLUX.2 reference denoiser
+  ([engine #87](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/87),
+  [engine #88](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/pull/88)).
+
 ## [0.38.2] - 2026-11-30
 
 ### Fixes

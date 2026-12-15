@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 
 // === Shared ===
@@ -9,7 +10,7 @@ export type AudioFormat = z.infer<typeof audioFormatSchema>
 // === Whisper (whisper.cpp) engine config ===
 
 const vadParamsSchema = z
-  .object({
+  .strictObject({
     threshold: z
       .number()
       .optional()
@@ -58,7 +59,7 @@ const mainGpuSelectorSchema = z.union([
 ])
 
 const contextParamsSchema = z
-  .object({
+  .strictObject({
     model: z.string().optional().describe('Path to the whisper model file (context override).'),
     useGpu: z.boolean().optional().describe('Enable GPU acceleration. Default false.'),
     flashAttention: z.boolean().optional().describe('Enable flash attention.'),
@@ -82,7 +83,7 @@ const contextParamsSchema = z
   .optional()
 
 const miscConfigSchema = z
-  .object({
+  .strictObject({
     captionEnabled: z.boolean().optional().describe('Format output segments as captions.'),
     seed: z
       .number()
@@ -92,7 +93,7 @@ const miscConfigSchema = z
   })
   .optional()
 
-export const whisperConfigSchema = z.object({
+export const whisperConfigSchema = z.strictObject({
   strategy: z
     .enum(['greedy', 'beam_search'])
     .optional()
@@ -234,12 +235,7 @@ export const whisperConfigSchema = z.object({
     .optional()
     .describe('No-speech probability above which a segment is treated as silence.'),
   seed: z.number().int().optional().describe('Decoding RNG seed; `-1` picks a random seed.'),
-  backendsDir: z
-    .string()
-    .optional()
-    .describe(
-      'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    ),
+  backendsDir: ignoredBackendsDirField,
   vadParams: vadParamsSchema,
   audioFormat: audioFormatSchema
     .optional()
@@ -504,12 +500,7 @@ export const parakeetRuntimeConfigSchema = z.object({
     .describe(
       'Encoder frames of context shared with each neighbouring long-form window. `0` lets the engine choose; `-1` runs the windows without context.'
     ),
-  backendsDir: z
-    .string()
-    .optional()
-    .describe(
-      'Directory scanned as given for dynamically-loaded ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    ),
+  backendsDir: ignoredBackendsDirField,
   openclCacheDir: z
     .string()
     .optional()
@@ -604,10 +595,7 @@ export const mossTranscribeConfigSchema = z
       .describe(
         'Native backend selector: `auto` (default), `cpu`, `cuda`, `vulkan`, `metal`, or an exact ggml device name such as `CUDA0`. An explicit selection overrides `useGpu` and the load fails if it is unavailable.'
       ),
-    backendsDir: z
-      .string()
-      .optional()
-      .describe('Directory containing dynamically loaded ggml backend libraries.')
+    backendsDir: ignoredBackendsDirField
   })
   .strict()
 export type MossTranscribeConfig = z.infer<typeof mossTranscribeConfigSchema>

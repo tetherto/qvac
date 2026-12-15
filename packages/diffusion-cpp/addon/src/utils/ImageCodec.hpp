@@ -10,7 +10,9 @@ namespace image_codec {
 
 inline constexpr uint64_t MAX_DECODED_PIXELS = 64ULL * 1024 * 1024;
 inline constexpr uint64_t MAX_JOB_DECODED_PIXELS = 128ULL * 1024 * 1024;
-inline constexpr uint64_t MAX_CONFIGURED_IMAGE_PIXELS = 16384ULL * 16384;
+inline constexpr int MAX_IMAGE_DIMENSION = 16384;
+inline constexpr uint64_t MAX_CONFIGURED_IMAGE_PIXELS =
+    static_cast<uint64_t>(MAX_IMAGE_DIMENSION) * MAX_IMAGE_DIMENSION;
 
 enum class DecodeFailure {
   None,

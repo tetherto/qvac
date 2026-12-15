@@ -80,6 +80,36 @@ test('standalone ESRGAN projects a CPU load from headers without weights', async
   t.ok(host.freeBytes > 0 && host.totalBytes >= host.freeBytes)
 })
 
+test('native fit accepts a file map without the new Core ML paths', async (t) => {
+  const binding = require('../../binding.js')
+  const esrgan = esrganHeader(t)
+  // Keep the legacy caller's file map independent of the current SDK mapper.
+  const fit = await binding.assessFit({
+    path: esrgan,
+    diffusionModelPath: '',
+    highNoiseDiffusionModelPath: '',
+    uncondDiffusionModelPath: '',
+    clipLPath: '',
+    clipGPath: '',
+    t5XxlPath: '',
+    llmPath: '',
+    llmVisionPath: '',
+    tokenizerPath: '',
+    vaePath: '',
+    taesdPath: '',
+    coremlUnetPath: '',
+    coremlTaeDecoderPath: '',
+    clipVisionPath: '',
+    esrganPath: esrgan,
+    audioVaePath: '',
+    embeddingsConnectorsPath: '',
+    mode: 'upscale',
+    config: { device: 'cpu', upscaler_tile_size: '16' },
+    request: { width: 128, height: 96 }
+  })
+  t.is(fit.status, 'fits')
+})
+
 test('standalone ESRGAN validates paths and workload numbers', async (t) => {
   await t.exception.all(
     () => assessFit({ mode: 'upscale', files: { esrgan: 'relative.safetensors' } }),

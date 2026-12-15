@@ -1,11 +1,9 @@
 import {
   diffusionStreamResponseSchema,
-  renameLegacyDiffusionParams,
+  type DiffusionClientParams,
   type DiffusionStreamRequest,
-  type LegacyDiffusionClientParams,
   type DiffusionStats
 } from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { stream as streamRpc } from '@/dispatch'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
 
@@ -91,6 +89,20 @@ interface DiffusionResult {
  *   seed: 42,
  * });
  *
+ * // Fibo 2.0 Edit Turbo reference editing. Load the Qwen3-VL 4B encoder, its
+ * // vision projector, and the FLUX.2 VAE. Pass one reference as `initImage`
+ * // or two to four ordered references as `initImages`.
+ * const { outputs: fiboEdit } = diffusion({
+ *   modelId,
+ *   prompt: "Change the jacket to dark burgundy. Preserve the face and background.",
+ *   initImage: refA,
+ *   width: 512,
+ *   height: 512,
+ *   steps: 4,
+ *   cfgScale: 1,
+ *   samplingMethod: "euler",
+ * });
+ *
  * // LoRA adapter for this generation (absolute path required).
  * // Persistence across subsequent diffusion() calls is controlled at
  * // loadModel time via `modelConfig.loraApplyMode`.
@@ -130,8 +142,8 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult {
-  const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
+export function diffusion(params: DiffusionClientParams): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
   const request: DiffusionStreamRequest = {
     ...rest,

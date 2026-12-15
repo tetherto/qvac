@@ -23,6 +23,7 @@ import {
 import { normalizeCompletionStats } from '@/plugins/builtin/llamacpp-completion/ops/completion-stats'
 import { prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool, type DeferredResolution } from '@/utils/tools/defer'
+import { resolveBatchMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 
 const logger = getEngineLogger()
 
@@ -38,7 +39,6 @@ type BatchCompletionRunOptions = {
 type HistoryMessage = {
   role: string
   content: HistoryContent
-  attachments?: { path: string }[] | undefined
 }
 
 type AddonBatchMessage = ReturnType<typeof transformMessages>[number]
@@ -76,12 +76,19 @@ type BatchPromptRenderOptions = {
   modelConfig: unknown
 }
 
-function runBatchModel(model: AnyModel, prompts: AddonBatchPrompt[]) {
+async function runBatchModel(
+  model: AnyModel,
+  prompts: AddonBatchPrompt[],
+  signal: { aborted: boolean }
+) {
   const run = model.run.bind(model) as unknown as (
     prompts: AddonBatchPrompt[]
   ) => Promise<AddonBatchResponse>
 
-  return run(prompts)
+  const resolved = await resolveBatchMediaContent(prompts)
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return run(resolved)
 }
 
 function renderPromptHistory(
@@ -100,8 +107,6 @@ function renderPromptHistory(
     historyWithTools = prependToolsToHistory(history, tools)
   }
 
-  // Uses the same attachment expansion as single completion: each
-  // attachment becomes an addon `type: "media"` message before the text turn.
   return transformMessages(historyWithTools)
 }
 
@@ -173,7 +178,7 @@ export async function* batchCompletion(
 
   const addonPrompts = prompts.map((prompt) => buildBatchPrompt(prompt, renderOptions))
   const modelStart = nowMs()
-  const response = await runBatchModel(model, addonPrompts)
+  const response = await runBatchModel(model, addonPrompts, signal)
   activeResponse = response
   if (signal.aborted) cancelActive()
   const ids = response.ids

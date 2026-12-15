@@ -34,7 +34,6 @@ const finetuneRun = (dependency: string, checks: Step[]): Step[] => [
           checkpointSaveSteps: 2,
           numberOfEpochs: '$params.numberOfEpochs',
           learningRate: 1e-5,
-          lrMin: 1e-8,
           assistantLossOnly: true,
           loraModules: '$params.loraModules?'
         }
@@ -196,7 +195,6 @@ export const finetuneErrorCases = createFinetuneTest(
             checkpointSaveSteps: 2,
             numberOfEpochs: 1,
             learningRate: 1e-5,
-            lrMin: 1e-8,
             assistantLossOnly: true,
             loraModules: '$params.loraModules'
           }

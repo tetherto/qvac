@@ -16,23 +16,50 @@ export function cleanPart(p: string): string {
     .replace(/[^A-Z0-9]+/g, '_')
 }
 
-// Generates a unique export constant name for a model based on its
-// registry metadata, engine type, tags, and filename.
-export function generateExportName({
+export interface BaseExportName {
+  name: string
+  // True for a name built from the whole registry path (Bergamot metadata).
+  // Paths are unique, so a clash between two of these means the path rule
+  // itself is wrong.
+  fromPath: boolean
+}
+
+// Generates a model's export name and claims it in `usedNames`. A name that
+// is already taken is an error rather than a numbered variant: the order the
+// registry lists files in must never decide which file a name loads.
+export function generateExportName(input: ExportNameInput): string {
+  const { name, fromPath } = baseExportName(input)
+  if (input.usedNames.has(name)) {
+    const kind = fromPath ? 'Catalog component' : 'Model export'
+    throw new Error(`${kind} name collision: ${name} for ${input.path} is already taken`)
+  }
+  input.usedNames.add(name)
+  return name
+}
+
+// Names a model from its own registry metadata, engine type, tags and
+// filename, without looking at any other catalog entry.
+export function baseExportName({
   path: registryPath,
   engine,
   name: modelName,
   quantization,
   params,
-  tags,
-  usedNames
-}: ExportNameInput): string {
+  tags
+}: Omit<ExportNameInput, 'usedNames'>): BaseExportName {
   let addon: string = getAddonFromEngine(engine)
 
   // Override addon classification when tags clearly indicate a different type.
   // e.g. SmolVLM2 f16 uses translation-llamacpp engine (→nmt) but is actually a multimodal LLM.
   if (addon === 'nmt' && tags.some((t) => t === 'generation' || t === 'multimodal')) {
     addon = 'llm'
+  }
+
+  // Bergamot's metadata filename is shared by every language pack, so it is
+  // named after the pack directory, as in the SDK catalog.
+  if (addon === 'nmt') {
+    const pack = registryPath.match(/(?:^|\/)(bergamot-[^/]+(?:\/[^/]+)*)\/metadata\.json$/i)
+    if (pack) return { name: normalizeComponentName(`${pack[1]}_METADATA`), fromPath: true }
   }
 
   let exportName = ''
@@ -82,39 +109,79 @@ export function generateExportName({
     exportName = `${exportName}_SHARD`
   }
 
-  return resolveCollision(exportName, quantization, usedNames)
+  return { name: exportName || 'UNKNOWN_MODEL', fromPath: false }
 }
 
-// Resolves name collisions by appending quantization or a sequential counter.
-function resolveCollision(
-  exportName: string,
-  quantization: string,
-  usedNames: Set<string>
-): string {
-  let finalName = exportName || 'UNKNOWN_MODEL'
+function normalizeComponentName(path: string): string {
+  return path
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
 
-  if (usedNames.has(finalName) && quantization) {
-    const cleanedQuant = cleanPart(quantization)
-    if (cleanedQuant && !exportName.endsWith(cleanedQuant)) {
-      const withQuant = `${exportName}_${cleanedQuant}`
-      if (!usedNames.has(withQuant)) {
-        finalName = withQuant
-      }
+// Adds the registry tags that set a file apart from the others it would share
+// a name with: tags not every one of them carries (`480p` / `720p`, `flash` /
+// `base`, `recognizer` / `detector`). Tags the name already spells are
+// skipped. The tags go ahead of a trailing quantization, so a model's
+// quantizations keep reading as one family.
+export function addDistinguishingTags(
+  name: string,
+  quantization: string,
+  tags: readonly string[],
+  othersTags: readonly (readonly string[])[]
+): string {
+  const nameTokens = name.split('_')
+  const added: string[] = []
+  for (const tag of tags) {
+    if (othersTags.every((other) => other.includes(tag))) continue
+    for (const token of cleanPart(tag).split('_')) {
+      if (token && !nameTokens.includes(token) && !added.includes(token)) added.push(token)
+    }
+  }
+  if (added.length === 0) return name
+
+  const quant = cleanPart(quantization)
+  if (quant && name.endsWith(`_${quant}`)) {
+    return `${name.slice(0, -quant.length - 1)}_${added.join('_')}_${quant}`
+  }
+  return `${name}_${added.join('_')}`
+}
+
+// Adds the filename tokens a name leaves out, for files whose tags do not tell
+// them apart (`WHISPER_TINY_ACFT_Q8_0` / `WHISPER_TINY_EN_ACFT_Q8_0`). Each
+// missing token goes after the filename token before it that the name already
+// has, keeping the filename's order; tokens with none before them go ahead of
+// the first one after them, or at the end. Only the file's own name is read.
+export function addFilenameTokens(name: string, registryPath: string): string {
+  const filename = decodeURIComponent(registryPath.split('/').pop() || registryPath)
+  const fileTokens = cleanPart(filename.replace(/\.\w+$/, ''))
+    .split('_')
+    .filter(Boolean)
+  const nameTokens = name.split('_')
+  const tokens = [...nameTokens]
+  const leading: string[] = []
+  const added = new Set<string>()
+  let cursor = -1
+
+  for (const token of fileTokens) {
+    const at = tokens.indexOf(token, cursor + 1)
+    if (at >= 0 && !added.has(token)) {
+      tokens.splice(at, 0, ...leading)
+      cursor = at + leading.length
+      leading.length = 0
+      continue
+    }
+    if (nameTokens.includes(token) || added.has(token)) continue
+    added.add(token)
+    if (cursor < 0) {
+      leading.push(token)
+    } else {
+      cursor += 1
+      tokens.splice(cursor, 0, token)
     }
   }
 
-  let counter = 1
-  while (usedNames.has(finalName)) {
-    finalName = `${exportName}_${counter++}`
-  }
-  if (counter > 1) {
-    console.warn(
-      `⚠️  Name collision: ${exportName} → ${finalName} (positional counter; the source entries need distinguishing tags)`
-    )
-  }
-
-  usedNames.add(finalName)
-  return finalName
+  return [...tokens, ...leading].join('_')
 }
 
 interface BaseNameInput {
@@ -218,6 +285,9 @@ function generateVadName({ filename, tagType, tagName }: BaseNameInput): string 
 function generateNmtName(input: BaseNameInput): string {
   const { lowerPath, lowerFilename } = input
 
+  const translatePsyNano = generateNmtTranslatePsyNanoName(input)
+  if (translatePsyNano) return translatePsyNano
+
   if (lowerPath.includes('salamandra') || lowerFilename.includes('salamandra')) {
     return generateNmtSalamandraName(input)
   }
@@ -230,6 +300,35 @@ function generateNmtName(input: BaseNameInput): string {
 
   const nameParts = [input.modelName, input.quantization].filter((p) => p && p !== '')
   return `NMT_${nameParts.map(cleanPart).join('_')}`
+}
+
+// TranslatePsy-AfriNano / -EuroNano publish one multilingual Bergamot pack per
+// direction and size, all with the same pair-less filenames, so the name comes
+// from the path, as in the SDK catalog: TRANSLATEPSY_AFRINANO_EN_XX_BASE and
+// its _VOCAB / _LEX companions.
+const TRANSLATEPSY_NANO_PATH_RE =
+  /(?:^|\/)translatepsy-(afrinano|euronano)\/(?:.+\/)?(en-xx|xx-en)\/(base|basememory|tiny)\/intgemm\/[^/]+$/
+const TRANSLATEPSY_NANO_SIZES: Record<string, string> = {
+  base: 'BASE',
+  basememory: 'BASE_MEMORY',
+  tiny: 'TINY'
+}
+
+function generateNmtTranslatePsyNanoName({ lowerPath, lowerFilename }: BaseNameInput): string {
+  const match = lowerPath.match(TRANSLATEPSY_NANO_PATH_RE)
+  if (!match?.[1] || !match[2] || !match[3]) return ''
+
+  let suffix = ''
+  if (lowerFilename === 'vocab.spm') {
+    suffix = '_VOCAB'
+  } else if (lowerFilename.startsWith('lex.')) {
+    suffix = '_LEX'
+  } else if (lowerFilename !== 'model.intgemm.alphas.bin') {
+    suffix = `_${cleanPart(lowerFilename.replace(/\.\w+$/, ''))}`
+  }
+
+  const direction = match[2] === 'en-xx' ? 'EN_XX' : 'XX_EN'
+  return `TRANSLATEPSY_${match[1].toUpperCase()}_${direction}_${TRANSLATEPSY_NANO_SIZES[match[3]]}${suffix}`
 }
 
 function generateNmtSalamandraName({ filename }: BaseNameInput): string {

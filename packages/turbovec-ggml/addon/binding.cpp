@@ -21,7 +21,6 @@
 #include <inference-addon-cpp/Errors.hpp>
 #include <inference-addon-cpp/JsUtils.hpp>
 #include <inference-addon-cpp/Pin.hpp>
-#include <qvac-addon/fabric-bind.h>
 
 #include "VectorIndex.hpp"
 #include "VectorIndexErrors.hpp"
@@ -1314,11 +1313,6 @@ js_value_t* idxCompactDeltaAsync(js_env_t* env, js_callback_info_t* info) try {
 TURBOVEC_CATCH
 
 js_value_t* turbovecGgmlExports(js_env_t* env, js_value_t* exports) {
-  if (!qvacAddonBindFabric()) {
-    js_throw_error(env, nullptr, "failed to bind " QVAC_FABRIC_MODULE_NAME);
-    return nullptr;
-  }
-
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #define V(name, fn)                                                            \
   do {                                                                         \

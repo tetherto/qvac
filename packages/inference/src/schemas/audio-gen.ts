@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 import { audioInputSchema, type AudioInput } from '@/schemas/transcription'
 import {
@@ -7,7 +8,6 @@ import {
 } from '@/schemas/system-resources'
 import { encodeBase64 } from '@/utils/encoding'
 import { trackedRequestSchema } from '@/schemas/request-base'
-import { LEGACY_AUDIO_DESCRIPTION_KEYS, legacyResponseFields } from '@/schemas/legacy-response-keys'
 
 const base64Schema = z.string().min(1)
 // Mirror requireInferenceSteps, requireAcestepShift, requireMinimaxCfgScale and
@@ -143,13 +143,7 @@ const commonAudioGenRuntimeConfigShape = {
     .nonnegative()
     .optional()
     .describe('CPU thread count; `0` (default) lets the engine auto-pick.'),
-  backendsDir: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Advanced: directory scanned as given for dlopen’d ggml backend modules. Unset uses the backends the `@qvac/fabric` runtime ships.'
-    )
+  backendsDir: ignoredBackendsDirField
 }
 
 /** Diffusion steps, 0..1000. `0` lets the engine pick its default. */
@@ -922,7 +916,7 @@ export const audioGenProgressSchema = z.object({
  * The LM's description of a clip, returned by `audioUnderstand()`. `audioCodes`
  * are the recovered FSQ codes, reusable as a generation's `audioCodes` input.
  */
-const audioGenUnderstandResultShape = {
+export const audioGenUnderstandResultSchema = z.object({
   caption: z.string(),
   bpm: z.number(),
   duration: z.number().describe('LM estimate in seconds. The recovered codes fix the true length.'),
@@ -940,11 +934,6 @@ const audioGenUnderstandResultShape = {
     .describe(
       'The seed the LM decode used: the engine-drawn one when none was passed, so the description can be reproduced.'
     )
-}
-
-export const audioGenUnderstandResultSchema = z.object({
-  ...audioGenUnderstandResultShape,
-  ...legacyResponseFields(audioGenUnderstandResultShape, LEGACY_AUDIO_DESCRIPTION_KEYS)
 })
 
 /**
@@ -953,7 +942,7 @@ export const audioGenUnderstandResultSchema = z.object({
  * and the prompt metadata it was given, with an empty caption and no code
  * frames. MiniMax runs report none.
  */
-const audioGenGenerationMetadataShape = {
+export const audioGenGenerationMetadataSchema = z.object({
   caption: z
     .string()
     .describe(
@@ -982,11 +971,6 @@ const audioGenGenerationMetadataShape = {
     .describe(
       'Per-condition breakdown of `qualityScore`. Present only when the run set `computeQualityScore`.'
     )
-}
-
-export const audioGenGenerationMetadataSchema = z.object({
-  ...audioGenGenerationMetadataShape,
-  ...legacyResponseFields(audioGenGenerationMetadataShape, LEGACY_AUDIO_DESCRIPTION_KEYS)
 })
 
 export const audioGenStatsSchema = z.object({

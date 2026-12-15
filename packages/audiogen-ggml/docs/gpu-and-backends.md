@@ -8,7 +8,7 @@ opt-in WebGPU, and Core ML on Apple.
 
 GPU (Metal / CUDA / Vulkan, including Vulkan on Android Mali devices) is used
 when you ask for it, with a CPU fallback. The `useGPU`, `nGpuLayers`,
-`device` and `backendsDir` options are in
+and `device` options are in
 [Configuration](configuration.md#config), and the backend a run resolved to is
 reported on its stats (see [Response and stats](api.md#response-and-stats)).
 

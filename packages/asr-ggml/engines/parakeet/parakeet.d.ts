@@ -51,6 +51,7 @@ export interface ParakeetConfigurationParams {
     prewarmAudioSeconds?: number;
     longFormWindowFrames?: number;
     longFormContextFrames?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     openclCacheDir?: string;
 }
@@ -147,6 +148,12 @@ export declare class ParakeetInterface {
     loadWeights(weightsData: WeightData): Promise<boolean>;
     activate(): Promise<void>;
     getBackendInfo(): BackendInfo | null;
+    /**
+     * Drops audio buffered for a job that never reached native, because its
+     * source failed before end-of-input. Unlike `cancel()`, it emits nothing:
+     * the caller fails the request with the source's own error.
+     */
+    discardBufferedAudio(): void;
     append(data: AppendData): Promise<number>;
     private _submitBufferedJob;
     private _bufferAudioChunk;

@@ -10,6 +10,7 @@ interface AsrFitCommon {
   gpuLayers?: number
   /** Free memory that must remain for the projection to count as fitting. */
   marginBytes?: number
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 
@@ -67,6 +68,16 @@ export interface AsrFitDevice {
 
 export type AsrFitStats = Record<string, never>
 
+/**
+ * Why a load is `unknown`: a Core ML stage with no memory estimate, a failed
+ * measurement, or a device whose memory could not be read.
+ */
+export type AsrFitUnknownReason =
+  | 'coreml-memory-estimate-unavailable'
+  | 'measurement-failed'
+  | 'memory-capacity-unavailable'
+  | 'backend-memory-unavailable'
+
 export interface AsrFitResult {
   status: AsrFitStatus
   /**
@@ -75,6 +86,8 @@ export interface AsrFitResult {
    */
   devices: AsrFitDevice[]
   stats: AsrFitStats
+  /** Set when `unknown`. */
+  reason?: AsrFitUnknownReason
 }
 
 interface FitBinding {

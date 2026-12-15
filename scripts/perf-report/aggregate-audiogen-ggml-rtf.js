@@ -19,6 +19,7 @@ const VALID_BACKENDS = [
   'metal',
   'cuda',
   'opencl',
+  'webgpu',
   'other-gpu',
   'mobile-accelerated'
 ]

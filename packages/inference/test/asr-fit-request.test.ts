@@ -144,7 +144,7 @@ test('MOSS: projects the declared recording and matching decoding options', (t) 
   const plan = mossTranscribeFitRequest(
     load(
       '/models/moss.gguf',
-      { useGpu: true, threads: 4, backend: 'cuda', backendsDir: '/backends' },
+      { useGpu: true, threads: 4, backend: 'cuda' },
       { transcriptionWorkload: { audioSeconds: 90, hotwords: ['Erin'], maxNewTokens: 0 } }
     )
   )
@@ -157,8 +157,7 @@ test('MOSS: projects the declared recording and matching decoding options', (t) 
     maxNewTokens: 0,
     gpuLayers: 1,
     backend: 'cuda',
-    threads: 4,
-    backendsDir: '/backends'
+    threads: 4
   })
 })
 

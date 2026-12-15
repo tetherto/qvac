@@ -12,11 +12,24 @@ const INSTALLER = fileURLToPath(
     import.meta.url
   )
 )
-// The APK builds only arm64-v8a, so Android links that one host; the android preset also asks for
-// arm/ia32/x64, which arm64-only platform packages cannot provide.
+// Link only arm64-v8a for Android, and preserve the iOS device/simulator XCFramework layout.
 const LINK = {
-  Android: [['--host', 'android-arm64'], 'node_modules/react-native-bare-kit/android/src/main/addons'],
-  iOS: [['--preset', 'ios'], 'node_modules/react-native-bare-kit/ios/addons']
+  Android: [
+    ['--host', 'android-arm64'],
+    'node_modules/react-native-bare-kit/android/src/main/addons'
+  ],
+  iOS: [
+    [
+      '--host',
+      'ios-arm64',
+      '--host',
+      'ios-arm64-simulator',
+      '--host',
+      'ios-x64-simulator',
+      '--xcframework'
+    ],
+    'node_modules/react-native-bare-kit/ios/addons'
+  ]
 }
 // The linker comes from the repository's locked Bare toolchain, not the app's dependencies.
 const TOOLCHAIN = fileURLToPath(new URL('../../bare-toolchain/', import.meta.url))
@@ -97,8 +110,7 @@ export function build({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env
-  if (!LINK[env.PLATFORM])
-    throw new Error(`platform must be Android or iOS, got '${env.PLATFORM}'`)
+  if (!LINK[env.PLATFORM]) throw new Error(`platform must be Android or iOS, got '${env.PLATFORM}'`)
   const run = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
   // The test app is an Expo app; its CLI is what builds it.
   run('npm', ['install', '-g', '--force', '@expo/cli@latest'])

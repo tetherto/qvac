@@ -57,7 +57,15 @@ jobs:
 
       - name: Install @qvac/ci
         if: github.event_name == 'issue_comment' || steps.pr.outputs.numbers != ''
-        run: npm install -g @qvac/ci@0.2.0
+        timeout-minutes: 10
+        # A stalled registry socket hangs for npm's 5 min default and skips the status report.
+        run: |
+          for attempt in 1 2 3; do
+            npm install -g @qvac/ci@0.2.0 --fetch-timeout=60000 && exit 0
+            echo "::warning::npm install attempt $attempt failed"
+            [ "$attempt" = 3 ] || sleep $((attempt * 10))
+          done
+          exit 1
 
       - name: Check Approvals
         if: github.event_name == 'issue_comment' || steps.pr.outputs.numbers != ''

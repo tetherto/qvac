@@ -10,6 +10,7 @@ shares its consumer, so it is one too.
 | Path                                              | Holds                                                                               |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `runner/src/main/kotlin/.../e2e/runner/`          | The interpreter: steps, method tables, named assertions, resource table             |
+| `runner/src/main/kotlin/.../runner/Imperative.kt` | The hand-written bodies of definitions without `steps`, by test id                  |
 | `runner/src/main/kotlin/.../e2e/consumer/`        | The consumer protocol (port of `consumer-base.ts`), MQTT 3.1.1 and 5                |
 | `app/src/main/kotlin/.../e2e/E2eSession.kt`       | Android: starts the consumer, then the worker once the producer has acknowledged it |
 | `desktop/src/main/kotlin/.../e2e/desktop/Main.kt` | Desktop: the same, with the worker in-process through `jvm-barekit`                 |
@@ -51,13 +52,14 @@ npx qvac-test run:local:kotlin-desktop --suite=smoke
   the last build.
 - On Android, `run` reverses the broker port onto the device (`adb reverse`, so the device need not
   share this machine's network), starts the app with the run in intent extras and follows its log
-  (tag `QvacE2E`). `ANDROID_SERIAL` picks the device when several are connected. The app's memory is
-  sampled through adb every 5 s and charted per test in the report; `QVAC_ANDROID_MEM_INTERVAL_MS` sets
-  the period and `QVAC_ANDROID_MEM_DISABLED=1` turns it off.
+  (tag `QvacE2E`). `ANDROID_SERIAL` picks the device when several are connected.
 - On desktop, `run` starts the program with `java` from `JAVA_HOME` (else `PATH`) and the run in its
   environment. Its output is the consumer log, and it exits when the producer completes. A
   `QVAC_CONFIG_PATH` file's keys go over the worker settings, which is how CI points it at the model
   cache. The worker keeps its data under `QVAC_HOME_DIR`, else the home directory.
+- Memory is charted per test in the report. The Android app samples itself every 2 s (the
+  `dumpsys meminfo` series), so Device Farm runs get it too. On desktop the framework samples the
+  RSS of its process tree: two Node launchers plus the JVM with its in-process worker.
 
 ## Build
 
@@ -98,9 +100,14 @@ and `platforms: linux,mac,windows`.
 The interpreter mirrors the Python client's step for step, so a test that passes on one and fails on the
 other points at an SDK. Calls go through `QvacClient`'s public request surface with the payloads the JS
 client sends, and return the shapes the JS step bindings return. A method, `collect` mode, named
-assertion or resource key the client lacks makes the test `incomplete`, never a pass; so does a
-definition with no `steps`. Add the missing piece in `Calls.kt` or `Assertions.kt`, following its JS
-binding in `runners/js/shared/step-bindings.ts`.
+assertion or resource key the client lacks makes the test `incomplete`, never a pass. Add the missing
+piece in `Calls.kt` or `Assertions.kt`, following its JS binding in `runners/js/shared/step-bindings.ts`.
+
+A definition with no `steps` runs the body `IMPERATIVE` in `Imperative.kt` lists for its test id, and
+is `incomplete` when there is none. A body makes the claims of the JS executor for the same test. A body
+that needs other callers of the runtime starts each as a JVM process, on the program's classpath with
+its session descriptor on stdin; such tests run on the desktop leg only, since Android refuses session
+tokens.
 
 ## Gotchas
 

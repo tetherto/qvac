@@ -24,11 +24,21 @@ export const MODES = {
 
 // Each e2e row is one language on one platform: the language is its project, the platform its configuration. The
 // configurations a project declares are the platforms that language runs on.
-const LANGUAGES = { [SDK]: 'js', '@qvac/sdk-python': 'python', 'sdk-kotlin': 'kotlin' }
+const LANGUAGES = {
+  [SDK]: 'js',
+  '@qvac/sdk-python': 'python',
+  'sdk-kotlin': 'kotlin',
+  'sdk-swift': 'swift'
+}
 const PLATFORMS = ['linux', 'mac', 'windows', 'android', 'ios', 'electron', 'snap']
 const OS = { linux: 'linux', darwin: 'mac', win32: 'windows', android: 'android', ios: 'ios' }
-// A client's own folder: a smoke run takes the client when the PR changed it, or with CLIENTS on the PR.
-const CLIENT_DIRS = { python: 'packages/sdk-python/', kotlin: 'packages/sdk-kotlin/' }
+// A client's own folders, its package and its e2e runner: a smoke run takes the client when the PR changed either, or
+// with CLIENTS on the PR.
+const CLIENT_DIRS = {
+  python: ['packages/sdk-python/', 'packages/sdk-e2e/runners/python/'],
+  kotlin: ['packages/sdk-kotlin/', 'packages/sdk-e2e/runners/kotlin/'],
+  swift: ['packages/sdk-swift/', 'packages/sdk-e2e/runners/swift/']
+}
 // What every client is generated from or talks to.
 const CLIENT_SOURCES = [
   'packages/sdk/package.json',
@@ -37,16 +47,25 @@ const CLIENT_SOURCES = [
   'packages/sdk/src/schemas/',
   'packages/sdk/src/plugin-ids.ts',
   'packages/sdk/src/worker/',
-  'packages/sdk/src/server/rpc/',
   'packages/sdk/src/commands/',
   'packages/inference/package.json',
   'packages/inference/src/surface.ts',
+  'packages/inference/src/endpoint/',
   'packages/inference/src/schemas/',
   'packages/inference/src/constants/',
   'packages/inference/src/models/',
   'packages/inference/src/errors/'
 ]
 const CLIENTS = 'test-e2e-clients'
+// Whether a smoke run without CLIENTS takes `language`, given the files the PR changed. JS always runs.
+export function smokeTakes(language, changed) {
+  const dirs = CLIENT_DIRS[language]
+  if (!dirs) return true
+  return changed.some(
+    (f) =>
+      CLIENT_SOURCES.some((source) => f.startsWith(source)) || dirs.some((dir) => f.startsWith(dir))
+  )
+}
 export const languageOf = (row) => LANGUAGES[row.project]
 export function platformOf(row) {
   if (row.config.endsWith('-electron')) return 'electron'
@@ -407,12 +426,7 @@ export async function plan(env) {
     const allClients =
       suite !== 'smoke' || (event.pull_request.labels ?? []).some((l) => l.name === CLIENTS)
     const changed = allClients ? [] : (await gh.all(`pulls/${pr}/files`)).map((f) => f.filename)
-    const everyLanguage =
-      allClients || changed.some((f) => CLIENT_SOURCES.some((source) => f.startsWith(source)))
-    const runs = (r) => {
-      const dir = CLIENT_DIRS[languageOf(r)]
-      return everyLanguage || !dir || changed.some((f) => f.startsWith(dir))
-    }
+    const runs = (r) => allClients || smokeTakes(languageOf(r), changed)
     desktop = desktop.filter(runs)
     devices = mobile.filter(runs).map((r) => ({ ...r, suite }))
   }

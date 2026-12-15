@@ -18,7 +18,7 @@ test('chatterbox: carries the S3Gen checkpoint and the KV cache settings', (t) =
   const plan = ttsFitRequest(
     load(
       '/models/t3.gguf',
-      { useGpu: true, nCtx: 2048, kvCacheType: 'q8_0', backendsDir: '/backends' },
+      { useGpu: true, nCtx: 2048, kvCacheType: 'q8_0' },
       { artifacts: { s3genPath: '/models/s3gen.gguf' } }
     )
   )
@@ -28,7 +28,6 @@ test('chatterbox: carries the S3Gen checkpoint and the KV cache settings', (t) =
     t3ModelPath: '/models/t3.gguf',
     s3genModelPath: '/models/s3gen.gguf',
     nGpuLayers: 1,
-    backendsDir: '/backends',
     nCtx: 2048,
     kvCacheType: 'q8_0'
   })

@@ -34,7 +34,8 @@ _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_TRAILING_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
 _INKLING_MESSAGE = "<|message_model|>"
 _INKLING_MARKUP_RE = re.compile(
-    r"<\|content_(thinking|invoke_tool_json|text|invoke_tool_text|tool_error)\|>(.*?)(?:<\|end_message\|>|\Z)"
+    r"<\|content_(thinking|text|invoke_tool_text|tool_error)\|>(.*?)(?:<\|end_message\|>|(?=<\|message_model\|>)|\Z)"
+    r"|<\|content_invoke_tool_json\|>.*?(?:<\|end_message\|>|\Z)"
     r"|<\|message_model\|>(?:[^<]*(?=<\|content_invoke_tool_json\|>))?"
     r"|<\|end_message\|>|<\|content_model_end_sampling\|>",
     re.DOTALL,
@@ -44,7 +45,7 @@ _INKLING_MARKUP_RE = re.compile(
 def _inkling_answer(raw: str) -> str:
     def keep(match: re.Match[str]) -> str:
         kind = match.group(1)
-        if kind is None or kind in ("thinking", "invoke_tool_json"):
+        if kind is None or kind == "thinking":
             return ""
         return match.group(2)
 

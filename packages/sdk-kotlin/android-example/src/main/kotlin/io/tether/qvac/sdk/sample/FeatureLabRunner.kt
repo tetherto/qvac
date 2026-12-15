@@ -116,7 +116,7 @@ class FeatureLabRunner(
     private suspend fun runOcr(progress: (String) -> Unit): String {
         val image = createOcrImage()
         return try {
-            withModel(Models.OCR_DOCTR, null, progress) { modelId ->
+            withModel(Models.OCR_DOCTR_RECOGNIZER, null, progress) { modelId ->
                 val text = client.vision.ocr(
                     modelId = modelId,
                     image = QvacDataInput.FilePath(image.absolutePath),

@@ -204,7 +204,6 @@
         "cwd": "packages/translation-nmtcpp",
         "parallel": false,
         "commands": [
-          "node ci/disable-bergamot.mjs",
           "pnpm run coverage:cpp:build"
         ]
       },
@@ -225,6 +224,7 @@
         "cwd": "packages/translation-nmtcpp",
         "parallel": false,
         "commands": [
+          "pnpm exec bare ci/cpp-models.js",
           "pnpm run coverage:cpp:run",
           "pnpm run coverage:cpp:report"
         ]

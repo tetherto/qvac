@@ -42,6 +42,8 @@ interface MqttLink {
     fun subscribe(topics: List<String>, done: (Throwable?) -> Unit)
     fun publish(topic: String, payload: ByteArray, qos: Int, done: ((Throwable?) -> Unit)? = null)
 
+    val connected: Boolean
+
     /** Ends the session: on v5 the session expiry drops to zero so the broker forgets it. */
     fun close()
 
@@ -139,6 +141,7 @@ private fun connectWithRetry(listener: MqttLink.Listener, closed: () -> Boolean,
 private class PahoV3Link(private val settings: MqttSettings, clientId: String) : MqttLink {
     private val client = MqttAsyncClientV3(settings.pahoUri(), clientId, MemoryPersistence())
     @Volatile private var closed = false
+    override val connected get() = client.isConnected
 
     override fun connect(listener: MqttLink.Listener) {
         client.setCallback(
@@ -226,6 +229,7 @@ private class PahoV3Link(private val settings: MqttSettings, clientId: String) :
 private class PahoV5Link(private val settings: MqttSettings, clientId: String) : MqttLink {
     private val client = MqttAsyncClientV5(settings.pahoUri(), clientId, MemoryPersistenceV5())
     @Volatile private var closed = false
+    override val connected get() = client.isConnected
 
     override fun connect(listener: MqttLink.Listener) {
         client.setCallback(

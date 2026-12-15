@@ -149,11 +149,7 @@ test('handleFinetune: wraps progress callbacks for start requests', async (t) =>
       trainLoss: stats.train_loss,
       trainAccuracy: stats.train_accuracy,
       globalSteps: stats.global_steps,
-      epochsCompleted: stats.epochs_completed,
-      train_loss: stats.train_loss,
-      train_accuracy: stats.train_accuracy,
-      global_steps: stats.global_steps,
-      epochs_completed: stats.epochs_completed
+      epochsCompleted: stats.epochs_completed
     })
     t.is(removeListenerCalls, 1)
   } finally {

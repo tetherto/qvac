@@ -4,6 +4,6 @@
 import { startWorker } from '../../dist/src/worker/start.js'
 import { whisperPlugin } from '@qvac/inference/whispercpp-transcription/plugin'
 
-export default function start(ipc, ready) {
+export default function start({ ipc }, ready) {
   return startWorker(ipc, ready, { plugins: [whisperPlugin] })
 }

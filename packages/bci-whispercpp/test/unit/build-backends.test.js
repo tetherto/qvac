@@ -102,9 +102,13 @@ test('[build] the published prebuilds need no Vulkan SDK', (t) => {
   t.is(vcpkgManifest.features.vulkan, undefined)
 })
 
-test('[build] backends are loaded on every platform, through fabric unless a directory is configured', (t) => {
+test('[build] backends are loaded on every platform, only through fabric', (t) => {
   t.ok(/qvac_fabric_load_backends\(\)/.test(bciModelSource))
-  t.ok(/ggml_backend_load_all_from_path\(/.test(bciModelSource))
+  t.is(
+    /ggml_backend_load_all_from_path\(/.test(bciModelSource),
+    false,
+    'a caller directory is never scanned'
+  )
   t.is(
     /#if defined\(__ANDROID__\) \|\| defined\(__linux__\)/.test(bciModelSource),
     false,

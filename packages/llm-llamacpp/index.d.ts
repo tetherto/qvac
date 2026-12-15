@@ -1,6 +1,6 @@
 import QvacLogger = require("@qvac/logging");
 import { QvacResponse } from "@qvac/infer-base";
-import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus } from "./fit";
+import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus, type LlamaFitUnknownReason } from "./fit";
 import type * as AddonModule from "./addon";
 type BareEventMap = Record<string | symbol, unknown[]>;
 /** Aliases: inside the namespace, `QvacResponse` resolves to its own member. */
@@ -43,7 +43,7 @@ interface LlmLlamacpp {
      * default for `parallel >= 2`). Use `response.cancel()` to cancel just
      * that call's job or batch group.
      */
-    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
     run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
     finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
     /**
@@ -51,7 +51,8 @@ interface LlmLlamacpp {
      * and queued, across all concurrent `run()` calls — plus any finetuning in
      * progress (its pause checkpoint is removed so the next `finetune()` starts
      * fresh). For cancelling a single request or batch group, use
-     * `response.cancel()` on that call's response instead.
+     * `response.cancel()` on that call's response instead. Resolves once the
+     * cancelled work has stopped, so a following `run()` is not refused as busy.
      */
     cancel(): Promise<void>;
     pause(): Promise<void>;
@@ -291,6 +292,19 @@ declare namespace LlmLlamacpp {
          * selected (ignored with a warning on CPU).
          */
         "mmproj-use-gpu"?: string;
+        /**
+         * Run part of the vision encoder's FFN through a Core ML sidecar on
+         * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
+         * projectors, for images of 256 or more patches. `''`, `'true'`,
+         * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
+         * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+         * vision encoders and builds keep the normal FFN, with a warning. The
+         * compiled programs go to `coreml-ffn-cache`. Also accepted as
+         * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+         * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+         * supplying more than one spelling is an error.
+         */
+        "coreml-ffn-vision"?: string;
         /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
         openclCacheDir?: string;
         /**
@@ -309,18 +323,19 @@ declare namespace LlmLlamacpp {
          * single response active at a time, batching disabled).
          *
          * Cost: `parallel` is a real resource commitment, sized upfront so a busy
-         * server is ready to serve at full concurrency with no warm-up. It sizes
-         * the native scheduler's worker pool one-to-one — that many OS threads are
-         * created at load and held for the model's lifetime, idle or not — and the
-         * slots share one KV cache, each limited to `ctx_size / parallel` tokens.
-         * On MiniMax-M3, `parallel >= 2` turns sparse attention off; DeepSeek V4
+         * server is ready to serve at full concurrency with no warm-up. The KV
+         * cache is split evenly across the slots (each gets `ctx_size / parallel`
+         * tokens). Native builds create an eager `parallel`-sized admission worker
+         * pool and a scheduler worker; the no-thread browser build advances the
+         * scheduler cooperatively between event-loop turns. On MiniMax-M3,
+         * `parallel >= 2` turns sparse attention off; DeepSeek V4
          * and long-RoPE models have known issues with it
          * (docs/continuous-batching.md). Size it to the concurrency you actually
          * intend to serve, not to a generous upper bound.
          *
          * Range `1..256`. The upper bound is the engine's own sequence limit
          * (`LLAMA_MAX_SEQ`): a larger value is rejected up front rather than
-         * spawning its whole thread pool and then failing the model load with a
+         * allocating an invalid slot layout and then failing the model load with a
          * generic error. `ctx_size / parallel` must also leave at least one token
          * per slot, so a `parallel` too large for the context is refused as an
          * `InvalidArgument` naming both knobs.
@@ -451,6 +466,28 @@ declare namespace LlmLlamacpp {
          * `spec-draft-p-min`.
          */
         spec_draft_p_min?: NumericLike;
+        /**
+         * Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, run by
+         * `'draft-dflash'` or `'auto'`): keep this many drafted tokens unless
+         * the full draft's expected accepted tokens pay for
+         * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
+         * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
+         * 64. Greedy drafts only. A nonzero value fails the load with
+         * `InvalidArgument` when the type, including the one `'auto'` detects,
+         * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+         * throws while initializing the speculative state, such as for a draft
+         * that is not a lattice drafter, where llama-server logs it and decodes
+         * without speculation. A model whose context cannot remove sequence
+         * tails still loads without speculation, with a warning. Also accepted
+         * as `spec-draft-n-short`.
+         */
+        spec_draft_n_short?: NumericLike;
+        /**
+         * The cost of a step that verifies the full draft relative to one that
+         * verifies `spec_draft_n_short` tokens (default 1, above 0), as
+         * `--spec-draft-long-cost`. Also accepted as `spec-draft-long-cost`.
+         */
+        spec_draft_long_cost?: NumericLike;
         [key: string]: string | number | boolean | string[] | undefined;
     }
     interface LlmLlamacppArgs {
@@ -548,6 +585,32 @@ declare namespace LlmLlamacpp {
         /** Tool definitions, as `run()` takes them. A name also in `history` rejects. */
         tools?: ChatFunctionDefinition[];
     }
+    /** One token and its log-probability (natural log). */
+    interface TokenLogprob {
+        id: number;
+        /**
+         * The token's text, special tokens rendered. Each token is decoded on its
+         * own, so a character split across tokens arrives as U+FFFD; compare `id`
+         * when an exact match matters.
+         */
+        text: string;
+        logprob: number;
+    }
+    /**
+     * Emitted as `response.on("logprobs", cb)` for each sampled token when
+     * `generationParams.top_logprobs` is set, before any text that token adds,
+     * and kept in `response.logprobs`. Entries and output chunks do not match
+     * one to one: an end-of-generation token has an entry but no text, an
+     * incomplete UTF-8 character's text is held back until it completes, and a
+     * reasoning opener the template forces open is text with no entry.
+     * Computed from the raw logits (log-softmax over the whole vocabulary),
+     * before temperature, grammar or any other sampler.
+     */
+    interface TokenLogprobs extends TokenLogprob {
+        type: "token_logprobs";
+        /** The `top_logprobs` most likely tokens, most likely first. */
+        topLogprobs: TokenLogprob[];
+    }
     interface GenerationParams {
         temp?: number;
         top_p?: number;
@@ -578,6 +641,11 @@ declare namespace LlmLlamacpp {
          *
          * Accepts either a JSON Schema object literal or a pre-stringified
          * JSON Schema. Mutually exclusive with `grammar` — passing both throws.
+         *
+         * On Inkling the JSON comes inside the template's text block, as every
+         * other Inkling reply does: `<|message_model|><|content_text|>` JSON
+         * `<|end_message|>`, after a thinking block when reasoning is on. Strip
+         * that framing before `JSON.parse`; `@qvac/sdk` does it for you.
          */
         json_schema?: string | Record<string, unknown>;
         /**
@@ -609,6 +677,27 @@ declare namespace LlmLlamacpp {
          * which levels are supported. Omit to use its default.
          */
         reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+        /**
+         * Leave the last message, which must be an assistant message, open and
+         * generate its continuation right after its `content`, like Hugging
+         * Face's `continue_final_message`. The output holds only the new text.
+         * Rejected on a message with `tool_calls`, with empty `content` (also
+         * once an inline reasoning block is moved out of it) or with a reasoning
+         * block it opens and does not close, when only the legacy (non-Jinja)
+         * renderer can render the conversation, together with `grammar`,
+         * `json_schema` or a `tool_choice` that demands a call, and under a
+         * grammar or JSON schema set at load.
+         * With reasoning on, the kept text follows a closed reasoning block, so
+         * the model does not reason before continuing.
+         */
+        continue_final_message?: boolean;
+        /**
+         * Report, for each generated token, the sampled token and this many most
+         * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+         * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+         * decoding or with backend sampling.
+         */
+        top_logprobs?: number;
     }
     interface RunOptions {
         /**
@@ -689,6 +778,18 @@ declare namespace LlmLlamacpp {
     interface BatchResult {
         id: string;
         output: string;
+    }
+    /** What a single `run()` resolves to. */
+    interface RunResponse extends InferQvacResponse {
+        /**
+         * Every `"logprobs"` event of this run so far, in order, so they can be
+         * read after `await()`. Empty without `generationParams.top_logprobs`.
+         * Every entry is kept for the life of the response, listener or not:
+         * `top_logprobs` + 1 tokens per generated token.
+         */
+        logprobs: TokenLogprobs[];
+        on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+        on<E extends keyof BareEventMap, R>(name: E, fn: (...args: BareEventMap[E]) => R): this;
     }
     interface BatchResponse extends InferQvacResponse {
         ids: string[];
@@ -864,5 +965,6 @@ declare namespace LlmLlamacpp {
     type FitStatus = LlamaFitStatus;
     type FitDevice = LlamaFitDevice;
     type FitStats = LlamaFitStats;
+    type FitUnknownReason = LlamaFitUnknownReason;
 }
 export = LlmLlamacpp;

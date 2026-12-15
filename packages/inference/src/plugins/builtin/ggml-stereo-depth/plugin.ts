@@ -28,7 +28,6 @@ export const stereoDepthPlugin = definePlugin({
       modelPath: params.modelPath,
       ...(config.backend !== undefined && { backend: config.backend }),
       ...(config.threads !== undefined && { threads: config.threads }),
-      ...(config.backendsDir !== undefined && { backendsDir: config.backendsDir }),
       logger
     })
     return { model }

@@ -17,6 +17,7 @@ import {
   type AsrFitResult,
   type AsrFitStats,
   type AsrFitStatus,
+  type AsrFitUnknownReason,
   type MossTranscribeFitRequest,
   type ParakeetFitRequest,
   type WhisperFitRequest,
@@ -611,6 +612,7 @@ type AsrFitRequestShape = AsrFitRequest;
 type AsrFitResultShape = AsrFitResult;
 type AsrFitStatsShape = AsrFitStats;
 type AsrFitStatusShape = AsrFitStatus;
+type AsrFitUnknownReasonShape = AsrFitUnknownReason;
 type MossTranscribeFitRequestShape = MossTranscribeFitRequest;
 type ParakeetFitRequestShape = ParakeetFitRequest;
 type WhisperFitRequestShape = WhisperFitRequest;
@@ -657,6 +659,7 @@ namespace ASRGgml {
   export type AsrFitResult = AsrFitResultShape;
   export type AsrFitStats = AsrFitStatsShape;
   export type AsrFitStatus = AsrFitStatusShape;
+  export type AsrFitUnknownReason = AsrFitUnknownReasonShape;
   export type MossTranscribeFitRequest = MossTranscribeFitRequestShape;
   export type ParakeetFitRequest = ParakeetFitRequestShape;
   export type WhisperFitRequest = WhisperFitRequestShape;

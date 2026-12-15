@@ -12,13 +12,14 @@ import {
   parsePatternBasedShardUrl,
   calculatePercentage,
   isArchiveUrl,
+  assertArchiveSupported,
   sanitizePathComponent,
   extractAndValidateShardedArchive,
   isShardedExtractionComplete,
   generateShardFilenames,
   hasValidGGUFHeader
 } from '@/utils/index'
-import { safeFetch } from '@/handlers/load-model/safe-fetch'
+import { safeFetch, type SafeFetchResponse } from '@/handlers/load-model/safe-fetch'
 import { completeMarkerPath } from '@/utils/cache/paths'
 import {
   shouldEnforceSecureTransport,
@@ -48,6 +49,7 @@ import {
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { joinWithinBase } from '@/utils/path-security'
+import { verifyFile } from '@/utils/checksum'
 import type { DownloadHooks, DownloadSecurityOptions } from '@/handlers/load-model/types'
 
 const logger = getEngineLogger()
@@ -247,6 +249,36 @@ interface HttpDownloadMeta {
   totalBytes?: number | undefined
 }
 
+/**
+ * Whether a transfer that ended without an error is short of its total. Only a
+ * 206 can: it ends at the end of its range, which may stop short of its
+ * Content-Range total. A cut 200 errors instead, natively and in a browser,
+ * where fetch() may also decode a body so its Content-Length does not count it.
+ */
+export function transferEndedEarly(
+  response: Pick<SafeFetchResponse, 'status'>,
+  totalBytes: number,
+  downloadedBytes: number
+): boolean {
+  return response.status === 206 && totalBytes > 0 && downloadedBytes !== totalBytes
+}
+
+/** The start and total of a `bytes <start>-<end>/<total>` Content-Range. */
+export function parseContentRange(
+  header: string | string[] | number | undefined
+): { start: number; total: number } | null {
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(String(header ?? '').trim())
+  if (!match) return null
+  const [start, end, total] = [match[1]!, match[2]!, match[3]!].map(Number) as [
+    number,
+    number,
+    number
+  ]
+  // An impossible range proves nothing about where the file ends.
+  if (![start, end, total].every(Number.isSafeInteger) || start > end || end >= total) return null
+  return { start, total }
+}
+
 async function performHttpDownload(
   url: string,
   modelPath: string,
@@ -359,17 +391,28 @@ async function performHttpDownload(
       : String(response.headers['content-length'])
 
   if (response.status === 206) {
-    // For resumed downloads, parse Content-Range header
-    const contentRange =
-      response.headers['content-range'] === undefined
-        ? null
-        : String(response.headers['content-range'])
-    if (contentRange) {
-      const match = contentRange.match(/bytes \d+-\d+\/(\d+)/)
-      if (match && match[1]) {
-        totalBytes = parseInt(match[1])
+    // Appending is safe only when the range starts where the partial ends and
+    // names the file's size. A browser hides Content-Range across origins unless
+    // the server exposes it; without it, a short range could be published as
+    // the whole file. Start again from the first byte instead.
+    const range = parseContentRange(response.headers['content-range'])
+    if (!range || range.start !== startOffset) {
+      response.body.destroy()
+      if (startOffset === 0) {
+        throw new HTTPError(response.status, 'Partial response to a request for the whole file')
       }
+      logger.warn(`⚠️ Cannot verify the resumed range, starting fresh download`)
+      await fsPromises.unlink(modelPath)
+      return performHttpDownload(
+        url,
+        modelPath,
+        downloadKey,
+        requireSecureTransport,
+        progressCallback,
+        signal
+      )
     }
+    totalBytes = range.total
   } else {
     // For fresh downloads
     totalBytes = contentLength ? parseInt(contentLength) : 0
@@ -481,6 +524,12 @@ async function performHttpDownload(
     throw error instanceof Error ? error : new Error(String(error))
   }
 
+  if (transferEndedEarly(response, totalBytes, downloadedBytes)) {
+    throw new Error(
+      `HTTP transfer ended early: expected ${totalBytes} bytes, received ${downloadedBytes}`
+    )
+  }
+
   return meta
 }
 
@@ -490,6 +539,9 @@ const LIFECYCLE_WAIT_POLL_MS = 200
 const LIFECYCLE_WAIT_MAX_MS = 5 * 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+// A browser reports full storage as a QuotaExceededError DOMException.
+const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
 
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
@@ -515,6 +567,8 @@ export function isResumableTransferError(error: unknown): boolean {
     return false
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
+  // Full storage stays full; a retry would only download again.
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
   return error instanceof Error
 }
 
@@ -606,7 +660,8 @@ async function downloadVerifyAndPublish(
   requireChecksum: boolean,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
   signal: AbortSignal,
-  hooks?: DownloadHooks
+  hooks?: DownloadHooks,
+  appChecksum?: string
 ): Promise<void> {
   const partialPath = partialDownloadPath(finalPath)
   await fsPromises.unlink(completeMarkerPath(finalPath)).catch(() => {})
@@ -618,22 +673,64 @@ async function downloadVerifyAndPublish(
     progressCallback,
     signal
   )
-  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks)
+  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks, appChecksum)
   // Unchecked sources can end early without an error, so the size must match too.
   const { size } = await fsPromises.stat(partialPath)
   await publishDownload(finalPath)
   if (size === meta.totalBytes) await markDownloadComplete(finalPath, size)
 }
 
+export interface HttpFileDownloadOptions {
+  url: string
+  finalPath: string
+  downloadKey: string
+  expectedSize: number
+  expectedChecksum: string
+  progressCallback?: ((progress: ModelProgressUpdate) => void) | undefined
+  signal?: AbortSignal | undefined
+  hooks?: DownloadHooks | undefined
+}
+
+/** Download one known file through the normal resumable HTTP path, then publish it. */
+export async function downloadHttpFileToPath(options: HttpFileDownloadOptions): Promise<void> {
+  const partialPath = partialDownloadPath(options.finalPath)
+  await performHttpDownloadWithResume(
+    options.url,
+    partialPath,
+    options.downloadKey,
+    true,
+    options.progressCallback,
+    options.signal
+  )
+
+  const size = (await fsPromises.stat(partialPath)).size
+  if (options.expectedSize > 0 && size !== options.expectedSize) {
+    if (size > options.expectedSize) await fsPromises.unlink(partialPath).catch(() => {})
+    throw new Error(
+      `Downloaded file size mismatch: expected ${options.expectedSize} bytes, received ${size}`
+    )
+  }
+
+  try {
+    await verifyFile(partialPath, options.expectedChecksum, options.url, options.hooks)
+  } catch (error) {
+    await fsPromises.unlink(partialPath).catch(() => {})
+    throw error
+  }
+  await publishDownload(options.finalPath)
+}
+
 export async function downloadModelFromHttp(
   url: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   hooks?: DownloadHooks,
-  security?: DownloadSecurityOptions
+  security?: DownloadSecurityOptions,
+  appChecksum?: string
 ) {
   const filename = extractFilenameFromUrl(url)
 
   if (isArchiveUrl(url)) {
+    assertArchiveSupported(url)
     return downloadShardedModelFromArchive(url, progressCallback, hooks, security)
   }
 
@@ -689,7 +786,8 @@ export async function downloadModelFromHttp(
           requireChecksum,
           ctx.broadcastProgress,
           ctx.signal,
-          hooks
+          hooks,
+          appChecksum
         )
 
         try {

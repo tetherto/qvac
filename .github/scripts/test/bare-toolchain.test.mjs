@@ -238,8 +238,9 @@ test('tool package versions must match the lock, while LLVM packaging versions n
 
 test('new linker and module-traversal releases are monitored', () => {
   const locked = lockedVersions(lockfile)
-  assert.deepEqual(findDrift(locked, { ...locked, 'bare-link': '5.0.0', 'bare-module-traverse': '3.0.0' }), [
-    { name: 'bare-link', locked: locked['bare-link'], latest: '5.0.0' },
+  const nextLinker = `${Number(locked['bare-link'].split('.')[0]) + 1}.0.0`
+  assert.deepEqual(findDrift(locked, { ...locked, 'bare-link': nextLinker, 'bare-module-traverse': '3.0.0' }), [
+    { name: 'bare-link', locked: locked['bare-link'], latest: nextLinker },
     { name: 'bare-module-traverse', locked: locked['bare-module-traverse'], latest: '3.0.0' },
   ])
 })

@@ -8,8 +8,8 @@ import {
   registryEngineManifestFile,
   renderRegistryEngineManifest
 } from '../scripts/contract/build-contract'
+import { QWEN3_600M_INST_Q4, models as registryModels } from '@qvac/inference/models'
 import { buildModelsRegistry } from '../scripts/contract/build-models-registry'
-import { buildLegacyKeys } from '../scripts/contract/build-legacy-keys'
 import { constantsRegistry } from '../scripts/contract/constants-registry'
 import { PLUGIN_MOSS_TRANSCRIBE } from '../src/plugin-ids'
 import { methodShapes } from '../scripts/contract/method-shapes'
@@ -330,8 +330,11 @@ test('models registry catalog exports every named model constant', (t) => {
     t.ok(legacy, `${legacyName}: compatibility alias is exported`)
     t.is(legacy?.name, legacyName, `${legacyName}: catalog key matches its published name`)
     t.is(legacy?.src, canonical?.src, `${legacyName}: resolves to the Nemotron model`)
+    t.is(legacy?.deprecated, true, `${legacyName}: marked deprecated`)
+    t.is(legacy?.replacedBy, canonicalName, `${legacyName}: replaced by ${canonicalName}`)
   }
 
+  const modelNames = new Set<string>(registryModels.map((model) => model.name))
   for (const name of names) {
     const entry = catalog[name] as Record<string, unknown>
     t.is(entry['name'], name, `${name}: name field matches its catalog key`)
@@ -347,7 +350,58 @@ test('models registry catalog exports every named model constant', (t) => {
       typeof entry['expectedSize'] === 'number' && entry['expectedSize'] > 0,
       `${name}: expectedSize is set`
     )
+
+    // Deprecated exactly when the name is not a catalog model name, and then
+    // replaced by a canonical entry that loads the same file.
+    if (modelNames.has(entry['name'] as string)) {
+      t.ok(
+        !('deprecated' in entry) && !('replacedBy' in entry),
+        `${name}: canonical entry carries no deprecation mark`
+      )
+      continue
+    }
+    const replacement = catalog[entry['replacedBy'] as string] as
+      Record<string, unknown> | undefined
+    t.is(entry['deprecated'], true, `${name}: alias is marked deprecated`)
+    t.ok(
+      replacement !== undefined && modelNames.has(replacement['name'] as string),
+      `${name}: replaced by a canonical entry`
+    )
+    t.is(entry['src'], replacement?.['src'], `${name}: replacement loads the same file`)
   }
+})
+
+test('models registry catalog fails on an alias without exactly one replacement', (t) => {
+  const canonical = QWEN3_600M_INST_Q4
+  const alias = { ...canonical, name: 'OLD_QWEN3' }
+
+  t.exception(
+    () =>
+      buildModelsRegistry({
+        models: registryModels,
+        OLD_QWEN3: { ...alias, registryPath: 'missing.gguf', src: 'registry://s3/missing.gguf' }
+      }),
+    /OLD_QWEN3 is a compatibility alias.*found none/,
+    'an alias whose file no canonical constant loads'
+  )
+  t.exception(
+    () =>
+      buildModelsRegistry({
+        models: registryModels,
+        QWEN3_A: canonical,
+        QWEN3_B: canonical,
+        OLD_QWEN3: alias
+      }),
+    /OLD_QWEN3 is a compatibility alias.*found QWEN3_A, QWEN3_B/,
+    'an alias whose file two canonical constants load'
+  )
+  t.is(
+    buildModelsRegistry({ models: registryModels, QWEN3_A: canonical, OLD_QWEN3: alias })[
+      'OLD_QWEN3'
+    ]?.replacedBy,
+    'QWEN3_A',
+    'replacedBy is the canonical export name'
+  )
 })
 
 test('every registered public constant is merged into schema.json as its own $def', (t) => {
@@ -460,50 +514,6 @@ test('diffusion performance options survive the generated load contract', functi
     { vaeConvDirect: 'false' }
   ]) {
     t.absent(validate({ ...request, modelConfig: { ...modelConfig, ...override } }))
-  }
-})
-
-test('legacy keys name titled request objects and their camelCase properties', (t) => {
-  const { schemaDocument } = buildContract()
-  const legacyKeys = buildLegacyKeys(schemaDocument.$defs)
-  const nodes: JsonSchema[] = []
-  for (const def of Object.values(schemaDocument.$defs)) collectTitleableNodes(def, nodes)
-  const byTitle = new Map(
-    nodes.map(function (node) {
-      return [node['title'], node] as const
-    })
-  )
-
-  t.is(legacyKeys['CompletionStreamRequestGenerationParams']?.['temp'], 'temperature')
-  t.alike(legacyKeys['CompletionStreamRequestResponseFormatJsonSchema'], {
-    json_schema: 'jsonSchema'
-  })
-  t.is(legacyKeys['LoadModelSrcRequestLlamacppCompletionModelConfig']?.['ctx_size'], 'ctxSize')
-  t.is(
-    legacyKeys['LoadModelSrcRequestWhispercppTranscriptionModelConfigVadParams']?.[
-      'min_speech_duration_ms'
-    ],
-    'minSpeechDurationMs'
-  )
-  t.is(
-    legacyKeys['ReloadConfigRequestModelConfig']?.['n_threads'],
-    'threads',
-    'a reload, whose modelType is an enum of whisper and its alias, gets the whisper keys'
-  )
-  t.is(legacyKeys['ReloadConfigRequestModelConfigContextParams']?.['flash_attn'], 'flashAttention')
-  t.is(legacyKeys['ReloadConfigRequestModelConfigVadParams']?.['speech_pad_ms'], 'speechPadMs')
-  t.is(
-    legacyKeys['ReloadConfigRequestModelConfigMiscConfig']?.['caption_enabled'],
-    'captionEnabled'
-  )
-
-  for (const [title, renames] of Object.entries(legacyKeys)) {
-    const properties = byTitle.get(title)?.['properties'] as JsonSchema | undefined
-    t.ok(properties, `${title} is an object schema in schema.json`)
-    for (const [legacyKey, key] of Object.entries(renames)) {
-      t.ok(properties !== undefined && key in properties, `${title}.${key} exists`)
-      t.absent(properties !== undefined && legacyKey in properties, `${title}.${legacyKey} is gone`)
-    }
   }
 })
 

@@ -1,5 +1,288 @@
 # Changelog
 
+## [0.81.0] - 2026-12-15
+
+### Added
+
+- `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for
+  each sampled token, before any text it adds, with the sampled token and the `k`
+  most likely tokens as `{ id, text, logprob }`, and collects them in
+  `response.logprobs` ([#6199](https://github.com/tetherto/qvac/pull/6199)).
+  They come from the raw logits (log-softmax over the whole vocabulary), before
+  temperature, grammar or any other sampler, as llama-server computes them by
+  default. It is rejected in a batch `run()`, with speculative decoding and
+  with backend sampling.
+- `generationParams.continue_final_message: true` leaves the last message,
+  which must be an assistant message, open and generates its continuation right
+  after its `content`; the output holds only the new text
+  ([#6199](https://github.com/tetherto/qvac/pull/6199)). The fabric's chat
+  templates render the open message, as llama-server's assistant prefill does.
+  It is rejected on a message with `tool_calls`, with empty `content` or with a
+  reasoning block it does not close, when only the legacy (non-Jinja) renderer
+  can render the conversation, and together with `grammar`, `json_schema`, a
+  `tool_choice` that demands a call, or a grammar or JSON schema set at load.
+- `spec-draft-n-short` and `spec-draft-long-cost` for lattice drafters
+  (DFlash2, DSpine and LiliCorr drafts, run by `draft-dflash` or `auto`). A
+  nonzero `spec-draft-n-short` fails the load with `InvalidArgument` below
+  `spec-draft-n-min`, with another type (including one `auto` detects), or
+  when fabric throws while initializing the speculative state, such as for a
+  draft that is not a lattice drafter
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- `coreml-ffn-vision` (and `no-coreml-ffn-vision`) runs part of the Qwen3.5-2B
+  and 4B vision encoder FFN through Core ML on macOS arm64 and iOS. Fabric
+  offers the option only to its multimodal tools, so the addon now reads it and
+  passes `coreml-ffn-cache` (now documented) to the vision context
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- README rows for options that already passed through to fabric: `repack`
+  (needed off for a DSpine draft whose output head stays on the CPU),
+  `moe-cache-cpu-share`, `spec-draft-type-k` / `-v`, and the `f8_e4m3`
+  KV-cache type (GPU kernels on CUDA only)
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+
+## [0.80.2] - 2026-12-15
+
+0.80.1 was not published: its web build failed on the old Fabric archive pin.
+
+### Fixed
+
+- The web build pins the Fabric `v12429.3.0` archive at its renamed
+  `tetherto/qvac-fabric` repo and its new SHA-256, since the rename changed
+  the archive's top folder and so its hash
+  ([#6315](https://github.com/tetherto/qvac/pull/6315)).
+
+- A `json_schema` reply from Inkling 1 or 2 now opens its text block before
+  the JSON, as `<|message_model|><|content_text|>{...}<|end_message|>`. The
+  JSON grammar used to start at the first generated token, so the reply could
+  not open that block and its string fields filled with `...` or words copied
+  from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
+  thinking block, since Inkling's template asks for thinking anyway and it
+  would spend `predict` before the JSON; with reasoning on it thinks first, so
+  give it enough `predict`. The reply keeps that framing, as every Inkling
+  reply does, so strip it before `JSON.parse`; `@qvac/sdk` already does. Other
+  models' `json_schema` grammar is unchanged
+  ([#6268](https://github.com/tetherto/qvac/pull/6268)).
+
+## [0.80.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- The browser build compiles the fabric from the `v12429.3.0` tag.
+
+### Fixed
+
+- A `ctx_size: 0` load starts from the model's trained context and, when that
+  does not fit, the fit shortens it down to `fit-ctx` (default 4096). Such a
+  load used to keep the full trained context, so `loadModel` failed and
+  `assessFit` answered `does-not-fit` even where a shorter context fit
+  ([#6232](https://github.com/tetherto/qvac/pull/6232)). The fit shortens the
+  context before it moves layers off the GPU, so on a discrete GPU with
+  `gpu_layers` unset, a `ctx_size: 0` load that ran at the full trained context
+  with some layers on the CPU now runs at a shorter context. Set `ctx_size`
+  explicitly to keep the full context.
+
+## [0.79.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- `assessFit()` follows the fabric's fit, which now counts the host weights a
+  load keeps resident, so some verdicts change. The host row's `usedBytes`
+  counts the same weights as the verdict: evictable mapped pages stay out,
+  while weights the CPU repacks, weights a load reads or locks into memory,
+  and mapped weights next to a GPU that shares host memory (as on Apple
+  silicon) count. A draft model's host weights count the same way.
+- The browser build compiles the fabric from the `v12429.2.0` tag.
+
+## [0.78.0] - 2026-12-08
+
+### Added
+
+- Browser builds run `assessFit()`, persistent caches and finetuning
+  ([#5926](https://github.com/tetherto/qvac/pull/5926),
+  [#6192](https://github.com/tetherto/qvac/pull/6192)). `docs/browser.md`
+  describes each one.
+  - `assessFit()` checks the request and, except for a CPU load, the GGUF
+    metadata and load configuration as native does, then returns `unknown`,
+    because WebGPU does not report free or total device memory. The reason is
+    the native one: `cpu-load`, `lora-adapter`, `projector` or
+    `fit-disabled`, else `measurement-failed`. As natively, a LoRA adapter is
+    named without being opened, so it need not be downloaded yet.
+  - `saveCache()` and keyed runs keep their cache files in OPFS, so a
+    conversation continues after a page reload, and `discardCache()` leaves
+    the file, as natively. As natively, `unload()` writes every conversation
+    with unsaved turns, except ephemeral ones.
+  - `finetune()` reports progress, pauses to a checkpoint and resumes from it,
+    also after a reload, cancels, and stores periodic checkpoints and the final
+    adapter in OPFS. It requires OPFS. Without `checkpointSaveDir`, checkpoints
+    go to the `checkpoints` folder at the OPFS root, which every page of the
+    origin shares. Operations the WebGPU backend does not implement run on the
+    CPU, single-threaded, so browser training is much slower than native GPU
+    training.
+- `LlamaInterface.clearsPauseCheckpoints` reports whether the binding clears
+  pause checkpoints itself on `cancel()`; `cancel()` then leaves them to it.
+  Native bindings do not, so native `cancel()` is unchanged
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+
+### Changed
+
+- Browser keyed runs, except ephemeral ones, and `saveCache()` reject when
+  OPFS is unavailable; cache files used to live only in the worker's memory.
+  Browser `unload()` rejects when copying a cache file or a pending finetune
+  output to OPFS fails, so that it can be retried; native logs a failed cache
+  write at unload. Browser cache keys must be paths that name a file: a key with
+  a `.` or `..` segment or a NUL is refused, and so is one that names a
+  directory or sits under a file, where natively such a request runs without
+  its cache
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- With `cache_checkpoint_storage: 'disk'`, browser builds keep the sequence
+  snapshots in the worker's memory, never in OPFS, so they are lost on reload;
+  saved cache files are separate and do persist. A `cache_checkpoint_dir`
+  inside a `pause_checkpoint_step_*` folder is refused at load
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- Browser `cancel()` rejects when it cannot remove the pause checkpoint, where
+  native only logs the failure. The removal is retried before the next
+  `finetune()` and at `unload()`, which rejects while it still fails
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- Native and browser builds read finetune options, finetune event fields and
+  the fit request through shared definitions, so a new native option reaches
+  the browser too. Native behaviour is unchanged
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+- The browser build compiles the fabric from the `v12429.1.0` tag, matching
+  `@qvac/fabric` 0.36.1
+  ([#5926](https://github.com/tetherto/qvac/pull/5926)).
+
+### Fixed
+
+- In browser builds, a job that ends after the WebAssembly engine has failed
+  reports the engine failure, even when it succeeded or an output or progress
+  listener threw, so the caller knows the model must be loaded again
+  ([#6192](https://github.com/tetherto/qvac/pull/6192)).
+
+## [0.77.0] - 2026-12-04
+
+### Added
+
+- Browser builds take raw media inputs with projection models, and run
+  batch and concurrent inference when loaded with `parallel >= 2`, with
+  per-response cancellation and live batch streaming as in the native addon
+  ([#5907](https://github.com/tetherto/qvac/pull/5907)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The memory fit, the draft model's included, calls the `b12429` fit API,
+  which takes the model paths as a list (`paths_model`) and reports
+  `hp_ngl_skip`.
+- With `spec-type: 'auto'`, `b12429` detects every DFlash-family draft,
+  DSpark included, as `draft-dflash`, and the draft's head picks the DSpark
+  driver at load; the load logs `draft-dflash`. The draft model path is now
+  set before the default draft length is chosen, so a DSpark draft keeps
+  DSpark's default instead of DFlash's 5.
+- PIC images are rejected with the unknown-dimensions error: the fabric's
+  `stb_image` v2.32 has no PIC decoder. Small PIC images used to load.
+- The browser build compiles the fabric from the `v12429.0.0` tag.
+
+## [0.76.1] - 2026-12-03
+
+### Fixed
+
+- Finetuning no longer aborts the process on its last optimizer step when
+  `lrMin` is left at its default of 0. The cosine and linear schedules ended
+  exactly at `lrMin`, and ggml rejects a learning rate of 0; the decay now
+  stops one step short of `lrMin`, so `lrMin: 1e-8` is no longer needed as a
+  workaround ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+- The finetuning learning-rate schedule spans every optimizer step when
+  `batchSize` is below `contextLength`. It budgeted one step per sample, but
+  training takes `contextLength / batchSize` steps per sample, so the steps
+  past that budget all ran at the last decay step's near-zero rate and the
+  adapter came out mostly untrained
+  ([#6114](https://github.com/tetherto/qvac/pull/6114)).
+
+## [0.76.0] - 2026-12-02
+
+### Added
+
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `FitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+
 ## [0.75.0] - 2026-12-01
 
 ### Added

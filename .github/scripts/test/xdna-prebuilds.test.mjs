@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 // fabric's linux-x64 build runs this check after bare-make install.
-const script = readFileSync(join(root, 'packages/fabric/ci/verify-xdna-module.sh'), 'utf8')
+const script = join(root, 'packages/fabric/ci/verify-xdna-module.sh')
 
 function checkPackage(t, includeInstructions) {
   const cwd = mkdtempSync(join(tmpdir(), 'qvac-xdna-package-'))
@@ -17,14 +17,15 @@ function checkPackage(t, includeInstructions) {
   const bin = join(cwd, 'bin')
   mkdirSync(dir, { recursive: true })
   mkdirSync(bin)
-  // Isolate packaging from ABI validation; these tools supply a valid XRT ABI.
+  // Isolate packaging from ABI validation, which has separate checker coverage.
   writeFileSync(join(bin, 'readelf'), '#!/bin/sh\nprintf \'  (NEEDED) Shared library: [libstdc++.so.6]\\n  (NEEDED) Shared library: [libxrt_coreutil.so.2]\\n\'\n', { mode: 0o755 })
   writeFileSync(join(bin, 'nm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(bin, 'cmake'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   for (const name of ['libqvac-ggml-xdna.so', 'fused_layer_test.xclbin', 'gemv_n32_r4_c8_test.xclbin', 'conv_prefill_test.xclbin']) {
     writeFileSync(join(dir, name), '')
   }
   if (includeInstructions) writeFileSync(join(dir, 'conv_prefill_test.insts.bin'), '')
-  return spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
+  return spawnSync('bash', ['--noprofile', '--norc', script], {
     cwd, encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH },
   })
 }
