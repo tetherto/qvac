@@ -1145,13 +1145,14 @@ curl -sS http://localhost:11435/qvac/v1/world/scenes/scene_3f1c.../steps \
 
 > **Experimental.** The request and response shapes may change in a minor release.
 
-Predict robot actions with a vision-language-action model (SmolVLA, π₀.₅ or GR00T), backed by
-the SDK's `vla()`, `vlaHparams()` and `vlaSetEmbodiment()`. `model` names a `serve.models`
-alias whose endpoint category is `vla`.
+Predict robot actions with a vision-language-action model (SmolVLA, π₀.₅, GR00T or Diffusion
+Policy), backed by the SDK's `vla()`, `vlaHparams()` and `vlaSetEmbodiment()`. `model` names a
+`serve.models` alias whose endpoint category is `vla`.
 
 The server does not tokenize: send the instruction already tokenized with the model's own
-tokenizer (SmolVLM2 for SmolVLA, PaliGemma for π₀.₅, Qwen3-VL for GR00T). It does
-preprocess camera frames and pad the buffers, so read the model's sizes first.
+tokenizer (SmolVLM2 for SmolVLA, PaliGemma for π₀.₅, Qwen3-VL for GR00T). Diffusion Policy
+takes no instruction. The server does preprocess camera frames and pad the buffers, so read
+the model's sizes first.
 
 ### `GET /qvac/v1/vla/models/{model}`
 
@@ -1182,14 +1183,14 @@ model if it is not loaded yet, so a browser `Origin` outside the CORS allowlist 
 
 Predict one action chunk. JSON only.
 
-| Field           | Type       | Required | Meaning                                                                                                         |
-| --------------- | ---------- | -------- | --------------------------------------------------------------------------------------------------------------- |
-| `model`         | `string`   | Yes      | A `serve.models` alias with endpoint category `vla`                                                             |
-| `images`        | `object[]` | Yes      | One frame per camera, `hparams.numCameras` in all (π₀.₅: 1 to that)                                             |
-| `tokens`        | `int[]`    | Yes      | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T) |
-| `attentionMask` | `(0\|1)[]` | No       | One entry per token, default 1 each; π₀.₅ takes 1s then 0s                                                      |
-| `state`         | `number[]` | No       | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅                                              |
-| `noise`         | `number[]` | No       | `chunkSize * maxActionDim` values; required for GR00T and π₀.₅, sampled for SmolVLA                             |
+| Field           | Type       | Required | Meaning                                                                                                                                        |
+| --------------- | ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`         | `string`   | Yes      | A `serve.models` alias with endpoint category `vla`                                                                                            |
+| `images`        | `object[]` | Yes      | One frame per camera, `hparams.numCameras` in all (π₀.₅: 1 to that)                                                                            |
+| `tokens`        | `int[]`    | Yes      | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T); left out for Diffusion Policy |
+| `attentionMask` | `(0\|1)[]` | No       | One entry per token, default 1 each; π₀.₅ takes 1s then 0s                                                                                     |
+| `state`         | `number[]` | No       | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅; exactly `maxStateDim` values for Diffusion Policy                          |
+| `noise`         | `number[]` | No       | `chunkSize * maxActionDim` values; required for GR00T, π₀.₅ and Diffusion Policy, sampled for SmolVLA                                          |
 
 Each `images` entry is one of:
 
@@ -1229,24 +1230,38 @@ reload. `embodiment` is a tag such as `"libero_sim"`, a `cat_id` from 0 to 31, o
 re-read `numCameras` before the next action request. The switch is refused while an action
 request runs on the model.
 
+### Diffusion Policy
+
+A Diffusion Policy alias (`hparams.architecture` is `"diffusion_policy"`) takes different
+inputs:
+
+- `images` holds one frame per obs step, camera-major and oldest first, `hparams.numCameras`
+  in all. Each frame is the full image in [0, 1] with no letterbox. Send `pixels` already at
+  `visionImageSize` square, which the server only scales to [0, 1] without resizing, or a
+  `tensor` of `3 * size * size` CHW values in [0, 1]. `pixels` at any other size get `invalid_images`.
+- `state` is exactly `hparams.maxStateDim` unnormalised values. The server does not pad it.
+- `noise` is required.
+- The model center-crops every frame by default. Set `config.centerCrop: false` on the alias
+  to send frames you already cropped. Other VLA models fail to load with `centerCrop` set.
+
 ### Errors
 
-| HTTP | `error.code`                 | When                                                                              |
-| ---- | ---------------------------- | --------------------------------------------------------------------------------- |
-| 400  | `invalid_json`               | Body is not valid JSON                                                            |
-| 400  | `missing_model`              | `model` is missing                                                                |
-| 400  | `invalid_images`             | Missing, wrong camera count, or a frame of the wrong size or form for the model   |
-| 400  | `invalid_tokens`             | `tokens` is missing, has a negative ID, or is longer than `tokenizerMaxLength`    |
-| 400  | `invalid_attention_mask`     | No entry per token, or a 0 before a 1 for π₀.₅                                    |
-| 400  | `invalid_state`              | `state` is longer than `maxStateDim`                                              |
-| 400  | `invalid_noise`              | `noise` is missing for GR00T or π₀.₅, or is not `chunkSize * maxActionDim` values |
-| 400  | `invalid_vla_request`        | The model refused the inputs                                                      |
-| 400  | `invalid_embodiment`         | Malformed, not in the GGUF, or the model is not a multi-embodiment GR00T          |
-| 400  | `invalid_request`            | The body carries an unknown field                                                 |
-| 400  | `invalid_model_type`         | Alias is not a `vla` model                                                        |
-| 404  | `model_not_found`            | Unknown alias                                                                     |
-| 429  | `request_rejected_by_policy` | Another action request or an embodiment switch is running on the model            |
-| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled                                     |
+| HTTP | `error.code`                 | When                                                                                                        |
+| ---- | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 400  | `invalid_json`               | Body is not valid JSON                                                                                      |
+| 400  | `missing_model`              | `model` is missing                                                                                          |
+| 400  | `invalid_images`             | Missing, wrong camera count, or a frame of the wrong size or form for the model                             |
+| 400  | `invalid_tokens`             | `tokens` is missing, has a negative ID, is longer than `tokenizerMaxLength`, or is sent to Diffusion Policy |
+| 400  | `invalid_attention_mask`     | No entry per token, a 0 before a 1 for π₀.₅, or sent to Diffusion Policy                                    |
+| 400  | `invalid_state`              | `state` is longer than `maxStateDim`, or not exactly that long for Diffusion Policy                         |
+| 400  | `invalid_noise`              | `noise` is missing for GR00T, π₀.₅ or Diffusion Policy, or is not `chunkSize * maxActionDim` values         |
+| 400  | `invalid_vla_request`        | The model refused the inputs                                                                                |
+| 400  | `invalid_embodiment`         | Malformed, not in the GGUF, or the model is not a multi-embodiment GR00T                                    |
+| 400  | `invalid_request`            | The body carries an unknown field                                                                           |
+| 400  | `invalid_model_type`         | Alias is not a `vla` model                                                                                  |
+| 404  | `model_not_found`            | Unknown alias                                                                                               |
+| 429  | `request_rejected_by_policy` | Another action request or an embodiment switch is running on the model                                      |
+| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled                                                               |
 
 ### Configuring a VLA model
 
@@ -1255,7 +1270,12 @@ request runs on the model.
   "serve": {
     "models": {
       "smolvla": { "model": "SMOLVLA_LIBERO_VISION_Q8", "config": { "backend": ["metal"] } },
-      "groot": { "model": "GROOT_MULTI_Q5_VF16", "config": { "embodiment": "libero_sim" } }
+      "groot": { "model": "GROOT_MULTI_Q5_VF16", "config": { "embodiment": "libero_sim" } },
+      "dp": {
+        "src": "./models/diffusion-policy-umi-cup-vitl-f16.gguf",
+        "type": "ggml-vla",
+        "config": { "centerCrop": false }
+      }
     }
   }
 }
