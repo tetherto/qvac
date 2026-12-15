@@ -51,7 +51,6 @@ QVAC provides:
 - **Privacy and control:** keep data local, own the AI system. No cloud or third-party APIs required.
 - **One SDK, all of AI:** a comprehensive range of AI capabilities through one interface.
 - **Cross-platform:** one codebase for Linux, macOS, Windows, Android, and iOS, using JavaScript/TypeScript, Python, Kotlin, or Swift.
-- **Peer-to-peer:** fetch AI models directly between peers and build unstoppable internet systems, like BitTorrent or IPFS, but for AI.
 
 ## Quickstart
 
@@ -416,29 +415,24 @@ The response comes back as a single JSON payload with the model's answer. Add `"
 | Task | Description | Package |
 | --- | --- | --- |
 | **Text generation** | LLM inference for text generation and chat via [Fabric LLM](https://github.com/tetherto/qvac-fabric-llm.cpp). | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
-| **Text embeddings** | Vector embedding generation for semantic search, clustering, and retrieval. | [`@qvac/embed-llamacpp`](packages/embed-llamacpp) |
+| **Text embeddings** | Vector embedding generation for semantic search, clustering, and retrieval, via Fabric LLM. | [`@qvac/embed-llamacpp`](packages/embed-llamacpp) |
 | **RAG** | Out-of-the-box retrieval-augmented generation workflow. | [`@qvac/rag`](packages/rag) |
 | **Fine-tuning** | Adapting LLMs to domain-specific tasks via LoRA. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
-| **Multimodal** | LLM inference over text, images, and other media in one context. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
-| **Image generation** | Text-to-image and image-to-image generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
-| **Video generation** | Text-to-video and image-to-video generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
-| **Music generation** | Music generation from text, lyrics, and musical controls via ACE-Step or MiniMax-Music3, with a reproducible [RTF benchmark](packages/audiogen-ggml/benchmarks/RTF-BENCHMARKS.md#result-validation). | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
-| **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize, batch or live; streaming timestamps count from the session start ([Whisper streaming](packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids)). | [`@qvac/asr-ggml`](packages/asr-ggml) |
-| **Speaker diarization** | Speaker turns and speaker-labelled transcripts. | [`@qvac/asr-ggml`](packages/asr-ggml) |
-| **Audio decoding** | Audio decoding to streaming PCM via FFmpeg. | [`@qvac/decoder-audio`](packages/decoder-audio) |
-| **Text-to-Speech** | Batch and streaming speech synthesis that an `AbortSignal` can cancel, voice cloning, speech-to-speech replies, and sound-effect generation. | [`@qvac/tts-ggml`](packages/tts-ggml) |
-| **Translation** | Neural machine translation via Fabric LLM and [Bergamot](https://browser.mt). | [`@qvac/translation-nmtcpp`](packages/translation-nmtcpp) |
-| **BCI** | Brain–computer interface transcription of neural signals to text via a Whisper backend. | [`@qvac/bci-whispercpp`](packages/bci-whispercpp) |
-| **VLA** | Vision-language-action for robot control. | [`@qvac/vla-ggml`](packages/vla-ggml) |
-| **OCR** | Text extraction from images via a GGML backend. | [`@qvac/ocr-ggml`](packages/ocr-ggml) |
-| **Image classification and embeddings** | Image classification and image embeddings for retrieval. | [`@qvac/classification-ggml`](packages/classification-ggml) |
-
-## Peer-to-peer
-
-QVAC's built-in P2P capabilities let you build unstoppable internet systems without depending on centralized infrastructure:
-
-- **Fetch models:** download AI models directly from peers through a distributed model registry, removing the need for centralized model hosting and distribution.
-- **Blind relays:** route traffic through relay peers when devices cannot connect directly across NATs and firewalls, keeping the network connected without centralized infrastructure.
+| **Multimodal** | LLM inference over text, images, and other media within a single conversation context. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
+| **Image generation** | Text-to-image and image-to-image generation via a customized Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
+| **Video generation** | Text-to-video and image-to-video generation via a customized Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
+| **World simulation** | Turn a first-frame image and navigation controls into a streamed, navigable video via an interactive world model. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
+| **Music generation** | Generate music from text prompts and lyrics via ACE-Step or MiniMax-Music3. | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
+| **Transcription** | Automatic speech recognition (ASR) via a customized Whisper backend or NVIDIA Parakeet. | [`@qvac/asr-ggml`](packages/asr-ggml) |
+| **Text-to-Speech** | Speech synthesis (TTS) via a customized GGML backend. | [`@qvac/tts-ggml`](packages/tts-ggml) |
+| **Voice assistant** | Real-time voice pipeline: transcription, text generation, and speech synthesis in one loop. | [`@qvac/sdk`](packages/sdk) |
+| **Translation** | Text-to-text neural machine translation (NMT), via Fabric LLM and [Bergamot](https://browser.mt). | [`@qvac/translation-nmtcpp`](packages/translation-nmtcpp) |
+| **BCI** | Brain–computer interface transcription via a customized Whisper backend. | [`@qvac/bci-whispercpp`](packages/bci-whispercpp) |
+| **VLA** | Vision-language-action for robot control via a customized GGML backend. | [`@qvac/vla-ggml`](packages/vla-ggml) |
+| **OCR** | Optical character recognition for extracting text from images via a GGML backend. | [`@qvac/ocr-ggml`](packages/ocr-ggml) |
+| **Image classification** | Classify images into labels with confidence scores via a customized GGML backend. | [`@qvac/classification-ggml`](packages/classification-ggml) |
+| **Decisions** | Answer choice, ordinal-score, and statement-probability questions about text for routing and evaluation via Laya. | [`@qvac/decision-ggml`](packages/decision-ggml) |
+| **Reranking** | Score documents by relevance to a query to reorder search and retrieval results via a cross-encoder reranker. | [`@qvac/embed-llamacpp`](packages/embed-llamacpp) |
 
 ## Resources
 
@@ -461,10 +455,6 @@ Explore and use QVAC:
 We welcome contributions! Feel free to open a pull request, report bugs, or share ideas through issues.
 
 See [CONTRIBUTING](./CONTRIBUTING.md) for details.
-
-To talk to Fabric's speech-to-speech pipeline through JavaScript, see the
-[experimental ASR microphone demo](packages/asr-ggml/README.md#talk-through-the-javascript-binding),
-which documents the matching Fabric build, desktop event stream, and recording options.
 
 ## Banners and badges
 
