@@ -238,7 +238,8 @@ test('an inherited top_logprobs does not refuse a batch run', async (t) => {
   generationParams.temp = 0
   await model.run([{ prompt: [{ role: 'user', content: 'a' }], runOptions: { generationParams } }])
   t.is(model.addon.runJob.callCount, 1, 'the batch is admitted, as a single run would be')
-  const forwarded = model.addon.runJob.lastArgs[0][0].generationParams
+  // A batch item carries its params on its last (text) message.
+  const forwarded = model.addon.runJob.lastArgs[0][0].messages.at(-1).generationParams
   t.is(forwarded.top_logprobs, undefined, 'the inherited value never reaches the addon')
   t.is(forwarded.temp, 0)
 })
