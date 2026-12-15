@@ -80,6 +80,23 @@ export interface SentenceStreamContext {
   // replayed on every chunk's jobData so the native caches they key -- the T5
   // cross-KV, the encoded reference voice -- stay hot across the stream.
   jobFields?: JobFields;
+  /**
+   * Closes a text stream's source (calls its iterator's `return()`), so an
+   * abort releases a live source that is waiting for its next fragment.
+   */
+  closeSource?: () => void;
+}
+
+/** The error an aborted request fails with, as QvacResponse builds it. */
+export function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) return reason;
+  if (reason !== undefined && reason !== null) {
+    // String() as QvacResponse uses it, so both paths word the error alike.
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string
+    return new Error(`Aborted: ${String(reason)}`);
+  }
+  return new Error("Aborted");
 }
 
 export function normalizeError(error: unknown): string | Error {
@@ -390,9 +407,13 @@ function lowestReported(previous: number | undefined, value: number): number {
 
 /** What the stream driver needs from the wrapper that owns the job handler. */
 export interface SentenceStreamHost {
-  /** Opens the response the whole stream reports through. */
-  startJob(): SentenceStreamResponse;
-  dispatchJob(job: TTSJobData): Promise<void>;
+  /** Opens the response the whole stream reports through; `signal` fails it on abort. */
+  startJob(signal?: AbortSignal): SentenceStreamResponse;
+  /**
+   * Starts the chunk's native job unless `cancelled()` turns true while it
+   * waits for an earlier abort to settle; resolves to whether it started.
+   */
+  dispatchJob(job: TTSJobData, cancelled?: () => boolean): Promise<boolean>;
   endJob(stats: RuntimeStats | NativeStats): void;
   failJob(error: string | Error): void;
   /**
@@ -414,8 +435,14 @@ export class SentenceStreamer {
 
   constructor(private readonly host: SentenceStreamHost) {}
 
-  streamChunks(chunks: string[], jobFields?: JobFields): SentenceStreamResponse {
-    const response = this.host.startJob();
+  streamChunks(
+    chunks: string[],
+    jobFields?: JobFields,
+    signal?: AbortSignal,
+  ): SentenceStreamResponse {
+    const response = this.host.startJob(signal);
+    // An already-aborted request fails its response without native dispatch.
+    if (signal?.aborted) return response;
     const context: SentenceStreamContext = {
       chunks,
       chunkIdx: 0,
@@ -424,6 +451,7 @@ export class SentenceStreamer {
       jobFields,
     };
     this.ctx = context;
+    this.stopOnAbort(context, response, signal);
     void this.driveChunks(context).catch((error: unknown) =>
       this.abort(context, error),
     );
@@ -433,8 +461,10 @@ export class SentenceStreamer {
   streamText(
     source: AsyncIterable<string>,
     jobFields?: JobFields,
+    signal?: AbortSignal,
   ): SentenceStreamResponse {
-    const response = this.host.startJob();
+    const response = this.host.startJob(signal);
+    if (signal?.aborted) return response;
     const context: SentenceStreamContext = {
       textStreamMode: true,
       asyncTextSource: source,
@@ -445,6 +475,7 @@ export class SentenceStreamer {
       jobFields,
     };
     this.ctx = context;
+    this.stopOnAbort(context, response, signal);
     void this.driveText(context, source).catch((error: unknown) =>
       this.abort(context, error),
     );
@@ -515,6 +546,30 @@ export class SentenceStreamer {
     return true;
   }
 
+  /**
+   * An abort ends the stream where it is: the chunk in flight is released and
+   * no further chunk is dispatched. The response fails with the abort reason
+   * on its own, and the host stops the native work.
+   */
+  private stopOnAbort(
+    context: SentenceStreamContext,
+    response: SentenceStreamResponse,
+    signal: AbortSignal | undefined,
+  ): void {
+    if (!signal) return;
+    const onAbort = (): void => {
+      if (context !== this.ctx) return;
+      this.rejectActiveChunk(abortError(signal));
+      this.ctx = null;
+      context.closeSource?.();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    void response
+      .await()
+      .catch(() => {})
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  }
+
   private abort(context: SentenceStreamContext, error: unknown): void {
     if (context !== this.ctx) return;
     this.rejectActiveChunk(error);
@@ -536,16 +591,43 @@ export class SentenceStreamer {
     context: SentenceStreamContext,
     source: AsyncIterable<string>,
   ): Promise<void> {
+    const iterator = source[Symbol.asyncIterator]();
+    let closed = false;
+    const closeSource = (): void => {
+      if (closed) return;
+      closed = true;
+      try {
+        void Promise.resolve(iterator.return?.()).catch(() => {});
+      } catch {
+        // A source whose return() throws is closed as far as we can close it.
+      }
+    };
+    context.closeSource = closeSource;
+    // Iterated by hand rather than with for-await: an abort closes the source
+    // while next() is still pending, and the loop then stops without waiting
+    // for another fragment.
     try {
-      for await (const piece of source) {
-        if (context !== this.ctx) return;
-        const text = String(piece).trim();
+      while (true) {
+        const result = await iterator.next();
+        if (context !== this.ctx) {
+          closeSource();
+          return;
+        }
+        if (result.done) break;
+        const text = String(result.value).trim();
         if (text.length === 0) continue;
         context.chunks.push(text);
         context.chunkIdx = context.chunks.length - 1;
         await this.synthesizeChunk(context, text);
+        if (context !== this.ctx) {
+          closeSource();
+          return;
+        }
       }
     } catch (error) {
+      // A failed chunk (native error, refused dispatch, unload) ends the
+      // stream; release the source as for-await would have.
+      closeSource();
       this.abort(context, error);
       return;
     }
@@ -571,11 +653,16 @@ export class SentenceStreamer {
     });
     // Dispatch may fail before the completion promise is awaited.
     void done.catch(() => {});
-    await this.host.dispatchJob({
-      type: "text",
-      input: text,
-      ...(context.jobFields ?? {}),
-    });
+    const started = await this.host.dispatchJob(
+      {
+        type: "text",
+        input: text,
+        ...(context.jobFields ?? {}),
+      },
+      () => context !== this.ctx,
+    );
+    // A stream stopped while the chunk waited dispatches nothing more.
+    if (!started) return;
     await done;
   }
 }

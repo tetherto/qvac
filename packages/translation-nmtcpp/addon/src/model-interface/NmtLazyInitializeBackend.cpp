@@ -7,8 +7,8 @@
 #include <ggml.h>
 #include <qvac-fabric.h>
 
-#include "nmt_utils.hpp"
 #include "inference-addon-cpp/Logger.hpp"
+#include "nmt_utils.hpp"
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -20,7 +20,6 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 
 std::mutex NmtLazyInitializeBackend::g_initMutex;
 bool NmtLazyInitializeBackend::g_initialized = false;
-std::string NmtLazyInitializeBackend::g_recordedBackendsDir;
 std::string NmtLazyInitializeBackend::g_recordedOpenclCacheDir;
 std::string NmtLazyInitializeBackend::g_recordedOpenclCacheDirInput;
 int NmtLazyInitializeBackend::g_refCount = 0;
@@ -194,19 +193,10 @@ bool NmtLazyInitializeBackend::initializeAndRef(
 
 // NOLINTBEGIN(readability-function-cognitive-complexity,bugprone-easily-swappable-parameters)
 bool NmtLazyInitializeBackend::initializeLocked(
-    const std::string& backendsDir,
+    const std::string& /*backendsDir*/,
     const std::string& openclCacheDir [[maybe_unused]]) {
   // NOLINTEND(readability-function-cognitive-complexity,bugprone-easily-swappable-parameters)
   if (g_initialized) {
-    if (!backendsDir.empty() && !g_recordedBackendsDir.empty() &&
-        backendsDir != g_recordedBackendsDir) {
-      QLOG(
-          Priority::WARNING,
-          "Backend already initialized with different backendsDir. "
-          "Previously initialized at: " +
-              sanitizePrintableAscii(g_recordedBackendsDir) +
-              ", requested: " + sanitizePrintableAscii(backendsDir));
-    }
 #ifdef __ANDROID__
     if (!openclCacheDir.empty() && !g_recordedOpenclCacheDirInput.empty() &&
         openclCacheDir != g_recordedOpenclCacheDirInput) {
@@ -219,10 +209,6 @@ bool NmtLazyInitializeBackend::initializeLocked(
     }
 #endif
     return false;
-  }
-
-  if (!backendsDir.empty()) {
-    g_recordedBackendsDir = backendsDir;
   }
 
   // Install the ggml log + abort callbacks BEFORE
@@ -286,59 +272,7 @@ bool NmtLazyInitializeBackend::initializeLocked(
 #endif
 
   if (!g_backendsLoaded) {
-    // An explicit backendsDir overrides the backends @qvac/fabric ships; one
-    // that fails validation falls back to fabric's rather than to nothing.
-    const auto loadFabricBackends = [](const std::string& reason) {
-      QLOG(
-          Priority::WARNING,
-          reason + " — loading the @qvac/fabric backends from " +
-              sanitizePrintableAscii(qvac_fabric_backends_dir()));
-      qvac_fabric_load_backends();
-    };
-    if (!backendsDir.empty()) {
-      std::filesystem::path requested(backendsDir);
-      bool validBackendsDir = requested.is_absolute();
-      if (validBackendsDir) {
-        for (const auto& seg : requested) {
-          if (seg == "..") {
-            validBackendsDir = false;
-            break;
-          }
-        }
-      }
-      std::error_code errCode;
-      const std::filesystem::path backendsDirPath =
-          validBackendsDir ? std::filesystem::canonical(requested, errCode)
-                           : std::filesystem::path();
-      if (!validBackendsDir) {
-        loadFabricBackends(
-            "Rejecting suspicious backendsDir (must be absolute and free of "
-            "'..' segments): " +
-            sanitizePrintableAscii(backendsDir));
-      } else if (errCode) {
-        loadFabricBackends(
-            "backendsDir canonical() failed (" + errCode.message() +
-            "): " + sanitizePrintableAscii(backendsDir));
-#ifdef __ANDROID__
-      } else if (backendsDirPath.string().rfind("/data/", 0) != 0) {
-        loadFabricBackends(
-            "Rejecting backendsDir — resolved path outside /data/ prefix: " +
-            sanitizePrintableAscii(backendsDirPath.string()));
-#endif
-      } else {
-        QLOG(
-            Priority::INFO,
-            "Loading backends from directory: " +
-                sanitizePrintableAscii(backendsDirPath.string()));
-        ggml_backend_load_all_from_path(backendsDirPath.string().c_str());
-      }
-    } else {
-      QLOG(
-          Priority::DEBUG,
-          "Loading the @qvac/fabric backends from " +
-              sanitizePrintableAscii(qvac_fabric_backends_dir()));
-      qvac_fabric_load_backends();
-    }
+    qvac_fabric_load_backends();
     g_backendsLoaded = true;
   }
 #ifdef __ANDROID__
@@ -367,7 +301,6 @@ void NmtLazyInitializeBackend::decrementRefCount() {
           "Resetting backend state (reference count reached zero)");
       g_initialized = false;
       g_backendsLoaded = false;
-      g_recordedBackendsDir.clear();
 #ifdef __ANDROID__
       // Clear the process-global GGML_OPENCL_CACHE_DIR set during
       // initialize() so a fresh initialize() with a different path is not

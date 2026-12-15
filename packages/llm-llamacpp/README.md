@@ -208,7 +208,7 @@ const config = {
 |-------------------|---------------------------------------------|------------------------------|-------------------------------------------------------|
 | device            | `"gpu"`, `"cpu"` or `"npu"`                 | — (required)                 | Device class to run inference on. `"npu"` is the AMD XDNA NPU on Linux x64 (see the note on the AMD XDNA NPU above) |
 | gpu_layers        | integer                                     | 0                            | Number of model layers to offload to GPU              |
-| ctx_size          | 0 – model-dependent                         | 4096 (0 = loaded from model) | Context window size                                   |
+| ctx_size          | 0 – model-dependent                         | 0 (the model's trained context, shortened down to `fit-ctx` when it does not fit) | Context window size                                   |
 | poll              | integer 0 – 100                             | 0                            | Main GGML threadpool busy-wait level. `0` sleeps while idle; higher values can reduce wake latency but consume CPU during GPU work |
 | poll-batch        | integer 0 – 100                             | `poll`                       | Batch GGML threadpool busy-wait level                  |
 | lora              | string                                      | —                            | Path to LoRA adapter file                             |
@@ -548,7 +548,7 @@ With `spec-type: 'draft-mtp'` the MTP draft context is fitted next to the model,
 
 Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices the load claimed, so the answer is for that exact placement. Leave it unset for a projection that can place the model itself.
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers its backends automatically.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 

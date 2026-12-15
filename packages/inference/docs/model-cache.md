@@ -43,7 +43,7 @@ is its own:
 - **App name.** `appName` in the config names the app. The SDK defaults it to
   the package name on Node and Electron, the entry script on Python and the jar
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
-  is how tools such as `qvac serve` set their own. Without one it is `default`.
+  is how tools such as `qvac-sdk serve` set their own. Without one it is `default`.
   A lowercase package name is its own folder and `@scope/name` is stored as
   `scope+name`; any other name gets a readable prefix and a hash of the name,
   so names differing only in case or punctuation stay apart. Apps with the
@@ -76,7 +76,7 @@ is its own:
 - **Cleanup.** `cleanupStorage()` lists every app with the models it links and
   when it last ran. It can remove one app's links, KV caches and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
-  `force` is set, and a loaded model always stays. `qvac storage` wraps it.
+  `force` is set, and a loaded model always stays. `qvac-sdk storage` (from `@qvac/sdk-tools`) wraps it.
   Every process holds a shared lock, `models/.locks/cleanup.lock`, while it
   resolves a model, since a downloaded file has no link until it is linked; the
   cleanup needs that lock exclusively and skips with `downloading` otherwise.
@@ -123,8 +123,9 @@ Downloads into the shared folder are coordinated between processes:
 
 ## Integrity verification reuse
 
-Registry and Hyperdrive artifact checks reuse SHA-256 digests within the engine
-process, including companion files and shards. Reuse requires an unchanged
+Every SHA-256 check of a model file reuses digests within the engine process:
+registry and Hyperdrive artifacts, including companion files and shards, HTTP
+downloads, and files checked against an app's `sha256Checksum`. Reuse requires an unchanged
 absolute path, device, inode, size, modification time, and change time. Missing,
 modified, truncated, or replaced files invalidate reuse; every check still compares
 against the requested checksum. When usable identity metadata is available,
@@ -134,6 +135,38 @@ file into place keeps its digest when the file is unchanged since it was hashed,
 because the rename itself can update the change time.
 The digest cache is bounded and is not persisted: the first verification after a
 process restart reads the file again. Linking or unlinking a model, by any app,
-changes its change time, so a running app hashes it again on its next load. HTTP cache freshness behavior is unchanged.
+changes its change time, so a running app hashes it again on its next load.
 This detects filesystem-visible changes; detecting silent corruption that leaves
 all file metadata unchanged requires a fresh hash (for example after restart).
+
+## App-supplied checksums
+
+A model descriptor's `sha256Checksum` is the SHA-256 the app expects, as 64 hex
+characters in either case. An empty string means none. A load that sets it:
+
+- fails before any download when the value is not 64 hex characters;
+- fails before any download when the model is in the catalog and the value
+  differs from the catalog's;
+- fails for a model outside the catalog that one hash cannot describe: a split
+  or archived model, a Core ML bundle or folder, or any directory;
+- otherwise checks the file the loader receives on every load: HTTP downloads
+  and HTTP cache hits, Hyperdrive files, local paths, and `registry://` files
+  outside the catalog. On a filesystem without hard links the file is the app's
+  own copy. A mismatch fails the load and names both hashes.
+
+A fresh HTTP or `registry://` download is checked before it enters the cache,
+and a mismatch discards it, so the next load downloads it again. The value also
+verifies an HTTP download: `requireHttpChecksum` accepts a Hugging Face file with
+no Hub SHA-256, and no "integrity not verified" warning is logged. A file already
+in the cache that fails the check is kept, since other loads and apps may share
+it; clear the cache to download it again.
+
+Each load is checked against its own value. Loads of one source share a
+download, which checks the value of the load that started it. When that check
+fails, each joined load whose own value differs, or that set none, downloads the
+file once more.
+
+`downloadAsset` takes the same descriptor and applies the same checks.
+
+An HTTP cache hit for a load without `sha256Checksum` is checked only for
+freshness and is not hashed again.

@@ -14,6 +14,10 @@
 #include <ggml-backend.h>
 #include <ggml.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -93,8 +97,16 @@ int64_t get_time_us() {
 }
 
 bool ggml_graph_compute_helper(
-    ggml_backend_sched_t sched, struct ggml_cgraph* graph, int n_threads,
-    bool sched_reset) {
+    ggml_backend_sched_t sched, struct ggml_cgraph* graph, bool sched_reset) {
+  int n_threads = get_optimal_thread_count();
+#if defined(__APPLE__) && TARGET_OS_OSX
+  // ggml's CPU workers spin at graph barriers. On a busy macOS host, a pool
+  // sized to the machine can spend most of its time waiting for preempted
+  // workers, stalling the decoder.
+  constexpr int macosMaxComputeThreads = 2;
+  n_threads = std::min(n_threads, macosMaxComputeThreads);
+#endif
+
   for (int i = 0; i < ggml_backend_sched_get_n_backends(sched); ++i) {
     ggml_backend_t backend = ggml_backend_sched_get_backend(sched, i);
     ggml_backend_dev_t dev = ggml_backend_get_device(backend);

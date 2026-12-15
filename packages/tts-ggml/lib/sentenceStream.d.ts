@@ -36,7 +36,14 @@ export interface SentenceStreamContext {
     acc: StreamAccumulator;
     chunkResolver: ChunkResolver | null;
     jobFields?: JobFields;
+    /**
+     * Closes a text stream's source (calls its iterator's `return()`), so an
+     * abort releases a live source that is waiting for its next fragment.
+     */
+    closeSource?: () => void;
 }
+/** The error an aborted request fails with, as QvacResponse builds it. */
+export declare function abortError(signal: AbortSignal): Error;
 export declare function normalizeError(error: unknown): string | Error;
 export declare function ttsOutputDebugString(data: unknown): string;
 export declare function isAudioOutputEvent(data: unknown): data is NativeOutputChunk;
@@ -57,9 +64,13 @@ export declare function requireStreamOutputText(input: unknown): string;
 export declare function splitSentenceChunks(text: string, options: SentenceStreamOptions, language: string | undefined): string[];
 /** What the stream driver needs from the wrapper that owns the job handler. */
 export interface SentenceStreamHost {
-    /** Opens the response the whole stream reports through. */
-    startJob(): SentenceStreamResponse;
-    dispatchJob(job: TTSJobData): Promise<void>;
+    /** Opens the response the whole stream reports through; `signal` fails it on abort. */
+    startJob(signal?: AbortSignal): SentenceStreamResponse;
+    /**
+     * Starts the chunk's native job unless `cancelled()` turns true while it
+     * waits for an earlier abort to settle; resolves to whether it started.
+     */
+    dispatchJob(job: TTSJobData, cancelled?: () => boolean): Promise<boolean>;
     endJob(stats: RuntimeStats | NativeStats): void;
     failJob(error: string | Error): void;
     /**
@@ -79,8 +90,8 @@ export declare class SentenceStreamer {
     /** The active stream, or null between streams. */
     ctx: SentenceStreamContext | null;
     constructor(host: SentenceStreamHost);
-    streamChunks(chunks: string[], jobFields?: JobFields): SentenceStreamResponse;
-    streamText(source: AsyncIterable<string>, jobFields?: JobFields): SentenceStreamResponse;
+    streamChunks(chunks: string[], jobFields?: JobFields, signal?: AbortSignal): SentenceStreamResponse;
+    streamText(source: AsyncIterable<string>, jobFields?: JobFields, signal?: AbortSignal): SentenceStreamResponse;
     rejectActiveChunk(error: unknown): void;
     fail(reason: string | Error): void;
     enrich(data: NativeOutputChunk): TTSOutputChunk & SentenceStreamChunkMeta;
@@ -90,6 +101,12 @@ export declare class SentenceStreamer {
      * active, so the caller can end a plain job with the stats as they are.
      */
     onStats(data: NativeStats): boolean;
+    /**
+     * An abort ends the stream where it is: the chunk in flight is released and
+     * no further chunk is dispatched. The response fails with the abort reason
+     * on its own, and the host stops the native work.
+     */
+    private stopOnAbort;
     private abort;
     private driveChunks;
     private driveText;

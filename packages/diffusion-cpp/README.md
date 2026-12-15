@@ -2,8 +2,10 @@
 
 Native C++ addon for image, video, interactive world-walk, and ESRGAN
 inference through
-[qvac-ext-stable-diffusion.cpp](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp),
-built for the Bare Runtime.
+[Fabric’s diffusion engine](https://github.com/tetherto/qvac-fabric/tree/temp-12429/engines/diffusion),
+built for the Bare Runtime. Tensor operations and CPU/GPU backend discovery use
+the shared `@qvac/fabric` runtime. Fabric and diffusion must be rebuilt together
+with matching tensor layouts; existing 128-byte-name Fabric binaries are incompatible.
 
 The package exposes four JS entry points:
 
@@ -21,6 +23,7 @@ The package exposes four JS entry points:
 - [Platform packages](#platform-packages)
 - [Building From Source](#building-from-source)
 - [Core ML sidecars on Apple](#core-ml-sidecars-on-apple)
+- [Stable Diffusion on Android](#stable-diffusion-on-android)
 - [Downloading Models](#downloading-models)
 - [Examples](#examples)
 - [Image API](#image-api)
@@ -115,8 +118,8 @@ previously published native binaries do not expose the tokenizer option.
 
 Dependencies:
 
-- `qvac-ext-stable-diffusion.cpp`
-- `ggml`
+- `qvac-fabric/engines/diffusion`
+- `@qvac/fabric`
 - Bare Runtime >= 1.24.0
 - CMake >= 3.25 and a C++20-capable compiler
 
@@ -139,8 +142,8 @@ Do not depend on desktop platform packages directly. Supported installers are
 npm 7+, pnpm, bun, and Yarn Berry. Yarn v1 and `--omit=optional` installs skip
 the platform package and fail at require time, and at `bare-pack` time, naming
 the missing package. Each platform package is an ordinary Bare addon whose
-`prebuilds/<host>/` holds the native module and, next to it, the dynamically
-loaded ggml backends the module finds on its own. A source build becomes
+`prebuilds/<host>/` holds the native module. Fabric supplies and loads the
+GGML backends. A source build becomes
 loadable once `npm run link:platform` (run by `npm run build`, `build:vulkan`,
 and `build:cuda`) stages it as the host's platform package in `node_modules/`.
 
@@ -156,65 +159,22 @@ dependency, pinned to the exact `@qvac/diffusion-cpp` version:
 
 ## Building From Source
 
-The addon selects a `stable-diffusion-cpp` port version in [vcpkg.json](./vcpkg.json).
-The [registry port](https://github.com/tetherto/qvac-registry-vcpkg/blob/main/ports/stable-diffusion-cpp/portfile.cmake)
-pins the engine source revision and archive checksum.
+Build and link the matching `@qvac/fabric` platform package first, then build
+this addon. In the workspace, `pnpm exec nx run @qvac/diffusion-cpp:build:<host>`
+builds that dependency automatically. See [build.md](build.md) for prerequisites.
 
-See [build.md](./build.md) for prerequisites, platform setup, cross-compilation,
-and troubleshooting.
+[The source manifest](cmake/diffusion-source.json) pins the Fabric revision and archive checksum.
+Diffusion compiles `engines/diffusion` against Fabric's headers and shared core.
+Fabric owns CPU and GPU backends, including CUDA, Vulkan and Metal. The diffusion
+platform package contains the addon; GPU modules and Spark license notices are
+provided by the Fabric platform packages. `SD_CUDA` and `SD_OPENCL` remain
+compatibility options and do not build private backends.
 
-```bash
-npm install -g bare bare-make
-npm install
-npm run build
-```
-
-CUDA is opt-in for source builds. Ordinary Linux and Windows builds use Vulkan and CPU
-without requiring a CUDA toolkit. To include CUDA, install the toolkit and run
-the explicit build command below. Linux and Windows release prebuilds enable `SD_CUDA`
-through `platformCmakeDefines`. The `QVAC_CUDA_TOOLKIT` marker exported by CI
-setup also enables CUDA for Linux builds without tests or fuzzing, so automatic
-PR builds work before the updated build metadata reaches `main`. An explicit
-`-D SD_CUDA=OFF` overrides this default. CI provisions the toolkit with
-`includeCuda`, `includeCudaArm64`, and `includeCudaWin32`.
-
-```bash
-npm run build:cuda
-```
-
-Linux ARM64/x64 and Windows x64 platform packages include dynamically loaded CUDA modules.
-Installing `@qvac/diffusion-cpp` selects `@qvac/diffusion-cpp-linux-arm64`
-on DGX Spark or `@qvac/diffusion-cpp-linux-x64` on an x64 PC. Each platform
-package carries its host addon and the CUDA and Vulkan backend modules.
-CUDA execution requires the NVIDIA driver and CUDA 13 runtime/cuBLAS
-libraries on the host; the addon itself retains CPU-only load compatibility.
-Windows uses `@qvac/diffusion-cpp-win32-x64`, with
-`qvac-diffusion-ggml-cuda.dll` alongside the Vulkan DLL. CUDA 13 runtime
-and cuBLAS DLLs must be discoverable on `PATH` (for example, from the CUDA
-toolkit installation); they are not bundled in the platform package.
-
-The server CUDA build uses CUDA 13.0.3 (nvcc 13.0.88) and matches
-qvac-fabric's packaged architectures for each platform:
-
-| Platform package | CUDA architectures |
-| --- | --- |
-| Linux/Windows x64 | `75-virtual;80-real;86-real;89-real;90-virtual;120a-real` |
-| Linux ARM64 | `121a-real` |
-
-`virtual` targets carry PTX that the driver compiles on first use; `real`
-targets carry native GPU code. The x64 module includes T4 PTX, native A100
-code, and RTX 5090 code. The ARM64 CUDA module ships DGX Spark code only to
-keep the npm platform package within its size limit. The host addon must
-also match the CPU architecture. This package does not ship a separate
-Jetson CUDA module.
-
-Any non-empty `QVAC_CUDA_TOOLKIT` marker requires nvcc 13.0.88; its text
-is hashed into the build's cache identity. Unmarked source builds with another
-compiler version warn and continue; nvcc rejects unsupported architectures.
-`CUDACXX` selects the compiler explicitly. Otherwise discovery follows Fabric:
-`CUDA_PATH` hints, then the default search including `PATH`, then
-`/usr/local/cuda`. Compiler paths are kept through `VCPKG_KEEP_ENV_VARS`,
-which the shared `setup-cuda` action exports.
+CUDA requires the driver and runtime libraries supported by the installed Fabric
+release. Consult [Fabric's build instructions](../fabric/README.md) for toolkit,
+architecture and Jetson settings. Missing GPU drivers do not prevent CPU loading.
+The runtime, backend modules and consuming addons must be rebuilt together for
+the 160-byte tensor-name layout; an incompatible Fabric port is rejected at load.
 
 With automatic backend selection, CUDA devices whose code cannot run are
 skipped, allowing Vulkan or ultimately CPU to be selected. Auto-fit prefers
@@ -239,8 +199,7 @@ GGML_DISABLE_CUDA=1 GGML_DISABLE_VULKAN=1 QVAC_EXPECT_BACKEND=CPU bare test/inte
 ```
 
 Set `SD_TEST_MODEL_PATH` to an existing SD2 Q8_0 GGUF to avoid downloading it.
-Set `QVAC_TEST_BACKENDS_DIR` to test modules from a separate build, including
-a directory containing only Vulkan or a CUDA module incompatible with the GPU.
+These checks use the backend modules provided by the loaded Fabric runtime.
 
 ## Core ML sidecars on Apple
 
@@ -321,11 +280,59 @@ These select eligible devices; they do not guarantee ANE execution. The first
 load can take longer while Core ML specializes and caches the model.
 `assessFit()` returns `unknown` with empty device rows for Core ML loads.
 
-See the [engine Core ML guide](https://github.com/tetherto/qvac-ext-stable-diffusion.cpp/blob/9e544e85276f330f861dd8f4e60d5953df7fae55/docs/coreml.md)
+See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
 The on-device mobile suite does not currently stage these sidecars.
+
+## Stable Diffusion on Android
+
+These choices decide whether SD 1.x/2.x is usable on a phone. Figures are for
+512x512 on a Galaxy S25 (Adreno 830, OpenCL).
+
+- **Tiny autoencoder (`files.taesd`, opt-in).** The full SD VAE takes 8-12 s to
+  decode one image, longer than a whole one-step generation. The tiny
+  autoencoder decodes the same latent in about 0.7 s, with softer fine detail.
+  The model registry lists it as `taesd.safetensors`. For a direct download,
+  the same file is
+  [`diffusion_pytorch_model.safetensors`](https://huggingface.co/madebyollin/taesd/blob/614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors)
+  in madebyollin/taesd, not `taesd_decoder.safetensors`. The addon keeps the
+  full VAE unless you pass it.
+- **Flash attention for the diffusion model (`diffusion_fa`, default `true`).**
+  Keep it on: without it, CFG UNet steps are about 2.6x slower and SD 2.1 at
+  768x768 runs out of memory.
+- **Q8_0 rather than Q4_0.** Convolution weights stay F16 in both, so Q4_0 is
+  not faster. Q4_0 files that also quantize the normalization weights drift
+  from Q8_0 or produce noise.
+- **One-step models.** SDXS-512 (built-in tiny autoencoder) takes about 2 s per
+  image at one step and CFG 1. The first image after `load()` takes about 13 s
+  on a Galaxy S25 Ultra while OpenCL compiles its kernels. The generation
+  defaults are 20 steps at CFG 7, so
+  pass `steps` and `cfg_scale` as in the example below. Models that need 20 CFG
+  steps take 1.5-2.5 minutes per image.
+
+```js
+const model = new ImgStableDiffusion({
+  files: { model: '/absolute/models/sdxs-512-tinySDdistilled_Q8_0.gguf' }
+})
+await model.load()
+try {
+  const response = await model.run({
+    prompt: 'a red fox in a snowy forest',
+    width: 512, height: 512, steps: 1, cfg_scale: 1, seed: 42
+  })
+  await response
+    .onUpdate((data) => {
+      if (data instanceof Uint8Array) {
+        // Save PNG bytes here.
+      }
+    })
+    .await()
+} finally {
+  await model.unload()
+}
+```
 
 ## Downloading Models
 
@@ -564,7 +571,7 @@ argument.
 | `flow_shift`            | number                                    | model default     | Flow-matching noise schedule shift                                        |
 | `diffusion_conv_direct` | boolean                                   | `true`            | Use direct convolution in diffusion model                                 |
 | `vae_conv_direct`       | boolean                                   | `true`            | Use direct convolution in VAE                                             |
-| `backendsDir`           | string                                    | beside the loaded module | Directory of ggml backend modules, scanned as given                  |
+| `backendsDir`           | string                                    | beside the loaded module | Deprecated; ignored. Fabric discovers its backend modules.                  |
 | `lora_apply_mode`       | string                                    | auto              | LoRA application mode                                                     |
 | `upscaler_tile_size`    | number                                    | `128`             | ESRGAN tile size                                                          |
 | `max_image_pixels`      | positive integer                          | `67108864`        | Maximum decoded input or ESRGAN output pixels per image                  |
@@ -823,6 +830,9 @@ The default export from `@qvac/diffusion-cpp/video` and the named
 | `temporal_tiling`                                            | LTX-only temporal VAE tiling to reduce peak VRAM                   |
 | `cache_mode`, `cache_preset`, `cache_threshold`              | Step-cache controls                                                |
 
+The engine selects the video cache mode when both `cache_mode` and
+`cache_preset` are omitted.
+
 Decoded `init_image`, `control_frames`, and `reference_images` together are
 limited to 128 Mi pixels per job by default; each image is limited to 64 Mi
 pixels by default. At 1920×1080, up to 64 control frames fit when there are
@@ -878,12 +888,8 @@ bash packages/diffusion-cpp/scripts/download-minimax-h3-convrot.sh --dry-run
 bash packages/diffusion-cpp/scripts/download-minimax-h3-convrot.sh
 ```
 
-The four files total about 55 GB. The QVAC vcpkg registry pins
-`stable-diffusion-cpp 2026-08-11#4` to
-`qvac-ext-stable-diffusion.cpp` commit
-`107121df3ee9664cd47f80b19add495002d0232f` (merged PR #44) and
-`ggml 2026-08-11#1` to
-`qvac-ext-ggml` commit `9a7d2b36e96a198c1c67c013cafcde4e4c2c60eb`.
+The four files total about 55 GB. See [vcpkg.json](./vcpkg.json) for the
+Fabric diffusion engine and GGML port versions used by the addon.
 
 At the validated model revision, the four checkpoint SHA-256 hashes are:
 
@@ -1108,7 +1114,6 @@ const { assessFit } = require('@qvac/diffusion-cpp')
 
 const fit = await assessFit({
   files: { model: '/models/model.gguf' },
-  config: { backendsDir: '/opt/backends' },
   workload: { prompt: 'a lighthouse at dusk', width: 1024, height: 1024 }
 })
 
@@ -1154,7 +1159,7 @@ A malformed request, a model the engine cannot read, or an ESRGAN output above t
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within the addon.
 
-The projection runs in the calling process and shares its engine state: the GPU backend modules load once per process, so the first `config.backendsDir` any call supplies is the one every later load uses, and the native log callback is process-global like everywhere else.
+The projection runs in the calling process and shares its engine state. Fabric owns backend discovery and process-wide logging. `config.backendsDir` is deprecated and ignored; per-model paths do not change the shared backend registry.
 
 ## Operational Notes
 

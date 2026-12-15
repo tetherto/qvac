@@ -144,21 +144,9 @@ bool backendOverrideIsStrict(const std::vector<std::string>& backendOverride) {
   return !backendOverride.empty() && backendOverride.back() != K_AUTO_FALLBACK;
 }
 
-void loadBackendsOnce(const std::string& backendsDir) {
+void loadBackendsOnce(const std::string& /*backendsDir*/) {
   static std::once_flag sFlag;
-  std::call_once(sFlag, [&backendsDir]() {
-    using Priority = qvac_lib_inference_addon_cpp::logger::Priority;
-    if (!backendsDir.empty()) {
-      QLOG_IF(Priority::INFO, "Loading backends from: " + backendsDir);
-      ggml_backend_load_all_from_path(backendsDir.c_str());
-    } else {
-      QLOG_IF(
-          Priority::INFO,
-          std::string("Loading @qvac/fabric backends from: ") +
-              qvac_fabric_backends_dir());
-      qvac_fabric_load_backends();
-    }
-  });
+  std::call_once(sFlag, []() { qvac_fabric_load_backends(); });
 }
 
 int parseAdrenoModel(const std::string& description) {

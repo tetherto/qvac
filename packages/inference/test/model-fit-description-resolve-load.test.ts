@@ -241,7 +241,9 @@ test('resolve load: a Core ML bundle source is passed through without a stub', a
 
   for (const bundle of [
     'registry://s3/qvac_models_compiled/ggml/stable-diffusion/2026-11-19/sdxs_unet_fp16.mlmodelc',
-    '/missing/models/taesd_decoder.mlmodelc/'
+    '/missing/models/taesd_decoder.mlmodelc/',
+    // A folder of chunk bundles, as the FLUX.2 Core ML sidecars publish them.
+    'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/'
   ]) {
     const resolved = await resolveLoadFromStubs(
       {
@@ -432,7 +434,8 @@ test('resolve load: a partly downloaded model in the cache is not read', async (
 for (const modelType of [
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
-  ModelType.ggmlStereoDepth
+  ModelType.ggmlStereoDepth,
+  ModelType.ggmlObjectPose
 ]) {
   test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {
     clearPlugins()

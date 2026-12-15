@@ -93,6 +93,12 @@ export declare class WhisperInterface {
     pause(): Promise<never>;
     stop(): Promise<never>;
     cancel(jobId?: number): Promise<void>;
+    /**
+     * Drops audio buffered for a job that never reached native, because its
+     * source failed before end-of-input. Unlike `cancel()`, it emits nothing:
+     * the caller fails the request with the source's own error.
+     */
+    discardBufferedAudio(): void;
     append(data: AudioData): Promise<number>;
     status(): Promise<string>;
     destroyInstance(): Promise<void>;

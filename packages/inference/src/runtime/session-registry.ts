@@ -1,7 +1,7 @@
 import { OwnerOnlyError, SessionIdConflictError, SessionNotOpenError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
-import { OWNER_ONLY_OPERATIONS } from '@/schemas/session'
+import { OWNER_ONLY_OPERATIONS, type SessionLimits } from '@/schemas/session'
 
 const logger = getEngineLogger()
 
@@ -11,6 +11,8 @@ export interface SessionEntry {
   openedAt: Date
   /** The permissions the session may use; `undefined` when it is unrestricted. */
   grant: ReadonlySet<string> | undefined
+  /** Limits on the session's requests; `undefined` when it has none. */
+  limits: Readonly<SessionLimits> | undefined
 }
 
 /**
@@ -22,15 +24,20 @@ export interface SessionEntry {
  * owns the ordering between the request registry and the model registry.
  */
 const sessions = new Map<string, SessionEntry>()
-// Ids whose close is still releasing work, indexes and leases. Leases and
+// Sessions whose close is still releasing work, indexes and leases. Leases and
 // indexes are keyed by session id, so a session reopened under one of these
 // ids would have its resources released by the close still running.
-const closingSessions = new Set<string>()
+const closingSessions = new Map<string, SessionEntry>()
 // Work that is not a registered request but must end with its session, such
 // as a log subscription.
 const closeListeners = new Map<string, Set<() => void>>()
 
-export function openSession(id: string, name?: string, grant?: readonly string[]): SessionEntry {
+export function openSession(
+  id: string,
+  name?: string,
+  grant?: readonly string[],
+  limits?: SessionLimits
+): SessionEntry {
   if (id === OWNER_SESSION_ID || sessions.has(id) || closingSessions.has(id)) {
     throw new SessionIdConflictError(id)
   }
@@ -38,7 +45,8 @@ export function openSession(id: string, name?: string, grant?: readonly string[]
     id,
     name,
     openedAt: new Date(),
-    grant: grant ? new Set(grant) : undefined
+    grant: grant ? new Set(grant) : undefined,
+    limits: limits ? Object.freeze({ ...limits }) : undefined
   }
   sessions.set(id, entry)
   logger.info(
@@ -55,6 +63,16 @@ export function getSessionGrant(id: string): ReadonlySet<string> | undefined {
   return sessions.get(id)?.grant
 }
 
+/** The limits of an open session, or `undefined` for the owner and a session without limits. */
+export function getSessionLimits(id: string): Readonly<SessionLimits> | undefined {
+  return sessions.get(id)?.limits
+}
+
+/** The record of an open session, or `undefined` for the owner and a closed session. */
+export function getSession(id: string): SessionEntry | undefined {
+  return sessions.get(id)
+}
+
 /**
  * Starts closing the session: calls naming it are refused from here on, and
  * its id stays reserved until `finishSessionClose`. The caller cancels its
@@ -64,7 +82,7 @@ export function closeSession(id: string): SessionEntry {
   const entry = sessions.get(id)
   if (!entry) throw new SessionNotOpenError(id)
   sessions.delete(id)
-  closingSessions.add(id)
+  closingSessions.set(id, entry)
   logger.info(`Session closed: ${id}`)
   const listeners = closeListeners.get(id)
   closeListeners.delete(id)
@@ -135,6 +153,11 @@ export function assertOwnerOperation(request: {
 
 export function listSessions(): SessionEntry[] {
   return Array.from(sessions.values())
+}
+
+/** Sessions whose close has started and whose work and leases are still being released. */
+export function listClosingSessions(): SessionEntry[] {
+  return Array.from(closingSessions.values())
 }
 
 export function hasOpenSessions(): boolean {

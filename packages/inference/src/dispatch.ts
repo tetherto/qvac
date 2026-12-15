@@ -33,7 +33,7 @@ import {
   isConfigSet,
   getConfig
 } from '@/runtime/state'
-import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { initialize, close as closeEngine, type CloseOptions } from '@/runtime/lifecycle'
 import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
@@ -479,6 +479,7 @@ export async function send<T extends Request>(
       request.type === 'stopRpcServer' ||
       request.type === 'discoverRpcServers' ||
       request.type === 'getRuntimeCapabilities' ||
+      request.type === 'getReadiness' ||
       (request.type === 'cancel' && request.operation === 'request')
   )
   assertLifecycleAllowed(request)
@@ -515,7 +516,7 @@ export async function* stream<T extends Request>(
   request: T,
   options?: AbortableRPCOptions
 ): AsyncGenerator<Response> {
-  await ensureReady(request.type)
+  await ensureReady(request.type, request.type === 'watchReadiness')
   assertLifecycleAllowed(request)
 
   const processed = prepareRequest(request)
@@ -621,11 +622,11 @@ export async function duplex<T extends Request>(
   }
 }
 
-export async function close(): Promise<void> {
+export async function close(options?: CloseOptions): Promise<void> {
   // Bump the generation so an in-flight `performReady` does not mark readiness;
   // the next send re-initializes.
   generation++
   ready = false
   readyPromise = null
-  await closeEngine()
+  await closeEngine(options)
 }

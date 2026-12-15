@@ -20,8 +20,8 @@ packages:
   - "packages/registry-server/shared"
   - "plugins/*"
 
-# Plain semver in package manifests. Falls back to the registry when the local
-# version doesn't satisfy the range, except for the source-test overrides below.
+# Plain semver in package manifests falls back to the registry when the local
+# version doesn't satisfy the range.
 linkWorkspacePackages: true
 
 # Fabric resolves #host-addon from its own directory, so a linked workspace fabric finds the consumers'
@@ -43,10 +43,6 @@ fetchRetries: 5
 fetchRetryMaxtimeout: 120000
 
 overrides:
-  # Source tests use the same checkout across decoder, ASR and TTS version bumps.
-  # Standalone npm installs use the ranges in each package manifest.
-  "@qvac/asr-ggml>@qvac/decoder-audio": "workspace:*"
-  "@qvac/tts-ggml>@qvac/asr-ggml": "workspace:*"
   # hyper-instrument's lockfile points bare-v8 at a local path outside this workspace.
   hyper-instrument>bare-v8: "^1.0.1"
   # 2.2+ builds Android with the LLVM runtime clang instead of the NDK's, which

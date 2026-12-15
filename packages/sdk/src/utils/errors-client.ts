@@ -155,19 +155,38 @@ export class WorkerShutdownError extends QvacErrorBase {
 
 /**
  * The session handle can no longer reach its worker-side session: the caller
- * closed it, the owner shut the runtime down, or the worker exited. Raised
+ * closed it, the owner shut the runtime down, the worker exited, or the
+ * connection to a runtime in another process ended (`disconnected`). Raised
  * locally, before any wire traffic.
  */
 export class SessionInvalidatedError extends QvacErrorBase {
   readonly sessionId: string
-  readonly reason: 'closed' | 'shutdown' | 'crashed'
+  readonly reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected'
 
-  constructor(sessionId: string, reason: 'closed' | 'shutdown' | 'crashed', cause?: unknown) {
+  constructor(
+    sessionId: string,
+    reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected',
+    cause?: unknown
+  ) {
     super(
       createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED, [sessionId, reason], cause)
     )
     this.sessionId = sessionId
     this.reason = reason
+  }
+}
+
+/**
+ * `connectSession()` on a host that cannot open the runtime's socket: React
+ * Native JavaScript, and Bare, where programs use `connectSession` of
+ * `@qvac/inference`.
+ */
+export class SessionConnectUnavailableError extends QvacErrorBase {
+  readonly host: string
+
+  constructor(host: string, cause?: unknown) {
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_CONNECT_UNAVAILABLE, [host], cause))
+    this.host = host
   }
 }
 

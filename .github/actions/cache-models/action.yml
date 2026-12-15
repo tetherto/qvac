@@ -205,13 +205,13 @@ runs:
         github.event_name == 'merge_group' ||
         github.event_name == 'schedule' ||
         github.event.pull_request.head.repo.full_name == github.repository )
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: tetherto/qvac-actions/cache@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ inputs.paths != '' && inputs.paths || steps.model-paths.outputs.paths }}
         key: models-${{ inputs.package }}-${{ inputs.cache-version }}${{ inputs.cache-key-suffix != '' && format('-{0}', inputs.cache-key-suffix) || '' }}-${{ hashFiles(steps.keyglob.outputs.glob) }}
         restore-keys: |
           models-${{ inputs.package }}-${{ inputs.cache-version }}${{ inputs.cache-key-suffix != '' && format('-{0}', inputs.cache-key-suffix) || '' }}-
-        enableCrossOsArchive: ${{ inputs.enable-cross-os == 'true' }}
+        enable-cross-os-archive: ${{ inputs.enable-cross-os == 'true' }}
 
     # Fork-PR (untrusted) path: restore only, never save.
     - name: Cache test models (restore-only, untrusted contexts)
@@ -223,13 +223,13 @@ runs:
         github.event_name != 'merge_group' &&
         github.event_name != 'schedule' &&
         github.event.pull_request.head.repo.full_name != github.repository
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: tetherto/qvac-actions/cache-restore@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         path: ${{ inputs.paths != '' && inputs.paths || steps.model-paths.outputs.paths }}
         key: models-${{ inputs.package }}-${{ inputs.cache-version }}${{ inputs.cache-key-suffix != '' && format('-{0}', inputs.cache-key-suffix) || '' }}-${{ hashFiles(steps.keyglob.outputs.glob) }}
         restore-keys: |
           models-${{ inputs.package }}-${{ inputs.cache-version }}${{ inputs.cache-key-suffix != '' && format('-{0}', inputs.cache-key-suffix) || '' }}-
-        enableCrossOsArchive: ${{ inputs.enable-cross-os == 'true' }}
+        enable-cross-os-archive: ${{ inputs.enable-cross-os == 'true' }}
 
     # Download any models NOT provided by the restore, as an ordinary step with
     # no per-test (brittle) timeout. Restored files are always verified against

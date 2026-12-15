@@ -17,8 +17,8 @@
  * silent failure mode this script exists to catch, and no other command in the
  * repo covers it.
  *
- * `<sdk-line>` is the SDK's development line, outside the site at
- * `content/_unpublished/sdk/next/`.
+ * `<sdk-line>` is the SDK's development line, its documentation root
+ * `packages/sdk/docs/users/`, read from `docs/website/versions/sdk.json`.
  *
  * The sidebar moved out of `src/lib/custom-tree.ts` when the SDK became a
  * versioned collection. A line now declares its own navigation in `meta.json`,
@@ -74,22 +74,25 @@ const WEBSITE = path.join(REPO, "docs", "website");
 const CONTENT = path.join(WEBSITE, "content");
 
 /**
- * The line the collection is writing, relative to `content/`: the development
- * line, outside the site at `content/_unpublished/<collection>/next/`.
+ * The line the collection is writing, relative to the repository root: the
+ * first of the paths its versions file declares.
  */
 function lineOf(collection: string): string {
-  const development = path.join("_unpublished", collection, "next");
-  if (!fs.existsSync(path.join(CONTENT, development))) {
+  const versionsFile = path.join(WEBSITE, "versions", `${collection}.json`);
+  const root: string | undefined = fs.existsSync(versionsFile)
+    ? JSON.parse(fs.readFileSync(versionsFile, "utf-8")).paths?.[0]
+    : undefined;
+  if (!root || !fs.existsSync(path.join(REPO, root))) {
     console.error(
-      `check-capability-parity: ${collection} has no development line at content/${development}`,
+      `check-capability-parity: ${collection} has no documentation root declared in docs/website/versions/${collection}.json`,
     );
     process.exit(2);
   }
-  return development.split(path.sep).join("/");
+  return root.replace(/\/+$/, "");
 }
 
 const SDK_LINE = lineOf("sdk");
-const SDK_DIR = path.join(CONTENT, SDK_LINE);
+const SDK_DIR = path.join(REPO, SDK_LINE);
 
 const CAPABILITIES_DIR = path.join(SDK_DIR, "ai-capabilities");
 const CAPABILITIES_META = path.join(CAPABILITIES_DIR, "meta.json");

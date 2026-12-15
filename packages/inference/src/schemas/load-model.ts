@@ -1,5 +1,6 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import { z } from 'zod'
 import type { Logger } from '@/logging'
 import { trackedRequestSchema } from './request-base'
@@ -34,8 +35,10 @@ import {
   modelSrcInputSchema,
   modelInputToSrcSchema,
   modelInputToNameSchema,
+  modelInputChecksum,
   MODEL_SOURCE_URI_HINT,
-  type ModelDescriptor
+  type ModelDescriptor,
+  type ModelSrcInput
 } from './model-src-utils'
 import {
   llmModelTypeSchema,
@@ -117,6 +120,7 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
   [ModelType.llamacppRerank, configKeys(rerankConfigBaseSchema)],
   [ModelType.ggmlImageEmbedding, configKeys(imageEmbeddingConfigSchema)],
   [ModelType.ggmlStereoDepth, configKeys(stereoDepthConfigSchema)],
+  [ModelType.ggmlObjectPose, configKeys(objectPoseConfigSchema)],
   [ModelType.nmtcppTranslation, configKeys(...nmtConfigBaseSchema.options)],
   [
     ModelType.ttsGgml,
@@ -298,6 +302,13 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
       modelType: z.literal(ModelType.ggmlStereoDepth),
       modelConfig: stereoDepthConfigSchema.strict().optional()
     })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlObjectPose),
+      modelConfig: objectPoseConfigSchema.strict().optional()
+    })
     .strict()
 ])
 
@@ -324,13 +335,16 @@ export const loadModelOptionsSchema = loadModelOptionsBaseSchema.transform((data
 // this into each transform so a new one is added in a single place, not copied
 // across every model type.
 function optionalRequestFields(data: {
+  modelSrc?: ModelSrcInput | undefined
   fallbackSrc?: string | undefined
   requireHttpChecksum?: boolean | undefined
   requireSecureTransport?: boolean | undefined
   modelFitPolicy?: ModelFitPolicy | undefined
   requestId?: string | undefined
 }) {
+  const sha256Checksum = modelInputChecksum(data.modelSrc)
   return {
+    ...(sha256Checksum !== undefined && { sha256Checksum }),
     ...(data.fallbackSrc !== undefined && { fallbackSrc: data.fallbackSrc }),
     ...(data.requireHttpChecksum !== undefined && {
       requireHttpChecksum: data.requireHttpChecksum
@@ -647,6 +661,23 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlObjectPose),
+      modelConfig: objectPoseConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlObjectPose,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
     }))
 ])
 
@@ -685,6 +716,10 @@ const commonModelConfigSchema = z
     modelName: z.string().optional(),
     withProgress: z.boolean().optional(),
     seed: z.boolean().optional(),
+    sha256Checksum: z
+      .string()
+      .optional()
+      .describe("The model descriptor's sha256Checksum, checked against the resolved file."),
     fallbackSrc: z
       .string()
       .optional()
@@ -695,7 +730,7 @@ const commonModelConfigSchema = z
       .boolean()
       .optional()
       .describe(
-        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
+        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no sha256Checksum instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
       ),
     requireSecureTransport: z
       .boolean()
@@ -826,6 +861,13 @@ export const loadStereoDepthModelRequestSchema = commonModelConfigSchema
   })
   .strict()
 
+export const loadObjectPoseModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlObjectPose),
+    modelConfig: objectPoseConfigSchema.strict().optional()
+  })
+  .strict()
+
 export const loadClassificationModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.ggmlClassification),
@@ -856,6 +898,7 @@ export const loadModelSrcRequestSchema = z
     loadRerankModelRequestSchema,
     loadImageEmbeddingModelRequestSchema,
     loadStereoDepthModelRequestSchema,
+    loadObjectPoseModelRequestSchema,
     loadNmtModelRequestSchema,
     loadTtsModelRequestSchema,
     loadOcrModelRequestSchema,
@@ -1039,7 +1082,9 @@ type InferredEngineConfig<S> = S extends {
                           ? z.input<typeof imageEmbeddingConfigSchema>
                           : S extends { engine: typeof ModelType.ggmlStereoDepth }
                             ? z.input<typeof stereoDepthConfigSchema>
-                            : Record<string, unknown>
+                            : S extends { engine: typeof ModelType.ggmlObjectPose }
+                              ? z.input<typeof objectPoseConfigSchema>
+                              : Record<string, unknown>
 
 /**
  * `loadModel` options for descriptors that preserve a literal `engine`.

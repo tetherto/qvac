@@ -469,6 +469,9 @@ export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plug
 /** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
 export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
 
+/** 3D object pose and size from prepared RGB-D input with CleanPose. */
+export const PLUGIN_OBJECT_POSE = '@qvac/inference/ggml-object-pose/plugin' as const
+
 /**
  * Speech-to-text transcription plugin (whisper.cpp).
  * Provides: audio transcription, language detection.
@@ -544,6 +547,7 @@ export const BUILTIN_PLUGINS = [
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -569,6 +573,9 @@ export const ADDON_LLM = '@qvac/llm-llamacpp' as const
 
 /** Native addon package for text embeddings (llama.cpp) */
 export const ADDON_EMBEDDING = '@qvac/embed-llamacpp' as const
+
+/** Native addon package for upstream llama.cpp decision models */
+export const ADDON_DECISION = '@qvac/decision-ggml' as const
 
 /** Unified native addon package for Whisper and Parakeet transcription */
 export const ADDON_ASR = '@qvac/asr-ggml' as const

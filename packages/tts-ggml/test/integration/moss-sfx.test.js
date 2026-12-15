@@ -12,6 +12,8 @@ const SFX_SAMPLE_RATE = 48000
 const TENTHS_PER_SECOND = 10
 const TEST_TIMEOUT_MS = 1800000
 const PROMPT = 'A glass falls and shatters on a tile floor.'
+const { requireFixture } = require('../utils/requiredFixtures')
+
 const MODEL_DIR_ENV = 'QVAC_TEST_MOSS_SFX_MODEL_DIR'
 const QUICK_STEPS = 2
 const SHORT_SECONDS = 1.5
@@ -19,7 +21,11 @@ const LONGER_SECONDS = 2.5
 const PINNED_GPU_BACKEND = (proc.env && proc.env.TTS_CPP_GPU_BACKEND) || ''
 
 const modelDir = (proc.env && proc.env[MODEL_DIR_ENV]) || ''
-const skipWithoutModels = modelDir === ''
+const skipWithoutModels = !requireFixture(
+  'moss-sfx',
+  modelDir !== '',
+  `set ${MODEL_DIR_ENV} to the MOSS-SFX bundle`
+)
 const noGpu = proc.env && proc.env.NO_GPU === 'true'
 
 if (proc.env && proc.env.QVAC_TEST_MOSS_FULL_GPU === 'true') {

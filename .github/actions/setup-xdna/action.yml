@@ -1,14 +1,19 @@
 name: "Setup XDNA toolchain (XRT + IRON)"
 description: >-
-  Validates the runner-provisioned AMD XRT installation and installs an IRON
-  (mlir-aie + llvm-aie) Python venv for compiling the XDNA backend and NPU
-  kernels. No NPU is required on the runner (compile-only).
+  Validates the runner-provisioned AMD XRT installation and the IRON
+  (mlir-aie + llvm-aie) bundle baked onto the runner, for compiling the XDNA
+  backend and NPU kernels. Nothing is downloaded. No NPU is required on the
+  runner (compile-only).
 
 inputs:
-  mlir-aie-version:
-    description: "mlir-aie (IRON) release; its requirement files pin llvm-aie and eudsl"
+  iron-bundle:
+    description: >-
+      IRON bundle the runner provisioning installs at /opt/qvac-iron/<id>. The
+      id is <mlir-aie version>-<lock digest>.
     required: false
-    default: "1.4.3"
+    # Bump only together with a Fabric release that re-reads the RTP buffer bases in
+    # ggml-xdna/xdna-seq.h: they move with the toolchain, and stale ones still compile.
+    default: "1.4.3-7907aa8cc944"
 
 runs:
   using: composite
@@ -28,41 +33,28 @@ runs:
         "$root/bin/xclbinutil" --version
         echo "XILINX_XRT=$root" >> "$GITHUB_ENV"
 
-    - name: Setup Python for IRON
-      id: python
-      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # 6.2.0
-      with:
-        python-version: "3.12"
-        # The hosted-toolcache Python needs its lib directory in
-        # LD_LIBRARY_PATH, including when invoked by its absolute path.
-        update-environment: true
-
-    - name: Create IRON venv
+    - name: Use the provisioned IRON bundle
       shell: bash
       env:
-        PYTHON: ${{ steps.python.outputs.python-path }}
-        MLIR_AIE_VERSION: ${{ inputs.mlir-aie-version }}
+        BUNDLE: ${{ inputs.iron-bundle }}
       run: |
         set -euo pipefail
-        venv="$RUNNER_TEMP/iron-env"
-        "$PYTHON" -m venv "$venv"
-        py="$venv/bin/python"
-        "$py" -m pip install -q --upgrade pip
-        base="https://raw.githubusercontent.com/Xilinx/mlir-aie/v${MLIR_AIE_VERSION}"
-        curl -fsSL "$base/python/requirements.txt" -o "$RUNNER_TEMP/mlir-aie-requirements.txt"
-        curl -fsSL "$base/utils/peano-requirements.txt" -o "$RUNNER_TEMP/peano-requirements.txt"
-        "$py" -m pip install -q -r "$RUNNER_TEMP/mlir-aie-requirements.txt"
-        "$py" -m pip install -q -r "$RUNNER_TEMP/peano-requirements.txt"
-        "$py" -m pip install -q "mlir_aie==${MLIR_AIE_VERSION}" \
-          -f "https://github.com/Xilinx/mlir-aie/releases/expanded_assets/v${MLIR_AIE_VERSION}/"
-        # The wheel installs the aie package under mlir_aie/python, which is
-        # not on sys.path by itself.
-        site="$("$py" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
-        echo "$site/mlir_aie/python" > "$site/mlir-aie.pth"
-        "$py" -c "import aie.iron, aie.helpers.taplib, aie.iron.kernels"
-        "$py" -m pip list 2>/dev/null | grep -i -E '^(mlir.aie|llvm.aie) '
+        if ! printf '%s' "$BUNDLE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12}$'; then
+          echo "::error::iron-bundle '$BUNDLE' is not <mlir-aie version>-<12 hex digits>"
+          exit 1
+        fi
+        dir="/opt/qvac-iron/$BUNDLE"
+        # The provisioning writes the stamp last, so a bundle without it was never fully installed.
+        if ! grep -qx "id=$BUNDLE" "$dir/.qvac-iron" 2>/dev/null; then
+          echo "::error::IRON bundle $BUNDLE is not installed on $RUNNER_NAME; provision it on this runner"
+          exit 1
+        fi
+        py="$dir/bin/python"
+        "$py" -I -c "import aie.iron, aie.helpers.taplib, aie.iron.kernels"
         echo "QVAC_XDNA_IRON_PYTHON=$py" >> "$GITHUB_ENV"
-        echo "QVAC_XDNA_IRON_VERSION=$MLIR_AIE_VERSION" >> "$GITHUB_ENV"
+        # The id carries the lock digest, so a different dependency set changes the vcpkg
+        # cache key through the x64-linux triplet's VCPKG_ENV_PASSTHROUGH.
+        echo "QVAC_XDNA_IRON_VERSION=$BUNDLE" >> "$GITHUB_ENV"
 
     - name: Export XRT environment
       shell: bash

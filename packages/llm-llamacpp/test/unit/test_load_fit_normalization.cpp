@@ -610,6 +610,46 @@ TEST_F(LoadFitNormalizationTest, ExplicitContextAndMinimumClampAreCanonical) {
   EXPECT_EQ(result.fitSnapshot.nCtx, 8U);
 }
 
+TEST_F(LoadFitNormalizationTest, ZeroContextFitsDownToTheDefaultMinimum) {
+  auto config = baseConfig();
+  config["ctx-size"] = "0";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "none"}));
+  EXPECT_EQ(result.params.n_ctx, 0);
+  EXPECT_EQ(
+      result.params.fit_params_min_ctx, common_params{}.fit_params_min_ctx);
+}
+
+TEST_F(LoadFitNormalizationTest, ZeroContextFitsDownToTheConfiguredMinimum) {
+  auto config = baseConfig();
+  config["ctx-size"] = "0";
+  config["fit-ctx"] = "2048";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "none"}));
+  EXPECT_EQ(result.params.fit_params_min_ctx, 2048);
+}
+
+TEST_F(LoadFitNormalizationTest, ZeroContextKeepsAZeroFitCtx) {
+  auto config = baseConfig();
+  config["ctx-size"] = "0";
+  config["fit-ctx"] = "0";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "none"}));
+  EXPECT_EQ(result.params.fit_params_min_ctx, 0);
+}
+
 TEST_F(
     LoadFitNormalizationTest, MissingContextMetadataLeavesSnapshotUnresolved) {
   const auto result = lfn::normalizeLoadForFit(

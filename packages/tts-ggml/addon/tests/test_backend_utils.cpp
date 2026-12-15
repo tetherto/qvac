@@ -17,9 +17,11 @@ using qvac_errors::tts_error::toString;
 using qvac_errors::tts_error::TTSAddonId;
 using qvac_errors::tts_error::TTSErrorCode;
 
-TEST(BackendUtils, ResolveBackendsDirUsesAConfiguredDirAsGiven) {
+TEST(BackendUtils, ResolveBackendsDirIgnoresALegacyConfiguredDir) {
   const std::string dir = "/opt/qvac/backends";
-  EXPECT_EQ(resolveBackendsDir(dir).string(), dir);
+  EXPECT_EQ(
+      resolveBackendsDir(dir).string(),
+      std::string(qvac_fabric_backends_dir()));
 }
 
 TEST(BackendUtils, ResolveBackendsDirDefaultsToTheFabricBackendsDirectory) {

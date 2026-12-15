@@ -4,6 +4,7 @@ import type LlmLlamacpp from '@qvac/llm-llamacpp'
 import type { EmbedFitRequest } from '@qvac/embed-llamacpp'
 import { llmFitRequest } from '@/plugins/builtin/llamacpp-completion/fit'
 import { embedFitRequest } from '@/plugins/builtin/llamacpp-embedding/fit'
+import { rerankFitRequest } from '@/plugins/builtin/llamacpp-rerank/fit'
 import type { FitRequestPlan } from '@/schemas/plugin'
 
 const COMPLETION_CONFIG = {
@@ -66,6 +67,17 @@ test('completion: forwards the whole resolved load to its own engine', (t) => {
   // filtered on the way out.
   t.is(config['threads'], '8')
   t.is(config['cpu-mask'], 'ff')
+})
+
+test('completion: the draft context cache types reach the fit, which sizes the draft with them', (t) => {
+  const config =
+    llmRequest(
+      completion({ specType: 'draft-mtp', specDraftTypeK: 'q8_0', specDraftTypeV: 'q8_0' })
+    )?.config ?? {}
+
+  t.is(config['spec_type'], 'draft-mtp')
+  t.is(config['spec-draft-type-k'], 'q8_0')
+  t.is(config['spec-draft-type-v'], 'q8_0')
 })
 
 test('completion: the checkpoint and prompt-cache keys stay out of the fit request', (t) => {
@@ -208,4 +220,31 @@ test('embedding: a split model and an RPC load are unknown', (t) => {
         isShardedModel: false
       })
   )
+})
+
+test("rerank: forwards the load's own config and kind to the embedding engine", (t) => {
+  const plan = rerankFitRequest({
+    modelPath: '/models/model.gguf',
+    modelConfig: { device: 'gpu', gpuLayers: 99, batchSize: 1024, pollBatch: 50 },
+    isShardedModel: false
+  })
+
+  const request = 'request' in plan ? (plan.request as EmbedFitRequest) : undefined
+  const config = request?.config ?? {}
+  t.is(request?.modelPath, '/models/model.gguf')
+  t.is(request?.kind, 'rerank', "the fitter applies the rerank load's own context setup")
+  t.is(config['device'], 'gpu')
+  t.is(config['gpu_layers'], '99')
+  t.is(config['batch_size'], '1024')
+  t.is(config['poll-batch'], '50')
+  t.absent(config['ctx_size'], 'the context is the load setup, not a requested key')
+})
+
+test('rerank: a split model is unknown', (t) => {
+  const plan = rerankFitRequest({
+    modelPath: '/models/model-00001-of-00002.gguf',
+    modelConfig: {},
+    isShardedModel: true
+  })
+  t.ok('unknown' in plan)
 })

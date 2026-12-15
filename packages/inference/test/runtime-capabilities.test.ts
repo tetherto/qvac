@@ -139,7 +139,7 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         operations: ['batchCompletionStream', 'calcTokens', 'completionStream'],
         partialOperations: []
       },
-      { id: 'decision', version: 1, operations: ['decide'], partialOperations: [] },
+      { id: 'decision', version: 2, operations: ['decide'], partialOperations: [] },
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
       { id: 'fine-tuning', version: 2, operations: ['finetune'], partialOperations: [] },
       {
@@ -149,6 +149,12 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         partialOperations: []
       },
       { id: 'image-upscaling', version: 1, operations: ['upscaleStream'], partialOperations: [] },
+      {
+        id: 'object-pose-estimation',
+        version: 1,
+        operations: ['estimateObjectPose'],
+        partialOperations: []
+      },
       { id: 'ocr', version: 1, operations: ['ocrStream'], partialOperations: [] },
       { id: 'reranking', version: 1, operations: ['rerank'], partialOperations: [] },
       {

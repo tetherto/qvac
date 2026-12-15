@@ -6,8 +6,10 @@
 #include <inference-addon-cpp/Errors.hpp>
 
 #include "bridgedepth/BridgeDepthModel.hpp"
+#include "cleanpose/CleanPoseModel.hpp"
 #include "megaloc/MegaLocModel.hpp"
 #include "mobilenet/ClassificationModel.hpp"
+#include "rtmdet/RtmDetModel.hpp"
 
 namespace classification_ggml {
 namespace {
@@ -32,6 +34,10 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MegaLoc;
   if (architecture == "bridgedepth")
     return ModelKind::BridgeDepth;
+  if (architecture == "cleanpose")
+    return ModelKind::CleanPose;
+  if (architecture == "rtmdet-ins")
+    return ModelKind::RtmDetIns;
   // The MobileNet loader never reads general.architecture; it takes any file
   // that has its tensors, so the first and the last one identify it.
   if (gguf_find_tensor(gguf.get(), "features.0.0.weight") >= 0 &&
@@ -39,7 +45,9 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MobileNet;
   throw StatusError(
       InvalidArgument,
-      "not a MobileNet, MegaLoc or BridgeDepth GGUF: " + path +
+      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose or RTMDet-Ins-m "
+      "GGUF: " +
+          path +
           (architecture.empty()
                ? std::string()
                : " (general.architecture " + architecture + ")"));
@@ -49,7 +57,8 @@ ModelKind detectKind(const std::string& path) {
 
 ModelFootprint measureFootprint(
     const std::string& path, const std::string& backend,
-    const std::string& backendsDir, int width, int height, int threads) {
+    const std::string& backendsDir, int width, int height, int threads,
+    std::optional<uint32_t> maxInstances) {
   ModelFootprint result;
   result.kind = detectKind(path);
   MeasuredBuffers measured;
@@ -58,6 +67,18 @@ ModelFootprint measureFootprint(
   } else if (result.kind == ModelKind::MegaLoc) {
     measured =
         megaloc::MegaLocModel::measure({path, backendsDir, backend, threads});
+  } else if (result.kind == ModelKind::CleanPose) {
+    measured = cleanpose::CleanPoseModel::measure(
+        {path, backendsDir, backend, threads});
+  } else if (result.kind == ModelKind::RtmDetIns) {
+    if (width <= 0 || height <= 0)
+      throw StatusError(
+          InvalidArgument, "RTMDet-Ins-m: width and height are required");
+    measured = rtmdet::RtmDetModel::measure(
+        {path, backendsDir, backend, threads},
+        static_cast<uint32_t>(width),
+        static_cast<uint32_t>(height),
+        maxInstances.value_or(rtmdet::MAX_INSTANCES));
   } else {
     if (width <= 0 || height <= 0)
       throw StatusError(
