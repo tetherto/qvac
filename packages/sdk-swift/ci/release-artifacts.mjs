@@ -163,17 +163,72 @@ function sourceRelease(version, source, repository) {
   assert.equal(release.draft, false, 'source SDK release must be published')
   return release
 }
+
+// The consumer publishes the merged commit. Its generated Source trailer lives
+// on the reviewed PR head and need not survive a squash or merge commit.
+export function verifyConsumerTag(version, source, request = api) {
+  const consumer = 'tetherto/qvac-sdk-swift'
+  const repo = 'repos/' + consumer
+  const tag = request(repo + '/git/ref/tags/' + version, true)
+  if (tag === null) return false
+  assert.equal(tag.ref, 'refs/tags/' + version, 'unexpected consumer tag')
+  let target = tag.object
+  if (target.type === 'tag') {
+    assert.match(target.sha, /^[0-9a-f]{40}$/)
+    const annotated = request(repo + '/git/tags/' + target.sha)
+    assert.equal(annotated.sha, target.sha)
+    target = annotated.object
+  }
+  assert.equal(target.type, 'commit', 'consumer tag must point to a commit')
+  assert.match(target.sha, /^[0-9a-f]{40}$/)
+  const pulls = request(repo + '/commits/' + target.sha + '/pulls?per_page=100')
+  assert.ok(Array.isArray(pulls) && pulls.length < 100, 'ambiguous consumer PR history')
+  const matches = pulls.filter(
+    (pr) =>
+      pr.state === 'closed' &&
+      pr.merged_at &&
+      pr.merge_commit_sha === target.sha &&
+      pr.base.repo?.full_name === consumer &&
+      pr.base.ref === 'main' &&
+      pr.head.repo?.full_name === consumer &&
+      pr.head.ref === 'release/' + version
+  )
+  assert.equal(matches.length, 1, 'expected one merged release PR for the consumer tag')
+  const head = matches[0].head.sha
+  assert.match(head, /^[0-9a-f]{40}$/)
+  const commit = request(repo + '/commits/' + head)
+  assert.equal(commit.sha, head)
+  assert.equal(typeof commit.commit.message, 'string', 'missing release commit message')
+  const parsed = spawnSync('git', ['interpret-trailers', '--parse'], {
+    input: commit.commit.message,
+    encoding: 'utf8'
+  })
+  assert.equal(parsed.status, 0, 'could not parse release commit trailers')
+  const sources = parsed.stdout.split('\n').filter((line) => /^source\s*:/i.test(line))
+  assert.deepEqual(sources, ['Source: tetherto/qvac@' + source], 'invalid release Source trailer')
+  return true
+}
+
+export function verifyPublishedAssets(directory, version, source, assets, verifyAttestation) {
+  const sums = join(directory, sumsName(version))
+  const archive = join(directory, packageName(version))
+  // Authenticate the list before trusting any native filename or digest in it.
+  verifyAttestation(sums)
+  verifyAttestation(archive)
+  const files = checksumEntries(readFileSync(sums, 'utf8'))
+  files[sumsName(version)] = digest(sums)
+  assert.deepEqual(
+    planPublication({ version, source, files }, assets),
+    [],
+    'published Swift assets are incomplete'
+  )
+  assert.equal(digest(archive), files[packageName(version)], 'published package checksum mismatch')
+}
+
 function check(version, source, repository) {
   const release = sourceRelease(version, source, repository)
   const assets = release.assets.filter((asset) => relevant(asset.name))
-  const consumerTag = api(`repos/tetherto/qvac-sdk-swift/git/ref/tags/${version}`, true)
-  if (consumerTag) {
-    const commit = api(`repos/tetherto/qvac-sdk-swift/commits/${version}`)
-    assert.ok(
-      commit.commit.message.split('\n').includes(`Source: ${repository}@${source}`),
-      'Swift version was published from a different source'
-    )
-  }
+  const consumerTag = verifyConsumerTag(version, source)
   let complete = false
   if (
     assets.some((asset) => asset.name === packageName(version)) &&
@@ -194,31 +249,20 @@ function check(version, source, repository) {
         '--pattern',
         sumsName(version)
       ])
-      const files = checksumEntries(readFileSync(join(directory, sumsName(version)), 'utf8'))
-      files[sumsName(version)] = digest(join(directory, sumsName(version)))
-      const manifest = { version, source, files }
-      assert.deepEqual(
-        planPublication(manifest, assets),
-        [],
-        'published Swift assets are incomplete'
+      verifyPublishedAssets(directory, version, source, assets, (file) =>
+        gh([
+          'attestation',
+          'verify',
+          file,
+          '--repo',
+          repository,
+          '--signer-workflow',
+          `${repository}/.github/workflows/publish-swift.yml`,
+          '--source-digest',
+          source,
+          '--deny-self-hosted-runners'
+        ])
       )
-      assert.equal(
-        digest(join(directory, packageName(version))),
-        files[packageName(version)],
-        'published package checksum mismatch'
-      )
-      gh([
-        'attestation',
-        'verify',
-        join(directory, packageName(version)),
-        '--repo',
-        repository,
-        '--signer-workflow',
-        `${repository}/.github/workflows/publish-swift.yml`,
-        '--source-digest',
-        source,
-        '--deny-self-hosted-runners'
-      ])
       complete = true
     } finally {
       rmSync(directory, { recursive: true, force: true })

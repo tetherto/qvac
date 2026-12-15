@@ -1,7 +1,7 @@
 name: Publish SDK Swift
 
 # Build and test without publication credentials. Only an approved publisher can
-# attach this run's verified files and attest the package on sdk-v<version>.
+# attest the package and checksum list and attach the verified release files.
 # Run from that SDK tag: the consumer repository verifies its exact source SHA.
 on:
   workflow_dispatch:
@@ -28,6 +28,7 @@ jobs:
   build:
     name: Build and test the Swift package
     runs-on: macos-26
+    # Build seven native worker profiles, then link them on iOS and macOS.
     timeout-minutes: 120
     permissions:
       contents: read
@@ -165,7 +166,9 @@ jobs:
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/swift-release/qvac-sdk-swift-${{ inputs.version }}.zip
+          subject-path: |
+            ${{ runner.temp }}/swift-release/qvac-sdk-swift-${{ inputs.version }}.zip
+            ${{ runner.temp }}/swift-release/qvac-sdk-swift-${{ inputs.version }}-SHA256SUMS
 
       - name: Attach only missing, verified public assets
         env:

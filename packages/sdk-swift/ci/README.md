@@ -11,9 +11,9 @@ used by the local consumer.
 Only after that test passes does the build upload a workflow artifact. The
 separate publisher requires approval of the `swift` environment. It checks
 the artifact's ID, run, source and digest, verifies all files and existing
-public assets, attests the final package, then attaches the files to the source
-release. The publisher installs no dependencies and never extracts or executes
-the package. This prepares source assets; the consumer repository's reviewed PR,
+public assets, attests the final package and checksum list together, then
+attaches the files to the source release. The publisher installs no dependencies
+and never extracts or executes the package. The consumer repository's reviewed PR,
 second dispatch and manual publication remain separate.
 
 ## Refresh reviewed dependencies
@@ -32,9 +32,14 @@ dependency change, from the repository root:
 npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh
 ```
 
-Refresh reads package metadata and writes the lock; it does not build or publish.
-Release-time installation refuses manifest drift or unlocked downloads. Review
-the generated manifest and lock, including the native package versions.
+Refresh reads package metadata and writes the lock without building or publishing.
+Review the generated manifest and lock, including the native package versions.
+The SDK's `verify:deps` target and Swift release trains compare the committed
+lock with the committed SDK and inference manifests before publishing or tagging.
+To check a local commit offline, use
+`node packages/sdk-swift/ci/release-dependencies.mjs check`. This reads `HEAD`
+because CI installs can rewrite working copies of the manifests. Release-time
+installation also checks the files on disk.
 
 The consumer uses the revisions in `../Package.resolved` as direct requirements,
 checks the complete resolved graph against those pins, and disables automatic
@@ -53,9 +58,12 @@ Unexpected, duplicate or mismatched assets stop publication before another file
 is uploaded. Do not delete assets, rebuild over a partially published version,
 or grant a tag bypass to repair a failed run.
 
-A complete existing set is skipped only after its checksums, source commit and
-build attestation verify. An SDK tag cut before these workflow changes still
-uses its original workflow; merging a change does not rewrite an existing tag.
+A retry verifies the source and signer of both the package ZIP and checksum
+list before trusting the native asset digests. If the consumer tag exists,
+it must point to the merged commit of the same-repository `release/<version>`
+PR into `main`. Its original PR head must have exactly one matching `Source`
+trailer. The merge message need not carry that trailer. An SDK tag cut before
+these workflow changes still uses its original workflow.
 
 Reusable callers must grant `actions: read` for artifact metadata verification,
 as well as the publisher's `contents: write`, `id-token: write` and

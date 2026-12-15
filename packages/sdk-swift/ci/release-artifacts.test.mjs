@@ -9,6 +9,83 @@ import { fileURLToPath } from 'node:url'
 
 const version = '1.2.3'
 const source = 'a'.repeat(40)
+const consumer = 'tetherto/qvac-sdk-swift'
+const merged = 'b'.repeat(40)
+const head = 'c'.repeat(40)
+const trailer = `Source: tetherto/qvac@${source}`
+
+test('consumer tag identifies the merged release PR and its original head trailer', async () => {
+  const { verifyConsumerTag } = await import('./release-artifacts.mjs')
+  const pull = {
+    state: 'closed',
+    merged_at: '2026-01-01T00:00:00Z',
+    merge_commit_sha: merged,
+    base: { ref: 'main', repo: { full_name: consumer } },
+    head: { ref: 'release/' + version, sha: head, repo: { full_name: consumer } }
+  }
+  const tag = { type: 'tag', sha: 'd'.repeat(40) }
+  const commit = { type: 'commit', sha: merged }
+  const check = (pulls, message, object = tag) =>
+    verifyConsumerTag(version, source, (path) => {
+      assert.ok(path.startsWith('repos/' + consumer + '/'))
+      const route = path.slice(('repos/' + consumer + '/').length)
+      if (route === 'git/ref/tags/' + version) return { ref: 'refs/tags/' + version, object }
+      if (route === 'git/tags/' + tag.sha) return { sha: tag.sha, object: commit }
+      if (route === 'commits/' + merged + '/pulls?per_page=100') return pulls
+      if (route === 'commits/' + head) return { sha: head, commit: { message } }
+      assert.fail('unexpected route: ' + route)
+    })
+  const valid = 'Release 1.2.3\n\n' + trailer
+  check([pull], valid)
+  check([pull], valid, commit)
+  assert.throws(() => check([], valid), /merged release PR/)
+  assert.throws(() => check([pull, pull], valid), /merged release PR/)
+  assert.throws(() => check([{ ...pull, merge_commit_sha: head }], valid), /merged release PR/)
+  assert.throws(() => check([{ ...pull, merged_at: null }], valid), /merged release PR/)
+  assert.throws(() => check([pull], valid + '\n\nBody only'), /Source trailer/)
+  assert.throws(() => check([pull], valid + '\nSource: wrong'), /Source trailer/)
+  assert.throws(() => check([pull], valid + '\n' + trailer), /Source trailer/)
+})
+
+test('a changed native asset and matching replacement checksum list cannot pass a retry', async () => {
+  const { verifyPublishedAssets } = await import('./release-artifacts.mjs')
+  const directory = mkdtempSync(join(tmpdir(), 'swift-retry-'))
+  try {
+    const { names, manifest } = artifacts(directory)
+    const sums = names.at(-1)
+    const signed = { ...manifest.files }
+    const verified = []
+    const verify = (file) => {
+      const name = names.find((name) => file === join(directory, name))
+      assert.ok(name)
+      assert.equal(
+        createHash('sha256').update(readFileSync(file)).digest('hex'),
+        signed[name],
+        'unattested content'
+      )
+      verified.push(name)
+    }
+    const retry = () =>
+      verifyPublishedAssets(
+        directory,
+        version,
+        source,
+        names.map((name) => ({ name, digest: 'sha256:' + manifest.files[name] })),
+        verify
+      )
+    retry()
+    assert.deepEqual(new Set(verified), new Set(names.slice(-2)))
+    const changed = 'f'.repeat(64)
+    const list = readFileSync(join(directory, sums), 'utf8').replace(manifest.files[names[0]], changed)
+    writeFileSync(join(directory, sums), list)
+    manifest.files[names[0]] = changed
+    manifest.files[sums] = createHash('sha256').update(list).digest('hex')
+    assert.throws(retry, /unattested content/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 function artifacts(dir) {
   const names = ['All', 'Assistant', 'LLM', 'Speech', 'Vision', 'Media', 'Robotics'].map(
     (name) => `QvacWorker${name}.xcframework.zip`

@@ -81,7 +81,8 @@
         "parallel": false,
         "commands": [
           "node --test .github/scripts/test/shared-runtime-libs.test.mjs",
-          "node packages/sdk/ci/verify-deps.mjs"
+          "node packages/sdk/ci/verify-deps.mjs",
+          "node packages/sdk-swift/ci/release-dependencies.mjs check"
         ]
       }
     },

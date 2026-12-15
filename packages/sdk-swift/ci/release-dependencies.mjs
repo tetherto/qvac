@@ -69,11 +69,11 @@ export function linkEsbuildBinaries(directory, lock) {
   }
 }
 
-export function validateReleaseLock(directory, manifest, lock) {
+export function validateReleaseLock(directory, manifest, lock, readManifest = read) {
   assert.equal(lock.lockfileVersion, 3, 'release lock must use lockfileVersion 3')
   assert.equal(
     canonical(manifest.overrides || {}),
-    canonical(releaseOverrides(read(join(directory, 'packages/sdk/package.json')))),
+    canonical(releaseOverrides(readManifest(join(directory, 'packages/sdk/package.json')))),
     'release override manifest drift; refresh the lock'
   )
   for (const field of ['name', 'version', 'dependencies', 'workspaces']) {
@@ -84,7 +84,7 @@ export function validateReleaseLock(directory, manifest, lock) {
     )
   }
   for (const workspace of workspaces) {
-    const source = read(join(directory, workspace, 'package.json'))
+    const source = readManifest(join(directory, workspace, 'package.json'))
     const pinned = lock.packages[workspace]
     assert.ok(pinned, 'missing release workspace')
     for (const field of fields) {
@@ -235,8 +235,28 @@ async function refresh() {
   }
 }
 
+// CI's workspace, published and train installs rewrite package.json before
+// verify:deps. Compare the four files from the same checked-out commit.
+function checkCommittedLock() {
+  const committed = (path) =>
+    JSON.parse(
+      execFileSync('git', ['show', 'HEAD:' + relative(root, path).replaceAll('\\', '/')], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024
+      })
+    )
+  validateReleaseLock(
+    root,
+    committed(join(here, 'release-dependencies/package.json')),
+    committed(join(here, 'release-dependencies/package-lock.json')),
+    committed
+  )
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === 'refresh') await refresh()
+  else if (process.argv[2] === 'check') checkCommittedLock()
   else if (process.argv[2] === 'install') {
     const manifest = read(join(here, 'release-dependencies/package.json'))
     const lock = read(join(here, 'release-dependencies/package-lock.json'))
@@ -248,5 +268,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // platform downloads remain disabled. No dependency resolution occurs here.
     npm(['ci', '--install-strategy=nested', '--force', '--omit=optional'], root)
     linkEsbuildBinaries(root, lock)
-  } else throw new Error('usage: release-dependencies.mjs refresh | install')
+  } else throw new Error('usage: release-dependencies.mjs check | refresh | install')
 }

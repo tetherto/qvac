@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+test('the checked-in release lock matches both real workspace manifests', async () => {
+  const { validateReleaseLock } = await import('./release-dependencies.mjs')
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  const read = (name) =>
+    JSON.parse(readFileSync(new URL('./release-dependencies/' + name, import.meta.url), 'utf8'))
+  const manifest = read('package.json')
+  const lock = read('package-lock.json')
+  validateReleaseLock(root, manifest, lock)
+  for (const workspace of ['packages/sdk', 'packages/inference']) {
+    const stale = structuredClone(lock)
+    stale.packages[workspace].version += '-stale'
+    assert.throws(() => validateReleaseLock(root, manifest, stale), /manifest drift.*version/)
+  }
+})
 
 test('each locked esbuild gets its own matching binaries without running install scripts', async () => {
   const { linkEsbuildBinaries } = await import('./release-dependencies.mjs')
