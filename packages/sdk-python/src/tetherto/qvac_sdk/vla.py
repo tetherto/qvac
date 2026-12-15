@@ -61,6 +61,7 @@ def _require_numpy() -> Any:
 class VlaHparams(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
+    architecture: str | None = None
     chunk_size: int = Field(alias="chunkSize", ge=0)
     action_dim: int = Field(alias="actionDim", ge=0)
     max_action_dim: int = Field(alias="maxActionDim", ge=0)

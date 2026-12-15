@@ -62,6 +62,10 @@ struct GenerationParams {
   // Whether one response may carry more than one tool call. Render-time like
   // `tool_choice`, so also absent from `hasOverrides()`.
   std::optional<bool> parallel_tool_calls;
+  // Render-time: leave the trailing assistant message open and continue it.
+  std::optional<bool> continue_final_message;
+  // Per-token log-probabilities; not a sampler setting.
+  std::optional<int> top_logprobs;
 
   // Reports overrides that need `applyGenerationParamsToContext` (sampler /
   // common_params rebuild). `tool_choice` is excluded because it
@@ -80,7 +84,8 @@ inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
       .toolChoice = p.tool_choice,
       .parallelToolCalls = p.parallel_tool_calls,
       .reasoningEffort = p.reasoning_effort,
-      .jsonSchema = p.json_schema};
+      .jsonSchema = p.json_schema,
+      .continueFinalMessage = p.continue_final_message.value_or(false)};
 }
 
 struct CommonSamplerDeleter {
@@ -263,6 +268,17 @@ public:
   virtual common_params& getParams() = 0;
 
   /**
+   * Whether backend samplers were handed to the llama context when it was
+   * created, which keeps only a sampler's output instead of each step's raw
+   * logits. Read once at construction: `getParams().sampling.backend_sampling`
+   * is cleared in place by fabric's `common_sampler_init` while the samplers
+   * stay attached. Fabric can still decline a sampler (tensor split, or a chain
+   * it cannot offload), so this errs towards true. Meaningful on the context
+   * that owns the llama context; per-sequence drivers report false.
+   */
+  [[nodiscard]] virtual bool samplesOnBackend() const = 0;
+
+  /**
    * Speculative decoding state shared by every sequence of this context;
    * null when speculative decoding is off.
    */
@@ -383,6 +399,13 @@ public:
    */
   virtual void setRenderOverrides(RenderOverrides overrides) {
     (void)overrides;
+  }
+
+  /// Reports the top @p topK log-probabilities of each sampled token to
+  /// @p callback; 0 turns it off. Set and cleared like the render overrides.
+  virtual void setTokenLogprobs(int topK, TokenLogprobsCallback callback) {
+    (void)topK;
+    (void)callback;
   }
 
   /**
