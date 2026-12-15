@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -45,6 +46,39 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WorkerRpcTest {
+    @Test
+    fun aHandshakeRefusalSurvivesEofBeforeTheWriteResumes(): Unit = runBlocking {
+        val request = CompletableDeferred<Message.Request>()
+        val eof = CompletableDeferred<Unit>()
+        val refusal = buildJsonObject {
+            put("type", "error")
+            put("name", "SESSION_TOKEN_REJECTED")
+            put("code", 53628)
+            put("message", "The session token is unknown, expired or already used")
+        }
+        val rpc = WorkerRpc(
+            data = flow {
+                val response = Message.Response(request.await().id, 0u, refusal.toString().encodeToByteArray(), null)
+                val frame = Messages.encode(response)
+                emit(frame.copyOfRange(0, 3))
+                emit(frame.copyOfRange(3, frame.size))
+                eof.complete(Unit)
+            },
+            send = { bytes ->
+                request.complete(assertIs<Message.Request>(Messages.decode(bytes).message))
+                // Simulate a socket write that resumes after the reader sees EOF.
+                withTimeout(5_000) { eof.await() }
+                delay(100)
+            },
+        )
+        try {
+            val reply = withTimeout(5_000) { rpc.handshakeCall(buildJsonObject { put("type", ENDPOINT_HELLO) }) }
+            assertIs<QvacKnownException.ServerSessionTokenRejected>(QvacException.from(reply))
+        } finally {
+            rpc.close()
+        }
+    }
+
     @Test
     fun exchangesJsonWithTheWorker() = runBlocking {
         withWorkerSocket { transport, worker ->
