@@ -77,8 +77,8 @@ struct SpeculativeConfig {
 /// value, both spellings of one key, draft options without a type,
 /// `draft-dflash`, `draft-dspark` or `auto` without `spec-draft-model`, a
 /// `spec-draft-model` that is not an absolute local path, or one without a
-/// type, `spec-draft-n-short` with a type other than `draft-dflash` or
-/// `auto`, or a nonzero `spec-draft-n-short` below `spec-draft-n-min`.
+/// type, a nonzero `spec-draft-n-short` with a type other than
+/// `draft-dflash` or `auto`, or one below `spec-draft-n-min`.
 SpeculativeConfig
 parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config);
 
@@ -102,7 +102,8 @@ common_speculative_type detectSpeculativeType(const std::string& path);
 /// (`common_speculative_set_default_n_max`: 5 for `draft-dflash`, 3
 /// otherwise); throws `std::invalid_argument` when `spec-draft-n-min`
 /// exceeds it, and when a nonzero `spec-draft-n-short` is below
-/// `spec-draft-n-min`. A draft
+/// `spec-draft-n-min` or the resolved type (including the one `auto`
+/// detects) is not `draft-dflash`. A draft
 /// model (DFlash or an external MTP head) is placed like the target model
 /// (its GPU layers and devices), since the addon has no separate options for
 /// it. `n_max` is
@@ -219,9 +220,9 @@ public:
   /// context cannot remove sequence tails at all or the speculative state
   /// fails to initialize: llama-server keeps serving without speculation in
   /// both cases. Throws when the draft model or context cannot be created,
-  /// which llama-server treats as a load failure, and when the speculative
-  /// state fails to initialize with `spec-draft-n-short` set, as fabric does
-  /// for a draft that is not a lattice drafter.
+  /// which llama-server treats as a load failure, and, with
+  /// `spec-draft-n-short` set, when the speculative state fails to initialize
+  /// for any reason, such as a draft that is not a lattice drafter.
   static std::unique_ptr<SpeculativeRuntime>
   create(common_params& params, llama_model* modelTgt, llama_context* ctxTgt);
 

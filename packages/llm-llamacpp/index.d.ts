@@ -297,10 +297,12 @@ declare namespace LlmLlamacpp {
          * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
          * projectors, for images of 256 or more patches. `''`, `'true'`,
          * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
-         * `'disabled'` or `'0'` (default) keeps it off; `no-coreml-ffn-vision`
-         * is accepted too. Other encoders and builds keep the normal FFN. The
+         * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+         * vision encoders and builds keep the normal FFN, with a warning. The
          * compiled programs go to `coreml-ffn-cache`. Also accepted as
-         * `coreml_ffn_vision`.
+         * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+         * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+         * supplying more than one spelling is an error.
          */
         "coreml-ffn-vision"?: string;
         /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
@@ -470,9 +472,11 @@ declare namespace LlmLlamacpp {
          * the full draft's expected accepted tokens pay for
          * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
          * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
-         * 64. Greedy drafts only. A nonzero value with another type, or with a
-         * draft that is not a lattice drafter, fails the load with
-         * `InvalidArgument`. Also accepted as `spec-draft-n-short`.
+         * 64. Greedy drafts only. A nonzero value fails the load with
+         * `InvalidArgument` when the type, including the one `'auto'` detects,
+         * is not `'draft-dflash'` (`assessFit` rejects it too), and when the
+         * draft speculation cannot be set up for any reason, such as a draft
+         * that is not a lattice drafter. Also accepted as `spec-draft-n-short`.
          */
         spec_draft_n_short?: NumericLike;
         /**

@@ -773,6 +773,43 @@ TEST(SpeculativeAutoTest, DetectedDsparkKeepsTheGenericDefault) {
       params.speculative.draft.n_max, common_params_speculative_draft{}.n_max);
 }
 
+TEST(SpeculativeAutoTest, NShortNeedsADetectedLatticeType) {
+  const std::string mtpPath = writeGguf(
+      "auto-mtp-n-short.gguf", [](gguf_context* ctx, ggml_context* m) {
+        gguf_set_val_str(ctx, "general.architecture", "qwen35");
+        gguf_set_val_u32(ctx, "qwen35.block_count", 3);
+        addTensor(ctx, m, "blk.2.nextn.eh_proj.weight");
+      });
+  const std::string dflashPath = writeGguf(
+      "auto-dflash-n-short.gguf", [](gguf_context* ctx, ggml_context*) {
+        gguf_set_val_str(ctx, "general.architecture", "dflash");
+      });
+  common_params mtp;
+  EXPECT_THROW(
+      applySpeculativeConfig(
+          SpeculativeConfig{
+              .autoDetect = true, .draftNShort = 2, .draftModelPath = mtpPath},
+          mtp),
+      std::invalid_argument);
+  EXPECT_EQ(mtp.speculative.types[0], COMMON_SPECULATIVE_TYPE_NONE);
+  // 0 is off, so any detected type takes it.
+  common_params mtpOff;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .autoDetect = true, .draftNShort = 0, .draftModelPath = mtpPath},
+      mtpOff);
+  EXPECT_EQ(mtpOff.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_MTP);
+  common_params dflash;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .autoDetect = true, .draftNShort = 2, .draftModelPath = dflashPath},
+      dflash);
+  std::filesystem::remove(mtpPath);
+  std::filesystem::remove(dflashPath);
+  EXPECT_EQ(dflash.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
+  EXPECT_EQ(dflash.speculative.draft.n_short, 2);
+}
+
 TEST(SpeculativeAutoTest, NoTypeFailsTheLoadInsteadOfAborting) {
   // A plain model has nothing to draft with.
   EXPECT_EQ(

@@ -56,6 +56,12 @@ float parsePositive(const std::string& raw, const std::string& option) {
 constexpr const char* SPEC_TYPES_WITH_DRAFT =
     "\"draft-mtp\", \"draft-dflash\", \"draft-dspark\" or \"auto\"";
 
+// Only the DFlash family walks a lattice: fabric rejects n-short for the
+// other types when it initializes them.
+constexpr const char* N_SHORT_NEEDS_A_LATTICE_TYPE =
+    "spec-draft-n-short requires spec-type \"draft-dflash\" or \"auto\" with a "
+    "lattice draft (DFlash2, DSpine or LiliCorr)";
+
 bool hasType(
     const common_params_speculative& params, common_speculative_type type) {
   for (const auto candidate : params.types) {
@@ -189,13 +195,10 @@ parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
         std::string("spec-draft-* options require spec-type ") +
         SPEC_TYPES_WITH_DRAFT);
   }
-  // Only the DFlash family walks a lattice: fabric rejects n-short for the
-  // other types when it initializes them.
+  // `auto` is checked once applySpeculativeConfig detects its type.
   if (result.draftNShort.value_or(0) > 0 && !result.autoDetect &&
       result.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
-    throw std::invalid_argument(
-        "spec-draft-n-short requires spec-type \"draft-dflash\" or \"auto\" "
-        "with a lattice draft (DFlash2, DSpine or LiliCorr)");
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
   }
   // A step cut to n-short drafts below n-min would be discarded.
   if (result.draftNShort.value_or(0) > 0 &&
@@ -257,6 +260,12 @@ void applySpeculativeConfig(
             "[Speculative] spec-type \"auto\" detected \"%s\" from '%s'\n",
             common_speculative_type_to_str(config.type).c_str(),
             config.draftModelPath.c_str()));
+  }
+  // `auto` may detect draft-mtp; checked before params change, so assessFit
+  // rejects what the load would.
+  if (config.draftNShort.value_or(0) > 0 &&
+      config.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
   }
   params.speculative.types = {config.type};
   if (config.draftNMax.has_value()) {
@@ -499,11 +508,11 @@ std::unique_ptr<SpeculativeRuntime> SpeculativeRuntime::create(
         params.speculative, static_cast<uint32_t>(params.n_parallel)));
   } catch (const std::exception& e) {
     // fabric rejects spec-draft-n-short for a draft that is not a lattice
-    // drafter only here, once it knows the draft; running without speculation
-    // would hide the misconfiguration.
+    // drafter only here, once it knows the draft. With n-short set, any
+    // failure here fails the load: running without speculation would hide a
+    // misconfiguration.
     if (params.speculative.draft.n_short > 0) {
-      params.speculative.draft.ctx_tgt = nullptr;
-      params.speculative.draft.ctx_dft = nullptr;
+      disable();
       throw qvac_errors::StatusError(
           ADDON_ID,
           qvac_errors::general_error::toString(

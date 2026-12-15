@@ -2172,6 +2172,7 @@ TEST_F(LoadFitNormalizationTest, CoremlFfnVisionIsReadByTheAddon) {
           {{"coreml-ffn-vision", "false"}, false},
           {{"no-coreml-ffn-vision", ""}, false},
           {{"no-coreml-ffn-vision", "0"}, true},
+          {{"no_coreml_ffn_vision", "true"}, false},
   };
   for (const auto& [entry, expected] : cases) {
     auto config = baseConfig();
