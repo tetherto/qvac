@@ -132,7 +132,8 @@ public:
   // `formatCaptions`, each segment's text then gets caption-mode timestamp
   // tags from its session-clock times, so the embedded and structured
   // timestamps agree. With `omitSegmentTimes` (no_timestamps), segment times
-  // stay as the model left them, 0; token times are still rebased.
+  // stay as the model left them, 0, and no caption tags are added; token
+  // times are still rebased.
   static void rebaseSliceTranscripts(
       std::vector<Transcript>& transcripts, double sliceOffsetS,
       std::size_t& nextId, const std::vector<SliceGap>& gaps = {},

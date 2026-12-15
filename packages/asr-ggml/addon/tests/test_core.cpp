@@ -1947,3 +1947,22 @@ TEST(WhisperStreamingTimeline, OmittedSegmentTimesStayZero) {
   EXPECT_FLOAT_EQ((*slice[0].tokens)[0].end, 11.0F);
   EXPECT_EQ(slice[0].id, 0U);
 }
+
+// With no_timestamps there are no segment times for caption mode to put in
+// the text, so a streaming segment keeps its text untagged.
+TEST(WhisperStreamingTimeline, OmittedSegmentTimesSkipCaptionTags) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::Transcript;
+
+  std::vector<Transcript> slice(1);
+  slice[0].text = "hello";
+  slice[0].start = 0.0F;
+  slice[0].end = 0.0F;
+  std::size_t nextId = 0;
+  StreamingProcessor::rebaseSliceTranscripts(
+      slice, 10.0, nextId, {}, true, true);
+
+  EXPECT_EQ(slice[0].text, "hello");
+  EXPECT_FLOAT_EQ(slice[0].start, 0.0F);
+  EXPECT_FLOAT_EQ(slice[0].end, 0.0F);
+}

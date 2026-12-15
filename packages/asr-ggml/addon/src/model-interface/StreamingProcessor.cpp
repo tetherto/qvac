@@ -139,7 +139,7 @@ void StreamingProcessor::rebaseSliceTranscripts(
       }
     }
     transcript.id = nextId++;
-    if (formatCaptions) {
+    if (formatCaptions && !omitSegmentTimes) {
       WhisperModel::formatCaptionOutput(transcript);
     }
   }

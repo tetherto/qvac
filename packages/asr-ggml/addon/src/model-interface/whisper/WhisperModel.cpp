@@ -528,7 +528,7 @@ static void onNewSegment(
             std::to_string(transcript.end) + "s] " + transcript.text);
 
     if (whisper->isCaptionModeEnabled() &&
-        !whisper->isCaptionFormattingDeferred()) {
+        !whisper->isCaptionFormattingDeferred() && !omitTimestamps) {
       WhisperModel::formatCaptionOutput(transcript);
     }
 

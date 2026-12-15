@@ -133,6 +133,24 @@ TEST_F(WhisperSegmentFieldsTest, TdrzReportsSpeakerTurnPerSegment) {
   }
 }
 
+// Caption mode puts the segment times in the text. With no_timestamps there
+// are no times to show, so the text is left untagged.
+TEST_F(WhisperSegmentFieldsTest, NoTimestampsSkipsCaptionTags) {
+  config_.miscConfig["caption_enabled"] = true;
+  const auto captioned = transcribe();
+  ASSERT_FALSE(captioned.empty());
+  EXPECT_EQ(captioned[0].text.rfind("<|", 0), 0U) << captioned[0].text;
+
+  config_.whisperMainCfg["no_timestamps"] = true;
+  const auto segments = transcribe();
+  ASSERT_FALSE(segments.empty());
+  for (const auto& segment : segments) {
+    EXPECT_EQ(segment.text.find("<|"), std::string::npos) << segment.text;
+    EXPECT_FLOAT_EQ(segment.start, 0.0F);
+    EXPECT_FLOAT_EQ(segment.end, 0.0F);
+  }
+}
+
 namespace {
 const std::filesystem::path LONG_EN_RAW =
     "../../../examples/samples/LastQuestion_long_EN.raw";
