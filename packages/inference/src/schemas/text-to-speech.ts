@@ -1149,7 +1149,7 @@ const ttsSpeechFieldsShape = {
   messages: z
     .array(
       z
-        .object({
+        .strictObject({
           role: z.enum(['system', 'user', 'assistant']),
           text: z.string().min(1).optional(),
           audio: ttsSpeechPcmSchema.optional(),
@@ -1867,7 +1867,7 @@ function refineTtsRequest(
 export const ttsClientParamsSchema = z.object(ttsClientParamsShape).superRefine(refineTtsRequest)
 
 export const ttsRequestSchema = z
-  .object({
+  .strictObject({
     ...ttsClientParamsShape,
     type: z.literal('textToSpeech')
   })
@@ -2095,7 +2095,7 @@ function refineTextToSpeechStreamRequest(
 }
 
 export const textToSpeechStreamRequestSchema = z
-  .object({
+  .strictObject({
     ...textToSpeechStreamRequestBaseShape,
     type: z.literal('textToSpeechStream')
   })

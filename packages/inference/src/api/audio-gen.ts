@@ -21,11 +21,8 @@ import {
   type AudioUnderstandClientParams,
   type AudioUnderstandRequest,
   type AudioUnderstandResult,
-  type InferenceBackendDiagnostics,
-  type LegacyAudioGenParams,
-  renameLegacyAudioGenParams
+  type InferenceBackendDiagnostics
 } from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { stream } from '@/dispatch'
 import { parseClientInput } from '@/api/parse-input'
 import { generateRandomRequestId } from '@/runtime/request-id'
@@ -130,11 +127,8 @@ function concatenateChunks(chunks: Uint8Array[]) {
  * const { pcm, sampleRate, channels, bitsPerSample } = await audio;
  * ```
  */
-export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): AudioGenResult {
-  const parsed = parseClientInput(
-    audioGenClientParamsSchema,
-    renameLegacyAudioGenParams(params, warnLegacyKey)
-  )
+export function audioGen(params: AudioGenClientParams): AudioGenResult {
+  const parsed = parseClientInput(audioGenClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioGenStreamRequest = {
     ...parsed,
@@ -171,11 +165,8 @@ export function audioGen(params: AudioGenClientParams & LegacyAudioGenParams): A
  * const { pcm, sampleRate, channels, bitsPerSample } = await run.audio;
  * ```
  */
-export function audioEdit(params: AudioEditClientParams & LegacyAudioGenParams): AudioGenResult {
-  const parsed = parseClientInput(
-    audioEditClientParamsSchema,
-    renameLegacyAudioGenParams(params, warnLegacyKey)
-  )
+export function audioEdit(params: AudioEditClientParams): AudioGenResult {
+  const parsed = parseClientInput(audioEditClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioEditStreamRequest = {
     ...parsed,

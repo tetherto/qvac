@@ -148,7 +148,7 @@ export const vlaActions = z.object({
   actions: z
     .array(z.array(z.number()))
     .describe('`chunk_size` rows of `action_dim` values, in execution order.'),
-  stats: z.looseObject({}).describe("The addon's per-stage timings, verbatim.")
+  stats: z.looseObject({}).describe("The SDK's per-stage timings, verbatim.")
 })
 
 export const VLA_FIELD_CODES: Record<string, string> = {

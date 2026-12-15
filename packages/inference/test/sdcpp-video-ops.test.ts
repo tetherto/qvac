@@ -991,3 +991,57 @@ test('video outputs allow an immediate next generation on the same model', async
     await close()
   }
 })
+
+test('videoStream accepts a session request with a deadline on LTX and non-LTX models', async (t) => {
+  const [
+    { diffusionPlugin },
+    { registerPlugin },
+    { stream, close },
+    { useTestCacheDir },
+    { openSession, closeSession }
+  ] = await Promise.all([
+    import('@/plugins/builtin/sdcpp-generation/plugin'),
+    import('@/plugins'),
+    import('@/dispatch'),
+    import('./fixtures/test-cache'),
+    import('@/runtime/session-registry')
+  ])
+  useTestCacheDir()
+  registerPlugin(diffusionPlugin)
+  const sessionId = makeId('video-session')
+  openSession(sessionId)
+  try {
+    for (const isLtx of [true, false]) {
+      await withRegisteredVideoModel(
+        async () => ({
+          iterate: async function* () {
+            yield new Uint8Array([82, 73, 70, 70])
+          }
+        }),
+        async (modelId) => {
+          const frames: unknown[] = []
+          for await (const frame of stream({
+            type: 'videoStream',
+            modelId,
+            mode: 'txt2vid',
+            prompt: 'A running fox.',
+            width: 512,
+            height: 512,
+            videoFrames: isLtx ? 9 : 5,
+            requestId: makeId('video-request'),
+            sessionId,
+            deadline: { runMs: 60_000 }
+          })) {
+            frames.push(frame)
+          }
+          t.ok(frames.length > 0, `${isLtx ? 'LTX' : 'non-LTX'} video runs`)
+        },
+        async () => {},
+        isLtx
+      )
+    }
+  } finally {
+    closeSession(sessionId)
+    await close()
+  }
+})

@@ -3,6 +3,7 @@ import { send } from '@/client/rpc/rpc-client'
 import {
   calcTokensParamsSchema,
   calcTokensResponseSchema,
+  withWireToolCalls,
   type CalcTokensParams,
   type RPCOptions,
   type Tool
@@ -54,6 +55,7 @@ export async function createCalcTokensCall(
   const tools = params.tools ? validateTools(params.tools).tools : undefined
   const input = parseClientInput(calcTokensParamsSchema, {
     ...params,
+    ...(params.history && { history: params.history.map(withWireToolCalls) }),
     ...(tools !== undefined && { tools })
   })
   const response = await sendRequest({ ...input, type: 'calcTokens' }, options)
