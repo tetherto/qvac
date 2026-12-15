@@ -10,7 +10,7 @@ QVAC SDK 0.27.0 lets processes of one user share a single runtime, each through 
 
 ### Every addon runs on fabric 0.38
 
-0.26 shipped the fabric 0.36 addon set. This release moves every fabric addon to `@qvac/fabric` `^0.38.0`. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves to protocol 122: a remote `@qvac/ggml-rpc-server` host must run 0.15.0 or newer to serve this client.
+0.26 shipped the fabric 0.36 addon set. This release moves every fabric addon to `@qvac/fabric` `^0.38.0`. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves to protocol 122: a remote `@qvac/ggml-rpc-server` host must run a 0.15.x release to serve this client. 0.16.0 is built on fabric 0.39 and speaks protocol 123, so it cannot serve this release.
 
 | Addon                       | 0.26.0    | 0.27.0    |
 | --------------------------- | --------- | --------- |
