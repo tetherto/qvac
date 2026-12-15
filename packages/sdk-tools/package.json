@@ -1,6 +1,6 @@
 {
   "name": "@qvac/sdk-tools",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "QVAC SDK command-line tools: OpenAI-compatible HTTP server, worker bundler, model fit, storage cleanup, doctor, configure and verify",
   "author": "Tether",
   "license": "Apache-2.0",
@@ -62,7 +62,7 @@
     "@fastify/websocket": "^11.3.7",
     "@inquirer/prompts": "^8.5.2",
     "@qvac/rag": "^0.11.0 || ^0.12.0 || ^0.13.0 || ^0.14.0",
-    "@qvac/sdk": "^0.26.0",
+    "@qvac/sdk": "^0.27.0",
     "close-with-grace": "^2.1.0",
     "commander": "^14.0.3",
     "corestore": "^7.11.0",

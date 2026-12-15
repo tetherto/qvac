@@ -1,6 +1,6 @@
 {
   "name": "@qvac/inference",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "Bare-only in-process core of the QVAC SDK. Runs inference directly on the Bare runtime with explicit plugin assembly and no RPC, worker, or subprocess layer.",
   "license": "Apache-2.0",
   "repository": {
@@ -160,6 +160,10 @@
     "./ggml-stereo-depth/plugin": {
       "types": "./dist/plugins/builtin/ggml-stereo-depth/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-stereo-depth/plugin.js"
+    },
+    "./ggml-object-pose/plugin": {
+      "types": "./dist/plugins/builtin/ggml-object-pose/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-object-pose/plugin.js"
     },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
