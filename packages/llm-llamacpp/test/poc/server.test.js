@@ -12,7 +12,7 @@ if (!modelPath) throw new Error('Pass an absolute GGUF path; this test does not 
 const prompt = [{ role: 'user', content: 'Write a long story about a dragon.' }]
 const generationParams = { predict: 24, seed: 123, temp: 0 }
 
-function createModel(parallel = 2) {
+function createModel(parallel = 2, config = {}) {
   return new LlmLlamacpp({
     files: { model: [modelPath] },
     config: {
@@ -20,7 +20,8 @@ function createModel(parallel = 2) {
       ctx_size: '2048',
       parallel: String(parallel),
       threads: '2',
-      'chat-template': 'chatml'
+      'chat-template': 'chatml',
+      ...config
     },
     opts: { stats: true }
   })
@@ -117,6 +118,61 @@ test(
     const recovery = await model.run(prompt, { generationParams })
     await recovery.await()
     t.ok(recovery.stats.generatedTokens > 0, 'cache operations leave the engine usable')
+  }
+)
+
+test(
+  'tool definition drops are counted per request and summed for a batch',
+  { timeout: 60_000 },
+  async (t) => {
+    const template = `{% if tools and messages[-1].content == 'Reject this tool definition.' %}
+{{ raise_exception('fixture rejects tools') }}
+{% endif %}
+{%- for message in messages %}
+{{- '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>\\n' }}
+{%- endfor %}
+{%- if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}`
+    const model = createModel(2, { 'chat-template': template, tools: 'true' })
+    t.teardown(() => model.unload())
+    await model.load()
+
+    const tool = {
+      type: 'function',
+      name: 'getWeather',
+      description: 'Find the current weather',
+      parameters: { type: 'object', properties: {} }
+    }
+    const omitted = [
+      tool,
+      { role: 'user', content: 'The function is named getWeather. Say hello.' }
+    ]
+    const rejected = [tool, { role: 'user', content: 'Reject this tool definition.' }]
+    const options = { generationParams }
+
+    const batch = await model.run([
+      { id: 'omitted', prompt: omitted, runOptions: options },
+      { id: 'rejected', prompt: rejected, runOptions: options },
+      { id: 'no-tools', prompt, runOptions: options }
+    ])
+    await batch.await()
+    t.is(
+      batch.stats.toolDefinitionsDropped,
+      2,
+      'counts requests with omitted or rejected definitions'
+    )
+
+    await t.exception(
+      (async () => {
+        const result = await model.run(omitted, {
+          generationParams: { ...generationParams, tool_choice: 'required' }
+        })
+        await result.await()
+      })(),
+      /did not render the tool definitions/
+    )
+    const clean = await model.run(prompt, options)
+    await clean.await()
+    t.is(clean.stats.toolDefinitionsDropped, 0, 'the next request without tools reports zero')
   }
 )
 

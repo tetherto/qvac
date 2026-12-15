@@ -298,6 +298,7 @@ public:
         {"CacheTokens", stats.cached_tokens},
         {"promptTokens", stats.prompt_tokens},
         {"generatedTokens", stats.generated_tokens},
+        {"toolDefinitionsDropped", stats.tool_definitions_dropped},
         {"backendDevice", int64_t(stats.backend_device)},
         {"stopReason", int64_t(stats.stop_reason)}};
     snapshot.emplace_back("avgConcurrentSeq", stats.avg_concurrent_seq);

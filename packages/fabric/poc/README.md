@@ -12,7 +12,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `a1f579c92e6199352f2fa458fcad28c6e19f3717` and archive SHA512.
+commit `405badbd7121e200f305193074b786b6c87fde4c` and archive SHA512.
 The historical results below retain their original source and package pins.
 
 ## Rebased Linux CUDA results
@@ -537,21 +537,45 @@ statistics, so the existing JS event mapper retires its route. Real installed
 training completes with identical final statistics and progress-event counts
 on both implementations; the saved adapters reload in separate model instances.
 
+### `CacheTokens` reporting
+
 The Fabric service reports `CacheTokens: 0` after successful keyless
 single-slot generation with cross-key sharing disabled. The slot is still
 cleared on its next use. The cache state machine passed all 27 tests and 118
 assertions on the published baseline and the updated carrier.
 
-Named cache statistics reflect resident tokens. Llama-server samples the final
-token without decoding it at the prediction limit. The legacy single-slot
-loop decodes that token before returning. A CUDA comparison found equal
-prefix reuse on the next two turns with Qwen3 and Qwen3.5. Llama 3.2 reused
-one fewer token in the PoC and filled it on the next turn. All outputs matched.
+Keep the named-cache count equal to the tokens resident when generation
+returns. At the prediction limit, llama-server emits the final sampled token
+and leaves its decode until a later prompt needs it. The legacy single-slot
+loop decodes it before returning. Adding one to the reported count would
+overstate the KV state available for reuse. In the CUDA comparison, Qwen3 and
+Qwen3.5 reused identical prefixes on both follow-up turns. Llama 3.2
+prefilled one extra token on each follow-up in the PoC. All outputs matched.
+The one-token difference is accepted for the migration.
 
-`toolDefinitionsDropped` still needs an ABI-safe diagnostic mapping. Broader
-speculative and cancellation coverage is required. Output buffering uses the
-existing generic addon queue. Bounded service backpressure remains a review
-item.
+### Tool definition reporting
+
+The service reports `toolDefinitionsDropped` for a request when its chat
+template omits the supplied definitions, including when a template rejection
+requires rendering without tools. Batches sum the per-request counts. The
+extended statistics buffer retains compatibility with the original ABI 2
+wrapper. The published baseline and current PoC matched the omitted,
+rejected, zero and batch counts, including the required-tool error. Both
+passed all 11 tool-prefill tests on CPU.
+
+### Remaining validation
+
+Auto-fit with `ctx-size: 0` still differs from the published addon. The
+baseline restores the explicit `fit-ctx` or the default 4,096 floor after
+parsing load options. The service can keep the common parser's no-reduction
+setting. In a Qwen3 dry run under constrained free VRAM, the baseline fitted
+5,888 context tokens and 29 GPU layers. The service projected 40,960 tokens
+and six GPU layers. The correction belongs in load normalization so loading
+and `assessFit()` use the same floor.
+
+Broader speculative and cancellation coverage is required. Output buffering
+uses the existing generic addon queue. Bounded service backpressure remains
+a review item.
 
 The SDK's cache/session layer and CLI HTTP routes retain their existing public
 interfaces. HTTP and SDK cutover need their own validation against this service.
