@@ -468,7 +468,7 @@ export const llmConfigBaseSchema = z.strictObject({
     .max(64)
     .optional()
     .describe(
-      "Lattice drafters only (DFlash2, DSpine and LiliCorr drafts): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `specDraftLongCost`. 0 (default) keeps the whole draft; otherwise at least `specDraftNMin`. Greedy drafts only. A nonzero value requires `specType` `'draft-dflash'`, or `'auto'` detecting a DFlash-family draft (the model fit check rejects an MTP head too), and fails the load whenever speculation cannot be set up, such as for a draft that is not a lattice drafter."
+      "Lattice drafters only (DFlash2, DSpine and LiliCorr drafts): keep this many drafted tokens unless the full draft's expected accepted tokens pay for `specDraftLongCost`. 0 (default) keeps the whole draft; otherwise at least `specDraftNMin`. Greedy drafts only. A nonzero value requires `specType` `'draft-dflash'`, or `'auto'` detecting a DFlash-family draft (the model fit check rejects an MTP head too), and fails the load when fabric throws while initializing the speculative state, such as for a draft that is not a lattice drafter, where llama-server only logs it. A model whose context cannot remove sequence tails still loads without speculation."
     ),
   specDraftLongCost: z
     .number()
