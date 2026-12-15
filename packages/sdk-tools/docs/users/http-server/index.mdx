@@ -1414,14 +1414,14 @@ model if it is not loaded yet.
 
 Predict one action chunk. JSON only.
 
-| Field           | Type       | Required | Meaning                                                                                                                                        |
-| --------------- | ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`         | `string`   | Yes      | A `serve.models` alias with endpoint category `vla`                                                                                            |
-| `images`        | `object[]` | Yes      | One frame per camera, `hparams.numCameras` in all (π₀.₅: 1 to that)                                                                            |
-| `tokens`        | `int[]`    | Yes      | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T); left out for Diffusion Policy |
-| `attentionMask` | `(0\|1)[]` | No       | One entry per token, default 1 each; π₀.₅ takes 1s then 0s                                                                                     |
-| `state`         | `number[]` | No       | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅; exactly `maxStateDim` values for Diffusion Policy                          |
-| `noise`         | `number[]` | No       | `chunkSize * maxActionDim` values; required for GR00T, π₀.₅ and Diffusion Policy, sampled for SmolVLA                                          |
+| Field           | Type       | Required                     | Meaning                                                                                                               |
+| --------------- | ---------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `model`         | `string`   | Yes                          | A `serve.models` alias with endpoint category `vla`                                                                   |
+| `images`        | `object[]` | Yes                          | One frame per camera, `hparams.numCameras` in all (π₀.₅: 1 to that)                                                   |
+| `tokens`        | `int[]`    | Yes, except Diffusion Policy | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T)       |
+| `attentionMask` | `(0\|1)[]` | No                           | One entry per token, default 1 each; π₀.₅ takes 1s then 0s                                                            |
+| `state`         | `number[]` | No                           | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅; exactly `maxStateDim` values for Diffusion Policy |
+| `noise`         | `number[]` | No                           | `chunkSize * maxActionDim` values; required for GR00T, π₀.₅ and Diffusion Policy, sampled for SmolVLA                 |
 
 Each `images` entry is one of:
 
