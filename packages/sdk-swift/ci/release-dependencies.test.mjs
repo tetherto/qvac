@@ -13,6 +13,15 @@ test('the checked-in release lock matches both real workspace manifests', async 
   const manifest = read('package.json')
   const lock = read('package-lock.json')
   validateReleaseLock(root, manifest, lock)
+  for (const path of [
+    'node_modules/@qvac/inference',
+    'packages/sdk/node_modules/@qvac/inference',
+    'packages/node_modules/@qvac/inference'
+  ]) {
+    const shadowed = structuredClone(lock)
+    shadowed.packages[path] = { version: lock.packages['packages/inference'].version }
+    assert.throws(() => validateReleaseLock(root, manifest, shadowed), /local inference workspace/)
+  }
   for (const workspace of ['packages/sdk', 'packages/inference']) {
     const stale = structuredClone(lock)
     stale.packages[workspace].version += '-stale'

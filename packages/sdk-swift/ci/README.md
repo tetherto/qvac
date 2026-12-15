@@ -22,7 +22,8 @@ The release install uses npm 11.20.0 and the committed lock in
 `release-dependencies/`. It installs only from that lock with lifecycle scripts
 disabled. Refresh scans both workspace trees for native hosts, including
 transitive Fabric. The lock check requires matching, non-optional root packages
-for iOS and both macOS architectures, plus Fabric itself. The install also
+for iOS and both macOS architectures, plus Fabric itself. It also requires
+the SDK to resolve the local inference workspace built from the tag. The install
 includes macOS binaries for every locked esbuild version. Bundling never
 installs missing packages.
 `--force` permits the explicitly selected iOS and both macOS architectures,

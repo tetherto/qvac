@@ -123,6 +123,16 @@ export function validateReleaseLock(directory, manifest, lock, readManifest = re
       )
     }
   }
+  // The worker must resolve the inference build from this commit. An
+  // incompatible SDK range can make npm install a nearer registry copy.
+  const inference = lock.packages['node_modules/@qvac/inference']
+  assert.ok(
+    inference?.link === true &&
+      inference.resolved === 'packages/inference' &&
+      !lock.packages['packages/sdk/node_modules/@qvac/inference'] &&
+      !lock.packages['packages/node_modules/@qvac/inference'],
+    'SDK must resolve the local inference workspace; check the SDK dependency range'
+  )
   for (const [name, version] of Object.entries(appleDependencies(lock))) {
     const entry = lock.packages[`node_modules/${name}`]
     assert.ok(
