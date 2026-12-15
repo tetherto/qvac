@@ -1,4 +1,5 @@
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { SpeakerAwareExecutor } from '../shared/executors/node/speaker-aware-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
@@ -141,6 +142,9 @@ const stepBindings = createStepBindings(resources)
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new InstanceSegmentationExecutor(resources, (file) =>
+      fs.promises.readFile(resolveTableAsset('images', file))
+    ),
     new SpeakerAwareExecutor(resources),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),

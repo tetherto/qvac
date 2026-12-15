@@ -19,6 +19,14 @@ type Rule = {
 
 const RULES: Rule[] = [
   {
+    match: /^instance-segmentation-/,
+    skip: {
+      reason: 'The JS executor checks the typed boxes and packed masks returned by segmentImage.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'kotlin-android', 'swift-macos', 'swift-ios']
+    },
+    client: true
+  },
+  {
     match: /^image-embedding-/,
     skip: {
       reason:
