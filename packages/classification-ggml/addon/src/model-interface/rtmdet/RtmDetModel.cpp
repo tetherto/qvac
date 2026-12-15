@@ -33,8 +33,9 @@ inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
       IMAGE_SIZE * IMAGE_SIZE * rgbChannels * sizeof(float);
   const uint64_t pixels = static_cast<uint64_t>(image.width) * image.height;
   const uint64_t rgbBytes = rgbChannels * pixels;
-  const uint64_t resizedBytes =
-      image.resizedWidth * image.resizedHeight * rgbChannels * sizeof(float);
+  const uint64_t resizedBytes = static_cast<uint64_t>(image.resizedWidth) *
+                                image.resizedHeight * rgbChannels *
+                                sizeof(float);
   const uint64_t resizeTaps = (image.resizedWidth + image.resizedHeight) *
                               (2 * sizeof(uint32_t) + sizeof(float));
   const uint64_t prepareBytes = std::max(
@@ -43,7 +44,7 @@ inferenceStagingBytes(const ImageGeometry& image, uint32_t maxInstances) {
 
   uint64_t outputValues = MASK_CHANNELS * MASK_SIDE * MASK_SIDE;
   for (const int stride : STRIDES) {
-    const int side = IMAGE_SIZE / stride;
+    const auto side = static_cast<uint64_t>(IMAGE_SIZE / stride);
     outputValues += side * side * (CLASS_COUNT + 4 + KERNEL_PARAMS);
   }
   const uint64_t maskBytes = packedMaskBytes(image);
