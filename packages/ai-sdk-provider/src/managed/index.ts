@@ -174,13 +174,16 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
   // Validate models eagerly (throws UnknownManagedModelError) and derive the
   // fleet key from the exact serve config we'd launch.
   const config = synthesizeServeConfig(options.models)
-  const appName = serveEnv()['QVAC_APP_NAME']?.trim()
+  // Read once: a recovery launch must not pick up a later QVAC_APP_NAME while
+  // keeping this fleet key.
+  const appName = serveEnv()['QVAC_APP_NAME'] ?? MANAGED_SERVE_APP_NAME
+  const keyAppName = appName.trim()
   const sharedKey = computeFleetKey(
     config,
     host,
     options.serveBinPath,
     options.servePort,
-    appName === MANAGED_SERVE_APP_NAME ? undefined : appName
+    keyAppName === MANAGED_SERVE_APP_NAME ? undefined : keyAppName
   )
 
   // Reuse defaults on, except when a port is pinned (a pin signals "this exact
@@ -260,7 +263,8 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
             host,
             idleTimeoutMs,
             startTimeoutMs,
-            ...(options.serveBinPath !== undefined ? { serveBinPath: options.serveBinPath } : {})
+            ...(options.serveBinPath !== undefined ? { serveBinPath: options.serveBinPath } : {}),
+            appName
           })
 
           const rec = await waitForHealthyRecord(fleetKey, fetchImpl, overallDeadline)

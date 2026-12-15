@@ -247,6 +247,8 @@ export interface SpawnServeOptions {
   readonly host?: string
   readonly startTimeoutMs?: number
   readonly serveBinPath?: string
+  // Pinned by the caller so every launch for one fleet key uses one app's data.
+  readonly appName?: string
   readonly fetchImpl?: typeof fetch
 }
 
@@ -299,7 +301,10 @@ export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedSer
   // still owns the serve and must observe its 'exit'.
   const child = spawn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-    env: serveEnv(),
+    env:
+      options.appName === undefined
+        ? serveEnv()
+        : { ...process.env, QVAC_APP_NAME: options.appName },
     detached: true
   })
   const getTail = attachOutputTail(child)

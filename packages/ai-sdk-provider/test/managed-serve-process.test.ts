@@ -277,6 +277,34 @@ test('the serve keeps the @qvac/cli app name unless the caller sets one', () => 
   assert.equal(serveEnv({ QVAC_APP_NAME: 'my-app' })['QVAC_APP_NAME'], 'my-app')
 })
 
+test('spawnServe uses the pinned app name over a later QVAC_APP_NAME', { skip }, async () => {
+  const fake = await makeFakeServe()
+  const dir = await mkdtemp(join(tmpdir(), 'qvac-app-name-'))
+  const appNameFile = join(dir, 'app-name')
+  const previous = process.env['QVAC_APP_NAME']
+  process.env['QVAC_APP_NAME'] = 'later-app'
+  setBehavior('healthy')
+  setAppNameFile(appNameFile)
+  try {
+    const serve = await spawnServe({
+      apiKey: API_KEY,
+      configPath: 'unused.json',
+      serveBinPath: fake.binPath,
+      startTimeoutMs: 10_000,
+      appName: MANAGED_SERVE_APP_NAME
+    })
+    assert.equal(await readFile(appNameFile, 'utf8'), MANAGED_SERVE_APP_NAME)
+    await stopServe(serve.child)
+  } finally {
+    if (previous === undefined) delete process.env['QVAC_APP_NAME']
+    else process.env['QVAC_APP_NAME'] = previous
+    setAppNameFile(undefined)
+    setBehavior(undefined)
+    await fake.cleanup()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('spawnServe starts the serve under the @qvac/cli app name', { skip }, async () => {
   const fake = await makeFakeServe()
   const dir = await mkdtemp(join(tmpdir(), 'qvac-app-name-'))
