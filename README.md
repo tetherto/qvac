@@ -50,7 +50,7 @@ QVAC provides:
 - **Local-first:** run AI offline with inference optimized for commodity hardware, from consumer apps and embedded systems to on-premises deployments.
 - **Privacy and control:** keep data local, own the AI system. No cloud or third-party APIs required.
 - **One SDK, all of AI:** a comprehensive range of AI capabilities through one interface.
-- **Cross-platform:** one codebase for Linux, macOS, Windows, Android, and iOS, using JavaScript/TypeScript, Python, Kotlin, or Swift.
+- **Cross-platform:** run on Linux, macOS, Windows, Android, and iOS through SDKs for JavaScript/TypeScript, Python, Kotlin, and Swift. See [Platform support](https://docs.qvac.tether.io/sdk/platform-support/) for what each SDK runs on.
 
 ## Quickstart
 
