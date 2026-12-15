@@ -11,6 +11,17 @@ export interface Hypercore {
 }
 
 export interface Corestore {
+  // The RocksDB column family every core of the store is kept in.
+  readonly storage?: {
+    db?: {
+      readonly closed?: boolean
+      flush?(): Promise<unknown>
+      compactRange?(start: null, end: null, options: object): Promise<unknown>
+    } | null
+  } | null
+  // Set once close() starts, on the root store or on this session.
+  readonly closing?: unknown
+  readonly root?: { readonly closing?: unknown } | null
   ready(): Promise<void>
   get(options: { name: string }): Hypercore
 }
@@ -38,6 +49,14 @@ export interface HyperDBTransaction extends HyperDBReader {
 export interface HyperDBInstance {
   // The core's session; `closing` is set once it, or its Corestore, closes.
   readonly core?: { closing?: unknown; closed?: boolean } | null
+  // The Hyperbee the rows live in.
+  readonly db?: {
+    core?: {
+      has(index: number): Promise<boolean>
+      clear(start: number, end?: number): Promise<unknown>
+    } | null
+    clearUnlinked?(): Promise<unknown>
+  } | null
   ready(): Promise<void>
   close(): Promise<void>
   snapshot(): HyperDBReader
