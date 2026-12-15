@@ -99,11 +99,24 @@ export class RPCConnectionFailedError extends QvacErrorBase {
   }
 }
 
+/**
+ * The worker ended without being asked to. On the worker errors `recoverable`
+ * means what it means on the endpoint errors: the same call, made again, can
+ * succeed. Here the next call starts a new worker, with a new `runtimeId` and
+ * no loaded models. It is false for a React Native worklet that ended before
+ * its cleanup finished: no worker can start in that process again.
+ */
 export class WorkerCrashedError extends QvacErrorBase {
   public readonly exitCode: number | null
   public readonly exitSignal: NodeJS.Signals | null
+  public readonly recoverable: boolean
 
-  constructor(exitCode: number | null, exitSignal: NodeJS.Signals | null, cause?: unknown) {
+  constructor(
+    exitCode: number | null,
+    exitSignal: NodeJS.Signals | null,
+    cause?: unknown,
+    recoverable = true
+  ) {
     super(
       createErrorOptions(
         SDK_CLIENT_ERROR_CODES.WORKER_CRASHED,
@@ -113,6 +126,7 @@ export class WorkerCrashedError extends QvacErrorBase {
     )
     this.exitCode = exitCode
     this.exitSignal = exitSignal
+    this.recoverable = recoverable
   }
 }
 
@@ -128,6 +142,12 @@ export class WorkerStartupError extends QvacErrorBase {
   public readonly timedOut: boolean
   /** The end of a desktop worker process's stderr, when it wrote any. */
   public readonly stderrTail: string | undefined
+  /**
+   * False when no worker can start in this process again and the app has to
+   * be relaunched: a React Native worklet that stopped before its cleanup
+   * finished.
+   */
+  public readonly recoverable: boolean
 
   constructor(
     details: string,
@@ -136,6 +156,7 @@ export class WorkerStartupError extends QvacErrorBase {
       exitSignal: NodeJS.Signals | null
       timedOut: boolean
       stderrTail?: string | undefined
+      recoverable?: boolean
     },
     cause?: unknown
   ) {
@@ -144,12 +165,21 @@ export class WorkerStartupError extends QvacErrorBase {
     this.exitSignal = failure.exitSignal
     this.timedOut = failure.timedOut
     this.stderrTail = failure.stderrTail
+    this.recoverable = failure.recoverable ?? true
   }
 }
 
+/**
+ * The owner closed the runtime. The next call starts a new worker, except
+ * after a React Native worklet that had to be stopped before its cleanup
+ * finished: then `recoverable` is false and the app has to be relaunched.
+ */
 export class WorkerShutdownError extends QvacErrorBase {
-  constructor(cause?: unknown) {
+  public readonly recoverable: boolean
+
+  constructor(cause?: unknown, recoverable = true) {
     super(createErrorOptions(SDK_CLIENT_ERROR_CODES.WORKER_SHUTDOWN, undefined, cause))
+    this.recoverable = recoverable
   }
 }
 

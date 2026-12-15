@@ -45,6 +45,10 @@ public final class QvacSession: Sendable {
     public let name: String?
     /// The permissions the session was opened with; nil when it is unrestricted.
     public let grant: [String]?
+    /// The runtime a session from `QvacSession.connect` is connected to; nil
+    /// for a session on this process's own worker. A caller compares it with
+    /// the runtime of its next descriptor to tell a replacement from a reconnect.
+    public let runtimeId: String?
     /// Sends requests as this session, with every group of the owner client.
     /// Its `close()` does nothing: `close()` on the session ends it.
     public let client: QvacClient
@@ -54,11 +58,13 @@ public final class QvacSession: Sendable {
 
     init(
         id: String, name: String?, grant: [String]?, over transport: any QvacTransport,
-        state: SessionState = SessionState(), closeOnRuntime: @escaping @Sendable () async throws -> Void
+        state: SessionState = SessionState(), runtimeId: String? = nil,
+        closeOnRuntime: @escaping @Sendable () async throws -> Void
     ) {
         self.id = id
         self.name = name
         self.grant = grant
+        self.runtimeId = runtimeId
         self.state = state
         self.closeOnRuntime = closeOnRuntime
         self.client = QvacClient(transport: SessionTransport(inner: transport, sessionId: id, state: state))

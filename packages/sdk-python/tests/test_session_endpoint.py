@@ -206,6 +206,7 @@ async def test_close_returns_once_the_runtime_has_ended_the_connection(
         reader, writer = await asyncio.open_unix_connection(socket_path)
         transport = ep.EndpointTransport(reader, writer)
         session = ep._session_on(transport, ep.ConnectedSession("s-1", (), "r1"))
+        assert session.runtime_id == "r1", "the handle names the runtime it reached"
 
         closing = asyncio.ensure_future(session.close())
         await asyncio.wait_for(caller_ended.wait(), 5)

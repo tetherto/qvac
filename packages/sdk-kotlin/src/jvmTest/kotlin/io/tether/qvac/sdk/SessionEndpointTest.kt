@@ -57,6 +57,7 @@ class SessionEndpointTest {
         val session = connectSession(runtime.descriptor, client = "kotlin-test")
 
         assertEquals("session-1", session.sessionId)
+        assertEquals("0123456789abcdef", session.runtimeId, "the handle names the runtime it reached")
         assertEquals(listOf("runtime/loadModel"), session.grant)
         val hello = runtime.received.first()
         assertEquals(ENDPOINT_HELLO, hello.type())

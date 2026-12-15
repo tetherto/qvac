@@ -219,6 +219,8 @@ await session.close()
 
 `connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS, Android or in a browser accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
+The runtime runs in the owner's process, so a fault in native code ends that process. A caller in another process then gets `EndpointConnectionLostError` on its open calls and keeps running. When the owner starts a runtime again, that runtime has a new `runtimeId`: the id `mintSessionToken()` returns, `session.runtimeId` of a connected caller and `runtime.runtimeId` in the readiness state are the same value for one start. A descriptor of the earlier runtime opens no session on the new one; the owner mints a new descriptor and the caller connects again. A model ID repeats when the same model is loaded on the new runtime, and names a loaded model only once that load has finished.
+
 `mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
 
 ## Custom plugins

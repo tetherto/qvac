@@ -213,6 +213,7 @@ private func endpointKind(_ error: Error) -> (QvacErrorKind?, [String: JSONValue
 
         #expect(session.id == runtime.sessionId)
         #expect(session.grant == runtime.grant)
+        #expect(session.runtimeId == "r-1")
         let reply: [String: JSONValue] = try await session.client.raw.call(["type": "embed", "modelId": "m1"])
         #expect(reply["sessionId"] == .string(runtime.sessionId))
 

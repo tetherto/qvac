@@ -51,6 +51,12 @@ class QvacSession internal constructor(
     // Closes the session on the runtime: a `closeSession` from the owner client,
     // or the end of the connection of a session from [connectSession].
     private val closeOnRuntime: suspend () -> Unit,
+    /**
+     * The runtime a session from [connectSession] is connected to; `null` for a
+     * session on this process's own worker. A caller compares it with the
+     * runtime of its next descriptor to tell a replacement from a reconnect.
+     */
+    val runtimeId: String? = null,
 ) : QvacCaller(transport, json) {
     /** Completes once the worker registered the session. Calls wait for it on their own. */
     val opened: Deferred<Unit> get() = transport.opened

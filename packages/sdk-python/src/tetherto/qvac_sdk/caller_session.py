@@ -160,6 +160,7 @@ class Session:
         on_closed: Callable[[Session], None] | None = None,
         grant: tuple[str, ...] | None = None,
         disconnect: Callable[[], Awaitable[None]] | None = None,
+        runtime_id: str | None = None,
     ) -> None:
         self._owner = owner
         self._on_closed = on_closed
@@ -170,6 +171,10 @@ class Session:
         self.name = name
         # The permissions the session was opened with; None when unrestricted.
         self.grant = grant
+        # The runtime a `connect_session` handle is connected to; None for a
+        # session on this process's own worker. A caller compares it with the
+        # runtime of its next descriptor to tell a replacement from a reconnect.
+        self.runtime_id = runtime_id
         self._transport = SessionTransport(owner, session_id)
 
     @property
