@@ -12,7 +12,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `405badbd7121e200f305193074b786b6c87fde4c` and archive SHA512.
+commit `8b599e08dbe075a05ca739113c704f3c269f3c5b` and archive SHA512.
 The historical results below retain their original source and package pins.
 
 ## Rebased Linux CUDA results
@@ -563,15 +563,21 @@ wrapper. The published baseline and current PoC matched the omitted,
 rejected, zero and batch counts, including the required-tool error. Both
 passed all 11 tool-prefill tests on CPU.
 
-### Remaining validation
+### Auto-fit context floor
 
-Auto-fit with `ctx-size: 0` still differs from the published addon. The
-baseline restores the explicit `fit-ctx` or the default 4,096 floor after
-parsing load options. The service can keep the common parser's no-reduction
-setting. In a Qwen3 dry run under constrained free VRAM, the baseline fitted
-5,888 context tokens and 29 GPU layers. The service projected 40,960 tokens
-and six GPU layers. The correction belongs in load normalization so loading
-and `assessFit()` use the same floor.
+When `ctx-size` is zero, Fabric restores the explicit `fit-ctx` or the
+default 4,096-token floor after parsing all load options. This matches the
+published addon and makes the floor independent of the order of the two
+options. Both model loading and `assessFit()` use this normalization.
+
+On CUDA with Qwen3 0.6B, the published addon and PoC assessed and loaded a
+6,144-token context by default with an approximately 1,000 MiB fitting budget.
+With about 850 MiB available to the fitter, both reached the 4,096 default
+floor. An explicit 8,192 floor was honored at both budgets with either
+option order. Each loaded model completed a controlled GPU generation. The
+unchanged fit suite passed 28 tests and 87 assertions on each variant.
+
+### Remaining validation
 
 Broader speculative and cancellation coverage is required. Output buffering
 uses the existing generic addon queue. Bounded service backpressure remains
