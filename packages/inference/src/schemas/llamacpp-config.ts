@@ -18,7 +18,7 @@ export const VERBOSITY = {
 const verbositySchema = z.enum(VERBOSITY)
 
 // Base schema - validates types, all fields optional (for input validation)
-export const llmConfigBaseSchema = z.object({
+export const llmConfigBaseSchema = z.strictObject({
   backend: z
     .array(z.enum(['cuda', 'vulkan', 'metal', 'opencl', 'auto']))
     .min(1)
@@ -120,7 +120,7 @@ export const llmConfigBaseSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctx_size / parallel` tokens. With `ctx_size: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
+      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctxSize / parallel` tokens. With `ctxSize: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
     ),
   tools: z
     .boolean()
@@ -481,13 +481,13 @@ export const llmConfigBaseSchema = z.object({
     .string()
     .optional()
     .describe(
-      'KV-cache key type of the draft context (MTP, DFlash or DSpark), with the `cacheTypeK` values. Default `f16`; it does not follow `cacheTypeK`.'
+      "KV-cache key quantization type of the draft context (`f16`, `q8_0`, `q4_0`, …), as llama-server's `--spec-draft-type-k`. Default `f16`: the draft context keeps its own cache, as large in tokens as the model's, and takes neither `cacheTypeK` nor its backend default. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
     ),
   specDraftTypeV: z
     .string()
     .optional()
     .describe(
-      'KV-cache value type of the draft context, with the `cacheTypeV` values. Default `f16`; it does not follow `cacheTypeV`.'
+      "KV-cache value quantization type of the draft context, as llama-server's `--spec-draft-type-v`. Default `f16`, whatever `cacheTypeV` is. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
     ),
   projectionModelSrc: modelSrcInputSchema
     .optional()
@@ -591,7 +591,7 @@ export const llmConfigSchema = llmConfigBaseSchema
 export type LlmConfig = z.infer<typeof llmConfigSchema>
 
 // Base schema - validates types, all fields optional (for input validation)
-export const embedConfigBaseSchema = z.object({
+export const embedConfigBaseSchema = z.strictObject({
   ctxSize: z
     .number()
     .int()

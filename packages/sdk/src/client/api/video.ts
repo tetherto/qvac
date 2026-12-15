@@ -1,12 +1,9 @@
 import {
   videoStreamResponseSchema,
-  renameLegacyVideoParams,
-  type LegacyVideoClientParams,
-  type CamelCaseVideoClientParams,
+  type VideoClientParams,
   type VideoStats,
   type RPCOptions
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import { createVideoStreamRequest } from '@/client/api/video-request'
@@ -139,11 +136,7 @@ export interface VideoResult {
  * await cancel(requestId);
  * ```
  */
-export function video(params: LegacyVideoClientParams, options?: RPCOptions): VideoResult {
-  return runVideo(renameLegacyVideoParams(params, warnLegacyKey), options)
-}
-
-function runVideo(params: CamelCaseVideoClientParams, options?: RPCOptions): VideoResult {
+export function video(params: VideoClientParams, options?: RPCOptions): VideoResult {
   const requestId = generateClientRequestId()
   const request = createVideoStreamRequest(params, requestId)
 

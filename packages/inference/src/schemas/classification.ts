@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { trackedRequestSchema } from '@/schemas/request-base'
 
-export const classificationConfigSchema = z.object({
+export const classificationConfigSchema = z.strictObject({
   modelPath: z
     .string()
     .optional()
@@ -19,7 +19,7 @@ export const classificationConfigSchema = z.object({
     .describe('Forward native C++ log lines through the engine logger. Off by default.')
 })
 
-export const classifyParamsSchema = z.object({
+export const classifyParamsSchema = z.strictObject({
   modelId: z.string(),
   /** JPEG or PNG buffer encoded as base64, or raw RGB bytes. */
   image: z.string(),

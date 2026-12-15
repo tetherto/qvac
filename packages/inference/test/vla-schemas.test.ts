@@ -825,9 +825,7 @@ test('vlaRun op: decodes base64 inputs and forwards typed arrays to model.run', 
       t.is(result.chunkSize, 1)
       t.alike(result.stats, {
         totalTime: 100,
-        prefillTotalMs: 7,
-        total_ms: 100,
-        prefill_total_ms: 7
+        prefillTotalMs: 7
       })
       // Round-trip the actions base64 by decoding here (mirrors what the
       // client does).

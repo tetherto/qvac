@@ -1,11 +1,9 @@
 import {
   diffusionStreamResponseSchema,
-  renameLegacyDiffusionParams,
+  type DiffusionClientParams,
   type DiffusionStreamRequest,
-  type LegacyDiffusionClientParams,
   type DiffusionStats
 } from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { stream as streamRpc } from '@/dispatch'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
 
@@ -144,8 +142,8 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult {
-  const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
+export function diffusion(params: DiffusionClientParams): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
   const request: DiffusionStreamRequest = {
     ...rest,
