@@ -270,7 +270,7 @@ export interface QvacPlugin<
 
 // Non-streaming plugin invoke
 export const pluginInvokeRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('pluginInvoke'),
     modelId: z.string(),
     handler: z.string(),
@@ -286,7 +286,7 @@ export const pluginInvokeResponseSchema = z.object({
 
 // Streaming plugin invoke
 export const pluginInvokeStreamRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('pluginInvokeStream'),
     modelId: z.string(),
     handler: z.string(),

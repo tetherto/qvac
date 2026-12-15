@@ -35,7 +35,6 @@ const ANNOTATIONS = new Set([
   'examples',
   '$comment',
   'x-enum-varnames',
-  'x-replaced-by',
   // Read by the field rules, not compared as a constraint.
   'x-strict'
 ])
@@ -70,14 +69,6 @@ const UNDERSTOOD = new Set([
 ])
 
 const REF_PREFIX = '#/$defs/'
-
-const CONDITIONAL = ['if', 'then', 'else']
-
-function withoutConditional(node: Node): Node {
-  const rest = { ...node }
-  for (const key of CONDITIONAL) delete rest[key]
-  return rest
-}
 
 interface Side {
   defs: Definitions
@@ -136,6 +127,14 @@ function canonical(node: unknown, side: Side, stack: string[] = []): string {
       return `${JSON.stringify(key)}:${rendered}`
     })
     .join(',')}}`
+}
+
+const CONDITION_KEYWORDS = ['if', 'then', 'else'] as const
+
+function withoutCondition(node: Node): Node {
+  return Object.fromEntries(
+    Object.entries(node).filter(([key]) => !(CONDITION_KEYWORDS as readonly string[]).includes(key))
+  )
 }
 
 function canonicalMap(map: Node, side: Side, stack: string[]): string {
@@ -243,13 +242,15 @@ export function findIncompatibility(
       }
     }
 
-    // An identical conditional narrows both sides to the same values, so the
-    // rest of the node decides.
-    if (CONDITIONAL.some((key) => key in a || key in b)) {
-      const same = CONDITIONAL.every(
+    // A condition both sides carry unchanged constrains both alike, so the rest
+    // of the node decides compatibility.
+    if (
+      CONDITION_KEYWORDS.some((key) => key in a) &&
+      CONDITION_KEYWORDS.every(
         (key) => canonical(a[key], { defs: subDefs }) === canonical(b[key], { defs: supDefs })
       )
-      if (same) return check(withoutConditional(a), withoutConditional(b), path, seen)
+    ) {
+      return check(withoutCondition(a), withoutCondition(b), path, seen)
     }
 
     const unknownKeyword = [...Object.keys(a), ...Object.keys(b)].find(
