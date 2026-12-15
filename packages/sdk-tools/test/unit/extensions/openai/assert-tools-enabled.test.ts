@@ -21,6 +21,12 @@ describe('assertToolsEnabled', () => {
     assert.doesNotThrow(() => assertToolsEnabled({ tools: true }, TOOLS, 'my-llm'))
   })
 
+  it('allows a tools request when the config carries other keys beside tools: true', () => {
+    assert.doesNotThrow(() =>
+      assertToolsEnabled({ ctxSize: 2048, gpuLayers: 99, tools: true }, TOOLS, 'my-llm')
+    )
+  })
+
   it('rejects a tools request when config.tools is not boolean true', () => {
     assert.throws(
       () => assertToolsEnabled({ tools: 'true' }, TOOLS, 'my-llm'),
