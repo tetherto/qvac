@@ -30,10 +30,6 @@ import {
   audioUnderstandRequestSchema,
   audioUnderstandResponseSchema
 } from '@/schemas/audio-gen'
-import {
-  LEGACY_AUDIO_DESCRIPTION_KEYS,
-  withLegacyResponseKeys
-} from '@/schemas/legacy-response-keys'
 import { loadModelOptionsToRequestSchema } from '@/schemas/load-model'
 import { ModelType, normalizeModelType } from '@/schemas/model-types'
 
@@ -411,20 +407,17 @@ test('audioGen shared ACE-Step controls follow the addon ranges', (t) => {
 })
 
 test('audioGenStatsSchema carries ACE-Step metadata, the GPU fallback code and the MiniMax stage timings', (t) => {
-  const metadata = withLegacyResponseKeys(
-    {
-      caption: 'a hopeful indie track with jangly guitars',
-      lyrics: '[verse]\nopen roads',
-      bpm: 112,
-      keyScale: 'D major',
-      beatsPerBar: 4,
-      vocalLanguage: 'en',
-      seed: 4_294_967_296,
-      codeFrames: 150,
-      qualityReport: 'caption 0.71, lyrics 0.64'
-    },
-    LEGACY_AUDIO_DESCRIPTION_KEYS
-  )
+  const metadata = {
+    caption: 'a hopeful indie track with jangly guitars',
+    lyrics: '[verse]\nopen roads',
+    bpm: 112,
+    keyScale: 'D major',
+    beatsPerBar: 4,
+    vocalLanguage: 'en',
+    seed: 4_294_967_296,
+    codeFrames: 150,
+    qualityReport: 'caption 0.71, lyrics 0.64'
+  }
   const acestep = audioGenStatsSchema.parse({ totalTimeMs: 900, metadata })
   t.alike(acestep.metadata, metadata)
   const { qualityReport: _report, ...withoutReport } = metadata
@@ -989,19 +982,16 @@ test('audioGen keeps the LM rewrites away from pre-supplied codes', (t) => {
 // audioUnderstand
 // ---------------------------------------------------------------------------
 
-const understandResult = withLegacyResponseKeys(
-  {
-    caption: 'downtempo synthwave',
-    bpm: 96,
-    duration: 12.5,
-    keyScale: 'F minor',
-    timeSignature: '4/4',
-    vocalLanguage: 'en',
-    audioCodes: [7, -3, 2048],
-    seed: 11
-  },
-  LEGACY_AUDIO_DESCRIPTION_KEYS
-)
+const understandResult = {
+  caption: 'downtempo synthwave',
+  bpm: 96,
+  duration: 12.5,
+  keyScale: 'F minor',
+  timeSignature: '4/4',
+  vocalLanguage: 'en',
+  audioCodes: [7, -3, 2048],
+  seed: 11
+}
 
 test('audioUnderstandClientParamsSchema normalizes the source audio and LM knobs', (t) => {
   const parsed = audioUnderstandClientParamsSchema.parse({

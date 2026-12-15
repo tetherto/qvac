@@ -113,8 +113,8 @@ export interface QvacServeModel {
   readonly preload: boolean
   readonly default?: true
   readonly config: {
-    readonly ctx_size: number
-    readonly reasoning_budget: number
+    readonly ctxSize: number
+    readonly reasoningBudget: number
     readonly tools: boolean
   }
 }
@@ -474,8 +474,8 @@ export function createQvacServeModels(options: ResolvedOptions): Record<string, 
       preload: entry.id === options.model,
       ...(entry.id === options.model ? { default: true as const } : {}),
       config: {
-        ctx_size: options.ctxSize,
-        reasoning_budget: options.reasoningBudget,
+        ctxSize: options.ctxSize,
+        reasoningBudget: options.reasoningBudget,
         tools: options.tools
       }
     }

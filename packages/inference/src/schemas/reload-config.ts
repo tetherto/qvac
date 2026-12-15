@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { whisperConfigSchema } from '@/schemas/transcription-config'
 import { whisperModelTypeSchema } from '@/schemas/model-types'
 import { trackedRequestSchema } from '@/schemas/request-base'
-import type { WithLegacyModelConfig } from '@/schemas/legacy-keys'
 
 export const modelIdSchema = z.string().regex(/^[0-9a-f]{16}$/, 'Invalid modelId format')
 
@@ -34,7 +33,7 @@ export const reloadConfigOptionsToRequestSchema = z.union([
 ])
 
 const reloadConfigRequestBaseSchema = z
-  .object({
+  .strictObject({
     type: z.literal('loadModel'),
     modelId: modelIdSchema,
     // Explicitly exclude load-specific fields for type narrowing
@@ -55,4 +54,4 @@ export const reloadConfigRequestSchema = z
   .meta({ title: 'ReloadConfigRequest' })
 
 export type ReloadConfigRequest = z.infer<typeof reloadConfigRequestSchema>
-export type ReloadConfigOptions = WithLegacyModelConfig<z.infer<typeof reloadConfigOptionsSchema>>
+export type ReloadConfigOptions = z.infer<typeof reloadConfigOptionsSchema>
