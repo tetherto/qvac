@@ -35,6 +35,7 @@ data class QvacVlaHparams(
     val imagePatchElems: Int? = null,
     val selectedEmbodimentTag: String? = null,
     val selectedEmbodimentCatId: Int? = null,
+    val architecture: String? = null,
 )
 
 data class QvacVlaHparamsResult(
@@ -103,7 +104,6 @@ class QvacVla internal constructor(private val client: QvacCaller) {
     ): QvacVlaRunResult {
         require(images.isNotEmpty()) { "VLA requires at least one camera image" }
         require(imgWidth > 0 && imgHeight > 0) { "VLA image width and height must be positive" }
-        require(tokens.isNotEmpty()) { "VLA tokens must not be empty" }
         val result = invoke(
             modelId = modelId,
             handler = "vlaRun",
@@ -249,6 +249,7 @@ private fun JsonObject.toVlaHparams(): QvacVlaHparams {
         imagePatchElems = get("imagePatchElems")?.jsonPrimitive?.intOrNull,
         selectedEmbodimentTag = get("selectedEmbodimentTag")?.jsonPrimitive?.contentOrNull,
         selectedEmbodimentCatId = get("selectedEmbodimentCatId")?.jsonPrimitive?.intOrNull,
+        architecture = get("architecture")?.jsonPrimitive?.contentOrNull,
     )
     if (
         value.chunkSize < 0 || value.actionDim < 0 || value.maxActionDim < 0 ||

@@ -47,6 +47,34 @@ class QvacVlaApiTest {
     }
 
     @Test
+    fun runSendsEmptyTokensAndMaskForModelsWithoutAnInstruction() = runTest {
+        val transport = VlaRecordingTransport(
+            buildJsonObject {
+                put("type", "pluginInvoke")
+                put("result", buildJsonObject {
+                    put("actions", "AADAPwAAAMA=")
+                    put("actionDim", 1)
+                    put("chunkSize", 2)
+                })
+            },
+        )
+        QvacClient(transport).vla.run(
+            modelId = "robot",
+            images = listOf(floatArrayOf(1f)),
+            imgWidth = 1,
+            imgHeight = 1,
+            state = floatArrayOf(2f),
+            tokens = intArrayOf(),
+            mask = byteArrayOf(),
+            noise = floatArrayOf(0f, 0f),
+        )
+
+        val params = transport.request?.get("params")?.jsonObject
+        assertEquals("", params?.get("tokens")?.jsonPrimitive?.content)
+        assertEquals("", params?.get("mask")?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun hparamsAndEmbodimentAreTyped() = runTest {
         val transport = VlaRecordingTransport(
             buildJsonObject {

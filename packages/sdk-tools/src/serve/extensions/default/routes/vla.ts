@@ -38,6 +38,7 @@ const ADDON_JOB_ALREADY_RUNNING = 30007
 // A single-embodiment GGUF refuses a switch with this native message, under the
 // load-failure code it shares with real read and allocation failures.
 const SINGLE_EMBODIMENT = 'stores a single embodiment row'
+const DIFFUSION_POLICY = 'diffusion_policy'
 
 const MODEL_ERRORS = {
   503: {
@@ -56,9 +57,9 @@ const EXPERIMENTAL = '**Experimental**: the request and response shapes may chan
 const actionsDescription = `
 ${EXPERIMENTAL}
 
-Predict an action chunk with a vision-language-action model (SmolVLA, π₀.₅ or GR00T), backed
-by the SDK's \`vla()\`. \`model\` names a \`serve.models\` alias whose endpoint category is
-\`vla\`.
+Predict an action chunk with a vision-language-action model (SmolVLA, π₀.₅, GR00T or
+Diffusion Policy), backed by the SDK's \`vla()\`. \`model\` names a \`serve.models\` alias
+whose endpoint category is \`vla\`.
 
 Send one entry in \`images\` per camera, \`hparams.numCameras\` in all (π₀.₅ also takes fewer,
 the leading cameras). Each is either raw RGB
@@ -70,6 +71,13 @@ passes through. Patch-input models (GR00T) take \`tensor\` only.
 tokenize. \`tokens\`, \`attentionMask\` and \`state\` are zero-padded to the model's sizes; a
 \`tokenizerMaxLength\` of 0 (GR00T) means the prompt is sent unpadded. Read those sizes from
 \`GET ${MODELS}/{model}\`.
+
+Diffusion Policy (\`hparams.architecture\` is \`diffusion_policy\`) takes one frame per obs
+step, camera-major and oldest first, \`hparams.numCameras\` in all. It wants full frames in
+[0, 1] with no letterbox: send \`pixels\` already at the vision size, which the server only
+scales to [0, 1] without resizing, or a \`tensor\` in [0, 1]. It takes no instruction, so
+leave out \`tokens\` and \`attentionMask\`. \`state\` must be exactly \`hparams.maxStateDim\`
+values, unpadded, and \`noise\` is required.
 
 A model runs one action request at a time: a request that arrives while another runs on
 the same model gets 429. A client disconnect cancels the run.
@@ -110,11 +118,12 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               missing_model: '`model` is missing',
               invalid_images:
                 '`images` is missing, has the wrong camera count, or an entry has the wrong size or form for the model',
-              invalid_state: "`state` is longer than the model's `maxStateDim`",
+              invalid_state:
+                "`state` is longer than the model's `maxStateDim`, or for Diffusion Policy not exactly that long",
               invalid_tokens:
-                "`tokens` is missing, has a negative ID, or is longer than the model's `tokenizerMaxLength`",
+                "`tokens` is missing, has a negative ID, is longer than the model's `tokenizerMaxLength`, or is sent to Diffusion Policy",
               invalid_attention_mask:
-                '`attentionMask` does not have one entry per token, or has a 0 before a 1 on a discrete-state model (π₀.₅)',
+                '`attentionMask` does not have one entry per token, has a 0 before a 1 on a discrete-state model (π₀.₅), or is sent to Diffusion Policy',
               invalid_noise:
                 '`noise` is missing for a model that needs it, or is not `chunkSize * maxActionDim` values',
               invalid_vla_request: 'The model refused the inputs',
@@ -154,7 +163,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         if (reply.raw.destroyed) return reply
 
         app.qvac.logger.info(
-          `  vla model=${alias} cameras=${params.images.length} tokens=${req.body.tokens.length}`
+          `  vla model=${alias} cameras=${params.images.length} tokens=${req.body.tokens?.length ?? 0}`
         )
         const run = (state.vlaOverride ?? vla)({ modelId: sdkModelId, ...params })
         bindClientDisconnectCancel(reply.raw, run.requestId, app.qvac.logger, state.cancelOverride)
@@ -328,7 +337,11 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
   }
   const images = body.images.map((image, i) => imageTensor(image, i, hparams))
 
-  const tokenCount = body.tokens.length
+  if (hparams.architecture === DIFFUSION_POLICY) return diffusionRunParams(body, hparams, images)
+
+  const bodyTokens = body.tokens ?? []
+  const tokenCount = bodyTokens.length
+  if (tokenCount === 0) throw invalid('tokens', 'send the tokenized instruction.')
   // 0 means the prompt has no fixed length (GR00T): send it unpadded.
   const padTo = hparams.tokenizerMaxLength === 0 ? tokenCount : hparams.tokenizerMaxLength
   if (tokenCount > padTo) {
@@ -351,7 +364,7 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     }
   }
   const tokens = new Int32Array(padTo)
-  tokens.set(body.tokens)
+  tokens.set(bodyTokens)
   const mask = new Uint8Array(padTo)
   if (body.attentionMask === undefined) mask.fill(1, 0, tokenCount)
   else mask.set(body.attentionMask)
@@ -368,14 +381,8 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     state = vlaPadState(values, hparams.maxStateDim)
   }
 
-  const noiseLength = hparams.chunkSize * hparams.maxActionDim
   // GR00T and π₀.₅ do not sample a prior of their own.
-  if (body.noise === undefined && (discrete || hparams.imageInputMode === 'patches')) {
-    throw invalid('noise', `the model needs a noise prior of ${noiseLength} values.`)
-  }
-  if (body.noise !== undefined && body.noise.length !== noiseLength) {
-    throw invalid('noise', `expected ${noiseLength} values, got ${body.noise.length}.`)
-  }
+  const noise = noiseInput(body, hparams, discrete || hparams.imageInputMode === 'patches')
 
   return {
     images,
@@ -384,8 +391,61 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     state,
     tokens,
     mask,
-    ...(body.noise !== undefined ? { noise: Float32Array.from(body.noise) } : {})
+    ...(noise !== undefined ? { noise } : {})
   }
+}
+
+// Diffusion Policy has no instruction and conditions on the raw low-dim obs, so nothing is
+// padded: the addon checks the state length itself, but only after the run is queued.
+function diffusionRunParams(
+  body: VlaActionsBody,
+  hparams: VlaHparams,
+  images: Float32Array[]
+): RunParams {
+  if (body.tokens !== undefined && body.tokens.length > 0) {
+    throw invalid('tokens', 'the model takes no instruction; leave out `tokens`.')
+  }
+  if (body.attentionMask !== undefined && body.attentionMask.length > 0) {
+    throw invalid('attentionMask', 'the model takes no instruction; leave out `attentionMask`.')
+  }
+  const values = body.state ?? []
+  if (values.length !== hparams.maxStateDim) {
+    throw invalid(
+      'state',
+      `expected exactly ${hparams.maxStateDim} values, got ${values.length}; the model does not pad.`
+    )
+  }
+  return {
+    images,
+    imgWidth: hparams.visionImageSize,
+    imgHeight: hparams.visionImageSize,
+    state: Float32Array.from(values),
+    tokens: new Int32Array(0),
+    mask: new Uint8Array(0),
+    noise: noiseInput(body, hparams, true)
+  }
+}
+
+function noiseInput(body: VlaActionsBody, hparams: VlaHparams, required: true): Float32Array
+function noiseInput(
+  body: VlaActionsBody,
+  hparams: VlaHparams,
+  required: boolean
+): Float32Array | undefined
+function noiseInput(
+  body: VlaActionsBody,
+  hparams: VlaHparams,
+  required: boolean
+): Float32Array | undefined {
+  const noiseLength = hparams.chunkSize * hparams.maxActionDim
+  if (body.noise === undefined) {
+    if (required) throw invalid('noise', `the model needs a noise prior of ${noiseLength} values.`)
+    return undefined
+  }
+  if (body.noise.length !== noiseLength) {
+    throw invalid('noise', `expected ${noiseLength} values, got ${body.noise.length}.`)
+  }
+  return Float32Array.from(body.noise)
 }
 
 function imageTensor(image: VlaImageInput, index: number, hparams: VlaHparams): Float32Array {
@@ -417,11 +477,44 @@ function imageTensor(image: VlaImageInput, index: number, hparams: VlaHparams): 
       `expected ${want} bytes for ${image.width}x${image.height} RGB, got ${pixels.length}.`
     )
   }
+  if (hparams.architecture === DIFFUSION_POLICY) {
+    return unitFrame(pixels, image, field, hparams.visionImageSize)
+  }
   return vlaPreprocessImage(new Uint8Array(pixels), image.width, image.height, {
     size: hparams.visionImageSize,
     layout: image.layout ?? 'hwc',
     scale: 1 / 255
   })
+}
+
+// Diffusion Policy wants the full frame in [0, 1]. `vlaPreprocessImage` letterboxes into
+// [-1, 1], and resizing here would differ from whatever the checkpoint was trained on,
+// so the frame must already be at the vision size.
+function unitFrame(
+  pixels: Buffer,
+  image: { width: number; height: number; layout?: 'hwc' | 'chw' | undefined },
+  field: string,
+  size: number
+): Float32Array {
+  if (image.width !== size || image.height !== size) {
+    throw invalid(
+      field,
+      `the model takes ${size}x${size} pixels, got ${image.width}x${image.height}. ` +
+        'Resize them first, or send a `tensor`.'
+    )
+  }
+  const plane = size * size
+  const out = new Float32Array(3 * plane)
+  if (image.layout === 'chw') {
+    for (let i = 0; i < out.length; i++) out[i] = pixels[i]! / 255
+    return out
+  }
+  for (let i = 0; i < plane; i++) {
+    out[i] = pixels[i * 3]! / 255
+    out[plane + i] = pixels[i * 3 + 1]! / 255
+    out[2 * plane + i] = pixels[i * 3 + 2]! / 255
+  }
+  return out
 }
 
 function chunkRows(actions: Float32Array, chunkSize: number, actionDim: number): number[][] {

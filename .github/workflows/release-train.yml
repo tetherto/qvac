@@ -669,9 +669,17 @@ jobs:
       - name: Tag
         env:
           MOVED: ${{ needs.train.outputs.moved }}
+          TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The checkout keeps no credentials. The token reaches the git
+          # commands of this step through the environment, never the config.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth#AUTHORIZATION: basic }"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="$auth"
           node .github/scripts/release-train.mjs tag "$MOVED" --push
 
   # Created on the tag the tag job checked against npm's gitHead. An existing
