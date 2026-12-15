@@ -7,12 +7,13 @@ implementation on all targets.
 See [image and speech feasibility](modalities-feasibility.md) for the source-level
 assessment and proposed validation sequence for extending this boundary.
 
-QVAC base: main at `8764429a18d300a2274bdd4fb6e61e6ecb74b547`.
+QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 
-Native source: [poc/llama-server-service](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/poc/llama-server-service),
-based on the fork's master at `755a3e149`. The overlay pins commit
-`80c419cc7de58c8bf28b5ef0846b9b3957302a88` and its archive SHA512. It does not
-follow a moving branch head or replace the registry's released port.
+Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
+based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
+The overlay uses the registry's `12429.3.0` build recipe and pins the service
+commit `b3845ac7182327eae2a66e2d7ffdf213b01c6504` and archive SHA512.
+The historical results below retain their original source and package pins.
 
 ## Code boundary
 

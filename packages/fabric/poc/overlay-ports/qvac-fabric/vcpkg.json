@@ -1,8 +1,8 @@
 {
   "name": "qvac-fabric",
-  "version": "12429.1.0",
+  "version": "12429.3.0",
   "description": "LLM inference in C/C++",
-  "homepage": "https://github.com/tetherto/qvac-fabric-llm.cpp",
+  "homepage": "https://github.com/tetherto/qvac-fabric",
   "license": "MIT",
   "dependencies": [
     {
@@ -18,8 +18,25 @@
       "host": true
     }
   ],
-  "default-features": ["gpu-backends", "llama"],
+  "default-features": [
+    "gpu-backends",
+    "llama"
+  ],
   "features": {
+    "coreml-ffn": {
+      "description": "Build fabric's Core ML FFN sidecar (LLAMA_COREML_FFN): with --coreml-ffn, part of each Qwen3.5-0.8B/2B/4B/9B or Qwen3.8-27B FFN runs on the Neural Engine during prompt processing while Metal runs the rest; other models stay on Metal. macOS and iOS only. It also compiles GGML_METAL_CUSTOM_OPS into the Metal backend and links CoreML, Foundation and Metal into llama. The EmbeddingGemma sidecar (LLAMA_COREML) is not built.",
+      "supports": "osx | ios",
+      "dependencies": [
+        {
+          "name": "qvac-fabric",
+          "default-features": false,
+          "features": [
+            "gpu-backends",
+            "llama"
+          ]
+        }
+      ]
+    },
     "cuda-backend": {
       "description": "Build the NVIDIA CUDA GPU backend as a runtime-loaded module alongside Vulkan. Supports Linux x64 and arm64, and Windows x64. Requires a CUDA toolkit at build time. On Windows the CUDA 13 runtime is loaded from the user's CUDA install, %CUDA_PATH%\\bin\\x64. An absent or unloadable CUDA module is skipped so selection falls through to Vulkan and then CPU.",
       "supports": "(linux & (x64 | arm64)) | (windows & x64)",
@@ -27,7 +44,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["gpu-backends"]
+          "features": [
+            "gpu-backends"
+          ]
         }
       ]
     },
@@ -38,7 +57,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["cuda-backend"]
+          "features": [
+            "cuda-backend"
+          ]
         }
       ]
     },
@@ -83,7 +104,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["llama"]
+          "features": [
+            "llama"
+          ]
         }
       ]
     },
@@ -93,7 +116,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["llama"]
+          "features": [
+            "llama"
+          ]
         }
       ]
     },
@@ -126,7 +151,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["gpu-backends"]
+          "features": [
+            "gpu-backends"
+          ]
         },
         "xrt"
       ]
@@ -137,7 +164,9 @@
         {
           "name": "qvac-fabric",
           "default-features": false,
-          "features": ["server-context"]
+          "features": [
+            "server-context"
+          ]
         }
       ]
     }
