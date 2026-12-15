@@ -2738,7 +2738,7 @@ and read `error.code` / `error.cause`. Code ranges:
 | `MODEL_ALREADY_REGISTERED` | 52001 | Model with ID "…" is already registered |
 | `MODEL_NOT_FOUND` | 52002 | Model with ID "…" not found |
 | `MODEL_NOT_LOADED` | 52003 | Model with ID "…" is not loaded |
-| `UNKNOWN_MODEL_TYPE` | 52005 | Unknown model type: …. If using a custom worker bundle, ensure the plugin for "…" is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle". |
+| `UNKNOWN_MODEL_TYPE` | 52005 | Unknown model type: …. If using a custom worker bundle, ensure the plugin for "…" is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk". |
 | `MODEL_LOAD_FAILED` | 52200 | Failed to load model… |
 | `MODEL_FILE_NOT_FOUND` | 52201 | Model file not found: … |
 | `MODEL_FILE_NOT_FOUND_IN_DIR` | 52202 | … model file … not found in directory … |
@@ -2815,7 +2815,7 @@ and read `error.code` / `error.cause`. Code ranges:
 | `ASYNC_DISPOSE_UNAVAILABLE` | 53503 | Host runtime does not expose Symbol.asyncDispose; the SDK request-lifecycle primitives require ES2024 `using`/`asyncDispose` support. Verify your runtime (Bare/Expo/Node ≥ 20.4) and any polyfill registration. |
 | `RPC_NO_DATA_RECEIVED` | 53703 | No data received from request |
 | `RPC_UNKNOWN_REQUEST_TYPE` | 53704 | Unknown request type received: … |
-| `PLUGIN_NOT_FOUND` | 53850 | Plugin not found for model type "…". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle". |
+| `PLUGIN_NOT_FOUND` | 53850 | Plugin not found for model type "…". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk". |
 | `PLUGIN_HANDLER_NOT_FOUND` | 53851 | Handler "…" not found in plugin "…" |
 | `PLUGIN_REQUEST_VALIDATION_FAILED` | 53852 | Request validation failed for handler "…"… |
 | `PLUGIN_RESPONSE_VALIDATION_FAILED` | 53853 | Response validation failed for handler "…"… |

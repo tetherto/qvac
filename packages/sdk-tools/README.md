@@ -674,7 +674,7 @@ node ./dist/index.js bundle sdk
 
 # Or link globally for testing
 npm link
-qvac sdk bundle
+qvac-sdk bundle
 ```
 
 ## License

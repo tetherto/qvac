@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import type { z } from 'zod'
 import { invokePlugin, invokePluginStream, MODEL_TYPES, SDK_SERVER_ERROR_CODES } from '@qvac/sdk'
+import { sdkCommand } from '@/cli/command-name'
 import { HttpError } from '@/serve/lib/http-error'
 import { ADMIN_REFUSED, errorResponses } from '@/serve/lib/error-responses'
 import { endSSE, initSSE, sendSSE } from '@/serve/lib/sse'
@@ -20,14 +21,16 @@ const BUILTIN_PLUGINS = new Set<string>([
   ...Object.values(MODEL_TYPES)
 ])
 
-const description = `
+// Built when the routes register, so the rebuild hint names the command the user ran.
+function description(): string {
+  return `
 Call a handler of a custom plugin, backed by the SDK's \`invokePlugin()\`, or
 \`invokePluginStream()\` with \`stream: true\`. **Admin-only:** needs
 \`--enable-admin\`, since it runs whatever the plugin does.
 
 \`:name\` is the plugin's model type. \`model\` names a \`serve.models\` alias
 whose \`type\` is \`:name\`; the plugin must be registered in the worker that
-serve runs, such as a \`qvac/worker.entry.mjs\` from \`qvac sdk bundle\`.
+serve runs, such as a \`qvac/worker.entry.mjs\` from \`${sdkCommand('bundle')}\`.
 Built-in plugins are refused: use their own endpoints.
 
 \`params\` goes to the handler as-is and the plugin validates it. A reply
@@ -44,6 +47,7 @@ stream but not the handler.
 \`model_not_ready\`, \`model_load_failed\`, \`model_load_timeout\`,
 \`runtime_suspended\`.
 `.trim()
+}
 
 export interface InvokeOptions {
   modelId: string
@@ -102,7 +106,7 @@ export function pluginRoutes(ops: PluginOperations = SDK_OPERATIONS): FastifyPlu
           },
           tags: ['Plugins'],
           summary: 'Invoke a custom plugin handler',
-          description
+          description: description()
         },
         preHandler: async function (req, reply) {
           const { name } = req.params

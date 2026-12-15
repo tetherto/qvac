@@ -11,8 +11,8 @@ import { writeConfigDir } from './config.js'
 
 // The built CLI entrypoint, run as `node dist/index.js`.
 export const CLI_BIN = fileURLToPath(new URL('../../../dist/index.js', import.meta.url))
-// The entry @qvac/cli runs `qvac sdk` through.
-const CLI_RUN = new URL('../../../dist/cli/run.js', import.meta.url).href
+// The entry @qvac/cli runs `qvac sdk` through, resolved by the package export it imports.
+const CLI_RUN = import.meta.resolve('@qvac/sdk-tools/cli')
 
 export interface CliResult {
   stdout: string

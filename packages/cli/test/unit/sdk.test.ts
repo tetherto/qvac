@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { route } from '@/route'
-import { CLI_APP_NAME, runSdkTools, type SdkToolsEntry } from '@/sdk'
+import { CLI_APP_NAME, SDK_TOOLS_ENTRY, runSdkTools, type SdkToolsEntry } from '@/sdk'
 
 describe('route', () => {
   it('runs `qvac sdk <command>` as the tools, without the sdk argument', () => {
@@ -71,5 +72,19 @@ describe('runSdkTools', () => {
     const { entry, calls } = fakeTools()
     await runSdkTools([], () => Promise.resolve(entry))
     assert.deepEqual(calls, [{ name: 'qvac sdk', args: [], appName: CLI_APP_NAME }])
+  })
+})
+
+describe('@qvac/sdk-tools', () => {
+  it('exports the entry qvac sdk loads', async () => {
+    const manifest = JSON.parse(
+      await readFile(
+        new URL('../../node_modules/@qvac/sdk-tools/package.json', import.meta.url),
+        'utf8'
+      )
+    ) as { name: string; exports: Record<string, string> }
+    const subpath = `.${SDK_TOOLS_ENTRY.slice(manifest.name.length)}`
+    assert.equal(SDK_TOOLS_ENTRY.startsWith(`${manifest.name}/`), true)
+    assert.equal(typeof manifest.exports[subpath], 'string')
   })
 })
