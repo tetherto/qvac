@@ -157,6 +157,7 @@ The optional `provides` field declares the capability contracts a plugin impleme
 | Reranking | `llamacpp-rerank` | `@qvac/embed-llamacpp` |
 | Image embeddings | `ggml-image-embedding` | `@qvac/classification-ggml` |
 | Stereo depth | `ggml-stereo-depth` | `@qvac/classification-ggml` |
+| Object pose | `ggml-object-pose` | `@qvac/classification-ggml` |
 | Whisper | `whispercpp-transcription` | `@qvac/asr-ggml` |
 | Parakeet | `parakeet-transcription` | `@qvac/asr-ggml` |
 | MOSS transcription | `moss-transcribe` | `@qvac/asr-ggml` |

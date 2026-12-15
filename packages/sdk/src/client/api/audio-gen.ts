@@ -1,9 +1,4 @@
-import type {
-  AudioGenClientParams,
-  AudioGenResult,
-  LegacyAudioGenParams,
-  RPCOptions
-} from '@qvac/inference/surface'
+import type { AudioGenClientParams, AudioGenResult, RPCOptions } from '@qvac/inference/surface'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { createAudioGenResult } from '@/client/api/audio-gen-result'
 
@@ -152,9 +147,6 @@ import { createAudioGenResult } from '@/client/api/audio-gen-result'
  * });
  * ```
  */
-export function audioGen(
-  params: AudioGenClientParams & LegacyAudioGenParams,
-  options?: RPCOptions
-): AudioGenResult {
+export function audioGen(params: AudioGenClientParams, options?: RPCOptions): AudioGenResult {
   return createAudioGenResult(params, (request) => streamRpc(request, options))
 }

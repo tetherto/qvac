@@ -80,7 +80,7 @@ export const CAPABILITY_CONTRACTS = Object.freeze({
     ['batchCompletionStream', 'calcTokens'],
     2
   ),
-  fineTuning: contract('fine-tuning', ['finetune'], [], 2),
+  fineTuning: contract('fine-tuning', ['finetune'], [], 3),
   translation: contract('translation', ['translate']),
   embedding: contract('embedding', ['embed', 'embedBatch']),
   reranking: contract('reranking', ['rerank']),
@@ -91,12 +91,13 @@ export const CAPABILITY_CONTRACTS = Object.freeze({
   textToSpeech: contract('text-to-speech', ['textToSpeech'], ['textToSpeechStream']),
   ocr: contract('ocr', ['ocrStream']),
   stereoDepthEstimation: contract('stereo-depth-estimation', ['estimateDisparity']),
+  objectPoseEstimation: contract('object-pose-estimation', ['estimateObjectPose']),
   imageGeneration: contract('image-generation', ['diffusionStream']),
   imageUpscaling: contract('image-upscaling', ['upscaleStream']),
   videoGeneration: contract('video-generation', ['videoStream']),
   worldSimulation: contract('world-simulation', ['worldStepStream', 'worldSceneStream']),
-  audioGeneration: contract('audio-generation', ['audioGenStream'], ['audioEditStream']),
-  audioUnderstanding: contract('audio-understanding', ['audioUnderstand']),
+  audioGeneration: contract('audio-generation', ['audioGenStream'], ['audioEditStream'], 2),
+  audioUnderstanding: contract('audio-understanding', ['audioUnderstand'], [], 2),
   visionLanguageAction: contract('vision-language-action', [
     'vlaRun',
     'vlaHparams',
@@ -163,7 +164,7 @@ export const runtimeCapabilitySchema = z.object({
 })
 
 export const getRuntimeCapabilitiesRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('getRuntimeCapabilities')
   })
   .extend(sessionScopedRequestSchema.shape)

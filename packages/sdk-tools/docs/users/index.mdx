@@ -364,7 +364,7 @@ Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a `
 | `--json` | Output the answer as JSON, in the shape the `models/fit` route returns |
 | `-c, --config <path>` | Config file with `serve.models` aliases (default: auto-detect `qvac.config.*`) |
 
-A `--set` target is a model, or a model type such as `llamacpp-completion` for every model of that type. A model's own setting wins over its type's, and its type's over one for every model. A dotted key nests (`contextParams.n_ctx=4096`). A value is read as JSON when it parses and as a string otherwise. A companion source, such as `projectionModelSrc`, names an SDK model constant.
+A `--set` target is a model, or a model type such as `llamacpp-completion` for every model of that type. A model's own setting wins over its type's, and its type's over one for every model. A dotted key nests (`contextParams.useGpu=false`). A value is read as JSON when it parses and as a string otherwise. A companion source, such as `projectionModelSrc`, names an SDK model constant.
 
 The output gives each model's verdict alone, the context and GPU layers a language model was judged at, and the memory it takes on each device against what is free. An `unknown` model shows why it has no verdict, and a model whose devices each fit but overflow the pool they share names that pool. Then comes the verdict, with what the models take from each memory pool: for one model its own, for several all of them loaded together. A Metal GPU and the CPU share one pool, the host's memory.
 

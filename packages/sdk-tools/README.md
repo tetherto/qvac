@@ -138,7 +138,7 @@ Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a
 
 A `--set` target is a model, or a model type such as `llamacpp-completion` for
 every model of that type. A model's own setting wins over its type's, and its
-type's over one for every model. A dotted key nests (`contextParams.n_ctx=4096`).
+type's over one for every model. A dotted key nests (`contextParams.useGpu=false`).
 A value is read as JSON when it parses (`8192`, `true`, `["a"]`) and as a string
 otherwise. A companion source, such as `projectionModelSrc`, names an SDK model
 constant.

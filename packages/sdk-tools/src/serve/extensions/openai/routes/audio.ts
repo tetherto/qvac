@@ -11,6 +11,7 @@ import {
   formatTimedTranscription,
   isTimedTranscriptionFormat
 } from '@/serve/lib/transcription-response'
+import { hasTrimmedSegments, transcriptText } from '@/serve/lib/transcript-text'
 import { resolveAndCheckModel, ensureReady } from '@/serve/core/plugins/require-model'
 import { logUnsupported } from '@/serve/core/plugins/log-unsupported'
 import {
@@ -210,6 +211,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       )
       assertTimedFormatSupported(responseFormat, entry.sdkType)
       assertTranscriptionOptionsSupported(body, entry.sdkType)
+      const trimmedSegments = hasTrimmedSegments(entry.sdkType)
       const fileSizeKB = Math.round(file.length / 1024)
       app.qvac.logger.info(
         `  transcribe model=${alias} file=${fileMeta?.filename ?? ''} size=${fileSizeKB}KB ` +
@@ -231,7 +233,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             ...(body.max_new_tokens !== undefined ? { maxNewTokens: body.max_new_tokens } : {})
           },
           isTimedTranscriptionFormat(responseFormat),
-          'transcription'
+          'transcription',
+          trimmedSegments
         )
         text = result.text
         segments = result.segments
@@ -241,7 +244,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       app.qvac.logger.info(`  transcribe done chars=${text.length}`)
 
       if (segments !== undefined && isTimedTranscriptionFormat(responseFormat)) {
-        const formatted = formatTimedTranscription(responseFormat, segments)
+        const formatted = formatTimedTranscription(responseFormat, segments, { trimmedSegments })
         reply.type(formatted.contentType).send(formatted.body)
         return
       }
@@ -290,6 +293,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         'audio-translation'
       )
       assertTimedFormatSupported(responseFormat, entry.sdkType)
+      const trimmedSegments = hasTrimmedSegments(entry.sdkType)
       const fileSizeKB = Math.round(file.length / 1024)
       app.qvac.logger.info(
         `  translate model=${alias} file=${fileMeta?.filename ?? ''} size=${fileSizeKB}KB ` +
@@ -309,7 +313,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             ...(body.prompt !== undefined ? { prompt: String(body.prompt) } : {})
           },
           isTimedTranscriptionFormat(responseFormat),
-          'translation'
+          'translation',
+          trimmedSegments
         )
         text = result.text
         segments = result.segments
@@ -319,7 +324,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       app.qvac.logger.info(`  translate done chars=${text.length}`)
 
       if (segments !== undefined && isTimedTranscriptionFormat(responseFormat)) {
-        const formatted = formatTimedTranscription(responseFormat, segments)
+        const formatted = formatTimedTranscription(responseFormat, segments, { trimmedSegments })
         reply.type(formatted.contentType).send(formatted.body)
         return
       }
@@ -743,7 +748,8 @@ async function invokeTranscription(
   transcribeOverride: OpenAIState['transcribeOverride'],
   options: TranscriptionInvocationOptions,
   timed: boolean,
-  operation: 'transcription' | 'translation'
+  operation: 'transcription' | 'translation',
+  trimmedSegments: boolean
 ): Promise<TranscriptionInvocationResult> {
   if (timed) {
     const op =
@@ -758,13 +764,7 @@ async function invokeTranscription(
         `Timed ${operation} returned text instead of segment metadata.`
       )
     }
-    return {
-      text: result
-        .map((segment) => segment.text)
-        .join('')
-        .trim(),
-      segments: result
-    }
+    return { text: transcriptText(result, trimmedSegments), segments: result }
   }
 
   const op = transcribeOverride?.(options) ?? transcribe(options)

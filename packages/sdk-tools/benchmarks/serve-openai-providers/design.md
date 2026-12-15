@@ -95,7 +95,7 @@ Keep `reasoning_budget` and other provider-specific fields out of the shared req
 
 | Provider         | Disable mechanism (record exact launch/config in `environment.md`)                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------- |
-| `qvac-sdk serve` | Model/load config or server default equivalent to `reasoning_budget: 0` / thinking off for Qwen3.5            |
+| `qvac-sdk serve` | Model/load config or server default equivalent to `reasoningBudget: 0` / thinking off for Qwen3.5             |
 | Ollama           | Modelfile / server setting that disables thinking (e.g. `PARAMETER think false` or current Ollama equivalent) |
 | LM Studio        | Load/runtime setting that disables reasoning / thinking for the GGUF                                          |
 

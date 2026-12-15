@@ -17,11 +17,6 @@ import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { OWNER_SESSION_ID, resolveSessionId } from '@/runtime/session-id'
 import { getEngineLogger } from '@/logging/index'
-import {
-  LEGACY_FINETUNE_PROGRESS_KEYS,
-  LEGACY_FINETUNE_STATS_KEYS,
-  withLegacyResponseKeys
-} from '@/schemas/legacy-response-keys'
 
 const PAUSE_CHECKPOINT_PREFIX = 'pause_checkpoint_step_'
 
@@ -42,34 +37,22 @@ interface AddonFinetuneHandle {
 }
 
 function toFinetuneProgress(progress: AddonFinetuneProgress): FinetuneProgress {
-  return withLegacyResponseKeys(
-    {
-      isTrain: progress.is_train,
-      loss: progress.loss,
-      lossUncertainty: progress.loss_uncertainty,
-      accuracy: progress.accuracy,
-      accuracyUncertainty: progress.accuracy_uncertainty,
-      globalSteps: progress.global_steps,
-      currentEpoch: progress.current_epoch,
-      currentBatch: progress.current_batch,
-      totalBatches: progress.total_batches,
-      elapsedMs: progress.elapsed_ms,
-      etaMs: progress.eta_ms
-    },
-    LEGACY_FINETUNE_PROGRESS_KEYS
-  )
+  return {
+    isTrain: progress.is_train,
+    loss: progress.loss,
+    lossUncertainty: progress.loss_uncertainty,
+    accuracy: progress.accuracy,
+    accuracyUncertainty: progress.accuracy_uncertainty,
+    globalSteps: progress.global_steps,
+    currentEpoch: progress.current_epoch,
+    currentBatch: progress.current_batch,
+    totalBatches: progress.total_batches,
+    elapsedMs: progress.elapsed_ms,
+    etaMs: progress.eta_ms
+  }
 }
-
-type CamelCaseFinetuneStats = Omit<
-  FinetuneStats,
-  (typeof LEGACY_FINETUNE_STATS_KEYS)[keyof typeof LEGACY_FINETUNE_STATS_KEYS]
->
 
 function toFinetuneStats(stats: LlmLlamacpp.FinetuneStats): FinetuneStats {
-  return withLegacyResponseKeys(toCamelCaseFinetuneStats(stats), LEGACY_FINETUNE_STATS_KEYS)
-}
-
-function toCamelCaseFinetuneStats(stats: LlmLlamacpp.FinetuneStats): CamelCaseFinetuneStats {
   return {
     ...(stats.train_loss !== undefined && { trainLoss: stats.train_loss }),
     ...(stats.train_loss_uncertainty !== undefined && {
