@@ -129,3 +129,17 @@ test('VLA plugin forwards centerCrop to the addon config only when set', (t) => 
   })
   t.absent((model as unknown as { _config: { centerCrop?: boolean } })._config.centerCrop)
 })
+
+test('VLA plugin forwards a MolmoAct2 norm-tag selector to the addon config', (t) => {
+  for (const embodiment of ['widowx_bridge', { tag: 'so100_so101_molmoact2', numCameras: 2 }]) {
+    const { model } = vlaPlugin.createModel({
+      modelId: 'test-vla-norm-tag',
+      modelPath: '/tmp/molmoact2.gguf',
+      modelConfig: { embodiment }
+    })
+    t.alike(
+      (model as unknown as { _config: { embodiment?: unknown } })._config.embodiment,
+      embodiment
+    )
+  }
+})

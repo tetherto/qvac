@@ -273,3 +273,44 @@ test('events with no registered job are dropped, never reinterpreted', (t) => {
   t.alike(finetuneCalls, [], 'the finetune handler never receives unknown events')
   t.alike(calls, [], 'no per-job sink receives an unknown event')
 })
+
+test('token logprobs route to their own job as logprobs events, not output', async (t) => {
+  const model = createModel()
+  let nextId = 1
+  model.addon.runJob.callsFake(() => ({ accepted: true, id: nextId++ }))
+
+  const r1 = await model.run([{ role: 'user', content: 'a' }])
+  const r2 = await model.run([{ role: 'user', content: 'b' }])
+  const seen1 = []
+  const seen2 = []
+  r1.on('logprobs', (entry) => seen1.push(entry.id))
+  r2.on('logprobs', (entry) => seen2.push(entry.id))
+
+  const logprobs = (id) => ({ type: 'token_logprobs', id, text: 'x', logprob: 0, topLogprobs: [] })
+  model._addonOutputCallback(null, 'Output', logprobs(11), null, 1)
+  model._addonOutputCallback(null, 'Output', logprobs(22), null, 2)
+  model._addonOutputCallback(null, 'Output', 'x', null, 1)
+  endJob(model, 1)
+  endJob(model, 2)
+
+  t.alike(await r1.await(), ['x'])
+  t.alike(await r2.await(), [])
+  t.alike(seen1, [11])
+  t.alike(seen2, [22])
+})
+
+test('token logprobs stay on the response for a reader after await()', async (t) => {
+  const model = createModel()
+  model.addon.runJob.callsFake(() => ({ accepted: true, id: 1 }))
+
+  const response = await model.run([{ role: 'user', content: 'a' }])
+  const entry = { type: 'token_logprobs', id: 7, text: 'x', logprob: 0, topLogprobs: [] }
+  model._addonOutputCallback(null, 'Output', entry, null, 1)
+  endJob(model, 1)
+
+  const late = []
+  response.on('logprobs', (e) => late.push(e))
+  await response.await()
+  t.alike(late, [], 'a listener attached after the event does not see it')
+  t.alike(response.logprobs, [entry], 'the response keeps it')
+})

@@ -1,10 +1,12 @@
 import {
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaEmbodimentSelection,
   type VlaHparams,
   type VlaHparamsRequest,
   type VlaHparamsResponse,
+  type VlaRgbImage,
   type VlaRunRequest,
   type VlaRunResponse,
   type VlaSetEmbodimentRequest,
@@ -34,9 +36,43 @@ function f32FromBase64(b64: string): Float32Array {
   return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
 }
 
+function i32FromBase64(b64: string): Int32Array {
+  const bytes = decodeBase64(b64)
+  return new Int32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
+}
+
+function rgbToWire(image: VlaRgbImage): { pixels: string; width: number; height: number } {
+  return {
+    pixels: encodeBase64(
+      new Uint8Array(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength)
+    ),
+    width: image.width,
+    height: image.height
+  }
+}
+
+// Copies the depth frame when the request is sent, as the addon does at
+// dispatch, so a caller that reuses its buffer during the run still gets a
+// cache whose frame matches the depth codes.
+function snapshotRgb(image: VlaRgbImage): VlaRgbImage {
+  return { pixels: new Uint8Array(image.pixels), width: image.width, height: image.height }
+}
+
+// The response carries the depth codes. The cache's frame is the snapshot of
+// the request's depthImage taken before the run.
+function depthResult(
+  parsed: VlaRunResponse,
+  depthFrame: VlaRgbImage | undefined
+): { depthBins?: Int32Array; depthCache?: VlaDepthCache } {
+  if (parsed.depthBins === undefined) return {}
+  const depthBins = i32FromBase64(parsed.depthBins)
+  if (!parsed.depthCacheReady || !depthFrame) return { depthBins }
+  return { depthBins, depthCache: { image: depthFrame, depthBins: depthBins.slice() } }
+}
+
 /**
- * Run VLA inference on a loaded model (SmolVLA, π₀.₅, GR00T, or Diffusion Policy) and return the
- * produced action chunk plus per-stage timings.
+ * Run VLA inference on a loaded model (SmolVLA, π₀.₅, GR00T, Diffusion Policy,
+ * or MolmoAct2) and return the produced action chunk plus per-stage timings.
  *
  * @param params - Inference inputs.
  * @param params.modelId - Identifier of the loaded VLA model (returned by
@@ -52,7 +88,10 @@ function f32FromBase64(b64: string): Float32Array {
  *   frame per obs step, camera-major and oldest first. Each is a full
  *   `3 * visionImageSize * visionImageSize` CHW frame in `[0, 1]` with no
  *   letterbox, so `vlaPreprocessImage` does not fit it. The model center-crops
- *   it unless loaded with `modelConfig: { centerCrop: false }`.
+ *   it unless loaded with `modelConfig: { centerCrop: false }`. MolmoAct2
+ *   (`hparams.architecture === 'molmoact2'`) takes 1 to `hparams.numCameras`
+ *   patch buffers from `vlaPreprocessMolmoAct2Image`, one per image block in
+ *   the prompt.
  * @param params.imgWidth - Width of each preprocessed image; must equal
  *   `hparams.visionImageSize`.
  * @param params.imgHeight - Height of each preprocessed image; must equal
@@ -62,22 +101,36 @@ function f32FromBase64(b64: string): Float32Array {
  *   `vlaPadState`. For discrete-state models (π₀.₅,
  *   `hparams.stateInputMode === 'discrete'`) the state is tokenised into the
  *   prompt and this buffer is ignored — pass an empty `Float32Array(0)`.
- *   Diffusion Policy takes exactly `hparams.maxStateDim` unnormalised floats
- *   with no padding.
+ *   MolmoAct2 is discrete-state as well. Diffusion Policy takes exactly
+ *   `hparams.maxStateDim` unnormalised floats with no padding.
  * @param params.tokens - Tokenized instruction (`Int32Array` of length
  *   `hparams.tokenizerMaxLength`). Tokenize on the consumer side with the
  *   model's tokenizer (SmolVLM2 for SmolVLA, PaliGemma/Gemma for π₀.₅,
  *   Qwen3-VL for GR00T). Diffusion Policy takes no instruction, so pass an
  *   empty `Int32Array(0)`.
+ *   MolmoAct2 reports a length of 0 too, but takes
+ *   the full prompt at any non-empty length: one image block per camera, then
+ *   the task and the discretised state, tokenised with the checkpoint tokenizer.
  * @param params.mask - Token attention mask (`Uint8Array` matching `tokens`).
  * @param params.noise - Seeded noise prior
  *   (`Float32Array` of length `hparams.chunkSize * hparams.maxActionDim`).
  *   Optional for SmolVLA (addon samples its own prior when omitted).
- *   Required for π₀.₅, GR00T and Diffusion Policy.
+ *   Required for π₀.₅, GR00T, Diffusion Policy and MolmoAct2.
+ * @param params.adaptiveDepth - MolmoAct2-Think only. Adaptive depth, on by
+ *   default: with a `depthCache`, only the depth cells whose part of the first
+ *   camera changed are decoded. `false` decodes the whole map every run.
+ * @param params.depthImage - MolmoAct2-Think only: the RGB frame `images[0]`
+ *   was preprocessed from. Needed to use a `depthCache` and to get one back.
+ * @param params.depthCache - MolmoAct2-Think only: the `depthCache` the
+ *   previous call on the same camera stream returned. Needs `depthImage`. Not
+ *   sent when `adaptiveDepth` is `false`, since the addon ignores it then.
  * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A `VlaClientRunResult` with the produced `actions` Float32Array
  *   (length `chunkSize * actionDim`), the corresponding `chunkSize` /
- *   `actionDim` returned by the addon, and optional per-stage `stats`. The
+ *   `actionDim` returned by the addon, and optional per-stage `stats`. A
+ *   MolmoAct2-Think model (`hparams.depthReasoning`) also returns the decoded
+ *   `depthBins` and, when `depthImage` was given and the grid is full, the
+ *   `depthCache` for the next call on the same stream. The
  *   promise carries `requestId` synchronously for `cancel({ requestId })`.
  *
  * @example
@@ -112,6 +165,7 @@ async function runVla(
   requestId: string,
   options?: RPCOptions
 ): Promise<VlaClientRunResult> {
+  const depthFrame = params.depthImage && snapshotRgb(params.depthImage)
   const wireRequest: VlaRunRequest = {
     type: 'vlaRun',
     modelId: params.modelId,
@@ -123,7 +177,17 @@ async function runVla(
     mask: encodeBase64(bytesOf(params.mask)),
     ...(params.noise !== undefined && {
       noise: encodeBase64(bytesOf(params.noise))
-    })
+    }),
+    ...(params.adaptiveDepth !== undefined && { adaptiveDepth: params.adaptiveDepth }),
+    ...(depthFrame && { depthImage: rgbToWire(depthFrame) }),
+    // The addon ignores the cache when adaptive depth is off, so don't send it.
+    ...(params.depthCache &&
+      params.adaptiveDepth !== false && {
+        depthCache: {
+          image: rgbToWire(params.depthCache.image),
+          depthBins: encodeBase64(bytesOf(params.depthCache.depthBins))
+        }
+      })
   }
 
   const result = await invokePlugin<VlaRunResponse, VlaRunRequest>(
@@ -141,7 +205,8 @@ async function runVla(
     actions: f32FromBase64(parsed.actions),
     actionDim: parsed.actionDim,
     chunkSize: parsed.chunkSize,
-    ...(parsed.stats && { stats: parsed.stats })
+    ...(parsed.stats && { stats: parsed.stats }),
+    ...depthResult(parsed, depthFrame)
   }
 }
 
@@ -178,6 +243,8 @@ export async function vlaHparams(
 /**
  * Switch a loaded multi-embodiment GR00T model to another embodiment shipped
  * in the same GGUF — no reload, only that embodiment's weight rows are re-read.
+ * On a MolmoAct2 model it switches to another norm tag, selected by tag only;
+ * `numCameras` there is the maximum camera count.
  *
  * The returned hparams follow the newly active embodiment: re-read
  * `numCameras` (and re-size buffers if needed) before the next `vla()` call.
@@ -185,11 +252,12 @@ export async function vlaHparams(
  * resolved. Selecting by `catId` reports that id's canonical tag, which may
  * differ from the alias used to select — the id is the stable identity.
  *
- * Rejects (leaving the current embodiment active) for a non-GR00T or
- * single-embodiment model, an unknown tag or `cat_id`, one not stored in the
- * GGUF, an embodiment with no known camera count and no `numCameras`
- * override, or while an inference response is still pending — await the
- * in-flight `vla()` call first.
+ * Rejects (leaving the current embodiment active) for an architecture other
+ * than GR00T or MolmoAct2, a single-embodiment model, a `catId` on
+ * MolmoAct2, an unknown tag or `cat_id`, one not stored in the GGUF, an
+ * embodiment with no known camera count and no `numCameras` override, or
+ * while an inference response is still pending — await the in-flight
+ * `vla()` call first.
  *
  * @param params.modelId - Identifier of the loaded VLA model.
  * @param params.embodiment - The embodiment to activate: a tag string, a
