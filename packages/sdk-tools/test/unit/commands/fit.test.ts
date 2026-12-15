@@ -9,26 +9,29 @@ const GIB = 1024 ** 3
 
 describe('parseSettings', () => {
   it('reads a setting for every model and one for a named model', () => {
-    const settings = parseSettings(['ctx_size=8192', 'big:ctx_size=0'])
-    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { ctx_size: 0 })
-    assert.deepEqual(settingsFor(settings, 'small', 'llm'), { ctx_size: 8192 })
+    const settings = parseSettings(['ctxSize=8192', 'big:ctxSize=0'])
+    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { ctxSize: 0 })
+    assert.deepEqual(settingsFor(settings, 'small', 'llm'), { ctxSize: 8192 })
   })
 
   it('applies a setting for a model type to the models of that type only', () => {
-    const settings = parseSettings(['llm:ctx_size=0', 'verbosity=1'])
-    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { verbosity: 1, ctx_size: 0 })
+    const settings = parseSettings(['llm:ctxSize=0', 'verbosity=1'])
+    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { verbosity: 1, ctxSize: 0 })
     assert.deepEqual(settingsFor(settings, 'voice', 'tts'), { verbosity: 1 })
   })
 
   it('lets a model setting win over its type and over every model, whatever the order', () => {
-    const settings = parseSettings(['big:ctx_size=0', 'llm:ctx_size=4096', 'ctx_size=8192'])
-    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { ctx_size: 0 })
-    assert.deepEqual(settingsFor(settings, 'small', 'llm'), { ctx_size: 4096 })
+    const settings = parseSettings(['big:ctxSize=0', 'llm:ctxSize=4096', 'ctxSize=8192'])
+    assert.deepEqual(settingsFor(settings, 'big', 'llm'), { ctxSize: 0 })
+    assert.deepEqual(settingsFor(settings, 'small', 'llm'), { ctxSize: 4096 })
   })
 
   it('nests dotted keys and merges siblings', () => {
-    const settings = parseSettings(['contextParams.n_ctx=4096', 'contextParams.use_gpu=false'])
-    assert.deepEqual(settings.all, { contextParams: { n_ctx: 4096, use_gpu: false } })
+    const settings = parseSettings([
+      'contextParams.flashAttention=true',
+      'contextParams.useGpu=false'
+    ])
+    assert.deepEqual(settings.all, { contextParams: { flashAttention: true, useGpu: false } })
   })
 
   it('takes a value as JSON when it parses, as a string otherwise', () => {
@@ -36,23 +39,23 @@ describe('parseSettings', () => {
       'language=en',
       'projectionModelSrc=MMPROJ_X',
       'stop=["a","b"]',
-      'temp=0.5'
+      'temperature=0.5'
     ])
     assert.deepEqual(settings.all, {
       language: 'en',
       projectionModelSrc: 'MMPROJ_X',
       stop: ['a', 'b'],
-      temp: 0.5
+      temperature: 0.5
     })
   })
 
   it('splits the model at the last colon, so an alias may hold one', () => {
-    const settings = parseSettings(['qwen:8b:ctx_size=2048'])
-    assert.deepEqual(settingsFor(settings, 'qwen:8b', 'llm'), { ctx_size: 2048 })
+    const settings = parseSettings(['qwen:8b:ctxSize=2048'])
+    assert.deepEqual(settingsFor(settings, 'qwen:8b', 'llm'), { ctxSize: 2048 })
   })
 
   it('refuses a setting with no value, an empty model or an empty key', () => {
-    for (const setting of ['ctx_size', ':ctx_size=1', 'big:=1', 'a..b=1']) {
+    for (const setting of ['ctxSize', ':ctxSize=1', 'big:=1', 'a..b=1']) {
       assert.throws(() => parseSettings([setting]), FitSettingError, setting)
     }
   })

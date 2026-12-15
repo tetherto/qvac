@@ -34,8 +34,8 @@ test('the default worker reports every QVAC contract, to the owner and to a sess
   )
   t.is(
     capabilities.find((capability) => capability.id === 'fine-tuning')?.version,
-    2,
-    'fine-tuning is at major 2'
+    3,
+    'fine-tuning is at major 3'
   )
   t.alike(
     capabilities.find((capability) => capability.id === 'transcription'),

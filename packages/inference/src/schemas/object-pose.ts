@@ -90,7 +90,7 @@ export const estimateObjectPoseClientParamsSchema = z
   .superRefine(checkOneCrop)
 
 export const estimateObjectPoseRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('estimateObjectPose'),
     modelId,
     image: wireTensor(RGB_VALUES, 'uint8', IMAGE_DESCRIPTION).optional(),
