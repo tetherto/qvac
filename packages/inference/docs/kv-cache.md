@@ -35,6 +35,10 @@ KV-cache behavior is owned by the llama.cpp completion plugin under
   conversation; keyless state then remains available in model memory. The
   setting stays part of the model id, but not of the cache folder name, so
   turning it on keeps reading the files existing conversations already wrote.
+- The model id and the cache folder name are hashes of the camelCase model
+  config. A cache file under any other folder name, such as one written by a
+  release that hashed other key spellings, is not reused: the next turn
+  rebuilds the cache, and the old folder stays on disk until deleted.
 - The cache folder name also ignores other settings that cannot change what a
   cache file holds. A sent `verbosity` counts as its default `0`, so loads that
   send different values share a folder. Unlike `cacheShareAcrossKeys`, which

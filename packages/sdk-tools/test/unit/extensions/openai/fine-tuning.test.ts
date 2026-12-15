@@ -86,19 +86,7 @@ function fakeOperations(): FineTuningOperations & {
           etaMs: 1000,
           ...p
         }
-        // The SDK still mirrors each field under its deprecated snake_case name.
-        queue.push({
-          ...q,
-          is_train: q.isTrain,
-          loss_uncertainty: q.lossUncertainty,
-          accuracy_uncertainty: q.accuracyUncertainty,
-          global_steps: q.globalSteps,
-          current_epoch: q.currentEpoch,
-          current_batch: q.currentBatch,
-          total_batches: q.totalBatches,
-          elapsed_ms: q.elapsedMs,
-          eta_ms: q.etaMs
-        })
+        queue.push(q)
         wake?.()
       },
       finish(status) {

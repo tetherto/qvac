@@ -1,5 +1,6 @@
 import { requestParent } from '@/schemas/plugin'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { requestParams } from '@/schemas/request-base'
 import LlmLlamacpp from '@qvac/llm-llamacpp'
 import {
   definePlugin,
@@ -557,7 +558,12 @@ export const llmPlugin = definePlugin({
       cancel: { scope: 'request', hard: true },
 
       handler: async function* (request, _inputStream, context) {
-        const stream = translate(request, request.requestId, request.sessionId, context)
+        const stream = translate(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
         try {
           let result = await stream.next()
 

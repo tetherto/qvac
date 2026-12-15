@@ -217,7 +217,6 @@ test('audioGen client forwards ACE-Step per-run steps and shift and resolves the
     lyrics: '[Instrumental]',
     bpm: 112,
     keyScale: 'D major',
-    keyscale: 'D major',
     beatsPerBar: 4,
     vocalLanguage: 'unknown',
     seed: 1_234_567,
@@ -498,8 +497,6 @@ const description = {
   duration: 12.5,
   keyScale: 'F minor',
   timeSignature: '4/4',
-  keyscale: 'F minor',
-  timesignature: '4/4',
   vocalLanguage: 'en',
   audioCodes: [7, -3, 2048],
   seed: 11

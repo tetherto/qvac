@@ -67,7 +67,7 @@ test('contract diffusion load config: memory controls and removed options', (t) 
   for (const key of ['clip_on_cpu', 'vae_on_cpu', 'control_net_cpu']) {
     t.is(validate({ [key]: false }), false)
   }
-  t.ok(validate({ unknown_option: true }), 'unrelated unknown fields remain accepted')
+  t.is(validate({ unknown_option: true }), false, 'an unknown field is rejected')
   t.is(validate({ streamLayers: 'true' }), false)
 })
 
@@ -192,14 +192,13 @@ test('contract transcribeStream.request: validates duplex request shape', (t) =>
   const missingModelId = { type: 'transcribeStream' }
   t.is(contractValidate('transcribeStream.request', missingModelId).valid, false)
 
-  // Zod strips unknown keys instead of rejecting; the contract mirrors that
-  // by accepting them (audio travels on the duplex stream, not the request).
-  const withExtra = {
+  // Audio travels on the duplex stream, so the request has no audioChunk key.
+  const withAudioChunk = {
     type: 'transcribeStream',
     modelId: 'test-model',
     audioChunk: { type: 'filePath', value: '/tmp/audio.wav' }
   }
-  t.is(contractValidate('transcribeStream.request', withExtra).valid, true)
+  t.is(contractValidate('transcribeStream.request', withAudioChunk).valid, false)
 })
 
 test('contract transcribeStream.response: validates text, done, and error stream variants', (t) => {
@@ -278,16 +277,7 @@ test('contract finetune:progress.response: validates progress updates', (t) => {
     currentBatch: 2,
     totalBatches: 9,
     elapsedMs: 1500,
-    etaMs: 2500,
-    is_train: true,
-    loss_uncertainty: null,
-    accuracy_uncertainty: null,
-    global_steps: 3,
-    current_epoch: 1,
-    current_batch: 2,
-    total_batches: 9,
-    elapsed_ms: 1500,
-    eta_ms: 2500
+    etaMs: 2500
   }
   const contract = contractValidate('finetune:progress.response', progress)
   t.ok(contract.valid, `contract accepts nullable progress fields: ${contract.errors}`)
@@ -304,11 +294,7 @@ test('contract finetune.response: validates terminal stats payload', (t) => {
       trainLoss: 0.8,
       trainAccuracy: 0.9,
       globalSteps: 12,
-      epochsCompleted: 2,
-      train_loss: 0.8,
-      train_accuracy: 0.9,
-      global_steps: 12,
-      epochs_completed: 2
+      epochsCompleted: 2
     }
   }
   const contract = contractValidate('finetune.response', terminal)
