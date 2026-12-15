@@ -44,7 +44,7 @@ function wrapVlaModel(inner: VlaModel, loadOpts: VlaLoadOptions): VlaModel & Vla
 
 export const vlaPlugin = definePlugin({
   modelType: ModelType.ggmlVla,
-  displayName: 'VLA (SmolVLA / π₀.₅ / GR00T ggml)',
+  displayName: 'VLA (SmolVLA / π₀.₅ / GR00T / Diffusion Policy ggml)',
   addonPackage: ADDON_VLA,
   loadConfigSchema: vlaConfigSchema,
 
@@ -60,7 +60,8 @@ export const vlaPlugin = definePlugin({
       // shape — the runtime value is identical, so re-assert the addon type.
       ...(config.embodiment !== undefined && {
         embodiment: config.embodiment as AddonVlaEmbodimentSelector
-      })
+      }),
+      ...(config.centerCrop !== undefined && { centerCrop: config.centerCrop })
     }
     const inner = new VlaModel({
       files: { model: [params.modelPath] },
