@@ -117,3 +117,46 @@ test('the same Ninja build recompiles after a speech pin change, without ggml lo
   run(cmake, ['--build', build])
   assert.equal(run(executable, []), `second ${FORWARDING_OFF}`)
 })
+
+test('the conversation build requires matching Fabric chat headers', (t) => {
+  const cmake = prepareRuntime(require('cmake-runtime')())
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-conversation-abi-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+  const source = path.join(root, 'engines', 'speech', 'conversation')
+  const sourceCommon = path.join(root, 'common')
+  const packagedCommon = path.join(root, 'include', 'llama', 'common')
+  const chatHeader = 'struct common_chat_params {};\n'
+  for (const dir of [source, sourceCommon, packagedCommon]) {
+    fs.mkdirSync(dir, { recursive: true })
+  }
+  fs.copyFileSync(
+    path.join(addonCmake, 'speech-engines.cmake'),
+    path.join(root, 'speech-engines.cmake')
+  )
+  fs.writeFileSync(path.join(sourceCommon, 'chat.h'), chatHeader)
+  fs.writeFileSync(
+    path.join(source, 'CMakeLists.txt'),
+    'add_library(conversation INTERFACE)\ntarget_link_libraries(conversation INTERFACE llama-common)\n'
+  )
+  fs.writeFileSync(
+    path.join(root, 'CMakeLists.txt'),
+    `cmake_minimum_required(VERSION 3.25)
+project(ConversationAbiTest LANGUAGES NONE)
+add_library(qvac-fabric::headers INTERFACE IMPORTED)
+target_include_directories(qvac-fabric::headers INTERFACE "\${CMAKE_CURRENT_SOURCE_DIR}/include/llama")
+include(speech-engines.cmake)
+qvac_addon_speech_engine(conversation "\${CMAKE_CURRENT_SOURCE_DIR}/engines/speech" "\${CMAKE_CURRENT_BINARY_DIR}")
+`
+  )
+
+  const installedHeader = path.join(packagedCommon, 'chat.h')
+  const configure = ['-S', root, '-B', path.join(root, 'build')]
+  fs.writeFileSync(installedHeader, chatHeader)
+  run(cmake, configure)
+
+  fs.writeFileSync(installedHeader, 'struct common_chat_params { int old_field; };\n')
+  const result = spawnSync(cmake, configure, { encoding: 'utf8' })
+  assert.equal(result.status, 1, result.error?.message ?? result.stdout + result.stderr)
+  assert.match(result.stderr, /Build @qvac\/fabric from the revision in conversation-source\.json/)
+})
