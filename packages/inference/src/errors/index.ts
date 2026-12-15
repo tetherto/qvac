@@ -774,6 +774,38 @@ export class HTTPError extends QvacErrorBase {
   }
 }
 
+/** Hugging Face answered 401 or 403 and the runtime has no access token to send. */
+export class HuggingFaceTokenRequiredError extends QvacErrorBase {
+  readonly url: string
+  readonly httpStatus: number
+
+  constructor(url: string, status: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.HF_TOKEN_REQUIRED, [url, status], cause))
+    this.url = url
+    this.httpStatus = status
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { url: this.url, httpStatus: this.httpStatus }
+  }
+}
+
+/** Hugging Face answered 401 or 403 to a request that carried the access token. */
+export class HuggingFaceTokenRejectedError extends QvacErrorBase {
+  readonly url: string
+  readonly httpStatus: number
+
+  constructor(url: string, status: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.HF_TOKEN_REJECTED, [url, status], cause))
+    this.url = url
+    this.httpStatus = status
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { url: this.url, httpStatus: this.httpStatus }
+  }
+}
+
 export class NoResponseBodyError extends QvacErrorBase {
   constructor(cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.NO_RESPONSE_BODY, undefined, cause))

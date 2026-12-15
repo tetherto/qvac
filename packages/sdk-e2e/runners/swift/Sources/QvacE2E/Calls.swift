@@ -990,6 +990,10 @@ final class Calls: @unchecked Sendable {
         },
         "deleteCache": { [unowned self] in try await deleteCache($0) },
         "downloadAsset": { [unowned self] in try await downloadAsset($0) },
+        "setHuggingFaceToken": { [unowned self] p in
+            _ = try await wire.send(["type": "setHuggingFaceToken", "token": p["token"]], keepingNull: "token")
+            return .null
+        },
         "getSystemResources": { [unowned self] p in
             let response = try await plain("getSystemResources", Value.object(["sample": p["sample"]]).compacted())
             var result: [String: Value] = ["capabilities": response["capabilities"]]

@@ -85,7 +85,7 @@ A loaded model records which sessions hold it.
 
 ## Owner-only operations
 
-[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) and `mintSessionToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
+[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) `mintSessionToken()` and `setHuggingFaceToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session that may load or download models downloads [gated and private Hugging Face files](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories) with the token the owner set. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
 
 ## Capability grants
 
