@@ -20,11 +20,8 @@ import {
   type AudioUnderstandClientParams,
   type AudioUnderstandRequest,
   type AudioUnderstandResult,
-  type InferenceBackendDiagnostics,
-  type LegacyAudioGenParams,
-  renameLegacyAudioGenParams
+  type InferenceBackendDiagnostics
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import type { z } from 'zod'
 import { parseClientInput } from '@/client/parse-input'
 import { generateClientRequestId } from '@/client/api/client-request-id'
@@ -119,13 +116,10 @@ function concatenateChunks(chunks: Uint8Array[]) {
 }
 
 export function createAudioGenResult(
-  params: AudioGenClientParams & LegacyAudioGenParams,
+  params: AudioGenClientParams,
   streamFactory: AudioGenStreamFactory
 ): AudioGenResult {
-  const parsed = parseClientInput(
-    audioGenClientParamsSchema,
-    renameLegacyAudioGenParams(params, warnLegacyKey)
-  )
+  const parsed = parseClientInput(audioGenClientParamsSchema, params)
   const requestId = generateClientRequestId()
   const request: AudioGenStreamRequest = {
     ...parsed,
@@ -142,13 +136,10 @@ export function createAudioGenResult(
 }
 
 export function createAudioEditResult(
-  params: AudioEditClientParams & LegacyAudioGenParams,
+  params: AudioEditClientParams,
   streamFactory: AudioEditStreamFactory
 ): AudioGenResult {
-  const parsed = parseClientInput(
-    audioEditClientParamsSchema,
-    renameLegacyAudioGenParams(params, warnLegacyKey)
-  )
+  const parsed = parseClientInput(audioEditClientParamsSchema, params)
   const requestId = generateClientRequestId()
   const request: AudioEditStreamRequest = {
     ...parsed,

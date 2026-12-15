@@ -4,7 +4,7 @@ import { sessionGrantSchema } from '@/schemas/session-grants'
 import { sessionLimitsSchema } from '@/schemas/session'
 
 export const mintSessionTokenRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('mintSessionToken'),
     name: z
       .string()

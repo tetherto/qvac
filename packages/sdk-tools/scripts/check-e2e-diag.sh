@@ -165,7 +165,7 @@ else
       "test-llm": {
         "model": "QWEN3_600M_INST_Q4",
         "preload": true,
-        "config": { "ctx_size": 2048 }
+        "config": { "ctxSize": 2048 }
       },
       "test-embed": {
         "model": "EMBEDDINGGEMMA_300M_Q4_0",

@@ -179,33 +179,6 @@ export {
   ModelType
 } from '@/schemas/index'
 
-// Public request and config types that also take their deprecated keys. These
-// names win over the camelCase-only types of the same name in the barrel below.
-export type {
-  LegacyDiffusionClientParams as DiffusionClientParams,
-  LegacyVideoClientParams as VideoClientParams,
-  LegacyAudioGenClientParams as AudioGenClientParams,
-  LegacyAudioEditClientParams as AudioEditClientParams,
-  LegacyDecisionConfig as DecisionConfig,
-  LegacyRerankConfig as RerankConfig,
-  LegacyBciPublicConfig as BciConfig,
-  LegacyAudioGenConfig as AudioGenConfig,
-  LegacyTtsParlerLoadConfig as TtsParlerLoadConfig,
-  LegacyTtsChatterboxLoadConfig as TtsChatterboxLoadConfig,
-  LegacyTtsSupertonicLoadConfig as TtsSupertonicLoadConfig,
-  LegacyTtsMossLoadConfig as TtsMossLoadConfig,
-  LegacyTtsMossSoundEffectLoadConfig as TtsMossSoundEffectLoadConfig,
-  LegacyTtsMossSpeechLoadConfig as TtsMossSpeechLoadConfig,
-  LegacyQvacConfig as QvacConfig
-} from '@/schemas/legacy-keys'
-
-// The camelCase-only forms, for code that handles requests and config after the
-// deprecated keys are renamed.
-export type {
-  VideoClientParams as CamelCaseVideoClientParams,
-  QvacConfig as CamelCaseQvacConfig
-} from '@/schemas/index'
-
 export { type ToolInput, type ToolHandler } from '@/utils/tool-helpers'
 export {
   TOOL_SEARCH_NAME,
