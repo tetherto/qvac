@@ -31,12 +31,9 @@ the per-package flow in `docs/gitflow.md`.
 - When the train moves `@qvac/sdk`, skip "Point the SDK at that version" in
   `/qv-sdk-inference-version`: the version pass writes the `@qvac/inference`
   range. Its `sdk-python` and `sdk-kotlin` syncs still apply.
-- For a train with `sdk-swift`, after finalizing the SDK and inference manifests,
-  run `npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh`
-  from the repository root. Review both generated files under
-  `packages/sdk-swift/ci/release-dependencies/` and include them in the release
-  PR and backmerge. Verify the commit with
-  `node packages/sdk-swift/ci/release-dependencies.mjs check`.
+- For a train with `sdk-swift`, finalize the SDK and inference manifests, then
+  follow the [Swift release lock refresh and verification instructions](../../../packages/sdk-swift/ci/README.md#refresh-reviewed-dependencies).
+  Review both generated files and include them in the release PR and backmerge.
 - Make the workspace exclusion of the packages outside the train its own
   commit in the release PR ("Making a release" in `docs/ci/RELEASE-TRAIN.md`),
   and leave it out of the backmerge.
