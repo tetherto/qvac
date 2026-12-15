@@ -1365,8 +1365,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: 0.80.0
-        version: 0.80.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: 0.80.2
+        version: 0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/ocr-ggml':
         specifier: ^0.40.0
         version: link:../ocr-ggml
@@ -2187,8 +2187,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: 0.80.0
-        version: 0.80.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: 0.80.2
+        version: 0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/logging':
         specifier: ^0.1.0
         version: 0.1.1
@@ -6001,8 +6001,8 @@ packages:
   '@qvac/langdetect-text@0.1.3':
     resolution: {integrity: sha512-VDvheNdJSmzdeHy/2GyYhPs76y26/n2v7/99sTJgQXJvmUuBIlfy0T4EK52w2eWeQAnmmBW7aQ9nGV/UF8m1Uw==}
 
-  '@qvac/llm-llamacpp@0.80.0':
-    resolution: {integrity: sha512-2lQ60GaERhQBtZrrgzQeIFE+3IvMDqjFThRl31NSwY9U+eWk5mItw45kc0yADzfDYc566Le4lxWIdo7CD3ItrA==}
+  '@qvac/llm-llamacpp@0.80.2':
+    resolution: {integrity: sha512-XtEEKoddBC7c6KjVVv6LVQ0NmLXYlKuw4gEcajVVgoK/+fji56R9eduIe0leuFTST2aNQjRwqQDQmXMPZx+VSg==}
     engines: {bare: '>=1.24.0'}
     peerDependencies:
       '@qvac/fabric-android-arm64': ^0.39.0
@@ -16949,7 +16949,7 @@ snapshots:
     dependencies:
       tinyld: 1.3.4
 
-  '@qvac/llm-llamacpp@0.80.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+  '@qvac/llm-llamacpp@0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
     dependencies:
       '@qvac/fabric': 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base': 0.8.0
