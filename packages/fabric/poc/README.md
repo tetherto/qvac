@@ -12,7 +12,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `b9f0116764f488c4a1191eb83cf7ab7ed010554e` and archive SHA512.
+commit `a1f579c92e6199352f2fa458fcad28c6e19f3717` and archive SHA512.
 The historical results below retain their original source and package pins.
 
 ## Rebased Linux CUDA results
@@ -38,8 +38,8 @@ no changes against the QVAC base.
 Results are candidate medians as a percentage of the published baseline.
 Each workload used five alternating fresh-process pairs with equal prompt
 and output token counts. The latency limit is 110% and the throughput floor
-is 90%. These results use the locally relinked Fabric carrier at the updated
-pin, with the backend and addon binaries from the full rebased build. All five
+is 90%. These results use the locally relinked Fabric carrier at
+`b9f011676`, with the backend and addon binaries from the full rebased build. All five
 integration suites also passed with this carrier.
 
 The initial build reached 84.4% of the baseline's cached-hybrid prefill
@@ -537,14 +537,21 @@ statistics, so the existing JS event mapper retires its route. Real installed
 training completes with identical final statistics and progress-event counts
 on both implementations; the saved adapters reload in separate model instances.
 
-Statistics parity is incomplete: `toolDefinitionsDropped` is absent from the
-candidate result, and isolated keyless requests report retained slot tokens
-where the published implementation reports `CacheTokens: 0`. Named text
-follow-ups report 1,079 vs 1,080 cache tokens with equal measured work. These need
-matching Fabric semantics and an ABI-safe diagnostic mapping. Performance gates
-remain open until every workload
-passes. Broader speculative/cancellation coverage remains required. Output buffering uses the existing
-generic addon queue; bounded service backpressure remains a review item.
+The Fabric service reports `CacheTokens: 0` after successful keyless
+single-slot generation with cross-key sharing disabled. The slot is still
+cleared on its next use. The cache state machine passed all 27 tests and 118
+assertions on the published baseline and the updated carrier.
+
+Named cache statistics reflect resident tokens. Llama-server samples the final
+token without decoding it at the prediction limit. The legacy single-slot
+loop decodes that token before returning. A CUDA comparison found equal
+prefix reuse on the next two turns with Qwen3 and Qwen3.5. Llama 3.2 reused
+one fewer token in the PoC and filled it on the next turn. All outputs matched.
+
+`toolDefinitionsDropped` still needs an ABI-safe diagnostic mapping. Broader
+speculative and cancellation coverage is required. Output buffering uses the
+existing generic addon queue. Bounded service backpressure remains a review
+item.
 
 The SDK's cache/session layer and CLI HTTP routes retain their existing public
 interfaces. HTTP and SDK cutover need their own validation against this service.
