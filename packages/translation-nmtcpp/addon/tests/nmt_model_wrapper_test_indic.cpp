@@ -12,6 +12,7 @@
 #include <inference-addon-cpp/Errors.hpp>
 
 #include "../src/model-interface/TranslationModel.hpp"
+#include "../src/model-interface/nmt_graph_decoder.hpp"
 #include "NmtSharedTests.hpp"
 
 using qvac_lib_inference_addon_nmt::TranslationModel;
@@ -452,13 +453,27 @@ std::string translate(TranslationModel& wrapper, const std::string& text) {
       wrapper.process(std::string("eng_Latn hin_Deva ") + text));
 }
 
-std::unique_ptr<TranslationModel> loadModel(int64_t beamSize) {
+std::unique_ptr<TranslationModel>
+loadModel(int64_t beamSize, int64_t maxLength = 0) {
   auto wrapper = std::make_unique<TranslationModel>(
       qvac_lib_inference_addon_nmt::test_indic::getValidModelPath());
-  wrapper->setConfig({{"beamsize", beamSize}});
+  if (maxLength > 0) {
+    wrapper->setConfig({{"beamsize", beamSize}, {"maxlength", maxLength}});
+  } else {
+    wrapper->setConfig({{"beamsize", beamSize}});
+  }
   wrapper->load();
   return wrapper;
 }
+
+// Makes every decoder step fail while in scope.
+class DecoderFailureForTesting {
+public:
+  DecoderFailureForTesting() { nmtSetDecodeFailureForTesting(true); }
+  ~DecoderFailureForTesting() { nmtSetDecodeFailureForTesting(false); }
+  DecoderFailureForTesting(const DecoderFailureForTesting&) = delete;
+  DecoderFailureForTesting& operator=(const DecoderFailureForTesting&) = delete;
+};
 
 int64_t totalTokens(const TranslationModel& wrapper) {
   for (const auto& [name, value] : wrapper.runtimeStats()) {
@@ -518,6 +533,33 @@ TEST(NmtIndicLongInput, SplitIntoSentences) {
   EXPECT_TRUE(TranslationModel::splitIntoSentences("   ").empty());
 }
 
+// The Indic preprocessing pads punctuation with spaces, so a closing quote or
+// bracket can follow the sentence end after a space. It stays with its
+// sentence instead of starting the next one.
+TEST(NmtIndicLongInput, SplitIntoSentencesKeepsClosingQuotes) {
+  using Sentences = std::vector<std::string>;
+  // The preprocessed form of: She said "Stop." He ran.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("She said \" Stop . \" He ran ."),
+      (Sentences{"She said \" Stop . \"", "He ran ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("She said \"Stop.\" He ran."),
+      (Sentences{"She said \"Stop.\"", "He ran."}));
+  // Curly quotes, which the preprocessing keeps.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "She said \xE2\x80\x9C Stop . \xE2\x80\x9D He ran ."),
+      (Sentences{"She said \xE2\x80\x9C Stop . \xE2\x80\x9D", "He ran ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "He left ( it was late . ) Then she sang ."),
+      (Sentences{"He left ( it was late . )", "Then she sang ."}));
+  // A quote that opens the next sentence stays with that sentence.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("He ran . \" Stop ! \" She left ."),
+      (Sentences{"He ran .", "\" Stop ! \"", "She left ."}));
+}
+
 class NmtIndicLongInputDecoding : public ::testing::TestWithParam<int64_t> {};
 
 INSTANTIATE_TEST_SUITE_P(
@@ -548,9 +590,78 @@ TEST_P(NmtIndicLongInputDecoding, OutputOverDecoderContextKeepsEverySentence) {
       ctx->state->text_tokens.size(),
       static_cast<size_t>(ctx->model.hparams.n_encoder_ctx));
   EXPECT_FALSE(nmtOutputComplete(ctx));
+  // Every self-attention KV slot was decoded: BOS plus one token per slot.
+  EXPECT_EQ(
+      ctx->state->decoder_inputs.size(),
+      static_cast<size_t>(ctx->model.hparams.n_decoder_ctx) + 1);
 
   const std::string output = translate(*wrapper, joinSentences(10));
   EXPECT_EQ(countDanda(output), 10) << output;
+}
+
+// A translation whose end of sentence lands on the last usable decoder slot
+// is complete. Shrinking n_decoder_ctx (the KV cache keeps its size) puts the
+// end of sentence of a short translation exactly on that slot.
+TEST_P(NmtIndicLongInputDecoding, EosOnLastUsableSlotIsComplete) {
+  auto wrapper = loadModel(GetParam());
+  nmt_context* ctx = wrapper->nmtContextForTesting();
+  const std::string input = "eng_Latn hin_Deva " + kSentences[0];
+
+  nmtResetState(ctx);
+  ASSERT_EQ(nmt_full(ctx, input.c_str()), 0);
+  ASSERT_TRUE(nmtOutputComplete(ctx));
+  const std::vector<int32_t> tokens = ctx->state->decoder_inputs;
+  const std::string expected = nmt_get_output(ctx);
+  ASSERT_EQ(tokens.back(), 2); // EOS
+  const int bosAndOutputTokens = static_cast<int>(tokens.size());
+
+  const int originalDecoderCtx = ctx->model.hparams.n_decoder_ctx;
+  // One KV slot per output token: the end of sentence takes the last one.
+  ctx->model.hparams.n_decoder_ctx = bosAndOutputTokens - 1;
+  nmtResetState(ctx);
+  ASSERT_EQ(nmt_full(ctx, input.c_str()), 0);
+  EXPECT_TRUE(nmtOutputComplete(ctx));
+  EXPECT_EQ(ctx->state->decoder_inputs, tokens);
+  EXPECT_EQ(std::string(nmt_get_output(ctx)), expected);
+
+  // One slot fewer: the end of sentence no longer fits.
+  ctx->model.hparams.n_decoder_ctx = bosAndOutputTokens - 2;
+  nmtResetState(ctx);
+  ASSERT_EQ(nmt_full(ctx, input.c_str()), 0);
+  EXPECT_FALSE(nmtOutputComplete(ctx));
+
+  ctx->model.hparams.n_decoder_ctx = originalDecoderCtx;
+}
+
+// A configured maxlength of 256 is below the decoder ceiling: the output stops
+// at that limit as configured and is not treated as cut short, so it does not
+// trigger the sentence-by-sentence fallback.
+TEST_P(NmtIndicLongInputDecoding, MaxLength256DoesNotTriggerFallback) {
+  auto wrapper = loadModel(GetParam(), 256);
+  nmt_context* ctx = wrapper->nmtContextForTesting();
+  ASSERT_EQ(ctx->model.hparams.n_decoder_ctx, 256);
+  const std::string input = "eng_Latn hin_Deva " + joinSentences(10);
+
+  nmtResetState(ctx);
+  ASSERT_EQ(nmt_full(ctx, input.c_str()), 0);
+  EXPECT_TRUE(nmtOutputComplete(ctx));
+  EXPECT_EQ(ctx->state->decoder_inputs.size(), 256U);
+  const std::string singlePass = nmt_get_output(ctx);
+
+  EXPECT_EQ(translate(*wrapper, joinSentences(10)), singlePass);
+}
+
+// A decoder failure is reported to the caller instead of coming back as an
+// empty translation.
+TEST_P(NmtIndicLongInputDecoding, DecoderFailureReachesCaller) {
+  auto wrapper = loadModel(GetParam());
+  nmt_context* ctx = wrapper->nmtContextForTesting();
+  const std::string input = "eng_Latn hin_Deva " + kSentences[0];
+
+  DecoderFailureForTesting failure;
+  nmtResetState(ctx);
+  EXPECT_NE(nmt_full(ctx, input.c_str()), 0);
+  EXPECT_THROW(translate(*wrapper, kSentences[0]), std::runtime_error);
 }
 
 // The token count covers every pass of a sentence-by-sentence translation,

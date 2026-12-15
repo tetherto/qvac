@@ -5,6 +5,7 @@
 #include <charconv>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <mutex>
 #include <sstream>
@@ -506,8 +507,6 @@ std::string TranslationModel::processString(const std::string& text) {
     return "";
   }
 
-  nmtResetState(nmtCtx_.get());
-
   std::string input = text;
   if (nmt_model_is_indictrans(nmtCtx_.get())) {
     input = indictransPreProcess(text);
@@ -595,6 +594,10 @@ TranslationModel::splitIntoSentences(const std::string& text) {
       "\xE1\xB1\xBE",  // U+1C7E OL CHIKI PUNCTUATION MUCAAD
       "\xE1\xB1\xBF",  // U+1C7F OL CHIKI PUNCTUATION DOUBLE MUCAAD
       "\xEA\xAF\xAB"}; // U+ABEB MEETEI MAYEK CHEIKHEI
+  static const std::vector<std::string> kMultiByteClosers = {
+      "\xE2\x80\x9D", // U+201D RIGHT DOUBLE QUOTATION MARK
+      "\xE2\x80\x99", // U+2019 RIGHT SINGLE QUOTATION MARK
+      "\xC2\xBB"};    // U+00BB RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK
   // Words that end in '.' without ending a sentence.
   static const std::vector<std::string> kAbbreviations = {
       "Dr",  "Mr",  "Mrs", "Ms", "Prof", "Sr",  "Jr", "St",  "Mt",  "vs",
@@ -633,6 +636,34 @@ TranslationModel::splitIntoSentences(const std::string& text) {
            !std::islower(static_cast<unsigned char>(text[next]));
   };
 
+  // If a closing quote or bracket follows pos, possibly after spaces, returns
+  // the position just past it, else 0. A straight double quote closes only
+  // when the sentence that begins at sentenceBegin has an open one.
+  auto closingPunctuationEnd = [&](size_t sentenceBegin, size_t pos) -> size_t {
+    while (pos < text.size() && isSpace(text[pos])) {
+      ++pos;
+    }
+    if (pos >= text.size()) {
+      return 0;
+    }
+    if (text[pos] == '"') {
+      const auto quotes = std::count(
+          text.begin() + static_cast<std::ptrdiff_t>(sentenceBegin),
+          text.begin() + static_cast<std::ptrdiff_t>(pos),
+          '"');
+      return quotes % 2 == 1 ? pos + 1 : 0;
+    }
+    if (text[pos] == ')' || text[pos] == ']' || text[pos] == '}') {
+      return pos + 1;
+    }
+    for (const std::string& closer : kMultiByteClosers) {
+      if (text.compare(pos, closer.size(), closer) == 0) {
+        return pos + closer.size();
+      }
+    }
+    return 0;
+  };
+
   size_t start = 0;
   for (size_t i = 0; i < text.size(); ++i) {
     size_t terminatorEnd = 0;
@@ -646,20 +677,31 @@ TranslationModel::splitIntoSentences(const std::string& text) {
         }
       }
     }
-    if (terminatorEnd == 0 || terminatorEnd >= text.size() ||
-        !isSpace(text[terminatorEnd])) {
+    if (terminatorEnd == 0) {
       continue;
     }
-    size_t next = terminatorEnd;
+    // Closing quotes and brackets after the sentence end belong to the
+    // sentence. The preprocessing pads punctuation with spaces, so they can
+    // follow it after a space: She said " Stop . " He ran .
+    size_t sentenceEnd = terminatorEnd;
+    for (size_t closerEnd = closingPunctuationEnd(start, sentenceEnd);
+         closerEnd != 0;
+         closerEnd = closingPunctuationEnd(start, sentenceEnd)) {
+      sentenceEnd = closerEnd;
+    }
+    if (sentenceEnd >= text.size() || !isSpace(text[sentenceEnd])) {
+      continue;
+    }
+    size_t next = sentenceEnd;
     while (next < text.size() && isSpace(text[next])) {
       ++next;
     }
     if (text[i] == '.' && !periodEndsSentence(i, next)) {
       continue;
     }
-    push(start, terminatorEnd);
-    start = terminatorEnd;
-    i = terminatorEnd - 1;
+    push(start, sentenceEnd);
+    start = sentenceEnd;
+    i = sentenceEnd - 1;
   }
   push(start, text.size());
   return sentences;

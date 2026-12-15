@@ -101,8 +101,9 @@ public:
 
   /**
    * Splits text into sentences after '.', '!', '?' or the danda (U+0964)
-   * when followed by whitespace. Each sentence keeps its punctuation and has
-   * surrounding whitespace trimmed; empty pieces are dropped.
+   * when followed by whitespace. Closing quotes and brackets after the
+   * sentence end stay with the sentence. Each sentence keeps its punctuation
+   * and has surrounding whitespace trimmed; empty pieces are dropped.
    */
   static std::vector<std::string> splitIntoSentences(const std::string& text);
 

@@ -150,13 +150,15 @@ static int nmt_process_chunk(struct nmt_context* ctx) {
   int max_tokens = 50;
   max_tokens = ctx->model.config.max_length > 0 ? ctx->model.config.max_length
                                                 : max_tokens;
-  // The self-attention KV cache holds n_decoder_ctx positions. Decoding past
-  // it fails (greedy) or silently drops beams (beam search), so stop there and
+  // The self-attention KV cache holds n_decoder_ctx positions, one per decode
+  // step. Both decoders count BOS in max_tokens, so at most n_decoder_ctx + 1
+  // tokens fit. Decoding past that fails (greedy) or silently drops beams
+  // (beam search), so when the configured limit is above it, stop there and
   // report the output as incomplete instead.
-  const int decoder_capacity = ctx->model.hparams.n_decoder_ctx;
-  const bool capped_by_capacity = max_tokens >= decoder_capacity;
+  const int decoder_ceiling = ctx->model.hparams.n_decoder_ctx + 1;
+  const bool capped_by_capacity = max_tokens > decoder_ceiling;
   if (capped_by_capacity) {
-    max_tokens = decoder_capacity;
+    max_tokens = decoder_ceiling;
   }
 
   t_start_us = get_time_us();

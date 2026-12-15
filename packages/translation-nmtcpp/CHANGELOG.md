@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Inputs that fit in one pass are translated exactly as before.
 - Inputs longer than the encoder context are no longer cut into token chunks
   that skipped one token at each boundary and lost the language tags.
-- A failed translation pass now throws instead of returning an empty string.
+- A failed translation pass now throws instead of returning an empty string,
+  including beam search when the decoder fails for every beam.
 - Beam search adds its output tokens to `totalTokens` instead of replacing
   the count, like greedy decoding and the timers, so the stats of a request
   translated sentence by sentence cover every pass.
