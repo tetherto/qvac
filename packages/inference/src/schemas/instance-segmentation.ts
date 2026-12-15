@@ -8,7 +8,12 @@ import {
   type RawRgbDimensions
 } from '@/schemas/raw-rgb'
 import { trackedRequestSchema } from '@/schemas/request-base'
-import { base64ToOwnedBytes, type BufferFromBase64 } from '@/utils/encoding'
+import {
+  base64ToOwnedBytes,
+  typedArrayToBase64,
+  type BufferFromArrayBuffer,
+  type BufferFromBase64
+} from '@/utils/encoding'
 
 const maxSide = 4096
 const maxPixels = 1920 * 1080
@@ -148,6 +153,14 @@ export interface InstanceSegmentationResult {
   height: number
   instances: SegmentedInstance[]
   stats?: InstanceSegmentationStats
+}
+
+export function encodeSegmentImageRequest(
+  { image, ...fields }: SegmentImageClientParams,
+  requestId: string,
+  buffer?: BufferFromArrayBuffer
+): SegmentImageRequest {
+  return { type: 'segmentImage', requestId, ...fields, image: typedArrayToBase64(image, buffer) }
 }
 
 export function decodeSegmentImageResult(

@@ -41,6 +41,26 @@ test('SDK segmentation forwards one tracked request and returns typed boxes and 
   t.alike(result.stats, reply.stats)
 })
 
+test('SDK segmentation encodes only the RGB view without building a binary string on Node', async (t) => {
+  const width = 1920
+  const height = 1080
+  const bytes = new Uint8Array(width * height * 3 + 2).fill(255)
+  const image = bytes.subarray(1, -1)
+  image[0] = 0
+  const btoa = globalThis.btoa
+  try {
+    globalThis.btoa = () => {
+      throw new Error('Node can encode the image buffer directly')
+    }
+    await createSegmentImageCall({ ...params, image, width, height }, undefined, (async (input) => {
+      t.ok(input.type === 'segmentImage' && input.image === Buffer.from(image).toString('base64'))
+      return { type: 'segmentImage', width, height, instances: [] }
+    }) as Parameters<typeof createSegmentImageCall>[2])
+  } finally {
+    globalThis.btoa = btoa
+  }
+})
+
 test('SDK segmentation rejects malformed inputs before RPC and rejects malformed boxes', async (t) => {
   let sends = 0
   const send = async () => {

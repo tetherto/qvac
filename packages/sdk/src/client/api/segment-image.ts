@@ -1,5 +1,6 @@
 import {
   decodeSegmentImageResult,
+  encodeSegmentImageRequest,
   segmentImageClientParamsSchema,
   segmentImageResponseSchema,
   type InstanceSegmentationResult,
@@ -10,7 +11,6 @@ import { generateClientRequestId } from '@/client/api/client-request-id'
 import { parseClientInput } from '@/client/parse-input'
 import { send } from '@/client/rpc/rpc-client'
 import { decoratePromise } from '@/utils/decorate-promise'
-import { encodeBase64 } from '@/utils/encoding'
 import { InvalidResponseError } from '@/utils/errors-client'
 
 /**
@@ -45,11 +45,8 @@ async function runSegmentImage(
   options: RPCOptions | undefined,
   sendRequest: typeof send
 ) {
-  const { image, ...fields } = parseClientInput(segmentImageClientParamsSchema, params)
-  const response = await sendRequest(
-    { type: 'segmentImage', requestId, ...fields, image: encodeBase64(image) },
-    options
-  )
+  const parsed = parseClientInput(segmentImageClientParamsSchema, params)
+  const response = await sendRequest(encodeSegmentImageRequest(parsed, requestId), options)
   const result = segmentImageResponseSchema.safeParse(response)
   if (!result.success) throw new InvalidResponseError('segmentImage', result.error)
   return decodeSegmentImageResult(result.data)

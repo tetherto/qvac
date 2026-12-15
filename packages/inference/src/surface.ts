@@ -107,6 +107,7 @@ export {
   type ClassifyClientParams,
   type ClassificationResult,
   decodeSegmentImageResult,
+  encodeSegmentImageRequest,
   instanceSegmentationConfigSchema,
   segmentImageClientParamsSchema,
   segmentImageResponseSchema,
