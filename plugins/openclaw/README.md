@@ -145,7 +145,7 @@ Expected result:
 - The execution trace uses `provider: "qvac"` and `model: "qwen3.5-9b"`.
 - `fallbackUsed` is `false`.
 
-The managed `qvac serve` requires bearer authentication. After the onboarding
+The managed `qvac-sdk serve` requires bearer authentication. After the onboarding
 step above, the plugin reads the same private key file for every request.
 
 ## Configure

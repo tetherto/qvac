@@ -627,7 +627,7 @@ export function registerQvacProvider(
       {
         id: 'local',
         label: 'Local QVAC',
-        hint: 'Start a local qvac serve',
+        hint: 'Start a local qvac-sdk serve',
         kind: 'custom',
         // lunte-disable-next-line require-await
         run: async ({ config }) => createQvacSetupResult(config, mergedOptions()),
@@ -650,7 +650,7 @@ export function registerQvacProvider(
       setup: {
         choiceId: 'qvac',
         choiceLabel: 'QVAC',
-        choiceHint: 'Local qvac serve runtime',
+        choiceHint: 'Local qvac-sdk serve runtime',
         groupId: 'qvac',
         groupLabel: 'QVAC',
         groupHint: 'Local-first QVAC models',

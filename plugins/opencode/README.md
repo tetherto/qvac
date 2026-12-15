@@ -47,7 +47,7 @@ last session leaves, so a second window doesn't reload the model.
 
 ## Authentication
 
-Managed `qvac serve` requires a bearer token, and the proxy in front of it does
+Managed `qvac-sdk serve` requires a bearer token, and the proxy in front of it does
 too — it is a loopback HTTP server, so anything else on the machine could
 otherwise drive your local model.
 

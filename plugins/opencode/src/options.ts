@@ -69,8 +69,8 @@ function coerceString(option: string, value: unknown): string {
   return value
 }
 
-// Empty means unset, so `QVAC_SERVE_BIN_PATH=` keeps the bundled CLI and its
-// shared serve.
+// Empty means unset, so `QVAC_SERVE_BIN_PATH=` keeps the bundled
+// `@qvac/sdk-tools` and its shared serve.
 function coerceServeBinPath(value: unknown): string | undefined {
   const path = coerceString('serveBinPath', value)
   if (path === '') return undefined
