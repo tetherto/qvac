@@ -71,6 +71,8 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
       specDraftNMax: 4,
       specDraftNMin: 1,
       specDraftPMin: 0.5,
+      specDraftTypeK: 'q8_0',
+      specDraftTypeV: 'q4_0',
       imageTileMode: 'batched',
       imageNoUpscale: 'on',
       mmprojUseGpu: false
@@ -134,6 +136,8 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
     spec_draft_n_max: '4',
     spec_draft_n_min: '1',
     spec_draft_p_min: '0.5',
+    'spec-draft-type-k': 'q8_0',
+    'spec-draft-type-v': 'q4_0',
     image_tile_mode: 'batched',
     image_no_upscale: 'on',
     'mmproj-use-gpu': 'false',
