@@ -24,6 +24,7 @@ export type RequestKind =
   | 'embeddings'
   | 'imageEmbedding'
   | 'stereoDepth'
+  | 'objectPose'
   | 'decision'
   | 'rerank'
   | 'transcribe'
@@ -145,6 +146,13 @@ function installDefaultPolicies(r: RequestRegistry): void {
   // RGB pair is about 134 MB, so 8 waiting requests hold about 1.1 GB.
   r.policy({
     kind: 'stereoDepth',
+    maxConcurrentPerModel: 1,
+    onOverflow: 'queue',
+    maxQueueDepthPerModel: 8
+  })
+  // CleanPose likewise runs one job at a time per model.
+  r.policy({
+    kind: 'objectPose',
     maxConcurrentPerModel: 1,
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8
