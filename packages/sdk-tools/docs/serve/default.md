@@ -1207,7 +1207,7 @@ Each `images` entry is one of:
   "chunk_size": 50,
   "action_dim": 7,
   "actions": [[0.01, -0.12, 0.33, 0.0, 0.05, -0.02, 1.0], "..."],
-  "stats": { "vision_ms": 41.2, "prefill_total_ms": 63.0, "ode_ms": 120.5, "total_ms": 230.1 }
+  "stats": { "visionMs": 41.2, "prefillTotalMs": 63.0, "odeMs": 120.5, "totalTime": 230.1 }
 }
 ```
 
@@ -1350,7 +1350,7 @@ curl -sSN http://localhost:11435/qvac/v1/bci/transcriptions \
         "model": "BCI_WINDOWED",
         "config": {
           "whisperConfig": { "language": "en", "temperature": 0.0 },
-          "bciConfig": { "day_idx": 1 }
+          "bciConfig": { "dayIdx": 1 }
         }
       }
     }

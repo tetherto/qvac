@@ -87,8 +87,7 @@ that alias only. Under `refuse`, a load the fitter projects will not fit fails
 with `MODEL_FIT_REFUSED`.
 
 `config` takes the SDK's `loadModel` config keys (`ctxSize`, `gpuLayers`,
-`upscaler.modelSrc`). A deprecated spelling such as `ctx_size` loads under its
-current name, and the server prints a warning naming the replacement.
+`upscaler.modelSrc`).
 
 Loading is transparent: a request may name any configured alias whether or not it is
 currently loaded. Unloading an alias frees its resources but keeps it configured, so the

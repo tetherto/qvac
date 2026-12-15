@@ -352,11 +352,6 @@ val request = LoadModelRequest.LoadModelSrcRequest(
 val loaded = client.models.load(request)
 ```
 
-Legacy spellings of request and model-config properties (`ctx_size`, `top_p`,
-`main-gpu`, ...) are nullable `@Deprecated` properties after the current ones.
-Each serializes under its legacy key, which the worker accepts with a
-deprecation warning. Use the camelCase property the deprecation names.
-
 Known worker errors are subclasses of generated `QvacKnownException`, itself a
 `QvacException`; for example `QvacKnownException.ServerContextOverflow`.
 Unknown or inconsistent name/code pairs preserve the original envelope in a

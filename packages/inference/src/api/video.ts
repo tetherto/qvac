@@ -1,11 +1,4 @@
-import {
-  videoStreamResponseSchema,
-  renameLegacyVideoParams,
-  type LegacyVideoClientParams,
-  type VideoClientParams,
-  type VideoStats
-} from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
+import { videoStreamResponseSchema, type VideoClientParams, type VideoStats } from '@/schemas/index'
 import { createVideoStreamRequest } from '@/api/video-request'
 import { stream as streamRpc } from '@/dispatch'
 import { generateRequestId } from '@/runtime/request-id'
@@ -118,11 +111,7 @@ export interface VideoResult {
  * await cancel(requestId);
  * ```
  */
-export function video(params: LegacyVideoClientParams): VideoResult {
-  return runVideo(renameLegacyVideoParams(params, warnLegacyKey))
-}
-
-function runVideo(params: VideoClientParams): VideoResult {
+export function video(params: VideoClientParams): VideoResult {
   const requestId = generateRequestId()
   const request = createVideoStreamRequest(params, requestId)
 

@@ -233,7 +233,7 @@ cd qvac-server
       "my-llm": {
         "model": "QWEN3_600M_INST_Q4",
         "default": true,
-        "config": { "ctx_size": 8192 }
+        "config": { "ctxSize": 8192 }
       }
     }
   }
