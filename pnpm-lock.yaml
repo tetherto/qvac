@@ -1894,8 +1894,8 @@ importers:
         version: 4.4.3
     devDependencies:
       '@qvac/turbovec-ggml':
-        specifier: ^0.12.0
-        version: 0.12.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
+        specifier: ^0.13.0
+        version: link:../turbovec-ggml
       '@types/brittle':
         specifier: ^3.5.0
         version: 3.5.0
@@ -5874,30 +5874,14 @@ packages:
   '@qvac/error@0.1.1':
     resolution: {integrity: sha512-Xv7p1wnC/JmsKimGrkvXlcq+AHsG1r33f+uayANuEYe5ThFi+FR3txnN2UPjulwBdDorEnger9/+9ftShAFOAw==}
 
-  '@qvac/fabric-android-arm64@0.38.0':
-    resolution: {integrity: sha512-Z7G95evo3aG3Vi6CkR+rjUiEcOjvlpbrFVaczzeSpQ8wvWjZ8bupG/kD+gbIHVK8XJGNo8oi7s5XENZqF92Ijw==}
-    engines: {bare: '>=1.24.0'}
-
   '@qvac/fabric-android-arm64@0.39.0':
     resolution: {integrity: sha512-iG5P0EV56/vIsot6Ku4/cQTIZ9JXQYSbonYN2wH1iOeRVi6YZaKfEaO3VH4ahgNcABjgnolr755k+ccGpZmLzA==}
     engines: {bare: '>=1.24.0'}
-
-  '@qvac/fabric-darwin-arm64@0.38.0':
-    resolution: {integrity: sha512-q+FHnVVnKXmdmYPPxQz1Votx5TNMiXalRUlLy2ziEsF5GzPs/AUvQtaUjEUUjr9oRz2nyGPh+tzBcBEfCTFFPw==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [arm64]
-    os: [darwin]
 
   '@qvac/fabric-darwin-arm64@0.39.0':
     resolution: {integrity: sha512-6yO8WJOjBW09aO0k3rOB4PpwVbpa01UGQpnp2ihnwG9u/LtLYjn2vf7qKddRRbZHEzX8dIk0mRdk4NGEw3mZdw==}
     engines: {bare: '>=1.24.0'}
     cpu: [arm64]
-    os: [darwin]
-
-  '@qvac/fabric-darwin-x64@0.38.0':
-    resolution: {integrity: sha512-jRxGiczcxsE/DJvkMAp8Azukt1zR/Cfb4WjMcK4icnNsNkDUvJ6gDXYRMgE11wvgL8JhbJop2mJmj4Uy5Djs3w==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
     os: [darwin]
 
   '@qvac/fabric-darwin-x64@0.39.0':
@@ -5906,20 +5890,9 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@qvac/fabric-ios@0.38.0':
-    resolution: {integrity: sha512-BQ3FQCR6ozzLk32EzhYKb4LbDJQAC0g6nG8gWeYJJ/qR2MipJJM9I3rfJsuIqbTYldAUobkvDYhYnkOlxkTwOA==}
-    engines: {bare: '>=1.24.0'}
-
   '@qvac/fabric-ios@0.39.0':
     resolution: {integrity: sha512-tmz++z8zEkTjgZSgQXPb+UzPOXVlTk93+ukVZGCpZgB+3CmZknkn5rjyxfcp0kZ2t5XjWMmpwyN0T17iSSmPZA==}
     engines: {bare: '>=1.24.0'}
-
-  '@qvac/fabric-linux-arm64@0.38.0':
-    resolution: {integrity: sha512-+L9j95vaOpHtoiVu70qTr+MIV3PCZNnUa66WHeFMvADYst05YsRZJPBhlWlHoBWKTzD8PEI6xHlvT4uXPIcaLA==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
 
   '@qvac/fabric-linux-arm64@0.39.0':
     resolution: {integrity: sha512-rYfd3AtACUJYE1fp/0V0gv3tGDLUWzNhsc55gx33rdQnaokGEwFtk1NmkAWpSJnXItlAgBLIRRFpspQhGR625Q==}
@@ -5928,22 +5901,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@qvac/fabric-linux-x64-cuda@0.38.0':
-    resolution: {integrity: sha512-aKjsNC4SGYDmbNjmfN+Sbgxkw7ljsYQvKplGP/RF2sScYlLw3VkHsf+qF0XPBtzWXF0Vzo5cLQf2ztHhP7W1CA==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
   '@qvac/fabric-linux-x64-cuda@0.39.0':
     resolution: {integrity: sha512-9BURMPzZ1xtMxlwcccvGfX5K7ZzOC6KVUtYMCdv6PHNZPCVRHTIErYw1tt9iqm2wP8Pi4amDAxRAFdHY/STAfQ==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@qvac/fabric-linux-x64@0.38.0':
-    resolution: {integrity: sha512-mIQA+4KDxjzxTD1eeGjD6U9o1Mx4A427T4obw9dwdb+hOpCHLXsp4lSLBUGOQAQ25AmpLlRVspHKFobDr+ToVQ==}
     engines: {bare: '>=1.24.0'}
     cpu: [x64]
     os: [linux]
@@ -5956,29 +5915,11 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@qvac/fabric-win32-x64@0.38.0':
-    resolution: {integrity: sha512-uZRL0LkEbmwwuA0B0EjKXUrqIUBnZICbCYlhgiHsOQHNBXTEA+QTNNQ7i57i86gyail8q2RT0rC+y9KjidKp3w==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [win32]
-
   '@qvac/fabric-win32-x64@0.39.0':
     resolution: {integrity: sha512-9vV+ADzf9AvooTCM26EIV/QM3+hKw1siHopR0D4q2ju06zwCB7MOJyYS1T99xy0Ky99/YogRUWxWaYPIuL/lIQ==}
     engines: {bare: '>=1.24.0'}
     cpu: [x64]
     os: [win32]
-
-  '@qvac/fabric@0.38.0':
-    resolution: {integrity: sha512-nqalihngtjE12zl2EPhxwOnruorBWZjsJd3awqWCmjrA6WAdC2ScVOv9mKZJJPYe9ePcUJ+JzPcVvl4d41oyAg==}
-    engines: {bare: '>=1.24.0'}
-    peerDependencies:
-      '@qvac/fabric-android-arm64': 0.38.0
-      '@qvac/fabric-ios': 0.38.0
-    peerDependenciesMeta:
-      '@qvac/fabric-android-arm64':
-        optional: true
-      '@qvac/fabric-ios':
-        optional: true
 
   '@qvac/fabric@0.39.0':
     resolution: {integrity: sha512-f4sBxHa12A8t0ytXjogggL438ObUB2ULLCPYM9EsMGvZFOyliyIF71KW1QbRP9rJjQsroP5PHPBhj5H8J6zLVw==}
@@ -6043,18 +5984,6 @@ packages:
 
   '@qvac/registry-schema@0.3.0':
     resolution: {integrity: sha512-U5+oNXh34ngCnyTRCf1cjSjZcoacM3xixsPTwXv7jTQQUdvtEownb3mb+nClb7nEc/SlJDffPEy5kFj5D2Zxjg==}
-
-  '@qvac/turbovec-ggml@0.12.0':
-    resolution: {integrity: sha512-g14KoNVnq8PCB2Y232TZfhCQomgy5501yAZyJ2sWpmBQh4qNxe9txhVSazsAZ4cMeHbVR85Mzgu5QnyBXSaFEw==}
-    engines: {bare: '>=1.24.0'}
-    peerDependencies:
-      '@qvac/fabric-android-arm64': ^0.38.0
-      '@qvac/fabric-ios': ^0.38.0
-    peerDependenciesMeta:
-      '@qvac/fabric-android-arm64':
-        optional: true
-      '@qvac/fabric-ios':
-        optional: true
 
   '@react-native/asset-utils@0.88.1':
     resolution: {integrity: sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==}
@@ -16853,37 +16782,17 @@ snapshots:
 
   '@qvac/error@0.1.1': {}
 
-  '@qvac/fabric-android-arm64@0.38.0':
-    optional: true
-
   '@qvac/fabric-android-arm64@0.39.0': {}
 
-  '@qvac/fabric-darwin-arm64@0.38.0':
-    optional: true
-
   '@qvac/fabric-darwin-arm64@0.39.0':
-    optional: true
-
-  '@qvac/fabric-darwin-x64@0.38.0':
     optional: true
 
   '@qvac/fabric-darwin-x64@0.39.0':
     optional: true
 
-  '@qvac/fabric-ios@0.38.0':
-    optional: true
-
   '@qvac/fabric-ios@0.39.0': {}
 
-  '@qvac/fabric-linux-arm64@0.38.0':
-    optional: true
-
   '@qvac/fabric-linux-arm64@0.39.0':
-    optional: true
-
-  '@qvac/fabric-linux-x64-cuda@0.38.0':
-    dependencies:
-      '@qvac/fabric-linux-x64': 0.38.0
     optional: true
 
   '@qvac/fabric-linux-x64-cuda@0.39.0':
@@ -16891,31 +16800,13 @@ snapshots:
       '@qvac/fabric-linux-x64': 0.39.0
     optional: true
 
-  '@qvac/fabric-linux-x64@0.38.0':
-    dependencies:
-      '@qvac/fabric-linux-x64-cuda': 0.38.0
-    optional: true
-
   '@qvac/fabric-linux-x64@0.39.0':
     dependencies:
       '@qvac/fabric-linux-x64-cuda': 0.39.0
     optional: true
 
-  '@qvac/fabric-win32-x64@0.38.0':
-    optional: true
-
   '@qvac/fabric-win32-x64@0.39.0':
     optional: true
-
-  '@qvac/fabric@0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)':
-    optionalDependencies:
-      '@qvac/fabric-android-arm64': 0.38.0
-      '@qvac/fabric-darwin-arm64': 0.38.0
-      '@qvac/fabric-darwin-x64': 0.38.0
-      '@qvac/fabric-ios': 0.38.0
-      '@qvac/fabric-linux-arm64': 0.38.0
-      '@qvac/fabric-linux-x64': 0.38.0
-      '@qvac/fabric-win32-x64': 0.38.0
 
   '@qvac/fabric@0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)':
     optionalDependencies:
@@ -17123,18 +17014,6 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
-
-  '@qvac/turbovec-ggml@0.12.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)':
-    dependencies:
-      '@qvac/fabric': 0.38.0(@qvac/fabric-android-arm64@0.38.0)(@qvac/fabric-ios@0.38.0)
-    optionalDependencies:
-      '@qvac/fabric-android-arm64': 0.38.0
-      '@qvac/fabric-darwin-arm64': 0.38.0
-      '@qvac/fabric-darwin-x64': 0.38.0
-      '@qvac/fabric-ios': 0.38.0
-      '@qvac/fabric-linux-arm64': 0.38.0
-      '@qvac/fabric-linux-x64': 0.38.0
-      '@qvac/fabric-win32-x64': 0.38.0
 
   '@react-native/asset-utils@0.88.1': {}
 
