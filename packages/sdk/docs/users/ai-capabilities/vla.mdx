@@ -97,6 +97,21 @@ for (const frame of cameraStream) {
 
 `depthCache` is absent when the call had no `depthImage` or decoded less than a full grid.
 
+### MolmoAct2 in Python and Kotlin
+
+Use the original RGB bytes for both preprocessing and adaptive depth. Pass the patch buffer in `images` and the original frame as the depth image. Set the input width and height to 378. The depth image keeps the camera's original dimensions.
+
+| Operation | Python | Kotlin |
+| --- | --- | --- |
+| Prepare one camera | `vla_preprocess_molmoact2_image(rgb, width, height)` | `qvacVlaPreprocessMolmoAct2Image(rgb, width, height)` |
+| Check for depth and read the grid size | `hparams.depth_reasoning`, `hparams.depth_codes` | `hparams.depthReasoning`, `hparams.depthCodes` |
+| Pass the first camera frame | `depth_image=VlaRgbImage(rgb, width, height)` | `depthImage = QvacVlaRgbImage(rgb, width, height)` |
+| Read depth codes | `result.depth_bins` | `result.depthBins` |
+| Reuse the previous frame's cache | `depth_cache=previous.depth_cache` | `depthCache = previous.depthCache` |
+| Decode the full grid | `adaptive_depth=False` | `adaptiveDepth = false` |
+
+Python accepts RGB bytes or a NumPy `uint8` array with the `vla` extra installed. Kotlin takes a `ByteArray`. Both clients keep the timing key `depthMs` in the result's `stats`.
+
 ## Examples
 
 ### SmolVLA

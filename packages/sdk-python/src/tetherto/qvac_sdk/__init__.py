@@ -45,6 +45,9 @@ from .vla import (  # noqa: F401
     vla_hparams,
     vla_pad_state,
     vla_preprocess_image,
+    vla_preprocess_molmoact2_image,
+    VlaRgbImage,
+    VlaDepthCache,
     vla_set_embodiment,
 )
 from .sessions import (  # noqa: F401
@@ -127,6 +130,9 @@ _ERGONOMIC = [
     "vla",
     "vla_hparams",
     "vla_preprocess_image",
+    "vla_preprocess_molmoact2_image",
+    "VlaRgbImage",
+    "VlaDepthCache",
     "vla_pad_state",
     "vla_set_embodiment",
     "transcribe_stream_session",
