@@ -12,7 +12,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `8b599e08dbe075a05ca739113c704f3c269f3c5b` and archive SHA512.
+commit `6e8e736fec75cf10c91018dc13093ec21cbda4b0` and archive SHA512.
 The historical results below retain their original source and package pins.
 
 ## Rebased Linux CUDA results
@@ -576,6 +576,15 @@ With about 850 MiB available to the fitter, both reached the 4,096 default
 floor. An explicit 8,192 floor was honored at both budgets with either
 option order. Each loaded model completed a controlled GPU generation. The
 unchanged fit suite passed 28 tests and 87 assertions on each variant.
+
+### Per-model backend directories
+
+The service accepts and ignores `backendsDir` during model loading and
+`assessFit()`, matching the published addon. Fabric still discovers its packaged
+backends and honors the process-level `QVAC_FABRIC_BACKENDS_DIR` override.
+On Linux x64, the published and fixed installs both generated text on CPU and
+CUDA. Filesystem traces showed zero lookups in an empty caller-supplied
+directory on both installs. The previous PoC searched it during both operations.
 
 ### Remaining validation
 
