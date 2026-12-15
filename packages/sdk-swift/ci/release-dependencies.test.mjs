@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('each locked esbuild gets its own matching binaries without running install scripts', async () => {
+  const { linkEsbuildBinaries } = await import('./release-dependencies.mjs')
+  const root = mkdtempSync(join(tmpdir(), 'swift-esbuild-'))
+  try {
+    const packages = {}
+    for (const [parent, version] of [
+      ['sdk', '0.27.7'],
+      ['sdk/node_modules/tsx', '0.28.2']
+    ]) {
+      const path = `packages/${parent}/node_modules/esbuild`
+      mkdirSync(join(root, path), { recursive: true })
+      packages[path] = { version }
+      for (const arch of ['arm64', 'x64']) {
+        const alias = `swift-esbuild-darwin-${arch}-${version.replaceAll('.', '-')}`
+        const directory = join(root, 'node_modules', alias)
+        mkdirSync(directory, { recursive: true })
+        writeFileSync(
+          join(directory, 'package.json'),
+          JSON.stringify({ name: `@esbuild/darwin-${arch}`, version })
+        )
+      }
+    }
+    linkEsbuildBinaries(root, { packages })
+    for (const [path, entry] of Object.entries(packages)) {
+      const linked = JSON.parse(
+        readFileSync(join(root, path, 'node_modules/@esbuild/darwin-arm64/package.json'))
+      )
+      assert.equal(linked.version, entry.version)
+    }
+    writeFileSync(
+      join(root, 'node_modules/swift-esbuild-darwin-arm64-0-28-2/package.json'),
+      JSON.stringify({ name: '@esbuild/darwin-arm64', version: '0.27.7' })
+    )
+    assert.throws(() => linkEsbuildBinaries(root, { packages }), /binary version/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('release dependency lock accepts the canonical manifests and rejects dependency drift or unverified downloads', async () => {
+  const { validateReleaseLock } = await import('./release-dependencies.mjs')
+  const root = mkdtempSync(join(tmpdir(), 'swift-lock-'))
+  try {
+    for (const name of ['sdk', 'inference']) {
+      mkdirSync(join(root, 'packages', name), { recursive: true })
+      writeFileSync(
+        join(root, 'packages', name, 'package.json'),
+        JSON.stringify({
+          name: '@qvac/' + name,
+          version: '1.2.3',
+          dependencies: { example: '^1.0.0' }
+        })
+      )
+    }
+    const manifest = {
+      name: 'swift-release-build',
+      private: true,
+      version: '0.0.0',
+      workspaces: ['packages/inference', 'packages/sdk'],
+      dependencies: {}
+    }
+    const lock = {
+      lockfileVersion: 3,
+      packages: {
+        '': { name: manifest.name, version: manifest.version, workspaces: manifest.workspaces },
+        'packages/sdk': {
+          name: '@qvac/sdk',
+          version: '1.2.3',
+          dependencies: { example: '^1.0.0' }
+        },
+        'packages/inference': {
+          name: '@qvac/inference',
+          version: '1.2.3',
+          dependencies: { example: '^1.0.0' }
+        },
+        'node_modules/example': {
+          version: '1.0.0',
+          resolved: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz',
+          integrity: 'sha512-' + Buffer.alloc(64).toString('base64')
+        },
+        'node_modules/@qvac/sdk': { resolved: 'packages/sdk', link: true },
+        'node_modules/@qvac/inference': { resolved: 'packages/inference', link: true }
+      }
+    }
+    validateReleaseLock(root, manifest, lock)
+    const changed = structuredClone(lock)
+    changed.packages['packages/sdk'].dependencies.example = '^2.0.0'
+    assert.throws(() => validateReleaseLock(root, manifest, changed), /manifest|refresh/)
+    const unsafe = structuredClone(lock)
+    unsafe.packages['node_modules/example'].resolved = 'https://evil.example/package.tgz'
+    assert.throws(() => validateReleaseLock(root, manifest, unsafe), /registry|download/)
+    const unhashed = structuredClone(lock)
+    delete unhashed.packages['node_modules/example'].integrity
+    assert.throws(() => validateReleaseLock(root, manifest, unhashed), /integrity/)
+    const link = structuredClone(lock)
+    link.packages['node_modules/example'] = { link: true, resolved: '../outside' }
+    assert.throws(() => validateReleaseLock(root, manifest, link), /workspace|link/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

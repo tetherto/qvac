@@ -6,14 +6,20 @@
 // one platform alone ships is linked on that platform only. Everything in <out>
 // but .git is replaced.
 //
-//   node scripts/assemble-release.mjs --base-url <url> --out <dir>
+//   node scripts/assemble-release.mjs --base-url <url> --out <dir> [--local-artifacts]
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { manifestPath, packageRoot } from './manifest.mjs'
 
 const { values: options } = parseArgs({
-  options: { 'base-url': { type: 'string' }, out: { type: 'string' } }
+  options: {
+    'base-url': { type: 'string' },
+    out: { type: 'string' },
+    'local-artifacts': { type: 'boolean', default: false }
+  }
 })
 const baseUrl = options['base-url']?.replace(/\/$/, '')
 if (!baseUrl || !options.out) {
@@ -56,12 +62,36 @@ for (const { framework, addons } of Object.values(profiles)) {
     const when = platforms.map((platform) => SWIFT_PLATFORMS[platform]).join(', ')
     return `      .target(name: ${JSON.stringify(name)}, condition: .when(platforms: [${when}])),`
   })
-  products.push(`  .library(name: ${JSON.stringify(framework)}, targets: [${JSON.stringify(wrapper)}, "QvacBareKit"]),`)
+  products.push(
+    `  .library(name: ${JSON.stringify(framework)}, targets: [${JSON.stringify(wrapper)}, "QvacBareKit"]),`
+  )
   targets.push(
     `  .target(\n    name: ${JSON.stringify(wrapper)},\n    dependencies: [\n${dependencies.join('\n')}\n    ],\n    path: ${JSON.stringify(wrapperPath)}\n  ),`
   )
 }
 for (const [name, { file, checksum }] of Object.entries(artifacts)) {
+  if (options['local-artifacts']) {
+    // Test the same archives before they are public. This variant is never
+    // published; the final package keeps its GitHub asset URLs and checksums.
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || file !== `${name}.xcframework.zip`) {
+      throw new Error('Invalid native artifact name')
+    }
+    const archive = path.join(packageRoot, 'build', 'profiles', file)
+    if (
+      createHash('sha256')
+        .update(await readFile(archive))
+        .digest('hex') !== checksum
+    ) {
+      throw new Error(`Invalid native artifact checksum: ${file}`)
+    }
+    const native = path.join(out, 'Native', name)
+    await mkdir(native, { recursive: true })
+    execFileSync('ditto', ['-x', '-k', archive, native], { stdio: 'inherit' })
+    targets.push(
+      `  .binaryTarget(name: ${JSON.stringify(name)}, path: ${JSON.stringify(`Native/${name}/${name}.xcframework`)}),`
+    )
+    continue
+  }
   targets.push(
     `  .binaryTarget(\n    name: ${JSON.stringify(name)},\n    url: ${JSON.stringify(`${baseUrl}/${file}`)},\n    checksum: ${JSON.stringify(checksum)}\n  ),`
   )
@@ -72,4 +102,6 @@ await writeFile(
   path.join(out, 'Package.swift'),
   `${swiftManifest.trimEnd()}\n\n${MARKER}\npackage.products += [\n${products.join('\n')}\n]\npackage.targets += [\n${targets.join('\n')}\n]\n`
 )
-console.log(`Assembled ${out} with ${products.length} worker profiles and ${Object.keys(artifacts).length} archives`)
+console.log(
+  `Assembled ${out} with ${products.length} worker profiles and ${Object.keys(artifacts).length} archives`
+)

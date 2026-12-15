@@ -731,6 +731,7 @@ jobs:
       - github-release
     if: ${{ !cancelled() && needs.github-release.result == 'success' && contains(fromJSON(needs.train.outputs.checks), 'sdk-swift') }}
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
