@@ -79,9 +79,26 @@ function(qvac_addon_speech_engine engine source_dir binary_dir)
     endif()
     add_subdirectory("${source_dir}/${engine}" "${binary_dir}/${engine}" EXCLUDE_FROM_ALL)
   elseif(engine STREQUAL "conversation")
-    # The conversation adapters use this target for headers. The addon links
-    # the llama symbols from the same packaged runtime as the rest of QVAC.
+    # Use the packaged llama and common headers with the shared Fabric runtime.
     add_library(llama ALIAS qvac-fabric::headers)
+    get_target_property(fabric_includes qvac-fabric::headers INTERFACE_INCLUDE_DIRECTORIES)
+    find_path(fabric_common_include chat.h
+      PATHS ${fabric_includes} PATH_SUFFIXES common
+      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
+    set(fabric_chat_header "${fabric_common_include}/chat.h")
+    set(conversation_chat_header "${source_dir}/../../common/chat.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${fabric_chat_header}" "${conversation_chat_header}")
+    file(SHA256 "${fabric_chat_header}" fabric_chat_hash)
+    file(SHA256 "${conversation_chat_header}" conversation_chat_hash)
+    if(NOT fabric_chat_hash STREQUAL conversation_chat_hash)
+      message(FATAL_ERROR
+        "Build @qvac/fabric from the revision in conversation-source.json for the conversation chat ABI")
+    endif()
+    add_library(qvac-conversation-common INTERFACE)
+    target_link_libraries(qvac-conversation-common INTERFACE qvac-fabric::headers)
+    target_include_directories(qvac-conversation-common INTERFACE "${fabric_common_include}")
+    add_library(llama-common ALIAS qvac-conversation-common)
     set(CONVERSATION_BUILD_ADAPTERS ON)
     # The audio target is gated with the CLI. EXCLUDE_FROM_ALL keeps the
     # executable itself out of the addon build.

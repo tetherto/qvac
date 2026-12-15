@@ -12,6 +12,18 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Changed
+
+- The optional conversation build uses the updated Fabric conversation engine
+  and requires a Fabric runtime built from the same source revision.
+
+### Fixed
+
+- The live demo displays actionable playback and capture warnings.
+- Live sessions reject capture and reply paths that refer to the same file.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added

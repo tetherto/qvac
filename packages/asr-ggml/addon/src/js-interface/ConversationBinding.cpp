@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -20,6 +21,7 @@ namespace {
 
 namespace js = qvac_lib_inference_addon_cpp::js;
 namespace conversation = qvac::conversation;
+namespace fs = std::filesystem;
 
 constexpr int MAXIMUM_REPLY_SECONDS = 120;
 constexpr int DEFAULT_GPU_LAYERS = 999;
@@ -78,6 +80,48 @@ private:
 [[noreturn]] void invalidTurnRequest(const std::string& message) {
   throw qvac_errors::StatusError(
       qvac_errors::general_error::InvalidArgument, message.c_str());
+}
+
+auto resolveRecordingPath(const std::string& output) -> fs::path {
+  std::error_code error;
+  const auto path = fs::absolute(
+      fs::path(std::u8string(output.begin(), output.end())), error);
+  if (error)
+    invalidTurnRequest("Could not resolve conversation recording path");
+  const auto resolved = fs::weakly_canonical(path, error);
+  if (error)
+    invalidTurnRequest("Could not resolve conversation recording path");
+  return resolved;
+}
+
+void validateRecordingPaths(
+    const std::string& capture, const std::string& reply) {
+  if (capture.find('\0') != std::string::npos ||
+      reply.find('\0') != std::string::npos) {
+    invalidTurnRequest("Conversation recording requires valid output paths");
+  }
+  if (capture.empty() || reply.empty())
+    return;
+
+  const auto capturePath = resolveRecordingPath(capture);
+  const auto replyPath = resolveRecordingPath(reply);
+  if (capturePath == replyPath)
+    invalidTurnRequest("Conversation recording requires distinct output paths");
+
+  std::error_code error;
+  const auto captureExists = fs::exists(capturePath, error);
+  if (error)
+    invalidTurnRequest("Could not inspect conversation capture path");
+  const auto replyExists = fs::exists(replyPath, error);
+  if (error)
+    invalidTurnRequest("Could not inspect conversation reply path");
+  if (!captureExists || !replyExists)
+    return;
+
+  if (fs::equivalent(capturePath, replyPath, error))
+    invalidTurnRequest("Conversation recording requires distinct output paths");
+  if (error)
+    invalidTurnRequest("Could not compare conversation recording paths");
 }
 
 auto readModelPath(js_env_t* env, js::Object& options, const char* name)
@@ -342,12 +386,7 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
           .value_or(""),
       options.getOptionalPropertyAs<js::Boolean, bool>(env, "emitInputLevel")
           .value_or(false)};
-  if (config.captureOutputPath.find('\0') != std::string::npos ||
-      config.replyOutputPath.find('\0') != std::string::npos ||
-      (!config.captureOutputPath.empty() &&
-       config.captureOutputPath == config.replyOutputPath)) {
-    invalidTurnRequest("Conversation recording requires distinct output paths");
-  }
+  validateRecordingPaths(config.captureOutputPath, config.replyOutputPath);
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   config.delayModelLoad =
       options

@@ -220,8 +220,11 @@ Building from source needs CMake, a C++20 compiler and vcpkg; see
 ### Experimental speech conversation build
 
 Configure a separate `bare-make` build with `-D ASR_BUILD_CONVERSATION=ON` to
-include Fabric's speech-to-speech engine in the ASR prebuild. Use the
-`@qvac/fabric` headers and host prebuild from the same package release.
+include Fabric's speech-to-speech engine in the ASR prebuild. Build
+`@qvac/fabric` from the revision in
+[`conversation-source.json`](conversation-source.json) so its headers and host
+prebuild provide the matching chat ABI. The `run-cpp-addon-tests` stage builds
+the matching Fabric runtime and runs the model-free conversation suite on ARM64 macOS.
 
 Run `npm run test:integration:conversation` from this package with
 `QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
@@ -287,8 +290,9 @@ For a separate recorded-audio smoke test, run
 Desktop hosts can run `examples/conversation-events.js` under Bare for the live
 JSON event stream and device listing. `openLiveConversation()` accepts
 `emitInputLevel` and optional `captureOutputPath` and `replyOutputPath` WAV paths.
-The capture file contains accepted user turns. The reply file contains audio
-submitted for playback. Stop the session to finalize both files.
+Use distinct files when setting both recording paths. The capture file contains
+accepted user turns. The reply file contains audio submitted for playback. Stop
+the session to finalize both files.
 
 ## License
 

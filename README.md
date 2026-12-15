@@ -325,7 +325,7 @@ See [CONTRIBUTING](./CONTRIBUTING.md) for details.
 
 To talk to Fabric's speech-to-speech pipeline through JavaScript, see the
 [experimental ASR microphone demo](packages/asr-ggml/README.md#talk-through-the-javascript-binding),
-which also documents the desktop event stream and recording options.
+which documents the matching Fabric build, desktop event stream, and recording options.
 
 ## Banners and badges
 

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "audio.h"
 #include "events.h"
 #include "speech_outcome.h"
 
@@ -24,7 +25,8 @@ public:
       progress_.observe(spoken, speaking);
       events_.assistant_progress(turn_, spoken, speaking);
     });
-    input_.set_interrupt_handler([this] { interrupt(); });
+    input_.set_interrupt_handler(
+        [this](app::AudioClock::time_point) { interrupt(); });
     input_.set_responding(true);
   }
 

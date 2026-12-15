@@ -2,6 +2,7 @@
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <inference-addon-cpp/JsUtils.hpp>
@@ -11,18 +12,25 @@
 
 namespace qvac::asrggml {
 namespace {
+namespace app = conversation::app;
+
 constexpr auto FIRST_TRANSCRIPT = "Tell me a story.";
 constexpr auto NEXT_TRANSCRIPT = "What is two plus two?";
+constexpr std::string_view HEARD_PREFIX =
+    "Once upon a time, a small dog lived at the edge of a quiet forest and "
+    "watched the birds.";
+constexpr std::string_view UNHEARD_TEXT = " Then the dog went home.";
 
 struct SimulatedCapture {
-  std::function<void()> interrupt;
+  std::function<void(app::AudioClock::time_point)> interrupt;
   bool responding = false;
   bool nextUtterance = true;
 
   // Match Fabric's capture interface.
   // NOLINTBEGIN(readability-identifier-naming)
   void set_responding(bool active) { responding = active; }
-  void set_interrupt_handler(std::function<void()> handler) {
+  void set_interrupt_handler(
+      std::function<void(app::AudioClock::time_point)> handler) {
     interrupt = std::move(handler);
   }
   auto wait_turn() -> std::vector<float> {
@@ -34,7 +42,7 @@ struct SimulatedCapture {
     if (!responding || !interrupt)
       throw std::runtime_error("Capture did not arm interruption");
     nextUtterance = true;
-    interrupt();
+    interrupt(app::AudioClock::now());
   }
 };
 
@@ -45,12 +53,25 @@ struct SimulatedPlayback {
   int dropped = 0;
   int played = 0;
   bool interrupted = false;
+  size_t spokenChars = 0;
+  std::function<void(size_t, size_t)> speechProgress;
 
   // Match Fabric's playback interface.
   // NOLINTBEGIN(readability-identifier-naming)
-  void reset_interrupt() { interrupted = false; }
-  void set_speech_progress(std::function<void(size_t, size_t)>) {}
-  void mark_speech_boundary(size_t, bool) {}
+  void reset_interrupt() {
+    interrupted = false;
+    spokenChars = 0;
+  }
+  void set_speech_progress(std::function<void(size_t, size_t)> handler) {
+    speechProgress = std::move(handler);
+  }
+  void mark_speech_boundary(size_t textEnd, bool segmentFinished) {
+    if (segmentFinished) {
+      drain();
+      spokenChars = textEnd;
+      speechProgress(spokenChars, spokenChars);
+    }
+  }
   // NOLINTEND(readability-identifier-naming)
 
   void interrupt() {
@@ -61,7 +82,8 @@ struct SimulatedPlayback {
     if (interrupted)
       throw std::runtime_error("Playback received stale interrupted PCM");
     ++queued;
-    if (++writes == 1)
+    ++writes;
+    if (spokenChars == HEARD_PREFIX.size())
       input.speakDuringPlayback();
   }
   void drain() { played += std::exchange(queued, 0); }
@@ -88,7 +110,7 @@ struct ScriptedModel : conversation::LanguageModel {
       conversation::Cancellation&) override {
     lastPrompt = messages;
     if (messages.back().content == FIRST_TRANSCRIPT)
-      emit("Once upon a time, there was a small dog in the woods.");
+      emit(std::string(HEARD_PREFIX) + std::string(UNHEARD_TEXT));
     else
       emit("The answer is four.");
   }
@@ -115,7 +137,7 @@ auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t*)
   conversation::Pipeline pipeline(recognizer, model, synthesizer);
   conversation::Cancellation session;
   std::ostringstream output;
-  conversation::app::EventWriter events(true, output);
+  app::EventWriter events(true, output);
   SimulatedCapture capture;
   SimulatedPlayback playback{capture};
   ScriptedTranscription transcription;
@@ -138,13 +160,20 @@ auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t*)
     throw std::runtime_error(
         "The microphone recording missed a completed turn");
 
-  if (playback.dropped != 1 || playback.played != 2 || playback.writes != 3)
+  if (playback.dropped != 1 || playback.played != 4 || playback.writes != 5)
     throw std::runtime_error(
         "The interrupted reply played or leaked queued PCM");
   if (pipeline.history().size() != 5 ||
       model.lastPrompt.back().content != NEXT_TRANSCRIPT)
     throw std::runtime_error(
         "The next utterance did not use the same conversation");
+  const auto expectedRecord =
+      "status=interrupted all_generated_text_played=false heard_prefix=\"" +
+      std::string(HEARD_PREFIX) + "\" partial_segment=\"\"";
+  if (model.lastPrompt.front().content.find(expectedRecord) ==
+      std::string::npos)
+    throw std::runtime_error(
+        "The next prompt did not record the played prefix");
   return qvac_lib_inference_addon_cpp::js::String::create(env, output.str());
 }
 JSCATCH

@@ -221,6 +221,11 @@ function createDisplay(output) {
         finishReply()
         if (preview?.turn === event.turn) preview = undefined
         drawPreview()
+      } else if (event.type === 'notice' && event.actionable) {
+        erasePreview()
+        finishReply()
+        printLine(terminalText(event.message))
+        drawPreview()
       } else if (event.type === 'state') {
         if (event.state === 'error') failure = event.message
         else if (event.state === 'listening' && !ready) {
@@ -306,6 +311,7 @@ async function runWorker(args) {
     }
   } finally {
     parent.disconnect()
+    parent.unref()
   }
 }
 

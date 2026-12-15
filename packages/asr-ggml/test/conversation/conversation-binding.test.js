@@ -69,8 +69,38 @@ test('live conversation rejects invalid recording paths', (t) => {
   )
   t.exception(
     () => openLiveConversation({ ...request, captureOutputPath: 'invalid\0path.wav' }),
-    /distinct output paths/
+    /valid output paths/
   )
+})
+
+test('live conversation rejects aliases for the same recording file', (t) => {
+  const request = requestWithMissingModels()
+  const captureOutputPath = `${addonPath}.wav`
+  const aliases = [
+    path.relative(process.cwd(), captureOutputPath),
+    `${path.dirname(captureOutputPath)}/./${path.basename(captureOutputPath)}`
+  ]
+  for (const replyOutputPath of aliases) {
+    t.exception(
+      () => openLiveConversation({ ...request, captureOutputPath, replyOutputPath }),
+      /distinct output paths/
+    )
+  }
+  const directory = fs.mkdtempSync(path.join(path.dirname(addonPath), 'recording-alias-'))
+  try {
+    const capture = path.join(directory, 'capture.wav')
+    const reply = path.join(directory, 'reply.wav')
+    fs.writeFileSync(capture, 'existing file')
+    fs.linkSync(capture, reply)
+    t.exception(
+      () =>
+        openLiveConversation({ ...request, captureOutputPath: capture, replyOutputPath: reply }),
+      /distinct output paths/
+    )
+    t.is(fs.readFileSync(capture, 'utf8'), 'existing file')
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
 })
 
 test('recorded and live conversation reject invalid LLM GPU layer counts', (t) => {
@@ -145,7 +175,11 @@ test('live conversation validates device indices and handles', (t) => {
 })
 
 test('live conversation emits startup failure and closes', { skip: expectVulkan }, async (t) => {
-  const session = openLiveConversation(requestWithMissingModels())
+  const session = openLiveConversation({
+    ...requestWithMissingModels(),
+    captureOutputPath: `${addonPath}.capture.wav`,
+    replyOutputPath: `${addonPath}.reply.wav`
+  })
   const events = await collectLiveEvents(session)
   t.alike(
     events.map((event) => event.state),
@@ -403,8 +437,10 @@ test('JavaScript live demo prints one readiness message and one line per speaker
       'Ready. Listening now.',
       'You: First question',
       'Bot: First answer. Still on the same line.',
+      'Please repeat in a shorter turn.',
       'You: Second question',
       'Bot: Second answer.',
+      'Synthesis failed [0m.',
       ''
     ].join('\n')
   )
@@ -427,8 +463,10 @@ test('JavaScript live demo redraws partial transcripts and streams reply fragmen
       'Bot: First answer.',
       ' Still on the same line.\n',
       'You: ...  a question',
-      '\r\x1b[2KYou: Second question\n',
-      'Bot: Second answer.\n'
+      '\r\x1b[2KPlease repeat in a shorter turn.\n',
+      'You: Second question\n',
+      'Bot: Second answer.\n',
+      'Synthesis failed [0m.\n'
     ].join('')
   )
 })

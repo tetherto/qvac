@@ -19,8 +19,10 @@ async function live(output) {
     { type: 'turn_end', turn: 1 },
     { type: 'state', state: 'listening', message: 'Ready. Listening now.' },
     { type: 'transcript_partial', turn: 2, text: '' },
+    { type: 'notice', actionable: true, message: 'Please repeat in a shorter turn.' },
     { type: 'transcript', turn: 2, text: 'Second question' },
     { type: 'assistant_text', text: 'Second answer.' },
+    { type: 'notice', actionable: true, message: 'Synthesis failed\u001b[0m.' },
     { type: 'state', state: 'stopped', message: 'Stopped.' }
   ]
   const binding = {

@@ -106,6 +106,7 @@
     "generate-model-manifest": "node scripts/generate-model-manifest.mjs",
     "test:mobile:generate": "node scripts/generate-mobile-integration-tests.js",
     "test:mobile:validate": "node scripts/validate-mobile-tests.js",
+    "example:conversation-events": "bare examples/conversation-events.js",
     "example:conversation-mic": "bare examples/conversation-mic.js",
     "example:whisper": "bare examples/quickstart.js",
     "example:whisper:streaming-vad": "bare examples/example.streaming-vad.js",
