@@ -20,6 +20,37 @@ test('the checked-in release lock matches both real workspace manifests', async 
   }
 })
 
+test('Apple runtimes must survive omission of optional dependencies across both workspaces', async () => {
+  const { validateReleaseLock, appleDependencies } = await import('./release-dependencies.mjs')
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  const read = (name) =>
+    JSON.parse(readFileSync(new URL('./release-dependencies/' + name, import.meta.url), 'utf8'))
+  const manifest = read('package.json')
+  const lock = read('package-lock.json')
+  const fabric = 'node_modules/@qvac/fabric'
+  const version = lock.packages[fabric].version
+  // Before the refresh promotes Fabric, it is only reachable through an addon.
+  const nested = 'packages/inference/node_modules/@qvac/llm-llamacpp/' + fabric
+  const initial = { packages: { [nested]: lock.packages[fabric] } }
+  const required = appleDependencies(initial)
+  for (const suffix of ['', '-ios', '-darwin-arm64', '-darwin-x64']) {
+    const path = fabric + suffix
+    assert.equal(required['@qvac/fabric' + suffix], version)
+    const saved = lock.packages[path]
+    for (const invalid of [undefined, { ...saved, optional: true }, { ...saved, version: '0.0.0' }]) {
+      if (invalid) lock.packages[path] = invalid
+      else delete lock.packages[path]
+      assert.throws(
+        () => validateReleaseLock(root, manifest, lock),
+        /Apple dependency|native version/
+      )
+    }
+    lock.packages[path] = saved
+  }
+  lock.packages[nested] = { ...lock.packages[fabric], version: '0.0.0' }
+  assert.throws(() => validateReleaseLock(root, manifest, lock), /native version/)
+})
+
 test('each locked esbuild gets its own matching binaries without running install scripts', async () => {
   const { linkEsbuildBinaries } = await import('./release-dependencies.mjs')
   const root = mkdtempSync(join(tmpdir(), 'swift-esbuild-'))

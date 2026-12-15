@@ -69,6 +69,34 @@ export function linkEsbuildBinaries(directory, lock) {
   }
 }
 
+// Inspect every locked copy, including transitive hosts in both workspaces.
+// An addon's Fabric peer range is not its own native package version. Only
+// the host's self-named Apple packages supply the exact runtime versions.
+export function appleDependencies(lock) {
+  const required = {}
+  let needsFabric = false
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (entry.dependencies?.['@qvac/fabric']) needsFabric = true
+    const name = path.match(/(?:^|\/)node_modules\/(@qvac\/[a-z0-9-]+)$/)?.[1]
+    if (!name || entry.link) continue
+    const platforms = { ...entry.optionalDependencies, ...entry.peerDependencies }
+    const names = ['ios', 'darwin-arm64', 'darwin-x64'].map((target) => `${name}-${target}`)
+    if (name !== '@qvac/fabric' && !names.some((native) => platforms[native])) continue
+    assert.ok(entry.version, `missing native version for ${name}`)
+    for (const native of names) {
+      assert.equal(platforms[native], entry.version, `invalid native version for ${native}`)
+      assert.ok(
+        !required[native] || required[native] === entry.version,
+        `conflicting native versions for ${native}`
+      )
+      required[native] = entry.version
+    }
+    if (name === '@qvac/fabric') required[name] = entry.version
+  }
+  assert.ok(!needsFabric || required['@qvac/fabric'], 'missing Apple dependency @qvac/fabric')
+  return required
+}
+
 export function validateReleaseLock(directory, manifest, lock, readManifest = read) {
   assert.equal(lock.lockfileVersion, 3, 'release lock must use lockfileVersion 3')
   assert.equal(
@@ -94,6 +122,17 @@ export function validateReleaseLock(directory, manifest, lock, readManifest = re
         `${workspace} manifest drift; refresh the release lock (${field})`
       )
     }
+  }
+  for (const [name, version] of Object.entries(appleDependencies(lock))) {
+    const entry = lock.packages[`node_modules/${name}`]
+    assert.ok(
+      manifest.dependencies[name] === version &&
+        entry?.version === version &&
+        !entry.link &&
+        !entry.optional &&
+        !entry.devOptional,
+      `missing or mismatched required Apple dependency ${name}@${version}; refresh the lock`
+    )
   }
   for (const [path, entry] of Object.entries(lock.packages)) {
     assert.ok(
@@ -155,7 +194,7 @@ function npm(args, directory) {
 }
 
 // Refresh is a maintainer operation. CI's install mode never resolves or changes this lock.
-async function refresh() {
+function refresh() {
   const scratch = mkdtempSync(join(tmpdir(), 'swift-release-lock-'))
   try {
     for (const workspace of workspaces) {
@@ -175,35 +214,7 @@ async function refresh() {
     write(join(scratch, 'package.json'), manifest)
     npm(['install', '--package-lock-only', '--install-strategy=nested'], scratch)
     const initial = read(join(scratch, 'package-lock.json'))
-    const locked = (name) =>
-      initial.packages[`packages/sdk/node_modules/${name}`] ||
-      initial.packages[`node_modules/${name}`]
-    for (const name of Object.keys(sdk.dependencies).filter(
-      (name) => name.startsWith('@qvac/') && name !== '@qvac/inference'
-    )) {
-      const version = locked(name)?.version
-      assert.ok(version, `no locked SDK dependency ${name}`)
-      const response = await fetch(
-        `https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`
-      )
-      assert.ok(response.ok, `could not read ${name}@${version}`)
-      const metadata = await response.json()
-      const host = metadata.imports?.['#host-addon']
-      const names = []
-      const collect = (value) => {
-        if (typeof value === 'string' && /^@qvac\/[a-z0-9-]+$/.test(value)) names.push(value)
-        else if (value && typeof value === 'object') Object.values(value).forEach(collect)
-      }
-      collect(host?.ios)
-      collect(host?.darwin)
-      for (const native of names) {
-        assert.ok(
-          !manifest.dependencies[native] || manifest.dependencies[native] === version,
-          `conflicting native versions for ${native}`
-        )
-        manifest.dependencies[native] = version
-      }
-    }
+    manifest.dependencies = appleDependencies(initial)
     // Optional packages are omitted during the cross-architecture install. These
     // binaries are explicit so either macOS runner architecture can execute tsx.
     const esbuildVersions = new Set(
@@ -255,7 +266,7 @@ function checkCommittedLock() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === 'refresh') await refresh()
+  if (process.argv[2] === 'refresh') refresh()
   else if (process.argv[2] === 'check') checkCommittedLock()
   else if (process.argv[2] === 'install') {
     const manifest = read(join(here, 'release-dependencies/package.json'))

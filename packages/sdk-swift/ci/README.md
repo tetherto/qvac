@@ -20,8 +20,11 @@ second dispatch and manual publication remain separate.
 
 The release install uses npm 11.20.0 and the committed lock in
 `release-dependencies/`. It installs only from that lock with lifecycle scripts
-disabled. It preinstalls exact native package versions and the macOS binaries
-for every locked esbuild version; bundling never installs missing packages.
+disabled. Refresh scans both workspace trees for native hosts, including
+transitive Fabric. The lock check requires matching, non-optional root packages
+for iOS and both macOS architectures, plus Fabric itself. The install also
+includes macOS binaries for every locked esbuild version. Bundling never
+installs missing packages.
 `--force` permits the explicitly selected iOS and both macOS architectures,
 while optional platform downloads remain omitted. Integrity checks remain on.
 
