@@ -51,17 +51,20 @@ test('decoder-audio Linux x64 integration uses the CPU runner for each Ubuntu ve
   assert.deepEqual(configs.map(([name, config]) => [name, config.ci.runner]), expected)
 })
 
-test('speech C++ test targets use the CPU runner and TTS also covers Windows', () => {
-  for (const name of ['asr-ggml', 'tts-ggml', 'bci-whispercpp', 'audiogen-ggml']) {
+test('speech C++ targets use the expected runners for each platform', () => {
+  const linux = { 'linux-x64': 'linux_ubuntu2204_x64' }
+  const expectedRunners = {
+    'asr-ggml': { ...linux, 'darwin-arm64': 'macos_15' },
+    'tts-ggml': { ...linux, 'win32-x64': 'win_2025_x64' },
+    'bci-whispercpp': linux,
+    'audiogen-ggml': linux,
+  }
+  for (const [name, expected] of Object.entries(expectedRunners)) {
     const project = JSON.parse(readRepoFile(`packages/${name}/project.json`))
     for (const target of ['cpp:build', 'cpp:tests']) {
       const configs = project.targets[target].configurations
-      const expected = name === 'tts-ggml' ? ['linux-x64', 'win32-x64'] : ['linux-x64']
-      assert.deepEqual(Object.keys(configs), expected, `${name} ${target}`)
-      assert.equal(configs['linux-x64'].ci.runner, 'linux_ubuntu2204_x64', `${name} ${target}`)
-      if (name === 'tts-ggml') {
-        assert.equal(configs['win32-x64'].ci.runner, 'win_2025_x64', `${name} ${target}`)
-      }
+      const runners = Object.fromEntries(Object.entries(configs).map(([platform, config]) => [platform, config.ci.runner]))
+      assert.deepEqual(runners, expected, `${name} ${target}`)
     }
   }
 })
