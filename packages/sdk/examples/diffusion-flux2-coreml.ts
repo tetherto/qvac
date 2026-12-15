@@ -20,6 +20,9 @@ import { parseArgs } from 'util'
 // Text to image with the registry's 512x512 sidecars and TAEF2 weights:
 //   npx tsx examples/diffusion-flux2-coreml.ts "a red fox in a snowy forest"
 //
+// At 768x768 or 1024x1024 it loads the multifunction denoiser and decoder:
+//   npx tsx examples/diffusion-flux2-coreml.ts --size 1024 "a red fox"
+//
 // Decode with the full FLUX.2 VAE on the diffusion engine instead:
 //   npx tsx examples/diffusion-flux2-coreml.ts --decoder none "a red fox"
 //
@@ -36,15 +39,15 @@ const usage =
   'Usage: npx tsx examples/diffusion-flux2-coreml.ts [--denoiser <folder>] ' +
   '[--text-encoder <folder>|none] [--taef2 <taef2.safetensors>] ' +
   '[--decoder <decoder.mlmodelc>|none] [--init <image>] [--strength 0.6] [--steps 4] ' +
-  '[--size 512] [--out .] [prompt]'
+  '[--size 512|768|1024] [--out .] [prompt]'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    denoiser: { type: 'string', default: `${SIDECARS}klein4b_512` },
+    denoiser: { type: 'string' },
     'text-encoder': { type: 'string', default: `${SIDECARS}qwen3_te_512` },
     taef2: { type: 'string' },
-    decoder: { type: 'string', default: `${SIDECARS}taef2_decoder_512.mlmodelc` },
+    decoder: { type: 'string' },
     init: { type: 'string' },
     strength: { type: 'string', default: '0.6' },
     steps: { type: 'string', default: '4' },
@@ -63,12 +66,25 @@ if (process.platform !== 'darwin') {
   process.exit(1)
 }
 
-// The 512x512 sidecars accept 512x512 only; the multifunction folder
-// (klein4b_mf) also takes 768 and 1024.
+// The 512x512 denoiser and decoder accept 512x512 only, so other sizes default
+// to the multifunction ones (klein4b_mf, taef2_decoder_mf.mlmodelc), which also
+// take 768x768 and 1024x1024.
 const size = Number(values.size)
+const sidecarSize = size === 512 ? '512' : 'mf'
+const denoiser = values.denoiser ?? `${SIDECARS}klein4b_${sidecarSize}`
 const prompt = positionals.join(' ') || 'a red fox in a snowy forest, photorealistic'
 const textEncoder = values['text-encoder'] === 'none' ? undefined : values['text-encoder']
-const decoder = values.decoder === 'none' ? undefined : values.decoder
+const decoder =
+  values.decoder === 'none'
+    ? undefined
+    : (values.decoder ?? `${SIDECARS}taef2_decoder_${sidecarSize}.mlmodelc`)
+
+if (values.taef2 !== undefined && decoder === undefined) {
+  console.error(
+    '✖ --taef2 sets the Core ML TAEF2 decoder weights; it does nothing with --decoder none'
+  )
+  process.exit(1)
+}
 
 let modelId: string | undefined
 try {
@@ -80,7 +96,7 @@ try {
       prediction: 'flux2_flow',
       llmModelSrc: QWEN3_4B_Q4_K_M,
       vaeModelSrc: FLUX_2_KLEIN_4B_VAE,
-      coremlDiffusionModelSrc: values.denoiser,
+      coremlDiffusionModelSrc: denoiser,
       ...(textEncoder !== undefined && { coremlTextEncoderModelSrc: textEncoder }),
       // The TAEF2 decoder sidecar needs the TAEF2 weights beside it.
       ...(decoder !== undefined && {
