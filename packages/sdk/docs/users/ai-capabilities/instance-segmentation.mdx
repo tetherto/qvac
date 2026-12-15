@@ -1,57 +1,84 @@
 ---
 title: Instance segmentation
-description: Detect individual objects and get a bounding box and pixel mask for each with RTMDet-Ins-m.
+icon: Group
+description: Detect each object in an image and return its class, bounding box, and pixel mask for object-level image understanding via RTMDet-Ins-m on GGML
+schemaType: HowTo
 ---
 
-`segmentImage()` runs RTMDet-Ins-m on a JPEG, PNG, or packed RGB image. Two
-objects of the same class can each produce their own box and mask.
+## Overview
 
-## Load and run RTMDet-Ins-m
+Instance segmentation uses a **GGML** inference engine ([`@qvac/classification-ggml`](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)) to run RTMDet-Ins-m. Load a model using `modelType: "ggml-instance-segmentation"` and the path to its GGUF file as `modelSrc`, or pass the `RTMDET_INS_M_COCO_F16` constant as `modelSrc`.
 
-The `RTMDET_INS_M_COCO_F16` constant loads the Apache-2.0 FP16 GGUF from the
-QVAC P2P Registry. For a local copy, pass its path as `modelSrc` and set
-`modelType: ModelType.ggmlInstanceSegmentation`.
+Pass one image to [`segmentImage()`](/sdk/reference/api#segmentimage):
+* `image`, a `Uint8Array` of JPEG, PNG, or packed 8-bit RGB bytes. For packed RGB, also pass `width`, `height`, and `channels: 3`. Images can have up to 2,073,600 pixels and up to 4,096 pixels on either side.
+* optionally `scoreThreshold`, the minimum confidence, between 0 and 1. Defaults to 0.05.
+* optionally `maxInstances`, the maximum number of detections, from 1 to 100. Defaults to 100.
 
-```ts
-import { RTMDET_INS_M_COCO_F16, loadModel, segmentImage, unloadModel } from '@qvac/sdk'
+`segmentImage()` returns `{ width, height, instances, stats }`. Two objects of the same class each get their own entry in `instances`, which holds:
+* `classId`, a zero-based index into the [80 COCO class names](https://github.com/open-mmlab/mmdetection/blob/cfd5d3a985b0249de009b67d04f37263e11cdf3d/mmdet/datasets/coco.py#L18-L31).
+* `score`, the detection's confidence.
+* `box`, a `Float32Array` in left, top, right, bottom order, in original image pixels.
+* `mask`, a `Uint8Array` with one bit per original image pixel, packed row by row from the least-significant bit.
 
-const modelId = await loadModel({ modelSrc: RTMDET_INS_M_COCO_F16 })
-try {
-  const { width, height, instances } = await segmentImage({
-    modelId,
-    image: pngBytes,
-    scoreThreshold: 0.5,
-    maxInstances: 20
-  })
-  console.log(width, height, instances)
-} finally {
-  await unloadModel({ modelId })
-}
-```
+An empty `instances` array means no detection met the threshold.
 
-For packed RGB, include `width`, `height`, and `channels: 3`. Images can have
-up to 2,073,600 pixels and up to 4,096 pixels on either side. The default score
-threshold is 0.05 and the default instance limit is 100. Lower
-`maxInstances` to bound mask latency, memory, and reply size. At 1920×1080,
-100 masks can exceed the default 16 MiB worker reply limit on Kotlin and
-Swift. Reduce the limit or configure a larger frame size on the client.
+## Functions
 
-Each detection includes a confidence `score` and a zero-based `classId` into
-the [80 COCO class names](https://github.com/open-mmlab/mmdetection/blob/cfd5d3a985b0249de009b67d04f37263e11cdf3d/mmdet/datasets/coco.py#L18-L31).
-The `box` is a `Float32Array` in left, top, right, bottom order. The `mask`
-is a `Uint8Array` with one bit per original image pixel, packed row by row
-from the least-significant bit. An empty `instances` array means no detection
-met the threshold.
+Use the following sequence of function calls:
+1. [`loadModel()`](/sdk/reference/api#loadmodel)
+2. [`segmentImage()`](/sdk/reference/api#segmentimage)
+3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
 
-To check memory, call `assessModelFit()` with the local or cached GGUF. The
-estimate uses a 1280×720 image and up to 100 masks. The native runtime supports
-CPU, Metal, CUDA, and Vulkan. JavaScript worker bundles can include the plugin
-with `PLUGIN_INSTANCE_SEGMENTATION`.
+For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+
+## Models
+
+Supported model families and their file layouts:
+
+- **RTMDet-Ins-m COCO**: one `*.gguf` file, trained on the 80 COCO classes. The registry model is the Apache-2.0 FP16 GGUF, about 55 MiB.
+
+For models available as constants, see [SDK — Models](/sdk#models).
+
+## Features
+
+* Device selection: `modelConfig.backend` takes an exact GGML device name, such as `CPU`, `CUDA0`, `Vulkan0`, or `MTL0`. If omitted, the addon selects a GPU, then CPU. `modelConfig.threads` accepts integers from 1 to 1024. The model runs on CPU, Metal, CUDA, or Vulkan.
+* Statistics: `stats` exposes `totalTime` in milliseconds, `weightBytes`, `computeBytes`, and `backendId`.
+* Reply size: lower `maxInstances` to bound mask latency, memory, and reply size. At 1920×1080, 100 masks can exceed the default 16 MiB worker reply limit on Kotlin and Swift. Reduce the limit or configure a larger frame size on the client.
+* Memory check: [`assessModelFit()`](/sdk/reference/api#assessmodelfit) answers for a local or cached GGUF. The estimate uses a 1280×720 image and up to 100 masks. See [Assess model fit](/sdk/models/assess-model-fit).
+* Plugin: when bundling a plugin subset, include `@qvac/sdk/ggml-instance-segmentation/plugin` or `PLUGIN_INSTANCE_SEGMENTATION`. The default SDK worker includes it.
 
 ## Cancellation
 
-The returned promise has a synchronous `requestId`. Use
-`cancel({ requestId })` for one call or
-`cancel({ modelId, kind: 'instanceSegmentation' })` for all matching calls.
-Cancelling a queued call removes it before inference. Cancelling an active
-call discards its result after the native work finishes.
+The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls.
+
+Cancelling a queued call removes it before inference. Cancelling an active call discards its result after the native work finishes.
+
+## Example
+
+The following script segments a JPEG or PNG image with the registry RTMDet-Ins-m model, keeping up to 10 detections at a score threshold of 0.5, and prints each detection's class, score, box, and mask size:
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/image/instance-segmentation.js title="instance-segmentation.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/image/instance-segmentation.ts title="instance-segmentation.ts" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>
+
+<Callout type="info">
+The Python client supports this capability through the same worker. A dedicated Python example is not yet published. See the [Python SDK](/sdk/python-sdk) for the API surface.
+</Callout>
+
+<Callout type="success">
+**Tip:** all examples throughout this documentation are self-contained and runnable. For instructions on how to run them, see the [JS/TS quickstart](/sdk/js-ts-sdk#quickstart), the [Python quickstart](/sdk/python-sdk#quickstart), or the [Kotlin quickstart](/sdk/kotlin-sdk#quickstart).
+</Callout>

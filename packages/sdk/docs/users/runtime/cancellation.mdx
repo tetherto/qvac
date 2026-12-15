@@ -26,7 +26,7 @@ MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](
 
 [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose) behaves the same way per CleanPose model. Use `cancel({ modelId, kind: "objectPose" })` for all matching calls. See [Object pose](/sdk/ai-capabilities/object-pose#cancellation).
 
-[`segmentImage()`](/sdk/ai-capabilities/instance-segmentation#cancellation) has the same cancellation behavior per RTMDet-Ins-m model. Use `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls.
+[`segmentImage()`](/sdk/reference/api#segmentimage) has the same cancellation behavior per RTMDet-Ins-m model. Use `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls. See [Instance segmentation](/sdk/ai-capabilities/instance-segmentation#cancellation).
 
 **Image generation** supports hard cancellation through `cancel({ modelId, kind: "diffusion" })`. It interrupts the active native job and suppresses subsequent output. The run's `outputs` and `stats` promises reject with `InferenceCancelledError`, and `progressStream` throws the same error. Image and video generation admit one request per model; concurrent calls reject with `RequestRejectedByPolicyError`. After cancelling an image generation, await the original run's settlement before starting another call.
 
@@ -40,7 +40,7 @@ MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](
 ## Functions
 
 1. [`completion()`](/sdk/reference/api#completion), [`batchCompletion()`](/sdk/ai-capabilities/batch-processing), [`audioGen()`](/sdk/ai-capabilities/music-generation), [`diffusion()`](/sdk/reference/api#diffusion), [`upscale()`](/sdk/reference/api#upscale), and [`ocr()`](/sdk/reference/api#ocr) — return a run object that exposes a synchronous `requestId` field.
-2. [`loadModel()`](/sdk/reference/api#loadmodel), [`downloadAsset()`](/sdk/reference/api#downloadasset), [`embed()`](/sdk/reference/api#embed), [`decide()`](/sdk/reference/api#decide), [`rerank()`](/sdk/reference/api#rerank), [`transcribe()`](/sdk/reference/api#transcribe), [`classify()`](/sdk/reference/api#classify), [`estimateDisparity()`](/sdk/reference/api#estimatedisparity), [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose), [`vla()`](/sdk/reference/api#vla), and [`invokePlugin()`](/sdk/reference/api#invokeplugin) — return a decorated promise (`Promise<T> & { requestId: string }`) that exposes a synchronous `requestId` field before the first await resolves.
+2. [`loadModel()`](/sdk/reference/api#loadmodel), [`downloadAsset()`](/sdk/reference/api#downloadasset), [`embed()`](/sdk/reference/api#embed), [`decide()`](/sdk/reference/api#decide), [`rerank()`](/sdk/reference/api#rerank), [`transcribe()`](/sdk/reference/api#transcribe), [`classify()`](/sdk/reference/api#classify), [`estimateDisparity()`](/sdk/reference/api#estimatedisparity), [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose), [`segmentImage()`](/sdk/reference/api#segmentimage), [`vla()`](/sdk/reference/api#vla), and [`invokePlugin()`](/sdk/reference/api#invokeplugin) — return a decorated promise (`Promise<T> & { requestId: string }`) that exposes a synchronous `requestId` field before the first await resolves.
 3. [`cancel()`](/sdk/reference/api#cancel) — cancel by `requestId` (targeted) or by `modelId` (broad, optionally narrowed by `kind`).
 
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
@@ -52,7 +52,7 @@ Pending `startRpcServer()` and `discoverRpcServers()` calls also return `Promise
 Two shapes show up across the SDK surface:
 
 - **`completion()`, `audioGen()`, `diffusion()`, `upscale()` and `ocr()`** — return run objects with `run.requestId` (UUIDv4 generated client-side, available synchronously on the returned run).
-- `loadModel()`, `downloadAsset()`, `embed()`, `embedBatch()`, `decide()`, `rerank()`, `transcribe()`, `classify()`, `estimateDisparity()`, `estimateObjectPose()`, `vla()`, and `invokePlugin()` return `Promise<T> & { requestId: string }`. The promise exposes `requestId` before it settles, so a stop button can target the call immediately. Awaiting the promise returns the operation's result.
+- `loadModel()`, `downloadAsset()`, `embed()`, `embedBatch()`, `decide()`, `rerank()`, `transcribe()`, `classify()`, `estimateDisparity()`, `estimateObjectPose()`, `segmentImage()`, `vla()`, and `invokePlugin()` return `Promise<T> & { requestId: string }`. The promise exposes `requestId` before it settles, so a stop button can target the call immediately. Awaiting the promise returns the operation's result.
 
 ```ts
 // Pattern 1 — completion: requestId is on the returned run
