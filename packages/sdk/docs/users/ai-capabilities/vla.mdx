@@ -99,7 +99,7 @@ for (const frame of cameraStream) {
 
 ### MolmoAct2 in Python and Kotlin
 
-Use the original RGB bytes for both preprocessing and adaptive depth. Pass the patch buffer in `images` and the original frame as the depth image. Set the input width and height to 378. The depth image keeps the camera's original dimensions.
+Preprocess each RGB frame and pass the patch buffers in `images`. Set the input width and height to 378. Only MolmoAct2-Think accepts depth arguments. For adaptive depth, pass the first camera's original RGB frame as the depth image and keep its original dimensions.
 
 | Operation | Python | Kotlin |
 | --- | --- | --- |
