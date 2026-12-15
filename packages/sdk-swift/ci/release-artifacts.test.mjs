@@ -22,6 +22,21 @@ const merged = 'b'.repeat(40)
 const head = 'c'.repeat(40)
 const trailer = `Source: tetherto/qvac@${source}`
 
+test('pinning the consumer preserves the SDK BareKit engine without enabling the default engine', async () => {
+  const { pinnedDependency, readManifest } = await import('../scripts/manifest.mjs')
+  const { text } = await readManifest()
+  const { pins } = JSON.parse(readFileSync(new URL('../Package.resolved', import.meta.url)))
+  for (const pin of pins) {
+    const dependency = pinnedDependency(pin, text)
+    assert.ok(dependency.includes(`revision: "${pin.state.revision}"`))
+    if (pin.identity === 'bare-kit-swift') {
+      assert.ok(dependency.endsWith('traits: ["JavaScriptCore"])'))
+    } else {
+      assert.doesNotMatch(dependency, /traits:/)
+    }
+  }
+})
+
 test('both assembly modes accept versioned addons and reject mismatched archive names', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'swift-assembly-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

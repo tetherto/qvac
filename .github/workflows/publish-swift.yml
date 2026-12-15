@@ -16,6 +16,7 @@ on:
       - 'packages/sdk-swift/scripts/assemble-release.mjs'
       - 'packages/sdk-swift/scripts/build-profiles.mjs'
       - 'packages/sdk-swift/scripts/check-release-consumer.mjs'
+      - 'packages/sdk-swift/scripts/manifest.mjs'
   workflow_dispatch:
     inputs:
       version:

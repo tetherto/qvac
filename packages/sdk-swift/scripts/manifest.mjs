@@ -24,6 +24,14 @@ export function bareKitTraits(manifest) {
   return [...traits.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort()
 }
 
+/** Pin the same engine as the SDK. BareKit's default V8 and JavaScriptCore
+ * both produce BareKit.framework if the consumer enables both traits. */
+export function pinnedDependency(pin, manifest) {
+  const traits = pin.identity === 'bare-kit-swift' ? bareKitTraits(manifest) : []
+  const selection = traits.length ? `, traits: ${JSON.stringify(traits)}` : ''
+  return `.package(url: ${JSON.stringify(pin.location)}, revision: ${JSON.stringify(pin.state.revision)}${selection})`
+}
+
 function match(pattern, text, what) {
   const found = pattern.exec(text)
   if (!found) throw new Error(`Package.swift declares no ${what}`)

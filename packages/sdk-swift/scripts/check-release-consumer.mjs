@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { readManifest } from './manifest.mjs'
+import { pinnedDependency, readManifest } from './manifest.mjs'
 
 const { values: options } = parseArgs({
   options: {
@@ -38,7 +38,7 @@ const { profiles } = JSON.parse(
   await readFile(path.join(packageRoot, 'build', 'profiles', 'manifest.json'), 'utf8')
 )
 const frameworks = Object.values(profiles).map((profile) => profile.framework)
-const { toolsVersion, platforms } = await readManifest()
+const { toolsVersion, platforms, text } = await readManifest()
 const locked = JSON.parse(await readFile(path.join(packageRoot, 'Package.resolved'), 'utf8'))
 const pins = locked.pins
 assert.ok(Array.isArray(pins) && pins.length > 0, 'Missing reviewed Swift dependency pins')
@@ -58,10 +58,7 @@ const dependencies = [
   options.local
     ? `    .package(path: ${JSON.stringify(fileURLToPath(options.package))}),`
     : `    .package(url: ${JSON.stringify(options.package)}, exact: ${JSON.stringify(options.version)}),`,
-  ...pins.map(
-    (pin) =>
-      `    .package(url: ${JSON.stringify(pin.location)}, revision: ${JSON.stringify(pin.state.revision)}),`
-  )
+  ...pins.map((pin) => `    ${pinnedDependency(pin, text)},`)
 ].join('\n')
 
 const products = ['QvacSDK', 'QvacBareKit', ...frameworks]
