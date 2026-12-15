@@ -824,12 +824,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     const promptMessages = promptToAddonMessages(prompt, runOptions);
 
     let jobId: number | null = null;
-    const response: RunResponse = Object.assign(
+    // Cast like BatchResponse: the emitter types every event's payload as unknown.
+    const response = Object.assign(
       new QvacResponse({
         cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
       }),
       { logprobs: [] as TokenLogprobs[] },
-    );
+    ) as unknown as RunResponse;
 
     /// The native addon mints the jobId and hands it back here. Single-threaded
     /// JS guarantees this resolves before any tagged output callback runs, so
@@ -1832,10 +1833,12 @@ namespace LlmLlamacpp {
      * Leave the last message, which must be an assistant message, open and
      * generate its continuation right after its `content`, like Hugging
      * Face's `continue_final_message`. The output holds only the new text.
-     * Rejected on a message with `tool_calls` or empty `content`, when only
-     * the legacy (non-Jinja) renderer can render the conversation, and
-     * together with `grammar`, `json_schema` or a `tool_choice` that demands
-     * a call.
+     * Rejected on a message with `tool_calls`, with empty `content` (also
+     * once an inline reasoning block is moved out of it) or with a reasoning
+     * block it opens and does not close, when only the legacy (non-Jinja)
+     * renderer can render the conversation, together with `grammar`,
+     * `json_schema` or a `tool_choice` that demands a call, and under a
+     * grammar or JSON schema set at load.
      * With reasoning on, the kept text follows a closed reasoning block, so
      * the model does not reason before continuing.
      */
@@ -1843,8 +1846,8 @@ namespace LlmLlamacpp {
     /**
      * Report, for each generated token, the sampled token and this many most
      * likely tokens (1 to 50) as `"logprobs"` events on the response (see
-     * `TokenLogprobs`). Not supported in a batch `run()` or with
-     * speculative decoding.
+     * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+     * decoding or with backend sampling.
      */
     top_logprobs?: number;
   }
@@ -1940,6 +1943,11 @@ namespace LlmLlamacpp {
      * read after `await()`. Empty without `generationParams.top_logprobs`.
      */
     logprobs: TokenLogprobs[];
+    on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+    on<E extends keyof BareEventMap, R>(
+      name: E,
+      fn: (...args: BareEventMap[E]) => R,
+    ): this;
   }
 
   export interface BatchResponse extends InferQvacResponse {

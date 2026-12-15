@@ -268,6 +268,17 @@ public:
   virtual common_params& getParams() = 0;
 
   /**
+   * Whether backend samplers were handed to the llama context when it was
+   * created, which keeps only a sampler's output instead of each step's raw
+   * logits. Read once at construction: `getParams().sampling.backend_sampling`
+   * is cleared in place by fabric's `common_sampler_init` while the samplers
+   * stay attached. Fabric can still decline a sampler (tensor split, or a chain
+   * it cannot offload), so this errs towards true. Meaningful on the context
+   * that owns the llama context; per-sequence drivers report false.
+   */
+  [[nodiscard]] virtual bool samplesOnBackend() const = 0;
+
+  /**
    * Speculative decoding state shared by every sequence of this context;
    * null when speculative decoding is off.
    */

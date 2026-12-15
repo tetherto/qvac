@@ -1603,3 +1603,72 @@ TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageClosesTheReasoningFirst) {
         << rendered.prompt;
   }
 }
+
+// Content that opens a reasoning block and leaves it open would end the prompt
+// inside a second block, after the one the render closes.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAnOpenReasoningBlock) {
+  const ReasoningTags tags{.open = "<think>", .close = "</think>"};
+  const auto continued = [](const std::string& content) {
+    common_chat_msg message;
+    message.role = "assistant";
+    message.content = content;
+    return std::vector<common_chat_msg>{message};
+  };
+  EXPECT_THROW(
+      requireContinuableMessage(
+          continued("<think>\nThe user wants"), true, tags),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      requireContinuableMessage(continued("Apples. <think>more"), true, tags),
+      qvac_errors::StatusError);
+  EXPECT_NO_THROW(requireContinuableMessage(
+      continued("<think>plan</think>Apples"), true, tags));
+  EXPECT_NO_THROW(
+      requireContinuableMessage(continued(AGENT_PREFIX), true, tags));
+  // Without the template's tags only the render-time check applies.
+  EXPECT_NO_THROW(
+      requireContinuableMessage(continued("<think>\nThe user wants"), true));
+
+  // Text parts count as the content.
+  std::vector<common_chat_msg> parts = continued("");
+  parts.back().content_parts = {{"text", "<think>\nThe user wants"}};
+  EXPECT_THROW(
+      requireContinuableMessage(parts, true, tags), qvac_errors::StatusError);
+  parts.back().content_parts = {{"text", "Apples"}};
+  EXPECT_NO_THROW(requireContinuableMessage(parts, true, tags));
+}
+
+// The render-time check sees the same shape in what fabric rendered.
+TEST_F(
+    ChatTemplateUtilsTest, ContinueFinalMessageRefusesARenderLeftInReasoning) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs open = makeContinueInputs(true);
+  open.messages.back().content = "<think>\nThe user wants";
+  continueFinalMessage(open);
+  const PromptRenderResult openRender = getPrompt(tmpls.get(), open);
+  EXPECT_TRUE(openRender.thinkingForcedOpen) << openRender.prompt;
+  EXPECT_THROW(requireClosedReasoning(openRender), qvac_errors::StatusError);
+
+  common_chat_templates_inputs closed = makeContinueInputs(true);
+  continueFinalMessage(closed);
+  EXPECT_NO_THROW(requireClosedReasoning(getPrompt(tmpls.get(), closed)));
+}
+
+// A grammar set at load is never given the kept text, so it would restart.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAGrammarSetAtLoad) {
+  EXPECT_THROW(
+      requireNoLoadedOutputGrammar(
+          common_grammar(COMMON_GRAMMAR_TYPE_USER, R"(root ::= "ABC")")),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      requireNoLoadedOutputGrammar(common_grammar(
+          COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, R"(root ::= "{}")")),
+      qvac_errors::StatusError);
+  // The render sets a tool grammar per request; it is not a load-time one.
+  EXPECT_NO_THROW(requireNoLoadedOutputGrammar(
+      common_grammar(COMMON_GRAMMAR_TYPE_TOOL_CALLS, R"(root ::= "call")")));
+  EXPECT_NO_THROW(requireNoLoadedOutputGrammar(common_grammar()));
+}

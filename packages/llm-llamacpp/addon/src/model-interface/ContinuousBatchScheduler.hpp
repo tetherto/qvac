@@ -398,6 +398,10 @@ public:
   /// never as an invariant.
   [[nodiscard]] unsigned occupancy() const;
 
+  /// The load-time params every request's sampling starts from; set once at
+  /// construction, so safe to read from any thread.
+  [[nodiscard]] const common_params& baseParams() const { return baseParams_; }
+
   void resetRuntimeStats();
   [[nodiscard]] RuntimeStatsSnapshot runtimeStats() const;
 

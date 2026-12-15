@@ -564,6 +564,7 @@ const LlmLlamacpp = class LlmLlamacpp {
         this.logger.info("Starting inference with prompt:", sanitizePromptForLog(prompt));
         const promptMessages = promptToAddonMessages(prompt, runOptions);
         let jobId = null;
+        // Cast like BatchResponse: the emitter types every event's payload as unknown.
         const response = Object.assign(new infer_base_1.QvacResponse({
             cancelHandler: () => this.addon?.cancelJob(jobId),
         }), { logprobs: [] });

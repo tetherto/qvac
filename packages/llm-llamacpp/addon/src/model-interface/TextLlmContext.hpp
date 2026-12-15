@@ -246,6 +246,9 @@ public:
   historyReasoningTags() const override {
     return historyReasoningTags_;
   }
+  [[nodiscard]] bool samplesOnBackend() const override {
+    return samplesOnBackend_;
+  }
   [[nodiscard]] size_t countChatTokens(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools) const override;
@@ -443,6 +446,7 @@ private:
   CommonSamplerPtr smpl_;
 
   common_params params_;
+  bool samplesOnBackend_ = false;
   common_chat_templates_ptr tmpls_;
   qvac_lib_inference_addon_llama::utils::ReasoningEffortLevels
       reasoningEffortLevels_;

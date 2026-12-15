@@ -215,9 +215,27 @@ void applyReasoningEffort(
     const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
     const std::optional<std::string>& effort);
 
+/// Refuses a `continue_final_message` request whose trailing message cannot be
+/// continued: not an assistant message, with `tool_calls`, with no text, on
+/// the legacy renderer, or, given the template's @p reasoningTags, with a
+/// reasoning block it opens and does not close.
+void requireContinuableMessage(
+    const std::vector<common_chat_msg>& messages, bool useJinja,
+    const std::optional<ReasoningTags>& reasoningTags = std::nullopt);
+
+/// Refuses a continuation under a grammar the model was loaded with: that
+/// grammar is never given the kept text, so it would restart at the first
+/// generated token.
+void requireNoLoadedOutputGrammar(const common_grammar& loaded);
+
 /// Has the render leave the trailing assistant message open after its
 /// content, as llama-server's assistant prefill does.
 void continueFinalMessage(common_chat_templates_inputs& inputs);
+
+/// Refuses a render made by `continueFinalMessage` that ends inside a
+/// reasoning block: the kept text would be replayed as the reply's start. The
+/// render-time backstop for `requireContinuableMessage`'s reasoning check.
+void requireClosedReasoning(const PromptRenderResult& rendered);
 
 /**
  * @brief Applies chat templates to generate a prompt, with fallback handling

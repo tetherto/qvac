@@ -222,3 +222,61 @@ safeTest(
     t.absent(continued.includes('"agent"'), 'the prefix is not repeated')
   }
 )
+
+safeTest(
+  'generationParams | continue_final_message refuses inline reasoning it cannot continue',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t)
+    const user = { role: 'user', content: 'Name a fruit.' }
+    const continueParams = { continue_final_message: true, predict: 4, temp: 0 }
+
+    const cases = [
+      ['<think>\nThe user wants a fruit.\n</think>\n\n', /empty content/],
+      ['<think>\nThe user wants', /reasoning block is not closed/]
+    ]
+    for (const [content, expected] of cases) {
+      await t.exception(
+        async () =>
+          collectResponse(
+            await model.run([user, { role: 'assistant', content }], {
+              generationParams: continueParams
+            })
+          ),
+        expected,
+        JSON.stringify(content)
+      )
+    }
+
+    const next = await collectResponse(
+      await model.run([user], { generationParams: { predict: 4, temp: 0, reasoning_budget: 0 } })
+    )
+    t.ok(next.length > 0, 'the model still answers after the refusals')
+  }
+)
+
+safeTest(
+  'generationParams | continue_final_message refuses a grammar set at load',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t, { grammar: 'root ::= "ABC"' })
+    const user = {
+      role: 'user',
+      content: 'Write the first three letters of the alphabet in capitals.'
+    }
+    const params = { predict: 4, temp: 0, reasoning_budget: 0 }
+
+    await t.exception(
+      async () =>
+        collectResponse(
+          await model.run([user, { role: 'assistant', content: 'A' }], {
+            generationParams: { ...params, continue_final_message: true }
+          })
+        ),
+      /grammar or json_schema set at load/
+    )
+
+    const plain = await collectResponse(await model.run([user], { generationParams: params }))
+    t.is(plain, 'ABC', 'the load-time grammar still applies to an ordinary request')
+  }
+)

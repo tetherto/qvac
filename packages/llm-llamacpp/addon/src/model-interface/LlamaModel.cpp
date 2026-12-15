@@ -1175,16 +1175,38 @@ void LlamaModel::cancelById(qvac_lib_inference_addon_cpp::JobId id) const {
   liveJobs_.cancel(id);
 }
 
-void LlamaModel::rejectSpeculativeLogprobs(
+void LlamaModel::rejectUnsupportedLogprobs(
     const Prompt& prompt, const LlmContext& context) {
-  if (prompt.generationParams.top_logprobs.has_value() &&
-      context.getSpeculative() != nullptr) {
+  if (!prompt.generationParams.top_logprobs.has_value()) {
+    return;
+  }
+  if (context.getSpeculative() != nullptr) {
     throw qvac_errors::StatusError(
         ADDON_ID,
         toString(qvac_errors::general_error::InvalidArgument),
         "generationParams.top_logprobs is not supported with speculative "
         "decoding");
   }
+  // A backend sampler keeps only its own output, not the raw row.
+  if (context.samplesOnBackend()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "generationParams.top_logprobs is not supported with backend "
+        "sampling");
+  }
+}
+
+void LlamaModel::rejectUnsupportedContinuation(
+    const Prompt& prompt, const LlmContext& context,
+    const common_params& params, const std::vector<common_chat_msg>& messages) {
+  if (!prompt.generationParams.continue_final_message.value_or(false)) {
+    return;
+  }
+  qvac_lib_inference_addon_llama::utils::requireContinuableMessage(
+      messages, params.use_jinja, context.historyReasoningTags());
+  qvac_lib_inference_addon_llama::utils::requireNoLoadedOutputGrammar(
+      params.sampling.grammar);
 }
 
 LlamaModel::ResolvedPrompt
@@ -1192,10 +1214,16 @@ LlamaModel::resolveChatAndTools(const Prompt& prompt) {
   ResolvedPrompt resolved;
   auto parseAndPreflight = [this, &prompt](const std::string& input) {
     auto parsed = formatPrompt(input);
+    // handleCache mutates the active session after parsing, so these refusals
+    // leave it untouched.
     if (!state_->isTextLlm_) {
-      // handleCache mutates the active session after parsing.
       preflightImagePixels(parsed, prompt.media, maxImagePixels_);
     }
+    rejectUnsupportedContinuation(
+        prompt,
+        *state_->llmContext_,
+        state_->llmContext_->getParams(),
+        parsed.chatMsgs);
     return parsed;
   };
   // Load all prompt media (hoisted byte buffers and inline paths) in
@@ -1289,7 +1317,7 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
   // resolveChatAndTools in prompt-marker order; see computeMediaLoadOrder.
   std::string out;
   // Before the cache session is resolved, so a refusal leaves it untouched.
-  rejectSpeculativeLogprobs(prompt, *state_->llmContext_);
+  rejectUnsupportedLogprobs(prompt, *state_->llmContext_);
   ResolvedPrompt resolved = resolveChatAndTools(prompt);
   state_->llmContext_->setCacheReconciliationEnabled(
       state_->cacheManager_.has_value() &&
@@ -1835,7 +1863,7 @@ std::vector<batching::SubmitRequest> LlamaModel::prepareBatchRequests(
           "parallel model: its warmed state would belong to no conversation; "
           "set a cacheKey or load with parallel=1");
     }
-    rejectSpeculativeLogprobs(prompt, *state.llmContext_);
+    rejectUnsupportedLogprobs(prompt, *state.llmContext_);
     ParsedPromptPayload parsed = formatPrompt(prompt.input);
     if (parsed.chatMsgs.empty()) {
       throw qvac_errors::StatusError(
@@ -1843,6 +1871,13 @@ std::vector<batching::SubmitRequest> LlamaModel::prepareBatchRequests(
           toString(EmptyPrompt),
           "processPromptBatch: prompt produced no chat messages");
     }
+    // The scheduler's base copy: a single request on seq 0 may be applying
+    // its own overrides to the context's params meanwhile.
+    rejectUnsupportedContinuation(
+        prompt,
+        *state.llmContext_,
+        state.batchScheduler_->baseParams(),
+        parsed.chatMsgs);
     if (!parsed.mediaPaths.empty() && state.isTextLlm_) {
       throw qvac_errors::StatusError(
           ADDON_ID,

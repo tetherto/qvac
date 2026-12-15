@@ -76,6 +76,18 @@ inline void reportTokenLogprobs(
   if (topK <= 0 || !callback) {
     return;
   }
+  // Backstop for `LlamaModel::rejectUnsupportedLogprobs`. When a backend
+  // sampler picked the token or left only its candidates' logits or probs, the
+  // row `llama_get_logits_ith` returns is not this step's raw logits. Same
+  // test as fabric's `sample_greedy`.
+  if (llama_get_sampled_token_ith(lctx, logitIdx) != LLAMA_TOKEN_NULL ||
+      llama_get_sampled_logits_ith(lctx, logitIdx) != nullptr ||
+      llama_get_sampled_probs_ith(lctx, logitIdx) != nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.top_logprobs is not supported with backend "
+        "sampling");
+  }
   const float* logits = llama_get_logits_ith(lctx, logitIdx);
   if (logits == nullptr) {
     throw qvac_errors::StatusError(

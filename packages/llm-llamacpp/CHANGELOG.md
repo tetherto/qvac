@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for
+  each generated token, before its text, with the sampled token and the `k`
+  most likely tokens as `{ id, text, logprob }`, and collects them in
+  `response.logprobs` ([#6199](https://github.com/tetherto/qvac/pull/6199)).
+  They come from the raw logits (log-softmax over the whole vocabulary), before
+  temperature, grammar or any other sampler, as llama-server computes them by
+  default. It is rejected in a batch `run()`, with speculative decoding and
+  with backend sampling.
+- `generationParams.continue_final_message: true` leaves the last message,
+  which must be an assistant message, open and generates its continuation right
+  after its `content`; the output holds only the new text
+  ([#6199](https://github.com/tetherto/qvac/pull/6199)). The fabric's chat
+  templates render the open message, as llama-server's assistant prefill does.
+  It is rejected on a message with `tool_calls`, with empty `content` or with a
+  reasoning block it does not close, when only the legacy (non-Jinja) renderer
+  can render the conversation, and together with `grammar`, `json_schema`, a
+  `tool_choice` that demands a call, or a grammar or JSON schema set at load.
+
 ## [0.80.1] - 2026-12-15
 
 ### Fixed

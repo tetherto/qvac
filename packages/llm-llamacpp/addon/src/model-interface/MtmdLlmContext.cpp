@@ -79,7 +79,10 @@ MtmdLlmContext::MtmdLlmContext(
         qvac_lib_inference_addon_llama::speculative::SpeculativeRuntime>
         speculative)
     : llamaInit_(std::move(llamaInit)), speculative_(std::move(speculative)),
-      params_(commonParams), maxImagePixels_(maxImagePixels) {
+      params_(commonParams),
+      // See TextLlmContext.
+      samplesOnBackend_(commonParams.sampling.backend_sampling),
+      maxImagePixels_(maxImagePixels) {
   modelCtx_.model = llamaInit_->model();
   modelCtx_.lctx = llamaInit_->context();
   modelCtx_.speculative = speculative_.get();
@@ -454,6 +457,9 @@ void MtmdLlmContext::tokenizeChat(
   // move out instead of being copied per request.
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    requireClosedReasoning(rendered);
+  }
   formattedChat = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
