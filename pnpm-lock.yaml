@@ -1353,8 +1353,8 @@ importers:
         specifier: ^0.9.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
-        specifier: ^0.38.3
-        version: 0.38.3
+        specifier: ^0.39.0
+        version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.65.0
         version: link:../embed-llamacpp
@@ -2169,8 +2169,8 @@ importers:
         specifier: ^0.9.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
-        specifier: ^0.38.3
-        version: 0.38.3
+        specifier: ^0.39.0
+        version: link:../diffusion-cpp
       '@qvac/embed-llamacpp':
         specifier: ^0.65.0
         version: link:../embed-llamacpp
@@ -5826,50 +5826,6 @@ packages:
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
     deprecated: '@qvac/diagnostics is no longer maintained and has been removed from the QVAC monorepo. QVAC packages no longer depend on it.'
-
-  '@qvac/diffusion-cpp-darwin-arm64@0.38.3':
-    resolution: {integrity: sha512-iSq3VdlQRnGBgxrXuhMX4RnFLVsm2ONKg/P8slgWtgjO7B4o/GNGKMskEeNqic4f6ZtpaB6dt+dBfHY72BN06A==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@qvac/diffusion-cpp-darwin-x64@0.38.3':
-    resolution: {integrity: sha512-2+R48WAEmCm3p+dAqNaBuUoYhuGafrB9+05MV4FYYutLwwAZZiJrZVDAMznIPMOZET5cM459A5X2IcgGhFeHog==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@qvac/diffusion-cpp-linux-arm64@0.38.3':
-    resolution: {integrity: sha512-N9JC168+XsCh4skNaactEgzPr2k0Swf96wW/7YzH/ShqkxpYMAupAUo+nIdpaU40qpirOrww97aBX2dh/6SUaQ==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@qvac/diffusion-cpp-linux-x64@0.38.3':
-    resolution: {integrity: sha512-15zSED6mV9SoNIGN202SVkPVIIn9IygjA8pneonvRyeauDKL3aeQEyG2RMA5+jfeWmTP6cB0ZVr1cMZfzniMVA==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@qvac/diffusion-cpp-win32-x64@0.38.3':
-    resolution: {integrity: sha512-9cEgplp9pC/yeDlBBro8TentGwdZtS0tWQDleIrHhVSLuFAorj8nPNWjziB5QGNCcW7STrfUBPgj4WUhmpfVyw==}
-    engines: {bare: '>=1.24.0'}
-    cpu: [x64]
-    os: [win32]
-
-  '@qvac/diffusion-cpp@0.38.3':
-    resolution: {integrity: sha512-aDN6xBmuiR0E3+Q6hjYxMFtbz3lzuXr2Du4Rxap0veoookn1dZgUz9LAOmqe6hsh0/t686O4unwDKsIxn9CEnQ==}
-    engines: {bare: '>=1.24.0'}
-    peerDependencies:
-      '@qvac/diffusion-cpp-android-arm64': 0.38.3
-      '@qvac/diffusion-cpp-ios': 0.38.3
-    peerDependenciesMeta:
-      '@qvac/diffusion-cpp-android-arm64':
-        optional: true
-      '@qvac/diffusion-cpp-ios':
-        optional: true
 
   '@qvac/error@0.1.1':
     resolution: {integrity: sha512-Xv7p1wnC/JmsKimGrkvXlcq+AHsG1r33f+uayANuEYe5ThFi+FR3txnN2UPjulwBdDorEnger9/+9ftShAFOAw==}
@@ -16751,34 +16707,6 @@ snapshots:
       bare-os: 3.9.3
       which-runtime: 1.4.0
     optional: true
-
-  '@qvac/diffusion-cpp-darwin-arm64@0.38.3':
-    optional: true
-
-  '@qvac/diffusion-cpp-darwin-x64@0.38.3':
-    optional: true
-
-  '@qvac/diffusion-cpp-linux-arm64@0.38.3':
-    optional: true
-
-  '@qvac/diffusion-cpp-linux-x64@0.38.3':
-    optional: true
-
-  '@qvac/diffusion-cpp-win32-x64@0.38.3':
-    optional: true
-
-  '@qvac/diffusion-cpp@0.38.3':
-    dependencies:
-      '@qvac/infer-base': 0.8.0
-      '@qvac/logging': 0.1.1
-      bare-os: 3.9.3
-      bare-path: 3.1.1
-    optionalDependencies:
-      '@qvac/diffusion-cpp-darwin-arm64': 0.38.3
-      '@qvac/diffusion-cpp-darwin-x64': 0.38.3
-      '@qvac/diffusion-cpp-linux-arm64': 0.38.3
-      '@qvac/diffusion-cpp-linux-x64': 0.38.3
-      '@qvac/diffusion-cpp-win32-x64': 0.38.3
 
   '@qvac/error@0.1.1': {}
 
