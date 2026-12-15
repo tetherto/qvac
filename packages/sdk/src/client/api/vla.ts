@@ -35,7 +35,7 @@ function f32FromBase64(b64: string): Float32Array {
 }
 
 /**
- * Run VLA inference on a loaded model (SmolVLA, π₀.₅, or GR00T) and return the
+ * Run VLA inference on a loaded model (SmolVLA, π₀.₅, GR00T, or Diffusion Policy) and return the
  * produced action chunk plus per-stage timings.
  *
  * @param params - Inference inputs.
@@ -48,6 +48,11 @@ function f32FromBase64(b64: string): Float32Array {
  *   patch-input models (GR00T, `hparams.imageInputMode === 'patches'`) each is
  *   the pre-patchified buffer of length `hparams.imagePatchElems` instead. Pass
  *   exactly `hparams.numCameras` frames (2 for SmolVLA and GR00T, 3 for π₀.₅).
+ *   Diffusion Policy (`hparams.architecture === 'diffusion_policy'`) takes one
+ *   frame per obs step, camera-major and oldest first. Each is a full
+ *   `3 * visionImageSize * visionImageSize` CHW frame in `[0, 1]` with no
+ *   letterbox, so `vlaPreprocessImage` does not fit it. The model center-crops
+ *   it unless loaded with `modelConfig: { centerCrop: false }`.
  * @param params.imgWidth - Width of each preprocessed image; must equal
  *   `hparams.visionImageSize`.
  * @param params.imgHeight - Height of each preprocessed image; must equal
@@ -57,15 +62,18 @@ function f32FromBase64(b64: string): Float32Array {
  *   `vlaPadState`. For discrete-state models (π₀.₅,
  *   `hparams.stateInputMode === 'discrete'`) the state is tokenised into the
  *   prompt and this buffer is ignored — pass an empty `Float32Array(0)`.
+ *   Diffusion Policy takes exactly `hparams.maxStateDim` unnormalised floats
+ *   with no padding.
  * @param params.tokens - Tokenized instruction (`Int32Array` of length
  *   `hparams.tokenizerMaxLength`). Tokenize on the consumer side with the
  *   model's tokenizer (SmolVLM2 for SmolVLA, PaliGemma/Gemma for π₀.₅,
- *   Qwen3-VL for GR00T).
+ *   Qwen3-VL for GR00T). Diffusion Policy takes no instruction, so pass an
+ *   empty `Int32Array(0)`.
  * @param params.mask - Token attention mask (`Uint8Array` matching `tokens`).
  * @param params.noise - Seeded noise prior
  *   (`Float32Array` of length `hparams.chunkSize * hparams.maxActionDim`).
- *   Optional for SmolVLA / π₀.₅ (addon samples its own prior when omitted).
- *   Required for GR00T (`hparams.imageInputMode === 'patches'`).
+ *   Optional for SmolVLA (addon samples its own prior when omitted).
+ *   Required for π₀.₅, GR00T and Diffusion Policy.
  * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @returns A `VlaClientRunResult` with the produced `actions` Float32Array
  *   (length `chunkSize * actionDim`), the corresponding `chunkSize` /

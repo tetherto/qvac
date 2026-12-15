@@ -6,6 +6,7 @@ import {
   type VlaStats
 } from '@/schemas/index'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
+import { PluginRequestValidationFailedError } from '@/errors/index'
 
 interface VlaRunNative {
   await(): Promise<{
@@ -25,7 +26,7 @@ interface VlaModelLike {
     mask: Uint8Array
     noise?: Float32Array
   }): Promise<VlaRunNative>
-  hparams: { actionDim: number; chunkSize: number } | null
+  hparams: { actionDim: number; chunkSize: number; architecture?: string } | null
 }
 
 function f32FromBase64(b64: string): Float32Array {
@@ -80,6 +81,15 @@ export async function vlaRun(
   const images = request.images.map(f32FromBase64)
   const state = f32FromBase64(request.state)
   const tokens = i32FromBase64(request.tokens)
+  // Diffusion Policy is the only model without an instruction. SmolVLA's native
+  // code accepts an empty prompt and returns actions, so refuse it here for all
+  // the others.
+  if (tokens.length === 0 && model.hparams?.architecture !== 'diffusion_policy') {
+    throw new PluginRequestValidationFailedError(
+      'vlaRun',
+      'tokens must not be empty: the model takes a tokenized instruction'
+    )
+  }
   const mask = u8FromBase64(request.mask)
   const noise = request.noise ? f32FromBase64(request.noise) : undefined
 

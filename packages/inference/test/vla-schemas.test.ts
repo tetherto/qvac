@@ -145,6 +145,16 @@ test('vlaConfigSchema: rejects invalid embodiment selectors', (t) => {
   t.is(vlaConfigSchema.safeParse({ embodiment: { tag: 'a', catId: 1 } }).success, false)
 })
 
+test('vlaConfigSchema: accepts a boolean centerCrop', (t) => {
+  t.is(vlaConfigSchema.parse({ centerCrop: false }).centerCrop, false)
+  t.is(vlaConfigSchema.parse({ centerCrop: true }).centerCrop, true)
+})
+
+test('vlaConfigSchema: rejects a non-boolean centerCrop', (t) => {
+  t.is(vlaConfigSchema.safeParse({ centerCrop: 'false' }).success, false)
+  t.is(vlaConfigSchema.safeParse({ centerCrop: 0 }).success, false)
+})
+
 // ============================================
 // vlaHparamsSchema
 // ============================================
@@ -209,6 +219,26 @@ test('vlaHparamsSchema: accepts canonical GR00T shape (patches image mode + cont
     t.is(result.data.numCameras, 2)
     t.is(result.data.imageInputMode, 'patches')
     t.is(result.data.imagePatchElems, 262144)
+  }
+})
+
+test('vlaHparamsSchema: keeps the architecture of a Diffusion Policy shape', (t) => {
+  const result = vlaHparamsSchema.safeParse({
+    architecture: 'diffusion_policy',
+    chunkSize: 16,
+    actionDim: 10,
+    maxActionDim: 10,
+    maxStateDim: 32,
+    tokenizerMaxLength: 0,
+    visionImageSize: 224,
+    numCameras: 1,
+    stateInputMode: 'continuous',
+    imageInputMode: 'pixels'
+  })
+  t.is(result.success, true)
+  if (result.success) {
+    t.is(result.data.architecture, 'diffusion_policy')
+    t.is(result.data.tokenizerMaxLength, 0)
   }
 })
 
@@ -365,6 +395,17 @@ test('vlaRunRequestSchema: accepts empty state (discrete-state π₀.₅ path)',
   const result = vlaRunRequestSchema.safeParse({
     ...makeValidRunRequest(),
     state: empty
+  })
+  t.is(result.success, true)
+})
+
+test('vlaRunRequestSchema: accepts empty tokens and mask (Diffusion Policy path)', (t) => {
+  // Diffusion Policy takes no instruction and reports tokenizerMaxLength 0,
+  // so the client encodes empty Int32Array / Uint8Array buffers as "".
+  const result = vlaRunRequestSchema.safeParse({
+    ...makeValidRunRequest(),
+    tokens: encodeBase64(new Uint8Array(new Int32Array(0).buffer)),
+    mask: encodeBase64(new Uint8Array(0))
   })
   t.is(result.success, true)
 })
