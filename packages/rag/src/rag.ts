@@ -246,7 +246,8 @@ async function releaseDatabase(key: object, entry: SharedDatabase): Promise<void
 // failure rejects the close, with the database already closed.
 async function compactStorage(corestore: Corestore): Promise<void> {
   const storage = corestore.storage?.db
-  if (!storage || storage.closed) return
+  // A store the host is closing may be destroying the column family compactRange() would use.
+  if (!storage || storage.closed || (corestore.root ?? corestore).closing) return
   try {
     await storage.compactRange?.(null, null, STORAGE_COMPACTION)
   } catch (error) {

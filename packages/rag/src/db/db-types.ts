@@ -19,6 +19,9 @@ export interface Corestore {
       compactRange?(start: null, end: null, options: object): Promise<unknown>
     } | null
   } | null
+  // Set once close() starts, on the root store or on this session.
+  readonly closing?: unknown
+  readonly root?: { readonly closing?: unknown } | null
   ready(): Promise<void>
   get(options: { name: string }): Hypercore
 }

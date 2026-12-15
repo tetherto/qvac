@@ -20,7 +20,7 @@ if (!dir || dir === '--help') {
 
 function option(name: string, fallback: string): string {
   const at = rest.indexOf(`--${name}`)
-  return at === -1 ? fallback : rest[at + 1]
+  return at === -1 ? fallback : (rest[at + 1] ?? fallback)
 }
 
 const chunks = Number(option('chunks', '10400'))

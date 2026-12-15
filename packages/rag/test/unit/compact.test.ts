@@ -493,12 +493,15 @@ test('a search that writes an index snapshot does not wait for a compaction', as
   await churn(rag, spaceId, 3)
 
   const compacting = rag.compact()
-  await settles(clearing, 'the compaction reaching its first block')
-  await settles(
-    rag.search({ scope: { namespace: 'ns' }, vector: [1, 0.5, 0.5], spaceId, k: 3 }),
-    'the search'
-  )
-  release()
+  try {
+    await settles(clearing, 'the compaction reaching its first block')
+    await settles(
+      rag.search({ scope: { namespace: 'ns' }, vector: [1, 0.5, 0.5], spaceId, k: 3 }),
+      'the search'
+    )
+  } finally {
+    release()
+  }
   await compacting
   const status = await rag.indexStatus({ namespace: 'ns' })
   t.is(status.mode === 'index' && status.snapshot, 'ok', 'and wrote its snapshot')
