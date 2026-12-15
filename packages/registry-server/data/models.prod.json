@@ -5529,6 +5529,17 @@
     "link": "https://huggingface.co/madebyollin/taesdxl"
   },
   {
+    "source": "https://huggingface.co/madebyollin/taef2/resolve/bd244ebfe4398c84fbf312a2f1c868c676b500e3/taef2.safetensors",
+    "engine": "@qvac/diffusion-cpp",
+    "description": "Tiny AutoEncoder for FLUX.2 (TAEF2)",
+    "quantization": "",
+    "params": "",
+    "licenseId": "MIT",
+    "tags": ["vae", "taef2"],
+    "notes": "Optional tiny autoencoder for FLUX.2. Pass it as taesd; the TAEF2 Core ML decoder requires it.",
+    "link": "https://huggingface.co/madebyollin/taef2"
+  },
+  {
     "source": "s3:///qvac_models_compiled/esrgan/2026-05-07/RealESRGAN_x4plus.pth",
     "engine": "@qvac/diffusion-cpp",
     "link": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",

@@ -72,13 +72,11 @@ qvac_addon_link_fabric(${tts-ggml} ${qvac_fabric_target})
 qvac_addon_finalize(${tts-ggml})
 
 if(WIN32)
-  # mecab.lib and bare_delay_load.lib both export DllMain. mecab's
-  # libmecab.cpp defines a stub that returns TRUE; bare_delay_load defines
-  # the real entry point used to dispatch the /DELAYLOAD:bare.exe imports
-  # the module relies on. bare_delay_load.lib is listed before mecab.lib in
-  # the link line, so /FORCE:MULTIPLE makes the linker pick the
-  # bare_delay_load DllMain and discard the mecab stub. Mirrors
-  # packages/tts-onnx/CMakeLists.txt.
+  # mecab.lib and bare_delay_load.lib both define DllMain. The production
+  # Bare module uses bare_delay_load's entry point for delayed imports.
+  # Keep this workaround scoped to the module; standalone test executables
+  # do not link bare_delay_load. MeCab's entry point manages its error TLS,
+  # so its static-library initialization remains a separate concern.
   target_link_options(
     ${tts-ggml}_module
     PRIVATE
