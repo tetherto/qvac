@@ -25,11 +25,6 @@ def literal(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def is_response_alias(prop):
-    """The previous name of a renamed response field. The Swift types leave it out."""
-    return isinstance(prop, dict) and prop.get("deprecated") is True and "x-replaced-by" in prop
-
-
 def raw_literal(value):
     return '#"' + value + '"#'
 
@@ -201,8 +196,6 @@ class TypeGraph:
         if kind == "object":
             identifiers = set()
             for key, prop in schema.get("properties", {}).items():
-                if is_response_alias(prop):
-                    continue
                 if prop.get("not") == {}:
                     if key in schema.get("required", []):
                         raise ValueError(f"Required forbidden property: {typename}.{key}")
@@ -248,12 +241,11 @@ class TypeGraph:
             return {}
         # Structural selection only. Value and range validation stays in the worker.
         result = {k: schema[k] for k in ("type", "const", "enum", "not") if k in schema}
-        aliases = {k for k, v in schema.get("properties", {}).items() if is_response_alias(v)}
         if "required" in schema:
-            result["required"] = [k for k in schema["required"] if k not in aliases]
+            result["required"] = schema["required"]
         if "properties" in schema and property_depth < 2:
             result["properties"] = {k: self.shape(v, property_depth + 1, refs)
-                                    for k, v in schema["properties"].items() if k not in aliases}
+                                    for k, v in schema["properties"].items()}
         for key in ("oneOf", "anyOf"):
             if key in schema:
                 result[key] = [self.shape(a, property_depth, refs) for a in schema[key]]

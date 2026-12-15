@@ -50,15 +50,15 @@ test('embedResponseSchema: round-trips ctxSize through stats', (t) => {
   }
 })
 
-test('embedResponseSchema: keeps the deprecated contextSize next to ctxSize', (t) => {
+test('embedResponseSchema: carries ctxSize through stats', (t) => {
   const result = embedResponseSchema.safeParse({
     type: 'embed',
     success: true,
     embedding: [0.1],
-    stats: { ctxSize: 512, contextSize: 512 }
+    stats: { ctxSize: 512 }
   })
   t.is(result.success, true)
-  if (result.success) t.alike(result.data.stats, { ctxSize: 512, contextSize: 512 })
+  if (result.success) t.alike(result.data.stats, { ctxSize: 512 })
 })
 
 test('embedResponseSchema: round-trips backendDevice through stats', (t) => {

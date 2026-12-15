@@ -18,7 +18,7 @@ export const VERBOSITY = {
 const verbositySchema = z.enum(VERBOSITY)
 
 // Base schema - validates types, all fields optional (for input validation)
-export const llmConfigBaseSchema = z.object({
+export const llmConfigBaseSchema = z.strictObject({
   backend: z
     .array(z.enum(['cuda', 'vulkan', 'metal', 'opencl', 'auto']))
     .min(1)
@@ -120,7 +120,7 @@ export const llmConfigBaseSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctx_size / parallel` tokens. With `ctx_size: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
+      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctxSize / parallel` tokens. With `ctxSize: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
     ),
   tools: z
     .boolean()
@@ -543,7 +543,7 @@ export const llmConfigSchema = llmConfigBaseSchema
 export type LlmConfig = z.infer<typeof llmConfigSchema>
 
 // Base schema - validates types, all fields optional (for input validation)
-export const embedConfigBaseSchema = z.object({
+export const embedConfigBaseSchema = z.strictObject({
   ctxSize: z
     .number()
     .int()

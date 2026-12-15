@@ -92,28 +92,19 @@ test('loadModelOptionsToRequestSchema: rejects retired n_discarded for LLM', (t)
   )
 })
 
-// The deliberate retirement shape (#3380/#3999): outside the strict options
-// path the retired key is inert — loads keep working and the key is dropped.
-test('retired n_discarded strips, not rejects, on the wire and in deviceDefaults', (t) => {
+test('an unknown llm config key is rejected on the wire and in deviceDefaults', (t) => {
   const wire = loadModelSrcRequestSchema.safeParse({
     type: 'loadModel',
     modelType: ModelType.llamacppCompletion,
     modelSrc: 'model.gguf',
     modelConfig: { ctxSize: 2048, n_discarded: 256 }
   })
-  t.is(wire.success, true, 'the wire request still validates')
-  const wireConfig = (wire.success ? wire.data : {}) as { modelConfig?: Record<string, unknown> }
-  t.absent('n_discarded' in (wireConfig.modelConfig ?? {}), 'the key is dropped from the wire')
-  t.is(wireConfig.modelConfig?.['ctxSize'], 2048, 'the rest of the config survives')
+  t.absent(wire.success, 'the wire request is rejected')
 
   const defaults = deviceConfigDefaultsSchema.safeParse({
     llm: { ctxSize: 2048, n_discarded: 256 }
   })
-  t.is(defaults.success, true, 'deviceDefaults still validate')
-  const llmDefaults = (defaults.success ? defaults.data : {}) as {
-    llm?: Record<string, unknown>
-  }
-  t.absent('n_discarded' in (llmDefaults.llm ?? {}), 'the key is dropped from deviceDefaults')
+  t.absent(defaults.success, 'deviceDefaults are rejected')
 })
 
 test('llmConfigSchema: leaves loadMode unset by default', (t) => {
