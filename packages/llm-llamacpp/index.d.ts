@@ -43,7 +43,7 @@ interface LlmLlamacpp {
      * default for `parallel >= 2`). Use `response.cancel()` to cancel just
      * that call's job or batch group.
      */
-    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
     run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
     finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
     /**
@@ -550,6 +550,32 @@ declare namespace LlmLlamacpp {
         /** Tool definitions, as `run()` takes them. A name also in `history` rejects. */
         tools?: ChatFunctionDefinition[];
     }
+    /** One token and its log-probability (natural log). */
+    interface TokenLogprob {
+        id: number;
+        /**
+         * The token's text, special tokens rendered. Each token is decoded on its
+         * own, so a character split across tokens arrives as U+FFFD; compare `id`
+         * when an exact match matters.
+         */
+        text: string;
+        logprob: number;
+    }
+    /**
+     * Emitted as `response.on("logprobs", cb)` for each sampled token when
+     * `generationParams.top_logprobs` is set, before any text that token adds,
+     * and kept in `response.logprobs`. Entries and output chunks do not match
+     * one to one: an end-of-generation token has an entry but no text, an
+     * incomplete UTF-8 character's text is held back until it completes, and a
+     * reasoning opener the template forces open is text with no entry.
+     * Computed from the raw logits (log-softmax over the whole vocabulary),
+     * before temperature, grammar or any other sampler.
+     */
+    interface TokenLogprobs extends TokenLogprob {
+        type: "token_logprobs";
+        /** The `top_logprobs` most likely tokens, most likely first. */
+        topLogprobs: TokenLogprob[];
+    }
     interface GenerationParams {
         temp?: number;
         top_p?: number;
@@ -616,6 +642,27 @@ declare namespace LlmLlamacpp {
          * which levels are supported. Omit to use its default.
          */
         reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+        /**
+         * Leave the last message, which must be an assistant message, open and
+         * generate its continuation right after its `content`, like Hugging
+         * Face's `continue_final_message`. The output holds only the new text.
+         * Rejected on a message with `tool_calls`, with empty `content` (also
+         * once an inline reasoning block is moved out of it) or with a reasoning
+         * block it opens and does not close, when only the legacy (non-Jinja)
+         * renderer can render the conversation, together with `grammar`,
+         * `json_schema` or a `tool_choice` that demands a call, and under a
+         * grammar or JSON schema set at load.
+         * With reasoning on, the kept text follows a closed reasoning block, so
+         * the model does not reason before continuing.
+         */
+        continue_final_message?: boolean;
+        /**
+         * Report, for each generated token, the sampled token and this many most
+         * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+         * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+         * decoding or with backend sampling.
+         */
+        top_logprobs?: number;
     }
     interface RunOptions {
         /**
@@ -696,6 +743,18 @@ declare namespace LlmLlamacpp {
     interface BatchResult {
         id: string;
         output: string;
+    }
+    /** What a single `run()` resolves to. */
+    interface RunResponse extends InferQvacResponse {
+        /**
+         * Every `"logprobs"` event of this run so far, in order, so they can be
+         * read after `await()`. Empty without `generationParams.top_logprobs`.
+         * Every entry is kept for the life of the response, listener or not:
+         * `top_logprobs` + 1 tokens per generated token.
+         */
+        logprobs: TokenLogprobs[];
+        on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+        on<E extends keyof BareEventMap, R>(name: E, fn: (...args: BareEventMap[E]) => R): this;
     }
     interface BatchResponse extends InferQvacResponse {
         ids: string[];
