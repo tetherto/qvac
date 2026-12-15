@@ -373,7 +373,8 @@ TEST(SpeculativeConfigTest, RejectsOutOfRangeLatticeOptions) {
         {"spec-draft-model", absoluteModelPath("dflash2.gguf")},
         {key, value}};
   };
-  for (const char* value : {"-1", "65", "2x", ""}) {
+  const auto aboveMax = std::to_string(MAX_SPEC_DRAFT_N_MAX + 1);
+  for (const char* value : {"-1", aboveMax.c_str(), "2x", ""}) {
     EXPECT_THROW(
         parse(withDflash("spec-draft-n-short", value)), std::invalid_argument)
         << value;

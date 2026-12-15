@@ -1589,9 +1589,12 @@ namespace LlmLlamacpp {
      * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
      * 64. Greedy drafts only. A nonzero value fails the load with
      * `InvalidArgument` when the type, including the one `'auto'` detects,
-     * is not `'draft-dflash'` (`assessFit` rejects it too), and when the
-     * draft speculation cannot be set up for any reason, such as a draft
-     * that is not a lattice drafter. Also accepted as `spec-draft-n-short`.
+     * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+     * throws while initializing the speculative state, such as for a draft
+     * that is not a lattice drafter, where llama-server logs it and decodes
+     * without speculation. A model whose context cannot remove sequence
+     * tails still loads without speculation, with a warning. Also accepted
+     * as `spec-draft-n-short`.
      */
     spec_draft_n_short?: NumericLike;
     /**

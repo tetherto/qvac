@@ -221,8 +221,9 @@ public:
   /// fails to initialize: llama-server keeps serving without speculation in
   /// both cases. Throws when the draft model or context cannot be created,
   /// which llama-server treats as a load failure, and, with
-  /// `spec-draft-n-short` set, when the speculative state fails to initialize
-  /// for any reason, such as a draft that is not a lattice drafter.
+  /// `spec-draft-n-short` set, when fabric throws while initializing the
+  /// speculative state, such as for a draft that is not a lattice drafter,
+  /// where llama-server only logs it.
   static std::unique_ptr<SpeculativeRuntime>
   create(common_params& params, llama_model* modelTgt, llama_context* ctxTgt);
 
