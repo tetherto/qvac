@@ -612,6 +612,20 @@ const byName = (graph, names) =>
     )
     .map((n) => n.name)
 
+// Project selection and provider routing need the full set. Only trim the
+// serialized output, after derived and combined matrices have been built.
+export function selectionOutputs({ matrices, projects, labels, base, head }, matrixKeys = '') {
+  if (matrixKeys.trim()) {
+    const requested = Object.create(null)
+    for (const key of matrixKeys.split(',').map((s) => s.trim())) {
+      if (!Object.hasOwn(matrices, key)) throw new Error(`Unknown output matrix: ${key}`)
+      requested[key] = matrices[key]
+    }
+    matrices = requested
+  }
+  return `matrices=${JSON.stringify(matrices)}\nprojects=${JSON.stringify(projects)}\nrunners=${JSON.stringify(labels)}\nany=${projects.length > 0}\nbase=${base}\nhead=${head}\n`
+}
+
 function main(env) {
   // A workflow_run build passes its PR's event, rebuilt from the API; any other run reads its own.
   const event = JSON.parse(env.PR_EVENT || readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
@@ -707,7 +721,7 @@ function main(env) {
     )
   appendFileSync(
     env.GITHUB_OUTPUT,
-    `matrices=${JSON.stringify(result.matrices)}\nprojects=${JSON.stringify(result.projects)}\nrunners=${JSON.stringify(labels)}\nany=${result.projects.length > 0}\nbase=${compared.base}\nhead=${compared.head}\n`
+    selectionOutputs({ ...result, labels, ...compared }, env.MATRIX_KEYS)
   )
 }
 
