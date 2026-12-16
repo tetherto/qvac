@@ -36,7 +36,11 @@ const gpuAvailable = DEVICE_CONFIGS.some((c) => c.id === 'gpu')
 
 // The addon logs the placement it hands to mtmd on every GPU load (LoadFitNormalization.cpp).
 const PROJECTOR_RE = /multimodal projector backend: (?:(GPU|NPU) (\S*)|CPU) \(([^)]*)\)/
-const AUTO_GPU_REASONS = ['auto-default', 'auto-default, Adreno 800+', 'auto-default, a GPU beside the XDNA NPU']
+const AUTO_GPU_REASONS = [
+  'auto-default',
+  'auto-default, Adreno 800+',
+  'auto-default, a GPU beside the XDNA NPU'
+]
 const NO_GPU_WARNING = 'mmproj-use-gpu ignored: no GPU backend available'
 
 // Build a VLM inference with an explicit `mmproj-use-gpu` override via the
