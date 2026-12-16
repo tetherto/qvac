@@ -100,7 +100,7 @@ public:
   void cancel() const override;
 
   /// Sentence boundaries that splitIntoSentences uses, from the most to the
-  /// least certain. Each level also uses the boundaries of the levels before.
+  /// least certain. Each level adds kinds of boundary to the levels before.
   enum class SentenceBoundaries {
     /// A terminator followed by whitespace and a word that does not start in
     /// lower case.

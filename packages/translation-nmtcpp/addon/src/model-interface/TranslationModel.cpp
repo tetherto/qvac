@@ -637,6 +637,12 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     }
   };
 
+  // Whether a terminator before the word at `next` can end a sentence: unless
+  // the boundaries are strong ones only, the word may start in lower case.
+  auto lowerCaseAllows = [&](size_t next) {
+    return boundaries != SentenceBoundaries::kStrong || next >= text.size() ||
+           !std::islower(static_cast<unsigned char>(text[next]));
+  };
   // Whether the terminator at `terminator`, followed by whitespace and then
   // `next`, ends a sentence at the given boundaries. A '.' attached to an
   // abbreviation or to a single letter (an initial) never does.
@@ -662,8 +668,7 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     } else if (text[terminator] != '!' && text[terminator] != '?') {
       return true;
     }
-    return boundaries != SentenceBoundaries::kStrong || next >= text.size() ||
-           !std::islower(static_cast<unsigned char>(text[next]));
+    return lowerCaseAllows(next);
   };
 
   auto isAlnumAt = [&](size_t pos) {
@@ -691,11 +696,16 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
   // Quotes counted from the start of the current sentence, up to countedTo.
   // A straight double quote always counts. Apostrophes are not quotes:
   // padded text (' Stop . ') has single quotes as separate tokens, except
-  // one that starts the text ('Hello , '), and apostrophes attached to a
+  // one that starts the text ('Hello , ', after any whitespace the wrapper
+  // leaves once the language tags are removed), and apostrophes attached to a
   // word (don 't); in unpadded text ('Stop.') an apostrophe sits between
   // letters (don't). A plural possessive (boys ' dog, boys' dog) looks like a
   // quote; a quote after a word that ends in 's' and before a lower-case word
   // is taken as one only when it closes an open quote (' yes ' and).
+  size_t textBegin = 0;
+  while (textBegin < text.size() && isSpace(text[textBegin])) {
+    ++textBegin;
+  }
   struct QuoteCounts {
     size_t from = 0;
     size_t countedTo = 0;
@@ -719,7 +729,8 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
             (text[wordEnd - 1] == 's' || text[wordEnd - 1] == 'S') &&
             q + 2 < text.size() && isSpace(text[q + 1]) &&
             std::islower(static_cast<unsigned char>(text[q + 2])) != 0;
-        if (q == 0 || (isSpace(text[q - 1]) && isSpaceOrEdge(q + 1))) {
+        if (q == textBegin ||
+            (q > 0 && isSpace(text[q - 1]) && isSpaceOrEdge(q + 1))) {
           if (!possessiveShape || counts.paddedSingleQuotes % 2 == 1) {
             ++counts.paddedSingleQuotes;
           }
@@ -778,20 +789,40 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     // Further terminators and closing quotes and brackets after the sentence
     // end belong to the sentence. The preprocessing pads punctuation with
     // spaces, so they can follow it after a space: What ? ! and
-    // She said " Stop . " He ran .
+    // She said " Stop . " He ran . A further terminator in this run is never
+    // after an abbreviation or an initial: an ASCII one ends the sentence
+    // unless a lower-case word follows, any other one always does.
     size_t sentenceEnd = terminatorEnd;
+    bool laterAsciiTerminator = false;
+    bool laterOtherTerminator = false;
     for (size_t end = sentenceEndContinues(start, sentenceEnd); end != 0;
          end = sentenceEndContinues(start, sentenceEnd)) {
+      size_t token = sentenceEnd;
+      while (isSpace(text[token])) {
+        ++token;
+      }
+      if (terminatorEndAt(token) != 0) {
+        const bool ascii =
+            text[token] == '.' || text[token] == '!' || text[token] == '?';
+        laterAsciiTerminator = laterAsciiTerminator || ascii;
+        laterOtherTerminator = laterOtherTerminator || !ascii;
+      }
       sentenceEnd = end;
     }
+    // Nothing inside the run from i to sentenceEnd is a boundary, so the run
+    // is decided once and skipped whole instead of being scanned again from
+    // each of its characters.
     if (sentenceEnd >= text.size() || !isSpace(text[sentenceEnd])) {
+      i = sentenceEnd - 1;
       continue;
     }
     size_t next = sentenceEnd;
     while (next < text.size() && isSpace(text[next])) {
       ++next;
     }
-    if (!endsSentence(i, next)) {
+    if (!endsSentence(i, next) && !laterOtherTerminator &&
+        !(laterAsciiTerminator && lowerCaseAllows(next))) {
+      i = sentenceEnd - 1;
       continue;
     }
     push(start, sentenceEnd);

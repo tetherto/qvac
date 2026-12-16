@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -642,7 +643,12 @@ TEST(NmtIndicLongInput, SplitIntoSentencesKeepsClosingQuotes) {
       TranslationModel::splitIntoSentences("She said 'Stop.' He ran."),
       (Sentences{"She said 'Stop.'", "He ran."}));
   // The preprocessing pads every single quote but one that starts the text:
-  // 'Hello,' she said. 'Go.' He ran.
+  // 'Hello,' she said. 'Go.' He ran. The wrapper passes the text with the
+  // space that followed the language tags.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          " 'Hello , ' she said . ' Go . ' He ran ."),
+      (Sentences{"'Hello , ' she said .", "' Go . '", "He ran ."}));
   EXPECT_EQ(
       TranslationModel::splitIntoSentences(
           "'Hello , ' she said . ' Go . ' He ran ."),
@@ -686,6 +692,23 @@ TEST(NmtIndicLongInput, SplitIntoSentencesKeepsTerminatorsTogether) {
   EXPECT_EQ(
       TranslationModel::splitIntoSentences("She asked \" Why ? ! \" He left ."),
       (Sentences{"She asked \" Why ? ! \"", "He left ."}));
+}
+
+// A run of terminators is examined once, not again from each of its
+// characters: these runs took time quadratic in their length.
+TEST(NmtIndicLongInput, SplitIntoSentencesLongPunctuationRun) {
+  using Sentences = std::vector<std::string>;
+  const std::string bangs(200000, '!');
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("Wait " + bangs + "x"),
+      (Sentences{"Wait " + bangs + "x"}));
+  std::string spaced;
+  for (int i = 0; i < 100000; ++i) {
+    spaced += "? ";
+  }
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("Why " + spaced + "no"),
+      (Sentences{"Why " + spaced.substr(0, spaced.size() - 1) + " no"}));
 }
 
 // The preprocessing keeps some abbreviations whole ("Dr. Rao") and pads the
