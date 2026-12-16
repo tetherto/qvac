@@ -589,8 +589,14 @@ parseGround3DInput(js_env_t* env, jsu::Object& inputObj) {
     std::copy(values.begin(), values.end(), job.intrinsics->begin());
   }
   if (const auto value = inputObj.getOptionalPropertyAs<jsu::Number, double>(
-          env, "scoreThreshold"))
+          env, "scoreThreshold")) {
+    // Checked before the float cast, which would round a value just
+    // outside [0, 1] onto an end of it.
+    if (!(*value >= 0.0 && *value <= 1.0))
+      throw StatusError(
+          InvalidArgument, name + " scoreThreshold must be between 0 and 1");
     job.scoreThreshold = static_cast<float>(*value);
+  }
   if (const auto value =
           inputObj.getOptionalPropertyAs<jsu::Number, double>(env, "topK")) {
     if (!(*value >= 1 && *value <= wg3d::MAX_QUERIES &&

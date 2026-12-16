@@ -143,6 +143,19 @@ test(
         model.infer(jpeg, { kind: 'category', text: 'cup' }, { scoreThreshold: 1.5 }),
         /scoreThreshold/
       )
+      // The nearest values outside [0, 1] are rejected, not rounded onto it.
+      for (const scoreThreshold of [1 + Number.EPSILON, -Number.MIN_VALUE]) {
+        await t.exception(
+          model.infer(jpeg, { kind: 'category', text: 'cup' }, { scoreThreshold }),
+          /scoreThreshold must be between 0 and 1/
+        )
+      }
+      const strict = await model.infer(
+        jpeg,
+        { kind: 'category', text: 'cup' },
+        { scoreThreshold: 1 }
+      )
+      t.ok(strict.detections.every((detection) => detection.score >= 1))
       await t.exception(
         model.infer(jpeg, { kind: 'category', text: 'cup' }, { intrinsics: [1, 2, 3] }),
         /9 values/
