@@ -5,7 +5,6 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
-  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -94,8 +93,7 @@ export async function handleLoadModel(
   let resolveSession: ResolveSession | undefined
   try {
     const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
-    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
-    const configStr = canonicalConfigString(identityConfig)
+    const configStr = canonicalConfigString(requestModelConfig)
     const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
     markModelLoading(modelId, canonicalModelType)
     loadingModelId = modelId
@@ -171,7 +169,7 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(requestModelConfig))
     await recordKvCacheDirId(
       modelId,
       generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)

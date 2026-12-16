@@ -1803,6 +1803,32 @@ NormalizedLoad normalizeLoadForFit(
       configFilemap.erase(it);
     }
 
+    // Vision encoder Core ML FFN sidecar. Fabric offers --coreml-ffn-vision
+    // only to its multimodal tools, so the passthrough below would reject it;
+    // initVisionContext applies it. Same values as fabric's negatable options.
+    if (auto it = findOneOfAliasedKeys(
+            configFilemap,
+            {"coreml-ffn-vision",
+             "coreml_ffn_vision",
+             "no-coreml-ffn-vision",
+             "no_coreml_ffn_vision"});
+        it != configFilemap.end()) {
+      const bool requested =
+          it->second.empty() || common_arg_utils::is_truthy(it->second);
+      if (!requested && !common_arg_utils::is_falsey(it->second)) {
+        throw qvac_errors::StatusError(
+            qvac_errors::general_error::InvalidArgument,
+            string_format(
+                "%s: unknown value for %s: '%s'. Accepted (lower-case): "
+                "on, enabled, true, 1, off, disabled, false, 0.\n",
+                K_LEGACY_PARSER_NAME.data(),
+                it->first.c_str(),
+                it->second.c_str()));
+      }
+      params.coreml_ffn_vision = it->first.starts_with("no") != requested;
+      configFilemap.erase(it);
+    }
+
     const bool useGpu = selected.type == BackendType::GPU;
     const bool useNpu = selected.type == BackendType::NPU;
 

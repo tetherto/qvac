@@ -47,6 +47,7 @@ export const modelRegistryEngineSchema = z.enum([
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
   'ggml-instance-segmentation',
+  ModelType.ggmlObjectPose,
   'onnx-vad'
 ])
 
@@ -75,7 +76,7 @@ export type ModelRegistryEngine = z.infer<typeof modelRegistryEngineSchema>
 
 // QVAC Model Registry list request/response
 export const modelRegistryListRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('modelRegistryList')
   })
   .extend(trackedRequestSchema.shape)
@@ -92,7 +93,7 @@ export type ModelRegistryListResponse = z.infer<typeof modelRegistryListResponse
 
 // QVAC Model Registry search request/response
 export const modelRegistrySearchRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('modelRegistrySearch'),
     filter: z.string().optional(),
     engine: z.string().optional(),
@@ -113,7 +114,7 @@ export type ModelRegistrySearchResponse = z.infer<typeof modelRegistrySearchResp
 
 // QVAC Model Registry get model request/response
 export const modelRegistryGetModelRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('modelRegistryGetModel'),
     registryPath: z.string(),
     registrySource: z.string()

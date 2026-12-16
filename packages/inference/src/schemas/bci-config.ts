@@ -12,7 +12,7 @@ import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 // Reduced whisper inference field set exposed by the BCI addon (see the
 // `WhisperConfig` interface in `@qvac/bci-whispercpp`).
 const bciWhisperConfigSchema = z
-  .object({
+  .strictObject({
     language: z.string().optional().describe('Transcription language (ISO 639-1). Default `en`.'),
     threads: z.number().int().optional().describe('Number of CPU threads. `0` = auto.'),
     temperature: z.number().optional().describe('Sampling temperature. Default 0.0.'),
@@ -64,7 +64,7 @@ const bciWhisperConfigSchema = z
   .optional()
 
 const bciSessionConfigSchema = z
-  .object({
+  .strictObject({
     dayIdx: z
       .number()
       .int()
@@ -76,7 +76,7 @@ const bciSessionConfigSchema = z
   .optional()
 
 const bciContextParamsSchema = z
-  .object({
+  .strictObject({
     model: z
       .string()
       .optional()
@@ -91,7 +91,7 @@ const bciContextParamsSchema = z
   .optional()
 
 const bciMiscConfigSchema = z
-  .object({
+  .strictObject({
     captionEnabled: z
       .boolean()
       .optional()
@@ -99,7 +99,7 @@ const bciMiscConfigSchema = z
   })
   .optional()
 
-export const bciConfigSchema = z.object({
+export const bciConfigSchema = z.strictObject({
   whisperConfig: bciWhisperConfigSchema,
   bciConfig: bciSessionConfigSchema,
   contextParams: bciContextParamsSchema,

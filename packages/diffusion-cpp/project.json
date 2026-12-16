@@ -61,7 +61,14 @@
     },
     "build": {
       "executor": "nx:run-commands",
-      "dependsOn": [],
+      "dependsOn": [
+        {
+          "projects": [
+            "@qvac/fabric"
+          ],
+          "target": "link:platform"
+        }
+      ],
       "options": {
         "cwd": "packages/diffusion-cpp",
         "parallel": false,
@@ -93,7 +100,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF -D SD_CUDA=ON",
+              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
               "forwardAllArgs": true
             },
             {
@@ -121,7 +128,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF -D SD_CUDA=ON",
+              "command": "pnpm exec bare-make generate -D BUILD_TESTING=OFF",
               "forwardAllArgs": true
             },
             {
@@ -185,7 +192,7 @@
               "forwardAllArgs": false
             },
             {
-              "command": "node ../../scripts/ci/msvc-env.mjs pnpm exec bare-make generate -D BUILD_TESTING=OFF -D SD_CUDA=ON",
+              "command": "node ../../scripts/ci/msvc-env.mjs pnpm exec bare-make generate -D BUILD_TESTING=OFF",
               "forwardAllArgs": true
             },
             {
@@ -239,7 +246,15 @@
       },
       "metadata": {
         "timeoutMinutes": 120
-      }
+      },
+      "dependsOn": [
+        {
+          "projects": [
+            "@qvac/fabric"
+          ],
+          "target": "link:platform"
+        }
+      ]
     },
     "cpp:build": {
       "executor": "nx:run-commands",
@@ -266,7 +281,15 @@
             "runner": "win_2025_x64"
           }
         }
-      }
+      },
+      "dependsOn": [
+        {
+          "projects": [
+            "@qvac/fabric"
+          ],
+          "target": "link:platform"
+        }
+      ]
     },
     "cpp:tests": {
       "executor": "nx:run-commands",

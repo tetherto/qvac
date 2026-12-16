@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-15
 
 ### Fixed
 
@@ -17,9 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that stream's packets reach the decoder. An input without audio fails with
   the new `NO_AUDIO_STREAM` (11014). An explicit `streamIndex`, including `0`,
   is still decoded as given, and one with no matching stream, negative
-  included, still fails with `STREAM_INDEX_OUT_OF_BOUNDS`.
+  included, still fails with `STREAM_INDEX_OUT_OF_BOUNDS`
+  ([#6086](https://github.com/tetherto/qvac/pull/6086)).
 
 ### Changed
+
+- `FORMATS_NEEDING_DECODE` and `SUPPORTED_AUDIO_FORMATS` in
+  `@qvac/decoder-audio/constants` add `.webm`, `.weba`, `.mp4`, `.opus`,
+  `.oga`, `.mka`, `.mpeg`, `.mpga`, `.aiff`, `.aif`, `.caf` and `.3gp`:
+  browser recordings (MediaRecorder), iPhone and Android voice memos and the
+  other uploads the OpenAI transcription API accepts. FFmpeg already decoded
+  all of them; with the stream selection above, the audio of a WebM or MP4
+  that also carries video decodes too.
 
 - The README is now a short overview in the structure shared by the speech
   packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): `api.md`,

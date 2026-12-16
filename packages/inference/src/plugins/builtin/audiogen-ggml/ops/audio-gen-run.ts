@@ -21,10 +21,6 @@ import {
   type InferenceBackendDiagnostics
 } from '@/schemas/index'
 import { getEngineLogger, type Logger } from '@/logging/index'
-import {
-  LEGACY_AUDIO_DESCRIPTION_KEYS,
-  withLegacyResponseKeys
-} from '@/schemas/legacy-response-keys'
 import { attachBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import { getModel } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext, type RequestContext } from '@/runtime/index'
@@ -267,20 +263,17 @@ function encodeOutcome(
  */
 function toUnderstandResult(result: AudiogenUnderstandResult): AudioGenUnderstandResult {
   const { keyscale, timesignature, audioCodes, ...rest } = result
-  return withLegacyResponseKeys(
-    {
-      ...rest,
-      keyScale: keyscale,
-      timeSignature: timesignature,
-      audioCodes: Array.from(audioCodes)
-    },
-    LEGACY_AUDIO_DESCRIPTION_KEYS
-  )
+  return {
+    ...rest,
+    keyScale: keyscale,
+    timeSignature: timesignature,
+    audioCodes: Array.from(audioCodes)
+  }
 }
 
 function toGenerationMetadata(metadata: AudiogenGenerationMetadata): AudioGenGenerationMetadata {
   const { keyscale, ...rest } = metadata
-  return withLegacyResponseKeys({ ...rest, keyScale: keyscale }, LEGACY_AUDIO_DESCRIPTION_KEYS)
+  return { ...rest, keyScale: keyscale }
 }
 
 /** An unrecognized GPU id yields no diagnostics rather than a guessed backend name. */

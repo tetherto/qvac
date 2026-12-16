@@ -405,8 +405,8 @@ test('createQvacServeModels carries serve model guardrails for qvac.config.json 
     preload: true,
     default: true,
     config: {
-      ctx_size: 65536,
-      reasoning_budget: 0,
+      ctxSize: 65536,
+      reasoningBudget: 0,
       tools: false
     }
   })
