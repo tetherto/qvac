@@ -96,7 +96,6 @@ qvac_web_create(const char* path, const char* projection, const char* config) {
       }
     }
     options["load-mode"] = "none";
-    options["fit"] = "off";
     const auto id = nextHandle++;
     json configuration{{"path", path}, {"config", std::move(options)}};
     if (*projection)
@@ -225,8 +224,31 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_calc_tokens(int handle, const char* input) {
 EMSCRIPTEN_KEEPALIVE int qvac_web_validate(int, const char*, int) {
   return unsupported();
 }
-EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(const char*, const char*) {
-  return unsupported();
+EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(
+    const char* path, const char* config, int hasMinCtxSize, double minCtxSize,
+    int hasMarginBytes, double marginBytes) {
+  return guarded([&] {
+    const std::string_view options(config);
+    char error[2048]{};
+    const int status = qvac_fabric_server_validate_browser_fit(
+        path,
+        options.data(),
+        options.size(),
+        hasMinCtxSize,
+        minCtxSize,
+        hasMarginBytes,
+        marginBytes,
+        [](const char* data, size_t size, void* user) {
+          static_cast<std::string*>(user)->assign(data, size);
+        },
+        &result,
+        error,
+        sizeof(error));
+    if (status == 0)
+      return 0;
+    const std::string message = "assessFit: " + std::string(error);
+    return fail(message.c_str(), "[ General :: InvalidArgument ]");
+  });
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_stage_media(
     int handle, int job, int prompt, int index, const uint8_t* bytes,
