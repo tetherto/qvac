@@ -121,15 +121,13 @@ export interface ResolvedQvacServe {
   readonly supportsApiKeyFile: boolean
 }
 
-// `--api-key <key>` puts the credential in the process list, which /proc exposes
-// to every local account on Linux. Every published `@qvac/sdk-tools` takes
-// `--api-key-file`, so the default command runs the one installed beside the
-// plugin through the current executable: a bare `qvac-sdk` on PATH can be an
-// unrelated global install, and this skips the bin's exec bit. A custom command
-// is unversionable, so it stays on argv. A bare `qvac`, the old default, still
-// means the bundled serve.
+// The old default; it still means the bundled serve.
 const LEGACY_DEFAULT_COMMAND = 'qvac'
 
+// The default command runs the `@qvac/sdk-tools` beside the plugin, which always
+// takes `--api-key-file` (argv is readable through /proc); a `qvac-sdk` on PATH
+// may be an unrelated install. A custom command is unversionable, so its key
+// stays on argv.
 export function resolveQvacServe(qvacCommand: string): ResolvedQvacServe {
   const onPath: ResolvedQvacServe = {
     command: qvacCommand,

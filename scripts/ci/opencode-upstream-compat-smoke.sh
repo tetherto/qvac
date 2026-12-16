@@ -104,7 +104,8 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat "$ARTIFACT_DIR/versions.md" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-# Plugin releases before the switch to @qvac/sdk-tools bring only `qvac`.
+# Older plugin releases bring `qvac` through @qvac/cli; on hoisted installs that
+# also links @qvac/sdk-tools' `qvac-sdk`, which this prefers.
 QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac-sdk"
 if [[ ! -x "$QVAC_REAL_BIN" ]]; then
   QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac"

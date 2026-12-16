@@ -165,7 +165,7 @@ npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/sdk-tools
 
 Earlier releases ran the serve from `@qvac/cli`; install `@qvac/sdk-tools` when upgrading, or managed mode fails with `CliNotFoundError`.
 
-The managed serve runs with `QVAC_APP_NAME=@qvac/cli`, the app name it used when it ran through `@qvac/cli`, so the model links and KV caches it already has carry over. Set `QVAC_APP_NAME` yourself to run it under another name; a serve under another name is never reused.
+The managed serve runs with `QVAC_APP_NAME=@qvac/cli`, the app name it used when it ran through `@qvac/cli`, so the model links and KV caches it already has carry over. Set `QVAC_APP_NAME` yourself to run it under another name; the provider then starts its own serve rather than reuse one under the default name.
 
 ```ts
 import { createQvac } from '@qvac/ai-sdk-provider'
