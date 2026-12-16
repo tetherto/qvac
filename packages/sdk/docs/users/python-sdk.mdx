@@ -113,7 +113,7 @@ Create `qvac.config.json` with the server provider:
 Build the worker for Python:
 
 ```bash
-npx @qvac/sdk-tools bundle sdk --language python
+npx @qvac/sdk-tools bundle --language python
 ```
 
 Python's `Client()` does not automatically select the generated `qvac/worker/`. Set `QVAC_WORKER_PATH` when running the serving example, or pass that folder as `worker_path=` to `Client()`:
