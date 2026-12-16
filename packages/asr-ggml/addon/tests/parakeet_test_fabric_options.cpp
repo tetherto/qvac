@@ -137,6 +137,7 @@ TEST(ParakeetEngineOptions, DefaultsMatchSpeechCpp) {
   EXPECT_FLOAT_EQ(built.prewarm_audio_seconds, fabric.prewarm_audio_seconds);
   EXPECT_EQ(built.long_form_window_frames, fabric.long_form_window_frames);
   EXPECT_EQ(built.long_form_context_frames, fabric.long_form_context_frames);
+  EXPECT_EQ(built.clean_mode, fabric.clean_mode);
   EXPECT_EQ(built.backend, fabric.backend);
 }
 
@@ -558,6 +559,13 @@ TEST(ParakeetEngineOptions, ForwardPrewarmAndLongForm) {
   EXPECT_EQ(built.model_gguf_path, "model.gguf");
 }
 
+TEST(ParakeetEngineOptions, ForwardCleanMode) {
+  ParakeetConfig cfg;
+  EXPECT_FALSE(ParakeetModel::buildEngineOptions(cfg, "model.gguf").clean_mode);
+  cfg.cleanMode = true;
+  EXPECT_TRUE(ParakeetModel::buildEngineOptions(cfg, "model.gguf").clean_mode);
+}
+
 // ── Streaming options ──────────────────────────────────────────────────────
 
 TEST(ParakeetStreamingOptions, ForwardAutomaticAndExplicitTdtChunkSizes) {
@@ -707,6 +715,7 @@ TEST(ParakeetFabricConfig, EqualityCoversNewFields) {
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.prewarmAudioSeconds = 2.0F; }));
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.longFormWindowFrames = 1; }));
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.longFormContextFrames = 1; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) { c.cleanMode = true; }));
   EXPECT_TRUE(
       differs([](ParakeetConfig& c) { c.diarizationThreshold = 0.5F; }));
   EXPECT_TRUE(

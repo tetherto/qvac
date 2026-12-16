@@ -63,7 +63,7 @@ Use this package directly when you build against the addon-level Bare API.
 | Engine | Models | Task | Guide |
 | --- | --- | --- | --- |
 | Whisper (`whisper`) | GGML `.bin` checkpoints from tiny to large-v3-turbo, plus the Silero VAD model | Multilingual transcription, translation to English, VAD-segmented live capture | [Whisper](docs/whisper.md) |
-| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
+| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, TranscribePsy 2 with Clean Mode, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
 | MOSS-Transcribe-Diarize (`moss-transcribe`) | One MOSS-Transcribe-Diarize GGUF | One-pass transcription of whole recordings with speaker labels, timestamps and hotwords (Spanish and Chinese) | [MOSS-Transcribe-Diarize](docs/moss-transcribe.md) |
 
 The addon loads models from local paths and never downloads them: stage them

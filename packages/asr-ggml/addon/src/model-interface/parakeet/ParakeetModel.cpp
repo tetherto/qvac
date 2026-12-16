@@ -333,6 +333,7 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
   eopts.prewarm_audio_seconds = cfg.prewarmAudioSeconds;
   eopts.long_form_window_frames = cfg.longFormWindowFrames;
   eopts.long_form_context_frames = cfg.longFormContextFrames;
+  eopts.clean_mode = cfg.cleanMode;
   return eopts;
 }
 
