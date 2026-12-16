@@ -1,10 +1,10 @@
 # Browser (WebAssembly + WebGPU)
 
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
-one-shot Whisper transcription. The Whisper engine sources the Bare addon uses
-are compiled with Emscripten, with Whisper from the same speech engine pin, and
-linked against Fabric's WebGPU backend. The engine is exposed through the same
-`ASRGgml` class.
+Whisper transcription of whole recordings and VAD streaming. The Whisper engine
+sources the Bare addon uses are compiled with Emscripten, with Whisper from the
+same speech engine pin, and linked against Fabric's WebGPU backend. The engine
+is exposed through the same `ASRGgml` class.
 
 ## How it is selected
 
@@ -109,8 +109,21 @@ Supported, with the same behaviour as native:
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
   tens of milliseconds and punctuation can differ.
-- `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
-  fails with `Job cancelled` before `cancel()` resolves, as natively.
+- `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
+  and `vad_params`. Each utterance is transcribed as it completes, timestamps
+  are on the session clock, and the session ends with its runtime stats. The
+  browser build has no worker thread, so the engine transcribes between
+  appends. Audio appended meanwhile waits in JavaScript, capped at
+  `max_speech_duration_s` like the native backlog: the oldest audio is dropped
+  first and keeps its place on the session clock. Appends that arrive close
+  together are segmented together, so `vad` and `endOfTurn` events can come at
+  different moments than natively, with different `silenceDurationMs`. The
+  engine opens the session after `runStreaming()` returns, so a streaming VAD
+  model that fails to load, or a streaming option the engine rejects, ends the
+  session with an error, where natively `runStreaming()` rejects at start.
+- `cancel()` and the model-wide `addon.cancel()`. A job or streaming session
+  cancelled while it runs fails with `Job cancelled` before `cancel()`
+  resolves, as natively.
 - `reload()`, including `initial_prompt`. Only a change to a context key
   (model, GPU or flash attention) reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
@@ -121,7 +134,6 @@ Supported, with the same behaviour as native:
 | Outside the current binding scope        | Behaviour                                   |
 | ---------------------------------------- | ------------------------------------------- |
 | Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
-| `runStreaming()` and streaming sessions  | Rejected                                    |
 | `n_threads` above 1                      | Runs with 1 thread                          |
 | `NaN` or `Infinity` config values        | Rejected at load as an invalid type         |
 | An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |

@@ -1,11 +1,12 @@
 # ASR addon guidance
 
 The addon ships two runtimes from one package: the native Bare addon and the
-browser build (WebAssembly + WebGPU) for one-shot Whisper transcription. Both
-compile the same Whisper engine C++ (`cmake/engine-sources.cmake`) and the
-same Whisper from `cmake/qvac-addon/speech-source.json`, so engine changes
-reach the browser without browser changes. Read `docs/browser.md` before
-touching the browser path.
+browser build (WebAssembly + WebGPU) for Whisper transcription and VAD
+streaming. Both compile the same Whisper engine C++, streaming processor
+included (`cmake/engine-sources.cmake`), and the same Whisper from
+`cmake/qvac-addon/speech-source.json`, so engine changes reach the browser
+without browser changes. Read `docs/browser.md` before touching the browser
+path.
 
 What still needs browser work, and how to check it:
 
@@ -18,6 +19,11 @@ What still needs browser work, and how to check it:
 - Whisper output, config or backend-info fields: the browser binding mirrors
   `whisperTranscriptToJsObject`, `JSAdapter::buildWhisperConfig` and the
   Whisper arm of `getBackendInfo`, so mirror the change there.
+- Whisper streaming options or events: the browser binding mirrors
+  `detail::parseWhisperStreamingConfig`, the streaming output handlers in
+  `AddonJs.hpp` and `StreamingProcessor::Config::maxSpeechSamples` (its
+  JavaScript backlog cap), and steps `StreamingProcessor` with `threadless`
+  instead of a worker thread. Keep both builds' streaming paths in step.
 - `@qvac/fabric` bumps: point the Fabric entry in `web/source-lock.json` at
   the Fabric release the newly installed `@qvac/fabric` is built from, and run
   the web build script. `scripts/__tests__/web-fabric-pin.test.js` checks it.

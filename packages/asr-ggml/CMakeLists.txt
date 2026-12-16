@@ -62,7 +62,6 @@ target_sources(
   PRIVATE
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/JSAdapter.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/StreamingProcessor.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ParakeetStreamingProcessor.cpp
     ${ASR_WHISPER_ENGINE_SOURCES}
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetModel.cpp

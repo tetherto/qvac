@@ -175,8 +175,15 @@ StreamingProcessor::StreamingProcessor(
   // after each slice is moved onto the session clock.
   model_.setCaptionFormattingDeferred(true);
   try {
-    thread_ = std::thread([this]() { processLoop(); });
+    if (config_.threadless) {
+      begin();
+    } else {
+      thread_ = std::thread([this]() { processLoop(); });
+    }
   } catch (...) {
+    if (config_.cancelRequested) {
+      model_.setStreamingCancelHook(nullptr);
+    }
     model_.setCaptionFormattingDeferred(false);
     whisper_vad_free(vadCtx_);
     vadCtx_ = nullptr;
@@ -193,6 +200,9 @@ StreamingProcessor::~StreamingProcessor() {
   if (thread_.joinable()) {
     thread_.join();
   }
+  if (config_.cancelRequested) {
+    model_.setStreamingCancelHook(nullptr);
+  }
   model_.setCaptionFormattingDeferred(false);
   if (vadCtx_ != nullptr) {
     whisper_vad_free(vadCtx_);
@@ -201,11 +211,20 @@ StreamingProcessor::~StreamingProcessor() {
 }
 
 void StreamingProcessor::appendAudio(std::vector<float>&& samples) {
+  appendAudio(std::move(samples), 0);
+}
+
+void StreamingProcessor::appendAudio(
+    std::vector<float>&& samples, std::int64_t droppedBefore) {
   {
     std::lock_guard lock(mtx_);
     if (ended_) {
       return;
     }
+    // drainPendingAudio() places dropped samples before the pending audio.
+    // Threadless callers append only after a step drained it, so the caller's
+    // drop lands exactly where it happened.
+    pendingDroppedSamples_ += std::max<std::int64_t>(droppedBefore, 0);
     if (pendingAudio_.empty()) {
       pendingAudio_ = std::move(samples);
     } else {
@@ -368,9 +387,12 @@ bool StreamingProcessor::hasEnoughNewAudioForVad(
   return newSamplesSinceLastRun >= config_.vadRunIntervalSamples || done;
 }
 
-void StreamingProcessor::drainPendingAudio(bool& done, bool& wasCancelled) {
+void StreamingProcessor::drainPendingAudio(
+    bool& done, bool& wasCancelled, bool wait) {
   std::unique_lock lock(mtx_);
-  cv_.wait(lock, [this]() { return ended_ || !pendingAudio_.empty(); });
+  if (wait) {
+    cv_.wait(lock, [this]() { return ended_ || !pendingAudio_.empty(); });
+  }
 
   // Audio dropped from the front of pendingAudio_ came between what the
   // buffer holds and what it is about to receive.
@@ -528,6 +550,16 @@ void StreamingProcessor::finalizeStream() {
     timeline_.restart(totalSamplesReceived_);
   }
 
+  // A threadless session can be cancelled while the final flush decodes (the
+  // hook aborts it): that ends the session as cancelled, not as failed.
+  if (config_.cancelRequested && config_.cancelRequested()) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
+        "StreamingProcessor: cancelled during the final flush");
+    outputQueue_->queueException(std::runtime_error("Job cancelled"));
+    return;
+  }
+
   if (hasError_) {
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
@@ -544,29 +576,36 @@ void StreamingProcessor::finalizeStream() {
   }
 }
 
+void StreamingProcessor::begin() {
+  model_.prepareForStreaming();
+  if (config_.cancelRequested) {
+    model_.setStreamingCancelHook(config_.cancelRequested);
+  }
+  vadParams_ = buildVadParams();
+}
+
+bool StreamingProcessor::step(bool wait) {
+  bool done = false;
+  bool wasCancelled = false;
+  drainPendingAudio(done, wasCancelled, wait);
+  if (wasCancelled) {
+    return true;
+  }
+  runVadSegmentation(vadParams_, done);
+  return done;
+}
+
+bool StreamingProcessor::step() { return step(false); }
+
+void StreamingProcessor::finish() { finalizeStream(); }
+
 void StreamingProcessor::processLoop() {
   QLOG(
       qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
       "StreamingProcessor: thread started (VAD-based segmentation)");
 
-  model_.prepareForStreaming();
-
-  const whisper_vad_params vadParams = buildVadParams();
-
-  while (true) {
-    bool done = false;
-    bool wasCancelled = false;
-    drainPendingAudio(done, wasCancelled);
-
-    if (wasCancelled) {
-      break;
-    }
-
-    runVadSegmentation(vadParams, done);
-
-    if (done) {
-      break;
-    }
+  begin();
+  while (!step(true)) {
   }
 
   finalizeStream();

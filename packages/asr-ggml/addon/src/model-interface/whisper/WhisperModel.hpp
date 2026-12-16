@@ -79,6 +79,12 @@ public:
     cancelRequested_.store(false, std::memory_order_relaxed);
   }
 
+  // Polled with cancel() while a streaming session decodes, as
+  // AnyInput::cancelRequested is for one run. Cleared with nullptr.
+  void setStreamingCancelHook(std::function<bool()> hook) {
+    externalCancelRequested_ = std::move(hook);
+  }
+
   auto hasSegmentCallback() const -> bool {
     return static_cast<bool>(on_segment_);
   }

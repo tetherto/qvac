@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -50,6 +51,11 @@ public:
         static_cast<int>(K_VAD_RUN_INTERVAL_S * K_DEFAULT_SAMPLE_RATE);
     bool emitVadEvents = false;
     int endOfTurnSilenceMs = 0;
+    // No worker thread: the caller drives the session with step() and
+    // finish() (the single-threaded browser build).
+    bool threadless = false;
+    // Polled with WhisperModel::cancel() while a segment decodes.
+    std::function<bool()> cancelRequested = nullptr;
 
     // Sample cap for a speech limit given in seconds. Multiplies before
     // converting, so a fractional limit keeps its samples (0.5 s at 16 kHz
@@ -73,8 +79,18 @@ public:
   StreamingProcessor& operator=(StreamingProcessor&&) = delete;
 
   void appendAudio(std::vector<float>&& samples) override;
+  // Appends `samples`, preceded on the session clock by `droppedBefore`
+  // samples the caller already dropped under backpressure.
+  void appendAudio(std::vector<float>&& samples, std::int64_t droppedBefore);
   void end() override;
   void cancel() override;
+
+  // Threadless sessions only. step() drains the appended audio and
+  // transcribes every speech segment that is complete, returning true once
+  // the session is ended or cancelled; finish() then flushes the remaining
+  // audio and queues the terminal event.
+  bool step();
+  void finish();
 
   // Cumulative seconds of audio received so far. Used by endStreaming() to
   // populate the synthetic `JobEnded` stats object (audioDurationMs /
@@ -138,13 +154,15 @@ public:
       bool formatCaptions = false);
 
 private:
+  void begin();
+  bool step(bool wait);
   void processLoop();
   whisper_vad_params buildVadParams() const;
   float speechPadSeconds() const;
   float segmentEndSeconds(whisper_vad_segments* segments, int index) const;
   int secondsToSample(float seconds) const;
   bool hasEnoughNewAudioForVad(int bufferSize, bool done) const;
-  void drainPendingAudio(bool& done, bool& wasCancelled);
+  void drainPendingAudio(bool& done, bool& wasCancelled, bool wait);
   void runVadSegmentation(const whisper_vad_params& vadParams, bool done);
   void updateSpeakingState(
       whisper_vad_segments* segments, int nSeg, float totalDurationS,
@@ -174,6 +192,7 @@ private:
   bool hasError_ = false;
 
   whisper_vad_context* vadCtx_ = nullptr;
+  whisper_vad_params vadParams_{};
   int bufferSizeAtLastVadRun_ = 0;
   // Session samples received, including any dropped under backpressure.
   std::int64_t totalSamplesReceived_ = 0;

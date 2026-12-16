@@ -3,8 +3,9 @@
 // build in prebuilds/web. Bundlers pick it through the "browser" field in
 // package.json. It must run inside a Dedicated Worker.
 //
-// Scope: one-shot Whisper transcription, with or without VAD. Parakeet,
-// MOSS-Transcribe and streaming sessions are not part of the browser build.
+// Scope: Whisper transcription of whole recordings, with or without VAD, and
+// VAD streaming sessions. Parakeet and MOSS-Transcribe are not part of the
+// browser build.
 // The model and VAD model paths are absolute OPFS paths or mounted-file paths;
 // each is mounted read-only into the engine without being copied into
 // WebAssembly memory.
@@ -12,6 +13,9 @@
 
 const LOG_PRIORITY = { ERROR: 0, WARNING: 1, INFO: 2, DEBUG: 3 }
 const AUDIO_STAGE_CHUNK_BYTES = 1024 * 1024
+const SAMPLE_RATE = 16000
+const DEFAULT_MAX_SPEECH_DURATION_S = 30
+const INT32_MAX = 2147483647
 const createEngine = require('./browser/create-engine.js')
 const { isFatalWasmError } = require('./browser/fatal-error.js')
 const { mountModelFiles, parseModelPath, unmountModelFiles } = require('./browser/model-files.js')
@@ -72,9 +76,9 @@ function emit(engine, native, jobId, event, payload) {
       log(`Output delivery failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
     }
   } else if (event === 'JobEnded') {
-    job.terminal = { event, data: JSON.parse(payload), error: undefined }
+    job.terminal ??= { event, data: JSON.parse(payload), error: undefined }
   } else if (event === 'Error') {
-    job.terminal = { event, data: undefined, error: engineError(payload).message }
+    job.terminal ??= { event, data: undefined, error: engineError(payload).message }
   }
   return job.cancelled ? 1 : 0
 }
@@ -407,11 +411,13 @@ function runJob(handle, data) {
   return true
 }
 
-// Stops the running job and resolves once the engine is idle.
+// Stops the running job or streaming session and resolves once the engine is
+// done with it.
 async function cancel(handle) {
   const job = handle.job
   if (!job) return
   job.cancelled = true
+  if (job.stream) finishStream(handle, job)
   await job.done.catch(() => {})
 }
 
@@ -462,8 +468,255 @@ function assessFit(request) {
   })
 }
 
-function streamingUnsupported() {
-  throw unsupported('Streaming transcription')
+// Mirrors StreamingProcessor::Config::maxSpeechSamples: the backlog a
+// streaming session keeps, in samples.
+function maxSpeechSamples(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error('maxSpeechDurationS must be a finite number greater than 0')
+  }
+  const samples = seconds * SAMPLE_RATE
+  if (samples < 1) throw new Error('maxSpeechDurationS is shorter than one audio sample')
+  if (samples > INT32_MAX) throw new Error('maxSpeechDurationS exceeds the streaming buffer limit')
+  return Math.trunc(samples)
+}
+
+// Mirrors WhisperModel::preprocessAudioData, so a chunk the engine would
+// reject is rejected when it is appended, as natively.
+function decodeSamples(bytes, audioFormat) {
+  if (bytes.byteLength === 0) return new Float32Array(0)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (audioFormat === 'f32le' || audioFormat === 'decoded') {
+    if (bytes.byteLength % 4 !== 0) throw new Error('f32le buffer length must be a multiple of 4')
+    const samples = new Float32Array(bytes.byteLength / 4)
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = view.getFloat32(i * 4, true)
+      if (!Number.isFinite(samples[i])) throw new Error('Encountered non-finite f32 sample')
+    }
+    return samples
+  }
+  if (audioFormat === 's16le') {
+    if (bytes.byteLength % 2 !== 0) throw new Error('s16le buffer length must be a multiple of 2')
+    const samples = new Float32Array(bytes.byteLength / 2)
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768
+    return samples
+  }
+  throw new Error(`Unsupported audio_format: ${audioFormat}`)
+}
+
+function streamSession(handle) {
+  const job = handle.job
+  return job?.stream && !job.ended && !job.cancelled && !job.finished ? job : null
+}
+
+// Opens the session as the Bare binding does, but the engine work runs on the
+// engine queue: the session starts, steps once per append and ends there, and
+// its events arrive through outputCb. Appended audio waits in JavaScript,
+// capped like the engine's own backlog, until the next step takes it.
+function startStreaming(handle, config) {
+  usableEngine(handle)
+  const vadModelPath = config?.vadModelPath
+  if (typeof vadModelPath !== 'string' || vadModelPath === '') {
+    throw new Error('vadModelPath is required for streaming')
+  }
+  if (config.jobId === undefined) throw new Error('jobId is required for streaming')
+  if (!(config.jobId >= 1)) throw new Error('jobId must be a positive integer')
+  const cap =
+    config.maxSpeechDurationS === undefined
+      ? DEFAULT_MAX_SPEECH_DURATION_S * SAMPLE_RATE
+      : maxSpeechSamples(config.maxSpeechDurationS)
+  parseModelPath(vadModelPath)
+  if (handle.job) throw new Error('Streaming session already active for this instance')
+
+  let delivered
+  const job = {
+    id: Math.trunc(config.jobId),
+    stream: true,
+    cancelled: false,
+    ended: false,
+    finished: false,
+    started: false,
+    stepQueued: false,
+    finalQueued: false,
+    terminal: null,
+    pending: [],
+    pendingSamples: 0,
+    droppedSamples: 0,
+    totalSamples: 0,
+    cap,
+    done: new Promise((resolve) => {
+      delivered = resolve
+    })
+  }
+  job.deliver = () => {
+    if (job.finished) return
+    job.finished = true
+    if (handle.job === job) handle.job = null
+    const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
+    try {
+      handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
+    } catch {}
+    delivered()
+  }
+  handle.job = job
+  streamTask(handle, job, async () => {
+    if (job.cancelled) return
+    const { module } = usableEngine(handle)
+    const vad = handle.files.vad
+    const mounts = []
+    try {
+      const mountedVad =
+        vad && vad.source === vadModelPath
+          ? vad.path
+          : await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, vadModelPath)
+      await call(
+        handle,
+        'qvac_web_stream_start',
+        ['number', 'string'],
+        [handle.native, JSON.stringify(streamingConfig(config, mountedVad))]
+      )
+      job.started = true
+    } finally {
+      // The engine reads the whole VAD model when the session starts.
+      if (mounts.length > 0) unmountModelFiles(module, mounts)
+    }
+    const { maxBufferSamples } = JSON.parse(module.ccall('qvac_web_result', 'string'))
+    if (maxBufferSamples !== job.cap) {
+      throw new Error(`Streaming backlog cap mismatch: ${maxBufferSamples} != ${job.cap}`)
+    }
+  })
+}
+
+// The session config for the engine. Native ignores a vadRunIntervalMs that is
+// not above 0 (NaN included); JSON would turn a non-finite one into null,
+// which the engine rejects, so it is left out instead.
+function streamingConfig(config, vadModelPath) {
+  const out = { ...config, vadModelPath }
+  if (!(Number.isFinite(out.vadRunIntervalMs) && out.vadRunIntervalMs > 0)) {
+    delete out.vadRunIntervalMs
+  }
+  return out
+}
+
+// Runs `task` for the session on the engine queue. A task that fails ends the
+// session with its error; tasks queued after that do nothing.
+function streamTask(handle, job, task) {
+  return enqueue(async () => {
+    if (job.finished) return
+    try {
+      await task()
+    } catch (error) {
+      // A step that fails ends the session in the engine with its Error
+      // event; only a session the engine still holds is closed here.
+      const engineEnded = job.terminal !== null
+      job.terminal ??= { event: 'Error', data: undefined, error: error.message }
+      if (job.started && !engineEnded) {
+        await call(
+          handle,
+          'qvac_web_stream_cancel',
+          ['number', 'number'],
+          [handle.native, job.id]
+        ).catch(() => {})
+      }
+      job.deliver()
+    }
+  })
+}
+
+// Hands the audio appended since the last step to the engine.
+async function stepStream(handle, job, end) {
+  const samples = new Float32Array(job.pendingSamples)
+  let offset = 0
+  for (const chunk of job.pending) {
+    samples.set(chunk, offset)
+    offset += chunk.length
+  }
+  const dropped = job.droppedSamples
+  job.pending = []
+  job.pendingSamples = 0
+  job.droppedSamples = 0
+  const bytes = new Uint8Array(samples.buffer)
+  await call(
+    handle,
+    'qvac_web_stream_step',
+    ['number', 'number', 'number', 'number'],
+    [handle.native, job.id, dropped, end ? 1 : 0],
+    (module) => stageAudio(module, handle, job.id, bytes)
+  )
+}
+
+// Ends the session once: flushes it, or, once cancelled, drops what is left.
+// The terminal event is delivered after the engine is done with the session.
+function finishStream(handle, job) {
+  if (job.finalQueued) return
+  job.finalQueued = true
+  streamTask(handle, job, async () => {
+    try {
+      if (job.cancelled) {
+        if (job.started) {
+          await call(
+            handle,
+            'qvac_web_stream_cancel',
+            ['number', 'number'],
+            [handle.native, job.id]
+          )
+        }
+      } else {
+        await stepStream(handle, job, true)
+      }
+    } catch (error) {
+      job.terminal ??= { event: 'Error', data: undefined, error: error.message }
+    }
+    job.deliver()
+  })
+}
+
+// Returns false for an empty chunk and throws without an open session, as the
+// Bare binding does.
+function appendStreamingAudio(handle, data) {
+  if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
+  if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
+  const samples = decodeSamples(data.input, data.audio_format || 's16le')
+  if (samples.length === 0) return false
+  const job = streamSession(handle)
+  if (!job) throw new Error('No active streaming session for this instance')
+  job.pending.push(samples)
+  job.pendingSamples += samples.length
+  job.totalSamples += samples.length
+  // Drops the oldest audio past the cap, as StreamingProcessor::appendAudio
+  // does, and counts it so the engine keeps it on the session clock.
+  while (job.pendingSamples > job.cap) {
+    const excess = job.pendingSamples - job.cap
+    const oldest = job.pending[0]
+    const dropped = Math.min(excess, oldest.length)
+    if (dropped === oldest.length) job.pending.shift()
+    else job.pending[0] = oldest.subarray(dropped)
+    job.pendingSamples -= dropped
+    job.droppedSamples += dropped
+  }
+  if (!job.stepQueued) {
+    job.stepQueued = true
+    streamTask(handle, job, async () => {
+      job.stepQueued = false
+      if (job.cancelled || job.ended || !job.started) return
+      await stepStream(handle, job, false)
+    })
+  }
+  return true
+}
+
+// Closes the session and returns at once with the received audio's length,
+// as the Bare binding's teardown object reports it. The engine flushes the
+// rest on its queue, then the session ends with its JobEnded or Error event.
+function endStreaming(handle) {
+  const job = streamSession(handle)
+  if (!job) return { cleaned: false, audioDurationMs: 0, totalSamples: 0 }
+  job.ended = true
+  finishStream(handle, job)
+  return {
+    cleaned: true,
+    audioDurationMs: (job.totalSamples / SAMPLE_RATE) * 1000,
+    totalSamples: job.totalSamples
+  }
 }
 
 module.exports = {
@@ -475,9 +728,9 @@ module.exports = {
   destroyInstance,
   loadWeights: () => {},
   getBackendInfo: (handle) => handle.backendInfo ?? { ...DEFAULT_BACKEND_INFO },
-  startStreaming: streamingUnsupported,
-  appendStreamingAudio: streamingUnsupported,
-  endStreaming: streamingUnsupported,
+  startStreaming,
+  appendStreamingAudio,
+  endStreaming,
   assessFit,
   setLogger: (callback) => {
     logCallback = callback
