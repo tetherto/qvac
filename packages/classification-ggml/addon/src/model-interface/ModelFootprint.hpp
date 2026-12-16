@@ -6,6 +6,7 @@
 // allocated.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace classification_ggml {
@@ -46,7 +47,7 @@ struct MeasuredBuffers {
   bool deviceIsCpu = true;
 };
 
-enum class ModelKind { MobileNet, MegaLoc, BridgeDepth };
+enum class ModelKind { MobileNet, MegaLoc, BridgeDepth, CleanPose, RtmDetIns };
 
 // Every byte is in exactly one field. When the selected device is the CPU
 // (deviceIsCpu) the device fields are 0 and the weight and compute buffers are
@@ -67,11 +68,16 @@ struct ModelFootprint {
   // Largest host memory the addon allocates itself at one time, the larger of
   // the load and the inference phase plus what stays allocated between them.
   // It does not count allocations inside a backend, or ggml's tensor and
-  // graph metadata apart from the BridgeDepth graph memory below. MobileNet
+  // graph metadata except where noted below. MobileNet
   // and MegaLoc do not count the caller's input image.
   //   MobileNet: the GGUF data section (the loader reads it whole), or the
   //     [224, 224, 3] float input.
   //   MegaLoc: the 8 MiB read chunk, or the patch input plus the descriptor.
+  //   CleanPose: weight and graph metadata plus the largest of the tensor read
+  //     buffer, position interpolation, and one pose job's host buffers.
+  //   RTMDet: weight and graph metadata plus the largest of the tensor read
+  //     buffer, image preparation, inference with masks, and copying the
+  //     results to JS. The image copy is counted as packed RGB.
   //   BridgeDepth: the host copies of pos_embed, its copy resized for the
   //     size the model runs at and the relative position indices, plus the
   //     larger of the read buffer (the largest tensor) and the size's slot
@@ -93,19 +99,20 @@ struct ModelFootprint {
 };
 
 // Reads only GGUF metadata. The model kind comes from the file:
-// general.architecture "megaloc" or "bridgedepth", otherwise the MobileNet
-// tensor layout; anything else throws InvalidArgument.
+// general.architecture "megaloc", "bridgedepth", "cleanpose" or "rtmdet-ins",
+// otherwise the MobileNet tensor layout; anything else throws InvalidArgument.
 //
 // `backend` and `backendsDir` follow GgmlBackends. MobileNet always loads on
 // the CPU, so `backend` is ignored for it. `width` and `height` are the
-// BridgeDepth input size, checked against the limits inference enforces, and
-// are ignored for the other models. An input above 1280x720 (720x1280 for a
-// portrait pair) is sized at the downsampled size inference runs it at.
+// BridgeDepth or RTMDet input size, checked against inference limits.
+// BridgeDepth inputs above 1280x720 (720x1280 in portrait) are sized at
+// their downsampled graph size. Only RTMDet uses maxInstances.
 // `threads` is the CPU thread count the model will be configured with;
 // MobileNet does not take one.
 ModelFootprint measureFootprint(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height,
-    int threads = DEFAULT_THREADS);
+    int threads = DEFAULT_THREADS,
+    std::optional<uint32_t> maxInstances = std::nullopt);
 
 } // namespace classification_ggml

@@ -22,6 +22,7 @@ add_executable(
   test_reload_cancel_state.cpp
   test_backend_selection.cpp
   test_load_fit_normalization.cpp
+  test_fit_unknown_reason.cpp
   test_tune_config_map.cpp
   test_generation_params_apply.cpp
   test_llm_parsers.cpp
@@ -65,6 +66,7 @@ add_executable(
   test_job_cancel_registry.cpp
   test_parse_unsigned.cpp
   test_app_memory_budget.cpp
+  test_fit_row_usage.cpp
   test_json_depth.cpp
   test_parallel_ceiling.cpp
   test_finetune_cancel_action.cpp

@@ -17,13 +17,15 @@ import asyncio
 import uuid
 import warnings
 from collections.abc import AsyncIterator, Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel, RootModel, ValidationError
 
 from ._generated import methods as _methods
 from ._generated.models import (
     AssessModelFitRequestModelsItemModelSrc,
+    LoadModelCustomPluginRequest,
+    LoadModelSrcRequest,
     ModelRegistryGetModelResponseModel,
     ModelRegistryListResponseModelsItem,
     ModelRegistrySearchResponseModelsItem,
@@ -51,7 +53,9 @@ from .logging_streams import (
 from .model_types import (
     assert_model_src_matches_model_type,
     infer_model_type_from_model_src,
+    is_builtin_model_type,
     is_model_type_alias,
+    model_src_checksum,
     model_src_to_fit_wire,
     model_src_to_wire,
     normalize_model_type,
@@ -165,10 +169,41 @@ def _unwrap_root(value: Any) -> Any:
     return value
 
 
+def _reject_builtin_type_as_custom_plugin(
+    payload: dict[str, Any], request: Any
+) -> None:
+    """Refuse a built-in `modelType` whose `modelConfig` matched only the
+    custom-plugin branch. The engine keeps built-in types out of that branch,
+    so the type's own branch refused the config: raise with its problem."""
+    model_type = payload.get("modelType")
+    if (
+        "modelConfig" not in payload
+        or not isinstance(_unwrap_root(request), LoadModelCustomPluginRequest)
+        or not is_builtin_model_type(model_type)
+    ):
+        return
+    annotation = LoadModelSrcRequest.model_fields["root"].annotation
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    for branch in get_args(annotation):
+        if branch is LoadModelCustomPluginRequest:
+            continue
+        try:
+            branch.model_validate(payload)
+        except ValidationError as error:
+            if any(problem["loc"][:1] == ("modelType",) for problem in error.errors()):
+                continue
+            raise RequestValidationError(
+                _first_validation_problem(error, "loadModel")
+            ) from error
+    raise RequestValidationError(
+        f"loadModel request failed validation: modelType {model_type!r}"
+    )
+
+
 def _reject_unknown_config_keys(payload: dict[str, Any], request: Any) -> None:
-    """Refuse a `modelConfig` key the model type does not define, by alias,
-    by Python name or as a legacy key, since the generated models accept all
-    three."""
+    """Refuse a `modelConfig` key the model type does not define, by alias or
+    by Python name, since the generated models accept both."""
     sent = payload.get("modelConfig")
     if not isinstance(sent, dict) or not sent:
         return
@@ -191,7 +226,7 @@ def _reject_unknown_config_keys(payload: dict[str, Any], request: Any) -> None:
         for name, field in type(config).model_fields.items()
         for key in (name, field.alias)
         if key is not None
-    } | set(getattr(type(config), "__legacy_keys__", {}))
+    }
     unknown = sorted(set(sent) - legal)
     if unknown:
         named = ", ".join(repr(key) for key in unknown)
@@ -217,7 +252,8 @@ async def load_model(
     """Ergonomic loadModel mirroring JS's `client/api/load-model.ts`:
 
     - `model_src` accepts a plain string, a `tetherto.qvac_sdk.models` ModelConstant, or a
-      descriptor dict; the wire gets the descriptor's `src` string.
+      descriptor dict; the wire gets the descriptor's `src` string, and its
+      `sha256Checksum`, which the worker checks the resolved file against.
     - `model_type` may be omitted when it's inferable from the descriptor's
       engine/addon (raises ModelTypeRequiredError otherwise), accepts
       deprecated aliases ("llm", "whisper", ...) with a DeprecationWarning,
@@ -268,6 +304,9 @@ async def load_model(
         payload["modelSrc"] = (
             model_src_to_wire(model_src) if model_src is not None else ""
         )
+        checksum = model_src_checksum(model_src)
+        if checksum is not None:
+            payload["sha256Checksum"] = checksum
         payload["modelType"] = resolved_type
         payload["requestId"] = (
             request_id if request_id is not None else generate_client_request_id()
@@ -289,6 +328,7 @@ async def load_model(
         raise RequestValidationError(
             _first_validation_problem(error, "loadModel")
         ) from error
+    _reject_builtin_type_as_custom_plugin(payload, request)
     _reject_unknown_config_keys(payload, request)
 
     if on_progress is not None:

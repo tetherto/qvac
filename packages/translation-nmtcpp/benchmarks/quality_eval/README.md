@@ -14,6 +14,8 @@ This framework provides:
 
 ## Installation
 
+Requires Python 3.10.12+, 3.11.4+ or 3.12+: the Flores download extracts with `tarfile`'s `data` filter.
+
 1. Install Python dependencies:
 
 ```bash

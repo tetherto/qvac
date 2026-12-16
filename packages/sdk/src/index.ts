@@ -3,9 +3,13 @@ export {
   batchCompletion,
   completion,
   deleteCache,
+  cleanupStorage,
+  type CleanupStorageParams,
   calcTokens,
   type CalcTokensClientParams,
   loadModel,
+  mountBrowserFile,
+  mountBrowserFiles,
   downloadAsset,
   heartbeat,
   unloadModel,
@@ -32,6 +36,8 @@ export {
   discoverRpcServers,
   getSystemResources,
   getRuntimeCapabilities,
+  getReadiness,
+  watchReadiness,
   assessModelFit,
   loggingStream,
   subscribeServerLogs,
@@ -43,6 +49,7 @@ export {
   type DiffusionProgressTick,
   classify,
   estimateDisparity,
+  estimateObjectPose,
   decide,
   rerank,
   video,
@@ -61,12 +68,20 @@ export {
   suspend,
   resume,
   state,
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess,
+  getSessionUsage,
+  type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaPadState,
   VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE,
   audioGen,
   audioEdit,
   audioUnderstand,
@@ -74,6 +89,7 @@ export {
 } from './client/api'
 export { close } from './client'
 export { openSession, type QvacSession, type OpenSessionOptions } from './client/session'
+export { connectSession, type ConnectSessionOptions } from './client/connect-session'
 export { plugins } from './client/plugins-factory'
 export {
   type LifecycleState,
@@ -113,6 +129,7 @@ export {
   type DecisionResult,
   type DecisionResponse,
   type DecisionConfig,
+  type DecisionInfo,
   type RerankParams,
   type RerankScores,
   type RerankConfig,
@@ -199,6 +216,8 @@ export {
   type VectorIndexSearchParams,
   type VectorIndexSetStagedSearchParams,
   type VectorIndexWriteParams,
+  type VectorIndexWriteDurability,
+  type VectorIndexSyncParams,
   type QvacConfig,
   type ModelInfo,
   type GetModelInfoParams,
@@ -225,10 +244,20 @@ export {
   type CapabilityContract,
   type CapabilityDeclaration,
   type RuntimeCapability,
+  type Readiness,
+  type ReadinessReason,
+  type RuntimeReadiness,
+  type RuntimeState,
+  type CapabilityReadiness,
+  type ModelReadiness,
   capabilityPermissions,
   RUNTIME_PERMISSION_OPERATIONS,
   type RuntimePermissionOperation,
   type SessionGrant,
+  type SessionLimits,
+  type SessionUsage,
+  type SessionRequestUsage,
+  type SessionModelUsage,
   type AssessModelFitInput,
   type TranscriptionFitWorkload,
   type TtsFitWorkload,
@@ -262,6 +291,10 @@ export {
   type DisparityMap,
   type StereoDepthConfig,
   type StereoDepthStats,
+  type EstimateObjectPoseClientParams,
+  type ObjectPose,
+  type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,
@@ -321,9 +354,11 @@ export {
   type VlaConfig,
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaEmbodimentSelection,
   type VlaEmbodimentSelector,
   type VlaHparams,
+  type VlaRgbImage,
   type VlaStats,
   definePlugin,
   defineHandler,
@@ -361,6 +396,7 @@ export {
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -386,6 +422,9 @@ export { MODEL_TYPES, ModelType } from '@qvac/inference/surface'
 export * from '@qvac/inference/models'
 
 export { SUPPORTED_AUDIO_FORMATS } from '@qvac/inference/surface'
+
+// Where an app's storage sits under `<home>/.qvac/apps/`.
+export { getAppFolderName } from '@qvac/inference/surface'
 
 // Error classes that clients need for `instanceof` checks on rejected
 // promises. `InferenceCancelledError` rides the standard `QvacError`
@@ -429,7 +468,14 @@ export {
   ModelReconfiguredError,
   OwnerOnlyError,
   CapabilityNotGrantedError,
-  SessionGrantInvalidError
+  SessionGrantInvalidError,
+  SessionLimitExceededError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  EndpointConnectionLostError,
+  EndpointConnectFailedError,
+  type EndpointConnectFailure
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
@@ -444,8 +490,9 @@ export {
 // `TextToSpeechStreamFailedError` is what `textToSpeech()` throws for an
 // invalid stream/sentenceStream combination, and what the duplex TTS session
 // throws on a write after end — its own JSDoc named it long before it was
-// exported.
+// exported. `CleanupStorageFailedError` is what `cleanupStorage()` throws.
 export {
+  CleanupStorageFailedError,
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError,
@@ -453,7 +500,8 @@ export {
   StreamEndedError,
   TextToSpeechStreamFailedError,
   SessionInvalidatedError,
-  ModelHandleInvalidatedError
+  ModelHandleInvalidatedError,
+  SessionConnectUnavailableError
 } from './utils/errors-client'
 
 // Logging exports
@@ -480,38 +528,3 @@ export type {
 export { RpcServerOperationError } from './utils/errors-server'
 
 export { getRpcDeviceMap, type RpcDeviceMapping, type RpcDevice } from '@qvac/inference/surface'
-
-import {
-  createLegacyKeyWarner as inferenceCreateLegacyKeyWarner,
-  renameLegacyModelConfigKeys as inferenceRenameLegacyModelConfigKeys,
-  type LegacyKeyWarn as InferenceLegacyKeyWarn
-} from '@qvac/inference/surface'
-
-/**
- * Receives each deprecated key's path, its replacement's path, and whether the
- * deprecated value was ignored because the replacement was also set.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export type LegacyKeyWarn = InferenceLegacyKeyWarn
-
-/**
- * Creates a warn callback for {@link renameLegacyModelConfigKeys} that reports each
- * deprecated key once per process.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const createLegacyKeyWarner: (log: (message: string) => void) => LegacyKeyWarn =
-  inferenceCreateLegacyKeyWarner
-
-/**
- * Moves each deprecated key of a `modelConfig` to its camelCase name.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const renameLegacyModelConfigKeys: <T>(
-  modelType: unknown,
-  modelConfig: T,
-  warn: LegacyKeyWarn,
-  path?: string
-) => T = inferenceRenameLegacyModelConfigKeys

@@ -326,8 +326,7 @@ bool nmtEncodeInternal(nmt_context& ctx, nmt_state& state) {
     }
   }
 
-  // Use optimal thread count based on available CPU cores
-  if (!ggml_graph_compute_helper(sched, gf, get_optimal_thread_count())) {
+  if (!ggml_graph_compute_helper(sched, gf)) {
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
         "Failed to compute the encoder graph");
@@ -361,8 +360,7 @@ bool nmtEncodeInternal(nmt_context& ctx, nmt_state& state) {
           0,
           state.encoder_result.size() * sizeof(float));
     }
-    // Use optimal thread count based on available CPU cores
-    if (!ggml_graph_compute_helper(sched, gf, get_optimal_thread_count())) {
+    if (!ggml_graph_compute_helper(sched, gf)) {
       return false;
     }
   }

@@ -198,6 +198,15 @@ class ParakeetInterface {
             return null;
         return this._binding.getBackendInfo(this._handle);
     }
+    /**
+     * Drops audio buffered for a job that never reached native, because its
+     * source failed before end-of-input. Unlike `cancel()`, it emits nothing:
+     * the caller fails the request with the source's own error.
+     */
+    discardBufferedAudio() {
+        this._bufferedAudio = [];
+        this._bufferedBytes = 0;
+    }
     append(data) {
         try {
             if (data?.type === constants_1.END_OF_INPUT) {

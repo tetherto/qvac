@@ -22,7 +22,7 @@ test('BridgeDepth loading requires a source and preserves backend options across
   const options = {
     modelType: ModelType.ggmlStereoDepth,
     modelSrc: '/tmp/bridgedepth-vits-f32.gguf',
-    modelConfig: { backend: 'Vulkan0', threads: 8, backendsDir: '/tmp/backends' }
+    modelConfig: { backend: 'Vulkan0', threads: 8 }
   }
   t.ok(loadModelOptionsBaseSchema.safeParse(options).success)
   const request = loadModelOptionsToRequestSchema.parse(options)

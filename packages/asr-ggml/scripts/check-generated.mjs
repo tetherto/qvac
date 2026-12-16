@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -101,13 +102,13 @@ function findChangedOutputs(temporaryRoot) {
 }
 
 const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-ggml-generated-'))
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+// Shell-free npm: Windows refuses to spawn the npm.cmd shim without a shell.
+const { npmCommand } = createRequire(import.meta.url)('./npm-cli.js')
 let status = 1
 
 try {
-  const buildResult = run(npmCommand, ['run', 'build:ts', '--', '--outDir', temporaryRoot], {
-    stdio: 'inherit'
-  })
+  const [npm, npmArgs] = npmCommand(['run', 'build:ts', '--', '--outDir', temporaryRoot])
+  const buildResult = run(npm, npmArgs, { stdio: 'inherit' })
   if (buildResult.status !== 0) {
     status = buildResult.status ?? 1
   } else {

@@ -561,8 +561,8 @@ class GrootModel final : public IVlaModel {
 public:
   // Throws std::runtime_error if the GGUF is missing required tensors, the
   // architecture key isn't `groot`, or hparams fail validation. `forceCpu`
-  // skips GPU device selection; `backendsDir` is the absolute path to the
-  // prebuild directory containing the ggml backend plugin shared libs.
+  // skips GPU device selection. The legacy `backendsDir` argument is ignored;
+  // @qvac/fabric discovers its modules.
   // `embodiment` (multi-embodiment GGUFs only) selects which embodiment to
   // load, by tag or by numeric cat_id; unset = the GGUF's default, and
   // `num_cameras` overrides the stored camera count for that row. Throws (see

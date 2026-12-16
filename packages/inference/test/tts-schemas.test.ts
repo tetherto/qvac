@@ -962,8 +962,7 @@ test('ttsConfigSchema: accepts the full MOSS load surface', (t) => {
     useGpu: true,
     threads: 8,
     nGpuLayers: 99,
-    seed: 7,
-    backendsDir: '/opt/backends'
+    seed: 7
   })
   t.is(r.success, true)
 })
@@ -1309,7 +1308,7 @@ test('ttsConfigSchema: accepts CosyVoice3 promptText without a reference recordi
 
 // === ggml backend knobs ===
 
-test('ttsConfigSchema: accepts backendsDir on every engine', (t) => {
+test('ttsConfigSchema: accepts and ignores backendsDir on every engine', (t) => {
   t.is(chatterbox({ backendsDir: '/opt/backends' }).success, true)
   t.is(supertonic({ backendsDir: '/opt/backends' }).success, true)
   t.is(ttsConfigSchema.safeParse({ ttsEngine: 'parler', backendsDir: '/o' }).success, true)

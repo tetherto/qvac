@@ -16,11 +16,21 @@ import {
   getRuntimeCapabilitiesResponseSchema
 } from '@/schemas/capabilities'
 import {
+  getReadinessRequestSchema,
+  getReadinessResponseSchema,
+  watchReadinessRequestSchema,
+  watchReadinessResponseSchema
+} from '@/schemas/readiness'
+import {
   openSessionRequestSchema,
   openSessionResponseSchema,
   closeSessionRequestSchema,
   closeSessionResponseSchema
 } from '@/schemas/session'
+import {
+  mintSessionTokenRequestSchema,
+  mintSessionTokenResponseSchema
+} from '@/schemas/session-endpoint'
 import {
   completionOrchestrateRequestSchema,
   completionOrchestrateResponseSchema,
@@ -41,7 +51,9 @@ import {
   unloadModelRequestSchema,
   unloadModelResponseSchema,
   deleteCacheRequestSchema,
-  deleteCacheResponseSchema
+  deleteCacheResponseSchema,
+  cleanupStorageRequestSchema,
+  cleanupStorageResponseSchema
 } from '@/schemas/model-ops'
 import {
   transcribeRequestSchema,
@@ -82,6 +94,10 @@ import {
   getSystemResourcesRequestSchema,
   getSystemResourcesResponseSchema
 } from '@/schemas/system-resources'
+import {
+  getSessionUsageRequestSchema,
+  getSessionUsageResponseSchema
+} from '@/schemas/session-usage'
 import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
@@ -133,6 +149,10 @@ import {
   estimateDisparityRequestSchema,
   estimateDisparityResponseSchema
 } from '@/schemas/stereo-depth'
+import {
+  estimateObjectPoseRequestSchema,
+  estimateObjectPoseResponseSchema
+} from '@/schemas/object-pose'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -154,6 +174,8 @@ export const requestSchema = z.union([
   calcTokensRequestSchema,
   openSessionRequestSchema,
   closeSessionRequestSchema,
+  mintSessionTokenRequestSchema,
+  getSessionUsageRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -173,10 +195,13 @@ export const requestSchema = z.union([
   cancelRequestSchema,
   vectorIndexRequestSchema,
   deleteCacheRequestSchema,
+  cleanupStorageRequestSchema,
   getModelInfoRequestSchema,
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
   getRuntimeCapabilitiesRequestSchema,
+  getReadinessRequestSchema,
+  watchReadinessRequestSchema,
   assessModelFitRequestSchema,
   ocrStreamRequestSchema,
   diffusionStreamRequestSchema,
@@ -195,6 +220,7 @@ export const requestSchema = z.union([
   stateRequestSchema,
   classifyRequestSchema,
   estimateDisparityRequestSchema,
+  estimateObjectPoseRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -210,6 +236,8 @@ export const responseSchema = z.discriminatedUnion('type', [
   calcTokensResponseSchema,
   openSessionResponseSchema,
   closeSessionResponseSchema,
+  mintSessionTokenResponseSchema,
+  getSessionUsageResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,
@@ -231,10 +259,13 @@ export const responseSchema = z.discriminatedUnion('type', [
   errorResponseSchema,
   vectorIndexResponseSchema,
   deleteCacheResponseSchema,
+  cleanupStorageResponseSchema,
   getModelInfoResponseSchema,
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,
   getRuntimeCapabilitiesResponseSchema,
+  getReadinessResponseSchema,
+  watchReadinessResponseSchema,
   assessModelFitResponseSchema,
   ocrStreamResponseSchema,
   diffusionStreamResponseSchema,
@@ -254,6 +285,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   stateResponseSchema,
   classifyResponseSchema,
   estimateDisparityResponseSchema,
+  estimateObjectPoseResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])

@@ -93,12 +93,8 @@ test('parakeetRuntimeConfigSchema: accepts streaming + AOSC knobs', (t) => {
   t.is(result.streamingSpkCacheLen, 188)
 })
 
-test('parakeetRuntimeConfigSchema: accepts backend loader directories', (t) => {
-  const result = parakeetRuntimeConfigSchema.parse({
-    backendsDir: '/tmp/qvac-backends',
-    openclCacheDir: '/tmp/qvac-opencl-cache'
-  })
-  t.is(result.backendsDir, '/tmp/qvac-backends')
+test('parakeetRuntimeConfigSchema: accepts the OpenCL cache directory', (t) => {
+  const result = parakeetRuntimeConfigSchema.parse({ openclCacheDir: '/tmp/qvac-opencl-cache' })
   t.is(result.openclCacheDir, '/tmp/qvac-opencl-cache')
 })
 

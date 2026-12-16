@@ -60,6 +60,26 @@ export function coremlBundleNameOf(location: string): string | undefined {
     : undefined
 }
 
+/**
+ * The compiled Core ML directory a source or registry path names, or
+ * `undefined` when it names anything else: a `.mlmodelc` bundle, or a folder
+ * of them written with a trailing slash. A model too large for one Core ML
+ * program ships as such a folder of chunk bundles (SDXL's UNet, FLUX.2-klein's
+ * denoiser and Qwen3 text encoder), and the diffusion addon takes the folder.
+ */
+export function coremlDirectoryOf(
+  location: string
+): { name: string; kind: 'bundle' | 'folder' } | undefined {
+  const bundleName = coremlBundleNameOf(location)
+  if (bundleName !== undefined) return { name: bundleName, kind: 'bundle' }
+  if (!/[\\/]$/.test(location)) return undefined
+  const name = location
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop()
+  return name ? { name, kind: 'folder' } : undefined
+}
+
 type BundleSpec = {
   sourceName: string
   targetSuffix: string
@@ -366,6 +386,50 @@ export function getCatalogCoremlSidecars(
  */
 export function acceptsLegacyFlatCache(addon: RegistryItem['addon']): boolean {
   return addon === 'nmt'
+}
+
+const MAX_APP_FOLDER_LENGTH = 100
+const APP_NAME_PART = /^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$/
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i
+// Windows reserves these before any extension, so `aux.py-<hash>` is still refused.
+const WINDOWS_RESERVED_STEM = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
+
+/**
+ * The folder an app's storage sits in under `<home>/.qvac/apps/`. A lowercase
+ * package name is its own folder, and `@scope/name` becomes `scope+name`. Any
+ * other name keeps a readable, path-safe prefix followed by a hash of the name,
+ * so names that differ only in case or unsafe characters never share a folder.
+ */
+export function getAppFolderName(appName: string): string {
+  const name = appName.trim()
+  const scoped = /^@([^/]+)\/([^/]+)$/.exec(name)
+  const parts = scoped ? [scoped[1]!, scoped[2]!] : [name]
+  const readable = parts.join('+')
+  if (
+    readable.length <= MAX_APP_FOLDER_LENGTH &&
+    parts.every((part) => APP_NAME_PART.test(part) && !WINDOWS_RESERVED_NAME.test(part))
+  ) {
+    return readable
+  }
+  const hash = `-${fnv1a(name)}`
+  const safe = readable.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\./, '_')
+  const prefix = (WINDOWS_RESERVED_STEM.test(safe) ? `_${safe}` : safe).slice(
+    0,
+    MAX_APP_FOLDER_LENGTH - hash.length
+  )
+  return `${prefix || '_'}${hash}`
+}
+
+// Pure on purpose: this module stays free of bare-crypto.
+function fnv1a(input: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  for (let index = 0; index < input.length; index++) {
+    const code = input.charCodeAt(index)
+    a = Math.imul(a ^ code, 0x01000193) >>> 0
+    b = Math.imul(b ^ code, 0x5bd1e995) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
 }
 
 /** A single-file model's name in the models cache directory. */

@@ -2,5 +2,3 @@ node_modules
 dist
 .DS_Store
 package-lock.json
-bun.lock
-.tmp-plugin-worker-*

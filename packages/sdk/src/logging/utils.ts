@@ -76,6 +76,15 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
     return summary
   }
 
+  if (request.type === 'estimateObjectPose') {
+    summary['category'] = request.category
+    if (request.image !== undefined) summary['image'] = `[${request.image.length} base64 chars]`
+    if (request.rgb !== undefined) summary['rgb'] = `[${request.rgb.length} base64 chars]`
+    summary['points'] = `[${request.points.length} base64 chars]`
+    summary['pixels'] = `[${request.pixels.length} base64 chars]`
+    return summary
+  }
+
   if (request.type === 'estimateDisparity') {
     summary['left'] = `[${request.left.length} base64 chars]`
     summary['right'] = `[${request.right.length} base64 chars]`
@@ -103,6 +112,11 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
       summary['text'] = text
     }
     return summary
+  }
+
+  if (request.type === 'decide' && request.files !== undefined) {
+    const chars = request.files.reduce((sum, file) => sum + file.length, 0)
+    return { ...request, files: `[${request.files.length} files, ${chars} chars]` }
   }
 
   // All other requests - return full request (no large payloads)

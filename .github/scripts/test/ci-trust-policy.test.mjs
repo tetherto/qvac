@@ -1043,7 +1043,7 @@ function localReusableIsPrivileged(relativePath) {
     /secrets\.(?!GITHUB_TOKEN\b)/.test(source) ||
     /^\s*secrets:/m.test(source) ||
     /runs-on:.*\bqvac-/.test(source) ||
-    /uses:\s*actions\/checkout@/.test(source);
+    /uses:\s*(actions|tetherto\/qvac-actions)\/checkout@/.test(source);
 
   reusablePrivilege.set(relativePath, privileged);
   return privileged;
@@ -1058,7 +1058,7 @@ function jobRunsPrivilegedForkSurface(job) {
   // the target instead of guessing from the caller's own text.
   const delegated = job.text.match(/uses:\s*\.\/(\.github\/workflows\/\S+)/);
   if (delegated) return localReusableIsPrivileged(delegated[1]);
-  if (!/uses:\s*actions\/checkout@/.test(job.text)) return false;
+  if (!/uses:\s*(actions|tetherto\/qvac-actions)\/checkout@/.test(job.text)) return false;
   if (
     /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/.test(
       job.text,
@@ -1606,6 +1606,21 @@ test("the fabric CMake layout script runs when its inputs change", () => {
   );
 });
 
+// port-version.test.js is the only check of qvac_addon_link_fabric_server_context() and the port record that runs
+// when cmake/qvac-addon changes alone (fabric's test:unit runs only when fabric is selected).
+test("the qvac-fabric port helper tests run when their inputs change", () => {
+  const source = read(".github/workflows/on-pr-shared-ci-infra.yml");
+  for (const path of [
+    "cmake/qvac-addon/qvac-addon.cmake",
+    "packages/fabric/cmake/qvac-fabric-port.cmake",
+    "packages/fabric/cmake/qvac-fabricConfig.cmake.in",
+    "packages/fabric/test/unit/port-version.test.js",
+  ]) {
+    assert.ok(source.includes(`- "${path}"`), `on-pr-shared-ci-infra.yml does not run on ${path}`);
+  }
+  assert.match(source, /run: node --test packages\/fabric\/test\/unit\/port-version\.test\.js/);
+});
+
 // The contract's cache writers run PR-head code once fork approval and the trust check pass, so a cache WRITE must
 // happen only on a trusted run: _cpp-tests.yml gates each write on its env.TRUSTED, and cache-warm.yml has no
 // pull-request trigger at all. Easy to undo by accident, so pin it here. See .github/AGENTS.md.
@@ -1878,6 +1893,7 @@ const ADVISORY_WORKFLOWS = new Map([
   ["sdk-e2e.yml", "SDK end-to-end suites."],
   ["sdk-scheduled-checks.yml", "Tripwires on what users install from npm."],
   ["test-inference-pear-e2e.yml", "Pear e2e for @qvac/inference; gates its release."],
+  ["tool-dialects.yml", "Flags new LLMs whose tool-call format the SDK does not know; advisory by design."],
   ["workflow-security.yml", "Org workflow-security audit, in shadow mode."],
 ]);
 

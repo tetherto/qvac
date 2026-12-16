@@ -23,7 +23,8 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/asr-ggml",
-        "command": "npm run test:unit"
+        "parallel": false,
+        "commands": ["npm run test:unit", "npm run test:decoder-examples"]
       }
     },
     "verify:generated": {
@@ -272,6 +273,12 @@
         ]
       },
       "configurations": {
+        "darwin-arm64": {
+          "commands": ["bash ci/conversation.sh build"],
+          "ci": {
+            "runner": "macos_15"
+          }
+        },
         "linux-x64": {
           "ci": {
             "runner": "linux_ubuntu2204_x64"
@@ -308,6 +315,12 @@
         ]
       },
       "configurations": {
+        "darwin-arm64": {
+          "commands": ["bash ci/conversation.sh test"],
+          "ci": {
+            "runner": "macos_15"
+          }
+        },
         "linux-x64": {
           "ci": {
             "runner": "linux_ubuntu2204_x64"

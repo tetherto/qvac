@@ -85,7 +85,7 @@ The `@qvac/decoder-audio/constants` subpath exports two lists of file extensions
 
 | Export | Extensions |
 | --- | --- |
-| `FORMATS_NEEDING_DECODE` | `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.wav` |
+| `FORMATS_NEEDING_DECODE` | `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.wav`, `.webm`, `.weba`, `.mp4`, `.opus`, `.oga`, `.mka`, `.mpeg`, `.mpga`, `.aiff`, `.aif`, `.caf`, `.3gp` |
 | `SUPPORTED_AUDIO_FORMATS` | the same, plus `.raw` |
 
 ## Behavior notes

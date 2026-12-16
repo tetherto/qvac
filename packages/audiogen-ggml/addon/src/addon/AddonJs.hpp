@@ -43,6 +43,7 @@
 #include "js-interface/RuntimeOptions.hpp"
 #include "model-interface/AudioGenProgress.hpp"
 #include "model-interface/BackendUtils.hpp"
+#include "model-interface/acestep/AcestepDuration.hpp"
 #include "model-interface/acestep/AcestepModel.hpp"
 #ifdef AUDIOGEN_HAS_MINIMAX
 #include "model-interface/minimax/MinimaxModel.hpp"
@@ -111,6 +112,15 @@ inline float checkedFloat32(double value, const char* name) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
         std::string(name) + " must be a finite float32 number");
+  }
+  return static_cast<float>(value);
+}
+
+inline float checkedAcestepDuration(double value) {
+  if (!isValidAcestepDuration(value)) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "duration must be 0 (the LM decides) or between 0 and 600 seconds");
   }
   return static_cast<float>(value);
 }
@@ -206,6 +216,20 @@ readOptionalBoolean(js::Object object, js_env_t* env, const char* name) {
   return js::Boolean{env, raw}.as<bool>(env);
 }
 
+// Hands an admitted job to the scheduler. A refused job gives its cancel
+// ticket back, so the job already in the slot keeps receiving cancels.
+template <typename Model>
+js_value_t* submitAdmittedJob(
+    js_env_t* env, qvac_lib_inference_addon_cpp::AddonJs& instance,
+    const Model& model, EngineCancellation::Ticket ticket, std::any input) {
+  js_value_t* accepted = instance.runJob(std::move(input));
+  if (js::is<js::Boolean>(env, accepted) &&
+      !js::Boolean{env, accepted}.as<bool>(env)) {
+    model.refuseJob(ticket);
+  }
+  return accepted;
+}
+
 #ifdef AUDIOGEN_HAS_MINIMAX
 inline MinimaxModel::AnyInput
 buildMinimaxInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
@@ -244,7 +268,8 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
     modelInput.timesignature = *value;
   // The keys shared by generation and edit runs are range-checked before the
   // cast; the remaining generation-only keys keep the lenient
-  // readOptionalAcestepNumber + cast (a non-number is ignored).
+  // readOptionalAcestepNumber (a non-number is ignored), and a number is still
+  // range-checked: a double outside the target type is an undefined cast.
   if (auto value = readOptionalAcestepNumber(jobObject, env, "seed"))
     modelInput.seed = checkedSafeInteger(*value, "seed");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "bpm"))
@@ -253,15 +278,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
           readOptionalBoolean(jobObject, env, "augmentCaptionWithMetadata"))
     modelInput.augmentCaptionWithMetadata = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "duration"))
-    modelInput.duration = static_cast<float>(*value);
+    modelInput.duration = checkedAcestepDuration(*value);
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTemperature"))
-    modelInput.lmTemperature = static_cast<float>(*value);
+    modelInput.lmTemperature = checkedFloat32(*value, "lmTemperature");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopP"))
-    modelInput.lmTopP = static_cast<float>(*value);
+    modelInput.lmTopP = checkedFloat32(*value, "lmTopP");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopK"))
-    modelInput.lmTopK = static_cast<int>(*value);
+    modelInput.lmTopK = checkedInt32(*value, "lmTopK");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmCfgScale"))
-    modelInput.lmCfgScale = static_cast<float>(*value);
+    modelInput.lmCfgScale = checkedFloat32(*value, "lmCfgScale");
   if (auto value = readOptionalBoolean(jobObject, env, "lmPhase1"))
     modelInput.lmPhase1 = *value;
   if (auto value = readOptionalBoolean(jobObject, env, "simpleMode"))
@@ -298,13 +323,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
   if (auto value = readOptionalString(jobObject, env, "track"))
     modelInput.track = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "guidanceScale"))
-    modelInput.guidanceScale = static_cast<float>(*value);
+    modelInput.guidanceScale = checkedFloat32(*value, "guidanceScale");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "audioCoverStrength"))
-    modelInput.audioCoverStrength = static_cast<float>(*value);
+    modelInput.audioCoverStrength =
+        checkedFloat32(*value, "audioCoverStrength");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "coverNoiseStrength"))
-    modelInput.coverNoiseStrength = static_cast<float>(*value);
+    modelInput.coverNoiseStrength =
+        checkedFloat32(*value, "coverNoiseStrength");
   if (auto value = readOptionalNumber(jobObject, env, "inferenceSteps"))
     modelInput.inferenceSteps = checkedInferenceSteps(*value);
   if (auto value = readOptionalNumber(jobObject, env, "shift"))
@@ -636,7 +663,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   auto jobObject = args.getJsObject(1, "inputObj");
 
 #ifdef AUDIOGEN_HAS_MINIMAX
-  if (dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
+  if (auto* minimax =
+          dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
     if (type != "text") {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
@@ -644,8 +672,12 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
               ? "MiniMax-Music3 does not support audio understanding"
               : "MiniMax-Music3 does not support audio editing");
     }
-    return instance.runJob(
-        std::any(buildMinimaxInput(env, jobObject, jsInput)));
+    MinimaxModel::AnyInput minimaxInput =
+        buildMinimaxInput(env, jobObject, jsInput);
+    const auto ticket = minimax->admitJob();
+    minimaxInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *minimax, ticket, std::any(std::move(minimaxInput)));
   }
 #endif
 
@@ -673,6 +705,13 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
           "Audio edit requires at least one edit operation");
     }
     modelInput.editOperations = parseEditOperations(env, *operations);
+  }
+  if (auto* acestep =
+          dynamic_cast<AcestepModel*>(&instance.addonCpp->model.get())) {
+    const auto ticket = acestep->admitJob();
+    modelInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *acestep, ticket, std::any(std::move(modelInput)));
   }
   return instance.runJob(std::any(std::move(modelInput)));
 }
@@ -732,7 +771,7 @@ public:
 
   void readInt(const char* name, int& out) {
     if (auto value = count(name)) {
-      out = static_cast<int>(*value);
+      out = checkedInt32(*value, qualified(name).c_str());
     }
   }
 
@@ -744,13 +783,14 @@ public:
 
   void readFloat(const char* name, float& out) {
     if (auto value = count(name)) {
-      out = static_cast<float>(*value);
+      out = checkedFloat32(*value, qualified(name).c_str());
     }
   }
 
   void readBytes(const char* name, uint64_t& out) {
     if (auto value = count(name)) {
-      out = static_cast<uint64_t>(*value);
+      out = static_cast<uint64_t>(
+          checkedSafeInteger(*value, qualified(name).c_str()));
     }
   }
 
@@ -761,6 +801,10 @@ public:
   }
 
 private:
+  static std::string qualified(const char* name) {
+    return std::string("assessFit: ") + name;
+  }
+
   js_env_t* env_;
   js::Object request_;
 };

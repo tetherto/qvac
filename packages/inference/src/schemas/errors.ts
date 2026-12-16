@@ -97,6 +97,9 @@ export const ERROR_CODES = {
   REGISTRY_DOWNLOAD_FAILED: 53015,
   INSECURE_MODEL_SOURCE: 53016,
   CHECKSUM_UNAVAILABLE: 53017,
+  CHECKSUM_INVALID: 53018,
+  CHECKSUM_CONFLICT: 53019,
+  CHECKSUM_UNSUPPORTED_SOURCE: 53020,
 
   // Cache operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -106,6 +109,7 @@ export const ERROR_CODES = {
   INVALID_SEED_FROM_PARAMS: 53204,
   KV_CACHE_SEED_SOURCE_NOT_FOUND: 53205,
   KV_CACHE_SEED_SHARING_DISABLED: 53206,
+  CLEANUP_STORAGE_FAILED: 53207,
 
   // Config operations (53,350-53,499)
   CONFIG_ALREADY_SET: 53351,
@@ -123,6 +127,12 @@ export const ERROR_CODES = {
   MODEL_RECONFIGURED: 53624,
   CAPABILITY_NOT_GRANTED: 53625,
   SESSION_GRANT_INVALID: 53626,
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: 53627,
+  SESSION_TOKEN_REJECTED: 53628,
+  SESSION_ENDPOINT_UNAVAILABLE: 53629,
+  ENDPOINT_CONNECTION_LOST: 53630,
+  ENDPOINT_CONNECT_FAILED: 53631,
+  SESSION_LIMIT_EXCEEDED: 53632,
 
   // System / runtime (53,500-53,699)
   FFMPEG_NOT_AVAILABLE: 53500,
@@ -152,6 +162,7 @@ export const ERROR_CODES = {
   // Model registry query (53,950-54,000)
   QVAC_MODEL_REGISTRY_QUERY_FAILED: 53950,
   QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND: 53951,
+  /** @deprecated No longer raised: each app has its own registry store. */
   QVAC_MODEL_REGISTRY_BUSY: 53952
 } as const
 
@@ -484,7 +495,10 @@ const errorDefinitions: ErrorCodesMap = {
   },
   [ERROR_CODES.CHECKSUM_VALIDATION_FAILED]: {
     name: 'CHECKSUM_VALIDATION_FAILED',
-    message: (fileName: string) => `Checksum validation failed for ${fileName}`
+    message: (source: string, expected?: string, actual?: string) =>
+      expected === undefined
+        ? `Checksum validation failed for ${source}`
+        : `Checksum validation failed for ${source}: expected ${expected}, got ${actual}`
   },
   [ERROR_CODES.HTTP_ERROR]: {
     name: 'HTTP_ERROR',
@@ -529,6 +543,21 @@ const errorDefinitions: ErrorCodesMap = {
       `Model download from ${url} could not be verified against a trusted checksum ` +
       `and requireHttpChecksum is enabled`
   },
+  [ERROR_CODES.CHECKSUM_INVALID]: {
+    name: 'CHECKSUM_INVALID',
+    message: (source: string, value: string) =>
+      `sha256Checksum for ${source} must be 64 hex characters, got "${value}"`
+  },
+  [ERROR_CODES.CHECKSUM_CONFLICT]: {
+    name: 'CHECKSUM_CONFLICT',
+    message: (source: string, given: string, catalog: string) =>
+      `sha256Checksum for ${source} is ${given}, but the catalog lists ${catalog} for this model`
+  },
+  [ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE]: {
+    name: 'CHECKSUM_UNSUPPORTED_SOURCE',
+    message: (source: string) =>
+      `sha256Checksum cannot verify ${source}: the model is made of several files`
+  },
   [ERROR_CODES.INVALID_SHARD_URL_PATTERN]: {
     name: 'INVALID_SHARD_URL_PATTERN',
     message: (url: string) => `URL does not contain a valid sharded model pattern: ${url}`
@@ -559,6 +588,10 @@ const errorDefinitions: ErrorCodesMap = {
   [ERROR_CODES.INVALID_DELETE_CACHE_PARAMS]: {
     name: 'INVALID_DELETE_CACHE_PARAMS',
     message: 'Invalid deleteCache parameters - provide either modelId or cacheKey'
+  },
+  [ERROR_CODES.CLEANUP_STORAGE_FAILED]: {
+    name: 'CLEANUP_STORAGE_FAILED',
+    message: (details?: string) => `Failed to clean up storage${details ? `: ${details}` : ''}`
   },
   [ERROR_CODES.CACHE_DIR_NOT_ABSOLUTE]: {
     name: 'CACHE_DIR_NOT_ABSOLUTE',
@@ -639,6 +672,34 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'SESSION_GRANT_INVALID',
     message: (sessionId: string, details: string) =>
       `Session "${sessionId}" was not opened: its grant is invalid: ${details}`
+  },
+  [ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE]: {
+    name: 'ENDPOINT_PROTOCOL_INCOMPATIBLE',
+    message: (offered: string, supported: string) =>
+      `Runtime endpoint protocol ${offered} is not supported; this side supports ${supported}`
+  },
+  [ERROR_CODES.SESSION_TOKEN_REJECTED]: {
+    name: 'SESSION_TOKEN_REJECTED',
+    message: 'The session token is unknown, expired or already used'
+  },
+  [ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE]: {
+    name: 'SESSION_ENDPOINT_UNAVAILABLE',
+    message: (details: string) => `The runtime cannot accept session connections: ${details}`
+  },
+  [ERROR_CODES.ENDPOINT_CONNECTION_LOST]: {
+    name: 'ENDPOINT_CONNECTION_LOST',
+    message: (sessionId: string) =>
+      `The connection of session "${sessionId}" to the runtime ended; the session is gone`
+  },
+  [ERROR_CODES.ENDPOINT_CONNECT_FAILED]: {
+    name: 'ENDPOINT_CONNECT_FAILED',
+    message: (reason: string, details: string) =>
+      `Could not connect to the runtime (${reason}): ${details}`
+  },
+  [ERROR_CODES.SESSION_LIMIT_EXCEEDED]: {
+    name: 'SESSION_LIMIT_EXCEEDED',
+    message: (sessionId: string, details: string) =>
+      `Session "${sessionId}" cannot start another request now: ${details}`
   },
 
   // System / runtime

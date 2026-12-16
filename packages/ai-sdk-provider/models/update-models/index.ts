@@ -19,7 +19,7 @@ import {
 } from './history.ts'
 import { collectModels } from './registry.ts'
 import { changedDeprecationNotices, loadDeprecationNotices } from './deprecation.ts'
-import { getEndpointCategoryFromAddon } from './schemas.ts'
+import { getEndpointCategory } from './schemas.ts'
 import type { ProcessedModel } from './types.ts'
 import { formatSize } from './utils.ts'
 
@@ -32,8 +32,7 @@ const HISTORY_DIR = fileURLToPath(new URL('../history', import.meta.url))
 function toOpenAIEndpointModels(models: ProcessedModel[]): ProcessedModel[] {
   return models.filter(
     (model) =>
-      getEndpointCategoryFromAddon(model.addon) !== null &&
-      !isCoremlBundleComponent(model.registryPath)
+      getEndpointCategory(model.engine) !== null && !isCoremlBundleComponent(model.registryPath)
   )
 }
 
@@ -216,4 +215,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(console.error)
+main().catch((error: unknown) => {
+  console.error('❌ Model update failed:', error instanceof Error ? error.message : error)
+  process.exitCode = 1
+})

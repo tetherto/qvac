@@ -205,7 +205,9 @@ function functionalModelsByTest(manifest) {
     runVoiceControlsTest: [],
     // Input validation and unreadable-model fit checks need no model downloads.
     runMossFitTest: [],
-    runMossSfxFitTest: []
+    runMossSfxFitTest: [],
+    // Model-free: native option parsing and the Pocket fitter's validation.
+    runNativeOptionsTest: []
   }
 }
 

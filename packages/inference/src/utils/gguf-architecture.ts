@@ -1,5 +1,6 @@
 import fs from 'bare-fs'
 import Buffer from 'bare-buffer'
+import { ARCHITECTURE_SCAN_BYTES } from '@/utils/tools/dialect-match'
 
 const GGUF_MAGIC = 0x46554747
 
@@ -20,9 +21,8 @@ const FIXED_SIZES: Record<number, number> = {
   12: 8
 }
 
-// GGUF writers put `general.architecture` first, ahead of the tokenizer arrays
-// that make a header large, so a key past this point is not worth the read.
-export const ARCHITECTURE_SCAN_BYTES = 1024 * 1024
+// Lives with the dialect tables so the CI check reads the same window.
+export { ARCHITECTURE_SCAN_BYTES }
 
 /**
  * Walks the header in the first `end` bytes of `buffer` to

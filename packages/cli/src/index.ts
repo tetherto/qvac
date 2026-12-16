@@ -1,35 +1,15 @@
 #!/usr/bin/env node
-
 import { createRequire } from 'node:module'
-import { Command } from 'commander'
-import { registerBundleCommand } from '@/bundle-sdk/command'
-import { registerConfigureCommand } from '@/configure/command'
-import { registerDoctorCommand } from '@/doctor/command'
-import { registerFitCommand } from '@/fit/command'
-import { registerOpenAiCommand } from '@/openai/command'
-import { registerServeCommand } from '@/serve/command'
-import { registerVerifyCommand } from '@/verify/command'
+import { deprecationNotice } from '@/deprecation'
+import { route } from '@/route'
+import { runSdkTools } from '@/sdk'
 
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { version: string }
+const next = route(process.argv.slice(2))
 
-function setupCli(): void {
-  const program = new Command()
-
-  program
-    .name('qvac')
-    .description('Command-line interface for the QVAC ecosystem')
-    .version(pkg.version)
-
-  registerBundleCommand(program)
-  registerDoctorCommand(program)
-  registerFitCommand(program)
-  registerConfigureCommand(program)
-  registerVerifyCommand(program)
-  registerOpenAiCommand(program)
-  registerServeCommand(program)
-
-  program.parse()
+if (next.kind === 'version') {
+  const pkg = createRequire(import.meta.url)('../package.json') as { version: string }
+  process.stdout.write(`${pkg.version}\n`)
+} else {
+  if (next.kind === 'deprecated') process.stderr.write(deprecationNotice(next.args))
+  await runSdkTools(next.args)
 }
-
-setupCli()

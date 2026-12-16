@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ignoredBackendsDirField } from '@/schemas/backends-dir'
 
 /**
  * Load options every `@qvac/classification-ggml` model takes (its
@@ -20,9 +21,5 @@ export const ggmlModelConfigShape = {
     .max(1024)
     .optional()
     .describe('CPU thread count, from 1 to 1024. Omit to use the native default.'),
-  backendsDir: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('Directory of GGML backend modules. Omit to use the modules shipped with Fabric.')
+  backendsDir: ignoredBackendsDirField
 }

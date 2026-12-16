@@ -4,7 +4,7 @@ Every rule below is a pattern the current pages already follow. Obey them and th
 
 Where the corpus is inconsistent, this file says so. Match the page you are editing. Never normalise a neighbour.
 
-Page paths below are relative to the SDK's development line, `content/_unpublished/sdk/next/` — the only line this skill writes to, per [docs-scope.md](docs-scope.md). URLs are written as the site serves them: version-less, because that is what the line answers once the cutoff publishes it.
+Page paths below are relative to the SDK's documentation root, `packages/sdk/docs/users/` — the only line this skill writes to, per [docs-scope.md](docs-scope.md). URLs are written as the site serves them: version-less, because that is what the line answers once its release publishes it.
 
 Primary exemplars: `ai-capabilities/text-generation.mdx` is the richest page, `ai-capabilities/image-classification.mdx` the minimal canonical one.
 
