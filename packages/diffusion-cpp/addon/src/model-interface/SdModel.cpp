@@ -2,6 +2,10 @@
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#include <mach/mach.h>
+#include <os/proc.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -12,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +46,24 @@ namespace sd_errors = qvac_lib_inference_addon_sd::errors;
 // so we park the current job pointer in TLS to route progress back.
 // ---------------------------------------------------------------------------
 namespace {
+
+// Device Farm validation only. The ledger peak covers the entire process,
+// so capture the pre-load high-water mark as well as the current footprint.
+#if defined(__APPLE__) && TARGET_OS_IOS
+void logFitMemory(const char* phase) {
+  task_vm_info_data_t vm{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO,
+                reinterpret_cast<task_info_t>(&vm), &count) != KERN_SUCCESS ||
+      count < TASK_VM_INFO_REV3_COUNT)
+    throw std::runtime_error("iOS task footprint unavailable");
+  std::ostringstream out;
+  out << "QVAC-29706 " << phase << " footprint=" << vm.phys_footprint
+      << " processPeak=" << vm.ledger_phys_footprint_peak
+      << " available=" << os_proc_available_memory();
+  QLOG(logger::Priority::INFO, out.str());
+}
+#endif
 
 struct ProgressCtx {
   const SdModel::GenerationJob* job = nullptr;
@@ -730,6 +753,10 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
           config_.streamLayers)) {
     changed = false;
   }
+#if defined(__APPLE__) && TARGET_OS_IOS
+  if (!config_.coremlDiffusionPath.empty())
+    logFitMemory("fit");
+#endif
   return fitOutcome(status, result, changed);
 }
 
@@ -766,6 +793,10 @@ void SdModel::load() {
   fillCtxParams(ctx);
   sd_ctx_params_t& params = ctx.params;
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+  if (!config_.coremlDiffusionPath.empty())
+    logFitMemory("before-load");
+#endif
   sd_ctx_t* raw = new_sd_ctx(&params);
   if (!raw) {
     const std::string path = config_.diffusionModelPath.empty()
@@ -793,6 +824,10 @@ void SdModel::load() {
   }
 
   sdCtx_.reset(raw);
+#if defined(__APPLE__) && TARGET_OS_IOS
+  if (!config_.coremlDiffusionPath.empty())
+    logFitMemory("after-load");
+#endif
   performanceProfile_ = ctx.profile;
   performanceBackend_ = params.backend == nullptr ? "" : params.backend;
   QLOG_IF(
@@ -1281,6 +1316,10 @@ SdModel::processImage(const GenerationJob& job, const picojson::value& parsed) {
       generate_image(sdCtx_.get(), &genParams, &genImages, &genImageCount);
   SdImageBatch results(genImages, genImageCount);
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+  if (!config_.coremlDiffusionPath.empty())
+    logFitMemory("after-generation");
+#endif
   // VAE-decode boundary: captured before PNG encode / upscale / output so
   // vaeMs reflects only the in-library decode, not post-processing.
   const auto tGen = std::chrono::steady_clock::now();

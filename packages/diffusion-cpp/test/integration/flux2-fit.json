@@ -1,0 +1,264 @@
+{
+  "models": {
+    "flux2-vae.safetensors": {
+      "registryPath": "black-forest-labs/FLUX.2-klein-4B/resolve/5e67da950fce4a097bc150c22958a05716994cea/vae/diffusion_pytorch_model.safetensors",
+      "bytes": 168120878,
+      "sha256": "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04"
+    },
+    "klein4b_512-chunk1.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk1.mlmodelc/analytics/coremldata.bin",
+      "file": "klein4b_512/chunk1.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "0af8fc5939a20f82d5026d638e7eeddfeef126140b8e11098499f1a61d7bd4af"
+    },
+    "klein4b_512-chunk1.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk1.mlmodelc/coremldata.bin",
+      "file": "klein4b_512/chunk1.mlmodelc/coremldata.bin",
+      "bytes": 472,
+      "sha256": "2beab2df90376ced9a140136bf06b46a2d4081048fac5eadc61e58f21c29e626"
+    },
+    "klein4b_512-chunk1.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk1.mlmodelc/model.mil",
+      "file": "klein4b_512/chunk1.mlmodelc/model.mil",
+      "bytes": 376386,
+      "sha256": "bba52a290ac30270a30f5aad3444ec17f3fcb9bb452cd76bb66654dd941a1731"
+    },
+    "klein4b_512-chunk1.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk1.mlmodelc/weights/weight.bin",
+      "file": "klein4b_512/chunk1.mlmodelc/weights/weight.bin",
+      "bytes": 883839296,
+      "sha256": "5367cc2308747a20dc5123a17746a0c812d4fd3ed94a02358ba468c96d6b3afa"
+    },
+    "klein4b_512-chunk2.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk2.mlmodelc/analytics/coremldata.bin",
+      "file": "klein4b_512/chunk2.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "563b35e9dd0ad7fa22577cc72f28e9d8fba8484769262b8c88c548bea838da61"
+    },
+    "klein4b_512-chunk2.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk2.mlmodelc/coremldata.bin",
+      "file": "klein4b_512/chunk2.mlmodelc/coremldata.bin",
+      "bytes": 420,
+      "sha256": "3631c1dc924eea0cd5adbfcd9f73de086cacd86f59581e562931fb99c563122d"
+    },
+    "klein4b_512-chunk2.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk2.mlmodelc/model.mil",
+      "file": "klein4b_512/chunk2.mlmodelc/model.mil",
+      "bytes": 373421,
+      "sha256": "e207e509117edbcf78a09f2c81dc708ee249f4a35a37a5bf5e59eb04b424a8c9"
+    },
+    "klein4b_512-chunk2.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk2.mlmodelc/weights/weight.bin",
+      "file": "klein4b_512/chunk2.mlmodelc/weights/weight.bin",
+      "bytes": 755451392,
+      "sha256": "0aeb9f82969d293514e32b6fbc4c0f03986a852f33ba6f83437d84f3354cd493"
+    },
+    "klein4b_512-chunk3.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk3.mlmodelc/analytics/coremldata.bin",
+      "file": "klein4b_512/chunk3.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "f4a49b85eb46d77a2a91973f865c77ca1e3d05c19494c4f03ef43a1f9a7e4b7e"
+    },
+    "klein4b_512-chunk3.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk3.mlmodelc/coremldata.bin",
+      "file": "klein4b_512/chunk3.mlmodelc/coremldata.bin",
+      "bytes": 400,
+      "sha256": "7d675e3e78f91983e306d9e94025007e6d0f6375b389456a3ae502511717b1d7"
+    },
+    "klein4b_512-chunk3.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk3.mlmodelc/model.mil",
+      "file": "klein4b_512/chunk3.mlmodelc/model.mil",
+      "bytes": 836661,
+      "sha256": "6ea2544f12d57d49ee66354ba86db7e27c8c3d759aee1d8ba4d433a0245987f8"
+    },
+    "klein4b_512-chunk3.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk3.mlmodelc/weights/weight.bin",
+      "file": "klein4b_512/chunk3.mlmodelc/weights/weight.bin",
+      "bytes": 887342272,
+      "sha256": "7faab0d87d94c27619189b1c235726045852e2b7ee515ed9966467c4148cdf3b"
+    },
+    "klein4b_512-chunk4.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk4.mlmodelc/analytics/coremldata.bin",
+      "file": "klein4b_512/chunk4.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "aa67f9ab4fe01393ee3858ffa176d2744ce08a25143eb4cf978d2977947bb6cb"
+    },
+    "klein4b_512-chunk4.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk4.mlmodelc/coremldata.bin",
+      "file": "klein4b_512/chunk4.mlmodelc/coremldata.bin",
+      "bytes": 401,
+      "sha256": "7d0ec715a9885dabd0ba2cae8602c982cdf3367dadf71b73fe1f011bb982b92f"
+    },
+    "klein4b_512-chunk4.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk4.mlmodelc/model.mil",
+      "file": "klein4b_512/chunk4.mlmodelc/model.mil",
+      "bytes": 836719,
+      "sha256": "e7f923babba60fb69455bce5d0fc7d1411f8db3bae59bdfd615f71cad4dc3440"
+    },
+    "klein4b_512-chunk4.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk4.mlmodelc/weights/weight.bin",
+      "file": "klein4b_512/chunk4.mlmodelc/weights/weight.bin",
+      "bytes": 887342272,
+      "sha256": "8c0d42c7ca4e745353fa7b1ed5ccceb9ab07a47ffb15ce5841b38c90903b9582"
+    },
+    "klein4b_512-chunk5.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk5.mlmodelc/analytics/coremldata.bin",
+      "file": "klein4b_512/chunk5.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "1f65267b46ec84774a8489fd2cc915179b358e3f1e8a66a97139ae2735d27765"
+    },
+    "klein4b_512-chunk5.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk5.mlmodelc/coremldata.bin",
+      "file": "klein4b_512/chunk5.mlmodelc/coremldata.bin",
+      "bytes": 398,
+      "sha256": "8eb0ba5d022e96231e037166d362af8c55b46e5af192a6fcbb983bfdc444ab65"
+    },
+    "klein4b_512-chunk5.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk5.mlmodelc/model.mil",
+      "file": "klein4b_512/chunk5.mlmodelc/model.mil",
+      "bytes": 604363,
+      "sha256": "6d592ac4242855c511e7b39e7372075b09907021ac2a67bf04067a0d375ae50b"
+    },
+    "klein4b_512-chunk5.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512/chunk5.mlmodelc/weights/weight.bin",
+      "file": "klein4b_512/chunk5.mlmodelc/weights/weight.bin",
+      "bytes": 661250624,
+      "sha256": "d63d5e7c96fe859bf8b67fef13e772cead85cfc9a9df112c9067c2c68d6beea9"
+    },
+    "qwen3_te_512-chunk1.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk1.mlmodelc/analytics/coremldata.bin",
+      "file": "qwen3_te_512/chunk1.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "2c115e748101073819bd6de358fce0bdb89465e0c73e5a0057421361e477d92c"
+    },
+    "qwen3_te_512-chunk1.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk1.mlmodelc/coremldata.bin",
+      "file": "qwen3_te_512/chunk1.mlmodelc/coremldata.bin",
+      "bytes": 403,
+      "sha256": "64d1e2e04a9975a25b2781d22770144c7324e48cc51112fc330c29a8fc13a4c7"
+    },
+    "qwen3_te_512-chunk1.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk1.mlmodelc/model.mil",
+      "file": "qwen3_te_512/chunk1.mlmodelc/model.mil",
+      "bytes": 618568,
+      "sha256": "28f7381215bb141501d5938cd0d4878b880b8931c8b6c651f9ca75fc9391a2d6"
+    },
+    "qwen3_te_512-chunk1.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk1.mlmodelc/weights/weight.bin",
+      "file": "qwen3_te_512/chunk1.mlmodelc/weights/weight.bin",
+      "bytes": 894091712,
+      "sha256": "0d780f15dbe9532402a0318d578a98691e5711e2053c7f91fdff5c57db8dc814"
+    },
+    "qwen3_te_512-chunk2.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk2.mlmodelc/analytics/coremldata.bin",
+      "file": "qwen3_te_512/chunk2.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "ae4766c0ebac82e94600c8dfd8e1e0913f3e95cbdb8ce7f7e128f21e431e462c"
+    },
+    "qwen3_te_512-chunk2.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk2.mlmodelc/coremldata.bin",
+      "file": "qwen3_te_512/chunk2.mlmodelc/coremldata.bin",
+      "bytes": 427,
+      "sha256": "b5e4affcb08781837bfae2f681d5cb514b44f6c221862a40279014c80822d30a"
+    },
+    "qwen3_te_512-chunk2.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk2.mlmodelc/model.mil",
+      "file": "qwen3_te_512/chunk2.mlmodelc/model.mil",
+      "bytes": 869405,
+      "sha256": "e2231fe74f02d9f57dd82bf50bd51a45cd736f4e411e8236545690509221fe9a"
+    },
+    "qwen3_te_512-chunk2.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk2.mlmodelc/weights/weight.bin",
+      "file": "qwen3_te_512/chunk2.mlmodelc/weights/weight.bin",
+      "bytes": 707016768,
+      "sha256": "6aa54107017f12e2a97a1c71503a40e3f0139b67e968aaa2215ec7c7fb3143ee"
+    },
+    "qwen3_te_512-chunk3.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk3.mlmodelc/analytics/coremldata.bin",
+      "file": "qwen3_te_512/chunk3.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "9eafc59d1568f71453ef8ef1874e637027548b2f9af08c7a3f5c14908231e770"
+    },
+    "qwen3_te_512-chunk3.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk3.mlmodelc/coremldata.bin",
+      "file": "qwen3_te_512/chunk3.mlmodelc/coremldata.bin",
+      "bytes": 429,
+      "sha256": "6848e5032b8adf53c8da6cae6b29bee3dc2101d8c209603a9851bfcb3eaa4014"
+    },
+    "qwen3_te_512-chunk3.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk3.mlmodelc/model.mil",
+      "file": "qwen3_te_512/chunk3.mlmodelc/model.mil",
+      "bytes": 869414,
+      "sha256": "02bfe227df3868ce03ab156dc0f2db67747e6d594f69dd51e3452b690dd3a4f2"
+    },
+    "qwen3_te_512-chunk3.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk3.mlmodelc/weights/weight.bin",
+      "file": "qwen3_te_512/chunk3.mlmodelc/weights/weight.bin",
+      "bytes": 707016768,
+      "sha256": "fdcdd5a1b2337cd48e172ea7efffb75509fb71e627ce40dbcc0410a4804b8cf7"
+    },
+    "qwen3_te_512-chunk4.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk4.mlmodelc/analytics/coremldata.bin",
+      "file": "qwen3_te_512/chunk4.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "01399d35a3b289c736f11760908e1bf175751e5a3659e7e9a2d00d6c8a86baf8"
+    },
+    "qwen3_te_512-chunk4.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk4.mlmodelc/coremldata.bin",
+      "file": "qwen3_te_512/chunk4.mlmodelc/coremldata.bin",
+      "bytes": 401,
+      "sha256": "09ee9dc4dac7e3e5b13b854690560b3a020be794171783eea552d0ea3393e830"
+    },
+    "qwen3_te_512-chunk4.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk4.mlmodelc/model.mil",
+      "file": "qwen3_te_512/chunk4.mlmodelc/model.mil",
+      "bytes": 995160,
+      "sha256": "848e30da3abe1815a4e227caab9fb76da41d5b548556f6821fbc580b42b7268d"
+    },
+    "qwen3_te_512-chunk4.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512/chunk4.mlmodelc/weights/weight.bin",
+      "file": "qwen3_te_512/chunk4.mlmodelc/weights/weight.bin",
+      "bytes": 807957696,
+      "sha256": "24770e88d6ac134cde0fd1df705ec0335047419b49fe9ba6bd158296eb0e10b6"
+    },
+    "taef2_decoder_512.mlmodelc-analytics-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/taef2_decoder_512.mlmodelc/analytics/coremldata.bin",
+      "file": "taef2_decoder_512.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "4c3845849105fe288c21405f2c008bae6af5dafad50779c9ff1acc6de92c3541"
+    },
+    "taef2_decoder_512.mlmodelc-coremldata.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/taef2_decoder_512.mlmodelc/coremldata.bin",
+      "file": "taef2_decoder_512.mlmodelc/coremldata.bin",
+      "bytes": 477,
+      "sha256": "c060b4e4a969bedb6a037eca11b7c0b4536f47f48b262f4038c77f2ef1d620c2"
+    },
+    "taef2_decoder_512.mlmodelc-model.mil": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/taef2_decoder_512.mlmodelc/model.mil",
+      "file": "taef2_decoder_512.mlmodelc/model.mil",
+      "bytes": 86180,
+      "sha256": "98e4f6a28d07713c7829fa1c1b5e88ec7a0d74279883d973caa54cb53a391c73"
+    },
+    "taef2_decoder_512.mlmodelc-weights-weight.bin": {
+      "s3Path": "qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/taef2_decoder_512.mlmodelc/weights/weight.bin",
+      "file": "taef2_decoder_512.mlmodelc/weights/weight.bin",
+      "bytes": 2683200,
+      "sha256": "d9d30f8c992b265b3a08c19e2bcadff8da06fb3f2f96bb2dd7b8ee01c1519058"
+    },
+    "flux-2-klein-4b-Q4_0.gguf": {
+      "registryPath": "unsloth/FLUX.2-klein-4B-GGUF/resolve/8342a6a97b2d18acae5d62124735c39ba23060e2/flux-2-klein-4b-Q4_0.gguf",
+      "bytes": 2460394048,
+      "sha256": "6b00d254ded73de7e40be79e0682dc8a5e9bd61e5eebe97199ed33615a52ba62"
+    },
+    "Qwen3-4B-Q4_K_M.gguf": {
+      "registryPath": "unsloth/Qwen3-4B-GGUF/resolve/9b5c4f3506ac99d74e59ecd9aa9abb05537b7f59/Qwen3-4B-Q4_K_M.gguf",
+      "bytes": 2497281312,
+      "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+    },
+    "taef2.safetensors": {
+      "registryPath": "madebyollin/taef2/resolve/bd244ebfe4398c84fbf312a2f1c868c676b500e3/taef2.safetensors",
+      "bytes": 10723524,
+      "sha256": "701d31c0ecbef3b609fe236e2e3a65ffb17f3a94237acdd771e8ea3194df557a"
+    }
+  }
+}

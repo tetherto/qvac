@@ -422,7 +422,8 @@
         },
         "timeoutMinutes": 135,
         "secrets": [
-          "HF_TOKEN"
+          "HF_TOKEN",
+          "MODEL_S3_BUCKET"
         ]
       }
     },

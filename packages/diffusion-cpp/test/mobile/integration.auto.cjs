@@ -26,6 +26,10 @@ async function runFitTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/fit.test.js', options)
 }
 
+async function runFlux2CoremlFitTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/flux2-coreml-fit.test.js', options)
+}
+
 async function runGenerateImageEsrganUpscaleTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/generate-image-esrgan-upscale.test.js', options)
 }
@@ -120,6 +124,7 @@ module.exports = {
   runCoremlTest,
   runEsrganBackendDeviceTest,
   runFitTest,
+  runFlux2CoremlFitTest,
   runGenerateImageEsrganUpscaleTest,
   runGenerateImageFibo2EditTurboTest,
   runGenerateImageFlux2FusionSurjectiveTest,
