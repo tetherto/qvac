@@ -596,11 +596,11 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
   if (!workload.upscaleOnly)
     qvac_lib_inference_addon_sd::validatePerformanceWorkload(
         config_, workload.width, workload.height, workload.videoFrames);
-  const bool coreml = !workload.upscaleOnly &&
-                      (!config_.coremlDiffusionPath.empty() ||
-                       !config_.coremlTextEncoderPath.empty() ||
-                       !config_.coremlUnetPath.empty() ||
-                       !config_.coremlTaeDecoderPath.empty());
+  const bool coreml =
+      !workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
+                                !config_.coremlTextEncoderPath.empty() ||
+                                !config_.coremlUnetPath.empty() ||
+                                !config_.coremlTaeDecoderPath.empty());
 #ifndef __APPLE__
   if (coreml)
     return {};
@@ -632,9 +632,8 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
   const bool openClElsewhere =
       ctx.params.preferred_gpu_backend == SD_BACKEND_PREF_OPENCL &&
       !sd_backend_selection::openClPreferenceMatchesEnumeratedGpu();
-  if (!workload.upscaleOnly &&
-      ((pinnedBackend && !cpuVae) || pinnedParams ||
-       (cpuPreferred && !coreml) || openClElsewhere)) {
+  if (!workload.upscaleOnly && ((pinnedBackend && !cpuVae) || pinnedParams ||
+                                (cpuPreferred && !coreml) || openClElsewhere)) {
     return {};
   }
 

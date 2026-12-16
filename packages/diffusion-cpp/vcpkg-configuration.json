@@ -1,7 +1,7 @@
 {
   "default-registry": {
     "kind": "git",
-    "reference": "QVAC-29706/propagate-coreml-diffusion",
+    "reference": "main",
     "baseline": "31d24834258487317ba0a15e4edb971d521c036b",
     "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git"
   },
