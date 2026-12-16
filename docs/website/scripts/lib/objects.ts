@@ -112,8 +112,8 @@ export const IMMUTABLE = 'public, max-age=31536000, immutable';
  * Everything else is served at a URL that outlives the object: the shell
  * proxies `/sdk/v0.24/` to whichever object the line is pinned to, so a
  * client must revalidate it or keep a page, inventory or route payload of an
- * object the line no longer serves. Sevalla applies the same split through
- * `_headers`, since the store does not hand this header on.
+ * object the line no longer serves. The store hands the header on, and
+ * Sevalla applies the same split through `_headers`.
  */
 export const REVALIDATE = 'public, max-age=0, must-revalidate';
 

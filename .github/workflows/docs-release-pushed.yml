@@ -9,8 +9,9 @@ name: Docs Release Pushed
 # `release-*` branch, so the pin workflow does not run on the push itself: this
 # workflow dispatches it on main, the way pr-build-test.yml starts Merge Guard.
 # A dispatch on main runs main's copy, as main, and the `docs-objects`
-# environment deploys only to main, so the bucket keys never reach a workflow
-# that a branch can edit. An edited copy of this file can only start main's pin
+# environment, the only one the object store's CI role trusts, deploys only to
+# main, so the bucket credentials never reach a workflow that a branch can
+# edit. An edited copy of this file can only start main's pin
 # workflow, which anyone with write access can already do by hand.
 
 on:

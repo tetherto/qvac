@@ -58,6 +58,7 @@
     "vite": "^7.3.3"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.13",

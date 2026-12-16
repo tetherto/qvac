@@ -25,12 +25,13 @@ run-name: Pin documentation lines from ${{ inputs.branch }}
 # dispatches this workflow on main (`gh workflow run --ref main`), the way
 # pr-build-test.yml starts Merge Guard. A dispatch on main runs main's copy, as
 # main, and this workflow refuses any other ref. The `docs-objects`
-# environment deploys only to main, so the bucket keys reach no workflow a
-# branch can edit. A branch can still start this workflow, but only with
-# main's code, which uploads new objects under new ids, overwrites none, and
-# serves nothing until a reviewed pin PR merges. No job that holds a secret
-# may ever run code from the release branch: the build stays in `pin`, which
-# holds none.
+# environment deploys only to main, and the object store's CI role trusts
+# that environment alone (GitHub OIDC), so no workflow a branch can edit ever
+# gets the bucket credentials. A branch can still start this workflow, but
+# only with main's code, which uploads new objects under new ids, overwrites
+# none (the production bucket refuses it), and serves nothing until a
+# reviewed pin PR merges. No job that holds credentials may ever run code
+# from the release branch: the build stays in `pin`, which holds none.
 #
 # The edit itself is docs/website/scripts/update-pins.ts. Which packages a
 # branch releases comes from its name: release-<package>-x.y.z releases that
@@ -56,9 +57,9 @@ run-name: Pin documentation lines from ${{ inputs.branch }}
 #     reaches a pull request. It records the objects' ids in the versions
 #     files and hands the pin commit (a patch) and the objects (packaged
 #     files) on.
-#   - `upload` holds the object store's keys, through the `docs-objects`
-#     environment, which deploys only to main, and runs only main's upload
-#     script. It checks every object the pin job hands over against the lines
+#   - `upload` assumes the object store's CI role through GitHub OIDC, in the
+#     `docs-objects` environment, which deploys only to main, and runs only
+#     main's upload script. The credentials are short-lived; none is stored. It checks every object the pin job hands over against the lines
 #     the pin names, and uploads each to both buckets. Nothing serves an
 #     object until a shell references its id, and production references one
 #     only once `main` is promoted, so uploading before review is harmless and
@@ -85,7 +86,7 @@ on:
   # Dispatched on main by docs-release-pushed.yml when a merge reaches a
   # release branch, or by hand from main ("Use workflow from: main"). The
   # `docs-objects` environment deploys only to main, so a run on another ref is
-  # refused.
+  # refused before it can assume the object store's role.
   workflow_dispatch:
     inputs:
       branch:
@@ -270,10 +271,13 @@ jobs:
     if: needs.pin.outputs.moved != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Protected: the production bucket's keys live here and nowhere else.
+    # Protected: main only, and the only environment the object store's CI
+    # role trusts. It holds the role ARN and the bucket names, no credential.
     environment: docs-objects
     permissions:
       contents: read
+      # Asks GitHub for the OIDC token the role is assumed with.
+      id-token: write
     outputs:
       ids: ${{ steps.upload.outputs.ids }}
     steps:
@@ -288,9 +292,10 @@ jobs:
           # Keep in sync with the `bun` devDep in docs/website/package.json.
           bun-version: 1.3.11
 
+      # Exactly the locked versions: this job assumes the object store's role.
       - name: Install the website's dependencies
         working-directory: docs/website
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
@@ -322,18 +327,23 @@ jobs:
           found=$(sed '/^$/d' <<< "$found" | sort)
           [ "$expected" = "$found" ] || fail "The objects are not exactly the lines the pin names (${OBJECTS})."
 
+      # Short-lived credentials of the object store's CI role, exported as the
+      # AWS_* variables the upload script's SDK reads. Assumed only now, after
+      # the hand-over is checked.
+      - name: Assume the object store's CI role
+        uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.DOCS_OBJECTS_ROLE_ARN }}
+          aws-region: eu-central-1
+
+      # Every key is written with `If-None-Match: *`: the production bucket
+      # refuses CI any write without it, so no live object can change.
       - name: Upload to both buckets
         id: upload
         working-directory: docs/website
         shell: bash
         env:
-          DOCS_BUCKET_NONPROD_ACCESS_KEY_ID: ${{ secrets.DOCS_BUCKET_NONPROD_ACCESS_KEY_ID }}
-          DOCS_BUCKET_NONPROD_SECRET_ACCESS_KEY: ${{ secrets.DOCS_BUCKET_NONPROD_SECRET_ACCESS_KEY }}
-          DOCS_BUCKET_NONPROD_ENDPOINT: ${{ secrets.DOCS_BUCKET_NONPROD_ENDPOINT }}
           DOCS_BUCKET_NONPROD_NAME: ${{ secrets.DOCS_BUCKET_NONPROD_NAME }}
-          DOCS_BUCKET_PROD_ACCESS_KEY_ID: ${{ secrets.DOCS_BUCKET_PROD_ACCESS_KEY_ID }}
-          DOCS_BUCKET_PROD_SECRET_ACCESS_KEY: ${{ secrets.DOCS_BUCKET_PROD_SECRET_ACCESS_KEY }}
-          DOCS_BUCKET_PROD_ENDPOINT: ${{ secrets.DOCS_BUCKET_PROD_ENDPOINT }}
           DOCS_BUCKET_PROD_NAME: ${{ secrets.DOCS_BUCKET_PROD_NAME }}
         run: |
           set -euo pipefail

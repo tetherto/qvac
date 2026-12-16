@@ -439,9 +439,9 @@ dispatches the pin workflow on `main` (`gh workflow run --ref main`), the way
 `pr-build-test.yml` starts Merge Guard. A push runs the copy of a workflow that
 the pushed branch carries, while a dispatch on `main` runs `main`'s copy, as
 `main`. The `docs-objects`
-environment, which holds the bucket keys, deploys only to `main`, so no
-workflow a branch can edit ever receives them. A dispatch from any other ref
-fails at once.
+environment deploys only to `main`, and the object store's CI role trusts that
+environment alone, so no workflow a branch can edit ever gets the bucket
+credentials. A dispatch from any other ref fails at once.
 
 **What it does:** runs `scripts/update-pins.ts` from `main` against the
 branch head, for the packages the branch releases — its name's package, or
@@ -468,12 +468,15 @@ stating that they are the latest. A line that does
 not materialize, render or pass its checks opens no pull request. The run
 records each object's id in the versions files (`update-pins.ts --object`).
 
-The `upload` job, the only one holding the object store's keys (the
-production ones through the protected `docs-objects` environment), checks
-that the objects are exactly the lines the pin names and uploads each to both
-buckets with `scripts/upload-object.ts`. Nothing serves an object until a
-shell references its id, so uploading before review is harmless, and
-promotion copies nothing.
+The `upload` job, the only one with access to the object store, checks that
+the objects are exactly the lines the pin names, then assumes the CI role
+through GitHub OIDC (the `docs-objects` environment, `main` only, no
+reviewers) and uploads each object to both buckets with
+`scripts/upload-object.ts`. The credentials are short-lived, and none is
+stored. Every key is written with `If-None-Match: *`, and the production
+bucket refuses CI any write without it, so no upload can change a live
+object. Nothing serves an object until a shell references its id, so
+uploading before review is harmless, and promotion copies nothing.
 
 The `publish` job checks that the pin commit records exactly the ids
 `upload` stored, then pushes one tag per pinned line,
@@ -518,9 +521,28 @@ and lines:
   versioned collection's version-less and `latest` paths answer `302` to its
   current line. Publishing, republishing or rolling back a line is a change
   to that id, deployed with the shell.
-- **Buckets.** One for production, one shared by staging and the test sites.
-  Their coordinates are only ever read from `DOCS_BUCKET_<PROD|NONPROD>_*`
-  environment variables; see `scripts/upload-object.ts`.
+- **Buckets.** Two private S3 buckets, one for production and one shared by
+  staging and the test sites, each read through its own CloudFront
+  distribution. A site's `DOCS_OBJECTS_ORIGIN` is its distribution's domain.
+  The upload script reads only the bucket names
+  (`DOCS_BUCKET_<PROD|NONPROD>_NAME`); its credentials come from the AWS
+  SDK's default chain: the CI role in CI, an AWS profile locally. See
+  `scripts/upload-object.ts`.
+
+### Testing objects
+
+`.github/workflows/docs-objects-test.yml` puts an object in the non-production
+bucket without a pin or a pull request. Dispatch it by hand from any branch
+with a line (`sdk@v0.26`): it builds the line's object with that branch's site
+code and uploads it with `--overwrite`, so a test upload replaces the one
+before it. To serve it, pin the line to the object's id, shown in the run's
+summary, on the site under test.
+
+It runs in the `docs-objects-nonprod` environment, which any branch may use
+with no approval, and assumes a CI role that writes to the non-production
+bucket only. Anyone with write access to the repository can therefore change
+what staging and the test sites serve, which none of them exposes publicly;
+production stays out of reach.
 
 ### 3. The release guard and the publish workflows
 

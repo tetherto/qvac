@@ -1,0 +1,95 @@
+name: Docs Objects Test
+
+run-name: Test object of ${{ inputs.line }} from ${{ github.ref_name }}
+
+# Builds one published line's object from the branch it is dispatched on and
+# uploads it to the non-production bucket, so staging and the test sites can
+# serve it before anything reaches production (docs/website/docs-workflow.md,
+# "Testing objects"). Dispatch it by hand: Actions → Docs Objects Test → Run
+# workflow, "Use workflow from: <your branch>".
+#
+# The object is the line's pinned content built with the branch's site code,
+# the same build the pin workflow runs. Its key is rewritten if it already
+# exists (`--overwrite`), so a test upload replaces the one before it.
+#
+# It runs in the `docs-objects-nonprod` environment, which any branch may use
+# with no approval, and assumes the non-production CI role through GitHub
+# OIDC: that role writes to the non-production bucket only, so nothing here
+# can reach production. Production uploads stay in docs-pin-update.yml, from
+# main only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: Line to build and upload, as <software>@<version> (sdk@v0.26)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-objects-test-${{ github.ref_name }}-${{ inputs.line }}
+  cancel-in-progress: true
+
+jobs:
+  test-object:
+    name: Build and upload to nonprod
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: docs-objects-nonprod
+    permissions:
+      contents: read
+      # Asks GitHub for the OIDC token the non-production role is assumed with.
+      id-token: write
+    defaults:
+      run:
+        working-directory: docs/website
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          persist-credentials: false
+
+      - name: Check the line
+        shell: bash
+        env:
+          LINE: ${{ inputs.line }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$LINE" =~ ^[a-z0-9-]+(/[a-z0-9-]+)*@v[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a line: ${LINE}. Use <software>@<version>, such as sdk@v0.26"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          # Keep in sync with the `bun` devDep in docs/website/package.json.
+          bun-version: 1.3.11
+
+      - name: Install the website's dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the line's object
+        env:
+          LINE: ${{ inputs.line }}
+        run: bun run scripts/build.ts object "$LINE"
+
+      # Assumed only after the build, for the upload alone.
+      - name: Assume the non-production CI role
+        uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.DOCS_OBJECTS_NONPROD_ROLE_ARN }}
+          aws-region: eu-central-1
+
+      - name: Upload to the nonprod bucket
+        shell: bash
+        env:
+          DOCS_BUCKET_NONPROD_NAME: ${{ secrets.DOCS_BUCKET_NONPROD_NAME }}
+        run: |
+          set -euo pipefail
+          for object in dist-objects/*/; do
+            bun run scripts/upload-object.ts "$object" --bucket nonprod --overwrite
+            jq -r '"Uploaded `\(.path)/\(.version)/\(.id)/` to nonprod. To serve it, pin the line to object `\(.id)` on the site under test."' \
+              "$object/object.json" >> "$GITHUB_STEP_SUMMARY"
+          done
