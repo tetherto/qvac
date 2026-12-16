@@ -20,6 +20,7 @@ session management calls (`open_session`, `close_session`) raise
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
@@ -31,13 +32,17 @@ from collections.abc import (
 from typing import Any
 
 from ._api import generate_client_request_id
+from ._generated.models import WatchReadinessResponse, WatchReadinessResponseReadiness
 from ._transport import Transport, held_model_change
 from .errors import (
+    EndpointConnectionLostError,
     InvalidResponseError,
     ModelHandleInvalidatedError,
     OwnerOnlyError,
     SessionInvalidatedError,
 )
+
+_DISCONNECTED = "runtime-disconnected"
 
 # Operations reserved for the owner client: the ones that change the shared
 # runtime for every session, and session management itself, since a session
@@ -135,6 +140,52 @@ class SessionTransport:
             yield frame
 
 
+def _is_disconnection(error: Exception) -> bool:
+    if isinstance(error, EndpointConnectionLostError):
+        return True
+    return isinstance(error, SessionInvalidatedError) and error.reason == "disconnected"
+
+
+def _disconnected_readiness(
+    last: WatchReadinessResponseReadiness, error_code: int | None
+) -> WatchReadinessResponseReadiness:
+    """The last state of a runtime whose connection ended: nothing it held is
+    ready for this caller any more."""
+    code = {} if error_code is None else {"errorCode": error_code}
+    changed_at = int(time.time() * 1000)
+    models = []
+    for model in last.models:
+        entry = model.model_dump(mode="json", by_alias=True, exclude_none=True)
+        if entry["state"] in ("ready", "loading", "unloading"):
+            entry.update(
+                state="unloaded", reason=_DISCONNECTED, changedAt=changed_at, **code
+            )
+        models.append(entry)
+    return WatchReadinessResponseReadiness.model_validate(
+        {
+            "runtime": {
+                "runtimeId": last.runtime.runtime_id,
+                "state": "stopped",
+                "reason": _DISCONNECTED,
+                "recoverable": False,
+                **code,
+            },
+            "capabilities": [
+                {
+                    "id": capability.id,
+                    "version": capability.version,
+                    "state": "registered",
+                    "modelIds": [],
+                    "reason": _DISCONNECTED,
+                    **code,
+                }
+                for capability in last.capabilities
+            ],
+            "models": models,
+        }
+    )
+
+
 async def _closing(
     frames: AsyncIterator[dict[str, Any]],
 ) -> AsyncIterator[dict[str, Any]]:
@@ -183,6 +234,37 @@ class Session:
 
     def is_model_held(self, model_id: str) -> bool:
         return self._transport.is_model_held(model_id)
+
+    async def watch_readiness(self) -> AsyncIterator[WatchReadinessResponseReadiness]:
+        """Yields the session's readiness: the state when the watch starts,
+        then one per change. Ends when the session closes.
+
+        On a `connect_session` handle, a connection that ends yields one last
+        state and ends the watch: the runtime "stopped" with reason
+        "runtime-disconnected", not recoverable, every capability "registered"
+        and every loaded, loading or unloading model "unloaded". The runtime
+        may still run; the caller needs a new descriptor from the owner. A
+        connection that ended before the first state still yields that state,
+        for `runtime_id`."""
+        last: WatchReadinessResponseReadiness | None = None
+        if self.runtime_id is not None:
+            last = WatchReadinessResponseReadiness.model_validate(
+                {
+                    "runtime": {"runtimeId": self.runtime_id, "state": "active"},
+                    "capabilities": [],
+                    "models": [],
+                }
+            )
+        try:
+            async for frame in self._transport.call_stream({"type": "watchReadiness"}):
+                if frame.get("type") != "watchReadiness":
+                    raise InvalidResponseError("watchReadiness")
+                last = WatchReadinessResponse.model_validate(frame).readiness
+                yield last
+        except (EndpointConnectionLostError, SessionInvalidatedError) as error:
+            if last is None or not _is_disconnection(error):
+                raise
+            yield _disconnected_readiness(last, error.code)
 
     async def close(self) -> None:
         """Cancels the session's requests, disposes the vector indexes it
