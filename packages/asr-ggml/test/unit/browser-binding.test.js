@@ -447,3 +447,41 @@ test('audio input must be bytes', async (t) => {
   )
   await binding.destroyInstance(handle)
 })
+
+test('a failed load releases its model, and a retry and destroy leave nothing behind', async (t) => {
+  const engines = fakeEngines()
+  const anchor = whisperModel()
+  await anchor.load()
+  const [engine] = engines
+  const ccall = engine.ccall
+  let nextNative = 7
+  let failActivate = false
+  const live = new Set([nextNative])
+  engine.ccall = (name, returnType, types, args = []) => {
+    if (name === 'qvac_web_create') {
+      live.add(++nextNative)
+      return nextNative
+    }
+    if (name === 'qvac_web_destroy') live.delete(args[0])
+    if (name === 'qvac_web_activate' && failActivate) {
+      engine.result = JSON.stringify({ error: 'load failed' })
+      return -1
+    }
+    return ccall(name, returnType, types, args)
+  }
+
+  const model = whisperModel()
+  failActivate = true
+  await t.exception(() => model.load(), /load failed/, 'the activation error is reported')
+  t.is(engine.mounts.size, 1, 'the failed load released its mount')
+  t.is(live.size, 1, 'the failed load released its native model')
+
+  failActivate = false
+  await model.load()
+  await model.destroy()
+  t.is(engine.mounts.size, 1, 'only the loaded model stays mounted')
+  t.is(live.size, 1, 'only the loaded native model stays')
+  await anchor.destroy()
+  t.is(engine.mounts.size, 0)
+  t.is(live.size, 0)
+})

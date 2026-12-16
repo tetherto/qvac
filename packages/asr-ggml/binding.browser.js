@@ -276,6 +276,9 @@ function activate(handle) {
       handle.backendInfo = readBackendInfo(handle)
     } catch (error) {
       if (isFatalWasmError(error)) poison(engine, error)
+      // A failed first activation leaves nothing behind: the caller may
+      // replace this handle without destroying it. The activation error wins.
+      await release(handle).catch(() => {})
       throw error
     }
   })
@@ -347,32 +350,36 @@ async function cancel(handle) {
   await job.done.catch(() => {})
 }
 
+// Releases the native model, its mounts and the handle's engine slot. Runs on
+// the engine queue: from destroyInstance(), or inside a failed activation.
+async function release(handle) {
+  const { engine, native } = handle
+  handle.backendInfo = null
+  if (!engine) return
+  try {
+    if (native && !handle.failure) {
+      await call(handle, 'qvac_web_destroy', ['number'], [native])
+    }
+    engine.instances.delete(native)
+    if (!engine.failure) unmountModelFiles(engine.module, handle.mounts)
+  } catch (error) {
+    if (isFatalWasmError(error)) poison(engine, error)
+    throw error
+  } finally {
+    handle.native = 0
+    engine.instances.delete(native)
+    engine.handles.delete(handle)
+    // Release the engine and its memory; the next load starts a fresh one.
+    if (engine.handles.size === 0) retire(engine)
+    handle.engine = null
+    handle.sourceModel = null
+    handle.modelPath = null
+  }
+}
+
 async function destroyInstance(handle) {
   await cancel(handle)
-  return enqueue(async () => {
-    const { engine, native } = handle
-    handle.backendInfo = null
-    if (!engine) return
-    try {
-      if (native && !handle.failure) {
-        await call(handle, 'qvac_web_destroy', ['number'], [native])
-      }
-      handle.native = 0
-      engine.instances.delete(native)
-      if (!engine.failure) unmountModelFiles(engine.module, handle.mounts)
-    } catch (error) {
-      if (isFatalWasmError(error)) poison(engine, error)
-      throw error
-    } finally {
-      handle.native = 0
-      engine.handles.delete(handle)
-      // Release the engine and its memory; the next load starts a fresh one.
-      if (engine.handles.size === 0) retire(engine)
-      handle.engine = null
-      handle.sourceModel = null
-      handle.modelPath = null
-    }
-  })
+  return enqueue(() => release(handle))
 }
 
 // WebGPU reports no device memory, so the projection is unknown. Engines the
