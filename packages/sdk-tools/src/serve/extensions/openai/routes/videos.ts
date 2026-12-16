@@ -542,6 +542,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/v1/videos/:id/content',
     {
+      config: { checkOrigin: true },
       schema: {
         params: videoIdParam,
         querystring: videoContentQuery,

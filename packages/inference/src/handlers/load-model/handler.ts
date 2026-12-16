@@ -5,7 +5,6 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
-  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -60,8 +59,15 @@ export async function handleLoadModel(
     return handleConfigReload(request)
   }
 
-  const { modelSrc, modelName, seed, fallbackSrc, requireHttpChecksum, requireSecureTransport } =
-    request
+  const {
+    modelSrc,
+    modelName,
+    seed,
+    sha256Checksum,
+    fallbackSrc,
+    requireHttpChecksum,
+    requireSecureTransport
+  } = request
   const canonicalModelType = normalizeModelType(request.modelType)
 
   const profilingMeta = (request as Record<string, unknown>)[PROFILING_KEY] as
@@ -87,8 +93,7 @@ export async function handleLoadModel(
   let resolveSession: ResolveSession | undefined
   try {
     const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
-    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
-    const configStr = canonicalConfigString(identityConfig)
+    const configStr = canonicalConfigString(requestModelConfig)
     const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
     markModelLoading(modelId, canonicalModelType)
     loadingModelId = modelId
@@ -126,7 +131,10 @@ export async function handleLoadModel(
     })
     resolveSession = session
 
-    const primaryResolve = session.resolvePrimaryModelPath(modelSrc, fallbackSrc)
+    const primaryResolve = session.resolvePrimaryModelPath(
+      sha256Checksum === undefined ? modelSrc : { src: modelSrc, sha256Checksum },
+      fallbackSrc
+    )
 
     let resolvedModelPath: string
     let pluginResolveResult:
@@ -161,7 +169,7 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(requestModelConfig))
     await recordKvCacheDirId(
       modelId,
       generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)

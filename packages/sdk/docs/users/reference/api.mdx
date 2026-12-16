@@ -1,5 +1,5 @@
 ---
-title: API Summary — v0.26.x (latest)
+title: API Summary — v0.27.x (latest)
 sidebarTitle: API
 icon: BookA
 description: One-page reference of all public functions and objects exported by @qvac/sdk
@@ -14,7 +14,7 @@ description: One-page reference of all public functions and objects exported by 
 > **Fields intentionally omitted**: parameter descriptions, return field descriptions
 > (covered by IDE hover and `.d.ts` declarations).
 >
-> **Scope**: 58 functions in `packages/sdk/client/api/` plus the `profiler` object.
+> **Scope**: 64 functions in `packages/sdk/client/api/` plus the `profiler` object.
 
 ---
 
@@ -317,9 +317,10 @@ the model was loaded with `modelConfig.tools: true`.
 `toolSearch` controls the limits rendered for deferred-tool search, matching
 `completion()`.
 Media content parts are not supported.
-The count uses every supplied tool and the load-time reasoning setting. A named
-`generationParams.toolChoice` or `generationParams.reasoningBudget` override on
-`completion()` can render a different prompt.
+The count uses every supplied tool and the load-time reasoning setting.
+`completion()` can build a different prompt, with a different count, when it
+sets `generationParams.toolChoice` to a tool name or sets
+`generationParams.reasoningBudget` or `generationParams.reasoningEffort`.
 
 **Signature**:
 
@@ -547,7 +548,11 @@ function decide(params: Extract<DecideParams, { state: unknown }>, options?: RPC
 
 **Throws**:
 
-- `RequestValidationFailedError` — If the request is invalid.
+- `RequestValidationFailedError` — If the request fails the schema before it is sent.
+A request the loaded model rejects (more options or score levels than it takes,
+nesting deeper than `maxJsonDepth`, an input longer than `maxInputTokens`, or a
+file over the media limits) fails with the same `REQUEST_VALIDATION_FAILED` code
+from the worker.
 - `InferenceCancelledError` — If the request is cancelled.
 - `RequestRejectedByPolicyError` — If this model's decision queue is full.
 - `InvalidResponseError` — If the worker returns a malformed result.
@@ -563,7 +568,11 @@ function decide(params: Extract<DecideParams, { states: unknown }>, options?: RP
 
 **Throws**:
 
-- `RequestValidationFailedError` — If the request is invalid.
+- `RequestValidationFailedError` — If the request fails the schema before it is sent.
+A request the loaded model rejects (more options or score levels than it takes,
+nesting deeper than `maxJsonDepth`, an input longer than `maxInputTokens`, or a
+file over the media limits) fails with the same `REQUEST_VALIDATION_FAILED` code
+from the worker.
 - `InferenceCancelledError` — If the request is cancelled.
 - `RequestRejectedByPolicyError` — If this model's decision queue is full.
 - `InvalidResponseError` — If the worker returns a malformed result.
@@ -579,7 +588,11 @@ function decide(params: DecideParams, options?: RPCOptions): Promise<DecisionRes
 
 **Throws**:
 
-- `RequestValidationFailedError` — If the request is invalid.
+- `RequestValidationFailedError` — If the request fails the schema before it is sent.
+A request the loaded model rejects (more options or score levels than it takes,
+nesting deeper than `maxJsonDepth`, an input longer than `maxInputTokens`, or a
+file over the media limits) fails with the same `REQUEST_VALIDATION_FAILED` code
+from the worker.
 - `InferenceCancelledError` — If the request is cancelled.
 - `RequestRejectedByPolicyError` — If this model's decision queue is full.
 - `InvalidResponseError` — If the worker returns a malformed result.
@@ -654,6 +667,19 @@ const { outputs } = diffusion({ modelId, prompt: "oil painting style", initImage
 // model config at loadModel time (e.g. `loadModel(src, { modelType: "diffusion",
 // modelConfig: { prediction: "flux2_flow" } })`).
 const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", initImage: initImage });
+
+// FLUX.2 img2img as SDEdit: `initImageMode: "initial"` noises the image by
+// `strength` and denoises it. A FLUX.2 Core ML text-to-image denoiser
+// (`modelConfig.coremlDiffusionModelSrc`) edits this way, at its export size.
+const { outputs } = diffusion({
+  modelId,
+  prompt: "turn into watercolor",
+  initImage: initImage,
+  initImageMode: "initial",
+  strength: 0.6,
+  width: 512,
+  height: 512,
+});
 
 // FLUX.2 multi-reference fusion
 // IMPORTANT: requires the model loaded with `modelConfig: { prediction: "flux2_flow" }`
@@ -1023,38 +1049,6 @@ function getModelInfo(params: GetModelInfoParams, options?: RPCOptions): Promise
 
 ---
 
-### `getRuntimeCapabilities`
-
-List the capability contracts the runtime's registered plugins declare,
-with the major version of each. A consumer checks for the `id` and
-`version` it was built against before loading a model.
-
-The report reads plugin registration only. It loads no model, and it does
-not check addons, model files, resources or permissions, so a listed
-operation can still fail for a given model. An operation in
-`partialOperations` is implemented by only some of the contract's plugins,
-and a call uses the plugin of the model it names.
-
-**Signature**:
-
-```ts
-function getRuntimeCapabilities(options?: RPCOptions): Promise<RuntimeCapability[]>;
-```
-
-**Throws**:
-
-- `InvalidResponseError` — If the worker returns a different response type.
-- `Error` — If the RPC request fails, including on a worker released
-before this request existed.
-
-**Example**:
-```ts
-const capabilities = await getRuntimeCapabilities()
-const canTranscribe = capabilities.some((c) => c.id === 'transcription' && c.version === 1)
-```
-
----
-
 ### `getReadiness`
 
 Report whether the runtime, each capability contract and each model is
@@ -1092,33 +1086,62 @@ if (completion?.state !== 'ready') console.log('not ready:', completion?.reason)
 
 ---
 
-### `watchReadiness`
+### `getRuntimeCapabilities`
 
-Yield the readiness state at once and again after each change: a model
-starting to load, becoming ready, failing or unloading, and the runtime
-suspending or resuming.
+List the capability contracts the runtime's registered plugins declare,
+with the major version of each. A consumer checks for the `id` and
+`version` it was built against before loading a model.
 
-When the worker ends, the watch yields one last state with
-`runtime.state: 'stopped'`, the reason (`runtime-crashed` or
-`runtime-shutdown`) and every model and capability not ready, then ends.
-The SDK does not restart the worker; the next call does.
+The report reads plugin registration only. It loads no model, and it does
+not check addons, model files, resources or permissions, so a listed
+operation can still fail for a given model. An operation in
+`partialOperations` is implemented by only some of the contract's plugins,
+and a call uses the plugin of the model it names.
 
 **Signature**:
 
 ```ts
-function watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Readiness>;
+function getRuntimeCapabilities(options?: RPCOptions): Promise<RuntimeCapability[]>;
 ```
 
 **Throws**:
 
 - `InvalidResponseError` — If the worker returns a different response type.
-- `WorkerStartupError` — If the watch started a worker that failed to start.
+- `Error` — If the RPC request fails, including on a worker released
+before this request existed.
 
 **Example**:
 ```ts
-for await (const readiness of watchReadiness()) {
-  if (readiness.runtime.state === 'stopped') break
-  render(readiness)
+const capabilities = await getRuntimeCapabilities()
+const canTranscribe = capabilities.some((c) => c.id === 'transcription' && c.version === 1)
+```
+
+---
+
+### `getSessionUsage`
+
+Reports what the owner and each open session are using: their queued and
+active requests and the models they hold a lease on. The report has ids,
+kinds, counts and times, and no request input or output. `sharedResources`
+says what the worker cannot divide by session, such as the memory of a model
+several sessions use. Only the owner may call it; a session handle has no
+`getSessionUsage`.
+
+**Signature**:
+
+```ts
+function getSessionUsage(options?: RPCOptions): Promise<SessionUsageReport>;
+```
+
+**Throws**:
+
+- `InvalidResponseError` — If the worker returns a different response type.
+
+**Example**:
+```ts
+const { sessions } = await getSessionUsage()
+for (const session of sessions) {
+  console.log(session.sessionId, session.activeRequests, session.queuedRequests)
 }
 ```
 
@@ -1365,12 +1388,12 @@ await loadModel({
 
 ### `loadVectorIndex`
 
-Loads a vector index snapshot written by `VectorIndex.write()` into worker
-memory and returns a handle to it.
+Loads a vector index snapshot written by `VectorIndex.write()` or
+`VectorIndex.sync()` into worker memory and returns a handle to it.
 
 The snapshot records its dimension, storage mode, and entries, so nothing
 else needs to be supplied. Loading copies the file into memory; later
-changes are not written back until `write()` is called again.
+changes are not written back until `write()` or `sync()` is called again.
 
 **Signature**:
 
@@ -1427,6 +1450,40 @@ controller.abort();
 
 ---
 
+### `mintSessionToken`
+
+Issues a descriptor that lets one other process of the same user use this
+process's runtime as one session, limited to `grant`, without starting a
+worker of its own. The descriptor works once, within 60 seconds. The first
+call makes the worker listen on a Unix domain socket, or a named pipe on
+Windows, that only the current user can connect to. Only the owner may call
+it; a session handle has no `mintSessionToken`.
+
+**Signature**:
+
+```ts
+function mintSessionToken(options: SessionTokenOptions, rpcOptions?: RPCOptions): Promise<SessionAccess>;
+```
+
+**Throws**:
+
+- `SessionGrantInvalidError` — When the grant names a permission the
+  worker does not have.
+- `SessionEndpointUnavailableError` — On iOS and Android, where only
+  the owner app can reach the runtime, in a browser, which cannot listen on a
+  socket, or when the worker cannot listen.
+
+**Example**:
+```ts
+const { descriptor } = await mintSessionToken({
+  grant: capabilityPermissions(CAPABILITY_CONTRACTS.embedding)
+})
+// Hand `descriptor` to the other process over a channel only it reads,
+// such as its standard input; it calls connectSession(descriptor).
+```
+
+---
+
 ### `modelRegistryGetModel`
 
 Fetches a single model entry from the registry by its path and source.
@@ -1473,6 +1530,30 @@ function modelRegistrySearch(params?: ModelRegistrySearchParams, options?: RPCOp
 **Throws**:
 
 - `ModelRegistryQueryFailedError` — When the registry query fails.
+
+---
+
+### `mountBrowserFile`
+
+Mounts a user-selected browser file without copying it into browser storage.
+
+**Signature**:
+
+```ts
+function mountBrowserFile(file: File): Promise<string>;
+```
+
+---
+
+### `mountBrowserFiles`
+
+Mounts user-selected browser files together so related files remain siblings.
+
+**Signature**:
+
+```ts
+function mountBrowserFiles(files: BrowserFiles): Promise<string[]>;
+```
 
 ---
 
@@ -2213,6 +2294,40 @@ console.log(hparams.selectedEmbodimentTag, hparams.numCameras);
 
 ---
 
+### `watchReadiness`
+
+Yield the readiness state at once and again after each change: a model
+starting to load, becoming ready, failing or unloading, and the runtime
+suspending or resuming.
+
+When the worker ends, the watch yields one last state with
+`runtime.state: 'stopped'`, the reason (`runtime-crashed` or
+`runtime-shutdown`) and every model and capability not ready, then ends.
+A watch opened on a session handle ends without that state when the
+session closes, because the runtime is still running.
+The SDK does not restart the worker; the next call does.
+
+**Signature**:
+
+```ts
+function watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Readiness>;
+```
+
+**Throws**:
+
+- `InvalidResponseError` — If the worker returns a different response type.
+- `WorkerStartupError` — If the watch started a worker that failed to start.
+
+**Example**:
+```ts
+for await (const readiness of watchReadiness()) {
+  if (readiness.runtime.state === 'stopped') break
+  render(readiness)
+}
+```
+
+---
+
 ### `worldCreateScene`
 
 Has 3 overloads.
@@ -2594,6 +2709,7 @@ and read `error.code` / `error.cause`. Code ranges:
 | `WORKER_STARTUP_FAILED` | 50207 | Worker startup failed |
 | `SESSION_INVALIDATED` | 50208 | Session "…" is no longer usable (…); open a new session |
 | `MODEL_HANDLE_INVALIDATED` | 50209 | Model "…" is no longer loaded: the runtime or session that held it ("…") is gone; load it again |
+| `SESSION_CONNECT_UNAVAILABLE` | 50210 | connectSession() is not available on …; a Bare program connects with connectSession of @qvac/inference, and an iOS or Android app uses openSession() |
 | `SDK_NOT_FOUND_IN_NODE_MODULES` | 50600 | QVAC SDK not found in node_modules. Checked: @qvac/sdk, @tetherto/sdk-mono, @tetherto/sdk-dev |
 | `WORKER_FILE_NOT_FOUND` | 50601 | Worker file not found at … |
 | `CONFIG_FILE_NOT_FOUND` | 50602 | Config file not found. Searched: …. Create qvac.config.json, qvac.config.js, or qvac.config.ts in your project root. |
@@ -2719,6 +2835,12 @@ and read `error.code` / `error.cause`. Code ranges:
 | `MODEL_RECONFIGURED` | 53624 | Model "…" was reconfigured after it was loaded and no longer has the configuration this load asks for; load it again once it is unloaded |
 | `CAPABILITY_NOT_GRANTED` | 53625 | Session "…" may not call "…": … |
 | `SESSION_GRANT_INVALID` | 53626 | Session "…" was not opened: its grant is invalid: … |
+| `ENDPOINT_PROTOCOL_INCOMPATIBLE` | 53627 | Runtime endpoint protocol … is not supported; this side supports … |
+| `SESSION_TOKEN_REJECTED` | 53628 | The session token is unknown, expired or already used |
+| `SESSION_ENDPOINT_UNAVAILABLE` | 53629 | The runtime cannot accept session connections: … |
+| `ENDPOINT_CONNECTION_LOST` | 53630 | The connection of session "…" to the runtime ended; the session is gone |
+| `ENDPOINT_CONNECT_FAILED` | 53631 | Could not connect to the runtime (…): … |
+| `SESSION_LIMIT_EXCEEDED` | 53632 | Session "…" cannot start another request now: … |
 | `PATH_TRAVERSAL` | 53900 | Path traversal detected: "…" escapes base directory "…" |
 | `QVAC_MODEL_REGISTRY_QUERY_FAILED` | 53950 | QVAC model registry query failed… |
 | `QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND` | 53951 | QVAC model registry has no model at …/… |

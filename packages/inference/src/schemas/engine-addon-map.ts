@@ -41,6 +41,8 @@ export const ENGINE_TO_ADDON = {
   [ModelType.ggmlClassification]: 'classification',
   [ModelType.ggmlImageEmbedding]: 'classification',
   [ModelType.ggmlStereoDepth]: 'classification',
+  'ggml-instance-segmentation': 'classification',
+  [ModelType.ggmlObjectPose]: 'classification',
   'onnx-vad': 'vad'
 } as const satisfies Record<ModelRegistryEngine, ModelRegistryEntryAddon>
 

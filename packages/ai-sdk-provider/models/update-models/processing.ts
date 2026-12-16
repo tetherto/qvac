@@ -1,6 +1,6 @@
 import type { QVACModelEntry } from '@qvac/registry-client'
 
-import { getAddonFromEngine, resolveCanonicalEngine } from './schemas.ts'
+import { getAddonFromEngine, resolveRegistryEngine } from './schemas.ts'
 import { detectShardedModel } from './shards.ts'
 import { isCoremlBundleComponent } from './companions.ts'
 import type { ProcessedModel } from './types.ts'
@@ -28,6 +28,33 @@ export function extractModelName(registryPath: string): string {
   )
 }
 
+/**
+ * A registry row whose engine this generator cannot resolve. `schemas.ts`
+ * mirrors every engine `@qvac/inference` knows, so this means the mirror is
+ * behind; skipping the row would silently drop a model from the catalog.
+ */
+export class UnknownRegistryEngineError extends Error {
+  readonly engine: string
+  readonly registryPath: string
+  readonly tags: readonly string[]
+
+  constructor(engine: string, registryPath: string, tags: readonly string[]) {
+    const tagList = tags.length > 0 ? tags.join(', ') : 'none'
+    super(`unknown engine "${engine}" for ${registryPath} (tags: ${tagList})`)
+    this.name = 'UnknownRegistryEngineError'
+    this.engine = engine
+    this.registryPath = registryPath
+    this.tags = tags
+  }
+}
+
+/**
+ * Turns one registry row into a catalog candidate. Returns null for rows that
+ * are not standalone live models (deprecated rows, Core ML bundle components)
+ * and throws `UnknownRegistryEngineError` for an engine `schemas.ts` cannot
+ * resolve. Engines that resolve but have no AI SDK endpoint pass through here
+ * and leave the catalog at the endpoint filter.
+ */
 export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
   // Retired models must not re-enter the catalog under a live engine (the
   // registry client only filters them server-side from 0.6.x on, and the
@@ -40,11 +67,8 @@ export function processRegistryModel(model: QVACModelEntry): ProcessedModel | nu
   // Core ML bundle and source-package components are not standalone models.
   if (isCoremlBundleComponent(model.path)) return null
 
-  const engine = resolveCanonicalEngine(model.engine)
-  if (!engine) {
-    console.warn(`⚠️  Skipping model with unknown engine "${model.engine}": ${model.path}`)
-    return null
-  }
+  const engine = resolveRegistryEngine(model.engine, model.tags)
+  if (!engine) throw new UnknownRegistryEngineError(model.engine, model.path, model.tags ?? [])
 
   const filename = model.path.split('/').pop() || model.path
   const blobBinding = model.blobBinding

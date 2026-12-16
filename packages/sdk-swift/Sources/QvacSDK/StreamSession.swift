@@ -10,8 +10,9 @@ struct QvacStreamStep<Event: Sendable, Stats: Sendable>: Sendable {
 
 /// One two-way stream: `write` input as it arrives, `end()` when there is no
 /// more, and iterate the session for its events until the worker finishes.
-/// `close()` stops both directions early, as does releasing the session while
-/// nothing iterates it. A session can be iterated once.
+/// `close()` stops both directions early, as does leaving the loop that
+/// iterates it or releasing the session while nothing iterates it. A loop whose
+/// task is cancelled throws `CancellationError`. A session can be iterated once.
 public final class QvacStreamSession<Event: Sendable, Stats: Sendable>: AsyncSequence, Sendable {
     public typealias Element = Event
 
@@ -95,19 +96,37 @@ public final class QvacStreamSession<Event: Sendable, Stats: Sendable>: AsyncSeq
             let refused = AsyncThrowingStream<Event, Error> {
                 $0.finish(throwing: QvacFeatureError(message: "A stream session can be iterated only once"))
             }
-            return Iterator(events: refused.makeAsyncIterator(), session: self)
+            return Iterator(events: refused.makeAsyncIterator(), reader: nil)
         }
-        return Iterator(events: events.makeAsyncIterator(), session: self)
+        return Iterator(events: events.makeAsyncIterator(), reader: Reader(session: self))
     }
 
     /// Holds the session while it is iterated, so a session only a `for` loop
-    /// refers to keeps streaming until the loop ends.
+    /// refers to keeps streaming until the loop ends, and closes it once the
+    /// loop is left.
     public struct Iterator: AsyncIteratorProtocol {
         var events: AsyncThrowingStream<Event, Error>.Iterator
-        let session: QvacStreamSession
+        let reader: Reader?
 
         public mutating func next() async throws -> Event? {
-            try await events.next()
+            guard let event = try await events.next() else {
+                try Task.checkCancellation()
+                return nil
+            }
+            return event
+        }
+    }
+
+    /// Closes the session when the last copy of its iterator is released.
+    final class Reader: Sendable {
+        let session: QvacStreamSession
+
+        init(session: QvacStreamSession) {
+            self.session = session
+        }
+
+        deinit {
+            session.close()
         }
     }
 }
