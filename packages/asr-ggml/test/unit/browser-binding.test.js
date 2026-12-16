@@ -1183,3 +1183,64 @@ test('destroy during a session ends it as cancelled, then releases the model', a
   )
   t.is(engine.mounts.size, 0)
 })
+
+test('a final step that fails before the engine runs it closes the engine session', async (t) => {
+  for (const failure of ['status', 'throw']) {
+    const { handle, engine, events } = await streamingHandle(t)
+    let active = false
+    let failStage = true
+    const ccall = engine.ccall
+    engine.ccall = (name, ...args) => {
+      if (name === 'qvac_web_stream_start') {
+        if (active) {
+          engine.result = JSON.stringify({ error: 'Streaming session already active' })
+          return Promise.resolve(-1)
+        }
+        active = true
+      }
+      if (name === 'qvac_web_stage_audio' && failStage) {
+        if (failure === 'throw') throw new Error('staging failed')
+        engine.result = JSON.stringify({ error: 'staging failed' })
+        return -1
+      }
+      if (name === 'qvac_web_stream_cancel') active = false
+      return ccall(name, ...args)
+    }
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+    binding.appendStreamingAudio(handle, audio([0.1]))
+    binding.endStreaming(handle)
+    await handle.job.done
+    t.alike(events, [['Error', undefined, 'staging failed']], `${failure}: one terminal, the cause`)
+    t.absent(active, `${failure}: the engine session is closed`)
+    failStage = false
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+    binding.appendStreamingAudio(handle, audio([0.2]))
+    binding.endStreaming(handle)
+    await handle.job.done
+    t.is(events.at(-1)[0], 'JobEnded', `${failure}: the next session runs on the same model`)
+    await binding.destroyInstance(handle)
+  }
+})
+
+test('the backlog cap bounds the memory held, not just the sample count', async (t) => {
+  const { handle } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.0005 })
+  binding.appendStreamingAudio(handle, audio(new Float32Array(262144)))
+  t.alike(
+    handle.job.pending.map((chunk) => chunk.buffer.byteLength),
+    [32],
+    'one oversized chunk keeps 8 samples in 32 bytes'
+  )
+  binding.appendStreamingAudio(handle, audio([1, 2, 3]))
+  const pending = handle.job.pending
+  t.alike(
+    pending.map((chunk) => [chunk.length, chunk.buffer.byteLength]),
+    [
+      [5, 20],
+      [3, 12]
+    ],
+    'a partly dropped chunk keeps a copy of its tail'
+  )
+  t.is(handle.job.droppedSamples, 262144 + 3 - 8)
+  await binding.cancel(handle)
+})

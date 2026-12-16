@@ -481,26 +481,32 @@ function maxSpeechSamples(seconds) {
 }
 
 // Mirrors WhisperModel::preprocessAudioData, so a chunk the engine would
-// reject is rejected when it is appended, as natively.
-function decodeSamples(bytes, audioFormat) {
-  if (bytes.byteLength === 0) return new Float32Array(0)
+// reject is rejected when it is appended, as natively. Every sample is
+// checked, but only the last `keep` are kept, in storage of their own.
+// Returns them with the chunk's sample count.
+function decodeSamples(bytes, audioFormat, keep) {
+  if (bytes.byteLength === 0) return { samples: new Float32Array(0), count: 0 }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let read
+  let count
   if (audioFormat === 'f32le' || audioFormat === 'decoded') {
     if (bytes.byteLength % 4 !== 0) throw new Error('f32le buffer length must be a multiple of 4')
-    const samples = new Float32Array(bytes.byteLength / 4)
-    for (let i = 0; i < samples.length; i++) {
-      samples[i] = view.getFloat32(i * 4, true)
-      if (!Number.isFinite(samples[i])) throw new Error('Encountered non-finite f32 sample')
+    count = bytes.byteLength / 4
+    read = (i) => view.getFloat32(i * 4, true)
+    for (let i = 0; i < count; i++) {
+      if (!Number.isFinite(read(i))) throw new Error('Encountered non-finite f32 sample')
     }
-    return samples
-  }
-  if (audioFormat === 's16le') {
+  } else if (audioFormat === 's16le') {
     if (bytes.byteLength % 2 !== 0) throw new Error('s16le buffer length must be a multiple of 2')
-    const samples = new Float32Array(bytes.byteLength / 2)
-    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768
-    return samples
+    count = bytes.byteLength / 2
+    read = (i) => view.getInt16(i * 2, true) / 32768
+  } else {
+    throw new Error(`Unsupported audio_format: ${audioFormat}`)
   }
-  throw new Error(`Unsupported audio_format: ${audioFormat}`)
+  const samples = new Float32Array(Math.min(count, keep))
+  const first = count - samples.length
+  for (let i = 0; i < samples.length; i++) samples[i] = read(first + i)
+  return { samples, count }
 }
 
 function streamSession(handle) {
@@ -649,22 +655,15 @@ async function stepStream(handle, job, end) {
 function finishStream(handle, job) {
   if (job.finalQueued) return
   job.finalQueued = true
+  // A failure here takes streamTask's error path, which also closes a
+  // session the engine still holds.
   streamTask(handle, job, async () => {
-    try {
-      if (job.cancelled) {
-        if (job.started) {
-          await call(
-            handle,
-            'qvac_web_stream_cancel',
-            ['number', 'number'],
-            [handle.native, job.id]
-          )
-        }
-      } else {
-        await stepStream(handle, job, true)
+    if (job.cancelled) {
+      if (job.started) {
+        await call(handle, 'qvac_web_stream_cancel', ['number', 'number'], [handle.native, job.id])
       }
-    } catch (error) {
-      job.terminal ??= { event: 'Error', data: undefined, error: error.message }
+    } else {
+      await stepStream(handle, job, true)
     }
     job.deliver()
   })
@@ -675,21 +674,23 @@ function finishStream(handle, job) {
 function appendStreamingAudio(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
-  const samples = decodeSamples(data.input, data.audio_format || 's16le')
-  if (samples.length === 0) return false
   const job = streamSession(handle)
+  const { samples, count } = decodeSamples(data.input, data.audio_format || 's16le', job?.cap ?? 0)
+  if (count === 0) return false
   if (!job) throw new Error('No active streaming session for this instance')
+  // Drops the oldest audio past the cap, as StreamingProcessor::appendAudio
+  // does, and counts it so the engine keeps it on the session clock. What is
+  // kept is copied, so the cap bounds the memory held as well.
+  job.totalSamples += count
+  job.droppedSamples += count - samples.length
   job.pending.push(samples)
   job.pendingSamples += samples.length
-  job.totalSamples += samples.length
-  // Drops the oldest audio past the cap, as StreamingProcessor::appendAudio
-  // does, and counts it so the engine keeps it on the session clock.
   while (job.pendingSamples > job.cap) {
     const excess = job.pendingSamples - job.cap
     const oldest = job.pending[0]
     const dropped = Math.min(excess, oldest.length)
     if (dropped === oldest.length) job.pending.shift()
-    else job.pending[0] = oldest.subarray(dropped)
+    else job.pending[0] = oldest.slice(dropped)
     job.pendingSamples -= dropped
     job.droppedSamples += dropped
   }
