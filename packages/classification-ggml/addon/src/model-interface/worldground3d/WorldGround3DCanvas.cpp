@@ -196,6 +196,13 @@ Intrinsics checkIntrinsics(std::span<const double> values) {
   if (values.size() != 9 ||
       !std::ranges::all_of(values, [](double v) { return std::isfinite(v); }))
     fail("intrinsics must be a finite 3x3 matrix");
+  // The structure is checked on the given doubles: the float cast would
+  // round a value next to 0 or 1 onto it.
+  if (values[6] != 0 || values[7] != 0 || values[8] != 1)
+    fail("intrinsics must be a pinhole K with last row [0, 0, 1]");
+  // The boxes are decoded from fx, fy, cx and cy alone, as upstream does.
+  if (values[1] != 0 || values[3] != 0)
+    fail("intrinsics must have no skew: K[0][1] and K[1][0] must be 0");
   Intrinsics matrix{};
   std::ranges::transform(
       values, matrix.begin(), [](double v) { return static_cast<float>(v); });
@@ -205,11 +212,6 @@ Intrinsics checkIntrinsics(std::span<const double> values) {
     fail("intrinsics must be finite in float32");
   if (!(matrix[0] > 0) || !(matrix[4] > 0))
     fail("intrinsics focal lengths must be positive");
-  if (matrix[6] != 0 || matrix[7] != 0 || matrix[8] != 1)
-    fail("intrinsics must be a pinhole K with last row [0, 0, 1]");
-  // The boxes are decoded from fx, fy, cx and cy alone, as upstream does.
-  if (matrix[1] != 0 || matrix[3] != 0)
-    fail("intrinsics must have no skew: K[0][1] and K[1][0] must be 0");
   return matrix;
 }
 

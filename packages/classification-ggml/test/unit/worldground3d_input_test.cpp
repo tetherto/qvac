@@ -8,15 +8,18 @@
 // match exactly. With QVAC_WORLDGROUND3D_HEAD, _TEXT and _MMPROJ also set,
 // the backbone's tokens must match the reference token ids.
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -270,6 +273,24 @@ TEST(WorldGround3DCanvas, RejectsUnusableIntrinsics) {
           (void)wg3d::checkIntrinsics(k);
         },
         "no skew");
+  }
+  // Values next to the required 0 and 1 that float32 would round onto them.
+  const std::vector<std::tuple<int, double, std::string>> neighbours{
+      {8, std::nextafter(1.0, 2.0), "last row [0, 0, 1]"},
+      {8, std::nextafter(1.0, 0.0), "last row [0, 0, 1]"},
+      {6, -std::numeric_limits<double>::denorm_min(), "last row [0, 0, 1]"},
+      {7, std::numeric_limits<double>::denorm_min(), "last row [0, 0, 1]"},
+      {1, std::numeric_limits<double>::denorm_min(), "no skew"},
+      {3, -std::numeric_limits<double>::denorm_min(), "no skew"}};
+  for (const auto& [index, value, message] : neighbours) {
+    SCOPED_TRACE(index);
+    expectInvalid(
+        [&] {
+          std::vector<double> k{500, 0, 320, 0, 500, 240, 0, 0, 1};
+          k[index] = value;
+          (void)wg3d::checkIntrinsics(k);
+        },
+        message);
   }
   // Finite doubles that leave float32's range.
   expectInvalid(
