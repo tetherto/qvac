@@ -5,8 +5,7 @@ import { findCatalogCoremlBundleSet, getCoremlBundle } from '@/handlers/load-mod
 import { joinWithinBase } from '@/utils/path-security'
 import { type FitStubOptions, makeStagingDir, removeStub } from './fetch'
 
-// The native fitter only stats these files. Truncating an empty file creates a
-// sparse placeholder on APFS, so no model weights are fetched or copied.
+// Sparse APFS placeholders preserve catalog sizes without downloading weights.
 async function stageComponent(target: string, size: number): Promise<void> {
   await fs.mkdir(path.dirname(target), { recursive: true })
   const file = await fs.open(target, 'wx')
@@ -32,6 +31,10 @@ export async function stageCoremlFitBundle(
       if (options.signal?.aborted) throw new Error('fit cancelled')
       if (!Number.isSafeInteger(expectedSize) || expectedSize <= 0) throw new Error('invalid size')
       await stageComponent(joinWithinBase(directory, key), expectedSize)
+    }
+    if (bundle.kind === 'folder') {
+      // A contiguous prefix is indistinguishable from a complete export without the catalog.
+      await fs.writeFile(path.join(directory, '.coreml-bundle.json'), JSON.stringify(set))
     }
     return directory
   } catch {

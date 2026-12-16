@@ -507,7 +507,19 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
     const staged = resolved.artifacts['companionPath']!
     t.ok(path.isAbsolute(staged))
     const prefix = dir.replace(/\/$/, '') + '/'
-    for (const entry of weights.filter((w) => w.registryPath.startsWith(prefix))) {
+    const components = weights.filter((w) => w.registryPath.startsWith(prefix))
+    if (dir.endsWith('/')) {
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(staged, '.coreml-bundle.json'), 'utf8')
+      ) as {
+        files: { key: string; expectedSize: number }[]
+      }
+      const sizes = new Map(manifest.files.map((f) => [f.key, f.expectedSize]))
+      for (const entry of components) {
+        t.is(sizes.get(entry.registryPath.slice(prefix.length)), entry.expectedSize)
+      }
+    }
+    for (const entry of components) {
       const file = path.join(staged, entry.registryPath.slice(prefix.length))
       t.is(fs.statSync(file).size, entry.expectedSize)
     }
