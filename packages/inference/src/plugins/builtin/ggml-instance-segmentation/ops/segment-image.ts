@@ -7,8 +7,9 @@ import { getRequestRegistry } from '@/runtime/request-context'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { getModel } from '@/runtime/model-registry'
 import {
+  defaultMaxInstances,
+  segmentImageNativeResultSchema,
   segmentImageRequestSchema,
-  segmentImageResponseSchema,
   type SegmentImageRequest
 } from '@/schemas/instance-segmentation'
 import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
@@ -33,7 +34,7 @@ export async function segmentImage(request: SegmentImageRequest, context?: Plugi
     const result = await model.infer(Buffer.from(parsed.image, 'base64'), {
       ...(rawRgb !== undefined && { rawRgb }),
       ...(scoreThreshold !== undefined && { scoreThreshold }),
-      ...(maxInstances !== undefined && { maxInstances })
+      maxInstances: maxInstances ?? defaultMaxInstances
     })
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
     if (rawRgb && (result.width !== rawRgb.width || result.height !== rawRgb.height)) {
@@ -49,7 +50,7 @@ export async function segmentImage(request: SegmentImageRequest, context?: Plugi
       ...(native.weight_bytes !== undefined && { weightBytes: native.weight_bytes }),
       ...(native.compute_bytes !== undefined && { computeBytes: native.compute_bytes })
     }
-    const response = segmentImageResponseSchema.safeParse({
+    const response = segmentImageNativeResultSchema.safeParse({
       type: 'segmentImage',
       width: result.width,
       height: result.height,
@@ -57,12 +58,16 @@ export async function segmentImage(request: SegmentImageRequest, context?: Plugi
         classId,
         score,
         box: Array.from(box),
-        mask: typedArrayToBase64(mask, Buffer)
+        mask
       })),
       ...(hasDefinedValues(stats) && { stats })
     })
     if (!response.success) throw new InvalidResponseError('segmentImage', response.error)
-    return buildUnaryResult(response.data, nowMs() - started)
+    const instances = response.data.instances.map(({ mask, ...detection }) => ({
+      ...detection,
+      mask: typedArrayToBase64(mask, Buffer)
+    }))
+    return buildUnaryResult({ ...response.data, instances }, nowMs() - started)
   } catch (error) {
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId, {}, error)
     ctx.state = 'failed'

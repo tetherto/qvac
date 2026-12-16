@@ -27,6 +27,13 @@ const RULES: Rule[] = [
     client: true
   },
   {
+    match: ['instance-segmentation-default-backend'],
+    skip: {
+      reason: 'The desktop GPU runners check automatic selection with a second RTMDet load.',
+      platforms: ['mobile', 'electron', 'snap']
+    }
+  },
+  {
     match: /^image-embedding-/,
     skip: {
       reason:

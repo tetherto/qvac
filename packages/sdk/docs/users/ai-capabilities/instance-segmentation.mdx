@@ -12,7 +12,7 @@ Instance segmentation uses a **GGML** inference engine ([`@qvac/classification-g
 Pass one image to [`segmentImage()`](/sdk/reference/api#segmentimage):
 * `image`, a `Uint8Array` of JPEG, PNG, or packed 8-bit RGB bytes. For packed RGB, also pass `width`, `height`, and `channels: 3`. Images can have up to 2,073,600 pixels and up to 4,096 pixels on either side.
 * optionally `scoreThreshold`, the minimum confidence, between 0 and 1. Defaults to 0.05.
-* optionally `maxInstances`, the maximum number of detections, from 1 to 100. Defaults to 100.
+* optionally `maxInstances`, the maximum number of detections, from 1 to 100. Defaults to 40.
 
 `segmentImage()` returns `{ width, height, instances, stats }`. Two objects of the same class each get their own entry in `instances`, which holds:
 * `classId`, a zero-based index into the [80 COCO class names](https://github.com/open-mmlab/mmdetection/blob/cfd5d3a985b0249de009b67d04f37263e11cdf3d/mmdet/datasets/coco.py#L18-L31).
@@ -43,15 +43,17 @@ For models available as constants, see [SDK — Models](/sdk#models).
 
 * Device selection: `modelConfig.backend` takes an exact GGML device name, such as `CPU`, `CUDA0`, `Vulkan0`, or `MTL0`. If omitted, the addon selects a GPU, then CPU. `modelConfig.threads` accepts integers from 1 to 1024. The model runs on CPU, Metal, CUDA, or Vulkan.
 * Statistics: `stats` exposes `totalTime` in milliseconds, `weightBytes`, `computeBytes`, and `backendId`.
-* Reply size: lower `maxInstances` to bound mask latency, memory, and reply size. At 1920×1080, 100 masks can exceed the default 16 MiB worker reply limit on Kotlin and Swift. Reduce the limit or configure a larger frame size on the client.
+* At 1920×1080, 40 full-image masks take about 13.2 MiB in base64. A reply with 49 or more masks at that resolution exceeds the default 16 MiB frame limit on Kotlin and Swift. Lower `maxInstances` or increase the client's `maxFrameBytes` to avoid a failed call.
 * Memory check: [`assessModelFit()`](/sdk/reference/api#assessmodelfit) answers for a local or cached GGUF. The estimate uses a 1280×720 image and up to 100 masks. See [Assess model fit](/sdk/models/assess-model-fit).
 * Plugin: when bundling a plugin subset, include `@qvac/sdk/ggml-instance-segmentation/plugin` or `PLUGIN_INSTANCE_SEGMENTATION`. The default SDK worker includes it.
 
 ## Cancellation
 
+Each model runs one call at a time and queues up to eight more in arrival order. When the queue is full, the next call rejects with `RequestRejectedByPolicyError`.
+
 The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls.
 
-Cancelling a queued call removes it before inference. Cancelling an active call discards its result after the native work finishes.
+Cancelling a queued call removes it before inference. If you cancel an active call, the model finishes its native work before starting the next call. The SDK discards the result. In both cases the promise rejects with `InferenceCancelledError`.
 
 ## Example
 

@@ -1,6 +1,5 @@
 import { RtmDetIns, assessFit as classificationAssessFit } from '@qvac/classification-ggml'
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
-import { fitModelPath } from '@/model-fit/model-path'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   ADDON_CLASSIFICATION,
@@ -11,6 +10,7 @@ import {
   segmentImageRequestSchema,
   segmentImageResponseSchema
 } from '@/schemas/index'
+import { instanceSegmentationFitRequest } from './fit'
 import { segmentImage } from './ops/segment-image'
 
 export const instanceSegmentationPlugin = definePlugin({
@@ -18,16 +18,7 @@ export const instanceSegmentationPlugin = definePlugin({
   displayName: 'Instance segmentation (RTMDet-Ins-m)',
   addonPackage: ADDON_CLASSIFICATION,
   loadConfigSchema: instanceSegmentationConfigSchema,
-  fitRequest(load) {
-    const { backend, threads } = instanceSegmentationConfigSchema.parse(load.modelConfig ?? {})
-    return {
-      request: {
-        modelPath: load.modelPath && fitModelPath(load.modelPath),
-        ...(backend !== undefined && { backend }),
-        ...(threads !== undefined && { threads })
-      }
-    }
-  },
+  fitRequest: instanceSegmentationFitRequest,
   assessFit: classificationAssessFit,
   createModel(params) {
     const { backend, threads } = instanceSegmentationConfigSchema.parse(params.modelConfig ?? {})

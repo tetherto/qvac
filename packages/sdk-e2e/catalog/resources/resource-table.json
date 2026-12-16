@@ -175,6 +175,17 @@
       "threads": 4
     }
   },
+  "instance-segmentation-auto": {
+    "on": [
+      "desktop-macos",
+      "desktop-linux",
+      "desktop-windows"
+    ],
+    "constant": {
+      "$const": "RTMDET_INS_M_COCO_F16"
+    },
+    "type": "ggml-instance-segmentation"
+  },
   "image-embedding": {
     "on": [
       "desktop-macos",

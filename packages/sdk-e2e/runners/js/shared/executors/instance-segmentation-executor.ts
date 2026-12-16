@@ -11,20 +11,36 @@ export class InstanceSegmentationExecutor extends AbstractModelExecutor<
   protected handlers = {
     'instance-segmentation-elephant': this.elephant.bind(this),
     'instance-segmentation-high-threshold': this.highThreshold.bind(this),
-    'instance-segmentation-invalid-image': this.invalidImage.bind(this)
+    'instance-segmentation-invalid-image': this.invalidImage.bind(this),
+    'instance-segmentation-default-backend': this.defaultBackend.bind(this)
   }
 
   constructor(
     resources: ResourceManager,
-    private readonly readImage: (file: string) => Promise<Uint8Array<ArrayBuffer>>
+    private readonly readImage: (file: string) => Promise<Uint8Array<ArrayBuffer>>,
+    private readonly expectGpu = false
   ) {
     super(resources)
   }
 
-  private async segment(scoreThreshold: number) {
-    const modelId = await this.resources.ensureLoaded('instance-segmentation')
+  private async segment(scoreThreshold: number, dependency = 'instance-segmentation') {
+    const modelId = await this.resources.ensureLoaded(dependency)
     const image = await this.readImage('elephant.jpg')
     return segmentImage({ modelId, image, scoreThreshold })
+  }
+
+  private async defaultBackend(
+    { scoreThreshold }: { scoreThreshold: number },
+    expectation: Expectation
+  ): Promise<TestResult> {
+    const { instances, stats } = await this.segment(scoreThreshold, 'instance-segmentation-auto')
+    if (!instances.some((instance) => instance.classId === 20)) {
+      return { passed: false, output: 'The default backend missed the elephant' }
+    }
+    if (this.expectGpu && stats?.backendId === 0) {
+      return { passed: false, output: 'RTMDet selected CPU on a GPU runner' }
+    }
+    return ValidationHelpers.validate(stats?.backendId, expectation)
   }
 
   private async elephant(

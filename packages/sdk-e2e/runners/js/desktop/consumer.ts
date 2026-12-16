@@ -142,8 +142,10 @@ const stepBindings = createStepBindings(resources)
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
-    new InstanceSegmentationExecutor(resources, (file) =>
-      fs.promises.readFile(resolveTableAsset('images', file))
+    new InstanceSegmentationExecutor(
+      resources,
+      (file) => fs.promises.readFile(resolveTableAsset('images', file)),
+      process.env['CONFIG']?.endsWith('-gpu')
     ),
     new SpeakerAwareExecutor(resources),
     new DecisionExecutor(resources),

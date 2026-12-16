@@ -17,7 +17,11 @@ import {
 
 const maxSide = 4096
 const maxPixels = 1920 * 1080
+const pixelLimitMessage = `Image exceeds ${maxPixels} pixels`
+// RtmDetMasks.hpp allows 16 bytes per supported pixel for image data and metadata.
 const maxEncodedBytes = 16 * maxPixels
+// At 1080p, 40 base64 masks leave about 2.8 MiB in a 16 MiB worker reply.
+export const defaultMaxInstances = 40
 const maxInstances = 100
 const cocoClassCount = 80
 const side = z.number().int().min(1).max(maxSide)
@@ -41,14 +45,14 @@ const requestFields = {
     .min(1)
     .max(maxInstances)
     .optional()
-    .describe('Maximum number of detections. Defaults to 100.')
+    .describe(`Maximum number of detections. Defaults to ${defaultMaxInstances}.`)
 }
 
 function validateImage(input: RawRgbDimensions, bytes: number, ctx: z.RefinementCtx) {
   validateRawRgbDimensions(input, ctx)
   const expected = rawRgbByteLength(input)
   if (expected !== undefined && expected > maxPixels * 3) {
-    ctx.addIssue({ code: 'custom', path: ['width'], message: 'Image exceeds 2,073,600 pixels' })
+    ctx.addIssue({ code: 'custom', path: ['width'], message: pixelLimitMessage })
   }
   if (bytes > maxEncodedBytes || (expected !== undefined && bytes !== expected)) {
     ctx.addIssue({
@@ -94,44 +98,62 @@ const segmentedInstanceSchema = z.object({
   box: z
     .array(coordinate)
     .length(4)
-    .describe('Left, top, right, and bottom in the original image, in pixels.'),
-  mask: base64String().describe(
-    'Full-image mask bytes packed row-major, least-significant bit first.'
-  )
+    .describe('Left, top, right, and bottom in the original image, in pixels.')
 })
 
-export const segmentImageResponseSchema = z
-  .object({
+function validateMasks(
+  result: {
+    width: number
+    height: number
+    instances: { box: number[]; mask: string | Uint8Array }[]
+  },
+  ctx: z.RefinementCtx
+) {
+  const { width, height, instances } = result
+  const pixels = width * height
+  if (pixels > maxPixels) {
+    ctx.addIssue({ code: 'custom', path: ['width'], message: pixelLimitMessage })
+  }
+  const maskBytes = Math.ceil(pixels / 8)
+  for (const [index, { box, mask }] of instances.entries()) {
+    const length = typeof mask === 'string' ? base64ByteLength(mask) : mask.byteLength
+    if (length !== maskBytes) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['instances', index, 'mask'],
+        message: 'Mask must contain one packed bit per image pixel'
+      })
+    }
+    const [left, top, right, bottom] = box as [number, number, number, number]
+    if (left > right || top > bottom || right > width || bottom > height) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['instances', index, 'box'],
+        message: 'Box must be ordered and lie inside the image'
+      })
+    }
+  }
+}
+
+function responseWithMask<T extends z.ZodType<string | Uint8Array>>(mask: T) {
+  return z.object({
     type: z.literal('segmentImage'),
     width: side,
     height: side,
-    instances: z.array(segmentedInstanceSchema).max(maxInstances),
+    instances: z.array(segmentedInstanceSchema.extend({ mask })).max(maxInstances),
     stats: instanceSegmentationStatsSchema.optional()
   })
-  .superRefine(({ width, height, instances }, ctx) => {
-    const pixels = width * height
-    if (pixels > maxPixels) {
-      ctx.addIssue({ code: 'custom', path: ['width'], message: 'Image exceeds 2,073,600 pixels' })
-    }
-    const maskBytes = Math.ceil(pixels / 8)
-    for (const [index, { box, mask }] of instances.entries()) {
-      if (base64ByteLength(mask) !== maskBytes) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['instances', index, 'mask'],
-          message: 'Mask must contain one packed bit per image pixel'
-        })
-      }
-      const [left, top, right, bottom] = box as [number, number, number, number]
-      if (left > right || top > bottom || right > width || bottom > height) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['instances', index, 'box'],
-          message: 'Box must be ordered and lie inside the image'
-        })
-      }
-    }
-  })
+}
+
+export const segmentImageResponseSchema = responseWithMask(
+  base64String().describe('Full-image mask bytes packed row-major, least-significant bit first.')
+).superRefine(validateMasks)
+
+// Check native masks before encoding. The RPC transport validates base64 on the wire.
+export const segmentImageNativeResultSchema = responseWithMask(
+  z.instanceof(Uint8Array)
+).superRefine(validateMasks)
+export const segmentImageMetadataSchema = responseWithMask(z.string()).superRefine(validateMasks)
 
 export type InstanceSegmentationConfig = z.infer<typeof instanceSegmentationConfigSchema>
 export type InstanceSegmentationStats = z.infer<typeof instanceSegmentationStatsSchema>

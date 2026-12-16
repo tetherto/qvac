@@ -25,5 +25,12 @@ export const instanceSegmentationTests: TestDefinition[] = [
     params: {},
     expectation: { validation: 'throws-error', errorContains: 'JPEG/PNG' },
     metadata
+  },
+  {
+    testId: 'instance-segmentation-default-backend',
+    params: { scoreThreshold: 0.5 },
+    // RTMDet reports CPU 0, Metal 1, CUDA 2 or Vulkan 3.
+    expectation: { validation: 'numeric-range', min: 0, max: 3 },
+    metadata: { ...metadata, dependency: 'instance-segmentation-auto' }
   }
 ]

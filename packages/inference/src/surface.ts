@@ -110,6 +110,7 @@ export {
   encodeSegmentImageRequest,
   instanceSegmentationConfigSchema,
   segmentImageClientParamsSchema,
+  segmentImageMetadataSchema,
   segmentImageResponseSchema,
   type InstanceSegmentationConfig,
   type InstanceSegmentationResult,

@@ -159,6 +159,7 @@ function installDefaultPolicies(r: RequestRegistry): void {
     maxQueueDepthPerModel: 8
   })
   // The segmentation addon runs one inference at a time per model.
+  // Eight queued base64 inputs hold up to 354 MB, or 66 MB for 1080p RGB.
   r.policy({
     kind: 'instanceSegmentation',
     maxConcurrentPerModel: 1,

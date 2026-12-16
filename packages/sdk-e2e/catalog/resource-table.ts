@@ -115,11 +115,18 @@ export const RESOURCE_TABLE: ResourceTable = {
     configOn: { 'mobile-android': { flashAttention: 'off' } }
   },
 
+  // Keep the elephant score and box checks on the CPU used to measure them.
   'instance-segmentation': {
     on: ['desktop-macos', 'desktop-linux', 'desktop-windows', 'mobile', 'electron', 'snap'],
     constant: { $const: 'RTMDET_INS_M_COCO_F16' },
     type: 'ggml-instance-segmentation',
     config: { backend: 'CPU', threads: 4 }
+  },
+
+  'instance-segmentation-auto': {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows'],
+    constant: { $const: 'RTMDET_INS_M_COCO_F16' },
+    type: 'ggml-instance-segmentation'
   },
 
   'image-embedding': {
