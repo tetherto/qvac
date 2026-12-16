@@ -965,6 +965,32 @@ TEST_F(WhisperModelTest, ModelLoadAndUnload) {
   // Test unload
   model.unload();
   EXPECT_FALSE(model.isLoaded());
+
+  // unloadWeights must release a reloaded model the same way
+  model.load();
+  EXPECT_TRUE(model.isLoaded());
+  model.unloadWeights();
+  EXPECT_FALSE(model.isLoaded());
+}
+
+TEST_F(WhisperModelTest, ProcessWithCallbackSkipsEmptyInputAndFiresOnAudio) {
+  if (!hasValidModelPath()) {
+    GTEST_SKIP()
+        << "Skipping: whisper model file not available for process test";
+  }
+  WhisperModel model(createTestConfig());
+  model.load();
+
+  int callbackCalls = 0;
+  const auto callback = [&callbackCalls](const std::vector<Transcript>&) {
+    ++callbackCalls;
+  };
+
+  model.process(std::vector<float>{}, callback);
+  EXPECT_EQ(callbackCalls, 0);
+
+  model.process(std::vector<float>(16000, 0.0F), callback);
+  EXPECT_EQ(callbackCalls, 1);
 }
 
 TEST_F(WhisperModelTest, ModelReset) {
