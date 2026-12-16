@@ -6,7 +6,10 @@
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
-  "exports": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./cli": "./dist/cli/run.js"
+  },
   "bin": {
     "qvac-sdk": "./dist/index.js"
   },

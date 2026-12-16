@@ -84,7 +84,8 @@ export const chatMessage = z
         })
       )
       .optional(),
-    tool_call_id: z.string().optional()
+    tool_call_id: z.string().optional(),
+    reasoning_content: z.string().nullish()
   })
   .passthrough()
 

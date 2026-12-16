@@ -63,6 +63,12 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Fixed
 
+- Whisper `no_timestamps` no longer drops text from audio longer than 30 s.
+  It now only omits the times from the output (segment `start` and `end` are
+  `0`, and caption mode adds no `<|start|>`/`<|end|>` tags); before, it
+  switched whisper.cpp into its no-timestamp decoding mode, which skips the
+  rest of a 30 s window whenever the decoder ends early, and reported negative
+  segment start times.
 - Parakeet streaming segments now carry an `id` that numbers them from 0 in
   emission order within each streaming session, partials included, on both
   the duplex (`createStreamingSession`) and `streaming: true` paths;
