@@ -35,7 +35,7 @@ export const llmConfigBaseSchema = z.strictObject({
     .number()
     .optional()
     .describe(
-      "Context window size in tokens; `0` uses the model's trained context length, which auto-fit can lower to fit memory. With `parallel >= 2` the slots share this context, so each slot gets a `parallel`-th of it. Default 1024."
+      "Context window size in tokens; `0` uses the model's trained context length, shortened down to `fitCtx` when it does not fit in memory. With `parallel >= 2` the slots share this context, so each slot gets a `parallel`-th of it. Default 1024."
     ),
   temperature: z
     .number()
@@ -393,7 +393,9 @@ export const llmConfigBaseSchema = z.strictObject({
     .int()
     .min(0)
     .optional()
-    .describe('Smallest context size `fit` may settle on. Default 4096.'),
+    .describe(
+      'Smallest context a `ctxSize: 0` load is shortened to when the trained context does not fit. Default 4096.'
+    ),
   openclCacheDir: z
     .string()
     .optional()
