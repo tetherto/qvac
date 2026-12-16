@@ -17,7 +17,8 @@ const {
 
 test(
   'Multiple consecutive transcriptions should work without errors',
-  { timeout: 300000, skip: NO_GPU },
+  // Mobile is covered by mobile-perf-tiny-cpu.
+  { timeout: 300000, skip: isMobile || NO_GPU },
   async (t) => {
     const numTranscriptions = 3
 

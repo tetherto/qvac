@@ -21,7 +21,7 @@ const {
   bytesToMb,
   buildMemorySummary,
   RECLAIM_SETTLE_MS
-} = require('./parakeet-memory-usage.js')
+} = require('./memory-usage.js')
 
 const platform = detectPlatform()
 const { samplesDir } = getTestPaths()
