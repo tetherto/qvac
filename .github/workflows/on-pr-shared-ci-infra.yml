@@ -28,6 +28,9 @@ on:
       - ".github/scripts/test/devicefarm-slot-wait.test.mjs"
       - ".github/scripts/devicefarm-schedule-unmetered.mjs"
       - ".github/scripts/test/devicefarm-schedule-unmetered.test.mjs"
+      - ".github/scripts/speech-bench-presign.mjs"
+      - ".github/scripts/test/speech-bench-presign.test.mjs"
+      - ".github/workflows/speech-benchmark-mobile.yml"
       - ".github/workflows/_mobile.yml"
       - ".github/actions/sdk-e2e-model-cache/**"
       - "scripts/perf-report/**"
@@ -90,6 +93,8 @@ jobs:
         run: node --test .github/scripts/test/devicefarm-slot-wait.test.mjs
       - name: Run Device Farm unmetered scheduling unit tests
         run: node --test .github/scripts/test/devicefarm-schedule-unmetered.test.mjs
+      - name: Run speech benchmark model presign unit tests
+        run: node --test .github/scripts/test/speech-bench-presign.test.mjs
       - name: Run SDK e2e model cache action unit tests
         run: node --test .github/actions/sdk-e2e-model-cache/test/*.test.mjs
       # The runner executes the committed dist/, not src/.

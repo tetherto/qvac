@@ -494,10 +494,34 @@ gh workflow run sdk-e2e.yml --ref <branch> -f languages=kotlin -f platforms=andr
 gh workflow run sdk-e2e.yml --ref <branch> -f languages=swift -f platforms=ios
 ```
 
+## The fabric speech benchmark
+
+`speech-benchmark-mobile.yml` runs the weekly fabric speech benchmark on phones. It is
+not a package workflow: the benchmark, its phone list (`devices.json`) and its model
+families live in `qvac-fabric-llm.cpp` under
+`engines/speech/scripts/benchmarks/mobile-weekly`, and the workflow runs here because
+the Device Farm project, the AWS role and the model bucket are this repository's.
+
+- A lab machine dispatches it once a week with that tree's `trigger.sh`, waits, and
+  keeps the `speech-bench-mobile-results` artifact. It can also be dispatched by hand.
+- `fabric_ref` is the fabric commit to benchmark. Its code builds the bundle in jobs
+  that hold no secrets; the jobs that hold the AWS credentials run only this
+  repository's scripts and upload the bundle as files.
+- Each phone's families are packed into Device Farm runs by their timeouts
+  (`shard_minutes`), one run per matrix leg, scheduled `UNMETERED` first like the
+  mobile tests.
+- Runs go to `AWS_DEVICE_FARM_PROJECT_ARN_SPEECH_BENCH` when that secret exists, else
+  to the speech addons' project.
+
+```bash
+gh workflow run speech-benchmark-mobile.yml --ref main \
+  -f fabric_ref=temp-12429 -f devices=galaxy-s25 -f families=parakeet-tdt -f quick=true
+```
+
 ## PRs and Merge Guard
 
 - No pull request workflow starts Device Farm. Mobile runs only by dispatch, from
-  `mobile-tests.yml` or `benchmarks.yml`.
+  `mobile-tests.yml`, `benchmarks.yml` or `speech-benchmark-mobile.yml`.
 - Mobile status is not part of the Merge Guard: it is not a required (or
   optional-but-reported) check, so a mobile run can never block a merge.
 - The **`run-mobile-addon-tests` label** starts no mobile suite. See
