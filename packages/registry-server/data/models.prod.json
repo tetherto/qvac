@@ -12869,5 +12869,115 @@
     "tags": ["instance-segmentation", "object-detection", "rtmdet", "coco"],
     "notes": "Converted to FP16 GGUF from the LibreYOLO repack of OpenMMLab's COCO checkpoint. Load the GGUF using RtmDetIns from @qvac/classification-ggml.",
     "link": "https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/85835b317ef5a84e574b0fc0bce3e9bb11880f84/cohere-transcribe-2.0-Q4_K_M.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Q4_K_M decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "2B",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/85835b317ef5a84e574b0fc0bce3e9bb11880f84/cohere-transcribe-2.0-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Q8_0 decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "2B",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/85835b317ef5a84e574b0fc0bce3e9bb11880f84/cohere-transcribe-2.0-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 BF16 decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "2B",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/85835b317ef5a84e574b0fc0bce3e9bb11880f84/mmproj-cohere-transcribe-2.0-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Q8_0 audio encoder and projector",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "2B",
+    "tags": ["transcription", "cohere", "gguf", "encoder", "mmproj"],
+    "notes": "Use with a decoder GGUF for the same Cohere Transcribe model size.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/85835b317ef5a84e574b0fc0bce3e9bb11880f84/mmproj-cohere-transcribe-2.0-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 BF16 audio encoder and projector",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "2B",
+    "tags": ["transcription", "cohere", "gguf", "encoder", "mmproj"],
+    "notes": "Use with a decoder GGUF for the same Cohere Transcribe model size.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Nano Q4_K_M decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "450M",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58/cohere-transcribe-2.0-nano-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Nano Q8_0 decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "450M",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58/cohere-transcribe-2.0-nano-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Nano BF16 decoder for multilingual speech transcription",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "450M",
+    "tags": ["transcription", "cohere", "gguf", "decoder"],
+    "notes": "Pair with the BF16 or Q8_0 mmproj for this model size. Requires llama.cpp Cohere ASR v2 support (PR #34034). The GGUF conversion omits word-level timestamps and forced alignment.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Nano Q8_0 audio encoder and projector",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "450M",
+    "tags": ["transcription", "cohere", "gguf", "encoder", "mmproj"],
+    "notes": "Use with a decoder GGUF for the same Cohere Transcribe model size.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/5f9f904d20e6f5184dbf8458400d4782dc272b58/mmproj-cohere-transcribe-2.0-nano-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Cohere Transcribe 2.0 Nano BF16 audio encoder and projector",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "450M",
+    "tags": ["transcription", "cohere", "gguf", "encoder", "mmproj"],
+    "notes": "Use with a decoder GGUF for the same Cohere Transcribe model size.",
+    "link": "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF"
   }
 ]
