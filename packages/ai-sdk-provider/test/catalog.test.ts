@@ -77,7 +77,7 @@ test('a friendly id for a multi-file model resolves to its first shard', () => {
   assert.equal(resolveModelConstant('deepseek-v4-flash'), 'DEEPSEEK_V4_304B_INST_UD_IQ2_M_SHARD')
   assert.equal(
     resolveModelConstant('deepseek-v4.1-flash'),
-    'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD'
+    'DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD'
   )
 })
 
