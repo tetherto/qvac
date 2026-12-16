@@ -85,10 +85,11 @@ test(
   { timeout: TEST_CONSTANTS.timeout, skip: !gpuAvailable },
   async (t) => {
     const { inference, logs } = await loadVlm(t, 'gpu', 'true')
+    // Native logs reach JS asynchronously; check them after the run.
+    await assertDescribesImage(t, inference, '[GPU][mmproj=gpu]')
     const decision = projectorDecision(t, logs)
     t.is(decision?.onCpu, false, 'projector should be offloaded from the CPU')
     t.is(decision?.reason, 'mmproj-use-gpu override', 'placement should come from the override')
-    await assertDescribesImage(t, inference, '[GPU][mmproj=gpu]')
   }
 )
 
@@ -97,10 +98,11 @@ test(
   { timeout: TEST_CONSTANTS.timeout, skip: !gpuAvailable },
   async (t) => {
     const { inference, logs } = await loadVlm(t, 'gpu', 'false')
+    // Native logs reach JS asynchronously; check them after the run.
+    await assertDescribesImage(t, inference, '[GPU][mmproj=cpu]')
     const decision = projectorDecision(t, logs)
     t.is(decision?.onCpu, true, 'projector should be placed on the CPU')
     t.is(decision?.reason, 'mmproj-use-gpu override', 'placement should come from the override')
-    await assertDescribesImage(t, inference, '[GPU][mmproj=cpu]')
   }
 )
 
@@ -113,6 +115,8 @@ test(
   { timeout: TEST_CONSTANTS.timeout },
   async (t) => {
     const { inference, logs } = await loadVlm(t, 'cpu', 'true')
+    // Native logs reach JS asynchronously; check them after the run.
+    await assertDescribesImage(t, inference, '[CPU][mmproj=cpu]')
     t.ok(
       logs.some((l) => l.includes(NO_GPU_WARNING)),
       'addon should warn that mmproj-use-gpu was ignored and the projector stays on CPU'
@@ -121,7 +125,6 @@ test(
       logs.some((l) => PROJECTOR_RE.test(l) && l.includes('backend: GPU')),
       'projector should not be placed on a GPU'
     )
-    await assertDescribesImage(t, inference, '[CPU][mmproj=cpu]')
   }
 )
 
@@ -137,6 +140,8 @@ test(
     t.teardown(() => spec.release())
 
     const { inference } = await setupMultimodalInference(t, 'gpu')
+    // Native logs reach JS asynchronously; check them after the run.
+    await assertDescribesImage(t, inference, '[GPU][mmproj=auto]')
     const decision = projectorDecision(t, spec.logs)
     if (decision) {
       t.ok(
@@ -146,6 +151,5 @@ test(
       const expectCpu = !AUTO_GPU_REASONS.includes(decision.reason)
       t.is(decision.onCpu, expectCpu, `projector placement should match ${decision.reason}`)
     }
-    await assertDescribesImage(t, inference, '[GPU][mmproj=auto]')
   }
 )
