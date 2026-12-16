@@ -10,6 +10,11 @@
 
 </div>
 
+Diffusion uses the shared `@qvac/fabric` runtime for tensor operations and CPU/GPU
+backends. Legacy per-model `backendsDir` settings are ignored; Fabric owns backend
+discovery. See [diffusion build requirements](packages/diffusion-cpp/README.md).
+
+
 <p align="center">
   <a href="https://qvac.tether.io">Website</a> &nbsp;•&nbsp;
   <a href="https://docs.qvac.tether.io">Docs</a>
@@ -228,7 +233,7 @@ cd qvac-server
       "my-llm": {
         "model": "QWEN3_600M_INST_Q4",
         "default": true,
-        "config": { "ctx_size": 8192 }
+        "config": { "ctxSize": 8192 }
       }
     }
   }
@@ -317,6 +322,10 @@ Explore and use QVAC:
 We welcome contributions! Feel free to open a pull request, report bugs, or share ideas through issues.
 
 See [CONTRIBUTING](./CONTRIBUTING.md) for details.
+
+To talk to Fabric's speech-to-speech pipeline through JavaScript, see the
+[experimental ASR microphone demo](packages/asr-ggml/README.md#talk-through-the-javascript-binding),
+which documents the matching Fabric build, desktop event stream, and recording options.
 
 ## Banners and badges
 

@@ -102,6 +102,9 @@ public struct QvacSpeechResult: Sendable {
     public let text: String?
     /// `.cancelled` when the synthesis was cancelled, and `samples` then holds what it made before that.
     public let stopReason: TextToSpeechResponseStopReason?
+    /// The speech tokens of models that report them, such as CosyVoice3, in
+    /// the order the frames carried them. Nil when the model reports none.
+    public let speechTokenIds: [Int]?
     public let stats: TextToSpeechResponseStats?
 }
 
@@ -162,6 +165,7 @@ public struct QvacSpeech: Sendable {
         var sentences: [String] = []
         var text: String?
         var stopReason: TextToSpeechResponseStopReason?
+        var speechTokenIds: [Int]?
         var stats: TextToSpeechResponseStats?
         let responses: AsyncThrowingStream<TextToSpeechResponse, Error> = client.streamTyped(request, map: { $0 })
         for try await response in responses {
@@ -170,12 +174,13 @@ public struct QvacSpeech: Sendable {
             if let sentence = response.sentenceChunk { sentences.append(sentence) }
             if let frameText = response.text { text = frameText }
             if let frameStopReason = response.stopReason { stopReason = frameStopReason }
+            if let frameTokens = response.speechTokenIds { speechTokenIds = (speechTokenIds ?? []) + frameTokens }
             if let frameStats = response.stats { stats = frameStats }
         }
         try Task.checkCancellation()
         return QvacSpeechResult(
             samples: samples, sampleRate: sampleRate, sentenceChunks: sentences, text: text, stopReason: stopReason,
-            stats: stats)
+            speechTokenIds: speechTokenIds, stats: stats)
     }
 }
 
@@ -275,12 +280,7 @@ private struct Transcript {
 
     mutating func add(_ piece: String?, _ segment: (any TranscriptSegment)?, _ frameStats: TranscribeResponseStats?) {
         if let piece { text = replacesText ? piece : text + piece }
-        if let segment {
-            segments.append(
-                QvacTranscriptionSegment(
-                    text: segment.text, startMs: segment.startMs, endMs: segment.endMs, append: segment.append,
-                    id: segment.id, windowStartTimestep: segment.windowStartTimestep))
-        }
+        if let segment { segments.append(QvacTranscriptionSegment(segment)) }
         if let frameStats { stats = frameStats }
     }
 

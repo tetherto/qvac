@@ -124,6 +124,8 @@ export {
   createProfilingMeta,
   createProfilingDisabledMeta,
   injectProfilingMetaIntoObject,
+  readRequestProfilingMeta,
+  attachRequestProfilingMeta,
   extractProfilingMeta,
   stripProfilingMeta
 } from '@/profiling/envelope'

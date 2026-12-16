@@ -5,21 +5,21 @@ import { sessionScopedRequestSchema } from '@/schemas/request-base'
 
 export const deleteCacheRequestSchema = z.union([
   z
-    .object({
+    .strictObject({
       type: z.literal('deleteCache'),
       all: z.literal(true)
     })
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'DeleteCacheAllRequest' }),
   z
-    .object({
+    .strictObject({
       type: z.literal('deleteCache'),
       auto: z.literal(true)
     })
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'DeleteCacheAutoRequest' }),
   z
-    .object({
+    .strictObject({
       type: z.literal('deleteCache'),
       kvCacheKey: z.string(),
       modelId: z.string().optional()
@@ -27,7 +27,7 @@ export const deleteCacheRequestSchema = z.union([
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'DeleteCacheKvEntryRequest' }),
   z
-    .object({
+    .strictObject({
       type: z.literal('deleteCache'),
       modelSrc: z
         .string()
@@ -54,11 +54,11 @@ const cleanupStorageRequestBase = {
 
 export const cleanupStorageRequestSchema = z.union([
   z
-    .object({ ...cleanupStorageRequestBase, action: z.literal('list') })
+    .strictObject({ ...cleanupStorageRequestBase, action: z.literal('list') })
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'CleanupStorageListRequest' }),
   z
-    .object({
+    .strictObject({
       ...cleanupStorageRequestBase,
       action: z.literal('removeApp'),
       appName: z.string().min(1).describe('The app whose links and stores to remove'),
@@ -67,7 +67,7 @@ export const cleanupStorageRequestSchema = z.union([
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'CleanupStorageRemoveAppRequest' }),
   z
-    .object({
+    .strictObject({
       ...cleanupStorageRequestBase,
       action: z.literal('removeModel'),
       model: z
@@ -84,7 +84,7 @@ export const cleanupStorageRequestSchema = z.union([
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'CleanupStorageRemoveModelRequest' }),
   z
-    .object({ ...cleanupStorageRequestBase, action: z.literal('removePartials') })
+    .strictObject({ ...cleanupStorageRequestBase, action: z.literal('removePartials') })
     .extend(sessionScopedRequestSchema.shape)
     .meta({ title: 'CleanupStorageRemovePartialsRequest' })
 ])
@@ -148,7 +148,7 @@ export const unloadModelParamsSchema = z.object({
 })
 
 export const unloadModelRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('unloadModel'),
     modelId: z.string(),
     clearStorage: z.boolean().default(false)

@@ -29,6 +29,7 @@ export { diffusion, type DiffusionProgressTick } from '@/api/diffusion'
 export { audioGen, audioEdit, audioUnderstand } from '@/api/audio-gen'
 export { classify } from '@/api/classify'
 export { estimateDisparity } from '@/api/estimate-disparity'
+export { estimateObjectPose } from '@/api/estimate-object-pose'
 export { video, type VideoProgressTick } from '@/api/video'
 export { upscale } from '@/api/upscale'
 export { worldCreateScene, worldStep } from '@/api/world'
@@ -54,7 +55,14 @@ export {
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
-export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from '@/api/vla-helpers'
+export {
+  vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
+  vlaPadState,
+  VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE
+} from '@/api/vla-helpers'
 export { startRpcServer, stopRpcServer, discoverRpcServers } from './rpc-server'
 
 export { decide } from '@/api/decide'

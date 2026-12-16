@@ -1,8 +1,8 @@
-import { QVACRegistryClient } from '@qvac/registry-client'
+import { QVACRegistryClient, type QVACModelEntry } from '@qvac/registry-client'
 
 import { DEFAULT_REGISTRY_CORE_KEY } from './schemas.ts'
 import { groupCompanionSets } from './companions.ts'
-import { processRegistryModel } from './processing.ts'
+import { processRegistryModel, UnknownRegistryEngineError } from './processing.ts'
 import { groupShardedModels } from './shards.ts'
 import type { CollectOptions, ProcessedModel } from './types.ts'
 
@@ -23,10 +23,7 @@ export async function collectModels(options: CollectOptions = {}): Promise<Proce
 
     console.log(`📦 Found ${registryModels.length} entries in registry`)
 
-    for (const registryModel of registryModels) {
-      const processed = processRegistryModel(registryModel)
-      if (processed) models.push(processed)
-    }
+    models.push(...processRegistryModels(registryModels))
   } finally {
     await client.close()
   }
@@ -40,6 +37,36 @@ export async function collectModels(options: CollectOptions = {}): Promise<Proce
   }
 
   return deduplicateModels(withCompanions, showDuplicates)
+}
+
+/**
+ * Processes every registry row and fails once, naming every row whose engine
+ * did not resolve, so one run shows everything the engine mirror is missing.
+ */
+export function processRegistryModels(registryModels: readonly QVACModelEntry[]): ProcessedModel[] {
+  const models: ProcessedModel[] = []
+  const unknown: UnknownRegistryEngineError[] = []
+
+  for (const registryModel of registryModels) {
+    try {
+      const processed = processRegistryModel(registryModel)
+      if (processed) models.push(processed)
+    } catch (error) {
+      if (!(error instanceof UnknownRegistryEngineError)) throw error
+      unknown.push(error)
+    }
+  }
+
+  if (unknown.length > 0) {
+    throw new Error(
+      `${unknown.length} registry row(s) have an engine models/update-models/schemas.ts ` +
+        `does not resolve. Mirror the engine from @qvac/inference ` +
+        `(src/schemas/registry.ts and engine-addon-map.ts), then re-run:\n` +
+        unknown.map((error) => `  - ${error.message}`).join('\n')
+    )
+  }
+
+  return models
 }
 
 export function deduplicateModels(

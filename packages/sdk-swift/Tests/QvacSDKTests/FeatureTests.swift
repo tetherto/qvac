@@ -98,6 +98,22 @@ import Testing
         #expect(result.stopReason == .completed)
     }
 
+    @Test func joinsTheSpeechTokensOfEveryFrame() async throws {
+        let frames = [
+            #"{"type":"textToSpeech","buffer":[1],"done":false,"speechTokenIds":[4,5]}"#,
+            #"{"type":"textToSpeech","buffer":[2],"done":false}"#,
+            #"{"type":"textToSpeech","buffer":[],"done":true,"speechTokenIds":[6]}"#,
+        ]
+        let silent = [#"{"type":"textToSpeech","buffer":[3],"done":true}"#]
+        let client = QvacClient(transport: FakeTransport(replies: [frames, silent]))
+
+        let spoken = try await client.speech.synthesize(modelId: "t1", text: "Hello.")
+        let plain = try await client.speech.synthesize(modelId: "t1", text: "Hello.")
+
+        #expect(spoken.speechTokenIds == [4, 5, 6])
+        #expect(plain.speechTokenIds == nil)
+    }
+
     @Test func reportsACancelledSynthesisWithWhatItMade() async throws {
         let frames = [
             #"{"type":"textToSpeech","buffer":[5],"done":false}"#,
@@ -113,7 +129,8 @@ import Testing
 
     @Test func givesSpeechAsAMonoFloatBuffer() throws {
         let result = QvacSpeechResult(
-            samples: [16384, -32768], sampleRate: 24000, sentenceChunks: [], text: nil, stopReason: nil, stats: nil)
+            samples: [16384, -32768], sampleRate: 24000, sentenceChunks: [], text: nil, stopReason: nil,
+            speechTokenIds: nil, stats: nil)
 
         let buffer = try #require(result.pcmBuffer())
 

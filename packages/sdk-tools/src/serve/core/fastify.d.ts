@@ -15,6 +15,11 @@ declare module 'fastify' {
     sseSentinel?: boolean
     /** Answers `403 admin_disabled` unless the server was started with `--enable-admin`. */
     admin?: boolean
+    /**
+     * Refuses a browser `Origin` outside the CORS allowlist on every method. Set it on a GET
+     * route that loads a model or starts work, since a cross-site page can send a GET freely.
+     */
+    checkOrigin?: boolean
     /** Still served while the runtime is suspended. */
     allowWhileSuspended?: boolean
   }
