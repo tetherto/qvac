@@ -56,6 +56,8 @@ const MODELS = {
 // prestage generator builds a separate public-HuggingFace manifest and retains
 // the device-side network fallback used by the whisper parent lane.
 const TEST_MODELS = {
+  // Model-free, but its unreadable-model case reaches the native MOSS fit code.
+  runMossFitTest: [],
   runParakeetAccuracyMultilangTest: [MODELS.tdtQ4],
   runParakeetAddonMultimodelTest: [
     MODELS.ctcQ4,

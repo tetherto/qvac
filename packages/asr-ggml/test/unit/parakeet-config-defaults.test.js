@@ -71,5 +71,6 @@ test('unknown parakeetConfig keys are rejected at construction', (t) => {
       ASRGgml.ERR_CODES.INVALID_CONFIG,
       'Unknown parakeetConfig key rejects with INVALID_CONFIG'
     )
+    t.ok(error.message.includes('notARealKey'), 'message names the rejected key')
   }
 })

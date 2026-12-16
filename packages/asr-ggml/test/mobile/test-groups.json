@@ -13,6 +13,7 @@
       "runMobilePerfTinyGpuTest"
     ],
     "parakeet-perf": [
+      "runMossFitTest",
       "runParakeetAccuracyMultilangTest",
       "runParakeetAddonMultimodelTest",
       "runParakeetColdStartTimingTest",
@@ -51,6 +52,7 @@
       "runMobilePerfTinyGpuTest"
     ],
     "parakeet-perf": [
+      "runMossFitTest",
       "runParakeetAccuracyMultilangTest",
       "runParakeetAddonMultimodelTest",
       "runParakeetColdStartTimingTest",
@@ -79,8 +81,7 @@
   "excluded": {
     "runAudioCtxChunkingTest": "Every test is skip: isMobile.",
     "runLiveStreamSimulationTest": "Every test is skip: isMobile.",
-    "runLongESTest": "LastQuestion_long_ES.raw is not in test/mobile/testAssets, so on a device it could only t.pass.",
-    "runMossFitTest": "Model-free JS argument checks; desktop covers them.",
+    "runLongESTest": "LastQuestion_long_ES.raw is not in test/mobile/testAssets, so a device has no audio to run; the desktop whisper lane covers it.",
     "runMultipleTranscriptionsTest": "Same tiny model, sample.raw and 3 runs as runMobilePerfTinyCpuTest, which also checks stats.",
     "runMossTranscribeTest": "Needs QVAC_TEST_MOSS_TRANSCRIBE_GGUF; MOSS-Transcribe models are not in the mobile model manifest, so on a device it could only skip.",
     "runParakeetNemotronTest": "Needs QVAC_TEST_GGUF_NEMOTRON; Nemotron models are not in the mobile model manifest, so on a device it could only skip.",
