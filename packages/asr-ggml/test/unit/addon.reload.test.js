@@ -187,4 +187,19 @@ test('Reload method maintains addon state correctly', async (t) => {
   await addon.activate()
   status = await addon.status()
   t.ok(status === 'listening', 'Status should be listening after activation')
+
+  // A second cycle on the same instance must behave like the first
+  await addon.reload({
+    ...newConfig,
+    whisperConfig: { language: 'es', temperature: 0.5 }
+  })
+  status = await addon.status()
+  t.ok(
+    status === 'idle' || status === 'loading',
+    'Status should be idle or loading after second reload'
+  )
+
+  await addon.activate()
+  status = await addon.status()
+  t.ok(status === 'listening', 'Status should be listening after second activation')
 })
