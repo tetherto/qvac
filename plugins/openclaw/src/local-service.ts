@@ -122,7 +122,7 @@ export interface ResolvedQvacServe {
 }
 
 // The old default, saved bare or as the path `which qvac` gave. `@qvac/cli`
-// drops `serve`, so any `qvac` binary means the bundled serve.
+// only forwards a deprecated `serve`, so any `qvac` means the bundled serve.
 function isLegacyQvacCommand(qvacCommand: string): boolean {
   const base = qvacCommand.split(/[\\/]/).pop() ?? ''
   return /^qvac(\.(cmd|exe|ps1))?$/i.test(base)
@@ -399,7 +399,7 @@ function startServe(options: LocalServiceOptions, fingerprint: string): RunningS
   return entry
 }
 
-// Starts `qvac serve` on a port only it can report, and hands back the URL the
+// Starts `qvac-sdk serve` on a port only it can report, and hands back the URL the
 // key may be sent to. A serve this process already started is reused while its
 // launch options stay the same.
 export function ensureQvacServe(options: LocalServiceOptions): Promise<VerifiedQvacServe> {

@@ -20,7 +20,7 @@ import {
   ServeStartTimeoutError
 } from './errors.js'
 
-// Low-level lifecycle of a single `qvac serve --openai` child: resolve the
+// Low-level lifecycle of a single `qvac-sdk serve --openai` child: resolve the
 // command, spawn, learn its port, wait until healthy, and stop. Deliberately
 // free of any registry/process-handler coupling — the detached runner owns
 // those concerns and uses these primitives.
@@ -154,7 +154,7 @@ async function waitForHealth(params: {
   while (true) {
     if (state.spawnError !== null) {
       throw new ServeSpawnFailedError(
-        `Failed to spawn qvac serve: ${String(state.spawnError)}`,
+        `Failed to spawn qvac-sdk serve: ${String(state.spawnError)}`,
         state.spawnError
       )
     }
@@ -197,7 +197,7 @@ function waitForReady(params: {
   const channel = child.stdio[READY_FD] as Readable | null | undefined
   return new Promise((resolve, reject) => {
     if (channel === null || channel === undefined) {
-      reject(new ServeSpawnFailedError('qvac serve has no ready channel'))
+      reject(new ServeSpawnFailedError('qvac-sdk serve has no ready channel'))
       return
     }
     const lines = createInterface({ input: channel })
@@ -223,7 +223,7 @@ function waitForReady(params: {
     }
     function onError(err: unknown): void {
       settle(() =>
-        reject(new ServeSpawnFailedError(`Failed to spawn qvac serve: ${String(err)}`, err))
+        reject(new ServeSpawnFailedError(`Failed to spawn qvac-sdk serve: ${String(err)}`, err))
       )
     }
     // `close`, not `exit`: the binary's rejection message must be in the tail first.
@@ -265,7 +265,7 @@ export interface SpawnedServe {
   readonly baseURL: string
 }
 
-// Spawn `qvac serve --openai`, learn its port from the ready pipe, and resolve
+// Spawn `qvac-sdk serve --openai`, learn its port from the ready pipe, and resolve
 // once it answers a health check. The bearer key is only ever sent to that port.
 // On any failure the child is killed and a structured error is thrown, so the
 // caller never leaks a half-started process.

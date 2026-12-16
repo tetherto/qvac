@@ -301,7 +301,7 @@ install `@qvac/sdk-tools` beside the plugin, or point `qvacCommand` at a newer
 ## Current Scope
 
 This package is the native OpenClaw provider/catalog layer. It starts and stops
-its own `qvac serve` from OpenClaw's `prepareRuntimeAuth` hook rather than
+its own `qvac-sdk serve` from OpenClaw's `prepareRuntimeAuth` hook rather than
 reusing the managed-serve host from `@qvac/opencode-plugin`.
 
 The package also exports `createQvacServeModels()` for tools that want to create

@@ -190,7 +190,7 @@ fi
 
 QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac-sdk"
 
-# The plugin spawns `qvac serve` itself and keeps its output, so its
+# The plugin spawns `qvac-sdk serve` itself and keeps its output, so its
 # stdout/stderr are not on any handle this script owns -- which is why a wedged
 # server leaves no trace in the artifacts. Hand the plugin a wrapper that tees
 # both streams to disk and still passes them through to the plugin. `exec` keeps

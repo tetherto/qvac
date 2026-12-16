@@ -275,7 +275,7 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
           const errMsg = await readErrorFile(fleetKey)
           await ephemeral.cleanup().catch(() => {})
           if (errMsg !== undefined) {
-            throw new ServeSpawnFailedError(`qvac serve failed to start: ${errMsg}`)
+            throw new ServeSpawnFailedError(`qvac-sdk serve failed to start: ${errMsg}`)
           }
           throw new ServeStartTimeoutError(
             startTimeoutMs,

@@ -103,7 +103,7 @@ export class ServeStartTimeoutError extends QvacManagedModeError {
   constructor(timeoutMs: number, baseURL: string) {
     super(
       'SERVE_START_TIMEOUT',
-      `qvac serve did not become healthy at ${baseURL} within ${timeoutMs}ms. ` +
+      `qvac-sdk serve did not become healthy at ${baseURL} within ${timeoutMs}ms. ` +
         'Cold model downloads can be slow — raise `serveStartTimeout` if the model is large.'
     )
     this.name = 'ServeStartTimeoutError'
@@ -117,7 +117,7 @@ export class ServeExitedError extends QvacManagedModeError {
   constructor(exitCode: number | null, signal: NodeJS.Signals | null, tail: string) {
     super(
       'SERVE_EXITED',
-      `qvac serve exited before becoming healthy (code=${String(exitCode)}, signal=${String(signal)}).` +
+      `qvac-sdk serve exited before becoming healthy (code=${String(exitCode)}, signal=${String(signal)}).` +
         (tail ? `\n--- serve output ---\n${tail}` : '')
     )
     this.name = 'ServeExitedError'
@@ -130,7 +130,7 @@ export class PortAllocationFailedError extends QvacManagedModeError {
   constructor(cause?: unknown) {
     super(
       'PORT_ALLOCATION_FAILED',
-      'Failed to allocate a free port for qvac serve.',
+      'Failed to allocate a free port for qvac-sdk serve.',
       cause === undefined ? undefined : { cause }
     )
     this.name = 'PortAllocationFailedError'
