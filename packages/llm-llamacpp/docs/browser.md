@@ -257,5 +257,21 @@ node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16
 node test/poc/browser-server.mjs PREBUILDS Qwen3.5-0.8B-Q4_0.gguf cpu --variant memory64 --batch --projector mmproj-Qwen3.5-0.8B-F16.gguf
 ```
 
-Named caches, fit assessment, and training remain migration work.
+Use `--image-cache` to verify named image caches. The writer saves one cache
+explicitly and another on unload. A fresh reader on the same origin reopens both
+through OPFS. The check measures evaluated prompt tokens and verifies that
+changing the image produces the correct answer and matches cold prompt work.
+
+```sh
+node test/poc/browser-server.mjs LEGACY_PREBUILDS Qwen3.5-0.8B-Q4_0.gguf gpu \
+  --nvidia-f16 --projector mmproj-Qwen3.5-0.8B-F16.gguf --image-cache \
+  --read-engine FABRIC_PREBUILDS
+```
+
+Swap the two prebuild directories to test Fabric writes and legacy reads. Add
+`--variant memory64` to use the 64-bit builds. The optional `--worker` and
+`--read-worker` flags select bundles for the writer and reader, respectively.
+The projector and model must match across both Workers.
+
+Fit assessment and training remain migration work.
 [Architecture and validation](../../fabric/poc/browser-architecture.md)
