@@ -166,7 +166,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
   [SDK_SERVER_ERROR_CODES.UNKNOWN_MODEL_TYPE]: {
     name: 'UNKNOWN_MODEL_TYPE',
     message: (modelType: string) =>
-      `Unknown model type: ${modelType}. If using a custom worker bundle, ensure the plugin for "${modelType}" is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk".`
+      `Unknown model type: ${modelType}. If using a custom worker bundle, ensure the plugin for "${modelType}" is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle".`
   },
 
   // Model Loading Errors (52,200-52,399)
@@ -579,7 +579,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
     message: (modelType: string) =>
       modelType === 'onnx-ocr'
         ? 'Plugin not found for model type "onnx-ocr": the ONNX OCR engine was removed in @qvac/sdk 0.15.0. Use modelType "ggml-ocr" with GGUF registry models instead (EasyOCR: OCR_LATIN; DocTR: OCR_DOCTR_RECOGNIZER).'
-        : `Plugin not found for model type "${modelType}". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk".`
+        : `Plugin not found for model type "${modelType}". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle".`
   },
   [SDK_SERVER_ERROR_CODES.PLUGIN_HANDLER_NOT_FOUND]: {
     name: 'PLUGIN_HANDLER_NOT_FOUND',

@@ -42,9 +42,9 @@ export const STACK = Object.freeze([
     depKey: '@qvac/sdk'
   },
   {
-    // Deprecated: forwards the old qvac commands to sdk-tools.
+    // Runs the SDK tools as `qvac sdk <command>`.
     slug: 'cli',
-    role: 'forwarder',
+    role: 'cli',
     dependsOn: 'sdk-tools',
     depField: 'dependencies',
     depKey: '@qvac/sdk-tools'

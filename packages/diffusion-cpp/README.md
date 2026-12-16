@@ -275,12 +275,31 @@ LoRAs and circular padding are rejected with a Core ML UNet. Explicit missing
 or unusable sidecars fail loading. Core ML file options are rejected on
 platforms other than macOS and iOS. Omit the sidecar options for a ggml load.
 
+### SD-Turbo
+
+SD-Turbo runs with the same keys as SD 2.1-base. Export its files with the
+engine's `export_artifacts.py --models sdturbo` and pass `sdturbo-Q8_0.gguf`
+as `model`, `taesd.safetensors` as `taesd`, `taesd_decoder.mlmodelc` as
+`coremlTaeDecoder`, and one of two UNets as `coremlUnet`:
+
+- `sdturbo_unet_p8.mlmodelc` (8-bit palette) with the default compute units,
+  for the Neural Engine. Measured on an M4: 0.8 s for a 4-step image, against
+  2.9 s with ggml Metal.
+- `sdturbo_unet_fp16.mlmodelc` with `SD_COREML_COMPUTE_UNITS=cpu_gpu`, for the
+  GPU of a large chip. Measured on an M3 Ultra: 0.3 s, against 1.1 s with ggml
+  Metal.
+
+Generate at 512×512 with 1-4 steps, `cfg_scale: 1`, `sampling_method: 'euler'`
+and `scheduler: 'simple'`, SD-Turbo's own sampler. The SD 2.x default sampler
+uses other timesteps and adds noise between steps. iPhone use is not measured
+yet. `examples/generate-image-sd-turbo-coreml.js` runs this recipe.
+
 `SD_COREML_COMPUTE_UNITS` accepts `cpu_ne` (default), `all`, `cpu_gpu`, or `cpu`.
 These select eligible devices; they do not guarantee ANE execution. The first
 load can take longer while Core ML specializes and caches the model.
 `assessFit()` returns `unknown` with empty device rows for Core ML loads.
 
-See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
+See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/060e161fa1b4b50e661fc60650edccaa47fd5b07/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
@@ -382,6 +401,7 @@ Downloads are resumable where supported by the script.
 | `npm run generate:sd2`                       | SD2.x text-to-image                         |
 | `npm run generate:sd3`                       | SD3 text-to-image                           |
 | `npm run generate:sdxl`                      | SDXL text-to-image                          |
+| `bare examples/generate-image-sd-turbo-coreml.js` | SD-Turbo with Core ML on Apple silicon |
 | `bare examples/generate-fusion.js`           | FLUX.2 multi-reference fusion               |
 | `bare examples/img2img-flux2.js`             | FLUX.2 single-reference img2img             |
 | `bare examples/img2img-sd3.js`               | SD3 SDEdit img2img                          |
