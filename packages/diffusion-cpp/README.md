@@ -278,7 +278,12 @@ platforms other than macOS and iOS. Omit the sidecar options for a ggml load.
 `SD_COREML_COMPUTE_UNITS` accepts `cpu_ne` (default), `all`, `cpu_gpu`, or `cpu`.
 These select eligible devices; they do not guarantee ANE execution. The first
 load can take longer while Core ML specializes and caches the model.
-`assessFit()` returns `unknown` with empty device rows for Core ML loads.
+On Apple devices, `assessFit()` sizes the compiled sidecars from file metadata without
+loading Core ML. It counts the denoiser and text encoder together when resident,
+or their peak when loaded on demand. The tiny decoder adds to the ggml tiny
+autoencoder that stays available for encoding and tiled decoding. Workspace is
+estimated from the corresponding graph. Actual peaks vary with compilation,
+compute units, and input size. Missing bundle metadata gives `unknown`.
 
 See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/70f73cbfa47d5d1060391982175b46380f75abe7/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
@@ -1138,7 +1143,7 @@ fit.stats // {}
 
 Every number must be finite, whole and in range; anything else rejects.
 
-The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or Core ML sidecars (`files.coremlDiffusion`, `files.coremlTextEncoder`, `files.coremlUnet`, or `files.coremlTaeDecoder`) on macOS/iOS is `status: "unknown"`.
+The engine chooses the placement, so it has to be given an unpinned configuration. A `config.mainGpu`, a non-Core ML `config.device` of `cpu`, a `paramsBackend` naming individual modules, an OpenCL preference that does not name the first GPU, or missing Core ML bundle metadata gives `status: "unknown"`. The Core ML path also accepts the iOS `backend: "vae=cpu"` setting.
 
 For standalone ESRGAN, use `mode: 'upscale'`, `files: { esrgan }` and the same config as `EsrganUpscaler`. This mode supports `device: 'cpu'`. `workload.width` and `height` describe the input image. The estimate includes weights, the tiled graph and full-image RAM buffers; smaller tiles do not remove full-image allocations.
 
