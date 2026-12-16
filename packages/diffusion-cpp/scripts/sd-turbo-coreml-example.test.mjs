@@ -7,7 +7,11 @@ import vm from 'node:vm'
 
 const example = new URL('../examples/generate-image-sd-turbo-coreml.js', import.meta.url)
 const source = readFileSync(example, 'utf8')
-const MODELS_DIR = '/models/sd-turbo'
+const MODELS_DIR = path.resolve('/models/sd-turbo')
+
+function modelPath(name) {
+  return path.join(MODELS_DIR, name)
+}
 
 function fakeModel(result, failRun) {
   return class Model {
@@ -75,10 +79,10 @@ test('defaults use the p8 UNet, the tiny decoder and SD-Turbo four-step sampling
   assert.deepEqual(
     { ...result.options.files },
     {
-      model: `${MODELS_DIR}/sdturbo-Q8_0.gguf`,
-      taesd: `${MODELS_DIR}/taesd.safetensors`,
-      coremlUnet: `${MODELS_DIR}/sdturbo_unet_p8.mlmodelc`,
-      coremlTaeDecoder: `${MODELS_DIR}/taesd_decoder.mlmodelc`
+      model: modelPath('sdturbo-Q8_0.gguf'),
+      taesd: modelPath('taesd.safetensors'),
+      coremlUnet: modelPath('sdturbo_unet_p8.mlmodelc'),
+      coremlTaeDecoder: modelPath('taesd_decoder.mlmodelc')
     }
   )
   assert.equal(result.options.config.prediction, 'eps')
@@ -95,7 +99,7 @@ test('defaults use the p8 UNet, the tiny decoder and SD-Turbo four-step sampling
 test('SDTURBO_UNET and SDTURBO_STEPS select the fp16 UNet and one step', async () => {
   const result = await runExample({ env: { SDTURBO_UNET: 'fp16', SDTURBO_STEPS: '1' } })
   assert.deepEqual(result.errors, [])
-  assert.equal(result.options.files.coremlUnet, `${MODELS_DIR}/sdturbo_unet_fp16.mlmodelc`)
+  assert.equal(result.options.files.coremlUnet, modelPath('sdturbo_unet_fp16.mlmodelc'))
   assert.equal(result.request.steps, 1)
 })
 
