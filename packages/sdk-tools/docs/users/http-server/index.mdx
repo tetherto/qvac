@@ -2433,7 +2433,7 @@ curl http://localhost:11435/v1/audio/transcriptions \
 | `model` | Model alias (must be in config). | Yes |
 | `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional prompt forwarded to the model. | No |
-| `hotwords` | MOSS only. JSON array of up to 64 nonempty terms, each at most 64 UTF-8 bytes. A nonempty array cannot be combined with `prompt`. | No |
+| `hotwords` | MOSS only. JSON array of up to 64 nonempty terms, each at most 64 UTF-8 bytes. Omit it when you send `prompt`, even as an empty array. | No |
 | `max_new_tokens` | MOSS only. Decoding limit; `0` uses the model default. | No |
 
 `json` and `text` work with Whisper, Parakeet and MOSS. `srt` and `vtt` need segment timestamps, so they work with Whisper and MOSS; Parakeet returns `400 unsupported_response_format` for them. Parakeet supports `verbose_json`, including speaker diarization. Any other `response_format` value returns `400 invalid_response_format`.
