@@ -29,8 +29,11 @@ std::map<int, Instance> instances;
 std::string result;
 int nextHandle = 1;
 
-int fail(const char* message) {
-  result = json{{"error", message}}.dump();
+int fail(const char* message, const char* code = nullptr) {
+  json failure{{"error", message}};
+  if (code)
+    failure["code"] = code;
+  result = failure.dump();
   return -1;
 }
 
@@ -150,17 +153,20 @@ qvac_web_submit(int handle, int job, int batch, const char* data) {
     const auto submit = batch ? qvac_fabric_server_submit_cooperative_batch
                               : qvac_fabric_server_submit_cooperative_media;
     char error[2048]{};
-    return submit(
-               server(handle),
-               job,
-               payload.data(),
-               payload.size(),
-               media.data(),
-               media.size(),
-               error,
-               sizeof(error)) == 0
-               ? 0
-               : fail(error);
+    const int status = submit(
+        server(handle),
+        job,
+        payload.data(),
+        payload.size(),
+        media.data(),
+        media.size(),
+        error,
+        sizeof(error));
+    if (status == 0)
+      return 0;
+    return fail(
+        error,
+        batch && status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
   });
 }
 

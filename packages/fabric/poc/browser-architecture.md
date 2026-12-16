@@ -63,7 +63,7 @@ On Windows x64, Chrome 159 ran both the legacy and cooperative engines on the RT
 
 The CPU Memory64 check loaded Qwen3-0.6B Q8_0 with a 40,960-token context. The harness read the actual Wasm memory buffer before model load, after load, and after generation. Both builds started at 16 MiB and grew past 4 GiB during model load. The legacy engine reached 6,050,283,520 bytes (5.63 GiB), and the cooperative engine reached 6,038,749,184 bytes (5.62 GiB). Both streamed the same output and reported 21 prompt tokens and eight generated tokens.
 
-The 45 browser binding tests and 15 packaging, event-ordering, and source-pin checks passed. The installed SDK test, wider browser feature parity, Linux hardware inference, and release performance gates remain open. [Reproduction](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+The 45 browser binding tests and 15 packaging, event-ordering, and source-pin checks passed. The installed SDK test, wider browser feature parity, and release performance gates remain open. [Reproduction](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
 
 ### Browser image input
 
@@ -71,10 +71,14 @@ The cooperative build loads the projector through the existing OPFS mount and pa
 
 On Qwen3.5, batching equal-sized still images exposed a buffer sizing error. The encoder generated embeddings for both images, while the token count applied video frame merging and reserved room for one. Fabric now sizes still-image batches for every image and keeps video and tiled layouts in their own chunks.
 
+Chrome 159 on Windows x64 ran the image suite against the legacy build and the PoC. Both rejected a corrupt image, then streamed `red` for a single PNG and for an ordered PNG and JPEG pair. Reversing the pair produced `blue`. The single image used 78 prompt tokens and one image tile. Each ordered pair used 143 prompt tokens and two image tiles. Those results matched on wasm32 CPU and on hardware WebGPU with both wasm32 and Memory64. The wasm32 WebGPU comparison also passed with the default in-memory cache settings. [Image harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+
 ### Explicit batch input
 
 The browser bridge forwards each group's prompt IDs and staged media to the cooperative service. Fabric prepares the group before admission, schedules each prompt on its own slot, and sends per-item stream events followed by an ordered result. Cancellation uses the same slot-admission boundary as the legacy scheduler. If a multi-item group still has a prompt that has never reached a slot, cancellation rejects the group. Once every prompt has reached a slot, cancellation returns the partial outputs. A one-item group can return an empty partial result while queued.
 
 Batch `ppTPS` uses Fabric's apportioned prompt work. The legacy browser counts elapsed intervals with group prefill in progress, so a decode step shared with unrelated work can affect the reported rate differently. Release performance validation will compare throughput separately after the remaining functionality has migrated.
 
-Chrome 159 on Windows x64 ran the image suite against the legacy build and the PoC. Both rejected a corrupt image, then streamed `red` for a single PNG and for an ordered PNG and JPEG pair. Reversing the pair produced `blue`. The single image used 78 prompt tokens and one image tile. Each ordered pair used 143 prompt tokens and two image tiles. Those results matched on wasm32 CPU and on hardware WebGPU with both wasm32 and Memory64. The wasm32 WebGPU comparison also passed with the default in-memory cache settings. [Image harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+On Linux x64 with Chromium 145, the completed batch outputs and token counts matched the legacy engine on wasm32 CPU and RTX 5090 WebGPU. The WebGPU runs also passed on Memory64 and confirmed hardware `shader-f16`. A targeted cancellation triggered after both IDs started streaming returned one additional sampled token per item in Fabric. The result contained the streamed partial text in input order and reported the work completed at cancellation.
+
+Corrupt image metadata produces the same error code and message in both paths. For a batch, `run()` rejects before any item streams. For a direct request, `run()` returns a response and its `await()` rejects. A generation budget error is detected when the prompt reaches a slot. Earlier waves may have streamed by the time a later item exceeds its budget. [Batch harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)

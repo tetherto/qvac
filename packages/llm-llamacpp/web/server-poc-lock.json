@@ -1,7 +1,7 @@
 {
   "fabric": {
-    "commit": "3e45041f3922f2bdaec67e22ce658f373b1c54f6",
-    "url": "https://github.com/tetherto/qvac-fabric/archive/3e45041f3922f2bdaec67e22ce658f373b1c54f6.tar.gz",
-    "sha256": "095906f3a0293e6a63b1e9bd63ca364c474b93b35c7c4b364fe0bfccf591f15d"
+    "commit": "60f15235d693de77d5dc17eafcd059e87b5bbe34",
+    "url": "https://github.com/tetherto/qvac-fabric/archive/60f15235d693de77d5dc17eafcd059e87b5bbe34.tar.gz",
+    "sha256": "7a07582532c9d5d1edcd15fe8b8ce4104ac81153aa89058b625d9704eb840700"
   }
 }

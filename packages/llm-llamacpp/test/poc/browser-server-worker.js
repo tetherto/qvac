@@ -115,6 +115,17 @@ function colorPrompt(content) {
   ]
 }
 
+function verifyCorruptImage(error) {
+  const { name, message, code } = error ?? {}
+  assert(code === '[ LLM :: InvalidArgument ]', `Unexpected corrupt-image code: ${code}`)
+  assert(
+    message ===
+      '[ImagePixelLimit] Unsupported or corrupt image: cannot determine dimensions before decoding.',
+    `Unexpected corrupt-image error: ${message}`
+  )
+  return { name, message, code }
+}
+
 async function runImages(device) {
   await stageModel('/projector.gguf', 'browser-projector.gguf')
   const model = new Llm({
@@ -158,19 +169,13 @@ async function runImages(device) {
   }
   try {
     await model.load()
-    let invalidImage
-    try {
-      invalidImage = (await (await classifyImages(colorPrompt(new Uint8Array([1, 2, 3])))).done)
-        .error
-    } catch (error) {
-      invalidImage = error
-    }
-    assert(invalidImage instanceof Error, 'Corrupt image was accepted')
+    const malformed = await classifyImages(colorPrompt(new Uint8Array([1, 2, 3])))
+    const invalidImage = verifyCorruptImage((await malformed.done).error)
     const [red, blue] = await Promise.all([colorImage('red'), colorImage('blue')])
     const single = await checkImage(colorPrompt(red), 'red', 1)
     const ordered = await checkImage(orderedImages(red, blue), 'red', 2)
     const reversed = await checkImage(orderedImages(blue, red), 'blue', 2)
-    return { single, ordered, reversed }
+    return { invalidImage, single, ordered, reversed }
   } finally {
     await model.unload()
   }
@@ -347,19 +352,7 @@ async function runBatchSuite(device, vision) {
       }
       const invalid = batchItem('invalid', 8, colorPrompt(new Uint8Array([1, 2, 3])))
       const unrelated = await startBatch(model, [batchItem('unrelated', 15)])
-      let invalidGroup
-      const invalidImage = await rejection(async () => {
-        invalidGroup = await startBatch(model, [text, invalid])
-        await invalidGroup.response.await()
-      })
-      assert(/image|bitmap|media/i.test(invalidImage.message), invalidImage.message)
-      if (invalidGroup) {
-        verifyBatchEvents(invalidGroup, 'error')
-        assert(
-          invalidGroup.chunks.size === 0,
-          'An invalid image group leaked output from its valid item'
-        )
-      }
+      const invalidImage = verifyCorruptImage(await rejection(() => model.run([text, invalid])))
       const completed = await verifyBatch(unrelated, device, 15)
       const recovered = await verifyBatch(
         await startBatch(model, [text, { ...red, id: invalid.id }]),
