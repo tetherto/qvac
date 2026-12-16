@@ -12,6 +12,7 @@ import {
   type UnclassifiedPackage
 } from '@/verify/deps/native-packages'
 import { LockfileNotFoundAtRefError, type LockfilePackage } from '@/verify/deps/lockfile'
+import { sdkCommand } from '@/cli/command-name'
 
 export interface VerifyDepsOptions {
   projectRoot: string
@@ -249,7 +250,7 @@ export function formatVerifyDepsResult(result: VerifyDepsResult): string {
     ...formatList('Removed', result.diff.removed, '-'),
     ...formatUnknownRemovedList(result.diff.unknownRemoved),
     'Confirm new natives and unknown removals are intentional.',
-    'Run `qvac-sdk verify bundle` for full prebuild + ABI validation.',
+    `Run \`${sdkCommand('verify bundle')}\` for full prebuild + ABI validation.`,
     ...formatUnclassifiedWarning(result)
   ]
 

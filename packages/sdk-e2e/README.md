@@ -247,7 +247,7 @@ consumers.
 Each platform bundles the worker with the plugin included through its normal build path:
 
 - **Desktop** — `npm run bundle:sdk` (folded into `install:build:full`) calls `bundleSdk` programmatically
-  for the machine's own host (equivalent to `npx qvac bundle sdk --host <host>`, without requiring
+  for the machine's own host (equivalent to `qvac sdk bundle --host <host>`, without requiring
   `@qvac/cli` as a dependency) and writes the worker entry `qvac/worker.entry.mjs` and the bundled worker
   `qvac/worker/` at the project root, which the SDK client starts.
 - **Electron** — `forge.config.cjs` configures `@qvac/sdk/electron-forge` with

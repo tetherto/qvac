@@ -1,7 +1,7 @@
 {
   "name": "@qvac/cli",
   "version": "0.23.0",
-  "description": "QVAC command-line tool; its SDK commands now run from @qvac/sdk-tools",
+  "description": "QVAC command-line tool; runs the SDK tools as qvac sdk <command>",
   "author": "Tether",
   "license": "Apache-2.0",
   "type": "module",
