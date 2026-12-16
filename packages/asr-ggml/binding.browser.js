@@ -118,6 +118,16 @@ function poison(engine, error) {
     engine.instances.clear()
   }
   retire(engine)
+  // A stream waiting for audio has no task queued that would see the failure,
+  // so every open stream on the engine ends here, once, after the engine is
+  // marked dead: its listeners cannot call back into it.
+  for (const handle of engine.handles) {
+    const job = handle.job
+    if (job?.stream && !job.finished) {
+      job.terminal ??= { event: 'Error', data: undefined, error: engine.failure.message }
+      job.deliver()
+    }
+  }
 }
 
 function retire(engine) {

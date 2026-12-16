@@ -1244,3 +1244,63 @@ test('the backlog cap bounds the memory held, not just the sample count', async 
   t.is(handle.job.droppedSamples, 262144 + 3 - 8)
   await binding.cancel(handle)
 })
+
+// Makes the next call named `name` trap, as a dead WebAssembly engine does.
+function trapNext(engine, name) {
+  const ccall = engine.ccall
+  engine.ccall = (called, ...args) => {
+    if (called !== name) return ccall(called, ...args)
+    engine.ccall = ccall
+    throw new WebAssembly.RuntimeError('unreachable')
+  }
+}
+
+test('an engine that dies elsewhere ends every open stream once, and a reload streams again', async (t) => {
+  for (const queued of [false, true]) {
+    const { handle, engine, events } = await streamingHandle(t)
+    const other = binding.createInstance({}, handle.params, () => {})
+    await binding.activate(other)
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+    await wait(10)
+    trapNext(engine, 'qvac_web_reload')
+    const failing = binding.reload(other, other.params)
+    // A step queued behind the failing call finds the session already ended.
+    if (queued) binding.appendStreamingAudio(handle, audio([0.1]))
+    await t.exception.all(failing)
+    await handle.job?.done
+    t.alike(
+      events,
+      [
+        [
+          'Error',
+          undefined,
+          'The WebAssembly engine terminated and this model must be loaded again'
+        ]
+      ],
+      `${queued ? 'queued' : 'idle'}: one terminal`
+    )
+    await wait(10)
+    t.is(engine.steps.length, 0, `${queued ? 'queued' : 'idle'}: nothing reached the dead engine`)
+    await binding.destroyInstance(other).catch(() => {})
+    await binding.destroyInstance(handle).catch(() => {})
+  }
+
+  const { handle, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(handle, audio([0.2]))
+  binding.endStreaming(handle)
+  await handle.job.done
+  t.is(events.at(-1)[0], 'JobEnded', 'a fresh load streams again')
+})
+
+test('a stream whose own step kills the engine ends once', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  await wait(10)
+  trapNext(engine, 'qvac_web_stream_step')
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await handle.job.done
+  t.is(events.length, 1)
+  t.is(events[0][0], 'Error')
+  t.is(handle.job, null)
+})
