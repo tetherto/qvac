@@ -68,11 +68,49 @@ EM_JS(
                  : 0;
     });
 
+EM_JS(int, trainingCancelMode, (int handle, int job), {
+  return Module.qvacCancelMode(handle, job) | 0;
+});
+
+EM_ASYNC_JS(
+    int, persistTrainingCheckpoint,
+    (int handle, const char* path, size_t size), {
+      try {
+        await Module.qvacPersistPath(
+            handle, UTF8ToString(Number(path), Number(size), true));
+        return 0;
+      } catch {
+        return -1;
+      }
+    });
+
 int eventCallback(
     uint64_t job, const char* event, const char* data, size_t size,
     void* user) {
   const auto handle = *static_cast<int*>(user);
   return emit(handle, static_cast<int>(job), event, data, size);
+}
+
+int trainingCallback(
+    uint64_t id, const char* event, const char* data, size_t size, void* user) {
+  const auto handle = *static_cast<int*>(user);
+  const auto job = static_cast<int>(id);
+  const std::string_view type(event);
+  if (type == "FinetuneControl") {
+    emscripten_sleep(0);
+    return trainingCancelMode(handle, job);
+  }
+  if (type == "FinetuneCheckpoint")
+    return persistTrainingCheckpoint(handle, data, size);
+  const int stopped = emit(handle, job, event, data, size);
+  if (type == "JobEnded") {
+    // The trailing stats event releases the JS job sink.
+    emit(handle, job, "JobEnded", "{}", 2);
+  } else if (stopped != 0) {
+    const int mode = trainingCancelMode(handle, job);
+    return mode == 0 ? 1 : mode;
+  }
+  return 0;
 }
 } // namespace
 
@@ -285,42 +323,21 @@ qvac_web_finetune(int handle, int job, const char* data) {
       return fail(
           "Finetuning requires an idle model and a positive job id",
           "[ General :: InvalidArgument ]");
-    auto* active = server(handle);
-    char error[2048]{};
-    if (qvac_fabric_server_job_begin(active, job, error, sizeof(error)) != 0)
-      return fail(error, "[ General :: InvalidArgument ]");
-    struct TrainingJob {
-      int handle;
-      int job;
-      std::string terminal;
-    } training{handle, job, {}};
     const std::string_view payload(data);
-    emscripten_sleep(0);
-    const int status = qvac_fabric_server_finetune_ex(
-        active,
+    char error[2048]{};
+    const int status = qvac_fabric_server_finetune_cooperative(
+        server(handle),
         job,
         payload.data(),
         payload.size(),
-        [](const char* progress, size_t size, void* user) {
-          const auto& job = *static_cast<TrainingJob*>(user);
-          emit(job.handle, job.job, "FinetuneProgress", progress, size);
-          emscripten_sleep(0);
-        },
-        [](const char* terminal, size_t size, void* user) {
-          static_cast<TrainingJob*>(user)->terminal.assign(terminal, size);
-        },
-        &training,
+        trainingCallback,
+        &handle,
         error,
         sizeof(error));
     if (status != 0)
       return fail(
           error,
           status == -2 ? "[ General :: InvalidArgument ]" : "INTERNAL_ERROR");
-    emit(
-        handle, job, "JobEnded", training.terminal.data(),
-        training.terminal.size());
-    // The trailing stats event releases the JS job sink.
-    emit(handle, job, "JobEnded", "{}", 2);
     return 0;
   });
 }
