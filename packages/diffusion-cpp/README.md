@@ -310,7 +310,7 @@ autoencoder that stays available for encoding and tiled decoding. Workspace is
 estimated from the corresponding graph. Actual peaks vary with compilation,
 compute units, and input size. Missing bundle metadata gives `unknown`.
 
-See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/a5b37cf57842f30c8447e4d8f386a4e2cdf1e04f/engines/diffusion/docs/coreml.md)
+See the [engine Core ML guide](https://github.com/tetherto/qvac-fabric/blob/d1ba7d7ec7a85eb3c1a070b6b7845f525bfe55b0/engines/diffusion/docs/coreml.md)
 for exporting compatible artifacts. The package's `test/integration/coreml.test.js`
 runs on macOS ARM64 using the assets in its test manifest; `COREML_MODELS_DIR`
 can point to a local directory containing those exact bundles and TAESD weights.
