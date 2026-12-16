@@ -114,11 +114,11 @@ struct ModelFootprint {
   //     backbone::CONTEXT_TOKENS tokens, the longest prompt it accepts,
   //     holds the image copied from JS (up to 9 B/px, as an uncompressed
   //     16-bit RGBA PNG) through the larger of two phases: decoding it (43
-  //     B/px and 3 a row, that PNG interlaced in stb_image), or its decoded RGB with the
-  //     canvas three times (the prompt's, mtmd's bitmap and its resized copy),
-  //     the float image the image chunk holds, the layer inputs and memory
-  //     positions of every token, the head's query inputs and outputs, and
-  //     its graph metadata.
+  //     B/px and 3 a row, that PNG interlaced in stb_image), or its decoded RGB
+  //     with the canvas three times (the prompt's, mtmd's bitmap and its
+  //     resized copy), the float image the image chunk holds, the layer inputs
+  //     and memory positions of every token, the head's query inputs and
+  //     outputs, and its graph metadata.
   uint64_t hostStagingBytes = 0;
   // ggml device name that a load with the same arguments selects.
   std::string deviceName;
