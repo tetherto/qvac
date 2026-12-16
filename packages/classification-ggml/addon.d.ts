@@ -9,8 +9,11 @@ export interface ClassificationBinding {
     setLogger(callback: NativeLoggerCallback): void;
     createInstance(owner: ClassificationInterface, configurationParams: ClassificationConfigurationParams, outputCallback: ClassificationOutputCallback): object;
     activate(handle: unknown): void | Promise<void>;
-    /** False when rejected; true, or the job id under a job scheduler (WorldGround3D), when accepted. */
-    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean | number>;
+    /**
+     * False when rejected; true, or the job id under a job scheduler (WorldGround3D), when accepted.
+     * The native addon returns the value at once; a stand-in may return a promise of it.
+     */
+    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): boolean | number | Promise<boolean | number>;
     cancel(handle: unknown): Promise<void>;
     destroyInstance(handle: unknown): void;
 }

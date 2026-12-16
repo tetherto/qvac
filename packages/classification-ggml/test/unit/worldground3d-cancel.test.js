@@ -71,14 +71,14 @@ test('WorldGround3D admits a queued job only after a pending cancel lands', asyn
   await model.destroy()
 })
 
-// Under a job scheduler the native runJob resolves with the job id; the
-// interface keeps its boolean admission.
+// The native runJob returns at once, with the job id under a job
+// scheduler; the interface keeps its boolean admission.
 test('ClassificationInterface.runJob resolves a boolean admission', async function (t) {
   const { ClassificationInterface } = require('../../addon')
   const admissions = [2, true, false]
   const binding = {
     createInstance: () => ({}),
-    runJob: () => Promise.resolve(admissions.shift())
+    runJob: () => admissions.shift()
   }
   const addon = new ClassificationInterface(binding, { path: 'model.gguf' }, () => {}, null, {
     disableNativeLogger: true

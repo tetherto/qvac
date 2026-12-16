@@ -60,9 +60,10 @@ float dot3(const float* a, const float* b) {
 }
 
 // The component of `second` orthogonal to the unit vector `a`, normalized
-// into `b`, computed in double. False when it is double rounding noise:
-// the vectors are parallel.
-bool orthogonalInDouble(const float* a, const float* second, float* b) {
+// into `b`, computed in double. False when it is double rounding noise, or
+// at most `eps` long: the vectors are parallel.
+bool orthogonalInDouble(
+    const float* a, const float* second, double eps, float* b) {
   // `a` is unit only to float rounding, as large as the residual here.
   const double aNorm = std::hypot(double{a[0]}, double{a[1]}, double{a[2]});
   const std::array<double, 3> unit{a[0] / aNorm, a[1] / aNorm, a[2] / aNorm};
@@ -75,7 +76,7 @@ bool orthogonalInDouble(const float* a, const float* second, float* b) {
   const double norm = std::hypot(orthogonal[0], orthogonal[1], orthogonal[2]);
   const double length =
       std::hypot(double{second[0]}, double{second[1]}, double{second[2]});
-  if (norm <= ROTATION_EPS || norm <= ROTATION_PARALLEL * length)
+  if (norm <= eps || norm <= ROTATION_PARALLEL * length)
     return false;
   for (int i = 0; i < 3; ++i)
     b[i] = static_cast<float>(orthogonal[i] / norm);
@@ -114,28 +115,30 @@ std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
     return r;
   }
   // The rotation depends only on the vectors' directions. One whose squares
-  // would overflow float is scaled down by a power of two, which is exact;
-  // others are left as they are, so the thresholds below keep their sense.
+  // would overflow float is scaled down by a power of two, which is exact,
+  // and its short-vector threshold with it, so the result is the one the
+  // unscaled vector gives. Others are left as they are.
   std::array<float, 6> scaled{};
   std::ranges::copy(code, scaled.begin());
-  for (const size_t start : {size_t{0}, size_t{3}}) {
-    const auto vector = std::span(scaled).subspan(start, 3);
+  std::array<double, 2> eps{ROTATION_EPS, ROTATION_EPS};
+  for (const size_t vectorIndex : {size_t{0}, size_t{1}}) {
+    const auto vector = std::span(scaled).subspan(vectorIndex * 3, 3);
     const float largest =
         std::ranges::max(vector, {}, [](float v) { return std::abs(v); });
     if (std::abs(largest) > ROTATION_SCALE_LIMIT) {
       const int exponent = std::ilogb(largest);
       for (float& v : vector)
         v = std::ldexp(v, -exponent);
+      eps[vectorIndex] = std::ldexp(double{ROTATION_EPS}, -exponent);
     }
   }
   const float* first = scaled.data();
   const float* second = scaled.data() + 3;
 
   const float firstNorm = norm3(first);
-  if (firstNorm > ROTATION_EPS) {
-    const float divisor = std::max(firstNorm, ROTATION_EPS);
+  if (firstNorm > eps[0]) {
     for (int i = 0; i < 3; ++i)
-      a[i] = first[i] / divisor;
+      a[i] = first[i] / firstNorm;
   } else {
     a[0] = 1;
   }
@@ -145,14 +148,13 @@ std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
   for (int i = 0; i < 3; ++i)
     orthogonal[i] = second[i] - along * a[i];
   const float secondNorm = norm3(orthogonal.data());
-  if (secondNorm > ROTATION_EPS &&
+  if (secondNorm > eps[1] &&
       secondNorm >= ROTATION_CONDITIONED * norm3(second)) {
     // Upstream's float Gram-Schmidt, accurate while the vectors are far
     // from parallel.
-    const float divisor = std::max(secondNorm, ROTATION_EPS);
     for (int i = 0; i < 3; ++i)
-      b[i] = orthogonal[i] / divisor;
-  } else if (orthogonalInDouble(a, second, b)) {
+      b[i] = orthogonal[i] / secondNorm;
+  } else if (orthogonalInDouble(a, second, eps[1], b)) {
     // Nearly parallel: the float residual is mostly rounding noise and
     // would normalize to an axis that is not orthogonal.
   } else {

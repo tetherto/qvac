@@ -224,6 +224,17 @@ TEST(WorldGround3DHead, OrthonormalizesHugeCodes) {
       }
     }
   }
+  // Scaling keeps the short-vector threshold in the vector's own units: a
+  // residual of 2^38 is a direction on either side of the cutoff.
+  for (const float x : {0x1p60F, std::nextafter(0x1p60F, big)}) {
+    SCOPED_TRACE(x);
+    const float code[] = {1, 0, 0, x, 0, 0x1p38F};
+    const auto r = wg3d::rotation6dToMatrix(code);
+    const float expected[] = {1, 0, 0, 0, 0, 1, 0, -1, 0};
+    for (int i = 0; i < 9; ++i)
+      EXPECT_NEAR(r[i], expected[i], 1e-6) << i;
+  }
+
   // The same directions at an ordinary scale give the same rotation.
   const float small[] = {2, 0, 0, 0, 1, 0};
   const float huge[] = {2e19F, 0, 0, 0, 1, 0};
