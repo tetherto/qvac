@@ -194,22 +194,15 @@ extension Runner {
         // Every model the owner had loaded went with the runtime.
         resources.forgetLoaded()
 
-        let stopped = try await caller.next("stopped")
-        if stopped.reason != "runtime-disconnected" || stopped.recoverable != false
-            || stopped.runtimeId != first.runtimeId
-        {
-            return .fail(
-                "the caller's readiness watch ended with \(describe(stopped.event("stopped"))), expected a runtime "
-                    + "\(first.runtimeId) that stopped with reason runtime-disconnected and is not recoverable")
+        let lossFailure: StepResult?
+        do {
+            lossFailure = try await lossReported(by: caller, runtimeId: first.runtimeId)
+        } catch {
+            lossFailure = .fail(Wire.message(of: error))
         }
-        caller.send(command: ["heartbeat": true])
-        let lost = try await caller.next("heartbeat")
-        if lost.error?.kind != String(describing: QvacSessionClosedError.self) || lost.error?.reason != "disconnected" {
-            return .fail("a call on the lost session was not refused as disconnected: \(lost)")
-        }
-
-        // The owner starts the replacement.
+        // The owner starts the replacement, after a failed check too, so later tests get a live worker.
         try await worker.restart()
+        if let lossFailure { return lossFailure }
         let second = try await worker.client.mintSessionToken(
             MintSessionTokenRequest(name: "e2e-second-runtime", grant: []))
         if second.runtimeId == first.runtimeId {
@@ -245,6 +238,22 @@ extension Runner {
                 + "\(second.runtimeId) with a new one")
     }
 
+    /// Nil when the caller's watch and its next call both report the loss of `runtimeId`.
+    private func lossReported(by caller: CallerProcess, runtimeId: String) async throws -> StepResult? {
+        let stopped = try await caller.next("stopped")
+        if stopped.reason != "runtime-disconnected" || stopped.recoverable != false || stopped.runtimeId != runtimeId {
+            return .fail(
+                "the caller's readiness watch ended with \(describe(stopped.event("stopped"))), expected a runtime "
+                    + "\(runtimeId) that stopped with reason runtime-disconnected and is not recoverable")
+        }
+        caller.send(command: ["heartbeat": true])
+        let lost = try await caller.next("heartbeat")
+        if lost.error?.kind != String(describing: QvacSessionClosedError.self) || lost.error?.reason != "disconnected" {
+            return .fail("a call on the lost session was not refused as disconnected: \(lost)")
+        }
+        return nil
+    }
+
     private func leaseCount(_ client: QvacClient, _ modelId: String) async throws -> Double {
         let reply = try await client.raw.call(["type": "getLoadedModelInfo", "modelId": .string(modelId)])
         guard case .object(let info)? = reply["info"], let count = info["leaseCount"]?.numberValue else {
@@ -267,15 +276,27 @@ private final class CallerProcess: @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         try process.run()
-        Task { [events] in
-            do {
-                for try await line in output.fileHandleForReading.bytes.lines {
+        // A thread of its own reads each chunk as it arrives. `FileHandle.bytes` held back a
+        // caller's last line until every process holding the pipe's write end had exited, and a
+        // caller started later holds it too.
+        let reader = Thread { [events] in
+            let handle = output.fileHandleForReading
+            var pending = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                pending.append(chunk)
+                while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                    let line = pending[pending.startIndex..<end]
+                    pending = Data(pending[pending.index(after: end)...])
                     // Anything else is not one of the caller's own lines.
-                    if let event = try? Value.parse(Data(line.utf8)), event["event"].string != nil { events.put(event) }
+                    if let event = try? Value.parse(Data(line)), event["event"].string != nil { events.put(event) }
                 }
-            } catch {}
+            }
             events.finish()
         }
+        reader.name = "qvac.e2e.caller-output"
+        reader.start()
         // The descriptor travels on stdin, where no other process can read it.
         send(descriptor)
     }
