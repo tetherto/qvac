@@ -6,11 +6,13 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -19,6 +21,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 const val QVAC_VLA_DEFAULT_IMAGE_SIZE = 512
+const val QVAC_VLA_MOLMOACT2_IMAGE_SIZE = 378
+const val QVAC_VLA_MOLMOACT2_PATCH_SIZE = 14
 
 val QvacCaller.vla: QvacVla get() = QvacVla(this)
 
@@ -36,6 +40,8 @@ data class QvacVlaHparams(
     val selectedEmbodimentTag: String? = null,
     val selectedEmbodimentCatId: Int? = null,
     val architecture: String? = null,
+    val depthReasoning: Boolean? = null,
+    val depthCodes: Int? = null,
 )
 
 data class QvacVlaHparamsResult(
@@ -43,11 +49,30 @@ data class QvacVlaHparamsResult(
     val backendName: String?,
 )
 
+/** Row-major RGB bytes of the first camera frame, before preprocessing. */
+data class QvacVlaRgbImage(val pixels: ByteArray, val width: Int, val height: Int) {
+    init {
+        require(width > 0 && height > 0 && pixels.size.toLong() == width.toLong() * height * 3) {
+            "VLA expected three RGB bytes per pixel and positive dimensions"
+        }
+    }
+
+    internal fun toJson() = buildJsonObject {
+        put("pixels", Base64.Default.encode(pixels))
+        put("width", width)
+        put("height", height)
+    }
+}
+
+data class QvacVlaDepthCache(val image: QvacVlaRgbImage, val depthBins: IntArray)
+
 data class QvacVlaRunResult(
     val actions: FloatArray,
     val actionDim: Int,
     val chunkSize: Int,
     val stats: JsonObject? = null,
+    val depthBins: IntArray? = null,
+    val depthCache: QvacVlaDepthCache? = null,
 )
 
 sealed interface QvacVlaEmbodiment {
@@ -101,7 +126,12 @@ class QvacVla internal constructor(private val client: QvacCaller) {
         tokens: IntArray,
         mask: ByteArray,
         noise: FloatArray? = null,
+        adaptiveDepth: Boolean? = null,
+        depthImage: QvacVlaRgbImage? = null,
+        depthCache: QvacVlaDepthCache? = null,
     ): QvacVlaRunResult {
+        // The camera may reuse its buffer before the depth codes arrive.
+        val frame = depthImage?.copy(pixels = depthImage.pixels.copyOf())
         require(images.isNotEmpty()) { "VLA requires at least one camera image" }
         require(imgWidth > 0 && imgHeight > 0) { "VLA image width and height must be positive" }
         val result = invoke(
@@ -117,6 +147,14 @@ class QvacVla internal constructor(private val client: QvacCaller) {
                 put("tokens", tokens.toBase64())
                 put("mask", Base64.Default.encode(mask))
                 noise?.let { put("noise", it.toBase64()) }
+                adaptiveDepth?.let { put("adaptiveDepth", it) }
+                frame?.let { put("depthImage", it.toJson()) }
+                if (depthCache != null && adaptiveDepth != false) {
+                    put("depthCache", buildJsonObject {
+                        put("image", depthCache.image.toJson())
+                        put("depthBins", depthCache.depthBins.toBase64())
+                    })
+                }
             },
         ).jsonObject
         val actionDim = result.requiredInt("actionDim")
@@ -128,11 +166,17 @@ class QvacVla internal constructor(private val client: QvacCaller) {
         require(actions.size == actionDim * chunkSize) {
             "VLA returned ${actions.size} actions, expected ${actionDim * chunkSize}"
         }
+        val bins = result["depthBins"]?.jsonPrimitive?.contentOrNull?.base64ToIntArray()
+        val cacheReady = result["depthCacheReady"]?.jsonPrimitive?.booleanOrNull == true
         return QvacVlaRunResult(
             actions = actions,
             actionDim = actionDim,
             chunkSize = chunkSize,
             stats = result["stats"] as? JsonObject,
+            depthBins = bins,
+            depthCache = if (cacheReady && frame != null && bins != null) {
+                QvacVlaDepthCache(frame, bins.copyOf())
+            } else null,
         )
     }
 
@@ -231,6 +275,48 @@ fun qvacVlaPreprocessImage(
     return output
 }
 
+private data class Sample(val lo: Int, val hi: Int, val weight: Float)
+
+private fun molmoAxis(length: Int): Array<Sample> {
+    val size = QVAC_VLA_MOLMOACT2_IMAGE_SIZE
+    val scale = length.toFloat() / size
+    return Array(size) { i ->
+        val src = (scale * (i + 0.5) - 0.5).toFloat().coerceIn(0f, (length - 1).toFloat())
+        val lo = src.toInt()
+        Sample(lo, min(lo + 1, length - 1), src - lo)
+    }
+}
+
+// Match the SDK's fused multiply-add with a single rounding after the sum.
+private fun Sample.blend(a: Float, b: Float): Float =
+    ((1f - weight).toDouble() * a + weight * b).toFloat()
+
+/** Stretch one RGB frame to 378 square and flatten its 14 by 14 patches in row order. */
+fun qvacVlaPreprocessMolmoAct2Image(pixels: ByteArray, width: Int, height: Int): FloatArray {
+    val image = QvacVlaRgbImage(pixels, width, height)
+    val size = QVAC_VLA_MOLMOACT2_IMAGE_SIZE
+    val patch = QVAC_VLA_MOLMOACT2_PATCH_SIZE
+    val rows = molmoAxis(height)
+    val cols = molmoAxis(width)
+    val output = FloatArray(size * size * 3)
+    fun channel(row: Int, col: Int, c: Int) =
+        (image.pixels[(row * width + col) * 3 + c].toInt() and 0xff).toFloat()
+
+    for ((y, row) in rows.withIndex()) {
+        for ((x, col) in cols.withIndex()) {
+            val tile = (y / patch) * (size / patch) + x / patch
+            val offset = (tile * patch * patch + (y % patch) * patch + x % patch) * 3
+            for (c in 0..2) {
+                val upper = col.blend(channel(row.lo, col.lo, c), channel(row.lo, col.hi, c))
+                val lower = col.blend(channel(row.hi, col.lo, c), channel(row.hi, col.hi, c))
+                val level = round(row.blend(upper, lower)).coerceAtMost(255f)
+                output[offset + c] = level / 255f * 2f - 1f
+            }
+        }
+    }
+    return output
+}
+
 private fun validateCameraCount(count: Int?) {
     require(count == null || count in 1..64) { "VLA camera count must be in 1..64" }
 }
@@ -250,6 +336,8 @@ private fun JsonObject.toVlaHparams(): QvacVlaHparams {
         selectedEmbodimentTag = get("selectedEmbodimentTag")?.jsonPrimitive?.contentOrNull,
         selectedEmbodimentCatId = get("selectedEmbodimentCatId")?.jsonPrimitive?.intOrNull,
         architecture = get("architecture")?.jsonPrimitive?.contentOrNull,
+        depthReasoning = get("depthReasoning")?.jsonPrimitive?.booleanOrNull,
+        depthCodes = get("depthCodes")?.jsonPrimitive?.intOrNull,
     )
     if (
         value.chunkSize < 0 || value.actionDim < 0 || value.maxActionDim < 0 ||
@@ -257,6 +345,9 @@ private fun JsonObject.toVlaHparams(): QvacVlaHparams {
         (value.imagePatchElems != null && value.imagePatchElems < 0)
     ) {
         throw QvacFeatureException("VLA returned negative hyperparameters")
+    }
+    if (value.depthCodes != null && value.depthCodes <= 0) {
+        throw QvacFeatureException("VLA returned a non-positive depth code count")
     }
     if (value.numCameras != null && value.numCameras <= 0) {
         throw QvacFeatureException("VLA returned a non-positive camera count")
@@ -294,17 +385,22 @@ private fun FloatArray.toLittleEndianBytes(value: FloatArray.(Int) -> Int) =
 private fun IntArray.toLittleEndianBytes(value: IntArray.(Int) -> Int) =
     toLittleEndianBytes(IntArray::size, value)
 
-@OptIn(ExperimentalEncodingApi::class)
+private fun ByteArray.intAt(index: Int): Int {
+    val offset = index * 4
+    return (this[offset].toInt() and 0xff) or
+        ((this[offset + 1].toInt() and 0xff) shl 8) or
+        ((this[offset + 2].toInt() and 0xff) shl 16) or
+        ((this[offset + 3].toInt() and 0xff) shl 24)
+}
+
 private fun String.base64ToFloatArray(): FloatArray {
     val bytes = Base64.Default.decode(this)
     if (bytes.size % 4 != 0) throw QvacFeatureException("VLA returned an invalid Float32 buffer")
-    return FloatArray(bytes.size / 4) { index ->
-        val offset = index * 4
-        Float.fromBits(
-            (bytes[offset].toInt() and 0xff) or
-                ((bytes[offset + 1].toInt() and 0xff) shl 8) or
-                ((bytes[offset + 2].toInt() and 0xff) shl 16) or
-                ((bytes[offset + 3].toInt() and 0xff) shl 24),
-        )
-    }
+    return FloatArray(bytes.size / 4) { Float.fromBits(bytes.intAt(it)) }
+}
+
+private fun String.base64ToIntArray(): IntArray {
+    val bytes = Base64.Default.decode(this)
+    if (bytes.size % 4 != 0) throw QvacFeatureException("VLA returned an invalid Int32 buffer")
+    return IntArray(bytes.size / 4) { bytes.intAt(it) }
 }
