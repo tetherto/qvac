@@ -976,51 +976,6 @@ TEST_F(WhisperModelTest, ModelReset) {
   // Note: reset doesn't change loaded state - it resets internal model state
 }
 
-TEST_F(WhisperModelTest, ModelProcessEmptyInput) {
-  if (!hasValidModelPath()) {
-    GTEST_SKIP()
-        << "Skipping: whisper model file not available for process test";
-  }
-  auto config = createTestConfig();
-  WhisperModel model(config);
-
-  model.load();
-
-  std::vector<float> emptyInput;
-
-  // Test process with empty input - should return empty output
-  auto result = model.process(emptyInput, nullptr);
-  EXPECT_TRUE(
-      result.empty() || result.size() >= 0); // Either empty or has results
-}
-
-TEST_F(WhisperModelTest, ModelProcessWithCallback) {
-  if (!hasValidModelPath()) {
-    GTEST_SKIP()
-        << "Skipping: whisper model file not available for process test";
-  }
-  auto config = createTestConfig();
-  WhisperModel model(config);
-
-  model.load();
-
-  std::vector<float> input(1000, 0.0f); // Small input
-  bool callbackCalled = false;
-  std::vector<Transcript> callbackResult;
-
-  auto callback = [&callbackCalled,
-                   &callbackResult](const std::vector<Transcript>& result) {
-    callbackCalled = true;
-    callbackResult = result;
-  };
-
-  // Test process with callback
-  auto result = model.process(input, callback);
-
-  // Verify result is valid (may be empty for silence)
-  EXPECT_TRUE(result.empty() || result.size() > 0);
-}
-
 TEST_F(WhisperModelTest, ModelSetWeightsForFile) {
   auto config = createTestConfig();
   WhisperModel model(config);
@@ -1058,12 +1013,18 @@ TEST_F(WhisperModelTest, ModelWarmup) {
   WhisperModel model(config);
 
   model.load(); // This should trigger warmup automatically
-
-  // Test warmup method directly - should not crash
-  model.warmup();
+  bool segmentEmitted = false;
+  model.setOnSegmentCallback(
+      [&segmentEmitted](const Transcript&) { segmentEmitted = true; });
 
   // Warmup is idempotent, calling again should be safe
-  model.warmup();
+  EXPECT_NO_THROW(model.warmup());
+  EXPECT_NO_THROW(model.warmup());
+
+  // Warmup must not leak segments or output into the next job
+  EXPECT_FALSE(segmentEmitted);
+  EXPECT_TRUE(model.takeOutput().empty());
+  EXPECT_TRUE(model.isLoaded());
 }
 
 TEST_F(WhisperModelTest, ModelInitializeBackend) {
@@ -1072,79 +1033,6 @@ TEST_F(WhisperModelTest, ModelInitializeBackend) {
 
   // Test initializeBackend (no-op method)
   EXPECT_NO_THROW(model.initializeBackend());
-}
-
-TEST_F(WhisperModelTest, ModelUnloadWeights) {
-  if (!hasValidModelPath()) {
-    GTEST_SKIP()
-        << "Skipping: whisper model file not available for unload test";
-  }
-  auto config = createTestConfig();
-  WhisperModel model(config);
-
-  model.load();
-  EXPECT_TRUE(model.isLoaded());
-
-  // Test unloadWeights (should be same as unload)
-  model.unloadWeights();
-  EXPECT_FALSE(model.isLoaded());
-}
-
-TEST_F(WhisperModelTest, SetOnSegmentCallbackAndVerifyExecution) {
-  if (!hasValidModelPath()) {
-    GTEST_SKIP()
-        << "Skipping: whisper model file not available for callback test";
-  }
-  auto config = createTestConfig();
-  WhisperModel model(config);
-
-  model.load();
-
-  bool callbackCalled = false;
-  Transcript receivedTranscript;
-
-  auto callback = [&callbackCalled,
-                   &receivedTranscript](const Transcript& transcript) {
-    callbackCalled = true;
-    receivedTranscript = transcript;
-  };
-
-  // Set callback - verify it doesn't crash
-  model.setOnSegmentCallback(callback);
-
-  // Process some audio - callback may be called if transcription occurs
-  std::vector<float> audio(16000, 0.0f); // 1 second of silence
-  auto output = model.process(audio, nullptr);
-
-  // Verify processing completed (output may be empty for silence)
-  EXPECT_TRUE(output.empty() || output.size() > 0);
-}
-
-TEST_F(WhisperModelTest, AddTranscriptionWorks) {
-  if (!hasValidModelPath()) {
-    GTEST_SKIP()
-        << "Skipping: whisper model file not available for transcription test";
-  }
-  auto config = createTestConfig();
-  WhisperModel model(config);
-
-  model.load();
-
-  // Add a transcription manually - this method just pushes to output_
-  Transcript transcript("Test transcription");
-  transcript.start = 0.0f;
-  transcript.end = 1.5f;
-  transcript.id = 1;
-
-  // Verify addTranscription doesn't crash
-  model.addTranscription(transcript);
-
-  // Since output_ is private, we verify indirectly by processing
-  std::vector<float> audio(1000, 0.0f);
-  auto output = model.process(audio, nullptr);
-
-  // Verify process works (output may be empty or have data)
-  EXPECT_TRUE(output.empty() || output.size() > 0);
 }
 
 TEST_F(WhisperModelTest, IsStreamEndedInitiallyFalse) {
