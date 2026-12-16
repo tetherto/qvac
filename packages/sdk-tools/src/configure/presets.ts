@@ -41,7 +41,7 @@ export const MODALITIES: ModalityInfo[] = [
     id: 'decision',
     label: 'Decision',
     role: 'decision',
-    addon: 'llamacpp-decision',
+    addon: 'decision',
     pick: true
   },
   {

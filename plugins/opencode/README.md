@@ -198,7 +198,7 @@ running `opencode` from the terminal.
 To run the server yourself instead, start it with an explicit port:
 
 ```bash
-qvac serve --openai --port 11435
+qvac sdk serve --openai --port 11435
 ```
 
 Then point OpenCode's `qvac` provider at it. Each key under `models` must match
@@ -219,7 +219,7 @@ an alias in your `serve.models` config:
 
 Connect QVAC in OpenCode with any API key, or the key you started the server
 with. The QVAC entry in OpenCode's model catalog defaults to port 11435, the
-`qvac serve` default; `@qvac/cli` 0.18 and earlier listen on 11434, so set
+`qvac sdk serve` default; `@qvac/cli` 0.18 and earlier listen on 11434, so set
 `baseURL` to match your server. You manage the server's lifetime and model yourself;
 nothing is torn down when OpenCode exits.
 
@@ -227,11 +227,11 @@ nothing is torn down when OpenCode exits.
 
 - OpenCode 2.x. The plugin uses the V2 plugin API (`@opencode/plugin`) and does
   not load in OpenCode 1.x.
-- [`@qvac/ai-sdk-provider@^0.14.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
+- [`@qvac/ai-sdk-provider@^0.15.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
   for managed mode (AI SDK 7). The host proxies on behalf of the managed serve,
   so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
   [Provider compatibility](#provider-compatibility).
-- [`@qvac/cli@^0.22.0`](https://www.npmjs.com/package/@qvac/cli) available so the
+- [`@qvac/cli@^0.23.0`](https://www.npmjs.com/package/@qvac/cli) available so the
   host can run `qvac serve` (SDK 0.26 runtime). `--api-key-file`, which keeps the
   managed serve's bearer key out of the process command line, has been accepted
   since CLI 0.11.0.

@@ -21,9 +21,7 @@ Source code and tests win over historical agent notes.
   PR, or the PR must explicitly explain why it is library-only. Native-addon PRs
   remain native; apply this requirement in the follow-up SDK exposure PR.
 - Public schema keys are camelCase; see
-  [`../inference/AGENTS.md`](../inference/AGENTS.md). Deprecated spellings reach
-  the generated clients through `contract/legacy-keys.json`, so regenerate the
-  contract and the clients when the legacy-key map changes.
+  [`../inference/AGENTS.md`](../inference/AGENTS.md).
 - For public constants consumed outside JavaScript, follow
   [`contract/README.md`](contract/README.md); an `index.ts` export alone is not
   sufficient.
@@ -34,5 +32,11 @@ Source code and tests win over historical agent notes.
   and do not mirror the documentation website in package markdown. User-facing
   documentation belongs on the website (`docs/website`), release changes in the
   changelog, and contributor workflow in `CONTRIBUTING.md`.
+- The browser runtime has its own client transport and worker: the `#rpc`
+  browser client (`src/client/rpc/browser-rpc-client.ts`), `src/worker/browser.ts`,
+  the file-mount API (`mountBrowserFile`/`mountBrowserFiles`) and the examples in
+  `examples/browser/`. Changes to request framing, errors, cancellation or
+  shutdown also need a focused browser test (`test/browser-*.test.ts`). For the
+  engine's browser replacements, see [`../inference/AGENTS.md`](../inference/AGENTS.md).
 - Inspect `package.json` and run the narrowest relevant format, lint, type, unit,
   integration, and contract checks before handoff.

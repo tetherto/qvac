@@ -1,4 +1,4 @@
-import type { RPCOptions } from '@qvac/inference/surface'
+import type { RPCOptions, SessionLimits } from '@qvac/inference/surface'
 import { send } from '@/client/rpc/rpc-client'
 import { InvalidResponseError } from '@/utils/errors-client'
 
@@ -11,6 +11,11 @@ export interface SessionTokenOptions {
    * that need no permission.
    */
   grant: readonly string[]
+  /**
+   * How many of the session's requests may be active and waiting at once.
+   * Unlimited when omitted.
+   */
+  limits?: SessionLimits
 }
 
 /** What the owner hands to the caller process. */
@@ -32,12 +37,15 @@ export interface SessionAccess {
  * Windows, that only the current user can connect to. Only the owner may call
  * it; a session handle has no `mintSessionToken`.
  *
- * @param options - `grant` limits the session; `name` labels it in logs.
+ * @param options - `grant` sets what the session may call; `limits` caps how
+ *   many of its requests may be active and queued at once; `name` labels it in
+ *   logs.
  * @returns The descriptor and the id the session will have.
  * @throws {SessionGrantInvalidError} When the grant names a permission the
  *   worker does not have.
  * @throws {SessionEndpointUnavailableError} On iOS and Android, where only
- *   the owner app can reach the runtime, or when the worker cannot listen.
+ *   the owner app can reach the runtime, in a browser, which cannot listen on a
+ *   socket, or when the worker cannot listen.
  *
  * @example
  * ```typescript
@@ -56,7 +64,8 @@ export async function mintSessionToken(
     {
       type: 'mintSessionToken',
       grant: [...options.grant],
-      ...(options.name && { name: options.name })
+      ...(options.name && { name: options.name }),
+      ...(options.limits && { limits: { ...options.limits } })
     },
     rpcOptions
   )

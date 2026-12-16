@@ -13,6 +13,16 @@ const inputText = z
     prompt_cache_breakpoint: unsupportedCache
   })
   .strict()
+const inputImage = z
+  .object({
+    type: z.literal('input_image'),
+    image_url: text.regex(
+      /^data:image\/[a-z0-9.+-]+;base64,/i,
+      'image_url must be a base64 data URL; remote URLs and file IDs are unsupported.'
+    ),
+    detail: z.enum(['low', 'high', 'auto']).nullable().optional()
+  })
+  .strict()
 const outputText = z.object({ type: z.literal('output_text'), text }).strict()
 const refusal = z.object({ type: z.literal('refusal'), refusal: text }).strict()
 const inputContent = z.union([text, z.array(inputText)])
@@ -20,7 +30,7 @@ const message = z
   .object({
     type: z.literal('message').optional(),
     role: z.enum(['user', 'developer', 'system', 'assistant']),
-    content: z.union([text, z.array(z.union([inputText, outputText, refusal]))]),
+    content: z.union([text, z.array(z.union([inputText, inputImage, outputText, refusal]))]),
     phase: z.enum(['commentary', 'final_answer']).nullable().optional()
   })
   .strict()
@@ -34,6 +44,16 @@ const message = z
     }
     if (Array.isArray(value.content)) {
       value.content.forEach((part, index) => {
+        if (part.type === 'input_image') {
+          if (value.role !== 'user') {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['content', index],
+              message: 'Images are supported on user messages only.'
+            })
+          }
+          return
+        }
         const valid =
           value.role === 'assistant' ? part.type !== 'input_text' : part.type === 'input_text'
         if (!valid) {
@@ -141,7 +161,7 @@ export const decisionsBody = z
   .object({
     model: z.string().trim().min(1).max(1048576),
     input: input.describe(
-      'Text or text conversation items. Images are unsupported by local decision models.'
+      'Text or conversation items. User messages may carry `input_image` parts as base64 data URLs, which need a model loaded with a projector.'
     ),
     questions: z.array(question).min(1).max(200),
     safety_identifier: z.string().max(128).nullable().optional(),

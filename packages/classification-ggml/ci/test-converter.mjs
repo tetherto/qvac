@@ -33,3 +33,5 @@ sh(python, [
 ])
 sh(python, ['-B', 'scripts/test_convert_megaloc.py', '-v'])
 sh(python, ['-B', 'scripts/test_convert_cleanpose.py', '-v'])
+sh(python, ['-B', 'scripts/test_convert_rtmdet_ins.py', '-v'])
+sh(python, ['-B', 'scripts/test_convert_worldground3d.py', '-v'])

@@ -841,11 +841,7 @@ namespace TranslationNmtcpp {
     gpu_device?: number;
     gpuDevice?: number;
 
-    /**
-     * Path to the directory containing backend shared libraries
-     * (libqvac-ggml-vulkan.so, etc.). Defaults to the ones @qvac/fabric ships,
-     * which it locates itself next to its runtime.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 
     /**

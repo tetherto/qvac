@@ -95,7 +95,7 @@ export const readinessSchema = z.object({
 })
 
 export const getReadinessRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('getReadiness')
   })
   .extend(sessionScopedRequestSchema.shape)
@@ -106,7 +106,7 @@ export const getReadinessResponseSchema = z.object({
 })
 
 export const watchReadinessRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('watchReadiness')
   })
   .extend(sessionScopedRequestSchema.shape)

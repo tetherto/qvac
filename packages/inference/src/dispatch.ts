@@ -12,11 +12,9 @@ import {
   normalizeModelType,
   PROFILING_KEY,
   createErrorResponse,
-  renameLegacyRequestKeys,
   requestSchema,
   UNTRACKED_REQUEST_TYPES
 } from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { z } from 'zod'
 import { formatZodError } from '@/utils/zod-error'
 import os from 'bare-os'
@@ -33,7 +31,7 @@ import {
   isConfigSet,
   getConfig
 } from '@/runtime/state'
-import { initialize, close as closeEngine } from '@/runtime/lifecycle'
+import { initialize, close as closeEngine, type CloseOptions } from '@/runtime/lifecycle'
 import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
@@ -48,7 +46,11 @@ import { getAllPlugins } from '@/plugins/index'
 import { hasRpcServerProvider } from '@/rpc/provider'
 import { resolveConfig } from '@/config/resolve-config'
 import { setGlobalLogLevel, setGlobalConsoleOutput, getAppLogger } from '@/logging/index'
-import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
+import {
+  attachRequestProfilingMeta,
+  profileReplyHandler,
+  profileStreamHandler
+} from '@/profiling/index'
 import {
   LifecycleOperationBlockedError,
   RPCNoHandlerError,
@@ -226,37 +228,35 @@ function applyCandidateDeviceDefaults<T extends Request>(request: T): T {
   }
 }
 
-function getProfilingMeta(request: Request): ProfilingRequestMeta | undefined {
-  if (PROFILING_KEY in request) {
-    return (request as Record<string, unknown>)[PROFILING_KEY] as ProfilingRequestMeta
-  }
-  return undefined
+function splitProfilingMeta(request: Request): {
+  request: Request
+  profilingMeta: ProfilingRequestMeta | undefined
+} {
+  if (!(PROFILING_KEY in request)) return { request, profilingMeta: undefined }
+  const { [PROFILING_KEY]: profilingMeta, ...rest } = request as Record<string, unknown>
+  return { request: rest as Request, profilingMeta: profilingMeta as ProfilingRequestMeta }
 }
 
 /**
  * Validate a request against its schema and apply device + schema defaults
  * before dispatch. Every operation flows through here, so validation and
  * defaulting are guaranteed for the whole registry — there is no per-operation
- * step to forget. Per-call profiling meta rides on a symbol key the schema
- * parse would drop, so it is carried across.
+ * step to forget. Per-call profiling meta is a field no request schema
+ * declares, so it is taken off before the strict parse and put back after.
  */
-function prepareRequest<T extends Request>(request: T): Request {
-  let withDeviceDefaults: Request
+function prepareRequest<T extends Request>(input: T): Request {
+  const { request, profilingMeta } = splitProfilingMeta(input)
   let validated: Request
   try {
     // Resolving device defaults parses the model config, so a bad value fails here.
-    withDeviceDefaults = applyDeviceDefaults(renameLegacyRequestKeys(request, warnLegacyKey))
-    validated = requestSchema.parse(withDeviceDefaults)
+    validated = requestSchema.parse(applyDeviceDefaults(request))
   } catch (error) {
     if (error instanceof z.ZodError) {
       throw new RequestValidationFailedError(formatZodError(error))
     }
     throw error
   }
-  const profilingMeta = getProfilingMeta(withDeviceDefaults)
-  if (profilingMeta !== undefined) {
-    ;(validated as Record<PropertyKey, unknown>)[PROFILING_KEY] = profilingMeta
-  }
+  attachRequestProfilingMeta(validated, profilingMeta)
   assertRequestSessionAllowed(validated)
   return validated
 }
@@ -622,11 +622,11 @@ export async function duplex<T extends Request>(
   }
 }
 
-export async function close(): Promise<void> {
+export async function close(options?: CloseOptions): Promise<void> {
   // Bump the generation so an in-flight `performReady` does not mark readiness;
   // the next send re-initializes.
   generation++
   ready = false
   readyPromise = null
-  await closeEngine()
+  await closeEngine(options)
 }

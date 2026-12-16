@@ -83,8 +83,20 @@ export const RESOURCE_TABLE: ResourceTable = {
   'decision-parity': {
     constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision',
-    // Keep these short question/state sequences in separate forward passes for numerical parity.
-    config: { device: 'cpu', flashAttention: 'off', batchSize: 64 }
+    // One slot runs a batch's states one after another, as separate calls do.
+    config: { device: 'cpu', parallel: 1 }
+  },
+
+  // The registry has no causal decision model that takes images, so these tests
+  // pin openjev and its projector, as the addon's own image tests do.
+  'decision-image': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision',
+    config: {
+      projectionModelSrc:
+        'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf'
+    }
   },
 
   embeddings: {

@@ -51,6 +51,7 @@ import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
+import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
 import { sharedRuntimeTests } from './shared-runtime-tests.js'
@@ -107,6 +108,7 @@ export const modelLoadLlmLoadModeNone: TestDefinition = {
   params: { loadMode: 'none' },
   expectation: { validation: 'type', expectedType: 'string' },
   steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, loadMode: '$params.loadMode' }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -185,6 +187,7 @@ export const modelLoadLlmPromptCacheKeys: TestDefinition = {
     cacheRamMib: '$params.cacheRamMib',
     cacheShareAcrossKeys: '$params.cacheShareAcrossKeys'
   }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -693,6 +696,9 @@ const catalog: TestDefinition[] = [
 
   // Wrong-model error tests
   ...wrongModelTests,
+
+  // A model descriptor's sha256Checksum is enforced or refused
+  ...checksumTests,
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,

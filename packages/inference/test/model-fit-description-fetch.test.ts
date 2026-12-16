@@ -14,6 +14,7 @@ import {
   type FitStubRef,
   type FitStubSet
 } from '@/model-fit/description/fetch'
+import { getEngineLogger } from '@/logging/index'
 
 const REF: FitStubRef = {
   name: 'Llama-3.2-1B-Instruct-Q4_0',
@@ -81,7 +82,7 @@ test('an entry without a fit blob is not an error', async function (t) {
   if (res.status === 'unavailable') t.is(res.reason, 'no-fit-blob')
 })
 
-test('a fit stub is fetched into its own directory and named by its digest', async function (t) {
+test('a fit stub is fetched into its own directory under a fixed name', async function (t) {
   const cacheDir = tempDir()
   const downloader = writesStub()
 
@@ -94,7 +95,7 @@ test('a fit stub is fetched into its own directory and named by its digest', asy
   t.is(res.status, 'ready')
   if (res.status !== 'ready') return
 
-  t.is(path.basename(res.path), `${BINDING.sha256}.gguf`, 'named by the blob digest')
+  t.is(path.basename(res.path), 'stub.gguf', 'the name carries nothing from the record')
   t.is(path.dirname(path.dirname(res.path)), cacheDir, 'staged one directory below the root')
   t.is(res.bytes, STUB_BYTES.length)
   t.alike(fs.readFileSync(res.path), STUB_BYTES, 'the bytes landed')
@@ -132,6 +133,35 @@ test('a failed download reports rather than throwing, and leaves nothing behind'
     t.ok(res.message?.includes('peer went away'), 'the cause is carried')
   }
   t.alike(fs.readdirSync(cacheDir), [], 'the staging directory is gone')
+})
+
+// A record that carries a path in place of its digest must not steer a write
+// or a delete outside the staging root.
+test('a binding whose digest is not hex is refused before anything is staged', async function (t) {
+  const root = tempDir()
+  const cacheDir = path.join(root, 'cache')
+  const victim = path.join(root, 'victim')
+  fs.mkdirSync(cacheDir)
+  fs.mkdirSync(victim)
+  fs.writeFileSync(path.join(victim, 'keep.txt'), 'keep')
+  const downloader = writesStub()
+  const warnings: unknown[] = []
+  const logger = { ...getEngineLogger(), warn: (...args: unknown[]) => warnings.push(...args) }
+
+  const res = await fetchFitStub(REF, {
+    cacheDir,
+    logger,
+    getEntry: async () => ({ fitBlobBinding: { ...BINDING, sha256: '../../victim/stub' } }),
+    downloadBlob: downloader.downloadBlob
+  })
+
+  t.is(res.status, 'unavailable')
+  if (res.status === 'unavailable') t.is(res.reason, 'no-fit-blob')
+  t.is(warnings.length, 1, 'the refusal is logged')
+  t.ok(String(warnings[0]).includes('../../victim/stub'), 'the log names the rejected value')
+  t.alike(downloader.calls, [], 'nothing was downloaded')
+  t.alike(fs.readdirSync(cacheDir), [], 'nothing was staged')
+  t.alike(fs.readdirSync(victim), ['keep.txt'], 'the directory outside the root is untouched')
 })
 
 test('a stub that does not match the recorded length is rejected', async function (t) {

@@ -52,5 +52,12 @@ the per-package flow in `docs/gitflow.md`.
   to `promote-docs-production.yml`, and only once the versions are on npm.
   Promoting earlier publishes documentation for packages nobody can install.
 - Never approve the `npm` or `pypi` deployment; tell the user when each waits.
+- When the train has the `sdk-swift` check, tell the user once the run's
+  "Attach the Swift package" job has finished: Swift users get the version
+  only after `release.yml` in `tetherto/qvac-sdk-swift` publishes it, and that
+  workflow runs only by dispatch. Offer to dispatch it as step 7 of
+  `docs/ci/RELEASE-TRAIN.md` describes. It waits for that repository's `release` deployment, which you never
+  approve. On a failed run, report it; never tag or push to that repository by
+  hand.
 - On a failed run, report it. Do not publish a package by hand and do not move
   or delete a tag.

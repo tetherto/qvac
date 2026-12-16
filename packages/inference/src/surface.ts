@@ -91,6 +91,11 @@ export {
   RUNTIME_PERMISSION_OPERATIONS,
   type RuntimePermissionOperation,
   type SessionGrant,
+  type SessionLimits,
+  type SessionUsage,
+  type SessionRequestUsage,
+  type SessionModelUsage,
+  type GetSessionUsageResponse,
   type LoadedInstance,
   type CacheFileInfo,
   toolSchema,
@@ -111,6 +116,18 @@ export {
   type EstimateDisparityRequest,
   type EstimateDisparityResponse,
   type DisparityMap,
+  objectPoseConfigSchema,
+  estimateObjectPoseClientParamsSchema,
+  estimateObjectPoseRequestSchema,
+  estimateObjectPoseResponseSchema,
+  encodeObjectPoseRequest,
+  decodeObjectPoseResponse,
+  type EstimateObjectPoseClientParams,
+  type EstimateObjectPoseRequest,
+  type EstimateObjectPoseResponse,
+  type ObjectPose,
+  type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionStreamResponse,
   type DiffusionStats,
   type VideoStreamResponse,
@@ -121,7 +138,9 @@ export {
   type VlaConfig,
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaHparams,
+  type VlaRgbImage,
   type VlaStats,
   definePlugin,
   defineHandler,
@@ -137,6 +156,7 @@ export {
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_NMT,
@@ -159,33 +179,6 @@ export {
   type FinetuneResult,
   MODEL_TYPES,
   ModelType
-} from '@/schemas/index'
-
-// Public request and config types that also take their deprecated keys. These
-// names win over the camelCase-only types of the same name in the barrel below.
-export type {
-  LegacyDiffusionClientParams as DiffusionClientParams,
-  LegacyVideoClientParams as VideoClientParams,
-  LegacyAudioGenClientParams as AudioGenClientParams,
-  LegacyAudioEditClientParams as AudioEditClientParams,
-  LegacyDecisionConfig as DecisionConfig,
-  LegacyRerankConfig as RerankConfig,
-  LegacyBciPublicConfig as BciConfig,
-  LegacyAudioGenConfig as AudioGenConfig,
-  LegacyTtsParlerLoadConfig as TtsParlerLoadConfig,
-  LegacyTtsChatterboxLoadConfig as TtsChatterboxLoadConfig,
-  LegacyTtsSupertonicLoadConfig as TtsSupertonicLoadConfig,
-  LegacyTtsMossLoadConfig as TtsMossLoadConfig,
-  LegacyTtsMossSoundEffectLoadConfig as TtsMossSoundEffectLoadConfig,
-  LegacyTtsMossSpeechLoadConfig as TtsMossSpeechLoadConfig,
-  LegacyQvacConfig as QvacConfig
-} from '@/schemas/legacy-keys'
-
-// The camelCase-only forms, for code that handles requests and config after the
-// deprecated keys are renamed.
-export type {
-  VideoClientParams as CamelCaseVideoClientParams,
-  QvacConfig as CamelCaseQvacConfig
 } from '@/schemas/index'
 
 export { type ToolInput, type ToolHandler } from '@/utils/tool-helpers'
@@ -255,6 +248,7 @@ export {
   OwnerOnlyError,
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
+  SessionLimitExceededError,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,

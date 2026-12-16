@@ -13,6 +13,8 @@ async function runTests () {
   await import('./error-cases.test.js')
   await import('./fit.test.js')
   await import('./megaloc.test.js')
+  await import('./rtmdet-ins.desktop.test.js')
+  await import('./worldground3d.desktop.test.js')
 
   test.resume()
 }

@@ -1,4 +1,5 @@
 export { loadModel } from './load-model'
+export { mountBrowserFile, mountBrowserFiles } from './mount-browser-file'
 export { downloadAsset } from './download-asset'
 export { batchCompletion } from './batch-completion'
 export { completion } from './completion-stream'
@@ -33,6 +34,7 @@ export { invokePlugin, invokePluginStream } from './invoke-plugin'
 export { diffusion, type DiffusionProgressTick } from './diffusion'
 export { classify } from './classify'
 export { estimateDisparity } from './estimate-disparity'
+export { estimateObjectPose } from './estimate-object-pose'
 export { video, type VideoProgressTick } from './video'
 export { upscale } from './upscale'
 export { worldCreateScene, worldStep } from './world'
@@ -56,8 +58,16 @@ export {
   type SessionTokenOptions,
   type SessionAccess
 } from './mint-session-token'
+export { getSessionUsage, type SessionUsageReport } from './get-session-usage'
 export { vla, vlaHparams, vlaSetEmbodiment } from './vla'
-export { vlaPreprocessImage, vlaPadState, VLA_DEFAULT_IMAGE_SIZE } from './vla-helpers'
+export {
+  vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
+  vlaPadState,
+  VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE
+} from './vla-helpers'
 export { audioGen } from '@/client/api/audio-gen'
 export { audioEdit } from '@/client/api/audio-edit'
 export { audioUnderstand } from '@/client/api/audio-understand'

@@ -720,8 +720,35 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
-  constructor(fileName: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_VALIDATION_FAILED, [fileName], cause))
+  readonly expected: string | undefined
+
+  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
+        mismatch ? [source, mismatch.expected, mismatch.actual] : [source],
+        cause
+      )
+    )
+    this.expected = mismatch?.expected
+  }
+}
+
+export class ChecksumInvalidError extends QvacErrorBase {
+  constructor(source: string, value: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_INVALID, [source, value], cause))
+  }
+}
+
+export class ChecksumConflictError extends QvacErrorBase {
+  constructor(source: string, given: string, catalog: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_CONFLICT, [source, given, catalog], cause))
+  }
+}
+
+export class ChecksumUnsupportedSourceError extends QvacErrorBase {
+  constructor(source: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE, [source], cause))
   }
 }
 
@@ -1176,6 +1203,54 @@ export class SessionGrantInvalidError extends QvacErrorBase {
 
   toErrorResponseFields(): Record<string, unknown> {
     return { sessionId: this.sessionId, permission: this.permission, details: this.details }
+  }
+}
+
+/**
+ * A session's request would have to wait, and the session may not queue
+ * another request: it already has `maxQueuedRequests` waiting. A request waits
+ * when the session has `maxActiveRequests` active, or when the model it needs
+ * is busy with other requests, so a session with `maxQueuedRequests: 0` is
+ * refused also when it is under both limits and the model is busy. The request
+ * was refused before it started, so it holds nothing. Trying again can succeed
+ * once one of the session's requests has ended or the model has a free slot.
+ */
+export class SessionLimitExceededError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly limit: 'maxActiveRequests' | 'maxQueuedRequests'
+  readonly value: number
+  readonly recoverable = true
+
+  constructor(
+    sessionId: string,
+    limit: 'maxActiveRequests' | 'maxQueuedRequests',
+    value: number,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.SESSION_LIMIT_EXCEEDED,
+        [
+          sessionId,
+          limit === 'maxActiveRequests'
+            ? `it has ${value} active request(s), its maxActiveRequests, and may queue none`
+            : `the request would have to wait and the session may queue at most ${value} request(s) (maxQueuedRequests)`
+        ],
+        cause
+      )
+    )
+    this.sessionId = sessionId
+    this.limit = limit
+    this.value = value
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return {
+      sessionId: this.sessionId,
+      limit: this.limit,
+      value: this.value,
+      recoverable: this.recoverable
+    }
   }
 }
 

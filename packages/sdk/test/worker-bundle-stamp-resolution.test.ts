@@ -67,7 +67,7 @@ test('a project bundle made for another target is skipped with a warning', async
     `warning names the bundle's target: ${warning}`
   )
   t.ok(
-    warning.includes('qvac bundle sdk --target bare-sidecar'),
+    warning.includes('qvac sdk bundle --target bare-sidecar'),
     `warning names the command for this target: ${warning}`
   )
   t.ok(

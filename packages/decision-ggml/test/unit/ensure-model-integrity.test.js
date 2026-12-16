@@ -297,6 +297,58 @@ test('MODEL_CONFIGS URL cannot bypass a missing manifest entry', async function 
   }
 })
 
+// An S3-only entry: CI stages the file into the model dir before the run.
+async function buildS3Manifest(modelName) {
+  const { sha256 } = await buildManifest(modelName)
+  const s3Path = 'qvac_models_compiled/ggml/x/model.gguf'
+  return { s3Path, manifest: { models: { [modelName]: { s3Path, sha256, bytes: GOOD.length } } } }
+}
+
+test('staged S3-only model verifies and performs NO download', async function (t) {
+  const name = 'laya-multilingual-Q8_0.gguf'
+  const { manifest } = await buildS3Manifest(name)
+  const dir = mkTmpDir()
+  const spy = { calls: 0 }
+  try {
+    writeModel(dir, name, GOOD)
+    resetDownloadCount()
+    const [, resolvedDir] = await ensureModel({
+      modelName: name,
+      modelDir: dir,
+      manifest,
+      download: fakeDownloader(GOOD, spy)
+    })
+    t.is(spy.calls, 0, 'no download for a staged S3-only model')
+    t.is(getDownloadCount(), 0)
+    t.is(resolvedDir, dir)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('unstaged S3-only model fails naming its path, without a download', async function (t) {
+  const name = 'laya-multilingual-Q8_0.gguf'
+  const { manifest } = await buildS3Manifest(name)
+  const dir = mkTmpDir()
+  const spy = { calls: 0 }
+  try {
+    resetDownloadCount()
+    await t.exception(
+      ensureModel({
+        modelName: name,
+        modelDir: dir,
+        manifest,
+        download: fakeDownloader(GOOD, spy)
+      }),
+      /is S3-only \(qvac_models_compiled\/ggml\/x\/model\.gguf\) and was not staged/
+    )
+    t.is(spy.calls, 0, 'no download attempted')
+    t.is(getDownloadCount(), 0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('malformed manifest fails explicitly', function (t) {
   const dir = mkTmpDir()
   const manifestPath = path.join(dir, 'models.manifest.json')

@@ -8,6 +8,8 @@ export {
   calcTokens,
   type CalcTokensClientParams,
   loadModel,
+  mountBrowserFile,
+  mountBrowserFiles,
   downloadAsset,
   heartbeat,
   unloadModel,
@@ -47,6 +49,7 @@ export {
   type DiffusionProgressTick,
   classify,
   estimateDisparity,
+  estimateObjectPose,
   decide,
   rerank,
   video,
@@ -68,12 +71,17 @@ export {
   mintSessionToken,
   type SessionTokenOptions,
   type SessionAccess,
+  getSessionUsage,
+  type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaPadState,
   VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE,
   audioGen,
   audioEdit,
   audioUnderstand,
@@ -121,6 +129,7 @@ export {
   type DecisionResult,
   type DecisionResponse,
   type DecisionConfig,
+  type DecisionInfo,
   type RerankParams,
   type RerankScores,
   type RerankConfig,
@@ -245,6 +254,10 @@ export {
   RUNTIME_PERMISSION_OPERATIONS,
   type RuntimePermissionOperation,
   type SessionGrant,
+  type SessionLimits,
+  type SessionUsage,
+  type SessionRequestUsage,
+  type SessionModelUsage,
   type AssessModelFitInput,
   type TranscriptionFitWorkload,
   type TtsFitWorkload,
@@ -278,6 +291,10 @@ export {
   type DisparityMap,
   type StereoDepthConfig,
   type StereoDepthStats,
+  type EstimateObjectPoseClientParams,
+  type ObjectPose,
+  type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,
@@ -337,9 +354,11 @@ export {
   type VlaConfig,
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaEmbodimentSelection,
   type VlaEmbodimentSelector,
   type VlaHparams,
+  type VlaRgbImage,
   type VlaStats,
   definePlugin,
   defineHandler,
@@ -377,6 +396,7 @@ export {
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -449,6 +469,7 @@ export {
   OwnerOnlyError,
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
+  SessionLimitExceededError,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
@@ -507,38 +528,3 @@ export type {
 export { RpcServerOperationError } from './utils/errors-server'
 
 export { getRpcDeviceMap, type RpcDeviceMapping, type RpcDevice } from '@qvac/inference/surface'
-
-import {
-  createLegacyKeyWarner as inferenceCreateLegacyKeyWarner,
-  renameLegacyModelConfigKeys as inferenceRenameLegacyModelConfigKeys,
-  type LegacyKeyWarn as InferenceLegacyKeyWarn
-} from '@qvac/inference/surface'
-
-/**
- * Receives each deprecated key's path, its replacement's path, and whether the
- * deprecated value was ignored because the replacement was also set.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export type LegacyKeyWarn = InferenceLegacyKeyWarn
-
-/**
- * Creates a warn callback for {@link renameLegacyModelConfigKeys} that reports each
- * deprecated key once per process.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const createLegacyKeyWarner: (log: (message: string) => void) => LegacyKeyWarn =
-  inferenceCreateLegacyKeyWarner
-
-/**
- * Moves each deprecated key of a `modelConfig` to its camelCase name.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const renameLegacyModelConfigKeys: <T>(
-  modelType: unknown,
-  modelConfig: T,
-  warn: LegacyKeyWarn,
-  path?: string
-) => T = inferenceRenameLegacyModelConfigKeys

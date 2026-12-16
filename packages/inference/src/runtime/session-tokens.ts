@@ -5,6 +5,7 @@ import { SESSION_TOKEN_BYTES, deriveTokenKeys, toHex } from '@/endpoint/protocol
 import { bareEndpointCrypto } from '@/endpoint/bare-crypto'
 import { assertSessionGrantValid } from '@/runtime/session-grants'
 import { openSession, type SessionEntry } from '@/runtime/session-registry'
+import type { SessionLimits } from '@/schemas/session'
 
 const logger = getEngineLogger()
 
@@ -19,6 +20,7 @@ interface TokenRecord {
   sessionId: string
   name: string | undefined
   grant: readonly string[]
+  limits: SessionLimits | undefined
   expiresAt: number
 }
 
@@ -38,6 +40,8 @@ export interface SessionTokenOptions {
   name?: string | undefined
   /** Permissions of the session, as `openSession` takes them. */
   grant: readonly string[]
+  /** Limits on the session's requests, as `openSession` takes them. */
+  limits?: SessionLimits | undefined
 }
 
 export interface IssuedSessionToken {
@@ -72,6 +76,7 @@ export function issueSessionToken(options: SessionTokenOptions): IssuedSessionTo
     sessionId,
     name: options.name,
     grant: [...options.grant],
+    limits: options.limits ? { ...options.limits } : undefined,
     expiresAt
   })
   logger.info(`Session token ${id} issued for session ${sessionId}`)
@@ -104,7 +109,7 @@ export function redeemSessionToken(tokenId: string): SessionEntry {
   tokens.delete(tokenId)
   if (!record || record.expiresAt <= Date.now()) throw new SessionTokenRejectedError()
   logger.info(`Session token ${record.id} redeemed`)
-  return openSession(record.sessionId, record.name, record.grant)
+  return openSession(record.sessionId, record.name, record.grant, record.limits)
 }
 
 /** Engine shutdown: no token issued by this start of the runtime opens a session again. */

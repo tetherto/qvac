@@ -2,41 +2,49 @@
 import path = require("bare-path");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-/** The input a BridgeDepth inference would be given. */
+/** The input a BridgeDepth, RTMDet or WorldGround3D inference would be given. */
 export interface ClassificationFitWorkload {
   /** Input width in pixels. Default 1280. */
   width?: number;
   /** Input height in pixels. Default 720. */
   height?: number;
+  /** RTMDet's mask limit, from 1 to 100. Default 100. */
+  maxInstances?: number;
 }
 
-/** A MobileNet, MegaLoc, BridgeDepth or CleanPose GGUF and the placement load() would use. */
+/** A supported vision GGUF and the placement load() would use. */
 export interface ClassificationFitRequest {
   /** Absolute path to the GGUF. The model kind is read from the file. */
   modelPath: string;
   /**
-   * Exact ggml device name, as MegaLoc, BridgeDepth and CleanPose take it. Omitted picks
+   * WorldGround3D: absolute path to the bundle's text GGUF, as the
+   * `WorldGround3D` constructor takes it. Required with a WorldGround3D head
+   * GGUF; other models ignore it.
+   */
+  textModelPath?: string;
+  /** WorldGround3D: absolute path to the bundle's mmproj GGUF, like `textModelPath`. */
+  mmprojPath?: string;
+  /**
+   * Exact ggml device name, as the model's constructor takes it. Omitted picks
    * a GPU, then an integrated GPU, then the CPU. MobileNet always runs on the
    * CPU and ignores it.
    */
   backend?: string;
-  /**
-   * Directory to load dynamic ggml backends from. Every library in it is
-   * loaded as native code, so it must be a trusted directory, as for
-   * `createInstance`.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /** CPU threads the model will run with, 1 to 1024. Default 8. */
   threads?: number;
   /** Bytes to leave free on every memory pool the load uses. Default 256 MiB. */
   marginBytes?: number;
   /**
-   * BridgeDepth input size; ignored for the other models. The default
-   * 1280x720 is the largest size the model runs at (720x1280 for a portrait
-   * pair, which measures the same). A larger input is downsampled to fit
-   * inside it and sized that way, plus the host buffers at the input size.
-   * The host row counts what this size keeps between calls; a caller that
-   * cycles through sizes holds that for each size, up to 4.
+   * BridgeDepth, RTMDet or WorldGround3D input size, defaulting to 1280x720.
+   * BridgeDepth counts the downsampled graph, host buffers at the input size
+   * and the slot this size keeps between calls. It can keep up to four slots.
+   * RTMDet sizes its fixed 640x640 graph and the host buffers for the image
+   * and up to maxInstances masks. WorldGround3D sizes the host buffers for a
+   * source image of this size; its graphs and per-token buffers are sized for
+   * the longest prompt it accepts, 4096 tokens, and it counts the image
+   * prefix it keeps between calls.
    */
   workload?: ClassificationFitWorkload;
 }
@@ -100,7 +108,7 @@ function checkPositiveInteger(value: number | undefined, name: string): void {
  * Each call initializes the selected backend, so it costs about what a
  * backend init costs. Concurrent calls run one at a time. A request that fails the checks here
  * rejects with a `TypeError` or `RangeError`. A model that cannot be read, an
- * unsupported GGUF, an unavailable backend, a BridgeDepth size inference would
+ * unsupported GGUF, an unavailable backend, an input size inference would
  * reject or an otherwise invalid request rejects with an `InvalidArgument`
  * error; a backend that fails to initialize or a graph that cannot be sized
  * rejects with an `InternalError`.
@@ -110,6 +118,13 @@ export async function assessFit(request: ClassificationFitRequest): Promise<Clas
     throw new TypeError("modelPath must be an absolute path");
   }
   checkOptionalString(request.modelPath, "modelPath");
+  for (const name of ["textModelPath", "mmprojPath"] as const) {
+    const value = request[name];
+    checkOptionalString(value, name);
+    if (typeof value === "string" && !path.isAbsolute(value)) {
+      throw new TypeError(`${name} must be an absolute path`);
+    }
+  }
   checkOptionalString(request.backend, "backend");
   checkOptionalString(request.backendsDir, "backendsDir");
   if (request.workload !== undefined && request.workload !== null && typeof request.workload !== "object") {
@@ -129,6 +144,7 @@ export async function assessFit(request: ClassificationFitRequest): Promise<Clas
   }
   checkPositiveInteger(request.workload?.width, "workload.width");
   checkPositiveInteger(request.workload?.height, "workload.height");
+  checkPositiveInteger(request.workload?.maxInstances, "workload.maxInstances");
 
   // Resolve lazily so importing this package never loads the native binding.
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- native prebuild is resolved lazily.

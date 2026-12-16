@@ -10,7 +10,7 @@ export type AudioFormat = z.infer<typeof audioFormatSchema>
 // === Whisper (whisper.cpp) engine config ===
 
 const vadParamsSchema = z
-  .object({
+  .strictObject({
     threshold: z
       .number()
       .optional()
@@ -59,7 +59,7 @@ const mainGpuSelectorSchema = z.union([
 ])
 
 const contextParamsSchema = z
-  .object({
+  .strictObject({
     model: z.string().optional().describe('Path to the whisper model file (context override).'),
     useGpu: z.boolean().optional().describe('Enable GPU acceleration. Default false.'),
     flashAttention: z.boolean().optional().describe('Enable flash attention.'),
@@ -83,7 +83,7 @@ const contextParamsSchema = z
   .optional()
 
 const miscConfigSchema = z
-  .object({
+  .strictObject({
     captionEnabled: z.boolean().optional().describe('Format output segments as captions.'),
     seed: z
       .number()
@@ -93,7 +93,7 @@ const miscConfigSchema = z
   })
   .optional()
 
-export const whisperConfigSchema = z.object({
+export const whisperConfigSchema = z.strictObject({
   strategy: z
     .enum(['greedy', 'beam_search'])
     .optional()

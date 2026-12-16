@@ -25,7 +25,7 @@ object AssistantModelConfig {
     }
 
     fun parakeet() = buildJsonObject {
-        put("maxThreads", 4)
+        put("threads", 4)
         put("useGpu", false)
     }
 

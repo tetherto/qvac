@@ -17,6 +17,13 @@ the exported inference surface rather than maintaining an independent schema.
 Read the current source before documenting defaults; configuration fields and
 defaults are intentionally not duplicated here.
 
+Every request and configuration object rejects a key its schema does not
+declare, with `REQUEST_VALIDATION_FAILED` (50010). That covers `modelConfig`,
+model sources and the runtime config's `deviceDefaults`; keys are camelCase.
+A model constant is a valid model source anywhere one is accepted.
+`test/request-schemas-strict.test.ts` fails for a request object that strips
+unknown keys, and for a model constant the model source schema refuses.
+
 The diffusion addon selects the performance profile. See the
 [diffusion config schema](../src/schemas/sdcpp-config.ts) for defaults and
 overrides and the [video generation guide](../../sdk/docs/users/ai-capabilities/video-generation.mdx#performance-profiles)
@@ -139,3 +146,12 @@ editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 and text encoder only while each runs; the default on iOS) are process-wide
 environment variables the engine reads at load time; neither has a per-load
 config field.
+
+Decision models (`llamacpp-decision`) take images or audio only when loaded with
+a projector. Pass it as `projectionModelSrc`: the plugin resolves it into the
+`projectionModelPath` artifact, which the addon loads as `mmproj`.
+`imageMaxMegapixels` and `audioMaxSeconds` cap the media a request may carry, and
+a load that sets either one without `projectionModelSrc` is refused. A request
+sends its media in `files`, and every state in a batch gets the same files. To
+see what a loaded model accepts, read `images` and `audio` in the `decision`
+field of its model info.

@@ -41,10 +41,7 @@ export interface MossTranscribeConfig {
    * useGPU and fails at load if unavailable.
    */
   backend?: string;
-  /**
-   * Directory scanned, as given, for dynamically-loaded ggml backend
-   * libraries. Unset uses the backends the `@qvac/fabric` runtime ships.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
 }
 

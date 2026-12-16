@@ -123,8 +123,14 @@
     "type": "llamacpp-decision",
     "config": {
       "device": "cpu",
-      "flashAttention": "off",
-      "batchSize": 64
+      "parallel": 1
+    }
+  },
+  "decision-image": {
+    "modelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf",
+    "type": "llamacpp-decision",
+    "config": {
+      "projectionModelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf"
     }
   },
   "embeddings": {

@@ -43,7 +43,7 @@
   "dependencies": {
     "@qvac/rag": "file:../rag",
     "@qvac/sdk": "file:../sdk",
-    "@qvac/test-suite": "^0.15.0",
+    "@qvac/test-suite": "^0.16.0",
     "corestore": "^7.4.5",
     "custom-echo-plugin": "file:./fixtures/echo-plugin",
     "mqtt": "^5.14.1",

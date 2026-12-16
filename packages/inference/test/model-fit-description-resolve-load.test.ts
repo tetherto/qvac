@@ -434,7 +434,8 @@ test('resolve load: a partly downloaded model in the cache is not read', async (
 for (const modelType of [
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
-  ModelType.ggmlStereoDepth
+  ModelType.ggmlStereoDepth,
+  ModelType.ggmlObjectPose
 ]) {
   test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {
     clearPlugins()

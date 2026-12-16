@@ -10,17 +10,17 @@ import { trackedRequestSchema } from '@/schemas/request-base'
 // Neural-signal binary input. The BCI addon consumes a raw neural buffer
 // (not audio): pass it inline as base64 or point at a local `.bin` file.
 export const neuralInputSchema = z.discriminatedUnion('type', [
-  z.object({
+  z.strictObject({
     type: z.literal('base64').describe('Inline base64-encoded neural bytes.'),
     value: z.string().describe('Base64-encoded contents of a BCI neural `.bin` recording.')
   }),
-  z.object({
+  z.strictObject({
     type: z.literal('filePath').describe('Neural `.bin` file path.'),
     value: z.string().describe('Path to a BCI neural `.bin` recording.')
   })
 ])
 
-const bciTranscribeBaseSchema = z.object({
+const bciTranscribeBaseSchema = z.strictObject({
   modelId: z.string().describe('Identifier returned by `loadModel()` for a loaded BCI model.'),
   metadata: z
     .boolean()
@@ -90,7 +90,7 @@ export const bciTranscribeResponseSchema = bciTranscriptionResultBase.extend({
  * any field omitted falls back to the addon default.
  */
 export const bciStreamOptsSchema = z
-  .object({
+  .strictObject({
     windowTimesteps: z
       .number()
       .int()

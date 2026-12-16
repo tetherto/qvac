@@ -41,6 +41,7 @@ export interface TTSGgmlRuntimeConfig {
    * MOSS emits its native 24 kHz only and rejects any other rate.
    */
   outputSampleRate?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;
@@ -143,6 +144,7 @@ export interface BackendPaths {
   enhancerCoremlComputeUnits?: string;
   denoiserCoremlModelPath?: string;
   denoiserCoremlComputeUnits?: string;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;

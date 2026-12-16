@@ -10,13 +10,16 @@
 import { z } from 'zod'
 import { configSchemaForModelType } from '@qvac/sdk/schemas'
 
+// Registry addon names that are not also model types or model type aliases.
+const MODEL_TYPE_BY_ADDON: Record<string, string> = { decision: 'llamacpp-decision' }
+
 export function configSchemaForAddon(addon: string | null | undefined): z.ZodType | undefined {
   if (!addon) return undefined
   // The schema comes from @qvac/sdk (its own Zod instance). Cast to the CLI's
   // Zod type at this boundary so a Zod minor-version skew between the published
   // SDK and the CLI doesn't fail typechecking; both are Zod v4, structurally
   // identical here.
-  return configSchemaForModelType(addon) as z.ZodType | undefined
+  return configSchemaForModelType(MODEL_TYPE_BY_ADDON[addon] ?? addon) as z.ZodType | undefined
 }
 
 export interface ParamField {

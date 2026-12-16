@@ -117,6 +117,10 @@ bool WhisperModel::isTdrzEnabled() const {
   return readBoolFlag(cfg_.whisperMainCfg, "tdrz_enable");
 }
 
+bool WhisperModel::isNoTimestampsEnabled() const {
+  return readBoolFlag(cfg_.whisperMainCfg, "no_timestamps");
+}
+
 auto WhisperModel::formatCaptionOutput(Transcript& transcript) -> void {
   transcript.text = "<|" + std::to_string(static_cast<int>(transcript.start)) +
                     "|>" + transcript.text + "<|" +
@@ -124,22 +128,9 @@ auto WhisperModel::formatCaptionOutput(Transcript& transcript) -> void {
 }
 
 #if defined(__ANDROID__) || defined(__linux__) || defined(_WIN32)
-void ensureBackendsLoaded(const std::string& backendsDir) {
+void ensureBackendsLoaded(const std::string& /*backendsDir*/) {
   static std::once_flag flag;
-  std::call_once(flag, [&]() {
-    if (backendsDir.empty()) {
-      QLOG(
-          qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-          std::string("loading ggml backends from: ") +
-              qvac_fabric_backends_dir());
-      qvac_fabric_load_backends();
-      return;
-    }
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        std::string("loading ggml backends from: ") + backendsDir);
-    ggml_backend_load_all_from_path(backendsDir.c_str());
-  });
+  std::call_once(flag, []() { qvac_fabric_load_backends(); });
 }
 #endif // __ANDROID__ || __linux__ || _WIN32
 
@@ -498,6 +489,7 @@ static void onNewSegment(
   const char* language = langId >= 0 ? whisper_lang_str(langId) : nullptr;
   const bool withTokens = whisper->isTokenTimestampsEnabled();
   const bool withSpeakerTurns = whisper->isTdrzEnabled();
+  const bool omitTimestamps = whisper->isNoTimestampsEnabled();
 
   QLOG(
       qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
@@ -513,6 +505,10 @@ static void onNewSegment(
     transcript.end =
         static_cast<float>(whisper_full_get_segment_t1_from_state(state, i)) *
         K_SEGMENT_TIMESTAMP_SCALE;
+    if (omitTimestamps) {
+      transcript.start = 0.0F;
+      transcript.end = 0.0F;
+    }
     transcript.id = i;
     transcript.language = language != nullptr ? language : "";
     transcript.noSpeechProb =
@@ -532,7 +528,7 @@ static void onNewSegment(
             std::to_string(transcript.end) + "s] " + transcript.text);
 
     if (whisper->isCaptionModeEnabled() &&
-        !whisper->isCaptionFormattingDeferred()) {
+        !whisper->isCaptionFormattingDeferred() && !omitTimestamps) {
       WhisperModel::formatCaptionOutput(transcript);
     }
 

@@ -5,14 +5,20 @@
   "paths": [
     "packages/rag/docs/users"
   ],
-  "retired": [],
+  "retired": [
+    "v0.12"
+  ],
   "lines": [
     {
-      "version": "v0.12",
-      "ref": "docs/rag-v0.12-9dadffa65485",
-      "sha": "9dadffa65485c24dec943b4f60bc3e207602dcf6",
-      "root": "docs/website/content/docs/rag/(v0.12)",
-      "object": "f986827889d66934"
+      "version": "v0.14",
+      "ref": "release-rag-0.14.0",
+      "sha": "3ae25d35044571318a39655c030deb407c2878cb"
+    },
+    {
+      "version": "v0.13",
+      "ref": "docs/rag-v0.13-33d983f45867",
+      "sha": "33d983f458673d3f59eac4ce3074636d3dc058a3",
+      "root": "docs/website/content/docs/rag/v0.13"
     }
   ]
 }

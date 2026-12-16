@@ -245,11 +245,7 @@ export interface TTSGgmlOptions extends FabricOptions, ParlerDescriptionFields, 
      * streaming (batch synthesis only).
      */
     denoiser?: LavaSRDenoiserOptions;
-    /**
-     * Directory the addon scans for dynamically loaded ggml backends, as given.
-     * Unset scans the addon's own: the one its platform package or the app
-     * installed next to the native module.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /** Directory where ggml-opencl persists its compiled program binary. */
     openclCacheDir?: string;

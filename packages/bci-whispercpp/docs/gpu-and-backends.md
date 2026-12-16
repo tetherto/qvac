@@ -46,5 +46,5 @@ new selector spelling, or supplying both new spellings, is rejected.
 
 Shared ggml logging belongs to Fabric. Speech initialization preserves its
 callback; Whisper and Parakeet retain their engine-local log forwarding.
-Explicit `backendsDir` overrides remain supported; an unset value uses Fabric.
+`backendsDir` is deprecated and ignored. Fabric discovers its own backend modules.
 See [`config.backendsDir`](configuration.md#configbackendsdir).
