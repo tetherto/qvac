@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cstring>
 
 #include <gtest/gtest.h>
@@ -162,3 +163,39 @@ TEST_F(SdModelTest, CoremlFitIsUnknownWithoutReadingWeights) {
     EXPECT_TRUE(result.devices.empty());
   }
 }
+
+#ifdef __APPLE__
+TEST_F(SdModelTest, Flux2FitUsesGgmlBytesForUnsupportedCoremlSize) {
+  const char* dir = std::getenv("SD_TEST_FLUX2_DIR");
+  if (!dir || !*dir)
+    GTEST_SKIP()
+        << "Set SD_TEST_FLUX2_DIR to the engine's FLUX.2 512x512 fixtures";
+
+  const std::string root = std::string(dir) + "/";
+  SdCtxConfig config{};
+  config.diffusionModelPath = root + "flux-2-klein-4b.safetensors";
+  config.llmPath = root + "qwen_3_4b.safetensors";
+  config.vaePath = root + "flux2-vae.safetensors";
+  config.taesdPath = root + "taef2.safetensors";
+  SdModel ggmlModel(config);
+  config.coremlDiffusionPath = root + "flux2-denoiser-512.mlmodelc-set";
+  config.coremlTextEncoderPath = root + "flux2-text-encoder.mlmodelc-set";
+  config.coremlTaeDecoderPath = root + "taef2_decoder_512.mlmodelc";
+  SdModel coremlModel(std::move(config));
+
+  const auto projectedBytes = [](const SdModel& model, int width) {
+    SdModel::FitWorkload workload;
+    workload.width = width;
+    workload.height = 512;
+    const auto fit = model.assessFit(workload);
+    EXPECT_NE(fit.status, "unknown");
+    uint64_t bytes = 0;
+    for (const auto& device : fit.devices)
+      bytes += device.usedBytes;
+    EXPECT_GT(bytes, 0U);
+    return bytes;
+  };
+  EXPECT_NE(projectedBytes(coremlModel, 512), projectedBytes(ggmlModel, 512));
+  EXPECT_EQ(projectedBytes(coremlModel, 640), projectedBytes(ggmlModel, 640));
+}
+#endif
