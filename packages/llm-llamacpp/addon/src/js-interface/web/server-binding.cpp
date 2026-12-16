@@ -149,9 +149,16 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
     if (instance.server)
       return fail("Model is already loaded");
     char error[2048]{};
-    instance.server.reset(qvac_fabric_server_create_cooperative(
-        instance.config.data(), instance.config.size(), error, sizeof(error)));
-    return instance.server ? 0 : fail(error);
+    int status = 0;
+    instance.server.reset(qvac_fabric_server_create_cooperative_ex(
+        instance.config.data(), instance.config.size(), &status, error,
+        sizeof(error)));
+    if (instance.server)
+      return 0;
+    return fail(
+        error, status == QVAC_FABRIC_SERVER_DRAFT_MODEL_MISMATCH
+                   ? "[ LLM :: UnableToLoadModel ]"
+                   : nullptr);
   });
 }
 
