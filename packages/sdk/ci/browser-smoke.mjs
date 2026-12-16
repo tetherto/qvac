@@ -74,13 +74,14 @@ const inferenceTgz = pack(inference, work)
 const sdkTgz = pack(sdk, work)
 
 // The consumer app. Vite and Playwright, which run code during the smoke, install from the lockfile committed in
-// ci/browser-smoke. The SDK is then added as a consumer adds it, its dependencies resolved from its own ranges. Its
-// engine package resolves from the SDK's own dependency on it, so the engine's JavaScript and WebAssembly are the
-// published pair the SDK declares.
+// ci/browser-smoke. The manifest is stored under a fixture name because Nx reads a package.json that its base
+// checkout lacks as a deleted project and selects every project. The SDK is then added as a consumer adds it, its
+// dependencies resolved from its own ranges. @qvac/llm-llamacpp resolves from the SDK's own dependency on it, so its
+// JavaScript and WebAssembly are the published pair the SDK declares.
 const app = join(work, 'app')
 mkdirSync(app)
-for (const file of ['package.json', 'package-lock.json']) {
-  copyFileSync(join(sdk, 'ci', 'browser-smoke', file), join(app, file))
+for (const file of ['package', 'package-lock']) {
+  copyFileSync(join(sdk, 'ci', 'browser-smoke', `${file}.fixture.json`), join(app, `${file}.json`))
 }
 const tools = spawnSync('npm', ['ci', '--no-fund', '--no-audit', '--ignore-scripts'], {
   cwd: app,
