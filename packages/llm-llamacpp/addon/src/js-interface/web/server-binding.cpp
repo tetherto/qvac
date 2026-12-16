@@ -278,8 +278,51 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stage_media(
 EMSCRIPTEN_KEEPALIVE int qvac_web_run(int, int, const char*) {
   return unsupported();
 }
-EMSCRIPTEN_KEEPALIVE int qvac_web_finetune(int, int, const char*) {
-  return unsupported();
+EMSCRIPTEN_KEEPALIVE int
+qvac_web_finetune(int handle, int job, const char* data) {
+  return guarded([&] {
+    if (job <= 0)
+      return fail(
+          "Finetuning requires an idle model and a positive job id",
+          "[ General :: InvalidArgument ]");
+    auto* active = server(handle);
+    char error[2048]{};
+    if (qvac_fabric_server_job_begin(active, job, error, sizeof(error)) != 0)
+      return fail(error, "[ General :: InvalidArgument ]");
+    struct TrainingJob {
+      int handle;
+      int job;
+      std::string terminal;
+    } training{handle, job, {}};
+    const std::string_view payload(data);
+    emscripten_sleep(0);
+    const int status = qvac_fabric_server_finetune_ex(
+        active,
+        job,
+        payload.data(),
+        payload.size(),
+        [](const char* progress, size_t size, void* user) {
+          const auto& job = *static_cast<TrainingJob*>(user);
+          emit(job.handle, job.job, "FinetuneProgress", progress, size);
+          emscripten_sleep(0);
+        },
+        [](const char* terminal, size_t size, void* user) {
+          static_cast<TrainingJob*>(user)->terminal.assign(terminal, size);
+        },
+        &training,
+        error,
+        sizeof(error));
+    if (status != 0)
+      return fail(
+          error,
+          status == -2 ? "[ General :: InvalidArgument ]" : "INTERNAL_ERROR");
+    emit(
+        handle, job, "JobEnded", training.terminal.data(),
+        training.terminal.size());
+    // The trailing stats event releases the JS job sink.
+    emit(handle, job, "JobEnded", "{}", 2);
+    return 0;
+  });
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_cache_request(
     int handle, int operation, const char* path, int discard) {

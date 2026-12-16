@@ -290,5 +290,9 @@ probe calculates a `fit-target` reserve from the adapter's reported limit and
 the specified budget. The 840 MiB value was calibrated for the local RTX 5090
 and this model.
 
-Training remains migration work.
+The proof runs LoRA training through Fabric and restores cooperative inference
+when training finishes. The browser host publishes the completed adapter to
+OPFS. Pause, cancellation and checkpoint recovery are a separate migration
+step.
+
 [Architecture and validation](../../fabric/poc/browser-architecture.md)
