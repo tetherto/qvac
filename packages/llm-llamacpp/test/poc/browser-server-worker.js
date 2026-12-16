@@ -55,8 +55,9 @@ async function stageModel(url, name) {
   await response.body.pipeTo(await file.createWritable())
 }
 
-async function start(model, predict, prompt = history, outputGrammar = grammar) {
+async function start(model, predict, prompt = history, outputGrammar = grammar, runOptions) {
   const response = await model.run(prompt, {
+    ...runOptions,
     generationParams: { predict, temp: 0, seed: 7, reasoning_budget: 0, grammar: outputGrammar }
   })
   let output = ''
@@ -179,6 +180,126 @@ async function runImages(device) {
   } finally {
     await model.unload()
   }
+}
+
+async function runImageCache(device, cachePhase) {
+  const root = await navigator.storage.getDirectory()
+  const state = (name) => `image-cache-${name}.bin`
+  const [red, blue] = await Promise.all([colorImage('red'), colorImage('blue')])
+  const first = colorPrompt(red)
+  const followUp = [
+    ...first,
+    { role: 'assistant', content: 'red' },
+    {
+      role: 'user',
+      content: 'Look at the image again. Is it red or blue? Reply with just the color.'
+    }
+  ]
+  async function withModel(work, parallel = 1) {
+    const model = new Llm({
+      files: { model: ['/browser-poc.gguf'], projectionModel: '/browser-projector.gguf' },
+      config: {
+        device,
+        parallel: String(parallel),
+        'ctx-size': '4096',
+        threads: '1',
+        'batch-size': '256',
+        'image-tile-mode': 'disabled',
+        'cache-share-across-keys': 'off'
+      },
+      opts: { stats: true }
+    })
+    try {
+      await model.load()
+      return await work(model)
+    } finally {
+      await model.unload()
+    }
+  }
+  async function run(model, prompt, options) {
+    const job = await start(model, 8, prompt, 'root ::= "red" | "blue"', options)
+    const result = await job.done
+    if (result.error) throw result.error
+    assert(
+      result.stats.backendDevice === device,
+      `Expected ${device}, got ${result.stats.backendDevice}`
+    )
+    return result
+  }
+  async function fileInfo(name) {
+    const handle = await root.getFileHandle(state(name))
+    const file = await handle.getFile()
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+    return {
+      size: file.size,
+      sha256: Array.from(bytes, (c) => c.toString(16).padStart(2, '0')).join('')
+    }
+  }
+  function expected(result, color, label) {
+    assert(result.output.trim() === color, `${label}: expected ${color}, got ${result.output}`)
+  }
+  if (cachePhase === 'write') {
+    const result = await withModel(async (model) => {
+      const explicit = await run(model, first, { cacheKey: state('explicit') })
+      expected(explicit, 'red', 'explicit seed')
+      await model.saveCache(state('explicit'))
+      const saved = await fileInfo('explicit')
+      const automatic = await run(model, first, { cacheKey: state('auto') })
+      expected(automatic, 'red', 'autosave seed')
+      return { explicit, automatic, saved }
+    })
+    return { ...result, autosaved: await fileInfo('auto') }
+  }
+  const coldRed = await withModel((model) =>
+    run(model, followUp, { cacheKey: state('cold-red'), ephemeral: true })
+  )
+  const coldBlue = await withModel((model) =>
+    run(model, colorPrompt(blue), { cacheKey: state('cold-blue'), ephemeral: true })
+  )
+  expected(coldRed, 'red', 'cold red continuation')
+  expected(coldBlue, 'blue', 'cold blue')
+  const explicit = await withModel((model) => run(model, followUp, { cacheKey: state('explicit') }))
+  const automatic = await withModel((model) => run(model, followUp, { cacheKey: state('auto') }))
+  for (const [label, warm] of Object.entries({ explicit, automatic })) {
+    expected(warm, 'red', label)
+    assert(
+      warm.output === coldRed.output,
+      `${label}: resumed answer differs from the cold continuation`
+    )
+    assert(
+      warm.stats.promptTokens < coldRed.stats.promptTokens,
+      `${label}: resumed image did not reduce evaluated prompt tokens (${warm.stats.promptTokens} vs ${coldRed.stats.promptTokens})`
+    )
+  }
+  const changedImage = await withModel((model) =>
+    run(model, colorPrompt(blue), { cacheKey: state('explicit') })
+  )
+  expected(changedImage, 'blue', 'changed image on same key')
+  assert(
+    changedImage.output === coldBlue.output,
+    'A changed image reused red content from the prior image'
+  )
+  assert(
+    changedImage.stats.promptTokens === coldBlue.stats.promptTokens,
+    'A changed image reused prompt work from the prior image'
+  )
+  const concurrent = await withModel(
+    (model) =>
+      Promise.all([
+        run(model, colorPrompt(red), { cacheKey: state('parallel-red'), ephemeral: true }),
+        run(model, colorPrompt(blue), { cacheKey: state('parallel-blue'), ephemeral: true })
+      ]),
+    2
+  )
+  expected(concurrent[0], 'red', 'concurrent red')
+  expected(concurrent[1], 'blue', 'concurrent blue')
+  for (const { stats } of concurrent) {
+    assert(
+      !('visionEncodeMs' in stats) && !('visionEncodeTiles' in stats),
+      'Concurrent vision stats exposed serial-only counters'
+    )
+  }
+  return { coldRed, coldBlue, explicit, automatic, changedImage, concurrent }
 }
 
 function batchItem(id, predict, prompt = history, outputGrammar = grammar) {
@@ -532,11 +653,21 @@ async function runBatchSuite(device, vision) {
   }
 }
 
-async function run({ device, batch, largeHeap, nvidia, vision, engineUrl }) {
+async function run({ device, batch, largeHeap, nvidia, vision, engineUrl, cachePhase }) {
   const getHeap = observeWasmMemory()
   const getGpu = device === 'gpu' ? observeGpuDevice() : () => undefined
   const { default: createEngine } = await import(engineUrl)
   binding._setEngineFactoryForTest(createEngine)
+  if (cachePhase) {
+    if (cachePhase === 'write') {
+      await stageModel('/model.gguf', 'browser-poc.gguf')
+      await stageModel('/projector.gguf', 'browser-projector.gguf')
+    }
+    const cache = await runImageCache(device, cachePhase)
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { ...cache, adapter }
+  }
   await stageModel('/model.gguf', 'browser-poc.gguf')
   if (batch) {
     const batches = await runBatchSuite(device, vision)

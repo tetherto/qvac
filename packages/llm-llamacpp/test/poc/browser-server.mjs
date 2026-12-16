@@ -16,7 +16,10 @@ const { positionals, values } = parseArgs({
     'adapter-luid': { type: 'string' },
     projector: { type: 'string' },
     'build-worker': { type: 'string' },
-    worker: { type: 'string' }
+    worker: { type: 'string' },
+    'image-cache': { type: 'boolean', default: false },
+    'read-engine': { type: 'string' },
+    'read-worker': { type: 'string' }
   }
 })
 const [prebuildDirectory, modelPath, device = 'cpu'] = positionals
@@ -26,6 +29,7 @@ const largeHeap = values['large-heap']
 const nvidia = values['nvidia-f16']
 const adapterLuid = values['adapter-luid']
 const projector = values.projector
+const imageCache = values['image-cache']
 
 async function bundleWorker() {
   const { build } = await import('esbuild')
@@ -63,13 +67,16 @@ if (
   !['cpu', 'gpu'].includes(device) ||
   !['wasm32', 'memory64'].includes(variant) ||
   (largeHeap && (variant !== 'memory64' || device !== 'cpu' || projector || batch)) ||
+  (imageCache && (!projector || batch || largeHeap)) ||
+  (!imageCache && (values['read-engine'] || values['read-worker'])) ||
   (nvidia && device !== 'gpu') ||
   (adapterLuid && (!nvidia || process.platform !== 'win32' || !/^-?\d+,\d+$/.test(adapterLuid)))
 ) {
   throw new Error(
     'Usage: node test/poc/browser-server.mjs WASM_PREBUILDS MODEL_GGUF [cpu|gpu] ' +
       '[--variant wasm32|memory64] [--large-heap] [--nvidia-f16] [--adapter-luid HIGH,LOW] ' +
-      '[--projector GGUF] [--batch] [--worker BUNDLE]'
+      '[--projector GGUF] [--batch] [--worker BUNDLE] ' +
+      '[--image-cache [--read-engine WASM_PREBUILDS] [--read-worker BUNDLE]]'
   )
 }
 
@@ -82,18 +89,32 @@ const files = new Map([
   [`/engine/${basename}.wasm`, [join(engine, `${basename}.wasm`), 'application/wasm']],
   ['/model.gguf', [resolve(modelPath), 'application/octet-stream']]
 ])
+if (imageCache) {
+  const readEngine = resolve(values['read-engine'] ?? prebuildDirectory)
+  files.set(`/engine-read/${basename}.mjs`, [
+    join(readEngine, `${basename}.mjs`),
+    'application/javascript'
+  ])
+  files.set(`/engine-read/${basename}.wasm`, [
+    join(readEngine, `${basename}.wasm`),
+    'application/wasm'
+  ])
+}
 if (projector) files.set('/projector.gguf', [resolve(projector), 'application/octet-stream'])
 for (const [file] of files.values()) statSync(file)
 
 const workerSource = values.worker ? readFileSync(values.worker, 'utf8') : await bundleWorker()
+const readWorkerSource = values['read-worker']
+  ? readFileSync(values['read-worker'], 'utf8')
+  : workerSource
 
 const http = createServer((request, response) => {
   if (request.url === '/') {
     response.setHeader('content-type', 'text/html')
     response.end('<!doctype html><title>Fabric Wasm proof</title>')
-  } else if (request.url === '/worker.mjs') {
+  } else if (request.url === '/worker.mjs' || (imageCache && request.url === '/worker-read.mjs')) {
     response.setHeader('content-type', 'application/javascript')
-    response.end(workerSource)
+    response.end(request.url === '/worker-read.mjs' ? readWorkerSource : workerSource)
   } else if (files.has(request.url)) {
     const [file, type] = files.get(request.url)
     response.setHeader('content-type', type)
@@ -128,22 +149,38 @@ try {
   const page = await browser.newPage()
   await page.goto(`http://127.0.0.1:${http.address().port}/`)
   const result = await page.evaluate(
-    (options) =>
-      new Promise((resolve, reject) => {
-        const worker = new globalThis.Worker('/worker.mjs', { type: 'module' })
-        const timeout = options.vision ? 360_000 : 240_000
-        const timer = setTimeout(() => finish('Browser Worker proof timed out'), timeout)
-        function finish(error, result) {
-          clearTimeout(timer)
-          worker.terminate()
-          if (error) reject(new Error(error))
-          else resolve(result)
-        }
-        worker.onerror = (event) => finish(event.message)
-        worker.onmessage = ({ data }) => finish(data.error, data.result)
-        worker.postMessage(options)
-      }),
-    { device, batch, largeHeap, nvidia, vision: !!projector, engineUrl: `/engine/${basename}.mjs` }
+    async (options) => {
+      const run = (workerPath, engineUrl, cachePhase) =>
+        new Promise((resolve, reject) => {
+          const worker = new globalThis.Worker(workerPath, { type: 'module' })
+          const timeout = options.vision ? 360_000 : 240_000
+          const timer = setTimeout(() => finish('Browser Worker proof timed out'), timeout)
+          function finish(error, result) {
+            clearTimeout(timer)
+            worker.terminate()
+            if (error) reject(new Error(error))
+            else resolve(result)
+          }
+          worker.onerror = (event) => finish(event.message)
+          worker.onmessage = ({ data }) => finish(data.error, data.result)
+          worker.postMessage({ ...options, engineUrl, cachePhase })
+        })
+      if (!options.imageCache) return run('/worker.mjs', options.engineUrl)
+      // A fresh reader Worker sees only the writer's persisted files on the shared origin.
+      const write = await run('/worker.mjs', options.engineUrl, 'write')
+      const read = await run('/worker-read.mjs', options.readEngineUrl, 'read')
+      return { write, read }
+    },
+    {
+      device,
+      batch,
+      largeHeap,
+      nvidia,
+      vision: !!projector,
+      imageCache,
+      engineUrl: `/engine/${basename}.mjs`,
+      readEngineUrl: `/engine-read/${basename}.mjs`
+    }
   )
   console.log(JSON.stringify({ device, variant, browser: browser.version(), ...result }, null, 2))
 } finally {
