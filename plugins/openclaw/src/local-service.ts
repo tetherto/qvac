@@ -121,8 +121,12 @@ export interface ResolvedQvacServe {
   readonly supportsApiKeyFile: boolean
 }
 
-// The old default; it still means the bundled serve.
-const LEGACY_DEFAULT_COMMAND = 'qvac'
+// The old default, saved bare or as the path `which qvac` gave. `@qvac/cli`
+// drops `serve`, so any `qvac` binary means the bundled serve.
+function isLegacyQvacCommand(qvacCommand: string): boolean {
+  const base = qvacCommand.split(/[\\/]/).pop() ?? ''
+  return /^qvac(\.(cmd|exe|ps1))?$/i.test(base)
+}
 
 // The default command runs the `@qvac/sdk-tools` beside the plugin, which always
 // takes `--api-key-file` (argv is readable through /proc); a `qvac-sdk` on PATH
@@ -134,7 +138,7 @@ export function resolveQvacServe(qvacCommand: string): ResolvedQvacServe {
     baseArgs: [],
     supportsApiKeyFile: false
   }
-  if (qvacCommand !== DEFAULT_OPTIONS.qvacCommand && qvacCommand !== LEGACY_DEFAULT_COMMAND) {
+  if (qvacCommand !== DEFAULT_OPTIONS.qvacCommand && !isLegacyQvacCommand(qvacCommand)) {
     return onPath
   }
 

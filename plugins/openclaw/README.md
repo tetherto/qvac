@@ -216,7 +216,7 @@ same owner-only file, so the key cannot be recovered from `ps` or
 
 Every `@qvac/sdk-tools` release supports that, so the plugin runs the
 `@qvac/sdk-tools` installed with the plugin through the current Node executable.
-A `qvacCommand` set to an explicit path is spawned verbatim instead, and its
+A `qvacCommand` set to any other explicit path is spawned verbatim instead, and its
 version cannot be determined, so it falls back to `--api-key <key>`, where the
 key is visible to local process inspection.
 
@@ -229,9 +229,9 @@ the launch rather than being used.
 ### `@qvac/sdk-tools` instead of `@qvac/cli`
 
 The plugin now runs the serve from `@qvac/sdk-tools` (`qvac-sdk serve`) rather
-than `@qvac/cli` (`qvac serve`), and `qvacCommand` defaults to `qvac-sdk`. A bare
-`qvacCommand: 'qvac'` still runs the bundled serve; if you set it to a path to a
-`qvac` binary, point it at `qvac-sdk` instead. Model links
+than `@qvac/cli` (`qvac serve`), and `qvacCommand` defaults to `qvac-sdk`. A
+`qvacCommand` of `qvac`, bare or as a path such as `$(which qvac)` saved by the
+old quickstart, still runs the bundled serve. Model links
 and KV caches carry over: the serve keeps the `@qvac/cli` app name.
 
 ### Plugin-owned serve

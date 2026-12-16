@@ -28,7 +28,7 @@ const VALID_KEY = 'abcdefghijklmnopqrstuvwxyzABCDE_'
 
 function serviceOptions(overrides: Partial<LocalServiceOptions> = {}): LocalServiceOptions {
   return {
-    qvacCommand: '/usr/local/bin/qvac',
+    qvacCommand: '/usr/local/bin/qvac-sdk',
     apiKeyFile: '/tmp/qvac-openclaw/api-key',
     model: 'qwen3.5-9b',
     host: '127.0.0.1',
@@ -200,17 +200,17 @@ test('spawn errors are formatted without args or secret-bearing properties', () 
 })
 
 test('a custom command keeps the key on argv, since its version is unknowable', async () => {
-  const custom = resolveQvacServe('/opt/custom/qvac')
+  const custom = resolveQvacServe('/opt/custom/qvac-sdk')
   assert.equal(custom.supportsApiKeyFile, false)
-  assert.equal(custom.command, '/opt/custom/qvac')
+  assert.equal(custom.command, '/opt/custom/qvac-sdk')
   assert.deepEqual(custom.baseArgs, [])
 
   await withKeyFile((apiKeyFile, dir) => {
     const launch = buildQvacLaunch(
-      serviceOptions({ qvacCommand: '/opt/custom/qvac', apiKeyFile }),
+      serviceOptions({ qvacCommand: '/opt/custom/qvac-sdk', apiKeyFile }),
       join(dir, 'qvac.config.json')
     )
-    assert.equal(launch.command, '/opt/custom/qvac')
+    assert.equal(launch.command, '/opt/custom/qvac-sdk')
     assert.ok(launch.args.includes('--api-key'), 'the fallback still authenticates the serve')
     assert.equal(launch.args.includes('--api-key-file'), false)
   })
@@ -235,8 +235,12 @@ test('the default command runs the @qvac/sdk-tools installed beside the plugin',
   })
 })
 
-test('a bare qvac, the old default command, still runs the bundled serve', () => {
-  assert.deepEqual(resolveQvacServe('qvac'), resolveQvacServe('qvac-sdk'))
+test('a qvac command, bare or as a path, still runs the bundled serve', () => {
+  const bundled = resolveQvacServe('qvac-sdk')
+  assert.deepEqual(resolveQvacServe('qvac'), bundled)
+  assert.deepEqual(resolveQvacServe('/usr/local/bin/qvac'), bundled)
+  assert.deepEqual(resolveQvacServe('C:\\Users\\me\\AppData\\Roaming\\npm\\qvac.cmd'), bundled)
+  assert.equal(resolveQvacServe('/opt/custom/qvac-dev').command, '/opt/custom/qvac-dev')
 })
 
 test('the serve keeps the @qvac/cli app name unless the caller sets one', () => {
