@@ -11993,6 +11993,83 @@
     "link": "https://huggingface.co/qvac/TranscribePsy-250M-EU"
   },
   {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-f16.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 0.6B GGUF for 25 European languages",
+    "quantization": "f16",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "F16 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages, the same as Parakeet TDT 0.6B v3. Transcribes verbatim; the clean mode of the NeMo checkpoint is not included.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q8_0.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 0.6B GGUF for 25 European languages",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q8_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages, the same as Parakeet TDT 0.6B v3. Transcribes verbatim; the clean mode of the NeMo checkpoint is not included.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q5_0-imat.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 0.6B GGUF for 25 European languages",
+    "quantization": "q5_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q5_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages, the same as Parakeet TDT 0.6B v3. Transcribes verbatim; the clean mode of the NeMo checkpoint is not included. Mixed precision: the most sensitive tensors stay at higher precision.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q4_0-imat.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 0.6B GGUF for 25 European languages",
+    "quantization": "q4_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q4_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages, the same as Parakeet TDT 0.6B v3. Transcribes verbatim; the clean mode of the NeMo checkpoint is not included. Mixed precision: the most sensitive tensors stay at higher precision.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 250M EU-sub GGUF",
+    "quantization": "q8_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q8_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish. One set of weights covers all eight languages.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q5_0-imat.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 250M EU-sub GGUF",
+    "quantization": "q5_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q5_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish. One set of weights covers all eight languages. Mixed precision: the most sensitive tensors stay at higher precision.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q4_0-imat.gguf",
+    "engine": "@qvac/transcription-parakeet",
+    "description": "TranscribePsy2 250M EU-sub GGUF",
+    "quantization": "q4_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q4_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish. One set of weights covers all eight languages. Mixed precision: the most sensitive tensors stay at higher precision.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
     "source": "https://huggingface.co/unsloth/Qwen3.5-0.8B-MTP-GGUF/resolve/cf8a611f6ed2c2060046219a19f12cd3d5ecd67c/Qwen3.5-0.8B-Q4_K_M.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Qwen 3.5 0.8B multimodal model with MTP layers",
