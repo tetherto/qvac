@@ -1,6 +1,8 @@
 package io.tether.qvac.sdk
 
 import io.tether.qvac.sdk.generated.QvacKnownException
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessRuntimeReason
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessRuntimeState
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
@@ -29,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -257,6 +260,20 @@ class SessionEndpointTest {
             assertEquals("disconnected", error.reason)
             assertFailsWith<QvacSessionClosedException> { session.close() }
         }
+    }
+
+    @Test
+    fun theEndOfTheConnectionEndsAReadinessWatchWithTheStoppedRuntime() = withRuntime { runtime ->
+        val session = connectSession(runtime.descriptor)
+        val states = async { session.watchReadiness().toList() }
+
+        runtime.dropConnection()
+
+        val stopped = states.await().single().runtime
+        assertEquals(GetReadinessResponseReadinessRuntimeState.STOPPED, stopped.state)
+        assertEquals(GetReadinessResponseReadinessRuntimeReason.RUNTIMEDISCONNECTED, stopped.reason)
+        assertEquals(false, stopped.recoverable)
+        assertEquals("0123456789abcdef", stopped.runtimeId)
     }
 }
 

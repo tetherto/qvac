@@ -1,9 +1,19 @@
 package io.tether.qvac.sdk
 
+import io.tether.qvac.sdk.generated.QvacKnownException
 import io.tether.qvac.sdk.generated.QvacMethods
 import io.tether.qvac.sdk.generated.schema.CloseSessionRequest
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessCapabilitiesItemReason
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessCapabilitiesItemState
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessModelsItemReason
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessModelsItemState
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessRuntime
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessRuntimeReason
+import io.tether.qvac.sdk.generated.schema.GetReadinessResponseReadinessRuntimeState
 import io.tether.qvac.sdk.generated.schema.OpenSessionRequest
 import io.tether.qvac.sdk.generated.schema.OpenSessionRequestLimits
+import io.tether.qvac.sdk.generated.schema.WatchReadinessRequest
+import io.tether.qvac.sdk.generated.schema.WatchReadinessResponseReadiness
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
@@ -11,8 +21,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -23,6 +35,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 
 /**
  * A caller session on a shared runtime. Every request it sends carries the
@@ -67,6 +80,39 @@ class QvacSession internal constructor(
      * [QvacModelHandleInvalidatedException] instead of [QvacSessionClosedException].
      */
     fun isModelHeld(modelId: String): Boolean = transport.isModelHeld(modelId)
+
+    /**
+     * Emits the readiness state of the session's runtime at once and again after
+     * each change, as `watchReadiness(WatchReadinessRequest())` does.
+     *
+     * On a session from [connectSession] whose connection ends, the watch emits
+     * one last state with `runtime.state` `STOPPED`, the reason
+     * `RUNTIMEDISCONNECTED` and `recoverable` false, with every model and
+     * capability not ready, then completes. The runtime may still be running or
+     * its owner may have replaced it; reaching it takes a new descriptor from the
+     * owner. A watch on a session from [QvacClient.openSession] ends without that
+     * state when the session closes, because the runtime is still running.
+     */
+    fun watchReadiness(): Flow<WatchReadinessResponseReadiness> {
+        val connectedTo = runtimeId ?: return watchReadiness(WatchReadinessRequest()).map { it.readiness }
+        // A connection that ends before the first state still ends the watch with
+        // a stopped state for the runtime the session connected to.
+        return flow {
+            var last = WatchReadinessResponseReadiness(
+                runtime = GetReadinessResponseReadinessRuntime(connectedTo, GetReadinessResponseReadinessRuntimeState.ACTIVE),
+                capabilities = emptyList(),
+                models = emptyList(),
+            )
+            val states = watchReadiness(WatchReadinessRequest())
+                .map { it.readiness }
+                .onEach { last = it }
+                .catch { error ->
+                    if (!isDisconnection(error)) throw error
+                    emit(disconnectedReadiness(last, (error as? QvacException)?.code?.toLong()))
+                }
+            emitAll(states)
+        }
+    }
 
     /**
      * Cancels this session's requests, disposes the vector indexes it opened,
@@ -180,6 +226,49 @@ internal fun heldModelChange(request: JsonObject, response: JsonObject): Pair<St
         else -> null
     }
 }
+
+private fun isDisconnection(error: Throwable): Boolean =
+    error is QvacKnownException.ServerEndpointConnectionLost ||
+        (error is QvacSessionClosedException && error.reason == "disconnected")
+
+/**
+ * The last state of a runtime whose connection ended: nothing it held is ready
+ * to this caller any more, and each model and capability names the reason.
+ */
+private fun disconnectedReadiness(last: WatchReadinessResponseReadiness, errorCode: Long?): WatchReadinessResponseReadiness {
+    val changedAt = Clock.System.now().toEpochMilliseconds().toDouble()
+    return WatchReadinessResponseReadiness(
+        runtime = last.runtime.copy(
+            state = GetReadinessResponseReadinessRuntimeState.STOPPED,
+            reason = GetReadinessResponseReadinessRuntimeReason.RUNTIMEDISCONNECTED,
+            errorCode = errorCode,
+            recoverable = false,
+        ),
+        capabilities = last.capabilities.map {
+            it.copy(
+                state = GetReadinessResponseReadinessCapabilitiesItemState.REGISTERED,
+                modelIds = emptyList(),
+                reason = GetReadinessResponseReadinessCapabilitiesItemReason.RUNTIMEDISCONNECTED,
+                errorCode = errorCode,
+            )
+        },
+        models = last.models.map {
+            if (it.state !in STILL_HELD_MODEL_STATES) return@map it
+            it.copy(
+                state = GetReadinessResponseReadinessModelsItemState.UNLOADED,
+                reason = GetReadinessResponseReadinessModelsItemReason.RUNTIMEDISCONNECTED,
+                errorCode = errorCode,
+                changedAt = changedAt,
+            )
+        },
+    )
+}
+
+private val STILL_HELD_MODEL_STATES = setOf(
+    GetReadinessResponseReadinessModelsItemState.READY,
+    GetReadinessResponseReadinessModelsItemState.LOADING,
+    GetReadinessResponseReadinessModelsItemState.UNLOADING,
+)
 
 /**
  * A call on a session handle after the session ended. Raised locally, before any
