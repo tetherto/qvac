@@ -72,7 +72,8 @@ Intrinsics
 decodeCamera(const std::array<float, 4>& raw, const HeadConfig& config);
 
 // Gram-Schmidt of the 6D rotation code into a row-major rotation whose rows
-// are the two orthonormalized vectors and their cross product.
+// are the two orthonormalized vectors and their cross product; all NaN when
+// the code is not finite.
 std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code);
 
 // ZYX roll, pitch, yaw of a row-major rotation; roll is 0 at gimbal lock.

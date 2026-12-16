@@ -35,8 +35,8 @@ export type Ground3DQuery =
 export interface Ground3DOptions {
   rawRgb?: RawRgbOptions;
   /**
-   * Row-major 3x3 pinhole intrinsics of the source image in pixels. Without
-   * them the model predicts the camera.
+   * Row-major 3x3 pinhole intrinsics of the source image in pixels, without
+   * skew. Without them the model predicts the camera.
    */
   intrinsics?: ArrayLike<number>;
   /** Category and referring queries: minimum score in [0, 1]. Defaults to the bundle's 0.35. */

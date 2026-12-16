@@ -57,8 +57,8 @@ std::vector<uint8_t> makeCanvas(
     std::span<const uint8_t> rgb, const CanvasTransform& transform,
     std::array<uint8_t, 3> pad);
 
-// Checks a caller's K: finite in float32, positive focal lengths, last row
-// [0, 0, 1]. Throws StatusError(InvalidArgument).
+// Checks a caller's K: finite in float32, positive focal lengths, no skew,
+// last row [0, 0, 1]. Throws StatusError(InvalidArgument).
 Intrinsics checkIntrinsics(std::span<const double> values);
 
 // K for an image without one: focal max(width, height), centred principal

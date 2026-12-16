@@ -261,6 +261,16 @@ TEST(WorldGround3DCanvas, RejectsUnusableIntrinsics) {
             std::vector<double>{1, 0, 1, 0, 1, 1, 0, 1, 1});
       },
       "last row [0, 0, 1]");
+  // The boxes are decoded without skew, so a K with it is refused.
+  for (const int index : {1, 3}) {
+    expectInvalid(
+        [&] {
+          std::vector<double> k{500, 0, 320, 0, 500, 240, 0, 0, 1};
+          k[index] = 50;
+          (void)wg3d::checkIntrinsics(k);
+        },
+        "no skew");
+  }
   // Finite doubles that leave float32's range.
   expectInvalid(
       [] {

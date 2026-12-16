@@ -207,6 +207,9 @@ Intrinsics checkIntrinsics(std::span<const double> values) {
     fail("intrinsics focal lengths must be positive");
   if (matrix[6] != 0 || matrix[7] != 0 || matrix[8] != 1)
     fail("intrinsics must be a pinhole K with last row [0, 0, 1]");
+  // The boxes are decoded from fx, fy, cx and cy alone, as upstream does.
+  if (matrix[1] != 0 || matrix[3] != 0)
+    fail("intrinsics must have no skew: K[0][1] and K[1][0] must be 0");
   return matrix;
 }
 

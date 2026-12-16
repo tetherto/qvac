@@ -160,6 +160,20 @@ TEST(WorldGround3DHead, OrthonormalizesTheRotationCode) {
     EXPECT_NEAR(z[i], zeroExpected[i], 1e-7) << i;
 }
 
+// A NaN norm fails the short-vector test too: a non-finite code must not
+// take the fallback axes and come out as a valid rotation.
+TEST(WorldGround3DHead, LeavesANonFiniteRotationCodeInvalid) {
+  for (const int index : {0, 4}) {
+    for (const float bad : {NAN, INFINITY, -INFINITY}) {
+      float code[] = {1, 0, 0, 0, 1, 0};
+      code[index] = bad;
+      const auto r = wg3d::rotation6dToMatrix(code);
+      for (int i = 0; i < 9; ++i)
+        EXPECT_FALSE(std::isfinite(r[i])) << index << " " << bad << " " << i;
+    }
+  }
+}
+
 TEST(WorldGround3DHead, FactorsRollPitchYaw) {
   const auto rpy = wg3d::matrixToRpy(rpyToMatrix(0.3, -0.4, 2.5));
   EXPECT_NEAR(rpy[0], 0.3, 1e-12);
@@ -186,6 +200,36 @@ TEST(WorldGround3DHead, DecodesTheCameraHead) {
   const auto clamped = wg3d::decodeCamera({50, -50, 0, 0}, config);
   EXPECT_FLOAT_EQ(clamped[0], std::exp(10.0F) * base);
   EXPECT_FLOAT_EQ(clamped[4], std::exp(-10.0F) * base);
+}
+
+// The clamp and the sigmoid would make an infinite camera output finite, so
+// a non-finite one fails before them. A caller's K leaves it unused.
+TEST(WorldGround3DHead, RejectsANonFiniteCameraHead) {
+  const auto config = headConfig();
+  for (int index = 0; index < 4; ++index) {
+    for (const float bad : {INFINITY, -INFINITY, NAN}) {
+      auto output = syntheticOutput({3});
+      output.camera = {0, 0, 0, 0};
+      output.camera[index] = bad;
+      try {
+        (void)wg3d::decode(
+            output,
+            identityTransform(),
+            std::nullopt,
+            false,
+            {0.35F, 100},
+            config);
+        ADD_FAILURE() << "camera " << index << " = " << bad << " accepted";
+      } catch (const qvac_errors::StatusError& error) {
+        EXPECT_NE(
+            std::string(error.what()).find("camera head output is not finite"),
+            std::string::npos)
+            << error.what();
+      }
+      EXPECT_NO_THROW((void)wg3d::decode(
+          output, identityTransform(), CANVAS_K, false, {0.35F, 100}, config));
+    }
+  }
 }
 
 TEST(WorldGround3DHead, DecodesABox) {
@@ -256,8 +300,10 @@ TEST(WorldGround3DHead, SelectsByScoreThresholdAndTopK) {
 TEST(WorldGround3DHead, KeepsEveryVisualPromptInOrder) {
   const auto config = headConfig();
   auto output = syntheticOutput({-5, 2, NAN, 1});
-  // A degenerate box still yields a detection for its prompt, without 3D.
+  // A degenerate box or a NaN rotation code still yields a detection for its
+  // prompt, without 3D.
   output.reg3d[3 * 12 + 4] = NAN;
+  output.reg3d[1 * 12 + 6] = NAN;
   const auto decoded = wg3d::decode(
       output, identityTransform(), CANVAS_K, true, {0.35F, 1}, config);
   std::vector<uint32_t> indices;
@@ -265,6 +311,7 @@ TEST(WorldGround3DHead, KeepsEveryVisualPromptInOrder) {
     indices.push_back(d.queryIndex);
   EXPECT_EQ(indices, (std::vector<uint32_t>{0, 1, 3}));
   EXPECT_TRUE(decoded.detections[0].hasBox3d);
+  EXPECT_FALSE(decoded.detections[1].hasBox3d);
   EXPECT_FALSE(decoded.detections[2].hasBox3d);
 }
 

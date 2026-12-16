@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <span>
 #include <string>
 
@@ -74,6 +75,12 @@ std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
   float* a = r.data();
   float* b = r.data() + 3;
   float* c = r.data() + 6;
+  // A non-finite code stays non-finite, as in upstream's normalization: the
+  // fallbacks below are for short vectors, and a NaN norm would reach them.
+  if (!allFinite(code)) {
+    r.fill(std::numeric_limits<float>::quiet_NaN());
+    return r;
+  }
 
   const float firstNorm = norm3(first);
   if (firstNorm > ROTATION_EPS) {
@@ -196,6 +203,12 @@ Decoded decode(
     const HeadOutput& output, const CanvasTransform& transform,
     const std::optional<Intrinsics>& canvasK, bool visual,
     const DecodeOptions& options, const HeadConfig& config) {
+  // The camera decode clamps and squashes its inputs, which would turn an
+  // infinite output finite: check them before it.
+  if (!canvasK && !allFinite(output.camera))
+    throw StatusError(
+        InternalError,
+        std::string(MODEL_NAME) + " camera head output is not finite");
   const Intrinsics k = canvasK ? *canvasK : decodeCamera(output.camera, config);
   if (!allFinite(k))
     throw StatusError(

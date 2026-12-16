@@ -71,11 +71,12 @@ only pixel boxes can overhang.
 Options:
 
 - `intrinsics`: the camera's row-major 3 × 3 pinhole matrix in source-image
-  pixels, finite in float32. Scaled to the canvas, each focal length must be
-  at least 1e-6 and their product between 1e-12 and float32's maximum: the
-  model cannot use a camera outside that range. Pass it when you know it:
-  without it the model predicts the camera, and the 3D boxes inherit any error
-  in that prediction.
+  pixels, finite in float32 and without skew: the model decodes boxes from
+  fx, fy, cx and cy alone. Scaled to the canvas, each focal length must be at
+  least 1e-6 and their product between 1e-12 and float32's maximum: the model
+  cannot use a camera outside that range. Pass it when you know it: without
+  it the model predicts the camera, and the 3D boxes inherit any error in
+  that prediction.
 - `scoreThreshold` (default 0.35) and `topK` (default 100) filter category and
   referring results. Visual queries return one detection per prompt, except
   for a prompt whose score or 2D box is not finite: that prompt is left out,
