@@ -45,7 +45,7 @@ export interface InProcessSession {
  *   runtime does not have.
  *
  * @example
- * const session = await openSession({ name: 'eval-run' })
+ * const session = await openSession({ name: 'chat-assistant' })
  * const modelId = await loadModel({ modelSrc, modelType: 'llm' }, { sessionId: session.sessionId })
  * const run = completion({ modelId, history, rpcOptions: { sessionId: session.sessionId } })
  * await run.text

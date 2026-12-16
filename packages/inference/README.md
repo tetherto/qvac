@@ -204,7 +204,7 @@ A call made without a session runs as the owner. `openSession()` opens a session
 ```js
 import { openSession, loadModel, completion } from '@qvac/inference'
 
-const session = await openSession({ name: 'eval-run', grant, limits })
+const session = await openSession({ name: 'chat-assistant', grant, limits })
 const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 120_000 } }
 const modelId = await loadModel({ modelSrc, modelType: 'llm' }, rpcOptions)
 await completion({ modelId, history, rpcOptions }).text
