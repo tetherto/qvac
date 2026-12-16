@@ -1,16 +1,29 @@
 import type { ModelProgressUpdate } from '@/schemas/index'
-import type { QVACBlobBinding } from '@qvac/registry-client'
+import type { QVACBlobBinding, QVACModelEntry } from '@qvac/registry-client'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
-import { verifyFile, calculatePercentage } from '@/utils/index'
+import { SHA256_HEX, calculatePercentage, measureChecksum } from '@/utils/index'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { getConfig } from '@/runtime/state'
 import { buildRegistryClientOptions } from '@/handlers/load-model/registry-client-options'
-import { ChecksumValidationFailedError, DownloadCancelledError } from '@/errors/index'
+import {
+  ChecksumUnavailableError,
+  ChecksumValidationFailedError,
+  DownloadCancelledError,
+  ModelNotFoundError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import { partialDownloadPath, publishDownload } from '@/handlers/load-model/download-lock'
+import {
+  LOAD_ACCEPT,
+  LOAD_NOTHING_TO_CHECK,
+  LOAD_WRONG_ADDRESS,
+  contentAddressOf,
+  judgeLoad,
+  type LoadFacts
+} from '@/handlers/load-model/accept-rule'
 
 const logger = getEngineLogger()
 
@@ -42,7 +55,10 @@ export function buildBlobBinding(meta: {
  * Download a single file from the registry to filesystem.
  * When blobBinding is provided, uses direct blob download (skips metadata sync).
  * Otherwise falls back to metadata-based downloadModel.
- * Publishes to `modelPath` only after the checks pass. Callers hold the lock.
+ * Publishes to `modelPath` only after `judgeLoad` accepts the file: a content
+ * address in the path, an expected checksum or the record's own checksum has
+ * to match. A download with nothing to check against is refused. Callers hold
+ * the lock.
  */
 export async function downloadSingleFileFromRegistry(
   registryPath: string,
@@ -88,31 +104,44 @@ export async function downloadSingleFileFromRegistry(
   })
 
   const client = await getRegistryClient({ signal })
+  const address = contentAddressOf(registryPath)
+  if (!blobBinding && address !== undefined) {
+    // A checksum path names no record of its own: find the record that holds these bytes.
+    // A record that is not deprecated is preferred over one that is.
+    const holds = (model: QVACModelEntry) =>
+      model.source === registrySource && model.blobBinding?.sha256?.toLowerCase() === address
+    const holder =
+      (await client.findBy()).find(holds) ??
+      (await client.findBy({ includeDeprecated: true })).find(holds)
+    if (!holder) throw new ModelNotFoundError(`${registrySource}/${registryPath}`)
+    blobBinding = holder.blobBinding
+  }
+  let record = blobBinding
   if (blobBinding) {
     logger.info(`📥 Downloading blob directly: ${modelFileName}`)
     await client.downloadBlob(blobBinding, clientOptions)
   } else {
     logger.info(`📥 Downloading from registry: ${registryPath}`)
-    await client.downloadModel(registryPath, registrySource, clientOptions)
+    const downloaded = await client.downloadModel(registryPath, registrySource, clientOptions)
+    record = downloaded?.model?.blobBinding
   }
 
   const stats = await fsPromises.stat(partialPath)
-  if (expectedSize && stats.size !== expectedSize) {
-    await fsPromises.unlink(partialPath).catch(() => {})
-    throw new ChecksumValidationFailedError(modelFileName, {
-      expected: `${expectedSize} bytes`,
-      actual: `${stats.size} bytes`
-    })
-  }
-
-  if (expectedChecksum) {
-    try {
-      await verifyFile(partialPath, expectedChecksum, modelFileName, hooks)
-    } catch (error) {
-      await fsPromises.unlink(partialPath).catch(() => {})
-      throw error
+  try {
+    // The record's size is used only when the record's checksum is what the file
+    // is judged by: a pinned load and a checksum path are judged by their own hash.
+    const judgedByRecord = !expectedChecksum && address === undefined
+    const sizeToMatch = expectedSize || (judgedByRecord ? record?.byteLength : undefined)
+    if (sizeToMatch && stats.size !== sizeToMatch) {
+      throw new ChecksumValidationFailedError(modelFileName, {
+        expected: `${sizeToMatch} bytes`,
+        actual: `${stats.size} bytes`
+      })
     }
-    logger.info(`✅ Checksum validated for ${modelFileName}`)
+    await acceptDownload(partialPath, registryPath, modelFileName, expectedChecksum, record, hooks)
+  } catch (error) {
+    await fsPromises.unlink(partialPath).catch(() => {})
+    throw error
   }
 
   await publishDownload(modelPath)
@@ -127,4 +156,64 @@ export async function downloadSingleFileFromRegistry(
       downloadKey
     })
   }
+}
+
+/**
+ * Gathers the facts `judgeLoad` reads, hashing the file only for the facts the
+ * rule will look at, and throws unless the answer is accept.
+ */
+async function acceptDownload(
+  filePath: string,
+  registryPath: string,
+  modelFileName: string,
+  expectedChecksum: string,
+  record: QVACBlobBinding | undefined,
+  hooks: DownloadHooks | undefined
+): Promise<void> {
+  const address = contentAddressOf(registryPath)
+  const recordChecksum =
+    record?.sha256 && SHA256_HEX.test(record.sha256) ? record.sha256.toLowerCase() : undefined
+
+  const facts: LoadFacts = {
+    addressPath: address !== undefined,
+    addressMatches: false,
+    hasExpected: Boolean(expectedChecksum),
+    expectedMatches: false,
+    recordHasDigest: recordChecksum !== undefined,
+    recordMatches: false
+  }
+  let expected = ''
+  let actual = ''
+
+  if (address !== undefined) {
+    expected = address
+    actual = await measureChecksum(filePath, hooks)
+    facts.addressMatches = actual === expected
+  }
+  if (address === undefined || facts.addressMatches) {
+    const checksum = facts.hasExpected
+      ? expectedChecksum
+      : address === undefined
+        ? recordChecksum
+        : undefined
+    if (checksum !== undefined) {
+      expected = checksum
+      actual = await measureChecksum(filePath, hooks)
+      facts.expectedMatches = facts.hasExpected && actual === expected
+      facts.recordMatches = !facts.hasExpected && actual === expected
+    }
+  }
+
+  const answer = judgeLoad(facts)
+  if (answer === LOAD_ACCEPT) {
+    logger.info(`✅ Verified ${modelFileName}${expected ? ` against ${expected}` : ''}`)
+    return
+  }
+  if (answer === LOAD_NOTHING_TO_CHECK) {
+    throw new ChecksumUnavailableError(registryPath)
+  }
+  logger.warn(
+    `${modelFileName}: ${answer === LOAD_WRONG_ADDRESS ? 'content address' : 'checksum'} mismatch`
+  )
+  throw new ChecksumValidationFailedError(modelFileName, { expected, actual })
 }

@@ -67,9 +67,10 @@ The model loaded from `fallbackSrc` is validated against the catalog model's che
 
 ## Source trust and transport
 
-Model sources fall into three trust tiers:
+Model sources fall into four trust tiers:
 
 - **Catalog / `registry://` (and `fallbackSrc`)** — verified against the checksum bundled with the catalog constant. A `fallbackSrc` is validated against that same checksum, so it is trusted to the same degree as the registry copy.
+- **`registry://` files outside the catalog** — verified against the SHA-256 and size in the file's registry record. A record with no SHA-256 is rejected, since there is nothing to check the file against, unless the descriptor sets `sha256Checksum`.
 - **Hugging Face HTTP URLs** (`huggingface.co` / `hf.co`) — **Hub-attested**. The SDK reads the file's SHA-256 from the Hub (its `X-Linked-Etag`) and verifies the downloaded bytes against it. This covers single-file, sharded, and archive (`.tar`/`.tar.gz`) downloads. If a Hugging Face URL exposes no SHA-256 (for example a small non-LFS file), the download proceeds unverified with a warning — unless `requireHttpChecksum` is enabled (see below).
 - **Other HTTP(S) URLs (bring-your-own)** — downloaded **as-is and unverified**, unless the descriptor sets `sha256Checksum` (see [Pin a model by its SHA-256](#pin-a-model-by-its-sha-256)). Plaintext `http://` on any host is accepted and an `https://` URL that redirects to `http://` is followed — pointing at your own model server (on any domain) works unchanged. Every download whose integrity cannot be verified (bring-your-own HTTP, or a Hugging Face file with no published SHA-256) logs a warning, so an unverified load is never silent.
 
@@ -121,6 +122,23 @@ A call also fails before any download when:
 - the model is not in the catalog and one hash cannot describe it: it is split into several files, an archive, a Core ML bundle or folder, or any directory.
 
 `loadModel()` reports each of these as `MODEL_LOAD_FAILED`, and `downloadAsset()` as `DOWNLOAD_ASSET_FAILED`, with a message that names the cause.
+
+### Load a registry model by its content address
+
+A registry model can be named by the SHA-256 of its bytes instead of its path:
+
+```ts
+await loadModel({
+  modelSrc: "registry://<source>/sha256/<64 lowercase hex characters>",
+  modelType: "llamacpp-completion",
+});
+```
+
+The SDK finds the registry record of that source whose SHA-256 equals the address, downloads its file, and loads it only if the file hashes to the address. The address is the check: no `expectedSize` or `sha256Checksum` is needed, and a record that claims the address but holds other bytes is refused, and the error names the expected and actual hashes. An address no record holds fails as a model that was not found.
+
+A cached file is hashed again before it is used. Unlike a pinned path, a cached file that no longer matches its address is downloaded again: the address is the file's name in the cache, so no app can expect other bytes there.
+
+A content address names one file. It carries none of the catalog's knowledge of shards or companion files.
 
 ## Cancel a specific call by `requestId`
 

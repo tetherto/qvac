@@ -26,7 +26,8 @@ import {
   buildBlobBinding,
   downloadSingleFileFromRegistry
 } from '@/handlers/load-model/registry-download-utils'
-import { validateCachedFile } from '@/handlers/load-model/cached-file'
+import { validateCachedContentAddress, validateCachedFile } from '@/handlers/load-model/cached-file'
+import { contentAddressOf } from '@/handlers/load-model/accept-rule'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
 import {
   findCoremlCompanionSet,
@@ -525,13 +526,17 @@ export async function downloadModelFromRegistry(
 
       // An app's own hash is checked once the cached file is linked, so a wrong hash
       // fails there instead of downloading the file again.
-      const cachedPath = await validateCachedFile(
-        modelPath,
-        filename,
-        expectedSize,
-        modelMetadata?.sha256Checksum,
-        hooks
-      )
+      const address = contentAddressOf(registryPath)
+      const cachedPath =
+        address !== undefined
+          ? await validateCachedContentAddress(modelPath, filename, address, hooks)
+          : await validateCachedFile(
+              modelPath,
+              filename,
+              expectedSize,
+              modelMetadata?.sha256Checksum,
+              hooks
+            )
 
       if (cachedPath) {
         logger.info(`✅ Using cached model: ${cachedPath}`)
