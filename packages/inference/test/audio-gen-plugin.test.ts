@@ -159,6 +159,8 @@ test('audioGen forwards per-run steps and shift and reports what the run rendere
     seed: 1_234_567,
     codeFrames: 150
   }
+  const { keyscale, ...rest } = metadata
+  const renderedMetadata = { ...rest, keyScale: keyscale }
   const calls: Array<{ caption: string; options: GenerateOptions | undefined }> = []
   const model = createModel(
     createResponse(
@@ -201,7 +203,7 @@ test('audioGen forwards per-run steps and shift and reports what the run rendere
   t.alike(terminal?.stats, {
     audioDurationMs: 30_000,
     totalTimeMs: 9_000,
-    metadata: { ...metadata, keyScale: metadata.keyscale }
+    metadata: renderedMetadata
   })
   t.is(terminal?.stats?.metadata?.seed, 1_234_567, 'an unseeded take can be replayed')
   t.is(getRequestRegistry().get(requestId), null)

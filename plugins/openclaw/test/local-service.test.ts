@@ -84,7 +84,7 @@ test('serve config and launch args come from the OpenClaw options', async () => 
       model: 'QWEN3_5_9B_MULTIMODAL_Q4_K_M',
       preload: true,
       default: true,
-      config: { ctx_size: 65536, reasoning_budget: 0, tools: false }
+      config: { ctxSize: 65536, reasoningBudget: 0, tools: false }
     })
 
     assert.deepEqual(buildQvacLaunch(options, '/tmp/qvac-openclaw/qvac.config.json').args, [
@@ -113,7 +113,7 @@ test('serve config resolves the GPT-OSS friendly id to its SDK constant', () => 
     model: 'GPT_OSS_20B_INST_Q4_K_M',
     preload: true,
     default: true,
-    config: { ctx_size: 32768, reasoning_budget: -1, tools: true }
+    config: { ctxSize: 32768, reasoningBudget: -1, tools: true }
   })
 })
 

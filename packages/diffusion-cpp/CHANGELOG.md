@@ -1,10 +1,28 @@
 # Changelog
 
-## [Unreleased]
+## [0.39.0] - 2026-12-15
 
 ### Changed
 
-- Use the shared Fabric runtime and its CPU/GPU backends for diffusion instead of bundling a separate GGML copy.
+- Use the shared Fabric runtime and its CPU/GPU backends for diffusion
+  instead of bundling a separate GGML copy. Requires `@qvac/fabric`
+  `^0.39.0`, and the addon throws at load if the Fabric runtime's port
+  version differs from the one it was built with
+  ([#6236](https://github.com/tetherto/qvac/pull/6236)).
+- Build the diffusion engine from Fabric's `engines/diffusion` instead of
+  `qvac-ext-stable-diffusion.cpp`
+  ([#6164](https://github.com/tetherto/qvac/pull/6164),
+  [#6236](https://github.com/tetherto/qvac/pull/6236)).
+- Video jobs that set neither `cache_mode` nor `cache_preset` use the
+  engine's automatic cache mode instead of disabling step caching
+  ([#6166](https://github.com/tetherto/qvac/pull/6166)).
+- `backendsDir` is deprecated and ignored; native backend discovery is
+  automatic ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+
+### Fixes
+
+- Write the engine's interleaved stereo samples to AVI in their original
+  order ([#6166](https://github.com/tetherto/qvac/pull/6166)).
 
 ## [0.38.3] - 2026-12-02
 

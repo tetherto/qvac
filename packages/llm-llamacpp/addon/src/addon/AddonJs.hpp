@@ -167,6 +167,46 @@ struct JsBatchTokenOutputHandler
             }) {}
 };
 
+inline js::Object tokenLogprobObject(js_env_t* env, const TokenLogprob& entry) {
+  js::Object obj = js::Object::create(env);
+  obj.setProperty(
+      env, "id", js::Number::create(env, static_cast<double>(entry.id)));
+  obj.setProperty(env, "text", js::String::create(env, entry.text));
+  obj.setProperty(
+      env,
+      "logprob",
+      js::Number::create(env, static_cast<double>(entry.logprob)));
+  return obj;
+}
+
+/// One sampled token's log-probabilities; must match `addon.ts`
+/// (`rawData.type === 'token_logprobs'`).
+struct JsTokenLogprobsOutputHandler
+    : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
+          TokenLogprobs> {
+  JsTokenLogprobsOutputHandler()
+      : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
+            TokenLogprobs>(
+            [this](const TokenLogprobs& logprobs) -> js_value_t* {
+              js::Object payload =
+                  tokenLogprobObject(this->env_, logprobs.token);
+              payload.setProperty(
+                  this->env_,
+                  "type",
+                  js::String::create(this->env_, "token_logprobs"));
+              js::Array top =
+                  js::Array::create(this->env_, logprobs.top.size());
+              for (size_t i = 0; i < logprobs.top.size(); ++i) {
+                top.set(
+                    this->env_,
+                    static_cast<uint32_t>(i),
+                    tokenLogprobObject(this->env_, logprobs.top[i]));
+              }
+              payload.setProperty(this->env_, "topLogprobs", top);
+              return payload;
+            }) {}
+};
+
 inline LlamaFinetuningParams
 parseLlamaFinetuningParams(js_env_t* env, js::Object& jsObj) {
   LlamaFinetuningParams params;
@@ -320,6 +360,11 @@ inline std::vector<LlamaModel::Prompt> parseBatchInputs(
     };
     LlamaModel::Prompt prompt =
         parsePromptInputs(env, inputs, std::move(outputCallback));
+    if (prompt.generationParams.top_logprobs.has_value()) {
+      throw StatusError(
+          general_error::InvalidArgument,
+          "generationParams.top_logprobs is not supported in a batch run()");
+    }
     prompts.push_back(std::move(prompt));
   }
 
@@ -377,6 +422,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   outHandlers.add(make_shared<JsFinetuneProgressOutputHandler>());
   outHandlers.add(make_shared<JsFinetuneTerminalOutputHandler>());
   outHandlers.add(make_shared<JsBatchTokenOutputHandler>());
+  outHandlers.add(make_shared<JsTokenLogprobsOutputHandler>());
   unique_ptr<OutputCallBackInterface> callback = make_unique<OutputCallBackJs>(
       env,
       args.get(0, "jsHandle"),
@@ -436,11 +482,15 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   // future: fulfilled right below, before any token can be produced.
   auto idPromise = make_shared<promise<JobId>>();
   vector<pair<string, js::Object>> inputs = parseInputArray(env, inputsArray);
+  auto idFuture = idPromise->get_future().share();
   LlamaModel::Prompt prompt = parsePromptInputs(
       env,
       inputs,
-      makeQueueCallback<string>(
-          instance.addonCpp->outputQueue, idPromise->get_future().share()));
+      makeQueueCallback<string>(instance.addonCpp->outputQueue, idFuture));
+  if (prompt.generationParams.top_logprobs.has_value()) {
+    prompt.logprobsCallback = makeQueueCallback<TokenLogprobs>(
+        instance.addonCpp->outputQueue, std::move(idFuture));
+  }
 
   const optional<JobId> jobId =
       instance.addonCpp->runJob(any(std::move(prompt)));

@@ -30,6 +30,8 @@ except ImportError:  # the vla extra is optional
 NUMPY_AVAILABLE = np is not None
 
 VLA_DEFAULT_IMAGE_SIZE = 512
+VLA_MOLMOACT2_IMAGE_SIZE = 378
+VLA_MOLMOACT2_PATCH_SIZE = 14
 
 _VLA_RUN_HANDLER = "vlaRun"
 _VLA_HPARAMS_HANDLER = "vlaHparams"
@@ -61,6 +63,7 @@ def _require_numpy() -> Any:
 class VlaHparams(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
+    architecture: str | None = None
     chunk_size: int = Field(alias="chunkSize", ge=0)
     action_dim: int = Field(alias="actionDim", ge=0)
     max_action_dim: int = Field(alias="maxActionDim", ge=0)
@@ -71,6 +74,8 @@ class VlaHparams(BaseModel):
     state_input_mode: str | None = Field(alias="stateInputMode", default=None)
     image_input_mode: str | None = Field(alias="imageInputMode", default=None)
     image_patch_elems: int | None = Field(alias="imagePatchElems", default=None, ge=0)
+    depth_reasoning: bool | None = Field(alias="depthReasoning", default=None)
+    depth_codes: int | None = Field(alias="depthCodes", default=None, gt=0)
     selected_embodiment_tag: str | None = Field(
         alias="selectedEmbodimentTag", default=None
     )
@@ -96,9 +101,24 @@ class _VlaRunResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     actions: str = Field(min_length=1)
+    depth_bins: str | None = Field(alias="depthBins", default=None)
+    depth_cache_ready: bool = Field(alias="depthCacheReady", default=False)
     action_dim: int = Field(alias="actionDim", gt=0)
     chunk_size: int = Field(alias="chunkSize", gt=0)
     stats: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class VlaRgbImage:
+    pixels: Any  # uint8 RGB, row-major
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class VlaDepthCache:
+    image: VlaRgbImage
+    depth_bins: Any  # int32, one code per cell
 
 
 @dataclass(frozen=True)
@@ -107,6 +127,8 @@ class VlaRunResult:
     action_dim: int
     chunk_size: int
     stats: dict[str, Any] | None = None
+    depth_bins: Any = None
+    depth_cache: VlaDepthCache | None = None
 
 
 # ---- base64 <-> ndarray codecs ---------------------------------------------
@@ -237,6 +259,61 @@ def vla_preprocess_image(
     return out.reshape(-1)
 
 
+def _rgb_pixels(pixels: Any, width: int, height: int) -> Any:
+    numpy = _require_numpy()
+    if type(width) is not int or type(height) is not int or min(width, height) <= 0:
+        raise TypeError("RGB width and height must be positive integers")
+    src = (
+        numpy.frombuffer(pixels, dtype="u1")
+        if isinstance(pixels, bytes)
+        else numpy.asarray(pixels)
+    )
+    if src.dtype != numpy.uint8:
+        raise TypeError("RGB pixels must be uint8")
+    if src.size != width * height * 3:
+        raise ValueError(f"Expected {width * height * 3} RGB bytes, got {src.size}")
+    return src
+
+
+def _rgb_to_wire(image: VlaRgbImage) -> dict[str, Any]:
+    pixels = _rgb_pixels(image.pixels, image.width, image.height)
+    return {"pixels": _b64_of(pixels), "width": image.width, "height": image.height}
+
+
+def vla_preprocess_molmoact2_image(pixels: Any, width: int, height: int) -> Any:
+    """Stretch an RGB frame to 378 square and flatten its 14 by 14 patches in row order."""
+    numpy = _require_numpy()
+    src = _rgb_pixels(pixels, width, height).reshape(height, width, 3)
+    size = VLA_MOLMOACT2_IMAGE_SIZE
+    patch = VLA_MOLMOACT2_PATCH_SIZE
+    grid = size // patch
+
+    def axis(length: int) -> tuple[Any, Any, Any]:
+        scale = numpy.float32(length / size)
+        pos = ((numpy.arange(size, dtype=numpy.float64) + 0.5) * scale - 0.5).astype(
+            numpy.float32
+        )
+        pos = numpy.clip(pos, 0, length - 1)
+        lo = pos.astype(numpy.intp)
+        return lo, numpy.minimum(lo + 1, length - 1), pos - lo.astype(numpy.float32)
+
+    def blend(a: Any, b: Any, weight: Any) -> Any:
+        # Match the SDK's fused multiply-add. Only the second product rounds before the sum.
+        return ((1 - weight).astype(numpy.float64) * a + weight * b).astype(
+            numpy.float32
+        )
+
+    y0, y1, dy = axis(height)
+    x0, x1, dx = axis(width)
+
+    def row(y: Any) -> Any:
+        return blend(src[y[:, None], x0], src[y[:, None], x1], dx[None, :, None])
+
+    levels = numpy.rint(blend(row(y0), row(y1), dy[:, None, None]))
+    normalized = numpy.clip(levels, 0, 255) / 255 * 2 - 1
+    return normalized.reshape(grid, patch, grid, patch, 3).swapaxes(1, 2).reshape(-1)
+
+
 def vla_pad_state(state: Any, target_dim: int = 32) -> Any:
     """Zero-pad a state vector to `target_dim` float32 entries; input longer
     than `target_dim` raises. Mirrors `vlaPadState`."""
@@ -267,12 +344,20 @@ async def vla(
     tokens: Any,
     mask: Any,
     noise: Any = None,
+    adaptive_depth: bool | None = None,
+    depth_image: VlaRgbImage | None = None,
+    depth_cache: VlaDepthCache | None = None,
 ) -> VlaRunResult:
-    """Run VLA inference on a loaded model (SmolVLA or pi-0.5) and return the
-    produced action chunk plus per-stage timings. Mirrors JS's `vla()`:
-    float32 images/state/noise, int32 tokens, uint8 mask are base64-encoded
-    onto the `vlaRun` plugin request; the response's `actions` decode back to
-    a float32 array of length `chunk_size * action_dim`."""
+    """Return an action chunk and stage timings for a loaded VLA model.
+
+    For MolmoAct2-Think, pass the first camera's RGB frame as depth_image.
+    Reuse the returned depth_cache on the next call for that stream.
+    """
+    # Keep the frame paired with its codes even if the caller reuses the buffer.
+    frame = None
+    if depth_image is not None:
+        pixels = _rgb_pixels(depth_image.pixels, depth_image.width, depth_image.height)
+        frame = VlaRgbImage(pixels.copy(), depth_image.width, depth_image.height)
 
     def _marshal() -> dict[str, Any]:
         wire_request: dict[str, Any] = {
@@ -287,6 +372,15 @@ async def vla(
         }
         if noise is not None:
             wire_request["noise"] = _b64_of(_as_typed(noise, "<f4"))
+        if adaptive_depth is not None:
+            wire_request["adaptiveDepth"] = adaptive_depth
+        if frame is not None:
+            wire_request["depthImage"] = _rgb_to_wire(frame)
+        if depth_cache is not None and adaptive_depth is not False:
+            wire_request["depthCache"] = {
+                "image": _rgb_to_wire(depth_cache.image),
+                "depthBins": _b64_of(_as_typed(depth_cache.depth_bins, "<i4")),
+            }
         return wire_request
 
     # Copy/contiguous/tobytes/base64 over several camera frames is CPU-heavy;
@@ -299,11 +393,21 @@ async def vla(
     )
     parsed = _VlaRunResponse.model_validate(result)
     actions = await asyncio.to_thread(_f32_from_b64, parsed.actions)
+    bins = None
+    cache = None
+    if parsed.depth_bins is not None:
+        bins = _require_numpy().frombuffer(
+            base64.b64decode(parsed.depth_bins), dtype="<i4"
+        )
+        if parsed.depth_cache_ready and frame is not None:
+            cache = VlaDepthCache(frame, bins.copy())
     return VlaRunResult(
         actions=actions,
         action_dim=parsed.action_dim,
         chunk_size=parsed.chunk_size,
         stats=parsed.stats,
+        depth_bins=bins,
+        depth_cache=cache,
     )
 
 
@@ -323,12 +427,10 @@ async def vla_hparams(
 async def vla_set_embodiment(
     transport: Transport, *, model_id: str, embodiment: VlaEmbodimentSelector
 ) -> VlaHparams:
-    """Switch a loaded multi-embodiment GR00T model to another embodiment in
-    the same GGUF -- no reload. Mirrors JS's `vlaSetEmbodiment()`. Returns the
-    refreshed hparams: `num_cameras` follows the new embodiment, so re-size
-    buffers before the next `vla()` call. Rejects for a non-GR00T or
-    single-embodiment model, an unknown tag or cat_id, or while an inference
-    response is still pending."""
+    """Switch a GR00T embodiment or MolmoAct2 norm tag and return updated hparams.
+
+    MolmoAct2 accepts tags only. Check num_cameras before the next run.
+    """
     wire_request = {
         "type": "vlaSetEmbodiment",
         "modelId": model_id,
@@ -344,6 +446,10 @@ __all__ = [
     "NUMPY_AVAILABLE",
     "NumpyNotInstalledError",
     "VLA_DEFAULT_IMAGE_SIZE",
+    "VLA_MOLMOACT2_IMAGE_SIZE",
+    "VLA_MOLMOACT2_PATCH_SIZE",
+    "VlaRgbImage",
+    "VlaDepthCache",
     "VlaEmbodimentSelector",
     "VlaHparams",
     "VlaRunResult",
@@ -351,5 +457,6 @@ __all__ = [
     "vla_hparams",
     "vla_pad_state",
     "vla_preprocess_image",
+    "vla_preprocess_molmoact2_image",
     "vla_set_embodiment",
 ]

@@ -18,7 +18,7 @@ export const VERBOSITY = {
 const verbositySchema = z.enum(VERBOSITY)
 
 // Base schema - validates types, all fields optional (for input validation)
-export const llmConfigBaseSchema = z.object({
+export const llmConfigBaseSchema = z.strictObject({
   backend: z
     .array(z.enum(['cuda', 'vulkan', 'metal', 'opencl', 'auto']))
     .min(1)
@@ -35,7 +35,7 @@ export const llmConfigBaseSchema = z.object({
     .number()
     .optional()
     .describe(
-      "Context window size in tokens; `0` uses the model's trained context length, which auto-fit can lower to fit memory. With `parallel >= 2` the slots share this context, so each slot gets a `parallel`-th of it. Default 1024."
+      "Context window size in tokens; `0` uses the model's trained context length, shortened down to `fitCtx` when it does not fit in memory. With `parallel >= 2` the slots share this context, so each slot gets a `parallel`-th of it. Default 1024."
     ),
   temperature: z
     .number()
@@ -120,7 +120,7 @@ export const llmConfigBaseSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctx_size / parallel` tokens. With `ctx_size: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
+      'Concurrent sequence slots for continuous batching (1–256). Default 1 (sequential, batching off); `>= 2` enables batched decoding. The slots share one KV cache and each request is limited to `ctxSize / parallel` tokens. With `ctxSize: 0`, auto-fit sizes the whole pool, so each slot gets the fitted context divided by `parallel`.'
     ),
   tools: z
     .boolean()
@@ -393,7 +393,9 @@ export const llmConfigBaseSchema = z.object({
     .int()
     .min(0)
     .optional()
-    .describe('Smallest context size `fit` may settle on. Default 4096.'),
+    .describe(
+      'Smallest context a `ctxSize: 0` load is shortened to when the trained context does not fit. Default 4096.'
+    ),
   openclCacheDir: z
     .string()
     .optional()
@@ -440,6 +442,18 @@ export const llmConfigBaseSchema = z.object({
     .optional()
     .describe(
       "Minimum draft-head probability for a token to extend the draft (0–1, default 0). With a DSpark model it is the confidence head's threshold: the draft stops at the first token below it, and a DSpark model without a confidence head doesn't draft at all when it is above 0. Requires `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
+  specDraftTypeK: z
+    .string()
+    .optional()
+    .describe(
+      "KV-cache key quantization type of the draft context (`f16`, `q8_0`, `q4_0`, …), as llama-server's `--spec-draft-type-k`. Default `f16`: the draft context keeps its own cache, as large in tokens as the model's, and takes neither `cacheTypeK` nor its backend default. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
+    ),
+  specDraftTypeV: z
+    .string()
+    .optional()
+    .describe(
+      "KV-cache value quantization type of the draft context, as llama-server's `--spec-draft-type-v`. Default `f16`, whatever `cacheTypeV` is. Model fit checks size the draft context with it. Ignored without `specType` `'draft-mtp'`, `'draft-dflash'`, `'draft-dspark'` or `'auto'`."
     ),
   projectionModelSrc: modelSrcInputSchema
     .optional()
@@ -531,7 +545,7 @@ export const llmConfigSchema = llmConfigBaseSchema
 export type LlmConfig = z.infer<typeof llmConfigSchema>
 
 // Base schema - validates types, all fields optional (for input validation)
-export const embedConfigBaseSchema = z.object({
+export const embedConfigBaseSchema = z.strictObject({
   ctxSize: z
     .number()
     .int()

@@ -3,7 +3,6 @@ import { createGunzip } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import tar from 'tar-stream'
-import { LEGACY_REQUEST_KEYS } from '@qvac/inference/surface'
 import { buildCapabilityBaseline } from './contract/build-capability-baseline'
 import {
   baselineVersion,
@@ -106,8 +105,7 @@ if (baseline.content === undefined) {
 
 const problems = findMajorProblems(
   JSON.parse(baseline.content) as ContractSnapshot,
-  buildCapabilityBaseline(),
-  LEGACY_REQUEST_KEYS
+  buildCapabilityBaseline()
 )
 if (problems.length > 0) {
   console.error(`Capability contracts changed incompatibly since ${baseline.label}:`)
