@@ -65,6 +65,35 @@ def normalize_assistant_cache_content(content: str) -> str:
     return content.strip()
 
 
+_THINK_BODY_RE = re.compile(r"<think>(.*?)(?:</think>|\Z)", re.IGNORECASE | re.DOTALL)
+_CLOSED_THINK_BODY_RE = re.compile(r"<think>(.*?)</think>", re.IGNORECASE | re.DOTALL)
+# The run of think blocks a turn opens with; a later `<think>` is answer text.
+_LEADING_THINK_RE = re.compile(
+    r"(?:\s*<think>.*?(?:</think>|\Z))+", re.IGNORECASE | re.DOTALL
+)
+_CHANNEL_THINKING_OPENERS = ("<|channel>thought", "<|channel|>analysis<|message|>")
+
+
+def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
+    """The reasoning of a raw assistant turn: the bodies of its think blocks
+    (or Inkling thinking blocks), in order. Same rules as
+    utils/cache-normalize.ts. Send it back as the history turn's `reasoning`;
+    it never changes the auto-cache key. `closed_only` leaves out an unclosed
+    trailing block, which can hold tool calls or the promoted answer."""
+    if content.lstrip().startswith(_INKLING_MESSAGE):
+        bodies = [
+            m.group(2)
+            for m in _INKLING_MARKUP_RE.finditer(content)
+            if m.group(1) == "thinking" and m.group(2)
+        ]
+    else:
+        pattern = _CLOSED_THINK_BODY_RE if closed_only else _THINK_BODY_RE
+        leading = _LEADING_THINK_RE.match(content)
+        head = leading.group(0) if leading else ""
+        bodies = [m.group(1) for m in pattern.finditer(head) if m.group(1)]
+    return "\n\n".join(part for part in (body.strip() for body in bodies) if part)
+
+
 @dataclass
 class ToolCall:
     """One model-requested tool call. `invoke()` runs the caller-registered
@@ -96,6 +125,7 @@ class CompletionFinal:
     raw_full_text: str | None = None
     cacheable_assistant_content: str | None = None
     stop_reason: str | None = None
+    assistant_reasoning: str | None = None
 
 
 def _normalize_tools(
@@ -198,6 +228,31 @@ def _fold_events(
 
     full_text = raw_full_text if raw_full_text is not None else content_text
     cacheable = normalize_assistant_cache_content(full_text) if not tool_calls else None
+    # The captured thinking is the parser's own split: every reasoning block,
+    # made calls left out. A turn that ends inside an open think block has its
+    # calls or its promoted answer in that block, and the captured thinking
+    # holds them too, so only closed raw blocks count then. Without
+    # captureThinking the raw blocks are read; the content keeps their tags.
+    promoted_answer = (
+        cacheable == ""
+        and content_text.strip() != ""
+        and re.match(r"\s*<think>", content_text, re.IGNORECASE) is None
+    )
+    closed_only = bool(tool_calls) or promoted_answer
+    # Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
+    channel_framed = re.match(r"\s*<think>", full_text, re.IGNORECASE) is None and any(
+        opener in full_text for opener in _CHANNEL_THINKING_OPENERS
+    )
+    open_tail = (
+        not channel_framed
+        and _UNCLOSED_TRAILING_THINK_RE.search(_THINK_BLOCK_RE.sub("", full_text))
+        is not None
+    )
+    captured = (thinking_text or "").strip()
+    if captured and not (closed_only and open_tail):
+        reasoning = captured
+    else:
+        reasoning = extract_assistant_reasoning(full_text, closed_only=closed_only)
     final = CompletionFinal(
         content_text=content_text,
         thinking_text=thinking_text or None,
@@ -205,6 +260,7 @@ def _fold_events(
         stats=stats,
         raw_full_text=full_text,
         cacheable_assistant_content=cacheable,
+        assistant_reasoning=reasoning or None,
         stop_reason=stop_reason,
     )
     return final, error_message, cancelled
