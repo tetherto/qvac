@@ -343,6 +343,8 @@ function activate(handle) {
     const snapshots = fileLifecycle.checkSnapshotDirectory(handle.params)
     const engine = await loadEngine()
     handle.engine = engine
+    handle.serverPoc = typeof engine.module._qvac_web_server_poc === 'function'
+    if (handle.serverPoc) handle.cooperative = true
     engine.handles.add(handle)
     fileLifecycle.attachEngine(handle.files, engine.files, snapshots)
     const { module } = engine
@@ -615,7 +617,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
     return Promise.reject(busyError())
   }
   const isBatch = data.length > 0 && Array.isArray(data[0].messages)
-  if (isBatch && !handle.cooperative) {
+  if (isBatch && (!handle.cooperative || Number(handle.params.config?.parallel ?? 1) < 2)) {
     return Promise.reject(new Error('Batch run() requires the model loaded with parallel >= 2'))
   }
   const prepared = prepareRunData(data)
@@ -673,6 +675,13 @@ function runJob(handle, data, rejectWhenBusy = false) {
   return serializeHandle(handle, () =>
     enqueue(async () => {
       try {
+        if (
+          handle.serverPoc &&
+          rejectWhenBusy &&
+          handle.activeSlots >= Number(handle.params.config?.parallel ?? 1)
+        ) {
+          throw busyError()
+        }
         await withEngine(usableEngine(handle), (module) =>
           fileLifecycle.hydrateRun(module, handle.files, job.files, prepared)
         )

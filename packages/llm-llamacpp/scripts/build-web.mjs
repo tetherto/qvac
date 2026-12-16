@@ -18,13 +18,18 @@ import {
 } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { validateWebPrebuild } from './validate-web-prebuild.mjs'
+import { validateEngineFiles, validateWebPrebuild } from './validate-web-prebuild.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const web = join(root, 'web')
 const lock = JSON.parse(readFileSync(join(web, 'source-lock.json'), 'utf8'))
-const scratch = join(root, 'build', 'web')
-const output = join(root, 'prebuilds', 'web')
+const [mode, checkout, ...extra] = process.argv.slice(2)
+if (mode !== undefined && (mode !== '--server-poc' || extra.length > 0)) {
+  throw new Error('Usage: build-web.mjs [--server-poc [local-fabric-checkout]]')
+}
+const serverPoc = mode === '--server-poc'
+const scratch = join(root, 'build', serverPoc ? 'web-server-poc' : 'web')
+const output = serverPoc ? join(scratch, 'prebuilds', 'web') : join(root, 'prebuilds', 'web')
 mkdirSync(scratch, { recursive: true })
 // CMake compiler checks write probe artifacts into the working directory.
 const run = (command, args, options = {}) =>
@@ -179,7 +184,20 @@ async function emscripten() {
 }
 
 const compiler = await emscripten()
-const fabric = await extract('fabric', lock.fabric)
+const pinnedFabric = serverPoc
+  ? JSON.parse(readFileSync(join(web, 'server-poc-lock.json'), 'utf8')).fabric
+  : lock.fabric
+const fabric = checkout ? resolve(checkout) : await extract('fabric', pinnedFabric)
+const fabricSource = checkout
+  ? {
+      source: 'checkout',
+      commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fabric, encoding: 'utf8' }).trim(),
+      dirty: !!execFileSync('git', ['status', '--porcelain'], {
+        cwd: fabric,
+        encoding: 'utf8'
+      }).trim()
+    }
+  : pinnedFabric
 const inferenceAddonCpp = extractGitDirectory('inference-addon-cpp', lock.inferenceAddonCpp)
 const picojson = await extract('picojson', lock.picojson)
 const concurrentqueue = await extract('concurrentqueue', lock.concurrentqueue)
@@ -213,6 +231,7 @@ for (const variant of VARIANTS) {
       'Ninja',
       '-DCMAKE_BUILD_TYPE=Release',
       `-DQVAC_WASM_MEMORY64=${variant.memory64}`,
+      `-DQVAC_WEB_SERVER_POC=${serverPoc ? 'ON' : 'OFF'}`,
       `-DFABRIC_SOURCE_DIR=${fabric}`,
       `-DEMDAWNWEBGPU_DIR=${join(dawn, 'emdawnwebgpu_pkg')}`,
       `-DPICOJSON_DIR=${picojson}`,
@@ -278,6 +297,7 @@ writeFileSync(
   `${JSON.stringify(
     {
       ...lock,
+      fabric: fabricSource,
       compiler: compiler.version,
       variants: Object.fromEntries(
         VARIANTS.map(({ name }) => [
@@ -293,5 +313,6 @@ writeFileSync(
     2
   )}\n`
 )
-validateWebPrebuild(root, output)
+if (serverPoc) validateEngineFiles(output)
+else validateWebPrebuild(root, output)
 console.log(`Browser prebuild written to ${output}`)

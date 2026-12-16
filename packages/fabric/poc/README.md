@@ -6,13 +6,16 @@ implementation on all targets.
 
 See [image and speech feasibility](modalities-feasibility.md) for the source-level
 assessment and proposed validation sequence for extending this boundary.
+See [browser architecture](browser-architecture.md) for the proposed Wasm service
+and the browser compatibility gates.
 
 QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `cf0742e76835824ea3fadf4f6705eb35b43918ef`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `6e8e736fec75cf10c91018dc13093ec21cbda4b0` and archive SHA512.
+commit `3e45041f3922f2bdaec67e22ce658f373b1c54f6` and archive SHA512.
+The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
 ## Rebased Linux CUDA results
@@ -586,6 +589,15 @@ On Linux x64, the published and fixed installs both generated text on CPU and
 CUDA. Filesystem traces showed zero lookups in an empty caller-supplied
 directory on both installs. The previous PoC searched it during both operations.
 
+### Deferred Windows Vulkan measurement
+
+Cached Vulkan missed the performance gates on the freshly built RTX 3080 Ti
+package. A control that used the published same-version Vulkan DLL with the
+same PoC service, ggml core, and addon passed all four gates. Keep the raw
+failure recorded and defer migration work on it. Reopen if a same-device
+comparison with a matched Vulkan backend reproduces the gap. The cause
+within the locally built DLL remains open.
+
 ### Remaining validation
 
 Broader speculative and cancellation coverage is required. Output buffering
@@ -597,9 +609,10 @@ interfaces. HTTP and SDK cutover need their own validation against this service.
 There is no HTTP listener attached to the shared context yet.
 
 The production implementation remains the default on every platform. The PoC
-needs desktop and mobile build/runtime coverage and a cooperative Wasm driver
-before a production cutover. Reusing cross-platform source and preserving the
-existing backend policy are not evidence that every target passes. Keep the
+needs desktop and mobile build/runtime coverage and the browser gates in the
+[Wasm proposal](browser-architecture.md) before a full production cutover.
+macOS validation is paused while the development machines are occupied.
+Validate each target with its current backend policy. Keep the
 legacy path until capability, package, platform and performance gates pass.
 
 The sharded Qwen3 IQ1_S fixture produces different cold and warm-repeat output

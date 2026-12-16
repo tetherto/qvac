@@ -200,3 +200,62 @@ operation.
 
 The model's `backend` setting also accepts `webgpu`. The browser build ships
 no other GPU backend.
+
+## Opt-in Fabric service proof
+
+Run `npm run build:web -- --server-poc` to use the Fabric commit shared with
+the native PoC. For local Fabric changes, pass the checkout path after
+`--server-poc`. The build writes wasm32 and Memory64 artifacts to
+`build/web-server-poc/prebuilds/web`. The proof worker selects an artifact
+explicitly. Run the standard `npm run build:web` to build the legacy
+artifacts in `prebuilds/web`.
+
+With Playwright and Chromium available, run the same checks against each
+build. Use Qwen3-0.6B Q8_0 for the large-heap case, which loads a 40,960-token
+CPU context, generates text, and verifies that the engine's Wasm memory
+grew past 4 GiB.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf cpu --variant memory64 --large-heap
+```
+
+The GPU check requires a hardware adapter, an actual WebGPU device with
+`shader-f16`, and `backendDevice: 'gpu'` from inference. Use
+`--variant memory64` to exercise the 64-bit artifact with the GPU workload.
+`--nvidia-f16` supplies the Dawn NVIDIA/Vulkan flag for this test and verifies
+the adapter vendor. On a hybrid Windows machine, use
+`--adapter-luid HIGH,LOW` to select the DXGI adapter for the test process.
+
+For a separately installed Playwright or Chromium, set
+`QVAC_PLAYWRIGHT_MODULE` or `QVAC_CHROMIUM_EXECUTABLE`, respectively. To
+run on another machine without the source tree, create the Worker with
+`node test/poc/browser-server.mjs --build-worker worker.mjs`. Copy it with the
+runner and Wasm artifacts, then add `--worker worker.mjs` to the test command.
+
+The proof covers direct text requests, streaming, concurrent requests, per-job
+cancellation, in-memory prompt reuse, token counting, and unload. It uses the
+existing JavaScript interface in a Dedicated Worker and statically links the
+Fabric service into the Wasm module.
+
+Pass the matching Qwen3.5-0.8B projector with `--projector` to run the image
+checks. The Worker mounts the projector from OPFS, rejects a corrupt image,
+and streams answers for both a standalone PNG and ordered PNG and JPEG
+parts. Swapping the order must change the answer.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3.5-0.8B-Q4_0.gguf cpu --projector mmproj-Qwen3.5-0.8B-F16.gguf
+```
+
+Use `--batch` to test explicit batches with `parallel >= 2`. The Worker checks
+per-item streams and ordered results, concurrent groups, slot occupancy,
+cancellation, and recovery after a rejected batch. Combine it with
+`--projector` to test batches containing both text and images.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --batch
+node test/poc/browser-server.mjs PREBUILDS Qwen3.5-0.8B-Q4_0.gguf cpu --variant memory64 --batch --projector mmproj-Qwen3.5-0.8B-F16.gguf
+```
+
+Named caches, fit assessment, and training remain migration work.
+[Architecture and validation](../../fabric/poc/browser-architecture.md)

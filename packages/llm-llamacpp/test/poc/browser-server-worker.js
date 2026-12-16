@@ -1,0 +1,637 @@
+'use strict'
+
+const Llm = require('../../index.js')
+const binding = require('../../binding.browser.js')
+
+const history = [{ role: 'user', content: 'Repeat green with a space after each word.' }]
+const grammar = 'root ::= "green " root'
+const fourGiB = 4 * 1024 ** 3
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+function observeWasmMemory() {
+  let memory
+  let initialBytes
+  // Observe the actual memory exported by Emscripten's module before the addon loads a model.
+  for (const method of ['instantiateStreaming', 'instantiate']) {
+    const instantiate = WebAssembly[method]
+    WebAssembly[method] = async (...args) => {
+      const result = await instantiate(...args)
+      const instance = result.instance ?? result
+      memory = Object.values(instance.exports).find((value) => value instanceof WebAssembly.Memory)
+      initialBytes = memory?.buffer.byteLength
+      return result
+    }
+  }
+  return () => {
+    assert(memory, 'Could not observe the Wasm engine memory')
+    return { initialBytes, currentBytes: memory.buffer.byteLength }
+  }
+}
+
+function observeGpuDevice() {
+  const { GPUAdapter } = globalThis
+  assert(typeof GPUAdapter === 'function', 'WebGPU adapters are unavailable in the Worker')
+  const { requestDevice } = GPUAdapter.prototype
+  let deviceInfo
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await requestDevice.apply(this, args)
+    if (device.features.has('shader-f16')) {
+      const { vendor, architecture, description, isFallbackAdapter } = this.info
+      deviceInfo = { vendor, architecture, description, isFallbackAdapter, shaderF16: true }
+    }
+    return device
+  }
+  return () => deviceInfo
+}
+
+async function stageModel(url, name) {
+  const root = await navigator.storage.getDirectory()
+  const file = await root.getFileHandle(name, { create: true })
+  const response = await fetch(url)
+  assert(response.ok, `Could not fetch ${url} (${response.status})`)
+  await response.body.pipeTo(await file.createWritable())
+}
+
+async function start(model, predict, prompt = history, outputGrammar = grammar) {
+  const response = await model.run(prompt, {
+    generationParams: { predict, temp: 0, seed: 7, reasoning_budget: 0, grammar: outputGrammar }
+  })
+  let output = ''
+  let settled = false
+  let first
+  const started = new Promise((resolve) => {
+    first = resolve
+  })
+  response.onUpdate((chunk) => {
+    if (chunk) first()
+    output += chunk
+  })
+  const done = response
+    .await()
+    .then(
+      () => ({ output, stats: response.stats }),
+      (error) => ({ error })
+    )
+    .finally(() => {
+      settled = true
+    })
+  return {
+    response,
+    done,
+    started: Promise.race([started, done]),
+    isRunning: () => !!output && !settled
+  }
+}
+
+function verify(job, predict, device) {
+  if (job.error) throw job.error
+  assert(/^(green )+g?r?e?e?n? ?$/.test(job.output), `Unexpected streamed output ${job.output}`)
+  assert(job.stats.generatedTokens === predict, `Expected ${predict} generated tokens`)
+  assert(job.stats.backendDevice === device, `Expected ${device}, got ${job.stats.backendDevice}`)
+  return job
+}
+
+function verifyGpu(adapter, nvidia) {
+  assert(adapter?.isFallbackAdapter === false, 'Expected a hardware WebGPU adapter with shader-f16')
+  if (nvidia) assert(adapter.vendor === 'nvidia', `Expected NVIDIA, got ${adapter.vendor}`)
+}
+
+async function colorImage(color) {
+  const canvas = new globalThis.OffscreenCanvas(224, 224)
+  const context = canvas.getContext('2d')
+  context.fillStyle = color
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  const type = color === 'red' ? 'image/png' : 'image/jpeg'
+  return new Uint8Array(await (await canvas.convertToBlob({ type })).arrayBuffer())
+}
+
+function colorPrompt(content) {
+  return [
+    { role: 'user', type: 'media', content },
+    { role: 'user', content: 'What is the dominant color? Reply with one word, red or blue.' }
+  ]
+}
+
+async function runImages(device) {
+  await stageModel('/projector.gguf', 'browser-projector.gguf')
+  const model = new Llm({
+    files: { model: ['/browser-poc.gguf'], projectionModel: '/browser-projector.gguf' },
+    config: {
+      device,
+      'ctx-size': '4096',
+      threads: '1',
+      'batch-size': '256',
+      'image-tile-mode': 'disabled',
+      'cache-share-across-keys': 'off'
+    },
+    opts: { stats: true }
+  })
+  const orderedImages = (first, second) => [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Consider these two images in order. First image:' },
+        { type: 'media', content: first },
+        { type: 'text', text: 'Second image:' },
+        { type: 'media', content: second },
+        { type: 'text', text: 'What color is the first image? Reply with one word, red or blue.' }
+      ]
+    }
+  ]
+  const classifyImages = (prompt) => start(model, 8, prompt, 'root ::= "red" | "blue"')
+  async function checkImage(prompt, expected, tiles) {
+    const result = await (await classifyImages(prompt)).done
+    if (result.error) throw result.error
+    assert(result.output.trim() === expected, `Expected ${expected}, got ${result.output}`)
+    assert(
+      result.stats.backendDevice === device,
+      `Expected ${device}, got ${result.stats.backendDevice}`
+    )
+    assert(
+      result.stats.visionEncodeTiles === tiles,
+      `Expected ${tiles} image tiles, got ${result.stats.visionEncodeTiles}`
+    )
+    return result
+  }
+  try {
+    await model.load()
+    let invalidImage
+    try {
+      invalidImage = (await (await classifyImages(colorPrompt(new Uint8Array([1, 2, 3])))).done)
+        .error
+    } catch (error) {
+      invalidImage = error
+    }
+    assert(invalidImage instanceof Error, 'Corrupt image was accepted')
+    const [red, blue] = await Promise.all([colorImage('red'), colorImage('blue')])
+    const single = await checkImage(colorPrompt(red), 'red', 1)
+    const ordered = await checkImage(orderedImages(red, blue), 'red', 2)
+    const reversed = await checkImage(orderedImages(blue, red), 'blue', 2)
+    return { single, ordered, reversed }
+  } finally {
+    await model.unload()
+  }
+}
+
+function batchItem(id, predict, prompt = history, outputGrammar = grammar) {
+  return {
+    id,
+    prompt,
+    runOptions: {
+      generationParams: { predict, temp: 0, seed: 7, reasoning_budget: 0, grammar: outputGrammar }
+    }
+  }
+}
+
+async function startBatch(model, items) {
+  const response = await model.run(items)
+  const { ids } = response
+  assert(ids.length === items.length, `Expected ${items.length} sequence IDs, got ${ids}`)
+  assert(new Set(ids).size === ids.length, `Duplicate sequence IDs in ${ids}`)
+  for (const [index, item] of items.entries()) {
+    if (item.id) assert(ids[index] === item.id, `Expected ${item.id} at position ${index}`)
+    else assert(/^batch-\d+$/.test(ids[index]), `Expected an assigned ID, got ${ids[index]}`)
+  }
+
+  const chunks = new Map()
+  const events = []
+  let firstChunk
+  let allStreaming
+  const first = new Promise((resolve) => {
+    firstChunk = resolve
+  })
+  const all = new Promise((resolve) => {
+    allStreaming = resolve
+  })
+  response.onUpdate(({ id, chunk }) => {
+    events.push('output')
+    chunks.set(id, (chunks.get(id) ?? '') + chunk)
+    if (chunk) firstChunk()
+    if (ids.every((id) => chunks.get(id))) allStreaming()
+  })
+  response.on('stats', () => events.push('stats'))
+  response.on('end', () => events.push('end'))
+  response.on('error', () => events.push('error'))
+  const done = response.await().then(
+    (results) => ({ results, stats: response.stats }),
+    (error) => ({ error })
+  )
+  return {
+    response,
+    ids,
+    chunks,
+    events,
+    done,
+    first: Promise.race([first, done]),
+    all: Promise.race([all, done]),
+    active: () => !events.includes('end') && !events.includes('error')
+  }
+}
+
+async function rejection(action) {
+  try {
+    await action()
+  } catch (error) {
+    return { name: error.name, message: error.message, code: error.code ?? null }
+  }
+  throw new Error('Expected a rejection')
+}
+
+function verifyBatchEvents(job, terminal) {
+  const { events } = job
+  assert(events.at(-1) === terminal, `Expected final ${terminal} event, got ${events.at(-1)}`)
+  const expected = terminal === 'end' ? 'stats,end' : 'error'
+  const actual = events.filter((event) => event !== 'output').join(',')
+  assert(actual === expected, `Expected ${expected} response events, got ${actual}`)
+  for (const id of job.chunks.keys()) {
+    assert(job.ids.includes(id), `Unexpected output for ${id} routed to ${job.ids}`)
+  }
+}
+
+async function verifyBatch(job, device, predict) {
+  const { results, stats, error } = await job.done
+  if (error) throw error
+  verifyBatchEvents(job, 'end')
+  assert(results.length === job.ids.length, `Missing results for ${job.ids}`)
+  for (const [index, { id, output }] of results.entries()) {
+    assert(id === job.ids[index], `Result ${id} at position ${index} is out of order`)
+    assert(output === (job.chunks.get(id) ?? ''), `${id} result did not match its streamed output`)
+  }
+  assert(stats.backendDevice === device, `Expected ${device}, got ${stats.backendDevice}`)
+  assert(stats.generatedTokens > 0, `Expected generated tokens for ${job.ids}`)
+  if (predict !== undefined) {
+    assert(
+      stats.generatedTokens === predict,
+      `Expected ${predict} generated tokens, got ${stats.generatedTokens}`
+    )
+    assert(
+      stats.stopReason === 'predictionLimit',
+      `Expected a prediction limit, got ${stats.stopReason}`
+    )
+  }
+  return { results, stats }
+}
+
+async function runBatchSuite(device, vision) {
+  if (vision) await stageModel('/projector.gguf', 'browser-projector.gguf')
+  const modelFor = (parallel) =>
+    new Llm({
+      files: {
+        model: ['/browser-poc.gguf'],
+        ...(vision && { projectionModel: '/browser-projector.gguf' })
+      },
+      config: {
+        device,
+        parallel: String(parallel),
+        'ctx-size': vision ? '4096' : '2048',
+        threads: '1',
+        'batch-size': vision ? '256' : '64',
+        'image-tile-mode': 'disabled',
+        'cache-share-across-keys': 'off'
+      },
+      opts: { stats: true }
+    })
+  if (!vision) {
+    const sequential = modelFor(1)
+    try {
+      await sequential.load()
+      const error = await rejection(() => sequential.run([batchItem('sequential', 8)]))
+      assert(
+        /parallel >= 2/.test(error.message),
+        `Unexpected sequential batch refusal: ${error.message}`
+      )
+    } finally {
+      await sequential.unload()
+    }
+  }
+
+  const model = modelFor(4)
+  try {
+    await model.load()
+    if (vision) {
+      const red = batchItem(
+        'red',
+        8,
+        colorPrompt(await colorImage('red')),
+        'root ::= "red" | "blue"'
+      )
+      const text = batchItem('green', 16)
+      const mixed = await verifyBatch(await startBatch(model, [text, red]), device)
+      assert(
+        mixed.results[1].output.trim() === 'red',
+        'Nonzero image prompt produced the wrong answer'
+      )
+      assert(/^(green )+/.test(mixed.results[0].output), 'Image data leaked into the text prompt')
+      assert(
+        !('stopReason' in mixed.stats),
+        'Prompts with different stop reasons should omit the group reason'
+      )
+      const reversed = await verifyBatch(await startBatch(model, [red, text]), device)
+      assert(
+        reversed.results[0].output.trim() === 'red',
+        'First image prompt produced the wrong answer'
+      )
+      assert(
+        reversed.results[1].output === mixed.results[0].output,
+        'Image position changed the text output'
+      )
+      for (const { stats } of [mixed, reversed]) {
+        assert(
+          stats.generatedTokens === 17,
+          `Expected 17 mixed tokens, got ${stats.generatedTokens}`
+        )
+        assert(!('visionEncodeTiles' in stats), 'Group statistics included per-image tile counts')
+      }
+      const invalid = batchItem('invalid', 8, colorPrompt(new Uint8Array([1, 2, 3])))
+      const unrelated = await startBatch(model, [batchItem('unrelated', 15)])
+      let invalidGroup
+      const invalidImage = await rejection(async () => {
+        invalidGroup = await startBatch(model, [text, invalid])
+        await invalidGroup.response.await()
+      })
+      assert(/image|bitmap|media/i.test(invalidImage.message), invalidImage.message)
+      if (invalidGroup) {
+        verifyBatchEvents(invalidGroup, 'error')
+        assert(
+          invalidGroup.chunks.size === 0,
+          'An invalid image group leaked output from its valid item'
+        )
+      }
+      const completed = await verifyBatch(unrelated, device, 15)
+      const recovered = await verifyBatch(
+        await startBatch(model, [text, { ...red, id: invalid.id }]),
+        device
+      )
+      assert(
+        recovered.results[1].output.trim() === 'red',
+        'Image batch did not recover after an invalid item'
+      )
+      return { mixed, reversed, invalidImage, completed, recovered }
+    }
+
+    const [first, second] = await Promise.all([
+      startBatch(model, [
+        batchItem('alpha', 28),
+        batchItem('beta', 13, history, 'root ::= "blue " root')
+      ]),
+      startBatch(model, [
+        batchItem('gamma', 20, history, 'root ::= "red " root'),
+        batchItem('delta', 8, history, 'root ::= "yellow " root')
+      ])
+    ])
+    await Promise.all([first.all, second.all])
+    assert(
+      first.active() && second.active(),
+      'Both groups must stream before either group finishes'
+    )
+    const [ordered, concurrent] = await Promise.all([
+      verifyBatch(first, device, 41),
+      verifyBatch(second, device, 28)
+    ])
+    const expectedPrefixes = { alpha: 'green', beta: 'blue', gamma: 'red', delta: 'yellow' }
+    for (const { id, output } of [...ordered.results, ...concurrent.results]) {
+      assert(output.startsWith(expectedPrefixes[id]), `${id} received another prompt's output`)
+    }
+    for (const { stats } of [ordered, concurrent]) {
+      assert(stats.promptTokens > 0, 'A first-use group must report evaluated prompt tokens')
+      assert(
+        stats.avgConcurrentSeq > 1 && stats.avgConcurrentSeq <= 4,
+        `Unexpected concurrency: ${stats.avgConcurrentSeq}`
+      )
+    }
+
+    const [victim, peer] = await Promise.all([
+      startBatch(model, [batchItem('alpha', 144), batchItem('beta', 144)]),
+      startBatch(model, [batchItem('gamma', 30), batchItem('delta', 22)])
+    ])
+    await Promise.all([victim.all, peer.all])
+    assert(victim.active() && peer.active(), 'Both groups must be streaming at cancellation')
+    await victim.response.cancel()
+    const cancelled = await verifyBatch(victim, device)
+    assert(cancelled.stats.generatedTokens < 288, 'The group finished without cancellation')
+    assert(
+      cancelled.stats.stopReason === 'none',
+      'Active cancellation changed the group stop reason'
+    )
+    const survivor = await verifyBatch(peer, device, 52)
+
+    const full = await startBatch(
+      model,
+      Array.from({ length: 4 }, (_, i) => batchItem(`full-${i}`, 96))
+    )
+    await full.all
+    assert(full.active(), 'The four sequences must still be occupying slots')
+    const busy = await rejection(() => model.run(history, { rejectWhenBusy: true }))
+    assert(busy.code === 'RUN_BUSY', `Expected RUN_BUSY for a full sequence pool, got ${busy.code}`)
+    const queued = await startBatch(model, [batchItem('queued', 24), batchItem('queued-peer', 24)])
+    await queued.response.cancel()
+    const queueCancel = await rejection(() => queued.response.await())
+    assert(queued.chunks.size === 0, 'A wholly queued group emitted output after cancellation')
+    const queuedSingle = await startBatch(model, [batchItem('queued-single', 24)])
+    await queuedSingle.response.cancel()
+    const queuedSingleResult = await queuedSingle.done
+    if (queuedSingleResult.error) throw queuedSingleResult.error
+    assert(
+      queuedSingleResult.results[0].output === '',
+      'A cancelled queued single item produced output'
+    )
+    const queuedStats = queuedSingleResult.stats
+    for (const field of ['generatedTokens', 'promptTokens', 'CacheTokens']) {
+      assert(queuedStats[field] === 0, `A cancelled queued single item reported ${field}`)
+    }
+    assert(!('stopReason' in queuedStats), 'A cancelled queued single item reported a stop reason')
+    const fullResult = await verifyBatch(full, device, 384)
+
+    // An idle model must accept a group wider than the available slots even with fail-fast on.
+    const overflowItems = Array.from({ length: 5 }, (_, i) => batchItem(`overflow-${i}`, 96))
+    overflowItems[0].runOptions.rejectWhenBusy = true
+    const overflow = await startBatch(model, overflowItems)
+    await overflow.first
+    assert(
+      overflow.active() && overflow.chunks.size < 5,
+      'Need an active group with a prompt still queued'
+    )
+    await overflow.response.cancel()
+    const overflowCancel = await rejection(() => overflow.response.await())
+    for (const error of [queueCancel, overflowCancel]) {
+      assert(
+        error.code === '[ LLM :: Cancelled ]',
+        `Unexpected code for queued batch: ${error.code}`
+      )
+      assert(error.message.includes('request cancelled before it could run'), error.message)
+    }
+    const recovered = await verifyBatch(
+      await startBatch(model, [batchItem('queued', 7), batchItem(undefined, 9)]),
+      device,
+      16
+    )
+    for (const job of [first, second, victim, peer, full, queuedSingle]) {
+      verifyBatchEvents(job, 'end')
+    }
+    for (const job of [queued, overflow]) verifyBatchEvents(job, 'error')
+
+    // The short prompt fits a 512-token slot, but its positive generation budget does not.
+    const overBudget = await startBatch(model, [
+      batchItem('valid-first', 8),
+      batchItem('over-budget', 512)
+    ])
+    const budgetError = await rejection(() => overBudget.response.await())
+    assert(
+      budgetError.code === '[ LLM :: InvalidArgument ]',
+      `Unexpected generation budget error: ${budgetError.message}`
+    )
+    verifyBatchEvents(overBudget, 'error')
+    assert(overBudget.chunks.size === 0, 'An invalid group leaked output from its valid item')
+    const afterBudgetError = await verifyBatch(
+      await startBatch(model, [batchItem('valid-first', 8), batchItem('over-budget', 9)]),
+      device,
+      17
+    )
+
+    const snapshot = await startBatch(model, [
+      batchItem('snapshot-a', 144),
+      batchItem('snapshot-b', 144)
+    ])
+    await snapshot.all
+    assert(snapshot.active(), 'The group must be streaming at global cancellation')
+    const cancelling = model.cancel()
+    const afterCancel = await startBatch(model, [batchItem('after-cancel', 8)])
+    await cancelling
+    const snapshotResult = await verifyBatch(snapshot, device)
+    assert(
+      snapshotResult.stats.generatedTokens < 288,
+      'Global cancellation did not stop the live group'
+    )
+    const afterCancelResult = await verifyBatch(afterCancel, device, 8)
+
+    const unloading = await startBatch(model, [
+      batchItem('unload-a', 144),
+      batchItem('unload-b', 144)
+    ])
+    await unloading.all
+    assert(unloading.active(), 'The group must be streaming at unload')
+    await model.unload()
+    const unloadResult = await verifyBatch(unloading, device)
+    assert(unloadResult.stats.generatedTokens < 288, 'Unload did not stop the live group')
+
+    return {
+      ordered,
+      concurrent,
+      cancelled,
+      survivor,
+      busy,
+      queueCancel,
+      queuedSingleResult,
+      fullResult,
+      overflowCancel,
+      recovered,
+      budgetError,
+      afterBudgetError,
+      snapshotResult,
+      afterCancelResult,
+      unloadResult
+    }
+  } finally {
+    await model.unload()
+  }
+}
+
+async function run({ device, batch, largeHeap, nvidia, vision, engineUrl }) {
+  const getHeap = observeWasmMemory()
+  const getGpu = device === 'gpu' ? observeGpuDevice() : () => undefined
+  const { default: createEngine } = await import(engineUrl)
+  binding._setEngineFactoryForTest(createEngine)
+  await stageModel('/model.gguf', 'browser-poc.gguf')
+  if (batch) {
+    const batches = await runBatchSuite(device, vision)
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { batches, adapter }
+  }
+  if (vision) {
+    const images = await runImages(device)
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { images, adapter }
+  }
+  const modelFor = (parallel) =>
+    new Llm({
+      files: { model: ['/browser-poc.gguf'] },
+      config: {
+        device,
+        parallel: String(parallel),
+        'ctx-size': largeHeap ? '40960' : '1024',
+        threads: '1',
+        'batch-size': '32'
+      },
+      opts: { stats: true }
+    })
+
+  const single = modelFor(1)
+  let first
+  let heap
+  try {
+    await single.load()
+    const { initialBytes, currentBytes: afterLoadBytes } = getHeap()
+    const count = await single.calcTokens({ text: 'green green' })
+    assert(count > 0, 'Token counting returned no tokens')
+    first = verify(await (await start(single, 8)).done, 8, device)
+    first.tokenCount = count
+    heap = { initialBytes, afterLoadBytes, afterGenerationBytes: getHeap().currentBytes }
+    if (largeHeap) {
+      assert(initialBytes <= fourGiB, `The Wasm heap started above 4 GiB (${initialBytes} bytes)`)
+      assert(
+        heap.afterGenerationBytes > fourGiB,
+        `The workload did not grow the Wasm heap past 4 GiB (${heap.afterGenerationBytes} bytes)`
+      )
+      return { first, heap }
+    }
+  } finally {
+    await single.unload()
+  }
+
+  const shared = modelFor(2)
+  try {
+    await shared.load()
+    const [victim, peer] = await Promise.all([start(shared, 384), start(shared, 64)])
+    await Promise.all([victim.started, peer.started])
+    assert(
+      victim.isRunning() && peer.isRunning(),
+      'Both requests must be streaming at cancellation'
+    )
+    await victim.response.cancel()
+    const cancelled = await victim.done
+    if (cancelled.error) throw cancelled.error
+    assert(
+      cancelled.stats.generatedTokens < 384,
+      'The targeted request finished without cancellation'
+    )
+    const completed = verify(await peer.done, 64, device)
+    const recovered = verify(await (await start(shared, 8)).done, 8, device)
+    assert(
+      recovered.stats.promptTokens < first.stats.promptTokens,
+      'The follow-up request did not reuse the in-memory prompt'
+    )
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { first, cancelled, completed, recovered, heap, adapter }
+  } finally {
+    await shared.unload()
+  }
+}
+
+globalThis.onmessage = ({ data }) => {
+  const engineLogs = []
+  binding.setLogger((_, line) => {
+    engineLogs.push(line)
+    if (engineLogs.length > 50) engineLogs.shift()
+  })
+  run(data).then(
+    (result) => globalThis.postMessage({ result }),
+    (error) =>
+      globalThis.postMessage({ error: [error.stack ?? String(error), ...engineLogs].join('\n') })
+  )
+}

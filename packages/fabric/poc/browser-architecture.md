@@ -1,0 +1,80 @@
+# Shared Fabric service in the browser
+
+## Overview
+
+The browser already runs `@qvac/llm-llamacpp` locally through WebAssembly. The SDK starts a Dedicated Worker, routes calls to it over the existing browser RPC transport, and loads the browser addon in that worker. The addon publishes both wasm32 and Memory64 engines. It uses Fabric WebGPU on compatible adapters with `shader-f16` and falls back to Wasm CPU. The current build runs without cross-origin isolation. [Browser addon contract](../../llm-llamacpp/docs/browser.md) · [SDK browser examples](../../sdk/examples/browser/README.md)
+
+Use a **statically linked Fabric service with a cooperative execution mode** for the browser. Keep the existing SDK Worker, JavaScript API, model mounts, and persistence. Share server-side request preparation, slot scheduling, sampling, and decode with the native service. The worker should submit a job, advance one bounded unit of inference, deliver its events, and yield to the browser before advancing again. That preserves cancellation and allows other requests to reach the same model while inference is running.
+
+The first milestone is a browser text-generation proof. Include cancellation and two concurrent requests because they test the execution model. Keep serving the current browser engine while the new path earns parity for image input, caches, speculative decoding, and training. A native rollout can retain the existing browser implementation, with its own validation, while this work proceeds.
+
+## Decisions
+
+| Decision | Proposed choice | Why it matters |
+| --- | --- | --- |
+| Build boundary | Compile the Fabric service into the existing `.mjs` and `.wasm` pairs. | The current SDK bundler already resolves these assets. A separate browser Wasm library would add module, memory, and toolchain integration work. |
+| Execution | Keep one context owner in the Dedicated Worker and one suspended call per Wasm module. Add a cooperative server driver. | The native service starts background threads and waits for results. Requiring Wasm pthreads would change the current deployment contract by requiring cross-origin isolation. [Emscripten pthreads](https://emscripten.org/docs/porting/pthreads.html) · [Asyncify reentrancy](https://emscripten.org/docs/porting/asyncify.html#reentrancy) |
+| Interface | Keep the native C ABI and the browser-facing JS methods. Introduce an internal submit/step/drain boundary for the Wasm build. | Browser `run()` and `cancel()` still behave as they do today. The browser can translate service events into the existing response contract. |
+| Storage | Keep the existing OPFS and mounted-file handling at the browser boundary. Fabric owns in-memory model, slot, and cache state. | The host can preserve read-only large-file mounts, atomic checkpoint publication, and the current cache lifetime across reloads. [Browser storage contract](../../llm-llamacpp/docs/browser.md) · [OPFS API](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/getDirectory) |
+| GPU and fit | Preserve WebGPU capability detection, CPU fallback, and current `assessFit()` results. | Adapter limits such as maximum buffer size can inform allocation. They cannot give the service a current free-VRAM measurement. [WebGPU limits](https://www.w3.org/TR/webgpu/#limits) |
+
+Wasm pthreads could be evaluated later as an optional build for applications that control their isolation headers. That still needs browser-specific filesystem and WebGPU suspension behavior. Keeping the current browser engine indefinitely is the lowest-effort fallback, with a separate scheduler and inference implementation to maintain.
+
+## Implementation
+
+### Reuse the existing browser host
+
+The current web build links `llama`, `llama-common`, and `mtmd` statically and compiles the addon's legacy `LLM_ENGINE_SOURCES`. Its binding has a single-request path and an existing `qvac_web_submit`/`qvac_web_step` pump for concurrent requests. The JS serializes Wasm calls and routes events using the existing job and batch sequence IDs. Retain that host pump and the SDK's Worker lifecycle. Under an opt-in web target, replace the legacy inference sources with the Fabric service and use the pump for both `parallel: 1` and concurrent inference. Keep the current asset names and Memory64 probe. [Web build target](../../llm-llamacpp/web/CMakeLists.txt) · [Browser binding](../../llm-llamacpp/binding.browser.js) · [SDK worker bundle](../../sdk/scripts/build-browser-worker.mjs)
+
+### Make the server context drivable without a native thread
+
+The native PoC starts a context thread in `qvac_fabric_server_create_ex()`. `server_queue::start_loop()` also starts a helper that handles eligible tasks during `yield_to_queue()`. `qvac_fabric_server_run()` waits for results and translates streaming response text. Wrapping that blocking entry point with Asyncify would preserve the thread and wait-point dependencies. [Fabric service source](https://github.com/tetherto/qvac-fabric/blob/6e8e736fec75cf10c91018dc13093ec21cbda4b0/tools/server/qvac-server.cpp) · [Server queue source](https://github.com/tetherto/qvac-fabric/blob/6e8e736fec75cf10c91018dc13093ec21cbda4b0/tools/server/server-queue.cpp)
+
+1. Factor a queue iteration into shared task admission and slot advancement. The native driver retains its waits and helper thread. The cooperative driver initializes without either thread, uses the same `update_slots()` path, and returns control after one work unit. Audit `yield_to_queue()` sites for decode, image projection, and speculative work. Preserve task ordering and exception handling when their work runs on the cooperative owner. Measure long CPU prefill and image projection separately. One scheduler step only bounds the number of work units, and may still take too long for responsive cancellation.
+2. Reuse request preparation, cache leasing, and terminal statistics in Fabric. Provide nonblocking event draining and keep admitted jobs and their staged media alive until the terminal event. The browser bridge maps events to the existing JS job format. Prefer shared structured results when extracting this boundary so the browser can consume output and stats without going through the native adapter's SSE serialization. Keep the HTTP frontend optional.
+3. Preserve the worker's one-call-at-a-time rule through WebGPU waits. While an Asyncify call is suspended, the JS host can mark a job cancelled. Apply cancellation at safe points and resolve it after the request releases its slot. Drain a bounded amount of output per turn and reschedule only when work is pending. Verify queued cancellation, an active request with a surviving peer, batch event order, and unload during pending work. [Emscripten asynchronous calls](https://emscripten.org/docs/porting/asyncify.html)
+
+### Preserve browser file, memory, and capability semantics
+
+Keep WORKERFS mounts for OPFS and SDK-mounted `File` objects so sharded GGUF, projector, LoRA, and draft files can be read without copying whole files into linear memory. Preserve browser read-based loading with memory mapping disabled. Keep bounded media staging and verify ownership and copies across scheduler steps. Keep named cache and training output publication in the browser host, including retryable writes, reload recovery, and its current Web Locks behavior. The existing web contract keeps sequence snapshots in worker memory even when `cache_checkpoint_storage` is set to `disk`. Test saved-cache round trips both ways between the old and new browser builds before cutover. [File mounts](../../llm-llamacpp/browser/model-files.js) · [Browser storage and cache contract](../../llm-llamacpp/docs/browser.md)
+
+Keep the existing fit reasons and load-time validation. Validate wasm32 and Memory64 independently. The current limits are 4 GiB and a configured 16 GiB of linear memory, respectively. WebGPU buffer and binding limits are separate. Measure Wasm heap high-water mark, model and projector load, device loss and reload, and cancellation latency in addition to tokens per second. Training is a later compatibility gate. It needs cooperative progress, cancellation, and checkpoint callbacks because the native service takes an exclusive engine gate and reloads its context after training.
+
+### Align release source and test the shipped artifacts
+
+The standard web build pins Fabric `12429.3.0` at `3f677392e141`. The opt-in build uses the same Fabric commit as the native vcpkg overlay and verifies the archive digest. Both builds use the pinned Emscripten and Dawn toolchain. For production, generate or verify the web source lock from the shipped Fabric tag and source provenance. The SDK validation app must explicitly resolve the intended LLM package since the inference manifest in this checkout pins `0.79.0`. [Browser source lock](../../llm-llamacpp/web/source-lock.json) · [Browser service source lock](../../llm-llamacpp/web/server-poc-lock.json) · [Source-pin check](../../llm-llamacpp/scripts/__tests__/web-fabric-pin.test.js) · [Inference package manifest](../../inference/package.json)
+
+## Validation sequence
+
+1. Build an opt-in, socket-free wasm32 service and run it in a real browser Worker on the local Linux machine. Use a pinned small model, force CPU, and compare the installed published browser engine, the legacy web build from the same Fabric source, and the cooperative build. This separates source or toolchain changes from the change in scheduling. Run text streaming, token counting, active and queued cancellation, repeat load/unload, and at least two simultaneous requests.
+2. Run the same cases on the real WebGPU adapter, verify that the workload used WebGPU, and repeat with Memory64 and CPU fallback.
+3. Complete feature parity and validate through a clean package install and the existing SDK browser examples. Cover ordered image input, cache persistence and cross-version reads, large and sharded model mounts, tool and reasoning output, draft-model generation, LoRA, and training pause/resume. Exercise both loader/Wasm asset pairs through the supported bundlers and complete the existing browser support matrix.
+4. After feature parity and functional validation are complete, run the release performance comparison. Alternate legacy and candidate runs using the same browser build, machine, models, and hosting settings. Verify matching work and outputs. Compare median first-token latency, prefill and decode throughput, cancellation latency, and load time. Record peak memory and compressed package size. Apply the existing 110% latency and 90% throughput gates for cold and warm-cache cases before replacing the default engine.
+
+### Linux wasm32 text proof
+
+Chromium 145 ran the opt-in service on CPU in a Dedicated Worker with the public addon API and an OPFS-mounted Qwen3-0.6B Q8_0 model. A standalone request streamed eight tokens. Two concurrent requests both streamed before one was cancelled. The cancelled request resolved with partial output, its peer completed 64 tokens, and a subsequent request streamed eight tokens. The completed text, prompt counts, and generation counts matched the legacy engine built from the standard source pin and from the candidate Fabric source. Both reused the in-memory prompt and evaluated one token on the follow-up.
+
+The service reported 28 resident cache tokens after the initial eight-token response and the legacy engine reported 29. Fabric counts the tokens already decoded into the KV cache. The final sampled token enters the cache when a later step decodes it. [Cache token accounting](README.md#cachetokens-reporting)
+
+### Windows hardware WebGPU and Memory64
+
+On Windows x64, Chrome 159 ran both the legacy and cooperative engines on the RTX 3080 Ti Laptop GPU with both wasm32 and Memory64. The harness passed the NVIDIA Float16 flag and selected the discrete DXGI adapter by LUID on this hybrid GPU system. It verified that the engine requested a hardware device with `shader-f16` and reported `backendDevice: 'gpu'` in inference results. All four runs streamed text, cancelled one of two live requests, completed the other, and reused the in-memory prompt on a follow-up.
+
+The CPU Memory64 check loaded Qwen3-0.6B Q8_0 with a 40,960-token context. The harness read the actual Wasm memory buffer before model load, after load, and after generation. Both builds started at 16 MiB and grew past 4 GiB during model load. The legacy engine reached 6,050,283,520 bytes (5.63 GiB), and the cooperative engine reached 6,038,749,184 bytes (5.62 GiB). Both streamed the same output and reported 21 prompt tokens and eight generated tokens.
+
+The 45 browser binding tests and 15 packaging, event-ordering, and source-pin checks passed. The installed SDK test, wider browser feature parity, Linux hardware inference, and release performance gates remain open. [Reproduction](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+
+### Browser image input
+
+The cooperative build loads the projector through the existing OPFS mount and passes the browser's staged image bytes to Fabric in prompt order. Fabric prepares the same multimodal tasks used by the native service and reports image tile counts in the terminal statistics.
+
+On Qwen3.5, batching equal-sized still images exposed a buffer sizing error. The encoder generated embeddings for both images, while the token count applied video frame merging and reserved room for one. Fabric now sizes still-image batches for every image and keeps video and tiled layouts in their own chunks.
+
+### Explicit batch input
+
+The browser bridge forwards each group's prompt IDs and staged media to the cooperative service. Fabric prepares the group before admission, schedules each prompt on its own slot, and sends per-item stream events followed by an ordered result. Cancellation uses the same slot-admission boundary as the legacy scheduler. If a multi-item group still has a prompt that has never reached a slot, cancellation rejects the group. Once every prompt has reached a slot, cancellation returns the partial outputs. A one-item group can return an empty partial result while queued.
+
+Batch `ppTPS` uses Fabric's apportioned prompt work. The legacy browser counts elapsed intervals with group prefill in progress, so a decode step shared with unrelated work can affect the reported rate differently. Release performance validation will compare throughput separately after the remaining functionality has migrated.
+
+Chrome 159 on Windows x64 ran the image suite against the legacy build and the PoC. Both rejected a corrupt image, then streamed `red` for a single PNG and for an ordered PNG and JPEG pair. Reversing the pair produced `blue`. The single image used 78 prompt tokens and one image tile. Each ordered pair used 143 prompt tokens and two image tiles. Those results matched on wasm32 CPU and on hardware WebGPU with both wasm32 and Memory64. The wasm32 WebGPU comparison also passed with the default in-memory cache settings. [Image harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)

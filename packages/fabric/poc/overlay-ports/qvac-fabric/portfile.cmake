@@ -2,8 +2,8 @@ vcpkg_from_github(
   OUT_SOURCE_PATH SOURCE_PATH
   REPO tetherto/qvac-fabric
   # Validation ref: poc/llama-server-service-temp-12429.
-  REF 6e8e736fec75cf10c91018dc13093ec21cbda4b0
-  SHA512 a78f22fa7b6d0259b774add9986c90f3196945e87b269620981da9281172214bc9b28b62e325c064e77f158c81901b9998f72135491bafb22f0c4420bbc9c789
+  REF 3e45041f3922f2bdaec67e22ce658f373b1c54f6
+  SHA512 eedc13d0aa486d90e7c3aeed7d24879cee1d411f746c093fa2c6ddf695eece6f44ef95165d5a01202cc07fc5234248d753bec220a5132ce0801e08c9d0d09aca
 )
 
 # Upstream CMake options only — passed through to vcpkg_cmake_configure.
