@@ -73,6 +73,12 @@ describe('qvac vla: validation', () => {
     )
     assertStatusAndError(await post({ ...BODY, tokens: [5, -1] }), 400, 'invalid_tokens')
     assertStatusAndError(await post({ ...BODY, attentionMask: [2] }), 400, 'invalid_attention_mask')
+    assertStatusAndError(
+      await post({ ...BODY, depthCache: { image: FRAME, depthBins: [1.5] } }),
+      400,
+      'invalid_depth'
+    )
+    assertStatusAndError(await post({ ...BODY, adaptiveDepth: 'on' }), 400, 'invalid_depth')
     assertStatusAndError(await post({ ...BODY, prompt: 'pick' }), 400, 'invalid_request')
   })
 
@@ -310,6 +316,109 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
     assert.equal(res.statusCode, 200, res.body)
     assert.deepEqual([...calls[0]!.tokens], [7, 8, 9])
     assert.deepEqual([...calls[0]!.mask], [1, 1, 1])
+  })
+
+  const THINK: VlaHparams = {
+    ...HPARAMS,
+    architecture: 'molmoact2',
+    tokenizerMaxLength: 0,
+    visionImageSize: 378,
+    stateInputMode: 'discrete',
+    imageInputMode: 'patches',
+    imagePatchElems: 729 * 588,
+    depthReasoning: true,
+    depthCodes: 4
+  }
+
+  it('runs MolmoAct2-Think from pixels and returns the depth map', async () => {
+    stubHparams(THINK)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls, () =>
+      Promise.resolve({
+        actions: Float32Array.from([1, 2, 3, 4, 5, 6]),
+        actionDim: 3,
+        chunkSize: 2,
+        stats: { totalTime: 9, depthMs: 4 },
+        depthBins: Int32Array.from([5, 6, 7, 8]),
+        depthCache: {
+          image: { pixels: new Uint8Array(12), width: 2, height: 2 },
+          depthBins: Int32Array.from([5, 6, 7, 8])
+        }
+      })
+    )
+    const { state: _, ...rest } = BODY
+    const payload = {
+      ...rest,
+      images: [FRAME],
+      noise: new Array(8).fill(0),
+      depthImage: FRAME,
+      depthCache: { image: FRAME, depthBins: [1, 2, 3, 4] }
+    }
+
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload })
+    assert.equal(res.statusCode, 200, res.body)
+    const body = res.json() as { depth_bins: number[]; depth_cache_ready: boolean; stats: object }
+    assert.deepEqual(body.depth_bins, [5, 6, 7, 8])
+    assert.equal(body.depth_cache_ready, true)
+    assert.deepEqual(body.stats, { totalTime: 9, depthMs: 4 })
+
+    const call = calls[0]!
+    assert.equal(call.images[0]!.length, 729 * 588)
+    assert.deepEqual([...call.tokens], [7, 8, 9])
+    assert.equal(call.state.length, 0)
+    assert.equal(call.depthImage!.width, 2)
+    assert.deepEqual(call.depthCache!.depthBins, Int32Array.from([1, 2, 3, 4]))
+
+    stubRun([], () =>
+      Promise.resolve({
+        actions: Float32Array.from([1, 2, 3, 4, 5, 6]),
+        actionDim: 3,
+        chunkSize: 2,
+        depthBins: Int32Array.from([5, 6, 7, 8])
+      })
+    )
+    const { depthImage: _i, depthCache: _c, ...noDepth } = payload
+    const plain = await server().inject({ method: 'POST', url: ACTIONS, payload: noDepth })
+    assert.equal(plain.statusCode, 200, plain.body)
+    assert.equal((plain.json() as { depth_cache_ready: boolean }).depth_cache_ready, false)
+  })
+
+  it('refuses depth inputs for a model without depth reasoning, without running it', async () => {
+    stubHparams()
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    assertStatusAndError(
+      await server().inject({
+        method: 'POST',
+        url: ACTIONS,
+        payload: { ...BODY, depthImage: FRAME }
+      }),
+      400,
+      'invalid_depth'
+    )
+    assert.equal(calls.length, 0)
+  })
+
+  it('switches a MolmoAct2 norm tag, and refuses a catId without calling the SDK', async () => {
+    stubHparams(THINK)
+    const calls: unknown[] = []
+    state().vlaSetEmbodimentOverride = (params) => {
+      calls.push(params)
+      return Promise.resolve({ hparams: { ...THINK, selectedEmbodimentTag: 'widowx_bridge' } })
+    }
+    const switchTo = (embodiment: unknown) =>
+      server().inject({
+        method: 'POST',
+        url: `${MODELS}/smolvla/embodiment`,
+        payload: { embodiment }
+      })
+    assertStatusAndError(await switchTo(3), 400, 'invalid_embodiment')
+    assertStatusAndError(await switchTo({ catId: 3 }), 400, 'invalid_embodiment')
+    assert.equal(calls.length, 0)
+
+    const res = await switchTo('widowx_bridge')
+    assert.equal(res.statusCode, 200, res.body)
+    assert.deepEqual(calls, [{ modelId: 'sdk-vla', embodiment: 'widowx_bridge' }])
   })
 
   it('refuses an embodiment switch on a model that is not GR00T, without calling the SDK', async () => {

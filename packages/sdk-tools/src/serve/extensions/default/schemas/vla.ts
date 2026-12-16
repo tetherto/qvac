@@ -7,6 +7,7 @@ export const MAX_CAMERAS = 64
 const MAX_EMBODIMENT_TAG_LENGTH = 256
 // Tokens are copied into an Int32Array, which would wrap anything wider.
 const INT32_MAX = 2 ** 31 - 1
+const INT32_MIN = -(2 ** 31)
 
 // No repeated group: a backtracking `(?:...{4})*` overflows the stack on camera-sized frames.
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/
@@ -21,7 +22,9 @@ const pixelsImage = z.strictObject({
     'Base64 RGB bytes, 8 bits per channel, `width * height * 3` bytes. The server ' +
       "resizes, letterboxes and normalises them to the model's vision size, like the " +
       "SDK's `vlaPreprocessImage()`. Diffusion Policy takes them at the vision size " +
-      'only, and the server scales them to [0, 1] without resizing.'
+      'only, and the server scales them to [0, 1] without resizing. For MolmoAct2 the ' +
+      "server stretches them to 378x378 and cuts them into patches, like the SDK's " +
+      '`vlaPreprocessMolmoAct2Image()`.'
   ),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -35,12 +38,18 @@ const tensorImage = z.strictObject({
   tensor: base64.describe(
     'Base64 little-endian float32 values, passed to the model as-is: a `3 x size x size` ' +
       'CHW plane in [-1, 1] for pixel-input models, or the pre-patchified buffer of ' +
-      '`hparams.imagePatchElems` values for patch-input models (GR00T). Diffusion ' +
+      '`hparams.imagePatchElems` values for patch-input models (GR00T, MolmoAct2). Diffusion ' +
       'Policy takes a full `3 x size x size` CHW frame in [0, 1], with no letterbox.'
   )
 })
 
 export const vlaImage = z.union([pixelsImage, tensorImage])
+
+const rgbFrame = z.strictObject({
+  pixels: base64.describe('Base64 RGB bytes, row-major `height x width x 3`.'),
+  width: z.number().int().positive(),
+  height: z.number().int().positive()
+})
 
 /** Mirrors the SDK's `vla()` arguments, with the buffers as JSON. */
 export const vlaActionsBody = z.strictObject({
@@ -51,7 +60,8 @@ export const vlaActionsBody = z.strictObject({
     .max(MAX_CAMERAS)
     .describe(
       'One frame per camera, in the order the model was trained on. π₀.₅ also takes fewer, ' +
-        'the leading cameras. Diffusion Policy takes one frame per obs step, camera-major ' +
+        'the leading cameras. MolmoAct2 takes 1 to `hparams.numCameras`, one per image ' +
+        'block in the prompt. Diffusion Policy takes one frame per obs step, camera-major ' +
         'and oldest first.'
     ),
   state: z
@@ -59,7 +69,7 @@ export const vlaActionsBody = z.strictObject({
     .optional()
     .describe(
       'Robot state. Zero-padded to `hparams.maxStateDim`, like `vlaPadState()`. Ignored by ' +
-        'discrete-state models (π₀.₅). Diffusion Policy takes exactly `hparams.maxStateDim` ' +
+        'discrete-state models (π₀.₅, MolmoAct2). Diffusion Policy takes exactly `hparams.maxStateDim` ' +
         'unnormalised values, unpadded. Default empty.'
     ),
   tokens: z
@@ -67,19 +77,49 @@ export const vlaActionsBody = z.strictObject({
     .optional()
     .describe(
       "The tokenized instruction, from the model's own tokenizer. Zero-padded to " +
-        '`hparams.tokenizerMaxLength`, or sent as is when that is 0 (GR00T). Required, ' +
+        '`hparams.tokenizerMaxLength`, or sent as is when that is 0 (GR00T, MolmoAct2). Required, ' +
         'except for Diffusion Policy, which takes no instruction and refuses it.'
     ),
   attentionMask: z
     .array(z.union([z.literal(0), z.literal(1)]))
     .optional()
-    .describe('Attention mask, one entry per token. Default 1 for every token sent.'),
+    .describe(
+      'Attention mask, one entry per token. Default 1 for every token sent. MolmoAct2 ' +
+        'does not read it.'
+    ),
   noise: z
     .array(z.number())
     .optional()
     .describe(
       'Noise prior of `hparams.chunkSize * hparams.maxActionDim` values. Required for GR00T, ' +
-        'π₀.₅ and Diffusion Policy; SmolVLA samples its own when omitted.'
+        'π₀.₅, Diffusion Policy and MolmoAct2; SmolVLA samples its own when omitted.'
+    ),
+  adaptiveDepth: z
+    .boolean()
+    .optional()
+    .describe(
+      'MolmoAct2-Think only. Adaptive depth, on by default: with a `depthCache`, only the ' +
+        'depth cells whose part of the first camera changed are decoded. `false` decodes ' +
+        'the whole map every run and ignores `depthCache`.'
+    ),
+  depthImage: rgbFrame
+    .optional()
+    .describe(
+      'MolmoAct2-Think only: the RGB frame `images[0]` came from. Needed to use a ' +
+        '`depthCache` and to get `depth_cache_ready` back.'
+    ),
+  depthCache: z
+    .strictObject({
+      image: rgbFrame.describe('The `depthImage` of the earlier request.'),
+      depthBins: z
+        .array(z.number().int().min(INT32_MIN).max(INT32_MAX))
+        .min(1)
+        .describe('The `depth_bins` that request returned, `hparams.depthCodes` values.')
+    })
+    .optional()
+    .describe(
+      'MolmoAct2-Think only: the adaptive depth cache of the same camera stream, from ' +
+        'an earlier request that answered `depth_cache_ready: true`. Needs `depthImage`.'
     )
 })
 
@@ -123,7 +163,9 @@ const hparams = z.looseObject({
   architecture: z
     .string()
     .optional()
-    .describe('`smolvla`, `pi05`, `groot` or `diffusion_policy`. Older addon builds omit it.'),
+    .describe(
+      '`smolvla`, `pi05`, `groot`, `diffusion_policy` or `molmoact2`. Older addon builds omit it.'
+    ),
   chunkSize: z.number().int(),
   actionDim: z.number().int(),
   maxActionDim: z.number().int(),
@@ -135,7 +177,16 @@ const hparams = z.looseObject({
   imageInputMode: z.enum(['pixels', 'patches']).optional(),
   imagePatchElems: z.number().int().optional(),
   selectedEmbodimentTag: z.string().optional(),
-  selectedEmbodimentCatId: z.number().int().optional()
+  selectedEmbodimentCatId: z.number().int().optional(),
+  depthReasoning: z
+    .boolean()
+    .optional()
+    .describe('MolmoAct2-Think: `true` when each run decodes a depth map before the actions.'),
+  depthCodes: z
+    .number()
+    .int()
+    .optional()
+    .describe('MolmoAct2-Think: cells of the depth grid, one depth code each.')
 })
 
 export const vlaModel = z.object({
@@ -157,7 +208,22 @@ export const vlaActions = z.object({
   actions: z
     .array(z.array(z.number()))
     .describe('`chunk_size` rows of `action_dim` values, in execution order.'),
-  stats: z.looseObject({}).describe("The SDK's per-stage timings, verbatim.")
+  stats: z.looseObject({}).describe("The SDK's per-stage timings, verbatim."),
+  depth_bins: z
+    .array(z.number().int())
+    .optional()
+    .describe(
+      'MolmoAct2-Think only: the depth map this run decoded, one code per cell, row-major ' +
+        'over the depth grid.'
+    ),
+  depth_cache_ready: z
+    .boolean()
+    .optional()
+    .describe(
+      'MolmoAct2-Think only: `true` when the request had a `depthImage` and the run decoded ' +
+        'a full depth grid. Send that `depthImage` and these `depth_bins` as `depthCache` ' +
+        'with the next request on the same camera stream.'
+    )
 })
 
 export const VLA_FIELD_CODES: Record<string, string> = {
@@ -166,5 +232,8 @@ export const VLA_FIELD_CODES: Record<string, string> = {
   tokens: 'invalid_tokens',
   attentionMask: 'invalid_attention_mask',
   noise: 'invalid_noise',
+  adaptiveDepth: 'invalid_depth',
+  depthImage: 'invalid_depth',
+  depthCache: 'invalid_depth',
   embodiment: 'invalid_embodiment'
 }

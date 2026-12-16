@@ -7,9 +7,12 @@ import {
   vlaHparams,
   vlaPadState,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaSetEmbodiment,
+  type VlaDepthCache,
   type VlaEmbodimentSelection,
-  type VlaHparams
+  type VlaHparams,
+  type VlaRgbImage
 } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
 import { errorResponses } from '@/serve/lib/error-responses'
@@ -39,6 +42,7 @@ const ADDON_JOB_ALREADY_RUNNING = 30007
 // load-failure code it shares with real read and allocation failures.
 const SINGLE_EMBODIMENT = 'stores a single embodiment row'
 const DIFFUSION_POLICY = 'diffusion_policy'
+const MOLMOACT2 = 'molmoact2'
 
 const MODEL_ERRORS = {
   503: {
@@ -57,8 +61,8 @@ const EXPERIMENTAL = '**Experimental**: the request and response shapes may chan
 const actionsDescription = `
 ${EXPERIMENTAL}
 
-Predict an action chunk with a vision-language-action model (SmolVLA, π₀.₅, GR00T or
-Diffusion Policy), backed by the SDK's \`vla()\`. \`model\` names a \`serve.models\` alias
+Predict an action chunk with a vision-language-action model (SmolVLA, π₀.₅, GR00T,
+Diffusion Policy or MolmoAct2), backed by the SDK's \`vla()\`. \`model\` names a \`serve.models\` alias
 whose endpoint category is \`vla\`.
 
 Send one entry in \`images\` per camera, \`hparams.numCameras\` in all (π₀.₅ also takes fewer,
@@ -79,6 +83,15 @@ scales to [0, 1] without resizing, or a \`tensor\` in [0, 1]. It takes no instru
 leave out \`tokens\` and \`attentionMask\`. \`state\` must be exactly \`hparams.maxStateDim\`
 values, unpadded, and \`noise\` is required.
 
+MolmoAct2 (\`hparams.architecture\` is \`molmoact2\`) takes 1 to \`hparams.numCameras\` frames,
+one per image block in the prompt. The server stretches \`pixels\` to 378x378 and cuts them
+into patches, like the SDK's \`vlaPreprocessMolmoAct2Image()\`. \`tokens\` is the whole prompt,
+sent unpadded, \`state\` is ignored and \`noise\` is required. A MolmoAct2-Think model
+(\`hparams.depthReasoning\`) also returns \`depth_bins\`. Send the RGB frame \`images[0]\` came
+from as \`depthImage\`: when the answer has \`depth_cache_ready: true\`, send that frame and
+those \`depth_bins\` as \`depthCache\` with the next request on the same camera stream, so
+only the depth cells whose part of the frame changed are decoded again.
+
 A model runs one action request at a time: a request that arrives while another runs on
 the same model gets 429. A client disconnect cancels the run.
 `.trim()
@@ -93,12 +106,13 @@ when it is not loaded yet.
 const embodimentDescription = `
 ${EXPERIMENTAL}
 
-Switch a multi-embodiment GR00T model to another embodiment in the same GGUF, backed by the
-SDK's \`vlaSetEmbodiment()\`. Nothing reloads. Returns the new hparams: re-read
-\`numCameras\` before the next action request.
+Switch a multi-embodiment GR00T model to another embodiment in the same GGUF, or a
+MolmoAct2 model to another norm tag, backed by the SDK's \`vlaSetEmbodiment()\`. Nothing
+reloads. Returns the new hparams: re-read \`numCameras\` before the next action request.
+MolmoAct2 selects a norm tag by tag only, and its \`numCameras\` is the most frames it takes.
 
 The switch is refused while an action request runs on the model, and for a model with a
-single embodiment or that is not GR00T.
+single embodiment or that is neither GR00T nor MolmoAct2.
 `.trim()
 
 // lunte-disable-next-line require-await
@@ -126,6 +140,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
                 '`attentionMask` does not have one entry per token, has a 0 before a 1 on a discrete-state model (π₀.₅), or is sent to Diffusion Policy',
               invalid_noise:
                 '`noise` is missing for a model that needs it, or is not `chunkSize * maxActionDim` values',
+              invalid_depth:
+                '`adaptiveDepth`, `depthImage` or `depthCache` is sent to a model without depth reasoning, a frame has the wrong size, `depthCache` comes without `depthImage`, or its `depthBins` is not `depthCodes` values',
               invalid_vla_request: 'The model refused the inputs',
               invalid_request: 'The body carries an unknown field',
               invalid_model_type: 'The alias is not a `vla` model'
@@ -163,7 +179,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         if (reply.raw.destroyed) return reply
 
         app.qvac.logger.info(
-          `  vla model=${alias} cameras=${params.images.length} tokens=${req.body.tokens?.length ?? 0}`
+          `  vla model=${alias} cameras=${params.images.length} tokens=${params.tokens.length}`
         )
         const run = (state.vlaOverride ?? vla)({ modelId: sdkModelId, ...params })
         bindClientDisconnectCancel(reply.raw, run.requestId, app.qvac.logger, state.cancelOverride)
@@ -179,7 +195,11 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         chunk_size: result.chunkSize,
         action_dim: result.actionDim,
         actions: chunkRows(result.actions, result.chunkSize, result.actionDim),
-        stats: result.stats ?? {}
+        stats: result.stats ?? {},
+        ...(result.depthBins !== undefined && {
+          depth_bins: Array.from(result.depthBins),
+          depth_cache_ready: result.depthCache !== undefined
+        })
       }
     }
   )
@@ -230,7 +250,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             400: {
               invalid_json: 'Body is not valid JSON',
               invalid_embodiment:
-                '`embodiment` is malformed, unknown to the GGUF, or the model has a single embodiment or is not GR00T',
+                '`embodiment` is malformed, unknown to the GGUF, a `catId` for MolmoAct2, or the model has a single embodiment or is neither GR00T nor MolmoAct2',
               invalid_request: 'The body carries an unknown field',
               invalid_model_type: 'The alias is not a `vla` model'
             },
@@ -243,7 +263,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           })
         },
         tags: [TAG],
-        summary: 'Switch a GR00T embodiment (experimental)',
+        summary: 'Switch a GR00T embodiment or MolmoAct2 norm tag (experimental)',
         description: embodimentDescription
       }
     },
@@ -257,10 +277,21 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         const { hparams } = await callSdk('invalid_embodiment', () =>
           (state.vlaHparamsOverride ?? vlaHparams)({ modelId: sdkModelId })
         )
-        // Only GR00T (patch input) carries embodiments; other addons fail the switch
-        // with an error that does not name the request as the cause.
+        // Only GR00T and MolmoAct2 (patch input) carry embodiments; other addons fail
+        // the switch with an error that does not name the request as the cause.
         if (hparams.imageInputMode !== 'patches') {
-          throw new HttpError(400, 'invalid_embodiment', 'The model is not GR00T.')
+          throw new HttpError(
+            400,
+            'invalid_embodiment',
+            'The model is neither GR00T nor MolmoAct2.'
+          )
+        }
+        if (hparams.architecture === MOLMOACT2 && selectsByCatId(embodiment)) {
+          throw new HttpError(
+            400,
+            'invalid_embodiment',
+            'MolmoAct2 selects a norm tag by tag only, not by catId.'
+          )
         }
         app.qvac.logger.info(`  vla_embodiment model=${alias} to=${JSON.stringify(embodiment)}`)
         const result = await callSdk(
@@ -306,6 +337,10 @@ function createModelGuard() {
   return { enterAction, enterSwitch }
 }
 
+function selectsByCatId(embodiment: VlaEmbodimentSelection): boolean {
+  return typeof embodiment === 'number' || (typeof embodiment === 'object' && 'catId' in embodiment)
+}
+
 function loadVla(req: FastifyRequest, reply: FastifyReply) {
   const { model } = req.params as { model: string }
   return resolveAndCheckModel(req, reply, model.trim(), 'vla')
@@ -319,6 +354,9 @@ interface RunParams {
   tokens: Int32Array
   mask: Uint8Array
   noise?: Float32Array
+  adaptiveDepth?: boolean
+  depthImage?: VlaRgbImage
+  depthCache?: VlaDepthCache
 }
 
 export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunParams {
@@ -336,6 +374,8 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     throw invalid('images', `the model takes ${cameras} camera frames, got ${body.images.length}.`)
   }
   const images = body.images.map((image, i) => imageTensor(image, i, hparams))
+  // Checked before the Diffusion Policy branch, so depth inputs sent to it are refused.
+  const depth = depthInputs(body, hparams)
 
   if (hparams.architecture === DIFFUSION_POLICY) return diffusionRunParams(body, hparams, images)
 
@@ -357,7 +397,8 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     )
   }
   // π₀.₅ reads the mask as a prompt length, so a 0 before a 1 breaks the native run.
-  if (discrete && body.attentionMask !== undefined) {
+  // MolmoAct2 is discrete-state too, but does not read the mask.
+  if (discrete && hparams.architecture !== MOLMOACT2 && body.attentionMask !== undefined) {
     const firstZero = body.attentionMask.indexOf(0)
     if (firstZero !== -1 && body.attentionMask.indexOf(1, firstZero) !== -1) {
       throw invalid('attentionMask', 'the model takes 1s for the prompt, then 0s only.')
@@ -381,7 +422,7 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     state = vlaPadState(values, hparams.maxStateDim)
   }
 
-  // GR00T and π₀.₅ do not sample a prior of their own.
+  // GR00T, π₀.₅ and MolmoAct2 do not sample a prior of their own.
   const noise = noiseInput(body, hparams, discrete || hparams.imageInputMode === 'patches')
 
   return {
@@ -391,8 +432,59 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
     state,
     tokens,
     mask,
-    ...(noise !== undefined ? { noise } : {})
+    ...(noise !== undefined ? { noise } : {}),
+    ...depth
   }
+}
+
+// MolmoAct2-Think's adaptive depth. The addon checks the same rules, but only once the
+// run reaches the worker, and answers with an error that does not name the field.
+function depthInputs(
+  body: VlaActionsBody,
+  hparams: VlaHparams
+): Pick<RunParams, 'adaptiveDepth' | 'depthImage' | 'depthCache'> {
+  const { adaptiveDepth, depthImage, depthCache } = body
+  const sent = (['adaptiveDepth', 'depthImage', 'depthCache'] as const).find(
+    (field) => body[field] !== undefined
+  )
+  if (sent === undefined) return {}
+  if (hparams.depthReasoning !== true) {
+    throw invalid(sent, 'only a depth reasoning model (MolmoAct2-Think) takes depth inputs.')
+  }
+  // `adaptiveDepth: false` decodes the whole map and never reads the cache.
+  const useCache = depthCache !== undefined && adaptiveDepth !== false
+  if (useCache && depthImage === undefined) {
+    throw invalid('depthCache', 'send the frame of this request as `depthImage` with it.')
+  }
+  const codes = hparams.depthCodes
+  if (useCache && codes !== undefined && depthCache.depthBins.length !== codes) {
+    throw invalid('depthCache', `expected ${codes} depthBins, got ${depthCache.depthBins.length}.`)
+  }
+  return {
+    ...(adaptiveDepth !== undefined && { adaptiveDepth }),
+    ...(depthImage !== undefined && { depthImage: rgbImage(depthImage, 'depthImage') }),
+    ...(useCache && {
+      depthCache: {
+        image: rgbImage(depthCache.image, 'depthCache.image'),
+        depthBins: Int32Array.from(depthCache.depthBins)
+      }
+    })
+  }
+}
+
+function rgbImage(
+  image: { pixels: string; width: number; height: number },
+  field: string
+): VlaRgbImage {
+  const pixels = Buffer.from(image.pixels, 'base64')
+  const want = image.width * image.height * 3
+  if (pixels.length !== want) {
+    throw invalid(
+      field,
+      `expected ${want} bytes for ${image.width}x${image.height} RGB, got ${pixels.length}.`
+    )
+  }
+  return { pixels, width: image.width, height: image.height }
 }
 
 // Diffusion Policy has no instruction and conditions on the raw low-dim obs, so nothing is
@@ -466,7 +558,8 @@ function imageTensor(image: VlaImageInput, index: number, hparams: VlaHparams): 
     return floats
   }
 
-  if (patches) {
+  const molmo = hparams.architecture === MOLMOACT2
+  if (patches && !molmo) {
     throw invalid(field, 'the model takes pre-patchified `tensor` input, not `pixels`.')
   }
   const pixels = Buffer.from(image.pixels, 'base64')
@@ -476,6 +569,10 @@ function imageTensor(image: VlaImageInput, index: number, hparams: VlaHparams): 
       field,
       `expected ${want} bytes for ${image.width}x${image.height} RGB, got ${pixels.length}.`
     )
+  }
+  if (molmo) {
+    const hwc = image.layout === 'chw' ? chwToHwc(pixels, image.width * image.height) : pixels
+    return vlaPreprocessMolmoAct2Image(hwc, image.width, image.height)
   }
   if (hparams.architecture === DIFFUSION_POLICY) {
     return unitFrame(pixels, image, field, hparams.visionImageSize)
@@ -517,6 +614,16 @@ function unitFrame(
   return out
 }
 
+function chwToHwc(planar: Buffer, plane: number): Uint8Array {
+  const out = new Uint8Array(planar.length)
+  for (let i = 0; i < plane; i++) {
+    out[i * 3] = planar[i]!
+    out[i * 3 + 1] = planar[plane + i]!
+    out[i * 3 + 2] = planar[2 * plane + i]!
+  }
+  return out
+}
+
 function chunkRows(actions: Float32Array, chunkSize: number, actionDim: number): number[][] {
   const rows: number[][] = []
   for (let i = 0; i < chunkSize; i++) {
@@ -526,7 +633,7 @@ function chunkRows(actions: Float32Array, chunkSize: number, actionDim: number):
 }
 
 function invalid(field: string, detail: string): HttpError {
-  const code = VLA_FIELD_CODES[field.split('[')[0]!] ?? 'invalid_request'
+  const code = VLA_FIELD_CODES[field.split(/[[.]/)[0]!] ?? 'invalid_request'
   return new HttpError(400, code, `${field}: ${detail}`)
 }
 
