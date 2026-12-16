@@ -33,7 +33,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **Live streaming:** Whisper splits live audio into utterances with Silero
   VAD, and Parakeet keeps one native session open for the whole stream, with
   native end-of-turn from EOU models. Whisper streaming timestamps and segment
-  ids count from the start of the session, not from each utterance. See
+  ids count from the start of the session, not from each utterance; with
+  `no_timestamps`, segment `start` and `end` are `0` and caption mode adds no
+  time tags. See
   [Streaming](docs/streaming.md) and
   [Whisper timestamps](docs/whisper.md#timestamps-and-segment-ids).
 - **Speaker diarization:** Sortformer (four speakers) and Nemotron 3
