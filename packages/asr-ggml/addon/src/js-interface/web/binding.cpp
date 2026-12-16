@@ -243,9 +243,19 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
 }
 
 // Mirrors the Bare reload: the model reloads only when a context key changes.
-EMSCRIPTEN_KEEPALIVE int qvac_web_reload(int handle, const char* config) {
+// setConfig stores the new config before it reloads the model, so a failure
+// there returns -2: the engine then holds the new file paths. Any other failure
+// (-1) leaves the previous config in place (barring allocation failure).
+EMSCRIPTEN_KEEPALIVE int qvac_web_reload(int handle, const char* text) {
   try {
-    instance(handle).setConfig(parseConfig(config));
+    WhisperModel& model = instance(handle);
+    const WhisperConfig config = parseConfig(text);
+    try {
+      model.setConfig(config);
+    } catch (const std::exception& error) {
+      fail(error);
+      return -2;
+    }
     return 0;
   } catch (const std::exception& error) {
     return fail(error);

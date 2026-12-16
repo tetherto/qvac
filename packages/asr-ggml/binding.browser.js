@@ -92,9 +92,17 @@ function engineError(payload) {
 }
 
 function check(module, status) {
-  if (status < 0) throw engineError(module.ccall('qvac_web_result', 'string'))
+  if (status < 0) {
+    const error = engineError(module.ccall('qvac_web_result', 'string'))
+    error.status = status
+    throw error
+  }
   return status
 }
+
+// qvac_web_reload's status when the engine stored the new config (and its file
+// paths) before the model reload failed.
+const RELOAD_FAILED_AFTER_APPLY = -2
 
 function poison(engine, error) {
   if (!engine.failure) {
@@ -183,12 +191,13 @@ function encodeConfig(params, files) {
 // Mounts each file the engine opens (the model, and the VAD model when set)
 // once per source path, so a reload with the same files keeps the engine paths
 // the loaded context was created with. Mounting is staged: commit() swaps the
-// new files in and releases the ones they replace, and a mount that fails
-// releases this call's new mounts, leaving the loaded files in place.
+// new files in and releases the ones they replace; abort() and a mount that
+// fails release this call's new mounts, leaving the loaded files in place.
 async function mountFiles(module, handle, params) {
   const sources = { model: params.contextParams.model, vad: params.whisperConfig?.vad_model_path }
   const next = {}
   const added = []
+  const abort = () => releaseSlots(module, added)
   try {
     for (const [role, path] of Object.entries(sources)) {
       const slot = handle.files[role]
@@ -204,22 +213,20 @@ async function mountFiles(module, handle, params) {
     }
   } catch (error) {
     try {
-      releaseSlots(module, added)
+      abort()
     } catch {}
     throw error
   }
   return {
     paths: { model: next.model?.path, vad: next.vad?.path },
-    added,
     commit() {
       const replaced = Object.values(handle.files).filter(
         (slot) => !Object.values(next).includes(slot)
       )
-      replaced.push(...handle.retained)
       handle.files = next
-      handle.retained = []
       releaseSlots(module, replaced)
-    }
+    },
+    abort
   }
 }
 
@@ -238,9 +245,8 @@ function releaseSlots(module, slots) {
 }
 
 function unmountFiles(module, handle) {
-  const slots = [...Object.values(handle.files), ...handle.retained]
+  const slots = Object.values(handle.files)
   handle.files = {}
-  handle.retained = []
   releaseSlots(module, slots)
 }
 
@@ -288,8 +294,6 @@ function createInstance(owner, configurationParams, outputCb) {
     engine: null,
     failure: null,
     files: {},
-    // Files mounted for a reload the engine rejected: it may hold their paths.
-    retained: [],
     backendInfo: null,
     job: null,
     nextJobId: 1
@@ -346,10 +350,17 @@ function reload(handle, configurationParams) {
         [handle.native, encodeConfig(configurationParams, files.paths)]
       )
     } catch (error) {
-      // The engine may have applied the new paths before failing (a model
-      // reload that fails), so both sets stay mounted until the next accepted
-      // reload or destroy.
-      handle.retained.push(...files.added)
+      // Keep mounted exactly the files the engine now holds.
+      if (error.status !== RELOAD_FAILED_AFTER_APPLY) {
+        try {
+          files.abort()
+        } catch {}
+        throw error
+      }
+      handle.params = configurationParams
+      try {
+        files.commit()
+      } catch {}
       throw error
     }
     handle.params = configurationParams
@@ -427,7 +438,6 @@ async function release(handle) {
     if (engine.handles.size === 0) retire(engine)
     handle.engine = null
     handle.files = {}
-    handle.retained = []
   }
 }
 
