@@ -106,10 +106,6 @@ function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } 
   })
 }
 
-export function catalogBaseName(model: ProcessedModel): string {
-  return baseNameOf(model).name
-}
-
 function groupSharers(
   bases: readonly { model: ProcessedModel; name: string }[]
 ): Map<string, ProcessedModel[]> {

@@ -68,6 +68,31 @@ function variant(tag: string, overrides: Partial<ProcessedModel> = {}): Processe
   })
 }
 
+function variantInDirectory(tag: string, overrides: Partial<ProcessedModel> = {}): ProcessedModel {
+  return makeModel({
+    registryPath: `org/sd/resolve/rev1/${tag}/sd-Q4_0.gguf`,
+    quantization: 'Q4_0',
+    tags: [tag],
+    ...overrides
+  })
+}
+
+function deprecatedShard(revision: string, index: number): ProcessedModel {
+  return makeModel({
+    registryPath: `org/sd/resolve/${revision}/sd-Q4_0-0000${index}-of-00002.gguf`,
+    quantization: 'Q4_0',
+    deprecated: true,
+    isShardPart: true,
+    shardInfo: {
+      isSharded: true,
+      baseFilename: 'sd-Q4_0',
+      currentShard: index,
+      totalShards: 2,
+      extension: '.gguf'
+    }
+  })
+}
+
 test('a published deprecated model keeps its name and points at its replacement', () => {
   const active = [activeQ8()]
   const replacement = nameCatalogModels(active)[0]!.name
@@ -116,6 +141,47 @@ test('deprecating one of two models that share a base name keeps the other name'
 
   assert.notEqual(instName, baseName, 'the pair is told apart by its tags')
   assert.deepEqual(names, [baseName, instName], 'both published names survive the deprecation')
+})
+
+test('a same-named file in another directory does not take over a tagged name', () => {
+  const pair = [variantInDirectory('inst'), variantInDirectory('base')]
+  const [instName, baseName] = nameCatalogModels(pair).map((m) => m.name)
+  const deprecatedInst = variantInDirectory('inst', { deprecated: true })
+  const activeBase = variantInDirectory('base')
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedInst, activeBase],
+    [activeBase],
+    [
+      { name: instName!, registryPath: deprecatedInst.registryPath },
+      { name: baseName!, registryPath: activeBase.registryPath }
+    ]
+  )
+  const names = nameCatalogModels([activeBase, ...kept]).map((m) => m.name)
+
+  assert.deepEqual(names, [baseName, instName], 'both published names survive the deprecation')
+})
+
+test('each revision of a deprecated sharded model groups its own shards', () => {
+  const rows = [
+    deprecatedShard('rev1', 1),
+    deprecatedShard('rev1', 2),
+    deprecatedShard('rev2', 1),
+    deprecatedShard('rev2', 2)
+  ]
+  const publishedPath = rows[2]!.registryPath
+
+  const kept = keepPublishedDeprecated(rows, [], [
+    { name: PUBLISHED_NAME, registryPath: publishedPath }
+  ])
+
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0]!.registryPath, publishedPath)
+  assert.deepEqual(
+    kept[0]!.shardMetadata?.map((s) => s.filename),
+    [rows[2]!.modelId, rows[3]!.modelId],
+    'only the published revision shards'
+  )
 })
 
 test('codegen keeps active names and marks the retained export deprecated', () => {

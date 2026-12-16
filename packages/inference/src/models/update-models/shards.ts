@@ -23,7 +23,7 @@ export function groupShardedModels(models: ProcessedModel[]): ProcessedModel[] {
 
   for (const model of models) {
     if (model.isShardPart && model.shardInfo) {
-      const baseKey = `${model.registrySource}:${model.shardInfo.baseFilename}`
+      const baseKey = shardGroupKey(model, model.shardInfo.baseFilename)
       if (!shardGroups.has(baseKey)) {
         shardGroups.set(baseKey, [])
       }
@@ -68,4 +68,9 @@ export function groupShardedModels(models: ProcessedModel[]): ProcessedModel[] {
   }
 
   return [...nonShardedModels, ...processedShards]
+}
+
+function shardGroupKey(model: ProcessedModel, baseFilename: string): string {
+  const directory = model.registryPath.slice(0, model.registryPath.lastIndexOf('/') + 1)
+  return `${model.registrySource}:${directory}${baseFilename}`
 }
