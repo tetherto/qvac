@@ -2385,7 +2385,7 @@ Transcription, translation, and text-to-speech endpoints. Transcription and tran
 
 #### `POST /v1/audio/transcriptions`
 
-Transcribe audio using Whisper or Parakeet models. Uses `multipart/form-data`. Returns text in the source language.
+Transcribe audio using Whisper, Parakeet or MOSS models. Uses `multipart/form-data`. Returns text in the source language.
 
 **JSON response (default):**
 
@@ -2407,6 +2407,15 @@ curl http://localhost:11435/v1/audio/transcriptions \
   -F "response_format=text"
 ```
 
+**Subtitles** (Whisper or MOSS):
+
+```bash
+curl http://localhost:11435/v1/audio/transcriptions \
+  -F "file=@audio.wav" \
+  -F "model=whisper" \
+  -F "response_format=srt"
+```
+
 **With prompt** (Whisper uses it as `initialPrompt`):
 
 ```bash
@@ -2422,10 +2431,18 @@ curl http://localhost:11435/v1/audio/transcriptions \
 | --- | --- | --- |
 | `file` | Audio file to transcribe. | Yes |
 | `model` | Model alias (must be in config). | Yes |
-| `response_format` | `json` (default) or `text`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional prompt forwarded to the model. | No |
+| `hotwords` | MOSS only. JSON array of up to 64 nonempty terms, each at most 64 UTF-8 bytes. A nonempty array cannot be combined with `prompt`. | No |
+| `max_new_tokens` | MOSS only. Decoding limit; `0` uses the model default. | No |
 
-Unsupported `response_format` values (`srt`, `vtt`, `verbose_json`) return a `400` error.
+`json` and `text` work with Whisper, Parakeet and MOSS. `srt` and `vtt` need segment timestamps, so they work with Whisper and MOSS; Parakeet returns `400 unsupported_response_format` for them. Parakeet supports `verbose_json`, including speaker diarization. Any other `response_format` value returns `400 invalid_response_format`.
+
+`verbose_json` returns `text`, `duration` and `segments`, each segment with its `id`, `start`, `end` and `text`:
+
+- `duration` is the end of the latest segment or speaker turn, not the length of the submitted audio.
+- MOSS segments include `speaker` and `speaker_id` when available. Parakeet diarization adds `speaker_segments`, with a zero-based `speaker_id` and start and end times in seconds; overlapping turns are kept.
+- For MOSS, and for Parakeet with speaker attribution, the top-level `text` puts one space between segments, and none where a segment already starts with a space or either side is Chinese, Japanese, Thai or full-width text. Each segment's own `text` is returned as the engine sent it. Whisper's top-level `text` joins its segments as they are.
 
 <Callout type="info">
 `language` and `temperature` are accepted but currently only configurable at model load time (via `serve.models` config), not per-request. A warning is logged when these are sent. `temperature` is parsed as a **number** per the OpenAI spec (e.g. `temperature=0.0`); the same applies to `/v1/audio/translations`.
@@ -2450,8 +2467,10 @@ Response: `{ "text": "..." }` for `json`; raw UTF-8 body for `text`.
 | --- | --- | --- |
 | `file` | Audio file to translate. | Yes |
 | `model` | Alias whose endpoint category is `audio-translation` (see below). | Yes |
-| `response_format` | `json` (default) or `text`. `srt`, `vtt`, `verbose_json` return `400`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional Whisper initial-prompt. | No |
+
+`srt`, `vtt` and `verbose_json` use Whisper's segment timestamps. In `verbose_json`, `duration` is the end of the last transcribed segment, not the length of the submitted audio.
 
 The `language` field is **not supported** — output is always English. Use `/v1/audio/transcriptions` if you need non-English text.
 
