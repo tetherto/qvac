@@ -12,7 +12,9 @@
     "@qvac/sdk/tts-ggml/plugin",
     "@qvac/sdk/ggml-ocr/plugin",
     "@qvac/sdk/ggml-classification/plugin",
-    "custom-echo-plugin/plugin"
+    "@qvac/sdk/ggml-image-embedding/plugin",
+    "custom-echo-plugin/plugin",
+    "rag-e2e-plugin/plugin"
   ],
   "loggerLevel": "debug",
   "loggerConsoleOutput": true,

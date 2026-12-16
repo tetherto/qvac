@@ -1,8 +1,9 @@
 import { z } from 'zod'
-import { toolSchema } from '@/schemas/tools'
+import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
 import { TOOL_SEARCH_NAME } from '@/utils/tools/defer'
 import { completionEventSchema } from '@/schemas/completion-event'
 import { REASONING_BUDGET_MAX } from '@/schemas/llamacpp-config'
+import { trackedRequestSchema } from '@/schemas/request-base'
 
 export { completionStatsSchema, type CompletionStats } from '@/schemas/completion-event'
 
@@ -19,7 +20,9 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"qwen35"`:   `<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`
  * - `"gemma4"`:   `<|tool_call>call:NAME{key:<|"|>val<|"|>,...}<tool_call|>`
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
- *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4)
+ *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4; V4.1 writes `<｜DSML｜ calls>` and `<｜DSML｜ invoke …>`)
+ * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
+ * - `"glm"`:      `<tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>` (GLM 4.5+)
  */
 export const toolDialectSchema = z.enum([
   'hermes',
@@ -28,58 +31,87 @@ export const toolDialectSchema = z.enum([
   'harmony',
   'qwen35',
   'gemma4',
-  'dsml'
+  'dsml',
+  'inkling',
+  'glm'
 ])
 
-export const attachmentSchema = z.object({
-  path: z
-    .string()
-    .describe(
-      'Absolute or resolvable path to the attachment file (e.g., image for multimodal models).'
-    )
-})
+/**
+ * One ordered piece of a message's `content`. A media part keeps its place in
+ * the turn, so text that refers to "this image" sits next to it.
+ */
+export const historyContentPartSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('text'),
+      text: z.string().describe('Text rendered at this position in the turn.')
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('media'),
+      path: z
+        .string()
+        .min(1)
+        .describe(
+          'Absolute or resolvable path to the media file (e.g., image for multimodal models).'
+        )
+    })
+    .strict()
+])
+
+export type HistoryContentPart = z.infer<typeof historyContentPartSchema>
+/** A message's content: plain text, or ordered text/media parts. */
+export type HistoryContent = string | HistoryContentPart[]
 
 const kvCacheSchema = z.union([
   z.boolean(),
   z.string().min(1, 'KV cache key cannot be empty string')
 ])
 
+export const reasoningEffortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const generationParamsSchema = z
   .object({
-    temp: z.number().optional().describe('Sampling temperature (typically 0–2).'),
-    top_p: z.number().optional().describe('Top-p (nucleus) sampling cutoff (0–1).'),
-    top_k: z.number().optional().describe('Top-k sampling — keep only the top K tokens.'),
+    temperature: z.number().optional().describe('Sampling temperature (typically 0–2).'),
+    topP: z.number().optional().describe('Top-p (nucleus) sampling cutoff (0–1).'),
+    topK: z.number().optional().describe('Top-k sampling — keep only the top K tokens.'),
     predict: z
       .number()
       .optional()
       .describe('Max tokens to predict. `-1` = until stop token, `-2` = until context filled.'),
     seed: z.number().optional().describe('Random seed for reproducibility.'),
-    frequency_penalty: z
+    frequencyPenalty: z
       .number()
       .optional()
       .describe('Penalty applied to tokens based on frequency so far.'),
-    presence_penalty: z
+    presencePenalty: z
       .number()
       .optional()
       .describe('Penalty applied to tokens that have already appeared.'),
-    repeat_penalty: z.number().optional().describe('Penalty applied to repeated tokens.'),
-    reasoning_budget: z
+    repeatPenalty: z.number().optional().describe('Penalty applied to repeated tokens.'),
+    reasoningBudget: z
       .number()
       .int()
       .min(-1)
       .max(REASONING_BUDGET_MAX)
       .optional()
       .describe(
-        "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoning_budget` config but scoped to a single `run()` call; the prior value is restored afterwards."
+        "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
       ),
-    tool_choice: z
+    reasoningEffort: reasoningEffortSchema
+      .optional()
+      .describe(
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
+      ),
+    toolChoice: z
       .string()
       .min(1)
       .optional()
       .describe(
         'Controls tool calling for a request that declares `tools`, in the OpenAI style. `"auto"` (default) lets the model decide and constrains output to the tool-call grammar only once it starts a call; `"required"` forces a tool call; `"none"` leaves the tool definitions in the prompt but disables the tool-call grammar; any other value names one declared tool and forces a call to it. `"required"` and a tool name are rejected when the request declares no tools, and fail the request rather than answering in prose when the model cannot honour them. Only honoured by llama.cpp-backed models; other backends ignore it.'
       ),
-    parallel_tool_calls: z
+    parallelToolCalls: z
       .boolean()
       .optional()
       .describe(
@@ -95,17 +127,17 @@ type ToolChoiceTool = { type: 'function'; name: string; deferLoading?: boolean |
 export function refineToolChoiceMatchesTools(
   data: {
     tools?: ToolChoiceTool[] | undefined
-    generationParams?: { tool_choice?: string | undefined } | undefined
+    generationParams?: { toolChoice?: string | undefined } | undefined
   },
   ctx: z.RefinementCtx
 ): void {
-  const toolChoice = data.generationParams?.tool_choice
+  const toolChoice = data.generationParams?.toolChoice
   if (toolChoice === undefined || TOOL_CHOICE_MODES.has(toolChoice)) {
     if (toolChoice === 'required' && !(data.tools && data.tools.length > 0)) {
       ctx.addIssue({
         code: 'custom',
-        message: 'generationParams.tool_choice "required" needs at least one tool.',
-        path: ['generationParams', 'tool_choice']
+        message: 'generationParams.toolChoice "required" needs at least one tool.',
+        path: ['generationParams', 'toolChoice']
       })
     }
     return
@@ -119,8 +151,8 @@ export function refineToolChoiceMatchesTools(
   if (!named) {
     ctx.addIssue({
       code: 'custom',
-      message: `generationParams.tool_choice names "${toolChoice}", which is not one of the declared tools.`,
-      path: ['generationParams', 'tool_choice']
+      message: `generationParams.toolChoice names "${toolChoice}", which is not one of the declared tools.`,
+      path: ['generationParams', 'toolChoice']
     })
     return
   }
@@ -129,8 +161,8 @@ export function refineToolChoiceMatchesTools(
   if (named.deferLoading === true) {
     ctx.addIssue({
       code: 'custom',
-      message: `generationParams.tool_choice names "${toolChoice}", which sets deferLoading. Force "${TOOL_SEARCH_NAME}" instead, or drop deferLoading from that tool.`,
-      path: ['generationParams', 'tool_choice']
+      message: `generationParams.toolChoice names "${toolChoice}", which sets deferLoading. Force "${TOOL_SEARCH_NAME}" instead, or drop deferLoading from that tool.`,
+      path: ['generationParams', 'toolChoice']
     })
   }
 }
@@ -163,7 +195,7 @@ export const responseFormatSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('json_schema'),
-      json_schema: z
+      jsonSchema: z
         .object({
           name: z
             .string()
@@ -190,73 +222,127 @@ export const responseFormatSchema = z.discriminatedUnion('type', [
     .strict()
 ])
 
-const historyToolCallSchema = z.object({
+const historyToolCallSchema = z.strictObject({
   id: z.string().optional().describe('Call id, echoed by the `tool` message that answers it.'),
   name: z.string().min(1).describe('Name of the tool that was called.'),
   arguments: z.record(z.string(), z.unknown()).describe('Arguments the tool was called with.')
 })
 
-export const historyMessageSchema = z
-  .object({
-    role: z
-      .string()
-      .describe('Message role (e.g., `"user"`, `"assistant"`, `"system"`, `"tool"`).'),
-    content: z
-      .string()
-      .nullish()
-      .describe(
-        'Message content. May be `null` or omitted only on an `assistant` turn that carries `toolCalls`, as OpenAI histories send it; it then reads as an empty string.'
-      ),
-    attachments: z
-      .array(attachmentSchema)
-      .optional()
-      .describe('Optional file attachments for multimodal models.'),
-    toolCalls: z
-      .array(historyToolCallSchema)
-      .optional()
-      .describe(
-        "Tool calls an `assistant` turn made. Rendered by llama.cpp-backed models' chat templates in their own tool-call format; `content` may be empty."
-      ),
-    toolCallId: z
-      .string()
-      .optional()
-      .describe('On a `tool` turn: the id of the call this result answers.'),
-    toolName: z
-      .string()
-      .optional()
-      .describe('On a `tool` turn: the name of the tool that produced the result.')
-  })
-  .superRefine((message, ctx) => {
-    const callsOnly = message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0
-    if ((message.content === null || message.content === undefined) && !callsOnly) {
+const historyMessageObjectSchema = z.strictObject({
+  role: z.string().describe('Message role (e.g., `"user"`, `"assistant"`, `"system"`, `"tool"`).'),
+  content: z
+    .union([z.string(), z.array(historyContentPartSchema)])
+    .nullish()
+    .describe(
+      'Message content. May be `null` or omitted only on an `assistant` turn that carries `toolCalls`, as OpenAI histories send it; it then reads as an empty string. A user turn may instead pass an ordered array of text/media parts, so each image keeps its position in the turn.'
+    ),
+  toolCalls: z
+    .array(historyToolCallSchema)
+    .optional()
+    .describe(
+      "Tool calls an `assistant` turn made. Rendered by llama.cpp-backed models' chat templates in their own tool-call format; `content` may be empty."
+    ),
+  toolCallId: z
+    .string()
+    .optional()
+    .describe('On a `tool` turn: the id of the call this result answers.'),
+  toolName: z
+    .string()
+    .optional()
+    .describe('On a `tool` turn: the name of the tool that produced the result.')
+})
+
+function refineHistoryMessage(
+  message: z.infer<typeof historyMessageObjectSchema>,
+  ctx: z.RefinementCtx
+) {
+  const callsOnly = message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0
+  if ((message.content === null || message.content === undefined) && !callsOnly) {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`content` is required unless an assistant message carries `toolCalls`.',
+      path: ['content']
+    })
+  }
+  if (Array.isArray(message.content) && message.role !== 'user') {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`content` parts are only valid on a user message.',
+      path: ['content']
+    })
+  }
+  if (message.toolCalls !== undefined && message.role !== 'assistant') {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`toolCalls` is only valid on an assistant message.',
+      path: ['toolCalls']
+    })
+  }
+  for (const key of ['toolCallId', 'toolName'] as const) {
+    if (message[key] !== undefined && message.role !== 'tool') {
       ctx.addIssue({
         code: 'custom',
-        message: '`content` is required unless an assistant message carries `toolCalls`.',
+        message: `\`${key}\` is only valid on a tool message.`,
+        path: [key]
+      })
+    }
+  }
+}
+
+function normalizeHistoryMessage(message: z.infer<typeof historyMessageObjectSchema>) {
+  return { ...message, content: message.content ?? '' }
+}
+
+type HistoryToolCallInput = {
+  id?: string | undefined
+  name: string
+  arguments: Record<string, unknown>
+}
+
+/**
+ * A history message with its tool calls as the wire takes them. A tool call
+ * that a completion returned also carries `raw`, and `invoke` when it has a
+ * handler; only its id, name and arguments go back into the history.
+ */
+export function withWireToolCalls<
+  T extends { toolCalls?: readonly HistoryToolCallInput[] | null | undefined }
+>(message: T): T {
+  if (!message.toolCalls) return message
+  return {
+    ...message,
+    toolCalls: message.toolCalls.map(({ id, name, arguments: args }) =>
+      id === undefined ? { name, arguments: args } : { id, name, arguments: args }
+    )
+  }
+}
+
+export const historyMessageSchema = historyMessageObjectSchema
+  .superRefine(refineHistoryMessage)
+  .transform(normalizeHistoryMessage)
+
+export const calcTokensHistoryMessageSchema = historyMessageObjectSchema
+  .extend({
+    content: z
+      .union([z.string(), z.array(historyContentPartSchema)])
+      .nullish()
+      .describe(
+        'Message content to count; media parts are rejected with guidance to use completion().'
+      )
+  })
+  .superRefine((message, ctx) => {
+    refineHistoryMessage(message, ctx)
+    if (Array.isArray(message.content) && message.content.some((part) => part.type === 'media')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'calcTokens does not support media content; use completion() for media.',
         path: ['content']
       })
     }
-    if (message.toolCalls !== undefined && message.role !== 'assistant') {
-      ctx.addIssue({
-        code: 'custom',
-        message: '`toolCalls` is only valid on an assistant message.',
-        path: ['toolCalls']
-      })
-    }
-    for (const key of ['toolCallId', 'toolName'] as const) {
-      if (message[key] !== undefined && message.role !== 'tool') {
-        ctx.addIssue({
-          code: 'custom',
-          message: `\`${key}\` is only valid on a tool message.`,
-          path: [key]
-        })
-      }
-    }
   })
-  .transform((message) => ({ ...message, content: message.content ?? '' }))
 
 export type HistoryMessage = z.infer<typeof historyMessageSchema>
 
-export const completionParamsSchema = z.object({
+export const completionParamsSchema = z.strictObject({
   history: z
     .array(historyMessageSchema)
     .describe('Array of conversation messages sent to the model.'),
@@ -264,12 +350,19 @@ export const completionParamsSchema = z.object({
   kvCache: kvCacheSchema
     .optional()
     .describe(
-      'KV cache configuration — `true` to auto-generate a cache key from history, a string to use a custom key, or `false`/`undefined` to disable.'
+      'KV cache configuration — `true` to auto-generate a cache key from history, a string to use a custom key, or `false`/`undefined` to avoid a persistent cache key. Keyless requests reuse a model-wide shared prefix only when the model loads with `cacheShareAcrossKeys: true`.'
     ),
   prefill: z
     .boolean()
     .optional()
-    .describe('Evaluate the prompt without generating an answer. Requires an enabled KV cache.')
+    .describe('Evaluate the prompt without generating an answer. Requires an enabled KV cache.'),
+  seedFrom: z
+    .string()
+    .min(1, 'seedFrom cannot be empty string')
+    .optional()
+    .describe(
+      'Name of another caller-managed cache to start this chat from, such as a primed system prompt and tools. On the first turn of a chat whose `kvCache` key has no cache yet, the model reads that cache and reuses the prefix it shares with the prompt, so only the rest is processed; the source is never written. Ignored once the chat has a cache. Needs a string `kvCache` other than itself. Refused when no cache of that name exists for this model and system prompt, or when the model was not loaded with `cacheShareAcrossKeys: true`, which is off by default.'
+    )
 })
 
 const completionClientParamsBaseSchema = completionParamsSchema.extend({
@@ -279,6 +372,7 @@ const completionClientParamsBaseSchema = completionParamsSchema.extend({
     .describe(
       'Optional array of tools (full `Tool` objects or Zod-schema `ToolInput` definitions) the model can call.'
     ),
+  toolSearch: toolSearchOptionsSchema.optional(),
   stream: z
     .boolean()
     .describe('Whether to stream tokens (`true`) or return the complete response once (`false`).'),
@@ -343,7 +437,7 @@ function refinePrefill(
   data: {
     prefill?: boolean | undefined
     kvCache?: boolean | string | undefined
-    generationParams?: { tool_choice?: string | undefined } | undefined
+    generationParams?: { toolChoice?: string | undefined } | undefined
   },
   ctx: z.RefinementCtx
 ): void {
@@ -355,12 +449,12 @@ function refinePrefill(
       path: ['kvCache']
     })
   }
-  const choice = data.generationParams?.tool_choice
+  const choice = data.generationParams?.toolChoice
   if (choice !== undefined && choice !== 'auto' && choice !== 'none') {
     ctx.addIssue({
       code: 'custom',
-      message: 'prefill cannot be combined with a forced tool_choice.',
-      path: ['generationParams', 'tool_choice']
+      message: 'prefill cannot be combined with a forced toolChoice.',
+      path: ['generationParams', 'toolChoice']
     })
   }
 }
@@ -375,6 +469,7 @@ export const completionStreamRequestSchema = completionClientParamsBaseSchema
   .extend({
     type: z.literal('completionStream')
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refinePrefill)
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
@@ -408,6 +503,7 @@ export const completionOrchestrateRequestSchema = completionClientParamsBaseSche
           'the next turn. Defaults to 8.'
       )
   })
+  .extend(trackedRequestSchema.shape)
   .superRefine(refinePrefill)
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
@@ -462,6 +558,7 @@ export const toolCallbackResultSchema = z.object({
   error: z.string().optional()
 })
 
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>
 export type GenerationParams = z.infer<typeof generationParamsSchema>
 export type CompletionParams = z.infer<typeof completionParamsSchema>
 export type ToolDialect = z.infer<typeof toolDialectSchema>
@@ -472,4 +569,3 @@ export type CompletionStreamResponse = z.infer<typeof completionStreamResponseSc
 export type CompletionOrchestrateRequest = z.infer<typeof completionOrchestrateRequestSchema>
 export type CompletionOrchestrateResponse = z.infer<typeof completionOrchestrateResponseSchema>
 export type ToolCallbackResult = z.infer<typeof toolCallbackResultSchema>
-export type Attachment = z.infer<typeof attachmentSchema>

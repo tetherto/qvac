@@ -8,8 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from tetherto.qvac_sdk import _api as api
+from tetherto.qvac_sdk._generated.models._internal import ReloadConfigRequest
 from tetherto.qvac_sdk.errors import (
     ModelLoadFailedError,
     ModelSrcTypeMismatchError,
@@ -26,6 +28,22 @@ from tetherto.qvac_sdk.model_types import (
 from tetherto.qvac_sdk.models import LAYA_MULTILINGUAL_322M_Q8_0, QWEN3_600M_INST_Q4
 
 OK = {"type": "loadModel", "success": True, "modelId": "m-1"}
+
+
+@pytest.mark.parametrize(
+    "key", ["modelSrc", "model_src", "withProgress", "with_progress", "seed"]
+)
+@pytest.mark.parametrize("value", [True, None])
+def test_reload_config_rejects_forbidden_fields(key: str, value: bool | None) -> None:
+    payload = {
+        "type": "loadModel",
+        "modelId": "0123456789abcdef",
+        "modelType": "whisper",
+        "modelConfig": {"language": "es"},
+    }
+    assert ReloadConfigRequest.model_validate(payload)
+    with pytest.raises(ValidationError, match=key):
+        ReloadConfigRequest.model_validate({**payload, key: value})
 
 
 class FakeTransport:
@@ -98,14 +116,33 @@ async def test_load_model_infers_type_from_descriptor():
     assert transport.sent["modelSrc"] == QWEN3_600M_INST_Q4.src
 
 
-async def test_laya_constant_infers_decision_engine_with_shared_addon():
+async def test_load_model_sends_the_descriptor_checksum():
+    transport = FakeTransport(response=OK)
+    await api.load_model(transport, model_src=QWEN3_600M_INST_Q4)
+    assert transport.sent["sha256Checksum"] == QWEN3_600M_INST_Q4.sha256_checksum
+
+    pinned = "a" * 64
+    await api.load_model(
+        transport,
+        model_src={"src": "https://example.com/m.gguf", "sha256Checksum": pinned},
+        model_type="llamacpp-completion",
+    )
+    assert transport.sent["sha256Checksum"] == pinned
+
+    await api.load_model(
+        transport, model_src="/models/x.gguf", model_type="llamacpp-completion"
+    )
+    assert "sha256Checksum" not in transport.sent
+
+
+async def test_laya_constant_infers_decision_engine():
     transport = FakeTransport(response=OK)
     await api.load_model(
         transport,
         model_src=LAYA_MULTILINGUAL_322M_Q8_0,
         model_config={"device": "cpu"},
     )
-    assert LAYA_MULTILINGUAL_322M_Q8_0.addon == "embeddings"
+    assert LAYA_MULTILINGUAL_322M_Q8_0.addon == "decision"
     assert transport.sent["modelType"] == "llamacpp-decision"
 
 
@@ -134,6 +171,17 @@ async def test_load_model_alias_warns_and_normalizes():
         await api.load_model(transport, model_src="/models/x.gguf", model_type="llm")
     assert record[0].filename == __file__
     assert transport.sent["modelType"] == "llamacpp-completion"
+
+
+async def test_load_model_sends_a_config_key_given_by_its_python_name():
+    transport = FakeTransport(response=OK)
+    await api.load_model(
+        transport,
+        model_src="/models/x.gguf",
+        model_type="llamacpp-completion",
+        model_config={"ctx_size": 2048},
+    )
+    assert transport.sent["modelConfig"]["ctxSize"] == 2048
 
 
 async def test_load_model_explicit_type_mismatch_raises():
@@ -202,10 +250,20 @@ async def test_load_model_reload_config_path_skips_type_handling():
     assert model_id == "m-1"
     assert transport.sent["modelId"] == "0123456789abcdef"
     assert "modelSrc" not in transport.sent
-    # Reload keeps the given type verbatim (the wire accepts the alias) and
-    # never threads a client requestId, matching the JS reload path.
+    # Reload keeps the given type verbatim (the wire accepts the alias).
     assert transport.sent["modelType"] == "whisper"
-    assert "requestId" not in transport.sent
+
+
+async def test_load_model_reload_sends_the_request_id_cancel_can_target():
+    transport = FakeTransport(response=OK)
+    await api.load_model(
+        transport,
+        model_id="0123456789abcdef",
+        model_type="whisper",
+        model_config={"language": "es"},
+        request_id="reload-1",
+    )
+    assert transport.sent["requestId"] == "reload-1"
 
 
 async def test_load_model_with_progress_forwards_events_and_returns_id():

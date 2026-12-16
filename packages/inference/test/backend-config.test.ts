@@ -44,10 +44,22 @@ test('LLM and embedding backend names match their addon allow-list', (t) => {
     for (const backend of ['cuda', 'vulkan', 'metal', 'opencl', 'auto']) {
       t.alike(schema.parse({ backend: [backend] }).backend, [backend])
     }
-    for (const backend of ['cpu', 'hip', 'rocm', 'sycl', 'unknown']) {
+    for (const backend of ['cpu', 'hip', 'rocm', 'sycl', 'xdna', 'unknown']) {
       t.is(schema.safeParse({ backend: [backend] }).success, false)
     }
   }
+})
+
+test('LLM device npu survives public options, wire requests, and the transform', (t) => {
+  const modelType = ModelType.llamacppCompletion
+  const input = { modelType, modelSrc: 'model.gguf', modelConfig: { device: 'npu' } }
+  const options = loadModelOptionsToRequestSchema.parse(input)
+  t.is((options.modelConfig as { device?: string }).device, 'npu')
+  const wire = loadModelSrcRequestSchema.parse({ ...input, type: 'loadModel' })
+  t.is((wire.modelConfig as { device?: string }).device, 'npu')
+  const defaults = deviceConfigDefaultsSchema.parse({ [modelType]: { device: 'npu' } })
+  t.is(defaults[modelType]?.['device'], 'npu')
+  t.is(transformLlmConfig(llmConfigSchema.parse({ device: 'npu' }))['device'], 'npu')
 })
 
 test('LLM and embedding transforms join backend arrays without adding defaults', (t) => {
@@ -98,5 +110,36 @@ test('VLA plugin joins backend arrays, preserves auto, and propagates load failu
     }
   } finally {
     VlaModel.prototype.load = originalLoad
+  }
+})
+
+test('VLA plugin forwards centerCrop to the addon config only when set', (t) => {
+  for (const centerCrop of [false, true]) {
+    const { model } = vlaPlugin.createModel({
+      modelId: 'test-vla-center-crop',
+      modelPath: '/tmp/model.gguf',
+      modelConfig: { centerCrop }
+    })
+    t.is((model as unknown as { _config: { centerCrop?: boolean } })._config.centerCrop, centerCrop)
+  }
+  const { model } = vlaPlugin.createModel({
+    modelId: 'test-vla-center-crop',
+    modelPath: '/tmp/model.gguf',
+    modelConfig: {}
+  })
+  t.absent((model as unknown as { _config: { centerCrop?: boolean } })._config.centerCrop)
+})
+
+test('VLA plugin forwards a MolmoAct2 norm-tag selector to the addon config', (t) => {
+  for (const embodiment of ['widowx_bridge', { tag: 'so100_so101_molmoact2', numCameras: 2 }]) {
+    const { model } = vlaPlugin.createModel({
+      modelId: 'test-vla-norm-tag',
+      modelPath: '/tmp/molmoact2.gguf',
+      modelConfig: { embodiment }
+    })
+    t.alike(
+      (model as unknown as { _config: { embodiment?: unknown } })._config.embodiment,
+      embodiment
+    )
   }
 })

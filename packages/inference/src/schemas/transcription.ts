@@ -5,19 +5,20 @@ import {
   inferenceBackendDiagnosticsSchema,
   type InferenceBackendDiagnostics
 } from '@/schemas/system-resources'
+import { trackedRequestSchema } from '@/schemas/request-base'
 
 export const audioInputSchema = z.discriminatedUnion('type', [
-  z.object({
+  z.strictObject({
     type: z.literal('base64'),
     value: z.string()
   }),
-  z.object({
+  z.strictObject({
     type: z.literal('filePath'),
     value: z.string()
   })
 ])
 
-const transcribeBaseSchema = z.object({
+const transcribeBaseSchema = z.strictObject({
   modelId: z.string(),
   /**
    * Initial Whisper context or replacement MOSS transcription instruction.
@@ -65,8 +66,14 @@ export const transcribeStatsSchema = z.object({
   totalSegments: z.number().optional(),
   whisperEncodeTime: z.number().optional(),
   whisperDecodeTime: z.number().optional(),
-  encoderTime: z.number().optional(),
-  decoderTime: z.number().optional(),
+  encoderTime: z
+    .number()
+    .optional()
+    .describe('Parakeet encoder time, or the MOSS audio-encoder time, in ms.'),
+  decoderTime: z
+    .number()
+    .optional()
+    .describe('Parakeet decoder time, or the MOSS decode time, in ms.'),
   melSpecTime: z.number().optional(),
   // Backend selection captured once at model load.
   // `0` CPU / `1` GPU; `backendId` codes the GPU family (see the addon's
@@ -113,7 +120,28 @@ export const transcribeStatsSchema = z.object({
   encoderUsedCoreml: z
     .number()
     .optional()
-    .describe('Parakeet offline ASR: `1` when this run used Core ML for encoding, `0` on fallback.')
+    .describe(
+      'Parakeet offline ASR: `1` when this run used Core ML for encoding, `0` on fallback.'
+    ),
+  decoderUsedCoreml: z
+    .number()
+    .optional()
+    .describe(
+      'Parakeet offline ASR: `1` when every transcription in the run decoded on the Core ML TDT decoder sidecar, `0` when any decoded on ggml.'
+    ),
+  aoscActive: z
+    .number()
+    .optional()
+    .describe(
+      'Parakeet Sortformer streaming: `1` when the v2.1 AOSC speaker cache was active, `0` otherwise.'
+    ),
+
+  // MOSS-Transcribe-Diarize counters. Its encode and decode timings arrive on
+  // `encoderTime` / `decoderTime`, and its segment count on `totalSegments`.
+  prefillTime: z.number().optional().describe('MOSS: prompt prefill time, in ms.'),
+  audioTokens: z.number().optional().describe('MOSS: audio tokens fed to the decoder.'),
+  promptTokens: z.number().optional().describe('MOSS: prompt tokens prefilled before decoding.'),
+  generatedTokens: z.number().optional().describe('MOSS: tokens the decoder generated.')
 })
 
 /**
@@ -139,6 +167,7 @@ export const ASR_BACKEND_IDS = Object.freeze({
   CUDA: 2,
   Vulkan: 3,
   OpenCL: 4,
+  WebGPU: 5,
   Other: 99
 } as const satisfies AddonBackendIds)
 
@@ -151,6 +180,15 @@ export const transcribeSpeakerSegmentSchema = z.object({
 })
 
 export type TranscribeSpeakerSegment = z.infer<typeof transcribeSpeakerSegmentSchema>
+
+export const transcribeTokenSchema = z.object({
+  text: z.string(),
+  startMs: z.number().nonnegative(),
+  endMs: z.number().nonnegative(),
+  probability: z.number().min(0).max(1).describe('Decoder probability of the token (0–1).')
+})
+
+export type TranscribeToken = z.infer<typeof transcribeTokenSchema>
 
 export const transcribeSegmentSchema = z.object({
   text: z.string(),
@@ -182,6 +220,55 @@ export const transcribeSegmentSchema = z.object({
     .optional()
     .describe(
       'Segment begins a new SentencePiece word, for joining partial segments without splitting words. Parakeet engine only; absent on whisper.'
+    ),
+  language: z
+    .string()
+    .optional()
+    .describe(
+      "Language the segment's window was decoded in, as an ISO 639-1 code such as `en`; the detected language under `language: 'auto'`. Whisper engine only."
+    ),
+  noSpeechProb: z
+    .number()
+    .min(0)
+    .max(1)
+    .optional()
+    .describe(
+      "Probability (0–1) that the segment's window holds no speech, the value `noSpeechThold` is compared against. Whisper engine only."
+    ),
+  speakerTurnNext: z
+    .boolean()
+    .optional()
+    .describe(
+      'A speaker turn follows this segment. Whisper engine only, with `tdrzEnable` on a tinydiarize model.'
+    ),
+  tokens: z
+    .array(transcribeTokenSchema)
+    .optional()
+    .describe(
+      'Decoded text tokens with millisecond timing and probability; special tokens are left out. Whisper engine only, with `tokenTimestamps`.'
+    ),
+  tokenIds: z
+    .array(z.number().int())
+    .optional()
+    .describe('Native token ids of the segment. Parakeet streaming only.'),
+  isFinal: z
+    .boolean()
+    .optional()
+    .describe(
+      'Native finality of the segment, including empty final markers; prefer it over non-empty text to detect a finalized chunk. Parakeet streaming only.'
+    ),
+  chunkIndex: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'Native streaming chunk index the segment belongs to; `-1` when unknown. Parakeet streaming only.'
+    ),
+  eotConfidence: z
+    .number()
+    .optional()
+    .describe(
+      'Native end-of-turn confidence of the segment; may be `0` when the model reports none. Parakeet EOU streaming only.'
     )
 })
 
@@ -194,6 +281,15 @@ export const vadStateEventSchema = z.object({
     .describe('Dominant speaker for Parakeet diarization activity; omitted when unavailable.'),
   speaking: z.boolean(),
   probability: z.number(),
+  timestamp: z
+    .number()
+    .optional()
+    .describe('Parakeet: event time in seconds from the start of the streaming session.'),
+  chunkIndex: z
+    .number()
+    .int()
+    .optional()
+    .describe('Parakeet: native streaming chunk index of the event; `-1` when unavailable.'),
   source: z
     .enum(['silero', 'energy', 'sortformer'])
     .optional()
@@ -208,7 +304,20 @@ export const whisperEndOfTurnEventSchema = z.object({
 })
 
 export const parakeetEndOfTurnEventSchema = z.object({
-  source: z.literal('parakeet')
+  source: z.literal('parakeet'),
+  timestamp: z
+    .number()
+    .optional()
+    .describe('Native event time in seconds from the start of the streaming session.'),
+  chunkIndex: z
+    .number()
+    .int()
+    .optional()
+    .describe('Native streaming chunk index of the boundary; `-1` when unknown.'),
+  confidence: z
+    .number()
+    .optional()
+    .describe('Native end-of-turn confidence reported by the EOU model.')
 })
 
 const endOfTurnDiscriminatedSchema = z.discriminatedUnion('source', [
@@ -237,16 +346,11 @@ export const endOfTurnEventSchema = z.preprocess(
   endOfTurnDiscriminatedSchema
 )
 
-export const transcribeRequestSchema = transcribeParamsSchema.extend({
-  type: z.literal('transcribe'),
-  requestId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Stable identifier for this in-flight transcription, generated by the caller at call time. Surfaces on the registry so callers can target it with `cancel({ requestId })`. Optional — falls back to a generated id when the field is missing.'
-    )
-})
+export const transcribeRequestSchema = transcribeParamsSchema
+  .extend({
+    type: z.literal('transcribe')
+  })
+  .extend(trackedRequestSchema.shape)
 
 const transcriptionResultBase = z.object({
   text: z.string().optional(),
@@ -285,19 +389,29 @@ export type TranscribeResponse = z.infer<typeof transcribeResponseSchema>
  * Per-call overrides for parakeet's duplex streaming session.
  *
  * Each field maps to its `streaming*`-prefixed counterpart in
- * `parakeetConfig` (see `parakeetRuntimeConfigSchema`). The `streaming`
+ * `modelConfig` (see `parakeetRuntimeConfigSchema`). The `streaming`
  * prefix is intentionally dropped here because every field on this
  * object is already namespaced under the `parakeetStreamingConfig`
  * field of `transcribeStream({ ... })`. Any field omitted falls back
  * to the load-time value.
  */
-export const parakeetStreamingRunConfigSchema = z.object({
-  chunkMs: z.number().int().positive().optional(),
+export const parakeetStreamingRunConfigSchema = z.strictObject({
+  chunkMs: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'Streaming decode window in ms. Omit to inherit streamingChunkMs from modelConfig, or the native model default when neither is set. Offline TDT push streams default to 30000 and reject windows below 30000; this is independent of the size of audio writes. Cache-aware models use their own cadence.'
+    ),
   historyMs: z.number().int().positive().optional(),
   leftContextMs: z.number().int().nonnegative().optional(),
   rightLookaheadMs: z.number().int().nonnegative().optional(),
   emitPartials: z.boolean().optional(),
   emitEnergyVad: z.boolean().optional(),
+  energyVadThresholdDb: z.number().optional(),
+  energyVadWindowMs: z.number().int().positive().optional(),
+  energyVadHangoverMs: z.number().int().nonnegative().optional(),
   emitSpeakerVad: z.boolean().optional(),
   diarizationThreshold: z.number().min(0).max(1).optional(),
   diarizationMinSegmentMs: z.number().int().nonnegative().optional(),
@@ -311,27 +425,22 @@ export const parakeetStreamingRunConfigSchema = z.object({
 
 export type ParakeetStreamingRunConfig = z.infer<typeof parakeetStreamingRunConfigSchema>
 
-export const transcribeStreamRequestSchema = transcribeBaseSchema.extend({
-  type: z.literal('transcribeStream'),
-  emitVadEvents: z.boolean().optional(),
-  endOfTurnSilenceMs: z
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .describe(
-      'Silence (ms) before an endOfTurn event fires. 0 or unset disables end-of-turn detection entirely. Whisper engine only.'
-    ),
-  vadRunIntervalMs: z.number().int().positive().optional(),
-  parakeetStreamingConfig: parakeetStreamingRunConfigSchema.optional(),
-  requestId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Stable identifier for this in-flight duplex transcription, generated by the caller at call time. Surfaces on the registry so callers can target it with `cancel({ requestId })`. Optional — falls back to a generated id when the field is missing.'
-    )
-})
+export const transcribeStreamRequestSchema = transcribeBaseSchema
+  .extend({
+    type: z.literal('transcribeStream'),
+    emitVadEvents: z.boolean().optional(),
+    endOfTurnSilenceMs: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'Silence (ms) before an endOfTurn event fires. 0 or unset disables end-of-turn detection entirely. Whisper engine only.'
+      ),
+    vadRunIntervalMs: z.number().int().positive().optional(),
+    parakeetStreamingConfig: parakeetStreamingRunConfigSchema.optional()
+  })
+  .extend(trackedRequestSchema.shape)
 
 export const transcribeStreamResponseSchema = transcriptionResultBase.extend({
   type: z.literal('transcribeStream')

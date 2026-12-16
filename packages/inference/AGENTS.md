@@ -11,6 +11,9 @@ adapts it to client/worker environments.
   introduce independent cancellation flags or ad-hoc resource ownership.
 - Keep model sources, generated constants, configuration, cache paths, and runtime
   state in their existing owning modules rather than duplicating them in the SDK.
+- Name every public schema key in camelCase: requests, responses, model configs,
+  and plugin handler inputs and outputs. `test/camel-case-key-guard.test.ts`
+  enforces it. Map keys to an addon's native names inside the plugin.
 - Use structured errors, preserve causes, and keep cancellation outcomes consistent
   between event streams and aggregate promises.
 - Update the relevant file under `docs/` in place when these contracts change:
@@ -18,3 +21,18 @@ adapts it to client/worker environments.
   lifecycle.
 - Inspect `package.json` and run the narrowest relevant format, lint, type, unit,
   integration, and generation checks before handoff.
+
+## Browser build
+
+The browser build swaps native modules for the ones in `src/browser/`, as the
+`browser` field in `package.json` lists; that field is the source of truth.
+
+- When a change touches a module the `browser` field maps, check whether it
+  changes browser behavior too, and update the replacement in the same PR when
+  it does. Keep logic shared where both runtimes can run it; a replacement holds
+  only what the browser does differently.
+- For a feature the browser cannot run yet, refuse it where the feature starts,
+  with its typed error, before any download or work. Do not add a stand-in for a
+  native module that fails only when called.
+- Cover browser behavior in `test/browser-*.test.ts`, and update the SDK's
+  browser page, `packages/sdk/docs/users/browser.mdx`, in place.

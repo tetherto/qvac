@@ -18,16 +18,18 @@ from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
+    SDK_LOG_ID,
     BciTranscribeRequest,
+    CalcTokensRequest,
     DownloadAssetRequest,
     EmbedRequest,
     FinetuneRequest,
     GetLoadedModelInfoRequest,
     GetModelInfoRequest,
+    GetReadinessRequest,
     GetSystemResourcesRequest,
     HeartbeatRequest,
     QvacError,
-    RagRequest,
     RerankRequest,
     ResumeRequest,
     StateRequest,
@@ -35,6 +37,7 @@ from tetherto.qvac_sdk import (
     VectorIndexRequest,
     bci_transcribe,
     bci_transcribe_stream_session,
+    calc_tokens,
     cancel,
     completion,
     delete_cache,
@@ -43,6 +46,7 @@ from tetherto.qvac_sdk import (
     finetune,
     get_loaded_model_info,
     get_model_info,
+    get_readiness,
     get_system_resources,
     heartbeat,
     invoke_plugin,
@@ -52,7 +56,6 @@ from tetherto.qvac_sdk import (
     model_registry_get_model,
     model_registry_list,
     model_registry_search,
-    rag,
     reconstruct_error,
     rerank,
     resume,
@@ -69,7 +72,7 @@ from tetherto.qvac_sdk import (
 from tetherto.qvac_sdk import _streams as streams
 from tetherto.qvac_sdk._api import classify
 from tetherto.qvac_sdk._generated.error_codes import SERVER_ERROR_CODES
-from tetherto.qvac_sdk.model_types import model_src_to_wire, to_source_union
+from tetherto.qvac_sdk.model_types import model_src_checksum, model_src_to_wire, to_source_union
 
 from .assertions import ASSERTIONS, COMPARISONS
 from .resources import ASSET_ROOT, ResourceManager, UnknownResourceError
@@ -197,13 +200,7 @@ def _logging_state(stream_id: str) -> dict[str, Any]:
 
 async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
     global _LOGGING_STREAM_SEQ
-    if not params.get("id"):
-        raise StepError(
-            "SDK-server log entries come from the client capturing the worker's stderr, "
-            "which this client does not do",
-            incomplete=True,
-        )
-    target_id = params["id"]
+    target_id = params.get("id") or SDK_LOG_ID
     _LOGGING_STREAM_SEQ += 1
     stream_id = f"logs-{_LOGGING_STREAM_SEQ}"
     state: dict[str, Any] = {"collected": [], "cutoffMs": 0, "done": False}
@@ -239,7 +236,9 @@ async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
 async def _logging_stream_mark(transport: Any, params: dict[str, Any]) -> Any:
     """Marks the point the logs are counted from."""
     state = _logging_state(params["streamId"])
-    state["cutoffMs"] = time.time() * 1000
+    # Whole ms, as the server stamps entries with Date.now(): a fractional cutoff
+    # drops every entry delivered in the same millisecond as the mark.
+    state["cutoffMs"] = time.time_ns() // 1_000_000
     return {"markedAt": state["cutoffMs"]}
 
 
@@ -248,12 +247,15 @@ async def _logging_stream_collect(transport: Any, params: dict[str, Any]) -> Any
     state = _logging_state(params["streamId"])
     target = int(params.get("target") or 1)
     deadline = time.monotonic() + (float(params.get("timeoutMs") or 5000) / 1000)
+    # With `containing`, only entries whose message holds that text count and are returned.
+    containing = params.get("containing")
 
     def since() -> list[Any]:
         return [
             entry
             for entry in state["collected"]
             if (entry or {}).get("timestamp", 0) >= state["cutoffMs"]
+            and (containing is None or str(containing) in str((entry or {}).get("message", "")))
         ]
 
     while len(since()) < target and time.monotonic() < deadline:
@@ -374,6 +376,12 @@ async def _get_loaded_model_info(transport: Any, params: dict[str, Any]) -> Any:
     return _jsonable(response.info)
 
 
+async def _calc_tokens(transport: Any, params: dict[str, Any]) -> Any:
+    request = CalcTokensRequest.model_validate({"type": "calcTokens", **params})
+    response = await calc_tokens(transport, request)
+    return response.tokens
+
+
 async def _vla_hparams(transport: Any, params: dict[str, Any]) -> Any:
     """The loaded VLA model's hyperparameters, named the way JS names them."""
     hparams, backend_name = await vla_hparams(transport, model_id=params["modelId"])
@@ -383,12 +391,11 @@ async def _vla_hparams(transport: Any, params: dict[str, Any]) -> Any:
 async def _download_asset(transport: Any, params: dict[str, Any]) -> Any:
     """Fetch an asset, taking a model constant the way the JS client does."""
     asset_src = params.get("assetSrc")
-    request = DownloadAssetRequest.model_validate(
-        {
-            "type": "downloadAsset",
-            **{**params, "assetSrc": model_src_to_wire(asset_src)},
-        }
-    )
+    payload = {"type": "downloadAsset", **params, "assetSrc": model_src_to_wire(asset_src)}
+    checksum = model_src_checksum(asset_src)
+    if checksum is not None:
+        payload["sha256Checksum"] = checksum
+    request = DownloadAssetRequest.model_validate(payload)
     response = await download_asset(transport, request)
     envelope = response.model_dump(mode="json", by_alias=True)
     if envelope.get("success") is False:
@@ -492,6 +499,8 @@ async def _vector_index_search(transport: Any, params: dict[str, Any]) -> Any:
             "indexId": params["indexId"],
             "queries": [params["query"]],
             "k": params["k"],
+            **({"nProbe": params["nProbe"]} if "nProbe" in params else {}),
+            **({"allowedIds": params["allowedIds"]} if "allowedIds" in params else {}),
         }
     )
     response = await vector_index(transport, request)
@@ -559,6 +568,37 @@ def _request(
     return invoke
 
 
+def _get_readiness(transport: Any, params: dict[str, Any]) -> Any:
+    """The readiness fields a test asserts on, flattened the way the JS bindings do."""
+
+    async def run() -> dict[str, Any]:
+        response = await get_readiness(transport, GetReadinessRequest(type="getReadiness"))
+        readiness = _jsonable(response)["readiness"]
+        capability = next(
+            (c for c in readiness["capabilities"] if c["id"] == params.get("capability")),
+            None,
+        )
+        model = next(
+            (m for m in readiness["models"] if m["modelId"] == params.get("modelId")),
+            None,
+        )
+        failures = sorted(
+            (m for m in readiness["models"] if m["state"] == "failed"),
+            key=lambda m: m["changedAt"],
+            reverse=True,
+        )
+        return {
+            "runtimeId": readiness["runtime"]["runtimeId"],
+            "runtimeState": readiness["runtime"]["state"],
+            "capabilityState": capability["state"] if capability else "absent",
+            "capabilityModelCount": len(capability["modelIds"]) if capability else 0,
+            "modelState": model["state"] if model else "absent",
+            "latestFailureReason": failures[0].get("reason") or "none" if failures else "none",
+        }
+
+    return run()
+
+
 def _load_model(transport: Any, params: dict[str, Any]) -> Any:
     """Loads a model, and optionally records what the loader reported."""
 
@@ -604,6 +644,7 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     ),
     "getModelInfo": _get_model_info,
     "getLoadedModelInfo": _get_loaded_model_info,
+    "calcTokens": _calc_tokens,
     # --- registry ------------------------------------------------------------
     "modelRegistryList": lambda transport, params: model_registry_list(transport),
     "modelRegistrySearch": lambda transport, params: model_registry_search(
@@ -643,20 +684,8 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "suspend": _request(SuspendRequest, "suspend", suspend),
     "resume": _request(ResumeRequest, "resume", resume),
     "state": _request(StateRequest, "state", state),
-    # --- rag, vector index, finetune -----------------------------------------
-    "ragIngest": _request(
-        RagRequest, "rag", rag, failure="RAG_SAVE_FAILED", operation="ingest"
-    ),
-    "ragCloseWorkspace": _request(
-        RagRequest,
-        "rag",
-        rag,
-        failure="RAG_WORKSPACE_CLOSE_FAILED",
-        operation="closeWorkspace",
-    ),
-    "ragDeleteWorkspace": _request(
-        RagRequest, "rag", rag, failure="RAG_DELETE_FAILED", operation="deleteWorkspace"
-    ),
+    "getReadiness": _get_readiness,
+    # --- vector index, finetune ----------------------------------------------
     "createVectorIndex": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="create"
     ),
@@ -668,6 +697,12 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "vectorIndexAdd": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="add"
     ),
+    "vectorIndexSetStagedSearch": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="setStagedSearch"
+    ),
+    "vectorIndexSetIvf": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="setIvf"
+    ),
     "vectorIndexRemove": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="remove"
     ),
@@ -676,6 +711,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     ),
     "vectorIndexWrite": _request(
         VectorIndexRequest, "vectorIndex", vector_index, operation="write"
+    ),
+    "vectorIndexSync": _request(
+        VectorIndexRequest, "vectorIndex", vector_index, operation="sync"
     ),
     "vectorIndexDispose": _vector_index_dispose,
     "vectorIndexSearch": _vector_index_search,
@@ -744,6 +782,7 @@ async def _completion_stream(
         tool_dialect=params.get("toolDialect"),
         kv_cache=params.get("kvCache"),
         prefill=params.get("prefill"),
+        seed_from=params.get("seedFrom"),
         capture_thinking=params.get("captureThinking"),
         emit_raw_deltas=params.get("emitRawDeltas"),
     )
@@ -760,7 +799,8 @@ async def _completion_stream(
         return {
             "text": await streamed if streamed else await run.text(),
             "toolCalls": [
-                {"name": call.name, "arguments": call.arguments} for call in calls
+                {"id": call.id, "name": call.name, "arguments": call.arguments}
+                for call in calls
             ],
             "stats": _jsonable(final.stats),
             "stopReason": final.stop_reason,
@@ -917,10 +957,18 @@ async def _images_stream(run: Any, collect: str, method: str) -> Any:
     return {"all": outputs, "events": events, "stats": stats}
 
 
+# The catalog names reference images as the wire does; the SDK's diffusion helper
+# takes them by their Python names, which are the ones it base64-encodes.
+_DIFFUSION_IMAGE_ARGS = {"initImage": "init_image", "initImages": "init_images"}
+
+
 async def _diffusion_stream(
     transport: Any, params: dict[str, Any], collect: str
 ) -> Any:
     request_id, rest = _split_request_id(params, "modelId")
+    for wire_name, python_name in _DIFFUSION_IMAGE_ARGS.items():
+        if wire_name in rest:
+            rest[python_name] = rest.pop(wire_name)
     run = streams.diffusion(
         transport, model_id=params["modelId"], request_id=request_id, **rest
     )
@@ -1206,6 +1254,28 @@ class Interpreter:
         teardown: list[dict[str, Any]] | None = None,
     ) -> StepResult:
         teardown = teardown or []
+        # Started-call list up front: `repeat` copies the scope, and a list first made in a
+        # copy is lost.
+        scope: dict[str, Any] = {"params": params, _STARTED: []}
+        # Released only once no started call runs, so none of them loses its model.
+        try:
+            return await self._run_declared(steps, scope, expectation, teardown)
+        except asyncio.CancelledError:
+            started = [pending.task for pending in self._started(scope)]
+            for task in started:
+                task.cancel()
+            await asyncio.gather(*started, return_exceptions=True)
+            raise
+        finally:
+            await self._resources.release_test_scope()
+
+    async def _run_declared(
+        self,
+        steps: list[dict[str, Any]],
+        scope: dict[str, Any],
+        expectation: dict[str, Any],
+        teardown: list[dict[str, Any]],
+    ) -> StepResult:
         # Evict anything this test did not declare before it starts, so a run does not
         # depend on the order tests happened to arrive in.
         declared = {
@@ -1215,8 +1285,6 @@ class Interpreter:
             for dep in step["useModel"].get("deps", [])
         }
         await self._resources.evict_all_except(declared)
-
-        scope: dict[str, Any] = {"params": params}
 
         body = await self._run_body(steps, scope, expectation)
         failed_teardown = await self._run_teardown(teardown, scope, expectation)
@@ -1399,6 +1467,24 @@ class Interpreter:
         collect: str | None,
     ) -> Any:
         """One call, folded if the step asked for a fold."""
+        response = await self._dispatch(method, call, params, collect)
+        # Step loads bypass `useModel`; tell the resource manager who owns the model.
+        # Here, not in `_call_value`, so a `callError` load that succeeds is tracked too.
+        if method == "loadModel" and isinstance(response, dict):
+            model_id = response.get("modelId")
+            if isinstance(model_id, str):
+                self._resources.adopt_test_load(model_id)
+        elif method == "unloadModel" and isinstance(params.get("modelId"), str):
+            self._resources.released(params["modelId"])
+        return response
+
+    async def _dispatch(
+        self,
+        method: str,
+        call: Callable[[Any, dict[str, Any]], Any] | None,
+        params: dict[str, Any],
+        collect: str | None,
+    ) -> Any:
         if collect:
             stream = STREAMS.get(method)
             if stream is None:
@@ -1537,6 +1623,9 @@ class Interpreter:
             evicted = self._call_params(body.get("params"), scope)
             await self._resources.evict(str(evicted["dep"]))
             return {"evicted": True}
+        if method == "close":
+            await self._resources.restart()
+            return None
         # A fresh directory the test may write into, and a look at what landed there.
         # Platform facts, not SDK calls, which is why they are handled here rather than
         # in the method tables.
@@ -1677,11 +1766,10 @@ class Interpreter:
         self, params: dict[str, Any] | None, scope: dict[str, Any]
     ) -> dict[str, Any]:
         """Resolve a call's parameters, dropping the ones that resolved to nothing."""
-        resolved = self._resolve(params or {}, scope)
-        return {k: v for k, v in resolved.items() if v is not _MISSING}
+        return self._resolve(params or {}, scope)
 
     def _resolve(self, value: Any, scope: dict[str, Any]) -> Any:
-        """Replace `$name` / `$params.x` references, recursively."""
+        """Replace `$name` / `$params.x` references, recursively; a missing `$x?` drops its key."""
         if isinstance(value, str) and value.startswith("$"):
             if value.endswith("?"):
                 try:
@@ -1690,7 +1778,8 @@ class Interpreter:
                     return _MISSING
             return _walk(scope, value[1:])
         if isinstance(value, dict):
-            return {k: self._resolve(v, scope) for k, v in value.items()}
+            resolved = {k: self._resolve(v, scope) for k, v in value.items()}
+            return {k: v for k, v in resolved.items() if v is not _MISSING}
         if isinstance(value, list):
             return [self._resolve(v, scope) for v in value]
         return value

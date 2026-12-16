@@ -15,14 +15,33 @@ set(TEST_SOURCES
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/mobilenet/MobileNetGraph.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocModel.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/GgmlBackend.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelFootprint.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelFit.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseHead.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
   megaloc_test.cpp
+  cleanpose_test.cpp
+  rtmdet_masks_test.cpp
+  bridgedepth_test.cpp
+  footprint_test.cpp
+  fit_test.cpp
+  mobilenet_gguf_test.cpp
 )
 
 add_executable(addon-test ${TEST_SOURCES})
 target_compile_features(addon-test PRIVATE cxx_std_20)
 
 target_compile_options(addon-test PRIVATE -Wall -Wextra -Wfatal-errors -g)
-target_compile_definitions(addon-test PRIVATE GTEST_HAS_POSIX_RE=0)
+target_compile_definitions(addon-test PRIVATE GTEST_HAS_POSIX_RE=0
+  QVAC_TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures")
 
 if(NOT WIN32)
   target_compile_options(addon-test PRIVATE -fno-omit-frame-pointer)
@@ -61,8 +80,8 @@ endif()
 # (qvac__fabric-<host>@0.bare), and the npm prebuild of it is not ASan-instrumented, so
 # nothing fabric does internally is checked and its long-lived runtime globals
 # plus its dlopen'd ggml backends look like leaks at exit. A fully ASan-clean
-# link would need an ASan-instrumented fabric (QVAC_FABRIC_ASAN=1), which the
-# npm prebuild does not ship. So we keep ASan for its heap-overflow /
+# link would need an instrumented Fabric/shared core, which is currently
+# unsupported (QVAC_FABRIC_ASAN=1 fails configuration). So we keep ASan for its heap-overflow /
 # use-after-free value on the addon's own code and require the runner to relax
 # the checks the module boundary provokes:
 #   ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0
@@ -71,7 +90,7 @@ endif()
 # initializes before the fabric module loads.
 #
 # On Linux operator new/delete are no longer duplicated across the boundary:
-# fabric exports them and this binary links -nostdlib++ (see
+# ggml-base exports them and this binary links -nostdlib++ (see
 # qvac_addon_import_fabric_cxx_runtime), so ASan's operators — defined in this
 # executable, which the dynamic loader searches first — serve both sides.
 # alloc_dealloc_mismatch stays relaxed as a backstop for the other platforms and

@@ -222,7 +222,7 @@ Most users interact with the package through `index.js`. From that entrypoint we
 | `config.parakeetConfig` | `maxThreads` | CPU threads (default: `4`); `0` defers to the engine's `hardware_concurrency` |
 | | `useGPU` | Enable the linked ggml GPU backend (default: `false`) |
 | | `streaming` | Open a long-lived `StreamSession` / `SortformerStreamSession` so speaker IDs stay stable across appends and EOU `<EOU>` boundaries surface as segments. Cross-append state is preserved only within a single `run()` call -- separate `run()` invocations on the same instance start a fresh session. For continuous live capture, drive a single long-running `run()` from a pushable stream, or use the duplex `runStreaming()` API which owns one streaming session for the lifetime of the call. Default: `false` (offline `transcribe_samples` / `diarize_samples`). |
-| | `streamingChunkMs` | Streaming chunk cadence in ms (default: 2000) |
+| | `streamingChunkMs` | Model-specific decode window in ms. Offline TDT push streams default to 30,000 ms and require at least 30,000 ms. |
 | | `streamingHistoryMs` | Sortformer rolling-history window in ms (default: 30000) |
 | | `streamingEmitPartials` | Emit partials before chunk boundaries (default: `true`) |
 | | `streamingEnergyVad` | CTC/TDT energy-VAD events (default: `false`) |
@@ -234,7 +234,7 @@ Most users interact with the package through `index.js`. From that entrypoint we
 | | `streamingChunkLeftContextMs` | AOSC: encoder left-context window (ms; ~1 encoder frame). Default: 80. |
 | | `streamingChunkRightContextMs` | AOSC: encoder right-context window (ms; ~7 encoder frames). Default: 560. |
 | | `streamingSpkCacheUpdatePeriod` | AOSC: FIFO-overflow pop-out count. Default: 144. |
-| | `backendsDir` | Root directory for dynamically-loaded ggml backend `.so` files (Vulkan, OpenCL, per-arch CPU variants on Android). Defaults to the package's `prebuilds/` folder; the native addon appends `<bare-target>/<module-name>` before scanning. Pass an explicit path when prebuilds live elsewhere — e.g. Android `ApplicationInfo.nativeLibraryDir` when backend libs ship inside the APK. No-op on Apple (statically linked). |
+| | `backendsDir` | Deprecated and ignored. `@qvac/fabric` discovers its backend modules automatically. |
 | | `openclCacheDir` | Persistent directory for ggml-opencl's compiled program-binary cache (`$GGML_OPENCL_CACHE_DIR`). Android-only; pass the host app's cache directory (e.g. `Context.getCacheDir()`) to skip cold `clBuildProgram` on every process start. Ignored on other platforms. |
 
 The model type (CTC / TDT / EOU / Sortformer) is **auto-detected from the GGUF metadata**, so callers don't need to pass `modelType`. Other knobs (`captionEnabled`, `timestampsEnabled`, `seed`, `sampleRate`, `channels`) keep sensible defaults.
@@ -367,6 +367,9 @@ emits them. The session stays open across chunks, so the rolling
 encoder context, EOU detector, and Sortformer speaker history are all
 preserved (no chunk-boundary state resets).
 
+For TDT v3, leave `streamingChunkMs` unset to use the 30,000 ms decode window.
+Explicit decode windows below 30,000 ms are rejected. Smaller PCM writes are supported.
+
 ```javascript
 // Construct with `streaming: true` so the addon configures the
 // duplex-friendly defaults at load time:
@@ -375,7 +378,6 @@ const model = new TranscriptionParakeet({
   config: {
     parakeetConfig: {
       streaming: true,
-      streamingChunkMs: 2000,
       useGPU: true
     }
   }
@@ -391,11 +393,7 @@ const audio = pushableStream()
 captureProcess.stdout.on('data', chunk => audio.push(chunk))
 captureProcess.on('exit', () => audio.end())
 
-const response = await model.runStreaming(audio, {
-  // optional per-call overrides; omitted fields fall back to the
-  // matching `parakeetConfig.streaming*` value used at load time
-  chunkMs: 2000
-})
+const response = await model.runStreaming(audio)
 
 await response
   .onUpdate(segments => {
@@ -429,7 +427,7 @@ const info = model.getBackendInfo()
 
 It returns `null` before `load()` / after `unload()`. `backendId` follows the `BackendId` enum (`0` CPU, `1` Metal, `2` CUDA, `3` Vulkan, `4` OpenCL, `99` other; see `index.d.ts`).
 
-`encoderBackend` and `encoderOnCoreml` report whether a Core ML (Apple Neural Engine) encoder sidecar loaded. On Apple hardware, when a sidecar for a TDT, Unified, EOU, or Sortformer v2.1 GGUF is present and initialises, `encoderBackend` is `'coreml'` and `encoderOnCoreml` is `true`; the decoder or speaker head stays on the ggml backend, and a call the sidecar cannot take (an EOU input of another length, Unified streaming, a failed prediction) still runs the encoder on ggml. Otherwise -- off Apple, for CTC and Sortformer v1, or when the sidecar is absent or fails to load -- `encoderBackend` mirrors `backendName` and `encoderOnCoreml` is `false`. See [Core ML encoder sidecars](../README.md#core-ml-encoder-sidecars-apple) for the per-model contract.
+`encoderBackend` and `encoderOnCoreml` report whether a Core ML (Apple Neural Engine) encoder sidecar loaded. On Apple hardware, when a sidecar for a TDT, Unified, EOU, or Sortformer v2.1 GGUF is present and initialises, `encoderBackend` is `'coreml'` and `encoderOnCoreml` is `true`; the decoder or speaker head stays on the ggml backend, and a call the sidecar cannot take (an EOU input of another length, Unified streaming, a failed prediction) still runs the encoder on ggml. Otherwise -- off Apple, for CTC and Sortformer v1, or when the sidecar is absent or fails to load -- `encoderBackend` mirrors `backendName` and `encoderOnCoreml` is `false`. See [Core ML encoder sidecars](parakeet.md#core-ml-encoder-sidecars-apple) for the per-model contract.
 
 Once a `run()` / `runStreaming()` job settles, `response.stats` carries a `RuntimeStats` object -- pipeline timings plus the post-fallback backend truth:
 
@@ -443,9 +441,12 @@ await response.onUpdate(() => {}).await()
 //                                //   or a vendor/tier declined by policy)
 // response.stats.encoderOnCoreml // 1 when a Core ML encoder sidecar loaded at
 //                                //   load(); else 0
-// response.stats.encoderUsedCoreml // offline ASR only: 1 when every
-//                                  //   transcription in the job ran its
+// response.stats.encoderUsedCoreml // offline ASR and batch diarization only:
+//                                  //   1 when every call in the job ran its
 //                                  //   encoder on Core ML, 0 when any ran on ggml
+// response.stats.decoderUsedCoreml // offline ASR only: 1 when every
+//                                  //   transcription decoded on the Core ML TDT
+//                                  //   decoder sidecar, 0 when any decoded on ggml
 // response.stats.audioDurationMs, encoderMs, decoderMs, melSpecMs, totalEncodedFrames, ...
 ```
 
@@ -530,7 +531,7 @@ The live-mic examples capture the default input device via `sox -d` (install: `b
 - [`examples/live-mic.js`](../examples/parakeet-live-mic.js) -- live microphone transcription via `sox` and the streaming session.
 - [`examples/live-mic-diarized.js`](../examples/parakeet-live-mic-diarized.js) -- live mic with parallel Sortformer + ASR for speaker-tagged transcripts. Pass a v2.1 Sortformer GGUF to get AOSC speaker-cache streaming automatically.
 - [`examples/live-mic-diarized-aosc.js`](../examples/parakeet-live-mic-diarized-aosc.js) -- same as above but with CLI flags for the AOSC tuning knobs (`--spk-cache-len`, `--fifo-len`, `--chunk-right-context-ms`, `--spk-cache-enable`, etc.). Useful for A/B comparing AOSC vs the v1 sliding-window code path on the same v2.1 GGUF.
-- [`examples/decode-audio.js`](../examples/parakeet-decode-audio.js) -- decode + transcribe in one step. Same flag surface as `transcribe.js` but pipes the input through `@qvac/decoder-audio` (FFmpeg) first, so any container / codec FFmpeg supports (mp3, m4a, ogg, flac, mp4, ...) works -- not just 16 kHz mono `.wav` / raw s16le PCM.
+- [`examples/parakeet-decode-audio.js`](../examples/parakeet-decode-audio.js) decodes formats such as MP3, M4A, Ogg, FLAC, and MP4 with FFmpeg before transcription. Build [the checkout's decoder](../README.md#development) before running the example.
 - [`examples/utils.js`](../examples/parakeet-utils.js) -- shared helpers used by the examples: `setupLogger` (native-log filtering), `readFileAsStream`, `parseWavFile`, `convertRawToFloat32`, `validatePaths`, `pushableStream` (live-mic feed), and `printResults`.
 
 ## Glossary

@@ -12,8 +12,8 @@ const STOP_REASONS = [
     "contextOverflow",
 ];
 /**
- * Normalize a raw native event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 function mapAddonEvent(rawEvent, rawData, rawError) {
     const dataRecord = rawData !== null && typeof rawData === "object"
@@ -29,6 +29,9 @@ function mapAddonEvent(rawEvent, rawData, rawError) {
         else if (stats.backendDevice === 1) {
             stats.backendDevice = "gpu";
         }
+        else if (stats.backendDevice === 2) {
+            stats.backendDevice = "npu";
+        }
         if (typeof stats.stopReason === "number") {
             stats.stopReason = STOP_REASONS[stats.stopReason] || "none";
         }
@@ -43,6 +46,9 @@ function mapAddonEvent(rawEvent, rawData, rawError) {
     // Per-iteration finetune metrics.
     if (dataRecord && dataRecord.type === "finetune_progress") {
         return { type: "FinetuneProgress", data: rawData, error: null };
+    }
+    if (dataRecord && dataRecord.type === "token_logprobs") {
+        return { type: "Logprobs", data: rawData, error: null };
     }
     if (dataRecord &&
         dataRecord.type === "batch_output" &&
@@ -68,20 +74,18 @@ function mapAddonEvent(rawEvent, rawData, rawError) {
     return { type: type, data: rawData, error: rawError };
 }
 /**
- * An interface between Bare addon in C++ and JS runtime.
+ * The JavaScript interface to the native or WebAssembly engine binding.
  */
 class LlamaInterface {
     _binding;
     _handle;
+    _unloading = null;
     constructor(binding, configurationParams, outputCb) {
         this._binding = binding;
         if (!configurationParams.config) {
             configurationParams.config = {};
         }
         this._handle = this._binding.createInstance(this, configurationParams, outputCb, null);
-    }
-    loadWeights(weightsData) {
-        return Promise.resolve(this._binding.loadWeights(this._handle, weightsData));
     }
     /**
      * Moves addon to the LISTENING state after all the initialization is done
@@ -90,7 +94,7 @@ class LlamaInterface {
         return Promise.resolve(this._binding.activate(this._handle));
     }
     /**
-     * Active jobs (in-flight + queued) per the native scheduler — the
+     * Active jobs (in-flight + queued) reported by the binding — the
      * authoritative admission count.
      */
     activeJobs() {
@@ -113,7 +117,7 @@ class LlamaInterface {
     }
     /**
      * Cancel every inference job live at the moment of this call (or pause a
-     * running finetune). Snapshot-based: the native binding captures the live
+     * running finetune). Snapshot-based: the binding captures the live
      * job ids synchronously before deferring the cancellation, so a job started
      * after this call is never touched.
      */
@@ -123,13 +127,12 @@ class LlamaInterface {
         await this._binding.cancel(this._handle, savePauseCheckpoint);
     }
     /**
-     * Cancel a single job by its native-assigned id, leaving other concurrent
-     * jobs running. Routes to MultiJobScheduler::cancel(id) -> cancelById(id).
+     * Cancel a single job by its binding-assigned id, leaving other jobs running.
      */
     async cancelJob(id) {
         if (!this._handle)
             return;
-        // The native binding treats a missing id as cancel-all; cancelling every
+        // The bindings treat a missing id as cancel-all; cancelling every
         // job is cancel()'s job, so require an explicit id here.
         if (typeof id !== "number") {
             throw new TypeError("cancelJob(id) requires a numeric job id; use cancel() to cancel all jobs");
@@ -163,29 +166,52 @@ class LlamaInterface {
         return Promise.resolve(this._binding.calcTokens(this._handle, params));
     }
     /**
-     * Run finetuning when native binding provides support.
+     * Run finetuning when the selected binding provides support.
      */
     finetune(finetuningParams) {
         if (typeof this._binding.finetune !== "function") {
-            throw new Error("Finetuning is not exposed by this native binding");
+            throw new Error("Finetuning is not exposed by this binding");
         }
         if (finetuningParams === undefined) {
             throw new Error("Finetuning parameters are required");
         }
         return Promise.resolve(this._binding.finetune(this._handle, finetuningParams));
     }
-    runJob(data) {
-        return Promise.resolve(this._binding.runJob(this._handle, data));
+    get clearsPauseCheckpoints() {
+        return this._binding.clearsPauseCheckpoints === true;
+    }
+    runJob(data, rejectWhenBusy) {
+        return Promise.resolve(this._binding.runJob(this._handle, data, rejectWhenBusy));
     }
     /**
      * Unload the model and clear resources (including memory).
      */
     unload() {
+        if (this._unloading)
+            return this._unloading;
         if (!this._handle)
             return Promise.resolve();
-        this._binding.destroyInstance(this._handle);
+        const handle = this._handle;
         this._handle = null;
-        return Promise.resolve();
+        let destroyed;
+        try {
+            destroyed = Promise.resolve(this._binding.destroyInstance(handle));
+        }
+        catch (error) {
+            this._handle = handle;
+            return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+        const unloading = destroyed
+            .catch((error) => {
+            this._handle = handle;
+            throw error;
+        })
+            .finally(() => {
+            if (this._unloading === unloading)
+                this._unloading = null;
+        });
+        this._unloading = unloading;
+        return unloading;
     }
 }
 exports.LlamaInterface = LlamaInterface;

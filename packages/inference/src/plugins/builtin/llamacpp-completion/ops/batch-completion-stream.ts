@@ -2,7 +2,7 @@ import type { AbortSignal } from 'bare-abort-controller'
 import type {
   BatchCompletionStreamPrompt,
   CompletionStats,
-  ResponseFormat,
+  HistoryContent,
   Tool
 } from '@/schemas/index'
 import { getModel, getModelConfig, type AnyModel } from '@/runtime/model-registry'
@@ -12,16 +12,18 @@ import { getEngineLogger } from '@/logging/index'
 import { nowMs } from '@/profiling/index'
 import { buildStreamResult } from '@/profiling/model-execution'
 import type { LlmStats } from '@/utils/addon-responses'
-import { getResponseFormatJsonSchema } from '@/utils/response-format'
 import {
   seedConfiguredSystemPrompt,
-  transformMessages,
-  withParallelToolCalls,
-  type CompletionGenerationParams
+  transformMessages
 } from '@/plugins/builtin/llamacpp-completion/ops/completion-stream'
+import {
+  toNativeGenerationParams,
+  type NativeGenerationParams
+} from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { normalizeCompletionStats } from '@/plugins/builtin/llamacpp-completion/ops/completion-stats'
 import { prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool, type DeferredResolution } from '@/utils/tools/defer'
+import { resolveBatchMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 
 const logger = getEngineLogger()
 
@@ -31,13 +33,12 @@ type AddonBatchOutputChunk = {
 }
 
 type BatchCompletionRunOptions = {
-  generationParams: CompletionGenerationParams
+  generationParams: NativeGenerationParams
 }
 
 type HistoryMessage = {
   role: string
-  content: string
-  attachments?: { path: string }[] | undefined
+  content: HistoryContent
 }
 
 type AddonBatchMessage = ReturnType<typeof transformMessages>[number]
@@ -75,27 +76,19 @@ type BatchPromptRenderOptions = {
   modelConfig: unknown
 }
 
-function runBatchModel(model: AnyModel, prompts: AddonBatchPrompt[]) {
+async function runBatchModel(
+  model: AnyModel,
+  prompts: AddonBatchPrompt[],
+  signal: { aborted: boolean }
+) {
   const run = model.run.bind(model) as unknown as (
     prompts: AddonBatchPrompt[]
   ) => Promise<AddonBatchResponse>
 
-  return run(prompts)
-}
-
-function mergeGenerationParams(
-  generationParams: CompletionGenerationParams | undefined,
-  responseFormat: ResponseFormat | undefined
-) {
-  if (!responseFormat) return generationParams
-
-  const jsonSchema = getResponseFormatJsonSchema(responseFormat)
-  if (jsonSchema === undefined) return generationParams
-
-  return {
-    ...(generationParams ?? {}),
-    json_schema: jsonSchema
-  }
+  const resolved = await resolveBatchMediaContent(prompts)
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return run(resolved)
 }
 
 function renderPromptHistory(
@@ -114,8 +107,6 @@ function renderPromptHistory(
     historyWithTools = prependToolsToHistory(history, tools)
   }
 
-  // Uses the same attachment expansion as single completion: each
-  // attachment becomes an addon `type: "media"` message before the text turn.
   return transformMessages(historyWithTools)
 }
 
@@ -124,14 +115,13 @@ function buildBatchPrompt(
   options: BatchPromptRenderOptions
 ): AddonBatchPrompt {
   const history = seedConfiguredSystemPrompt(prompt.history, options.modelConfig)
-  const deferred = resolveDeferredTools(prompt.tools, history)
-  const mergedGenerationParams = withParallelToolCalls(
-    mergeGenerationParams(prompt.generationParams, prompt.responseFormat)
-  )
+  const deferred = resolveDeferredTools(prompt.tools, history, prompt.toolSearch)
   return {
     ...(prompt.id !== undefined && { id: prompt.id }),
     prompt: renderPromptHistory(prompt, history, deferred, options),
-    runOptions: { generationParams: mergedGenerationParams }
+    runOptions: {
+      generationParams: toNativeGenerationParams(prompt.generationParams, prompt.responseFormat)
+    }
   }
 }
 
@@ -188,7 +178,7 @@ export async function* batchCompletion(
 
   const addonPrompts = prompts.map((prompt) => buildBatchPrompt(prompt, renderOptions))
   const modelStart = nowMs()
-  const response = await runBatchModel(model, addonPrompts)
+  const response = await runBatchModel(model, addonPrompts, signal)
   activeResponse = response
   if (signal.aborted) cancelActive()
   const ids = response.ids

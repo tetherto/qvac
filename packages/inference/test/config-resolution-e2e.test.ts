@@ -103,14 +103,14 @@ test('no patterns match = schema defaults only', (t) => {
   )
 
   t.is(result.device, LLM_CONFIG_DEFAULTS.device)
-  t.is(result.ctx_size, LLM_CONFIG_DEFAULTS.ctx_size)
+  t.is(result.ctxSize, LLM_CONFIG_DEFAULTS.ctxSize)
 })
 
-// gpu_layers stays absent from a resolved config unless the caller sets it.
-test('no gpu_layers default is injected, so the runtime fit can run', (t) => {
+// A resolved config carries a system prompt only when the caller configures one.
+test('no systemPrompt default is injected', (t) => {
   const ctx: RuntimeContext = { runtime: 'node', platform: 'darwin' }
 
-  t.absent('gpu_layers' in LLM_CONFIG_DEFAULTS, 'not in the schema defaults')
+  t.absent('systemPrompt' in LLM_CONFIG_DEFAULTS, 'not in the schema defaults')
 
   const resolved = resolveModelConfigWithContext<Record<string, unknown>>(
     ModelType.llamacppCompletion,
@@ -119,33 +119,56 @@ test('no gpu_layers default is injected, so the runtime fit can run', (t) => {
     [],
     []
   )
-  t.absent('gpu_layers' in resolved, 'not in a resolved config either')
+  t.absent('systemPrompt' in resolved, 'absent when the caller sets none')
+
+  const configured = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppCompletion,
+    { systemPrompt: 'Answer in French.' },
+    ctx,
+    [],
+    []
+  )
+  t.is(configured.systemPrompt, 'Answer in French.', 'a configured prompt is kept')
+})
+
+// gpuLayers stays absent from a resolved config unless the caller sets it.
+test('no gpuLayers default is injected, so the runtime fit can run', (t) => {
+  const ctx: RuntimeContext = { runtime: 'node', platform: 'darwin' }
+
+  t.absent('gpuLayers' in LLM_CONFIG_DEFAULTS, 'not in the schema defaults')
+
+  const resolved = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppCompletion,
+    {},
+    ctx,
+    [],
+    []
+  )
+  t.absent('gpuLayers' in resolved, 'not in a resolved config either')
 
   // The escape hatch still works: an explicit value is passed through, and
   // pinning the layer count is what turns the fit off.
   const pinned = resolveModelConfigWithContext<Record<string, unknown>>(
     ModelType.llamacppCompletion,
-    { gpu_layers: 12 },
+    { gpuLayers: 12 },
     ctx,
     [],
     []
   )
-  t.is(pinned.gpu_layers, 12, 'an explicit gpu_layers still pins the count')
+  t.is(pinned.gpuLayers, 12, 'an explicit gpuLayers still pins the count')
 })
 
-// Resolution parses through the permissive base schema, so the retired key
-// is dropped here too rather than failing the load.
-test('config resolution strips retired n_discarded instead of rejecting it', (t) => {
+test('config resolution rejects an unknown key', (t) => {
   const ctx: RuntimeContext = { runtime: 'node', platform: 'darwin' }
-  const resolved = resolveModelConfigWithContext<Record<string, unknown>>(
-    ModelType.llamacppCompletion,
-    { ctx_size: 2048, n_discarded: 256 },
-    ctx,
-    [],
-    []
+  t.exception(() =>
+    resolveModelConfigWithContext<Record<string, unknown>>(
+      ModelType.llamacppCompletion,
+      { ctxSize: 2048, n_discarded: 256 },
+      ctx,
+      [],
+      []
+    )
   )
-  t.absent('n_discarded' in resolved, 'the retired key is dropped')
-  t.is(resolved['ctx_size'], 2048, 'the rest of the config survives')
 })
 
 test('multiple patterns merge (general → specific)', (t) => {
@@ -155,7 +178,7 @@ test('multiple patterns merge (general → specific)', (t) => {
       name: 'General Android',
       match: { platform: 'android' },
       defaults: {
-        [ModelType.llamacppCompletion]: { device: 'vulkan', gpu_layers: 10 }
+        [ModelType.llamacppCompletion]: { device: 'vulkan', gpuLayers: 10 }
       }
     },
     {
@@ -174,7 +197,7 @@ test('multiple patterns merge (general → specific)', (t) => {
   )
 
   t.is(result.device, 'cpu')
-  t.is(result.gpu_layers, 10)
+  t.is(result.gpuLayers, 10)
 })
 
 test('user input overrides all patterns', (t) => {
@@ -184,22 +207,22 @@ test('user input overrides all patterns', (t) => {
       name: 'Android',
       match: { platform: 'android' },
       defaults: {
-        [ModelType.llamacppCompletion]: { device: 'cpu', gpu_layers: 0 }
+        [ModelType.llamacppCompletion]: { device: 'cpu', gpuLayers: 0 }
       }
     }
   ]
 
   const result = resolveModelConfigWithContext<Record<string, unknown>>(
     ModelType.llamacppCompletion,
-    { device: 'gpu', ctx_size: 2048 },
+    { device: 'gpu', ctxSize: 2048 },
     ctx,
     [],
     builtinPatterns
   )
 
   t.is(result.device, 'gpu')
-  t.is(result.ctx_size, 2048)
-  t.is(result.gpu_layers, 0)
+  t.is(result.ctxSize, 2048)
+  t.is(result.gpuLayers, 0)
 })
 
 test('user patterns override builtin patterns', (t) => {
@@ -209,7 +232,7 @@ test('user patterns override builtin patterns', (t) => {
       name: 'Builtin',
       match: { platform: 'android' },
       defaults: {
-        [ModelType.llamacppCompletion]: { device: 'cpu', gpu_layers: 0 }
+        [ModelType.llamacppCompletion]: { device: 'cpu', gpuLayers: 0 }
       }
     }
   ]
@@ -230,7 +253,7 @@ test('user patterns override builtin patterns', (t) => {
   )
 
   t.is(result.device, 'vulkan')
-  t.is(result.gpu_layers, 0)
+  t.is(result.gpuLayers, 0)
 })
 
 test('onLog callback reports applied patterns', (t) => {
@@ -244,7 +267,7 @@ test('onLog callback reports applied patterns', (t) => {
     {
       name: 'Pattern B',
       match: { platform: 'android', deviceBrand: 'google' },
-      defaults: { [ModelType.llamacppCompletion]: { gpu_layers: 5 } }
+      defaults: { [ModelType.llamacppCompletion]: { gpuLayers: 5 } }
     }
   ]
 
@@ -256,7 +279,7 @@ test('onLog callback reports applied patterns', (t) => {
   t.ok(log)
   t.alike(log?.appliedPatterns, ['Pattern A', 'Pattern B'])
   t.is(log?.mergedDefaults.device, 'cpu')
-  t.is(log?.mergedDefaults.gpu_layers, 5)
+  t.is(log?.mergedDefaults.gpuLayers, 5)
 })
 
 // ============================================
@@ -286,7 +309,7 @@ test('BUILTIN: Pixel device gets cpu + flashAttention off', (t) => {
 
   t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
   t.is(llmResult.device, 'cpu')
-  t.is(llmResult.ctx_size, LLM_CONFIG_DEFAULTS.ctx_size)
+  t.is(llmResult.ctxSize, LLM_CONFIG_DEFAULTS.ctxSize)
 
   const embedResult = resolveModelConfigWithContext<Record<string, unknown>>(
     ModelType.llamacppEmbedding,
@@ -302,6 +325,20 @@ test('BUILTIN: Pixel device gets cpu + flashAttention off', (t) => {
   t.alike(log?.appliedPatterns, ['Android devices (default)', 'Pixel devices (default)'])
   t.is(embedResult.device, 'cpu')
   t.is(embedResult.flashAttention, 'off')
+
+  const rerankResult = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppRerank,
+    {},
+    ctx,
+    [],
+    BUILTIN_DEVICE_PATTERNS,
+    (l) => {
+      log = l
+    }
+  )
+
+  t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
+  t.is(rerankResult.device, 'cpu')
 })
 
 test('BUILTIN: Non-Pixel Android gets flashAttention off only', (t) => {
@@ -389,13 +426,13 @@ test('BUILTIN: User can override device defaults', (t) => {
   t.is(result.device, 'vulkan')
 })
 
-test('draftModelSrc pairs with a spec_type from device defaults', (t) => {
+test('draftModelSrc pairs with a specType from device defaults', (t) => {
   const ctx: RuntimeContext = { platform: 'darwin' }
   const patterns: DevicePattern[] = [
     {
       name: 'Speculative',
       match: { platform: 'darwin' },
-      defaults: { [ModelType.llamacppCompletion]: { spec_type: 'draft-mtp' } }
+      defaults: { [ModelType.llamacppCompletion]: { specType: 'draft-mtp' } }
     }
   ]
 
@@ -406,7 +443,7 @@ test('draftModelSrc pairs with a spec_type from device defaults', (t) => {
     patterns,
     []
   )
-  t.is(result.spec_type, 'draft-mtp')
+  t.is(result.specType, 'draft-mtp')
 
   t.exception(
     () =>
@@ -419,4 +456,34 @@ test('draftModelSrc pairs with a spec_type from device defaults', (t) => {
       ),
     /draftModelSrc requires/
   )
+})
+
+test('a Core ML FFN cache in device defaults does not block loads that leave it off', (t) => {
+  const ctx: RuntimeContext = { platform: 'ios' }
+  const patterns: DevicePattern[] = [
+    {
+      name: 'Core ML cache',
+      match: { platform: 'ios' },
+      defaults: { [ModelType.llamacppCompletion]: { coremlFfnCache: '/app/cache/coreml-ffn' } }
+    }
+  ]
+
+  const plain = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppCompletion,
+    {},
+    ctx,
+    patterns,
+    []
+  )
+  t.is(plain['coremlFfnCache'], '/app/cache/coreml-ffn')
+
+  const enabled = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppCompletion,
+    { coremlFfn: true },
+    ctx,
+    patterns,
+    []
+  )
+  t.is(enabled['coremlFfn'], true)
+  t.is(enabled['coremlFfnCache'], '/app/cache/coreml-ffn')
 })

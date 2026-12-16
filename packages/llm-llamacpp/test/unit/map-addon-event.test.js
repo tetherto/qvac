@@ -16,9 +16,14 @@ test('TPS-shaped data maps backendDevice 1 to "gpu"', function (t) {
   t.is(result.data.backendDevice, 'gpu')
 })
 
+test('TPS-shaped data maps backendDevice 2 to "npu"', function (t) {
+  const result = mapAddonEvent('anything', { TPS: 50, backendDevice: 2 }, null)
+  t.is(result.data.backendDevice, 'npu')
+})
+
 test('TPS-shaped data preserves unknown backendDevice values as-is', function (t) {
-  const result = mapAddonEvent('anything', { TPS: 1, backendDevice: 2 }, null)
-  t.is(result.data.backendDevice, 2)
+  const result = mapAddonEvent('anything', { TPS: 1, backendDevice: 3 }, null)
+  t.is(result.data.backendDevice, 3)
 })
 
 // stopReason rides the per-job stats on both the sequential and the concurrent
@@ -82,4 +87,18 @@ test('unknown event with non-TPS object falls through to default mapping', funct
   const result = mapAddonEvent('Unknown', { foo: 'bar' }, null)
   t.is(result.type, 'Unknown', 'falls through preserving original event name')
   t.alike(result.data, { foo: 'bar' })
+})
+
+test('token_logprobs data maps to Logprobs with the payload intact', function (t) {
+  const data = {
+    type: 'token_logprobs',
+    id: 1,
+    text: 'a',
+    logprob: -0.5,
+    topLogprobs: [{ id: 1, text: 'a', logprob: -0.5 }]
+  }
+  const result = mapAddonEvent('Output', data, null)
+  t.is(result.type, 'Logprobs')
+  t.is(result.data, data)
+  t.is(result.error, null)
 })

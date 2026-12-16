@@ -28,7 +28,7 @@ graph TB
     end
 
     subgraph "Durable"
-        FILE["cacheKey file<br/>sequence state + ledger<br/>+ newest checkpoint"]
+        FILE["cacheKey file<br/>sequence state + ledger<br/>+ checkpoints"]
     end
 
     HIST -->|render + tokenize| LEDGER
@@ -60,9 +60,8 @@ graph TB
   that part back and trims the rest to its position (see [Restoring a
   checkpoint](#restoring-a-checkpoint)).
 - The **`cacheKey` file** is the only durable artifact. On full-state models
-  it also carries the newest checkpoint after the sequence state, so a
-  conversation loaded in a new process restores it on its next turn. Older
-  checkpoints do not survive a process restart.
+  it also carries the checkpoints after the sequence state, so a
+  conversation loaded in a new process restores one on its next request.
 - With speculative decoding (`spec-type`), the **draft context's state** of
   the sequence travels with the pre-request snapshot, the checkpoints and the
   RAM tier, and is always kept in host RAM, even for a checkpoint whose target
@@ -119,9 +118,11 @@ stateDiagram-v2
     }
 ```
 
-The rule is the same with or without `cacheKey`. Without one nothing reuses
-the state, so the only visible effect is `CacheTokens`, which reports the
-tokens actually decoded.
+The rule is the same with or without `cacheKey`. A request without one is
+reconciled like a keyed one, and its state stays in memory for the prefix the
+next request shares with it (see [Starting from another
+conversation](#starting-from-another-conversation)); it is never written to a
+file.
 
 ## Reconciling the new prompt with the resident ledger
 
@@ -163,6 +164,16 @@ decodes the previous answer and the edited message again and nothing before
 them. The default keeps one, so an edit of the last user message is a cold
 prefill.
 
+A tool loop sends several requests per user turn, one per tool round, and
+each commits a checkpoint at the end of its history (after the tool result).
+When the next user message arrives, the template drops the reasoning of every
+answer in that loop, so the new prompt diverges right after the first answer's
+header: only the checkpoint at the end of the user message that started the
+loop still matches. The addon therefore keeps the newest checkpoint whose
+history ends at a user message (not a tool result) on top of the newest
+`cache_checkpoints`. The newest checkpoint still serves the next tool round
+and a regenerate.
+
 Sliding-window models (Gemma 3/4, gpt-oss, without `swa_full`) keep only the
 last `n_swa` positions in their window layers. A trim back to the shared prefix
 is refused when the cells in front of it were already evicted (the same
@@ -185,6 +196,54 @@ single-prompt and batch paths alike.
 After every divergence, checkpoints that are no longer a prefix of the new
 prompt are deleted.
 
+## Starting from another conversation
+
+A request is not limited to its own `cacheKey`'s state (encoder-decoder
+models excepted: they encode each prompt afresh), unless the load sets
+`cache_share_across_keys: 'false'` (see **Trust** below). After its prompt is
+tokenized and before it is reconciled, it starts from whichever state serves
+the longest prefix of it, cheapest first on a tie:
+
+1. its own sequence: its key's conversation, or what the previous occupant
+   left there (a conversation set aside by a key switch or evicted from the
+   slot, or a request without a key);
+2. on the batch path, the conversation parked in another free slot;
+3. the RAM tier (`cache_ram_mib`);
+4. the `cacheKey` files a request (as `cacheKey` or `baseCacheKey`) or
+   `saveCache()` named in this process, the 256 named or picked as a
+   prompt's closest match most recently, as far as 64 MiB of memory holds
+   their ledgers (no directory is scanned). A file is checked on disk when it
+   is named, before it is offered, and, with all the others, after this
+   process writes a `cacheKey` file: a changed one is read again, a deleted
+   one skipped. A request
+   its own sequence, or on the batch path another parked one, already serves
+   whole reads none of them.
+
+Any prefix longer than what its own sequence serves is used; there is no
+threshold. Memory that cannot be trimmed (full-state models, and another
+conversation's sliding window) serves only a state that is a prefix of the
+prompt, or its longest checkpoint within the shared prefix; in practice, a
+system prompt and tools primed with `prefill` serve every conversation that
+starts with them. A generating request decodes its last prompt token again
+for its logits, which full-state memory reaches only through a checkpoint, so
+on full-state models a state is ranked and cut back only up to that token: a
+state holding exactly the prompt serves it through its checkpoint, and a
+`cacheKey` file, which carries none, does not. A prompt too long for the
+context, or on the batch path one whose `n_predict` does not fit, is refused
+before any state is copied in.
+
+The source is copied and never changes: a parked slot through host memory
+(`llama_memory_seq_cp` between KV streams only queues the copy for the next
+decode), a RAM-tier entry from its bytes, a file by loading it. The copy
+then belongs to the request, which reconciles it as above and writes it only
+to its own key's file. This is llama-server's `--slot-prompt-similarity` and
+`--cache-ram`, with any shared prefix taken. A request without a key keeps its
+state in memory the same way, never written to a file. On multimodal models an
+image is one ledger entry identified by a 64-bit hash of the SHA-256 of its
+encoded bytes (llama-server compares media chunks by that SHA-256): a shared
+image is part of the shared prefix and is not encoded again. The same picture
+encoded differently, or with other metadata, is another image.
+
 **Cost.** Decoding is paid once per token, because the shared prefix is
 reused. Rendering and tokenizing are not: every cached turn renders and
 tokenizes the whole history, so that part grows with the conversation, and
@@ -194,6 +253,16 @@ a rough figure, on Qwen3-0.6B (Apple Silicon, prefill-only turns of about 27
 tokens) a turn took about 70 ms with 500 tokens of history and 180–260 ms
 with 3,200; the opt-in `KvCacheExtended.RenderCostPerTurn` test reproduces
 the measurement.
+
+**Trust.** Any conversation the model holds can seed another, and a request's
+stats (`CacheTokens`, the prompt tokens it decoded) show how much of its
+prompt was already held. Conversations that must not learn about each other,
+such as different clients of one server, need a model loaded with
+`cache_share_across_keys: 'false'`, which keeps every request to its own
+key's state: a request without a key starts cold and is reset afterwards, a
+new key starts cold, and `baseCacheKey` has no effect. A
+`cacheKey` or `baseCacheKey` file's state is loaded as written once its ledger
+matches the prompt, so the files must come from a trusted source.
 
 ## Checkpoint lifecycle (full-state and sliding-window models)
 
@@ -211,15 +280,18 @@ stateDiagram-v2
     Checkpoint --> Restored: later prompt diverges and<br/>this is the longest matching prefix
     Restored --> Checkpoint: stays in the list
     Checkpoint --> [*]: pruned, no longer a prefix<br/>of a later prompt
-    Checkpoint --> [*]: evicted, oldest first,<br/>when the list exceeds<br/>cache_checkpoints_max_bytes<br/>or cache_checkpoints
-    Checkpoint --> InFile: newest one, written with<br/>the cacheKey file
+    Checkpoint --> [*]: evicted, oldest first (newest<br/>user-turn one last), when the list<br/>exceeds cache_checkpoints_max_bytes<br/>or cache_checkpoints
+    Checkpoint --> InFile: newest and newest user-turn one,<br/>written with the cacheKey file
     InFile --> Checkpoint: conversation loaded<br/>from its file, any process
     Checkpoint --> [*]: cacheKey switched without cache_ram_mib,<br/>cleared, or loaded from its file<br/>(cache_ram_mib, parallel >= 2: kept with<br/>the conversation across requests)
     Checkpoint --> [*]: process exits
 ```
 
-Eviction checks the byte budget first, then the count. A budget that cannot
-hold `cache_checkpoints` checkpoints of the largest size the context allows is
+Eviction drops the oldest checkpoint until both the byte budget and the count
+hold. The newest checkpoint that ends at a user message is exempt from the
+count when it is older than the newest `cache_checkpoints`, so the list can
+hold one more than the count. Under the byte budget it stays only while it
+fits beside the newest checkpoint. A budget that cannot hold `cache_checkpoints` checkpoints of the largest size the context allows is
 rejected at model load with `InvalidArgument`; the addon measures that size on
 the loaded model rather than estimating it. On a sliding-window model the
 largest size is that of a full window (`n_swa` positions).
@@ -262,8 +334,9 @@ run() → render and tokenize the full history
   commit                           EOS, stop string, n_predict, or a cancel
                                    after prefill: ① is dropped, ② is appended
                                    to the checkpoints, the oldest dropped past
-                                   cache_checkpoints_max_bytes, then
-                                   cache_checkpoints
+                                   cache_checkpoints_max_bytes and
+                                   cache_checkpoints (the newest user-turn
+                                   one is kept on top)
   rollback                         cancel during prefill, decode error, context
                                    overflow: memory is restored from ①, ② is
                                    discarded. A request that diverged and
@@ -295,6 +368,10 @@ What is kept after a few turns:
 | 1 | end of `[user 1]` | end of `[user 1]` |
 | 2 | end of `[user 2]` | end of `[user 1]`, end of `[user 2]` |
 | 3 | end of `[user 3]` | end of `[user 2]`, end of `[user 3]` |
+
+The table assumes one request per turn. In a tool loop each round adds a
+checkpoint after its tool result; the end of the user message that started
+the loop is kept anyway, so the next user turn still restores it.
 
 The newest serves the next turn and a regenerate. With 2, the older one
 serves an edit of the last user message; with the default 1 that edit has no
@@ -357,12 +434,15 @@ larger models can reach hundreds of MB. Bound it
 with `cache_checkpoints_max_bytes`, or set `cache_checkpoints: 0`.
 Checkpoints live in host RAM by default
 (`cache_checkpoint_storage: memory`) or in files in `cache_checkpoint_dir`
-with `disk`. Every write of the `cacheKey` file appends the newest one after
-the sequence state, and a conversation loaded from its file starts with it,
-on both paths and after a restart. With `parallel >= 2` the scheduler also
-keeps a key's other checkpoints across a file round-trip while the process
-lives, and those replace the one from the file, which is then not read. With
-`disk` the checkpoint is copied between its file and the `cacheKey` file in
+with `disk`. Every write of the `cacheKey` file appends at most two after
+the sequence state: the newest one (next tool round or regenerate) and, when
+it is older, the newest one ending at a user message (next user turn). The
+file is therefore at most one checkpoint larger than with a single one,
+whatever `cache_checkpoints` is. A conversation loaded from its file starts
+with them, on both paths and after a restart. With `parallel >= 2` the
+scheduler also keeps a key's other checkpoints across a file round-trip while
+the process lives, and those replace the ones from the file, which are then
+not read. With `disk` each checkpoint is copied between its file and the `cacheKey` file in
 1 MiB chunks, never held whole in memory.
 
 ## The `cacheKey` file
@@ -386,8 +466,8 @@ stateDiagram-v2
     Resident --> Resident: rolled-back request<br/>(file untouched)
 ```
 
-Loading a file restores the sequence state and the ledger, and the newest
-checkpoint when the file carries one. With `parallel >= 2` the scheduler
+Loading a file restores the sequence state and the ledger, and the
+checkpoints the file carries (the newest, and the newest user-turn one). With `parallel >= 2` the scheduler
 instead hands the new slot the checkpoints the previous request on the same
 `cacheKey` left behind, when it still has them. Each checkpoint is checked
 against the loaded ledger before use. After a restart a full-state model
@@ -415,7 +495,7 @@ The file is a standard llama.cpp sequence-state file
 | llama.cpp header | magic, format version, number of tokens that follow |
 | ledger, stored as the token list | `QLDG` marker, ledger version, `nPast`, KV-cell count, entry count, a checksum over the entries, one reserved word; then five words per entry: kind (text token or media span), identity (the token id, or a hash of the media) in two words, positions, KV cells |
 | sequence state | the sequence's complete memory: every KV cell, and the recurrent state on hybrid and recurrent models (on DeepSeek V4: the sliding window, the compressed rows and the compressor states) |
-| checkpoint section (full-state models with a checkpoint) | `QCKP` marker, section version, checkpoint count (1); the newest checkpoint's `nPast`, its ledger in the format above (which gives its KV-cell count), its partial state and a hash of that state; a checksum over everything but the state bytes |
+| checkpoint section (full-state models with a checkpoint) | `QCKP` marker, section version, checkpoint count (at most 2: the newest, and the newest user-turn one when older); per checkpoint, oldest first: its `nPast`, a flags word (version 2: whether it ends at a user message), its ledger in the format above (which gives its KV-cell count), its partial state and a hash of that state; a checksum over everything but the state bytes |
 
 The state is always written in full; the checkpoint after it holds only the
 partial state, as in memory. `llama_state_seq_load_file` stops reading at the
@@ -486,14 +566,15 @@ One conversation is active at a time, in the context's sequence 0.
    with, based on the request's `cacheKey`:
    - **same key**: nothing is written; the conversation continues in memory;
    - **another key**, or **no key**: the conversation is set aside before the
-     request is served (with no key, it is then cleared). Setting aside goes
-     through these checks in order:
+     request is served. Its memory stays in sequence 0, so a request whose
+     key has no state of its own, or that has no key, starts from the prefix
+     it shares with it. Setting aside goes through these checks in order:
      1. it was loaded from, or written to, its file and that file (or its
         directory) is now missing or empty: the caller deleted it, so it is
         dropped and nothing is written;
      2. nothing is committed in it (its only request rolled back): dropped;
      3. the RAM tier is on: it moves to RAM, and nothing is written yet;
-     4. it is ephemeral: dropped;
+     4. it is ephemeral: not written;
      5. no request ran on it since its file was last written or loaded, and
         the file is still there: the file is current, so nothing is written;
      6. otherwise its file is written.
@@ -511,8 +592,10 @@ Each of the `parallel` sequences ("slots") holds at most one conversation.
 1. **A request finishes.** Nothing is written. A committed request with a
    `cacheKey` leaves its state in the slot ("resident") for the next request
    on that key, marked as having turns its file does not hold, with the
-   time it was last used and the request's `ephemeral` flag. Requests without
-   a `cacheKey`, and requests that rolled back, leave nothing: their slot is
+   time it was last used and the request's `ephemeral` flag. A request
+   without a `cacheKey` (encoder-decoder models excepted) parks its state
+   anonymously: kept for the prefix later requests share with it, ephemeral,
+   never written. Requests that rolled back leave nothing: their slot is
    cleared.
 2. **A request picks a slot**: the free slot already holding its key's
    conversation (nothing is read); otherwise an empty slot, filled from the RAM
@@ -524,12 +607,16 @@ Each of the `parallel` sequences ("slots") holds at most one conversation.
    2. the RAM tier is on: its state is copied to RAM with its ledger,
       checkpoints, unsaved-turns mark and `ephemeral` flag, and nothing is
       written yet (unless the copy is larger than the whole RAM budget, which
-      falls through to the next check);
+      falls through to the next check). A state without a key goes in only
+      where it fits beside the keyed ones, and is the first to leave when a
+      keyed one needs the room;
    3. it has unsaved turns and is not ephemeral: its file is written;
       otherwise it is dropped.
 
-   Then the slot is cleared. If it did not go to RAM, its checkpoints are kept
-   in memory per `cacheKey` for its next load.
+   Then the slot is cleared, except when it was taken for a new request: its
+   cells then stay for the prefix that request shares with them. If it did not
+   go to RAM, its checkpoints are kept in memory per `cacheKey` for its next
+   load.
 4. **The RAM tier is full.** To fit a new entry, the oldest entries are
    removed; each one with unsaved turns that is not ephemeral is written to
    its file first.
@@ -603,6 +690,10 @@ stateDiagram-v2
 - Every source is validated like a file load before it is used: the ledger
   must match the memory it describes, or the state is dropped and the next
   source is tried.
+- A request whose key has no state, or no key, may start from a copy of
+  another slot's parked conversation (see [Starting from another
+  conversation](#starting-from-another-conversation)); the parked one stays
+  as it is.
 - The batch entry wipe of stale single-prompt state skips resident
   conversations. A direct C++ call to the internal single-prompt context
   (not reachable from `run()` on a parallel model) first evicts whatever is
@@ -616,12 +707,13 @@ stateDiagram-v2
 | `ephemeral` | `runOptions` | Never write this conversation automatically: drop it instead. |
 | `saveCache(cacheKey)` | model method | Write the conversation kept for the key now (see above). |
 | `prefill` | `runOptions` | Warm the cache without generating; commits as soon as prefill completes. Needs a `cacheKey` on `parallel >= 2`. |
-| `cache_checkpoints` | load config | Checkpoints kept per sequence (default 1: the last request's end-of-history checkpoint; 2 also serves an edit of the last user message; 0 disables them and their capture). Full-state and sliding-window models only. |
+| `cache_checkpoints` | load config | Checkpoints kept per sequence (default 1: the last request's end-of-history checkpoint; 2 also serves an edit of the last user message; 0 disables them and their capture). The newest one ending at a user message is kept on top of them, so a tool loop does not evict the checkpoint the next user turn needs. Full-state and sliding-window models only. |
 | `cache_checkpoints_max_bytes` | load config | Byte budget for those checkpoints, enforced before the count; fails the load early if too small. |
 | `cache_checkpoint_storage` | load config | `memory` (host RAM, default) or `disk` (files in `cache_checkpoint_dir`) for snapshots and checkpoints. |
 | `cache_checkpoint_dir` | load config | Required with `disk`, refused without it: where checkpoint files go, inside a private directory created in it (0700; on Windows, the directory itself). |
 | `parallel` | load config | With `>= 2` each request runs in its own slot; a committed keyed conversation stays resident in it for the next request on its `cacheKey` (see above). |
 | `cache_ram_mib` | load config | Host-RAM budget for conversations that are not running: switched away on the single-prompt path, or evicted from their batch slot. Write-back: files are written on budget eviction, `saveCache()`, reload or unload (default 0, off). |
+| `cache_share_across_keys` | load config | `'false'` keeps every request to its own key's state (see [Starting from another conversation](#starting-from-another-conversation)); default `'true'`. |
 
 ## Where each thing lives, at a glance
 

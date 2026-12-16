@@ -10,17 +10,17 @@ import {
   generateShortHash,
   detectShardedModel,
   parsePatternBasedShardUrl,
-  extractTensorsFromShards,
   calculatePercentage,
   isArchiveUrl,
+  assertArchiveSupported,
   sanitizePathComponent,
   extractAndValidateShardedArchive,
-  validateShardedModelCache,
-  checkAllShardsExist,
+  isShardedExtractionComplete,
   generateShardFilenames,
   hasValidGGUFHeader
 } from '@/utils/index'
-import { safeFetch } from '@/handlers/load-model/safe-fetch'
+import { safeFetch, type SafeFetchResponse } from '@/handlers/load-model/safe-fetch'
+import { completeMarkerPath } from '@/utils/cache/paths'
 import {
   shouldEnforceSecureTransport,
   verifyHttpModelFile
@@ -33,6 +33,11 @@ import {
   applyJoinedDownloadStats
 } from '@/handlers/load-model/download-manager'
 import {
+  acquireDownloadLock,
+  partialDownloadPath,
+  publishDownload
+} from '@/handlers/load-model/download-lock'
+import {
   ChecksumUnavailableError,
   ChecksumValidationFailedError,
   DownloadCancelledError,
@@ -43,6 +48,8 @@ import {
   ResponseBodyNotReadableError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { joinWithinBase } from '@/utils/path-security'
+import { verifyFile } from '@/utils/checksum'
 import type { DownloadHooks, DownloadSecurityOptions } from '@/handlers/load-model/types'
 
 const logger = getEngineLogger()
@@ -87,12 +94,36 @@ function extractFilenameFromUrl(url: string): string {
   return sanitizePathComponent(cleanFilename)
 }
 
+// The marker holds the size of a verified download. Offline it is the only proof
+// a non-GGUF file (a whisper.cpp .bin, say) is whole.
+async function markDownloadComplete(modelPath: string, size: number): Promise<void> {
+  if (size <= 0) return
+  try {
+    await fsPromises.writeFile(completeMarkerPath(modelPath), String(size))
+  } catch (error) {
+    logger.warn('Failed to write download complete marker', { path: modelPath, error })
+  }
+}
+
+async function isMarkedComplete(modelPath: string, size: number): Promise<boolean> {
+  if (size <= 0) return false
+  try {
+    const marker = await fsPromises.readFile(completeMarkerPath(modelPath), 'utf8')
+    return String(marker).trim() === String(size)
+  } catch {
+    return false
+  }
+}
+
 // A cache hit is served after a freshness check only — size against the server,
-// or a GGUF-header check when offline — and is not re-hashed (that would cost a
+// or, offline, a complete marker or GGUF header — and is not re-hashed (that would cost a
 // full-file SHA-256 on every load). Verification happens at download time, so a
 // cache entry from before this shipped, or one written down the warn-and-proceed
 // path, is served as-is: tightening requireHttpChecksum does not retroactively
 // verify the cache — clear it to force a fresh, verified download.
+//
+// Downloads land here only once verified (see `publishDownload`), but a partial
+// an older SDK wrote in place can still pass the offline header check.
 async function validateCachedFile(
   modelPath: string,
   url: string,
@@ -101,7 +132,12 @@ async function validateCachedFile(
 ): Promise<string | null> {
   try {
     await fsPromises.access(modelPath)
+  } catch {
+    await assertPartialCanResume(modelPath, url, requireSecureTransport, signal)
+    return null
+  }
 
+  try {
     const localStats = await fsPromises.stat(modelPath)
     const localSize = localStats.size
 
@@ -116,13 +152,19 @@ async function validateCachedFile(
         ...(signal && { signal })
       })
       response.body.resume()
-      expectedSize = parseInt(String(response.headers['content-length'] ?? '0') || '0')
+      const ok = response.status >= 200 && response.status <= 299
+      expectedSize = ok ? parseInt(String(response.headers['content-length'] ?? '0') || '0') : 0
     } catch (headError) {
       // A refused insecure Hugging Face hop is terminal, not an offline fallback.
       if (headError instanceof InsecureModelSourceError) throw headError
       logger.warn(
         `⚠️ HEAD request failed: ${headError instanceof Error ? headError.message : String(headError)}`
       )
+      if (await isMarkedComplete(modelPath, localSize)) {
+        logger.info(`✅ Offline - download marked complete, using cached file: ${modelPath}`)
+        return modelPath
+      }
+
       logger.info(`📴 Falling back to GGUF header validation...`)
 
       const hasValidHeader = await hasValidGGUFHeader(modelPath)
@@ -142,6 +184,12 @@ async function validateCachedFile(
       return null
     }
 
+    // Without a size from the server an empty file would match, so let the Range request decide.
+    if (!Number.isSafeInteger(expectedSize) || expectedSize <= 0) {
+      logger.info(`📥 Server gave no size for the cached file. Checking it with a Range request...`)
+      return null
+    }
+
     if (localSize !== expectedSize) {
       logger.info(
         `📥 Cached file size mismatch. Expected: ${expectedSize}, Found: ${localSize}. Re-downloading...`
@@ -149,6 +197,10 @@ async function validateCachedFile(
       return null
     }
 
+    // Also marks files cached before the marker existed, so they load offline next time.
+    if (!(await isMarkedComplete(modelPath, localSize))) {
+      await markDownloadComplete(modelPath, localSize)
+    }
     logger.info(`✅ Using cached HTTP model: ${modelPath}`)
     return modelPath
   } catch (error) {
@@ -161,8 +213,70 @@ async function validateCachedFile(
   }
 }
 
+// Only the `.part` of an interrupted download is on disk. Resuming it needs the
+// network, so offline this fails as an offline partial instead of retrying.
+async function assertPartialCanResume(
+  modelPath: string,
+  url: string,
+  requireSecureTransport: boolean,
+  signal?: AbortSignal
+): Promise<void> {
+  const partialSize = await fsPromises.stat(partialDownloadPath(modelPath)).then(
+    (stats) => stats.size,
+    () => 0
+  )
+  if (partialSize === 0) return
+  try {
+    const response = await safeFetch(url, {
+      method: 'HEAD',
+      timeoutMs: getConfig().httpConnectionTimeoutMs ?? DEFAULT_HTTP_CONNECTION_TIMEOUT_MS,
+      enforceSecureTransport: shouldEnforceSecureTransport(url, requireSecureTransport),
+      ...(signal && { signal })
+    })
+    response.body.resume()
+  } catch (error) {
+    if (signal?.aborted || error instanceof InsecureModelSourceError) throw error
+    logger.error(
+      `❌ Offline with partial download (${partialSize} bytes). Cannot resume without network.`
+    )
+    throw new PartialDownloadOfflineError(url, partialSize)
+  }
+}
+
 interface HttpDownloadMeta {
   hubSha256?: string | undefined
+  // The size the server announced, when it did.
+  totalBytes?: number | undefined
+}
+
+/**
+ * Whether a transfer that ended without an error is short of its total. Only a
+ * 206 can: it ends at the end of its range, which may stop short of its
+ * Content-Range total. A cut 200 errors instead, natively and in a browser,
+ * where fetch() may also decode a body so its Content-Length does not count it.
+ */
+export function transferEndedEarly(
+  response: Pick<SafeFetchResponse, 'status'>,
+  totalBytes: number,
+  downloadedBytes: number
+): boolean {
+  return response.status === 206 && totalBytes > 0 && downloadedBytes !== totalBytes
+}
+
+/** The start and total of a `bytes <start>-<end>/<total>` Content-Range. */
+export function parseContentRange(
+  header: string | string[] | number | undefined
+): { start: number; total: number } | null {
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(String(header ?? '').trim())
+  if (!match) return null
+  const [start, end, total] = [match[1]!, match[2]!, match[3]!].map(Number) as [
+    number,
+    number,
+    number
+  ]
+  // An impossible range proves nothing about where the file ends.
+  if (![start, end, total].every(Number.isSafeInteger) || start > end || end >= total) return null
+  return { start, total }
 }
 
 async function performHttpDownload(
@@ -237,6 +351,11 @@ async function performHttpDownload(
     if (response.status === 416 && startOffset > 0) {
       response.body.destroy()
       logger.info(`✅ File already completely downloaded`)
+      // A partial longer than the file also gets a 416, so only trust a size the server confirms.
+      const unsatisfied = /^bytes \*\/(\d+)$/.exec(String(response.headers['content-range'] ?? ''))
+      if (unsatisfied?.[1] !== undefined && parseInt(unsatisfied[1]) === startOffset) {
+        meta.totalBytes = startOffset
+      }
       // Send 100% progress for already complete file
       if (progressCallback) {
         progressCallback({
@@ -272,28 +391,41 @@ async function performHttpDownload(
       : String(response.headers['content-length'])
 
   if (response.status === 206) {
-    // For resumed downloads, parse Content-Range header
-    const contentRange =
-      response.headers['content-range'] === undefined
-        ? null
-        : String(response.headers['content-range'])
-    if (contentRange) {
-      const match = contentRange.match(/bytes \d+-\d+\/(\d+)/)
-      if (match && match[1]) {
-        totalBytes = parseInt(match[1])
+    // Appending is safe only when the range starts where the partial ends and
+    // names the file's size. A browser hides Content-Range across origins unless
+    // the server exposes it; without it, a short range could be published as
+    // the whole file. Start again from the first byte instead.
+    const range = parseContentRange(response.headers['content-range'])
+    if (!range || range.start !== startOffset) {
+      response.body.destroy()
+      if (startOffset === 0) {
+        throw new HTTPError(response.status, 'Partial response to a request for the whole file')
       }
+      logger.warn(`⚠️ Cannot verify the resumed range, starting fresh download`)
+      await fsPromises.unlink(modelPath)
+      return performHttpDownload(
+        url,
+        modelPath,
+        downloadKey,
+        requireSecureTransport,
+        progressCallback,
+        signal
+      )
     }
+    totalBytes = range.total
   } else {
     // For fresh downloads
     totalBytes = contentLength ? parseInt(contentLength) : 0
   }
 
   logger.info(`📏 Total size: ${totalBytes} bytes (${(totalBytes / 1024 / 1024).toFixed(2)} MB)`)
+  if (totalBytes > 0) meta.totalBytes = totalBytes
 
   // Create write stream (append if resuming)
   const writeStreamOptions =
     startOffset > 0 && response.status === 206 ? { flags: 'a' as const } : {}
   const writeStream = fs.createWriteStream(modelPath, writeStreamOptions)
+  const writeStreamClosed = new Promise<void>((resolve) => writeStream.once('close', resolve))
 
   // Get the response body
   const body = response.body
@@ -385,9 +517,17 @@ async function performHttpDownload(
       throw new ResponseBodyNotReadableError()
     }
   } catch (error) {
+    // Let an in-flight write land before the caller can release its lock.
     writeStream.destroy()
+    await writeStreamClosed
     logger.error('Error during download:', error instanceof Error ? error.message : String(error))
     throw error instanceof Error ? error : new Error(String(error))
+  }
+
+  if (transferEndedEarly(response, totalBytes, downloadedBytes)) {
+    throw new Error(
+      `HTTP transfer ended early: expected ${totalBytes} bytes, received ${downloadedBytes}`
+    )
   }
 
   return meta
@@ -399,6 +539,9 @@ const LIFECYCLE_WAIT_POLL_MS = 200
 const LIFECYCLE_WAIT_MAX_MS = 5 * 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+// A browser reports full storage as a QuotaExceededError DOMException.
+const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
 
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
@@ -424,6 +567,8 @@ export function isResumableTransferError(error: unknown): boolean {
     return false
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
+  // Full storage stays full; a retry would only download again.
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
   return error instanceof Error
 }
 
@@ -506,15 +651,86 @@ async function performHttpDownloadWithResume(
   }
 }
 
+/** Download to the partial path, resuming it, then verify and publish. Callers hold the lock. */
+async function downloadVerifyAndPublish(
+  url: string,
+  finalPath: string,
+  downloadKey: string,
+  requireSecureTransport: boolean,
+  requireChecksum: boolean,
+  progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
+  signal: AbortSignal,
+  hooks?: DownloadHooks,
+  appChecksum?: string
+): Promise<void> {
+  const partialPath = partialDownloadPath(finalPath)
+  await fsPromises.unlink(completeMarkerPath(finalPath)).catch(() => {})
+  const meta = await performHttpDownloadWithResume(
+    url,
+    partialPath,
+    downloadKey,
+    requireSecureTransport,
+    progressCallback,
+    signal
+  )
+  await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks, appChecksum)
+  // Unchecked sources can end early without an error, so the size must match too.
+  const { size } = await fsPromises.stat(partialPath)
+  await publishDownload(finalPath)
+  if (size === meta.totalBytes) await markDownloadComplete(finalPath, size)
+}
+
+export interface HttpFileDownloadOptions {
+  url: string
+  finalPath: string
+  downloadKey: string
+  expectedSize: number
+  expectedChecksum: string
+  progressCallback?: ((progress: ModelProgressUpdate) => void) | undefined
+  signal?: AbortSignal | undefined
+  hooks?: DownloadHooks | undefined
+}
+
+/** Download one known file through the normal resumable HTTP path, then publish it. */
+export async function downloadHttpFileToPath(options: HttpFileDownloadOptions): Promise<void> {
+  const partialPath = partialDownloadPath(options.finalPath)
+  await performHttpDownloadWithResume(
+    options.url,
+    partialPath,
+    options.downloadKey,
+    true,
+    options.progressCallback,
+    options.signal
+  )
+
+  const size = (await fsPromises.stat(partialPath)).size
+  if (options.expectedSize > 0 && size !== options.expectedSize) {
+    if (size > options.expectedSize) await fsPromises.unlink(partialPath).catch(() => {})
+    throw new Error(
+      `Downloaded file size mismatch: expected ${options.expectedSize} bytes, received ${size}`
+    )
+  }
+
+  try {
+    await verifyFile(partialPath, options.expectedChecksum, options.url, options.hooks)
+  } catch (error) {
+    await fsPromises.unlink(partialPath).catch(() => {})
+    throw error
+  }
+  await publishDownload(options.finalPath)
+}
+
 export async function downloadModelFromHttp(
   url: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   hooks?: DownloadHooks,
-  security?: DownloadSecurityOptions
+  security?: DownloadSecurityOptions,
+  appChecksum?: string
 ) {
   const filename = extractFilenameFromUrl(url)
 
   if (isArchiveUrl(url)) {
+    assertArchiveSupported(url)
     return downloadShardedModelFromArchive(url, progressCallback, hooks, security)
   }
 
@@ -534,6 +750,7 @@ export async function downloadModelFromHttp(
   const result = startOrJoinDownload(
     downloadKey,
     async (ctx) => {
+      await using _downloadLock = await acquireDownloadLock(downloadKey, ctx.signal)
       try {
         // Check if already cached
         const cached = await validateCachedFile(modelPath, url, requireSecureTransport, ctx.signal)
@@ -561,16 +778,17 @@ export async function downloadModelFromHttp(
         // Download the file
         hooks?.markCacheMiss?.()
         ctx.setCacheHit(false)
-        const meta = await performHttpDownloadWithResume(
+        await downloadVerifyAndPublish(
           url,
           modelPath,
           downloadKey,
           requireSecureTransport,
+          requireChecksum,
           ctx.broadcastProgress,
-          ctx.signal
+          ctx.signal,
+          hooks,
+          appChecksum
         )
-
-        await verifyHttpModelFile(url, modelPath, meta.hubSha256, requireChecksum, hooks)
 
         try {
           const stats = await fsPromises.stat(modelPath)
@@ -599,12 +817,13 @@ export async function downloadModelFromHttp(
         if (error instanceof DownloadCancelledError) {
           if (ctx.shouldClearCache()) {
             logger.info('🗑️ Clearing cache - deleting partial file')
+            const partialPath = partialDownloadPath(modelPath)
             try {
-              await fsPromises.unlink(modelPath)
-              logger.info(`✅ Deleted partial file: ${modelPath}`)
+              await fsPromises.unlink(partialPath)
+              logger.info(`✅ Deleted partial file: ${partialPath}`)
             } catch (error) {
               logger.debug('Failed to delete partial file during cleanup', {
-                path: modelPath,
+                path: partialPath,
                 error
               })
             }
@@ -635,20 +854,24 @@ async function downloadShardedModelFromHttp(
   const connectionTimeout = config.httpConnectionTimeoutMs ?? DEFAULT_HTTP_CONNECTION_TIMEOUT_MS
   const { requireChecksum, requireSecureTransport } = resolveDownloadSecurity(security)
   const { shardUrls: shardInfos, cacheKey } = parsePatternBasedShardUrl(shardUrl)
+  const shardDir = getShardedModelCacheDir(cacheKey)
+  // Shard names come from the URL, so each must stay inside the shard directory.
+  const shardPaths = shardInfos.map((shard) => joinWithinBase(shardDir, shard.filename))
   const downloadKey = `http-sharded:${cacheKey}`
   hooks?.onDownloadKey?.(downloadKey)
 
   logger.info(`📥 HTTP sharded download: ${shardInfos.length} shards detected from ${shardUrl}`)
 
-  const shardDir = getShardedModelCacheDir(cacheKey)
-
   const result = startOrJoinDownload(
     downloadKey,
     async (ctx) => {
+      await using _downloadLock = await acquireDownloadLock(downloadKey, ctx.signal)
       try {
+        // The previous holder may have cleared the cache while this one waited.
+        await fsPromises.mkdir(shardDir, { recursive: true })
         const shardStates: ShardDownloadState[] = await Promise.all(
           shardInfos.map(async (shard, index) => {
-            const shardPath = path.join(shardDir, shard.filename)
+            const shardPath = shardPaths[index]!
             let expectedSize = 0
 
             try {
@@ -736,9 +959,7 @@ async function downloadShardedModelFromHttp(
 
         logger.info(`✅ All ${shardInfos.length} shards downloaded successfully`)
 
-        await extractTensorsFromShards(shardDir, shardInfos[0]!.filename)
-
-        return path.join(shardDir, shardInfos[0]!.filename)
+        return shardPaths[0]!
       } catch (error) {
         logger.error(
           '❌ Error during sharded download:',
@@ -790,6 +1011,7 @@ async function downloadShardedModelFromArchive(
   const result = startOrJoinDownload(
     downloadKey,
     async (ctx) => {
+      await using _downloadLock = await acquireDownloadLock(downloadKey, ctx.signal)
       try {
         await fsPromises.mkdir(extractDir, { recursive: true })
 
@@ -799,59 +1021,29 @@ async function downloadShardedModelFromArchive(
         if (!shardedFile) {
           hooks?.markCacheMiss?.()
           ctx.setCacheHit(false)
-          return downloadAndExtractArchive()
+          return await downloadAndExtractArchive()
         }
 
         const shardFilename = String(shardedFile)
-        const allShardsExist = await checkAllShardsExist(extractDir, shardFilename)
-
-        if (!allShardsExist) {
-          logger.warn(`⚠️ Incomplete shards found, re-downloading archive`)
+        if (!(await isShardedExtractionComplete(extractDir, shardFilename))) {
+          logger.warn(`⚠️ Incomplete extraction found, re-downloading archive`)
           hooks?.markCacheMiss?.()
           ctx.setCacheHit(false)
-          return downloadAndExtractArchive()
+          return await downloadAndExtractArchive()
         }
 
         const shardFilenames = generateShardFilenames(shardFilename)
-        const firstShard = path.join(extractDir, shardFilenames[0]!)
-        const isComplete = await validateShardedModelCache(extractDir, shardFilename)
-
-        if (isComplete) {
-          logger.info(`✅ Archive already extracted: ${extractDir}`)
-          hooks?.markCacheHit?.()
-          ctx.setCacheHit(true)
-          ctx.broadcastProgress({
-            type: 'modelProgress',
-            downloaded: 1,
-            total: 1,
-            percentage: 100,
-            downloadKey
-          })
-          return firstShard
-        }
-
-        logger.info(`📝 All shards present but tensors.txt missing, extracting tensors...`)
-        try {
-          await extractTensorsFromShards(extractDir, shardFilename)
-          logger.info(`✅ Tensors extracted successfully`)
-          hooks?.markCacheHit?.()
-          ctx.setCacheHit(true)
-          ctx.broadcastProgress({
-            type: 'modelProgress',
-            downloaded: 1,
-            total: 1,
-            percentage: 100,
-            downloadKey
-          })
-          return firstShard
-        } catch (error) {
-          logger.warn(`Failed to extract tensors, will re-download archive`, {
-            error
-          })
-          hooks?.markCacheMiss?.()
-          ctx.setCacheHit(false)
-          return downloadAndExtractArchive()
-        }
+        logger.info(`✅ Archive already extracted: ${extractDir}`)
+        hooks?.markCacheHit?.()
+        ctx.setCacheHit(true)
+        ctx.broadcastProgress({
+          type: 'modelProgress',
+          downloaded: 1,
+          total: 1,
+          percentage: 100,
+          downloadKey
+        })
+        return path.join(extractDir, shardFilenames[0]!)
       } catch (error) {
         logger.error('❌ Error downloading/extracting archive:', error)
 
@@ -877,18 +1069,18 @@ async function downloadShardedModelFromArchive(
       }
 
       async function downloadAndExtractArchive() {
-        const meta = await performHttpDownloadWithResume(
+        // Verify the downloaded archive before extraction so tampered bytes
+        // never reach the extractor.
+        await downloadVerifyAndPublish(
           archiveUrl,
           archivePath,
           downloadKey,
           requireSecureTransport,
+          requireChecksum,
           ctx.broadcastProgress,
-          ctx.signal
+          ctx.signal,
+          hooks
         )
-
-        // Verify the downloaded archive before extraction so tampered bytes
-        // never reach the extractor.
-        await verifyHttpModelFile(archiveUrl, archivePath, meta.hubSha256, requireChecksum, hooks)
 
         logger.info(`✅ Archive downloaded, extracting to: ${extractDir}`)
 
@@ -932,9 +1124,20 @@ async function downloadShardsWithConcurrency(
 ) {
   const queue = [...shardsToDownload]
   const inFlight = new Set<Promise<void>>()
+  // A failed or cancelled shard stops the rest, and all settle before this
+  // returns, so nothing writes after the caller releases its lock.
+  const shardsController = new AbortController()
+  const stopShards = () => shardsController.abort(undefined)
+  signal.addEventListener('abort', stopShards, { once: true })
+  const stopAndSettle = async () => {
+    stopShards()
+    signal.removeEventListener('abort', stopShards)
+    await Promise.allSettled([...inFlight])
+  }
 
   while (queue.length > 0 || inFlight.size > 0) {
     if (signal.aborted) {
+      await stopAndSettle()
       throw new DownloadCancelledError()
     }
 
@@ -944,11 +1147,12 @@ async function downloadShardsWithConcurrency(
       const downloadPromise = (async () => {
         logger.info(`📥 Downloading shard ${state.index + 1}: ${state.shard.filename}`)
 
-        const meta = await performHttpDownloadWithResume(
+        await downloadVerifyAndPublish(
           state.shard.url,
           state.shardPath,
           downloadKey,
           requireSecureTransport,
+          requireChecksum,
           (progress) => {
             state.downloadedBytes = progress.downloaded
 
@@ -972,14 +1176,7 @@ async function downloadShardsWithConcurrency(
               })
             }
           },
-          signal
-        )
-
-        await verifyHttpModelFile(
-          state.shard.url,
-          state.shardPath,
-          meta.hubSha256,
-          requireChecksum,
+          shardsController.signal,
           hooks
         )
 
@@ -992,9 +1189,15 @@ async function downloadShardsWithConcurrency(
     }
 
     if (inFlight.size > 0) {
-      await Promise.race(inFlight)
+      try {
+        await Promise.race(inFlight)
+      } catch (error) {
+        await stopAndSettle()
+        throw error
+      }
     }
   }
+  signal.removeEventListener('abort', stopShards)
 
   // Mark all downloaded shards as complete
   for (const state of shardsToDownload) {

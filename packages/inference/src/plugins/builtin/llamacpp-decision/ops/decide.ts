@@ -1,7 +1,13 @@
+import type Buffer from 'bare-buffer'
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import { getModel } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext } from '@/runtime/request-context'
 import { generateRandomRequestId } from '@/runtime/request-id'
-import { InferenceCancelledError, InvalidResponseError } from '@/errors/index'
+import {
+  InferenceCancelledError,
+  InvalidResponseError,
+  RequestValidationFailedError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { nowMs } from '@/profiling/index'
 import { attachModelExecutionMs } from '@/profiling/model-execution'
@@ -10,24 +16,38 @@ import {
   transformDecisionRequest,
   transformDecisionResult
 } from '@/plugins/builtin/llamacpp-decision/helpers'
-import type { LayaDecisions } from '@qvac/embed-llamacpp'
+import type { DecisionEngine } from '@qvac/decision-ggml'
 
-export async function decide(request: DecideRequest) {
-  const { modelId, requestId } = request
+// The addon's `DECISION_INVALID_REQUEST`, matched by value so this op does not
+// load the native addon.
+const DECISION_INVALID_REQUEST = 'DECISION_INVALID_REQUEST'
+
+function isRejectedRequest(error: unknown): error is Error {
+  return error instanceof Error && (error as { code?: unknown }).code === DECISION_INVALID_REQUEST
+}
+
+export async function decide(
+  request: DecideRequest,
+  _inputStream?: AsyncIterable<Buffer>,
+  context?: PluginHandlerContext
+) {
+  const { modelId, requestId, sessionId } = request
   const nativeRequest = transformDecisionRequest(request)
   await using ctx = await getRequestRegistry().begin({
     requestId: requestId ?? generateRandomRequestId(),
+    sessionId,
+    ...requestParent(context),
     kind: 'decision',
     modelId
   })
   const requestLogger = withRequestContext(getEngineLogger(), ctx)
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
-  const model = getModel(modelId) as unknown as LayaDecisions
+  const model = getModel(modelId) as unknown as DecisionEngine
   let cancelPromise: Promise<void> | undefined
   const onAbort = () => {
     cancelPromise ??= model.cancel().catch((error: unknown) => {
       requestLogger.warn(
-        `Laya cancel failed: ${error instanceof Error ? error.message : String(error)}`
+        `Decision cancel failed: ${error instanceof Error ? error.message : String(error)}`
       )
     })
   }
@@ -66,6 +86,7 @@ export async function decide(request: DecideRequest) {
   } catch (error) {
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
     ctx.state = 'failed'
+    if (isRejectedRequest(error)) throw new RequestValidationFailedError(error.message, error)
     throw error
   }
 }

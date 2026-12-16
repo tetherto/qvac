@@ -1,3 +1,5 @@
+import { EmbeddingGemma2Executor } from '../shared/executors/embeddinggemma2-executor.js'
+import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
 import { MobileSpeakerAwareExecutor } from './executors/speaker-aware-executor.js'
@@ -12,6 +14,7 @@ import { resolveBundledAssetUri } from './asset-uri.js'
 import { BatchCompletionExecutor } from '../shared/executors/batch-completion-executor.js'
 import { ModelLoadingExecutor } from '../shared/executors/model-loading-executor.js'
 import { CompletionExecutor } from '../shared/executors/completion-executor.js'
+import { CalcTokensExecutor } from '../shared/executors/calc-tokens-executor.js'
 import { EmbeddingExecutor } from '../shared/executors/embedding-executor.js'
 import { ToolsExecutor } from '../shared/executors/tools-executor.js'
 import { DeferredToolsExecutor } from '../shared/executors/deferred-tools-executor.js'
@@ -26,6 +29,7 @@ import { ModelInfoExecutor } from '../shared/executors/model-info-executor.js'
 import { ModelFitExecutor } from '../shared/executors/model-fit-executor.js'
 import { WrongModelExecutor } from '../shared/executors/wrong-model-executor.js'
 import { ErrorExecutor } from '../shared/executors/error-executor.js'
+import { PathTraversalExecutor } from '../shared/executors/path-traversal-executor.js'
 import { MobileTranscriptionExecutor } from './executors/transcription-executor.js'
 import { MobileTranscribeStreamEventsExecutor } from './executors/transcribe-stream-events-executor.js'
 import { MobileParakeetStreamExecutor } from './executors/parakeet-stream-executor.js'
@@ -34,16 +38,17 @@ import { MobileVisionExecutor } from './executors/vision-executor.js'
 import { MobileOcrExecutor } from './executors/ocr-executor.js'
 import { VlaExecutor } from '../shared/executors/vla-executor.js'
 import { MobileClassificationExecutor } from './executors/classification-executor.js'
-import { MobileRagExecutor } from './executors/rag-executor.js'
 import { VectorIndexExecutor } from '../shared/executors/vector-index-executor.js'
 import { MobileConfigReloadExecutor } from './executors/config-reload-executor.js'
 import { MobileTtsExecutor } from './executors/tts-executor.js'
 import { DownloadExecutor } from '../shared/executors/download-executor.js'
 import { MobileDownloadResilienceExecutor } from './executors/download-resilience-executor.js'
 import { LifecycleExecutor } from '../shared/executors/lifecycle-executor.js'
+import { ReadinessExecutor } from '../shared/executors/readiness-executor.js'
 import { SystemResourcesExecutor } from '../shared/executors/system-resources-executor.js'
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { MobileCancellationExecutor } from './executors/cancellation-executor.js'
+import { SessionExecutor } from '../shared/executors/session-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -64,26 +69,13 @@ async function resolveTableAsset(kind: string, file: string): Promise<string> {
   return await resolveBundledAssetUri(assetModule)
 }
 
-/**
- * Every `$packageAsset` the table names, written out statically. Metro resolves
- * `require` while it bundles, so a template literal fails the whole build.
- */
-const PACKAGE_ASSETS: Record<string, number> = {
-  // @ts-ignore - Metro turns the bundled data file into an asset module.
-  '@qvac/classification-ggml/weights/mobilenetv3_3class_v3_fp16.gguf': require('../../../../node_modules/@qvac/classification-ggml/weights/mobilenetv3_3class_v3_fp16.gguf')
-}
-
-/** A data file inside an installed package, as a bundled-asset URI. */
-async function resolveTablePackageAsset(pkg: string, file: string): Promise<string> {
-  const assetModule = PACKAGE_ASSETS[`${pkg}/${file}`]
-  if (assetModule === undefined) {
-    throw new Error(
-      `package asset not bundled on mobile: ${pkg}/${file} -- ` +
-        'add it to PACKAGE_ASSETS in runners/js/mobile/consumer.ts'
-    )
-  }
-  return await resolveBundledAssetUri(assetModule)
-}
+// The SDK places llm and embedding loads on the CPU on Pixel phones (`BUILTIN_DEVICE_PATTERNS` in
+// @qvac/inference), matched on the same brand and model `expo-device` reports.
+const androidConstants = Platform.constants as { Brand?: string; Model?: string }
+const hostLlamaOnCpu =
+  Platform.OS === 'android' &&
+  androidConstants.Brand?.toLowerCase() === 'google' &&
+  (androidConstants.Model?.startsWith('Pixel') ?? false)
 
 // Download plan and the unload settling mobile needs -- and why it needs it -- come from the shared
 // platform policy; see catalog/platform-policy.ts.
@@ -96,8 +88,7 @@ applyResourceTable(
   (dep, definition) => resources.define(dep, definition as never),
   {
     const: (name) => (MODEL_CONSTANTS as Record<string, unknown>)[name],
-    asset: (kind, file) => resolveTableAsset(kind, file),
-    packageAsset: (pkg, file) => resolveTablePackageAsset(pkg, file)
+    asset: (kind, file) => resolveTableAsset(kind, file)
   }
 )
 // NOTE: no "vla-pi05" resource on mobile by design — the pi05 q_aggressive
@@ -149,7 +140,7 @@ async function ensureMobileE2EConfig(useResilienceConfig: boolean) {
 
   const fixtureName = useResilienceConfig
     ? 'qvac.config.e2e.resilience.mobile.json'
-    : 'qvac.config.e2e.json'
+    : 'qvac.config.e2e.mobile.json'
 
   // @ts-ignore - assets.ts generated at consumer build time (consumer root, 4 levels up from dist/runners/js/mobile/)
   const assets = await import('../../../../assets')
@@ -185,7 +176,7 @@ async function loadBatchImageAssets() {
   return batchImageAssets
 }
 
-async function resolveBatchAttachmentPath(inputPath: string) {
+async function resolveBatchMediaPath(inputPath: string) {
   const images = await loadBatchImageAssets()
   const fileName = inputPath.split('/').pop()
   if (!fileName) return inputPath
@@ -194,6 +185,16 @@ async function resolveBatchAttachmentPath(inputPath: string) {
     throw new Error(`Image file not found in assets: ${fileName}`)
   }
   return await resolveBundledAssetUri(assetModule)
+}
+
+async function createScratchDirectory(indexId: string) {
+  const { Directory, Paths } = await import('expo-file-system')
+  const directory = new Directory(Paths.cache, `qvac-e2e-${indexId}`)
+  directory.create()
+  return {
+    path: decodeURIComponent(directory.uri.replace(/^file:\/\//, '')),
+    remove: () => directory.delete()
+  }
 }
 
 export async function bootstrap(filteredTests?: TestDefinition[]) {
@@ -207,6 +208,7 @@ export async function bootstrap(filteredTests?: TestDefinition[]) {
 
 export const executor = createExecutor({
   handlers: [
+    new ImageEmbeddingExecutor(resources),
     new MobileSpeakerAwareExecutor(resources),
     // Mobile platform policy -- which suites are off, and on which OS -- is declared in the catalog
     // now; see catalog/platform-skips.ts.
@@ -214,20 +216,22 @@ export const executor = createExecutor({
     // Real executors
     new ModelLoadingExecutor(resources),
     new BatchCompletionExecutor(resources, {
-      resolveAttachmentPath: resolveBatchAttachmentPath
+      resolveMediaPath: resolveBatchMediaPath
     }),
     new CompletionExecutor(resources),
+    new CalcTokensExecutor(resources),
     new MobileTranscriptionExecutor(resources),
     new MobileTranscribeStreamEventsExecutor(resources),
     new EmbeddingExecutor(resources),
+    new EmbeddingGemma2Executor(resources, resolveTableAsset),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
-    new MobileRagExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources),
+    new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
+    new PathTraversalExecutor(),
     new ToolsExecutor(resources),
     new DeferredToolsExecutor(resources),
     new TranslationExecutor(resources),
@@ -248,10 +252,12 @@ export const executor = createExecutor({
     new MobileDownloadResilienceExecutor(resolveBakedMqttHost()),
     new DownloadExecutor(),
     new LifecycleExecutor(resources),
+    new ReadinessExecutor(resources),
     new RpcServerExecutor(),
     new SystemResourcesExecutor(Platform.OS),
     new ConfigExecutor(),
     new MobileCancellationExecutor(resources),
+    new SessionExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

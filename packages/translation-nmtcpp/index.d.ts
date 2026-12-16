@@ -184,11 +184,7 @@ declare namespace TranslationNmtcpp {
          */
         gpu_device?: number;
         gpuDevice?: number;
-        /**
-         * Path to the directory containing backend shared libraries
-         * (libqvac-ggml-vulkan.so, etc.). Defaults to the ones @qvac/fabric ships,
-         * which it locates itself next to its runtime.
-         */
+        /** @deprecated Ignored. Native backend discovery is automatic. */
         backendsDir?: string;
         /**
          * Android-only. Writable directory for the OpenCL JIT kernel cache.
@@ -196,6 +192,22 @@ declare namespace TranslationNmtcpp {
          * app-writable path when exercising OpenCL on Android.
          */
         openclCacheDir?: string;
+        /**
+         * Bergamot only. Target-language tag the model picks its output language
+         * from, such as `"##PT"` for a TranslatePsy Nano en-xx pack. Bergamot
+         * decodes each sentence, and each 127-token segment of a long sentence,
+         * on its own, so the addon splits and wraps every input the same way and
+         * puts the tag on each piece; a tag written once at the start of an input
+         * would only reach its first sentence. An input that starts with its own
+         * tag of the same form (`##XX`, or `>>xxx<<`) keeps that tag on all of
+         * its pieces instead. A tag the model echoes is stripped from the output.
+         * Set automatically to `">>por<<"` for en→pt. Read once at `load()`.
+         *
+         * `targetPrefix` is the camelCase alias; `target_prefix` wins when both
+         * are set.
+         */
+        target_prefix?: string;
+        targetPrefix?: string;
         [key: string]: unknown;
     }
     interface InferenceClientState {

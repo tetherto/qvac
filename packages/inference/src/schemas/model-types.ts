@@ -22,6 +22,9 @@ export const ModelType = {
   sdcppGeneration: 'sdcpp-generation',
   audiogenGgml: 'audiogen-ggml',
   ggmlVla: 'ggml-vla',
+  ggmlImageEmbedding: 'ggml-image-embedding',
+  ggmlStereoDepth: 'ggml-stereo-depth',
+  ggmlObjectPose: 'ggml-object-pose',
   ggmlClassification: 'ggml-classification'
 } as const
 

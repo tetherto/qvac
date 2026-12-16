@@ -29,6 +29,7 @@ import { config as consumerConfig } from './consumer-config'
 // react-native-performance-toolkit is loaded lazily so the consumer still
 // works on builds that haven't installed the optional dependency.
 let getMemoryUsage: (() => number) | undefined
+let performanceToolkitLoadError: string | undefined
 let getIosTaskVmInfo:
   | (() => {
       physFootprintMb?: number
@@ -62,8 +63,9 @@ try {
       }
     }
   }
-} catch {
-  // toolkit not installed; in-app memory publishing will be skipped.
+} catch (err) {
+  // Logged at startup; in-app memory publishing is skipped.
+  performanceToolkitLoadError = (err as Error)?.message ?? String(err)
 }
 
 type MemoryUnit = 'kb' | 'count'
@@ -252,6 +254,12 @@ export function ConsumerWrapper({ log, updateStats }: ConsumerWrapperProps) {
         if (executor.initProfiling) {
           executor.initProfiling()
           log('📈 Profiling enabled')
+        }
+
+        if (performanceToolkitLoadError) {
+          log(
+            `⚠️  In-app memory poller unavailable: react-native-performance-toolkit failed to load: ${performanceToolkitLoadError}`
+          )
         }
 
         if (!testDefinitions) {

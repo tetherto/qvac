@@ -19,12 +19,13 @@ export interface AddonMessage {
   /**
    * Per-call sampling overrides forwarded by `LlmLlamacpp.run()` from
    * `RunOptions.generationParams`. Carried on the `text` message and consumed
-   * by the native binding so each `runJob` can use a different temp / top_p /
+   * by the selected binding so each `runJob` can use a different temp / top_p /
    * seed / etc. without re-loading the model.
    */
   generationParams?: GenerationParams;
   cacheKey?: string;
   ephemeral?: boolean;
+  baseCacheKey?: string;
 }
 
 export interface AddonMediaMessage {
@@ -35,13 +36,13 @@ export interface AddonMediaMessage {
 export type AddonRunJobMessage = AddonMessage | AddonMediaMessage;
 
 /**
- * Discriminated admission result: the native binding only sets `id` when the
- * scheduler minted one, so a job id exists exactly when the job was accepted.
+ * Discriminated admission result: the binding only sets `id` when a job was
+ * accepted.
  */
 export type AdmissionResult =
   | {
       accepted: true;
-      /** Native-assigned job id used to route this request's streamed output. */
+      /** Binding-assigned job id used to route this request's streamed output. */
       id: number;
     }
   | { accepted: false; id?: never };
@@ -49,31 +50,25 @@ export type AdmissionResult =
 export type AddonRunJobResult = AdmissionResult;
 
 export interface AddonBatchRunItem {
-  /** Optional caller-supplied id; the native binding auto-assigns one when omitted. */
+  /** Optional caller-supplied id; the binding auto-assigns one when omitted. */
   id?: string;
   messages: AddonRunJobMessage[];
 }
 
 /**
  * Batch admission result. The per-sequence `ids` are reported on both
- * branches (they are assigned while parsing the batch input); the native
+ * branches (they are assigned while parsing the batch input); the binding
  * group id used to route the batch's terminal events exists only when the
  * batch was accepted.
  */
 export type AddonBatchRunResult =
   | {
       accepted: true;
-      /** Native group id used by the batch handler to route this group's terminal events. */
+      /** Binding group id used by the batch handler to route this group's terminal events. */
       id: number;
       ids: string[];
     }
   | { accepted: false; id?: never; ids: string[] };
-
-export interface LoadWeightsData {
-  filename: string;
-  chunk: Uint8Array | null;
-  completed: boolean;
-}
 
 export interface AddonConfigurationParams {
   path: string;
@@ -89,7 +84,7 @@ export type AddonOutputCallback = (
   jobId: unknown,
 ) => void;
 
-/** `calcTokens` input as the native binding takes it: `history` and `tools` are JSON array text. */
+/** `calcTokens` binding input: `history` and `tools` are JSON array text. */
 export interface AddonCalcTokensParams {
   text?: string;
   history?: string;
@@ -103,19 +98,27 @@ export interface LlamaBinding {
     outputCallback: AddonOutputCallback,
     reserved: null,
   ): object;
-  loadWeights(handle: unknown, data: LoadWeightsData): Promise<void> | void;
   activate(handle: unknown): Promise<void> | void;
   activeJobs(handle: unknown): number;
   activeSlots(handle: unknown): number;
   cancel(handle: unknown, savePauseCheckpoint: number): Promise<void> | void;
   cancelJob(handle: unknown, id: number): Promise<void> | void;
   finetune?(handle: unknown, params: FinetuneOptions): Promise<number | false> | number | false;
+  clearsPauseCheckpoints?: boolean;
   saveCache(handle: unknown, cacheKey: string): Promise<void>;
   discardCache(handle: unknown, cacheKey: string): Promise<void>;
   calcTokens(handle: unknown, params: AddonCalcTokensParams): Promise<number>;
-  runJob(handle: unknown, data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
-  runJob(handle: unknown, data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
-  destroyInstance(handle: unknown): void;
+  runJob(
+    handle: unknown,
+    data: AddonRunJobMessage[],
+    rejectWhenBusy?: boolean,
+  ): Promise<AddonRunJobResult>;
+  runJob(
+    handle: unknown,
+    data: AddonBatchRunItem[],
+    rejectWhenBusy?: boolean,
+  ): Promise<AddonBatchRunResult>;
+  destroyInstance(handle: unknown): Promise<void> | void;
 }
 
 export type MappedAddonEvent = {
@@ -125,8 +128,8 @@ export type MappedAddonEvent = {
 };
 
 /**
- * Normalize a raw native event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 export function mapAddonEvent(
   rawEvent: unknown,
@@ -146,6 +149,8 @@ export function mapAddonEvent(
       stats.backendDevice = "cpu";
     } else if (stats.backendDevice === 1) {
       stats.backendDevice = "gpu";
+    } else if (stats.backendDevice === 2) {
+      stats.backendDevice = "npu";
     }
     if (typeof stats.stopReason === "number") {
       stats.stopReason = STOP_REASONS[stats.stopReason] || "none";
@@ -165,6 +170,9 @@ export function mapAddonEvent(
   // Per-iteration finetune metrics.
   if (dataRecord && dataRecord.type === "finetune_progress") {
     return { type: "FinetuneProgress", data: rawData, error: null };
+  }
+  if (dataRecord && dataRecord.type === "token_logprobs") {
+    return { type: "Logprobs", data: rawData, error: null };
   }
   if (
     dataRecord &&
@@ -192,11 +200,12 @@ export function mapAddonEvent(
 }
 
 /**
- * An interface between Bare addon in C++ and JS runtime.
+ * The JavaScript interface to the native or WebAssembly engine binding.
  */
 export class LlamaInterface {
   private readonly _binding: LlamaBinding;
   private _handle: object | null;
+  private _unloading: Promise<void> | null = null;
 
   constructor(
     binding: unknown,
@@ -212,10 +221,6 @@ export class LlamaInterface {
     this._handle = this._binding.createInstance(this, configurationParams, outputCb, null);
   }
 
-  loadWeights(weightsData: LoadWeightsData): Promise<void> {
-    return Promise.resolve(this._binding.loadWeights(this._handle, weightsData));
-  }
-
   /**
    * Moves addon to the LISTENING state after all the initialization is done
    */
@@ -224,7 +229,7 @@ export class LlamaInterface {
   }
 
   /**
-   * Active jobs (in-flight + queued) per the native scheduler — the
+   * Active jobs (in-flight + queued) reported by the binding — the
    * authoritative admission count.
    */
   activeJobs(): number {
@@ -247,7 +252,7 @@ export class LlamaInterface {
 
   /**
    * Cancel every inference job live at the moment of this call (or pause a
-   * running finetune). Snapshot-based: the native binding captures the live
+   * running finetune). Snapshot-based: the binding captures the live
    * job ids synchronously before deferring the cancellation, so a job started
    * after this call is never touched.
    */
@@ -257,12 +262,11 @@ export class LlamaInterface {
   }
 
   /**
-   * Cancel a single job by its native-assigned id, leaving other concurrent
-   * jobs running. Routes to MultiJobScheduler::cancel(id) -> cancelById(id).
+   * Cancel a single job by its binding-assigned id, leaving other jobs running.
    */
   async cancelJob(id: number): Promise<void> {
     if (!this._handle) return;
-    // The native binding treats a missing id as cancel-all; cancelling every
+    // The bindings treat a missing id as cancel-all; cancelling every
     // job is cancel()'s job, so require an explicit id here.
     if (typeof id !== "number") {
       throw new TypeError(
@@ -299,11 +303,11 @@ export class LlamaInterface {
   }
 
   /**
-   * Run finetuning when native binding provides support.
+   * Run finetuning when the selected binding provides support.
    */
   finetune(finetuningParams: FinetuneOptions): Promise<number | false> {
     if (typeof this._binding.finetune !== "function") {
-      throw new Error("Finetuning is not exposed by this native binding");
+      throw new Error("Finetuning is not exposed by this binding");
     }
     if (finetuningParams === undefined) {
       throw new Error("Finetuning parameters are required");
@@ -311,20 +315,25 @@ export class LlamaInterface {
     return Promise.resolve(this._binding.finetune(this._handle, finetuningParams));
   }
 
+  get clearsPauseCheckpoints(): boolean {
+    return this._binding.clearsPauseCheckpoints === true;
+  }
+
   /**
    * Run one inference job with an array of message objects, or a batch of
-   * jobs with an array of `{id?, messages}` items. The native binding mints
+   * jobs with an array of `{id?, messages}` items. The binding mints
    * the job id (single) / group id (batch) and returns it so concurrent jobs
    * can be routed; a batch result also carries the per-item `ids` assigned
    * to each sequence.
    */
-  runJob(data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
-  runJob(data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
+  runJob(data: AddonRunJobMessage[], rejectWhenBusy?: boolean): Promise<AddonRunJobResult>;
+  runJob(data: AddonBatchRunItem[], rejectWhenBusy?: boolean): Promise<AddonBatchRunResult>;
   runJob(
     data: AddonRunJobMessage[] | AddonBatchRunItem[],
+    rejectWhenBusy?: boolean,
   ): Promise<AddonRunJobResult | AddonBatchRunResult> {
     return Promise.resolve(
-      this._binding.runJob(this._handle, data as AddonRunJobMessage[]),
+      this._binding.runJob(this._handle, data as AddonRunJobMessage[], rejectWhenBusy),
     );
   }
 
@@ -332,10 +341,27 @@ export class LlamaInterface {
    * Unload the model and clear resources (including memory).
    */
   unload(): Promise<void> {
+    if (this._unloading) return this._unloading;
     if (!this._handle) return Promise.resolve();
-    this._binding.destroyInstance(this._handle);
+    const handle = this._handle;
     this._handle = null;
-    return Promise.resolve();
+    let destroyed: Promise<void>;
+    try {
+      destroyed = Promise.resolve(this._binding.destroyInstance(handle));
+    } catch (error) {
+      this._handle = handle;
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    const unloading = destroyed
+      .catch((error) => {
+        this._handle = handle;
+        throw error;
+      })
+      .finally(() => {
+        if (this._unloading === unloading) this._unloading = null;
+      });
+    this._unloading = unloading;
+    return unloading;
   }
 }
 

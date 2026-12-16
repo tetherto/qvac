@@ -1,10 +1,12 @@
 import {
   diffusionStreamResponseSchema,
-  type DiffusionStreamRequest,
   type DiffusionClientParams,
-  type DiffusionStats
+  type DiffusionStreamRequest,
+  type DiffusionStats,
+  type RPCOptions
 } from '@qvac/inference/surface'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
+import { generateClientRequestId } from '@/client/api/client-request-id'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
 
 export interface DiffusionProgressTick {
@@ -14,6 +16,8 @@ export interface DiffusionProgressTick {
 }
 
 interface DiffusionResult {
+  /** Stable id of this generation; pass to `cancel({ requestId })` to stop it. */
+  requestId: string
   progressStream: AsyncGenerator<DiffusionProgressTick>
   outputs: Promise<Uint8Array[]>
   stats: Promise<DiffusionStats | undefined>
@@ -23,12 +27,13 @@ interface DiffusionResult {
  * Generates images using a loaded diffusion model.
  *
  * @param params - Diffusion request parameters (model, prompt, dimensions, sampler, seed, etc.).
- * @returns A result object exposing `progressStream` (async iterator of `{ step, totalSteps, elapsedMs }`), `outputs` (promise of the generated image buffers), and `stats` (promise of generation statistics).
+ * @param options - Optional RPC options (timeout, profiling, force new connection).
+ * @returns A result object exposing `requestId` (stable identifier for this generation, for `cancel({ requestId })`), `progressStream` (async iterator of `{ step, totalSteps, elapsedMs }`), `outputs` (promise of the generated image buffers), and `stats` (promise of generation statistics).
  * @throws {InferenceCancelledError} The run's promises reject and progress stream throws when an active generation is cancelled.
  * @throws {RequestRejectedByPolicyError} The run rejects when another image or video generation owns the model.
  *
- * Supports txt2img without input images, img2img via `init_image`,
- * and ordered multi-reference editing via `init_images` on supported models.
+ * Supports txt2img without input images, img2img via `initImage`,
+ * and ordered multi-reference editing via `initImages` on supported models.
  *
  * @example
  * ```typescript
@@ -39,27 +44,53 @@ interface DiffusionResult {
  *
  * // img2img (SD/SDXL — SDEdit)
  * const initImage = fs.readFileSync("input.png");
- * const { outputs } = diffusion({ modelId, prompt: "oil painting style", init_image: initImage, strength: 0.7 });
+ * const { outputs } = diffusion({ modelId, prompt: "oil painting style", initImage: initImage, strength: 0.7 });
  *
  * // img2img (FLUX.2 — in-context conditioning)
- * // IMPORTANT: FLUX img2img requires `prediction: "flux2_flow"` to be set on the
+ * // IMPORTANT: FLUX.2 img2img requires `prediction: "flux2_flow"` to be set on the
  * // model config at loadModel time (e.g. `loadModel(src, { modelType: "diffusion",
  * // modelConfig: { prediction: "flux2_flow" } })`).
- * const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", init_image: initImage });
+ * const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", initImage: initImage });
+ *
+ * // FLUX.2 img2img as SDEdit: `initImageMode: "initial"` noises the image by
+ * // `strength` and denoises it. A FLUX.2 Core ML text-to-image denoiser
+ * // (`modelConfig.coremlDiffusionModelSrc`) edits this way, at its export size.
+ * const { outputs } = diffusion({
+ *   modelId,
+ *   prompt: "turn into watercolor",
+ *   initImage: initImage,
+ *   initImageMode: "initial",
+ *   strength: 0.6,
+ *   width: 512,
+ *   height: 512,
+ * });
  *
  * // FLUX.2 multi-reference fusion
  * // IMPORTANT: requires the model loaded with `modelConfig: { prediction: "flux2_flow" }`
  * // and a Qwen3 text encoder via `llmModelSrc` (same loadModel requirements as the
- * // FLUX.2 img2img example above). `init_image` and `init_images` are mutually
+ * // FLUX.2 img2img example above). `initImage` and `initImages` are mutually
  * // exclusive — pass one or the other, not both.
  * const refA = fs.readFileSync("scientist-a.jpg");
  * const refB = fs.readFileSync("scientist-b.jpg");
  * const { outputs } = diffusion({
  *   modelId,
  *   prompt: "a portrait using most visual traits from @image1 and the eyes from @image2",
- *   init_images: [refA, refB],
+ *   initImages: [refA, refB],
  *   width: 768,
  *   height: 768,
+ * });
+ *
+ * // FLUX.3 Image Klein reference editing. Load the Qwen3-VL 4B encoder and the
+ * // FLUX.2 VAE; the engine detects FLUX.3 from the weights, so leave `prediction` unset.
+ * const { outputs: flux3Edit } = diffusion({
+ *   modelId,
+ *   prompt: "Place the subject in a lush garden, preserving its appearance.",
+ *   initImages: [refA],
+ *   width: 512,
+ *   height: 512,
+ *   steps: 16,
+ *   cfgScale: 1,
+ *   samplingMethod: "euler",
  * });
  *
  * // Qwen-Image-2.1 reference editing. Load the matching Qwen3-VL encoder,
@@ -67,25 +98,39 @@ interface DiffusionResult {
  * const { outputs: edited } = diffusion({
  *   modelId,
  *   prompt: "Place the two referenced people together in one office.",
- *   init_images: [refA, refB],
+ *   initImages: [refA, refB],
  *   width: 512,
  *   height: 512,
  *   steps: 30,
- *   cfg_scale: 6,
- *   sampling_method: "euler",
+ *   cfgScale: 6,
+ *   samplingMethod: "euler",
  *   seed: 42,
+ * });
+ *
+ * // Fibo 2.0 Edit Turbo reference editing. Load the Qwen3-VL 4B encoder, its
+ * // vision projector, and the FLUX.2 VAE. Pass one reference as `initImage`
+ * // or two to four ordered references as `initImages`.
+ * const { outputs: fiboEdit } = diffusion({
+ *   modelId,
+ *   prompt: "Change the jacket to dark burgundy. Preserve the face and background.",
+ *   initImage: refA,
+ *   width: 512,
+ *   height: 512,
+ *   steps: 4,
+ *   cfgScale: 1,
+ *   samplingMethod: "euler",
  * });
  *
  * // LoRA adapter for this generation (absolute path required).
  * // Persistence across subsequent diffusion() calls is controlled at
- * // loadModel time via `modelConfig.lora_apply_mode`.
+ * // loadModel time via `modelConfig.loraApplyMode`.
  * const { outputs } = diffusion({
  *   modelId,
  *   prompt: "a watercolor cat",
  *   lora: "/home/user/loras/watercolor.safetensors",
  * });
  *
- * // ESRGAN upscale; requires the model to be loaded with `modelConfig.upscaler.model_src` set.
+ * // ESRGAN upscale; requires the model to be loaded with `modelConfig.upscaler.modelSrc` set.
  * const { outputs: singleOutputs } = diffusion({
  *   modelId,
  *   prompt: "a fox portrait",
@@ -115,16 +160,18 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: DiffusionClientParams): DiffusionResult {
-  const { init_image, init_images, ...rest } = params
+export function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
+  const requestId = generateClientRequestId()
   const request: DiffusionStreamRequest = {
     ...rest,
-    ...(init_image !== undefined && { init_image: encodeBase64(init_image) }),
-    ...(init_images !== undefined && {
-      init_images: init_images.map(encodeBase64)
+    ...(initImage !== undefined && { initImage: encodeBase64(initImage) }),
+    ...(initImages !== undefined && {
+      initImages: initImages.map(encodeBase64)
     }),
-    type: 'diffusionStream'
+    type: 'diffusionStream',
+    requestId
   }
 
   let statsResolver: (value: DiffusionStats | undefined) => void = () => {}
@@ -151,7 +198,7 @@ export function diffusion(params: DiffusionClientParams): DiffusionResult {
 
   const processResponses = async () => {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&
@@ -217,6 +264,7 @@ export function diffusion(params: DiffusionClientParams): DiffusionResult {
   })()
 
   return {
+    requestId,
     progressStream,
     outputs: outputsPromise,
     stats: statsPromise

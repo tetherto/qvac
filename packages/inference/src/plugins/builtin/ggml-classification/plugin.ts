@@ -1,4 +1,6 @@
-import ImageClassifier from '@qvac/classification-ggml'
+import { requestParent } from '@/schemas/plugin'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import ImageClassifier, { assessFit as classificationAssessFit } from '@qvac/classification-ggml'
 import {
   definePlugin,
   defineHandler,
@@ -13,12 +15,18 @@ import {
 } from '@/schemas/index'
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
 import { classify } from '@/plugins/builtin/ggml-classification/ops/classify'
+import { classificationFitRequest } from '@/plugins/builtin/ggml-classification/fit'
+import { InferenceCancelledError } from '@/errors/index'
+import { getRequestRegistry } from '@/runtime/index'
+import { generateRandomRequestId } from '@/runtime/request-id'
 
 export const classificationPlugin = definePlugin({
   modelType: ModelType.ggmlClassification,
   displayName: 'Image Classification (GGML)',
   addonPackage: ADDON_CLASSIFICATION,
   loadConfigSchema: classificationConfigSchema,
+  fitRequest: classificationFitRequest,
+  assessFit: classificationAssessFit,
   skipPrimaryModelPathValidation: true,
 
   createModel(params: CreateModelParams): PluginModelResult {
@@ -55,6 +63,7 @@ export const classificationPlugin = definePlugin({
     return { model }
   },
 
+  provides: [CAPABILITY_CONTRACTS.classification],
   handlers: {
     classify: defineHandler({
       requestSchema: classifyRequestSchema,
@@ -65,10 +74,20 @@ export const classificationPlugin = definePlugin({
       // can't be interrupted partway, so we declare scope:"none".
       cancel: { scope: 'none' },
 
-      handler: async function* (request) {
+      handler: async function* (request, _inputStream, context) {
+        await using ctx = await getRequestRegistry().begin({
+          requestId: request.requestId ?? generateRandomRequestId(),
+          sessionId: request.sessionId,
+          ...requestParent(context),
+          kind: 'classification',
+          modelId: request.modelId
+        })
+        if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
         const { results, modelExecutionMs } = await classify(request)
+        if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
         yield {
           type: 'classify' as const,
+          requestId: ctx.requestId,
           results,
           done: true,
           modelExecutionMs

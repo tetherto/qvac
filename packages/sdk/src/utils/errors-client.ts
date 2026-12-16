@@ -99,12 +99,6 @@ export class RPCConnectionFailedError extends QvacErrorBase {
   }
 }
 
-export class RPCInitTimeoutError extends QvacErrorBase {
-  constructor(timeoutMs: number, cause?: unknown) {
-    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.RPC_INIT_TIMEOUT, [timeoutMs], cause))
-  }
-}
-
 export class WorkerCrashedError extends QvacErrorBase {
   public readonly exitCode: number | null
   public readonly exitSignal: NodeJS.Signals | null
@@ -123,38 +117,94 @@ export class WorkerCrashedError extends QvacErrorBase {
 }
 
 /**
- * A worker that failed before the IPC handshake, attached as the `cause` of
- * `RPCInitTimeoutError`. `workerExited` separates a dead worker from a merely
- * slow one; `exitCode` / `exitSignal` mirror what `WorkerCrashedError` carries
- * on the post-handshake path.
+ * A worker that failed to start: before signalling ready, or while applying its
+ * configuration. `cause` is the worker's own error. `exitCode` and `exitSignal`
+ * are set when the worker process exited without one.
  */
 export class WorkerStartupError extends QvacErrorBase {
-  /** False while the process is still running and simply has not connected. */
-  public readonly workerExited: boolean
   public readonly exitCode: number | null
   public readonly exitSignal: NodeJS.Signals | null
-  /** Bounded tail of the worker's stderr; empty when it wrote nothing. */
-  public readonly stderrTail: string
+  /** The worker did not finish starting within `rpcInitTimeoutMs`. */
+  public readonly timedOut: boolean
+  /** The end of a desktop worker process's stderr, when it wrote any. */
+  public readonly stderrTail: string | undefined
 
   constructor(
     details: string,
-    exit: { code: number | null; signal: NodeJS.Signals | null } | null,
-    stderrTail: string,
+    failure: {
+      exitCode: number | null
+      exitSignal: NodeJS.Signals | null
+      timedOut: boolean
+      stderrTail?: string | undefined
+    },
     cause?: unknown
   ) {
-    super(
-      createErrorOptions(SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED, [details, stderrTail], cause)
-    )
-    this.workerExited = exit !== null
-    this.exitCode = exit?.code ?? null
-    this.exitSignal = exit?.signal ?? null
-    this.stderrTail = stderrTail
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED, [details], cause))
+    this.exitCode = failure.exitCode
+    this.exitSignal = failure.exitSignal
+    this.timedOut = failure.timedOut
+    this.stderrTail = failure.stderrTail
   }
 }
 
 export class WorkerShutdownError extends QvacErrorBase {
   constructor(cause?: unknown) {
     super(createErrorOptions(SDK_CLIENT_ERROR_CODES.WORKER_SHUTDOWN, undefined, cause))
+  }
+}
+
+/**
+ * The session handle can no longer reach its worker-side session: the caller
+ * closed it, the owner shut the runtime down, the worker exited, or the
+ * connection to a runtime in another process ended (`disconnected`). Raised
+ * locally, before any wire traffic.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected'
+
+  constructor(
+    sessionId: string,
+    reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected',
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED, [sessionId, reason], cause)
+    )
+    this.sessionId = sessionId
+    this.reason = reason
+  }
+}
+
+/**
+ * `connectSession()` on a host that cannot open the runtime's socket: React
+ * Native JavaScript, and Bare, where programs use `connectSession` of
+ * `@qvac/inference`.
+ */
+export class SessionConnectUnavailableError extends QvacErrorBase {
+  readonly host: string
+
+  constructor(host: string, cause?: unknown) {
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_CONNECT_UNAVAILABLE, [host], cause))
+    this.host = host
+  }
+}
+
+/** A model id that a now-invalid session loaded; the model is gone with it. */
+export class ModelHandleInvalidatedError extends QvacErrorBase {
+  readonly modelId: string
+  readonly sessionId: string
+
+  constructor(modelId: string, sessionId: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.MODEL_HANDLE_INVALIDATED,
+        [modelId, sessionId],
+        cause
+      )
+    )
+    this.modelId = modelId
+    this.sessionId = sessionId
   }
 }
 
@@ -180,20 +230,6 @@ export class WorkerFileNotFoundError extends QvacErrorBase {
   }
 }
 
-export class PearWorkerEntryRequiredError extends QvacErrorBase {
-  constructor(workerEntry: string, cause?: unknown) {
-    super(
-      createErrorOptions(SDK_CLIENT_ERROR_CODES.PEAR_WORKER_ENTRY_REQUIRED, [workerEntry], cause)
-    )
-  }
-}
-
-export class WorkerPluginsNotRegisteredError extends QvacErrorBase {
-  constructor(cause?: unknown) {
-    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.WORKER_PLUGINS_NOT_REGISTERED, [], cause))
-  }
-}
-
 export class BundleVerificationFailedError extends QvacErrorBase {
   constructor(bundlePath: string, cause?: unknown) {
     super(
@@ -202,21 +238,10 @@ export class BundleVerificationFailedError extends QvacErrorBase {
   }
 }
 
-export class BarePackNotInstalledError extends QvacErrorBase {
-  constructor(cause?: unknown) {
-    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.BARE_PACK_NOT_INSTALLED, undefined, cause))
-  }
-}
-
-export class BarePackError extends QvacErrorBase {
-  constructor(exitCode: number, entryPath: string, outputPath: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_CLIENT_ERROR_CODES.BARE_PACK_ERROR,
-        [exitCode, entryPath, outputPath],
-        cause
-      )
-    )
+export class BundleFailedError extends QvacErrorBase {
+  constructor(entryPath: string, cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.BUNDLE_FAILED, [entryPath, reason], cause))
   }
 }
 
@@ -226,6 +251,48 @@ export class BarePackNodeUnsupportedError extends QvacErrorBase {
       createErrorOptions(
         SDK_CLIENT_ERROR_CODES.BARE_PACK_NODE_UNSUPPORTED,
         [nodeVersion, requiredRange],
+        cause
+      )
+    )
+  }
+}
+
+export class BundleTargetNotInstalledError extends QvacErrorBase {
+  constructor(target: string, packageName: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_NOT_INSTALLED,
+        [target, packageName],
+        cause
+      )
+    )
+  }
+}
+
+export class BundleTargetUnsupportedError extends QvacErrorBase {
+  constructor(
+    target: string,
+    packageName: string,
+    installedVersion: string,
+    requiredRange: string,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.BUNDLE_TARGET_UNSUPPORTED,
+        [target, packageName, installedVersion, requiredRange],
+        cause
+      )
+    )
+  }
+}
+
+export class ReactNativeBareKitUnsupportedError extends QvacErrorBase {
+  constructor(installedVersion: string, requiredRange: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.REACT_NATIVE_BARE_KIT_UNSUPPORTED,
+        [installedVersion, requiredRange],
         cause
       )
     )
@@ -245,18 +312,6 @@ export class BareImportsMapNotFoundError extends QvacErrorBase {
       createErrorOptions(
         SDK_CLIENT_ERROR_CODES.BARE_IMPORTS_MAP_NOT_FOUND,
         [sdkName, expectedPath],
-        cause
-      )
-    )
-  }
-}
-
-export class BareRuntimeBinaryNotFoundError extends QvacErrorBase {
-  constructor(platform: string, arch: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_CLIENT_ERROR_CODES.BARE_RUNTIME_BINARY_NOT_FOUND,
-        [platform, arch],
         cause
       )
     )
@@ -430,78 +485,6 @@ export class CancelFailedError extends QvacErrorBase {
   }
 }
 
-export class RAGChunkFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_CHUNK_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGSaveFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_SAVE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGSearchFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_SEARCH_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGDeleteFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_DELETE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGCloseWorkspaceFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_WORKSPACE_CLOSE_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGListWorkspacesFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.RAG_LIST_WORKSPACES_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
 export class DownloadAssetFailedError extends QvacErrorBase {
   constructor(details?: string, cause?: unknown) {
     super(
@@ -537,6 +520,18 @@ export class ModelLoadFailedError extends QvacErrorBase {
     super(
       createErrorOptions(
         SDK_SERVER_ERROR_CODES.MODEL_LOAD_FAILED,
+        details ? [details] : undefined,
+        cause
+      )
+    )
+  }
+}
+
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.CLEANUP_STORAGE_FAILED,
         details ? [details] : undefined,
         cause
       )

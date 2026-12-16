@@ -28,6 +28,11 @@
 #include "utils/ChatTemplateUtils.hpp"
 
 namespace fs = std::filesystem;
+using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
+using qvac_lib_inference_addon_llama::utils::getPrompt;
+using qvac_lib_inference_addon_llama::utils::isInklingTemplate;
+using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
+using qvac_lib_inference_addon_llama::utils::Tokenizer;
 
 namespace {
 
@@ -740,6 +745,131 @@ TEST_F(ToolGrammarModelTest, ToolGrammarRejectsOptionalDeclaredBeforeRequired) {
       << "rejected after: " << verdict.acceptedPrefix;
 }
 
+namespace {
+
+// Minimal Inkling templates: the markers fabric detects. Inkling 1 also ends
+// its generation prompt with the first header; Inkling 2 leaves it to the
+// reply.
+std::string inklingTemplate(const bool headerInPrompt) {
+  return std::string(
+             "{%- for m in messages -%}"
+             "{%- if m.role == 'user' -%}<|message_user|>"
+             "{%- else -%}<|message_model|>{%- endif -%}"
+             "{%- if m.content is string -%}"
+             "<|content_text|>{{ m.content }}<|end_message|>"
+             "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+             "{%- endfor -%}") +
+         (headerInPrompt
+              ? "{%- if add_generation_prompt -%}<|message_model|>{%- endif -%}"
+              : "");
+}
+
+const char* const TITLE_SCHEMA_JSON =
+    R"({"type":"object","properties":{"title":{"type":"string"}},)"
+    R"("required":["title"]})";
+
+} // namespace
+
+// Inkling 2's json_schema grammar with reasoning off, run on what it accepts:
+// the text block around schema-valid JSON, and nothing else. The markers are
+// plain text in Qwen3's vocab, which the grammar matches the same way.
+TEST_F(
+    ToolGrammarModelTest, InklingResponseFormatGrammarAcceptsOnlyFramedJson) {
+  if (!hasQwen3Model()) {
+    GTEST_SKIP() << qwen3Model_.missingMessage();
+  }
+  auto model = createModel();
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, inklingTemplate(/* headerInPrompt = */ false));
+  ASSERT_NE(tmpls, nullptr);
+  common_chat_templates_inputs inputs;
+  inputs.use_jinja = true;
+  inputs.enable_thinking = false;
+  inputs.add_generation_prompt = true;
+  inputs.messages = {common_chat_msg{
+      /* role = */ "user",
+      /* content = */ "Name this chat",
+  }};
+  inputs.json_schema = TITLE_SCHEMA_JSON;
+  const std::string gbnf = getPrompt(tmpls.get(), inputs).grammar;
+  const std::string open = "<|message_model|><|content_text|>";
+  const std::string end = "<|end_message|>";
+
+  const GrammarVerdict framed = checkGrammar(
+      vocab(*model), gbnf, open + R"({"title": "Capital of Australia"})" + end);
+  EXPECT_TRUE(framed.accepted)
+      << "rejected after: " << framed.acceptedPrefix << "\n\ngrammar:\n"
+      << gbnf;
+
+  EXPECT_FALSE(checkGrammar(
+                   vocab(*model),
+                   gbnf,
+                   "<|message_model|><|content_thinking|>hm" + end + open +
+                       R"({"title": "x"})" + end)
+                   .accepted)
+      << "a thinking block must not be allowed with reasoning off";
+  EXPECT_FALSE(
+      checkGrammar(vocab(*model), gbnf, open + R"({"name": "x"})" + end)
+          .accepted)
+      << "the schema must still constrain the JSON";
+  EXPECT_FALSE(checkGrammar(vocab(*model), gbnf, R"({"title": "x"})").accepted)
+      << "the JSON must sit inside the text block";
+}
+
+// Inkling 1's prompt ends with the first `<|message_model|>`, so the addon
+// hands that header to the sampler as the grammar prefill. The grammar must
+// accept the header from the prompt followed by the reply, with thinking off
+// and on.
+TEST_F(ToolGrammarModelTest, InklingOneGrammarAcceptsReplyAfterPromptHeader) {
+  if (!hasQwen3Model()) {
+    GTEST_SKIP() << qwen3Model_.missingMessage();
+  }
+  auto model = createModel();
+  const llama_vocab* qwenVocab = vocab(*model);
+  const Tokenizer tokenize = [qwenVocab](const std::string& text) {
+    return common_tokenize(qwenVocab, text, false, true);
+  };
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, inklingTemplate(/* headerInPrompt = */ true));
+  ASSERT_NE(tmpls, nullptr);
+  ASSERT_TRUE(isInklingTemplate(tmpls.get()));
+
+  for (const bool thinking : {false, true}) {
+    common_chat_templates_inputs inputs;
+    inputs.use_jinja = true;
+    inputs.enable_thinking = thinking;
+    inputs.add_generation_prompt = true;
+    inputs.messages = {common_chat_msg{
+        /* role = */ "user",
+        /* content = */ "Name this chat",
+    }};
+    inputs.json_schema = TITLE_SCHEMA_JSON;
+    const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+    ASSERT_EQ(rendered.generationPrompt, "<|message_model|>")
+        << "thinking=" << thinking;
+
+    // A json_schema request after `applyGenerationOverridesToSampling`.
+    common_params params;
+    params.reasoning_budget = thinking ? -1 : 0;
+    params.sampling.grammar =
+        common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, "root ::= \"{}\"");
+    configureTemplateDerivedSampling(
+        params, tokenize, rendered, /* toolsRequested = */ false, std::nullopt);
+    EXPECT_EQ(params.sampling.generation_prompt, "<|message_model|>")
+        << "thinking=" << thinking;
+
+    const GrammarVerdict verdict = checkGrammar(
+        qwenVocab,
+        params.sampling.grammar.grammar,
+        params.sampling.generation_prompt +
+            R"(<|content_text|>{"title": "Naming a chat"}<|end_message|>)");
+    EXPECT_TRUE(verdict.accepted)
+        << "thinking=" << thinking
+        << " rejected after: " << verdict.acceptedPrefix << "\n\ngrammar:\n"
+        << params.sampling.grammar.grammar;
+  }
+}
+
 // OpenAI-shaped history leaves `content` null or absent on an assistant turn
 // that only carries `tool_calls`; both read as empty content.
 TEST_F(ToolGrammarModelTest, PromptParserAcceptsEmptyContentOnToolCallTurns) {
@@ -1414,8 +1544,15 @@ TEST_F(ToolGrammarModelTest, CancelWithLiveToolGrammarLeavesNextRequestClean) {
       << "generation never reached the cancel point, so no sampler state was "
          "advanced and this test proves nothing";
 
-  EXPECT_EQ(llama_memory_seq_pos_max(mem, 0) + 1, preRequestNPast)
-      << "the cancel must roll the cursor back to where the request started";
+  // A cancel after prefill keeps what the caller received, with or without a
+  // cacheKey (see `SequenceDriver::onCancel`): the memory and the context's
+  // cursor must agree on it.
+  EXPECT_GT(llama_memory_seq_pos_max(mem, 0) + 1, preRequestNPast)
+      << "the cancel dropped what the caller received";
+  EXPECT_EQ(
+      llama_memory_seq_pos_max(mem, 0) + 1,
+      LlamaModelTestPeer::llmContext(*model)->getNPast())
+      << "the cancel left memory the context does not describe";
 
   // The part that would break if the cancelled request's sampler state
   // survived: a following request carrying no tools must be unconstrained.

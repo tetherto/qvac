@@ -1,6 +1,6 @@
 import QvacLogger = require("@qvac/logging");
 import { QvacResponse } from "@qvac/infer-base";
-import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus } from "./fit";
+import { assessFit as assessFitImpl, type LlamaFitDevice, type LlamaFitRequest, type LlamaFitResult, type LlamaFitStats, type LlamaFitStatus, type LlamaFitUnknownReason } from "./fit";
 import type * as AddonModule from "./addon";
 type BareEventMap = Record<string | symbol, unknown[]>;
 /** Aliases: inside the namespace, `QvacResponse` resolves to its own member. */
@@ -15,14 +15,14 @@ type FinetuneOptions = LlmLlamacpp.FinetuneOptions;
 type LlmLlamacppArgs = LlmLlamacpp.LlmLlamacppArgs;
 type Message = LlmLlamacpp.Message;
 type RunOptions = LlmLlamacpp.RunOptions;
+declare const REASONING_EFFORT_LEVELS: readonly ["minimal", "low", "medium", "high", "xhigh", "max"];
 /**
- * Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole
- * entry for single-file models. Matches the C++ shard-expansion contract
- * in `GGUFShards::expandGGUFIntoShards`.
+ * Validates the single model path. For a sharded GGUF, pass only the first
+ * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
-declare function pickPrimaryGgufPath(files: string[]): string;
+declare function validateModelPath(files: string[]): string;
 interface LlmLlamacpp {
-    /** The native addon, or `null` before `load()` and after `unload()`. Advanced/test access only. */
+    /** The engine interface, or `null` before `load()` and after `unload()`. Advanced/test access only. */
     addon: LlmLlamacpp.Addon | null;
     opts: {
         stats?: boolean;
@@ -43,7 +43,7 @@ interface LlmLlamacpp {
      * default for `parallel >= 2`). Use `response.cancel()` to cancel just
      * that call's job or batch group.
      */
-    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+    run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
     run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
     finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
     /**
@@ -51,7 +51,8 @@ interface LlmLlamacpp {
      * and queued, across all concurrent `run()` calls — plus any finetuning in
      * progress (its pause checkpoint is removed so the next `finetune()` starts
      * fresh). For cancelling a single request or batch group, use
-     * `response.cancel()` on that call's response instead.
+     * `response.cancel()` on that call's response instead. Resolves once the
+     * cancelled work has stopped, so a following `run()` is not refused as busy.
      */
     cancel(): Promise<void>;
     pause(): Promise<void>;
@@ -93,11 +94,11 @@ interface LlmLlamacpp {
 interface LlmLlamacppConstructor {
     new (args: LlmLlamacppArgs): LlmLlamacpp;
     readonly prototype: LlmLlamacpp;
-    /** Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole entry for single-file models. */
-    readonly pickPrimaryGgufPath: typeof pickPrimaryGgufPath;
+    /** Validates and returns the single absolute model path; split models require the first shard. */
+    readonly validateModelPath: typeof validateModelPath;
     readonly assessFit: typeof assessFitImpl;
 }
-/** LLM client wrapping the native LlamaInterface for inference, finetuning, and pause/resume. */
+/** LLM client wrapping LlamaInterface for inference, finetuning, and pause/resume. */
 declare const LlmLlamacpp: LlmLlamacppConstructor;
 declare namespace LlmLlamacpp {
     type NumericLike = number | `${number}`;
@@ -105,8 +106,8 @@ declare namespace LlmLlamacpp {
     type AddonMediaMessage = AddonModule.AddonMediaMessage;
     type AddonRunJobMessage = AddonModule.AddonRunJobMessage;
     /**
-     * Discriminated admission result: the native binding only sets `id` when the
-     * scheduler minted one, so a job id exists exactly when the job was accepted.
+     * Discriminated admission result: the binding only sets `id` when a job was
+     * accepted.
      */
     type AdmissionResult = AddonModule.AdmissionResult;
     type AddonRunJobResult = AddonModule.AddonRunJobResult;
@@ -119,20 +120,15 @@ declare namespace LlmLlamacpp {
      */
     type AddonBatchRunResult = AddonModule.AddonBatchRunResult;
     interface Addon {
-        loadWeights(data: {
-            filename: string;
-            chunk: Uint8Array | null;
-            completed: boolean;
-        }, logger?: QvacLogger): Promise<void>;
         activate(): Promise<void>;
-        /** Single-request admission: resolves the accepted flag plus the native-assigned job id. */
+        /** Single-request admission: resolves the accepted flag plus the binding-assigned job id. */
         runJob(data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
         /** Batch admission: resolves the accepted flag plus the assigned sequence ids. */
         runJob(data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
         cancel(): Promise<void>;
-        /** Cancel a single job by its native-assigned id, leaving other concurrent jobs running. */
+        /** Cancel a single job by its binding-assigned id, leaving other jobs running. */
         cancelJob(id: number): Promise<void>;
-        /** Active jobs (in-flight + queued) per the native scheduler — the authoritative admission count. */
+        /** Active jobs (in-flight + queued) reported by the selected binding. */
         activeJobs(): number;
         /**
          * Requests occupying or waiting for a continuous-batching slot
@@ -147,12 +143,22 @@ declare namespace LlmLlamacpp {
         unload(): Promise<void>;
     }
     interface LlamaConfig {
+        /**
+         * Device class to run on: `'gpu'`, `'cpu'` or `'npu'`. `'npu'` selects the
+         * first NPU fabric lists, the AMD XDNA NPU on Linux x64, falls back to the
+         * GPU order and then the CPU when there is none, and
+         * cannot be combined with `backend`, `devices`, `split-mode`, `main-gpu`,
+         * `rpc-servers` or finetuning. Only the defaults `backend: 'auto'`,
+         * `devices: ''` and `split-mode: 'none'` are accepted with it. GPU
+         * selection never picks the NPU.
+         */
         device?: string;
         /**
          * Comma-separated GPU backend priority list, e.g. `'cuda,vulkan'`.
-         * Accepted names: cuda, vulkan, metal, opencl, plus
+         * Accepted names: cuda, vulkan, metal, opencl, webgpu, plus
          * `auto` for no preference. An unrecognised name is rejected; a recognised
          * one with no device present is skipped. Use `device: 'cpu'` to run on CPU.
+         * Use `device: 'npu'` for the AMD XDNA NPU.
          */
         backend?: string;
         gpu_layers?: NumericLike;
@@ -281,9 +287,24 @@ declare namespace LlmLlamacpp {
          * per device class: GPU on desktop/iOS and Android Adreno 800+; CPU on all other
          * Android GPUs (Arm Mali, Adreno <800, and GPUs whose Adreno tier can't be
          * detected) — the LLM layers still run on the GPU while the projector stays on
-         * CPU. Only honoured when a GPU backend is selected (ignored with a warning on CPU).
+         * CPU. On an NPU load it defaults to a GPU beside the NPU, else the CPU; `true`
+         * with no GPU runs it on the NPU. Only honoured when a GPU or NPU backend is
+         * selected (ignored with a warning on CPU).
          */
         "mmproj-use-gpu"?: string;
+        /**
+         * Run part of the vision encoder's FFN through a Core ML sidecar on
+         * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
+         * projectors, for images of 256 or more patches. `''`, `'true'`,
+         * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
+         * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+         * vision encoders and builds keep the normal FFN, with a warning. The
+         * compiled programs go to `coreml-ffn-cache`. Also accepted as
+         * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+         * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+         * supplying more than one spelling is an error.
+         */
+        "coreml-ffn-vision"?: string;
         /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
         openclCacheDir?: string;
         /**
@@ -302,16 +323,19 @@ declare namespace LlmLlamacpp {
          * single response active at a time, batching disabled).
          *
          * Cost: `parallel` is a real resource commitment, sized upfront so a busy
-         * server is ready to serve at full concurrency with no warm-up. It sizes
-         * the native scheduler's worker pool one-to-one — that many OS threads are
-         * created at load and held for the model's lifetime, idle or not — and the
-         * KV cache is split evenly across the slots (each gets `ctx_size /
-         * parallel` tokens). Size it to the concurrency you actually intend to
-         * serve, not to a generous upper bound.
+         * server is ready to serve at full concurrency with no warm-up. The KV
+         * cache is split evenly across the slots (each gets `ctx_size / parallel`
+         * tokens). Native builds create an eager `parallel`-sized admission worker
+         * pool and a scheduler worker; the no-thread browser build advances the
+         * scheduler cooperatively between event-loop turns. On MiniMax-M3,
+         * `parallel >= 2` turns sparse attention off; DeepSeek V4
+         * and long-RoPE models have known issues with it
+         * (docs/continuous-batching.md). Size it to the concurrency you actually
+         * intend to serve, not to a generous upper bound.
          *
          * Range `1..256`. The upper bound is the engine's own sequence limit
          * (`LLAMA_MAX_SEQ`): a larger value is rejected up front rather than
-         * spawning its whole thread pool and then failing the model load with a
+         * allocating an invalid slot layout and then failing the model load with a
          * generic error. `ctx_size / parallel` must also leave at least one token
          * per slot, so a `parallel` too large for the context is refused as an
          * `InvalidArgument` naming both knobs.
@@ -381,28 +405,49 @@ declare namespace LlmLlamacpp {
          */
         cache_ram_mib?: NumericLike;
         /**
+         * Whether a request on a decoder-only model may start from state another
+         * conversation left: the memory a request without a `cacheKey` keeps,
+         * another key's state in a sequence or the RAM tier, or a `cacheKey` file
+         * the model has used. `'true'` (default) shares it, as llama-server's
+         * prompt cache does. `'false'` keeps every request to its own key's state,
+         * for a model serving callers who must not learn through `cacheTokens` or
+         * timing whether another conversation shares their prompt: a request
+         * without a key starts cold and is reset afterwards, a new key starts cold,
+         * and `baseCacheKey` has no effect. Also accepted as
+         * `cache-share-across-keys`.
+         */
+        cache_share_across_keys?: "true" | "false" | "on" | "off" | "1" | "0";
+        /**
          * Speculative decoding, as llama-server's `--spec-type`. `'draft-mtp'`
          * drafts with the model's own multi-token-prediction (MTP / NextN) head,
          * or with the external MTP head given as `spec_draft_model`; the model or
          * the head must ship MTP layers (`blk.N.nextn.*`), or the load fails.
          * `'draft-dflash'` drafts with the DFlash model given as
-         * `spec_draft_model`. Either way the model verifies the draft, so the
-         * output keeps the distribution of plain decoding. `'none'` (default)
-         * decodes one token per step. Works on single prompts, multimodal
-         * prompts and continuous batching. Also accepted as `spec-type`.
+         * `spec_draft_model`, and `'draft-dspark'` with the DSpark model (a
+         * DFlash model with a Markov head) given as `spec_draft_model`. `'auto'`
+         * reads which of the three from the `spec_draft_model` header, as
+         * llama-server does for `-md` without `--spec-type`: a `dflash` model is
+         * DSpark with a Markov head and DFlash without, and MTP is detected only
+         * by the last block's `blk.N.nextn.eh_proj` tensor, so a Gemma 4
+         * assistant needs `'draft-mtp'` given explicitly. It fails the load for
+         * a model none of them fits. Either way the
+         * model verifies the draft, so the output keeps the distribution of plain
+         * decoding. `'none'` (default) decodes one token per step. Works on single
+         * prompts, multimodal prompts and continuous batching. Also accepted as
+         * `spec-type`.
          */
-        spec_type?: "none" | "draft-mtp" | "draft-dflash";
+        spec_type?: "none" | "draft-mtp" | "draft-dflash" | "draft-dspark" | "auto";
         /**
          * Absolute path of the draft model, as llama-server's
-         * `--spec-draft-model` (`-md`): the DFlash model, required by
-         * `spec_type: 'draft-dflash'`, or an external MTP head for
-         * `spec_type: 'draft-mtp'`. The draft model is placed like the model
-         * (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
+         * `--spec-draft-model` (`-md`): the DFlash or DSpark model, required by
+         * `spec_type: 'draft-dflash'` and `'draft-dspark'`, or an external MTP
+         * head for `spec_type: 'draft-mtp'`. The draft model is placed like the
+         * model (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
          */
         spec_draft_model?: string;
         /**
-         * Longest draft per step (default 3, maximum 64), as
-         * `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
+         * Longest draft per step (default 3, or 5 for `draft-dflash`; maximum 64),
+         * as `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
          * `spec-draft-n-max`.
          */
         spec_draft_n_max?: NumericLike;
@@ -413,15 +458,42 @@ declare namespace LlmLlamacpp {
         spec_draft_n_min?: NumericLike;
         /**
          * Minimum draft-head probability for a token to extend the draft
-         * (default 0, between 0 and 1), as `--spec-draft-p-min`. Also accepted
-         * as `spec-draft-p-min`.
+         * (default 0, between 0 and 1), as `--spec-draft-p-min`. With
+         * `'draft-dspark'` it is the confidence head's threshold: the draft stops
+         * at the first token below it. With a DSpark model that has no confidence
+         * head, a value above 0 makes fabric refuse to draft, and the model
+         * decodes without speculation, as llama-server does. Also accepted as
+         * `spec-draft-p-min`.
          */
         spec_draft_p_min?: NumericLike;
+        /**
+         * Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, run by
+         * `'draft-dflash'` or `'auto'`): keep this many drafted tokens unless
+         * the full draft's expected accepted tokens pay for
+         * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
+         * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
+         * 64. Greedy drafts only. A nonzero value fails the load with
+         * `InvalidArgument` when the type, including the one `'auto'` detects,
+         * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+         * throws while initializing the speculative state, such as for a draft
+         * that is not a lattice drafter, where llama-server logs it and decodes
+         * without speculation. A model whose context cannot remove sequence
+         * tails still loads without speculation, with a warning. Also accepted
+         * as `spec-draft-n-short`.
+         */
+        spec_draft_n_short?: NumericLike;
+        /**
+         * The cost of a step that verifies the full draft relative to one that
+         * verifies `spec_draft_n_short` tokens (default 1, above 0), as
+         * `--spec-draft-long-cost`. Also accepted as `spec-draft-long-cost`.
+         */
+        spec_draft_long_cost?: NumericLike;
         [key: string]: string | number | boolean | string[] | undefined;
     }
     interface LlmLlamacppArgs {
+        /** One absolute model path, or only the first shard path. Weight buffers, multiple paths and tensor-name files are unsupported. */
         files: {
-            model: string[];
+            model: [string];
             projectionModel?: string;
         };
         config: LlamaConfig;
@@ -437,9 +509,30 @@ declare namespace LlmLlamacpp {
             rejectWhenBusy?: boolean;
         };
     }
+    /**
+     * One ordered piece of a message's `content`. Media parts keep their place in
+     * the turn: a single user message can interleave text and media, which a
+     * string `content` plus separate `type: "media"` messages cannot express
+     * without splitting the turn.
+     */
+    type UserContentPart = {
+        type: "text";
+        text: string;
+    } | {
+        type: "media";
+        /**
+         * Either an absolute path to the media file (`string`) or its raw bytes
+         * (`Uint8Array`), the same two forms a `type: "media"` message accepts.
+         */
+        content: string | Uint8Array;
+    };
     interface UserTextMessage {
         role: "system" | "assistant" | "user" | "tool" | "session" | string;
-        content: string;
+        /**
+         * Plain text, or ordered text/media parts rendered as one turn. Media parts
+         * are only valid on user messages.
+         */
+        content: string | UserContentPart[];
         /**
          * An assistant turn's reasoning, separate from its answer in `content`, as
          * in OpenAI-compatible APIs. Optional: an answer sent back with its
@@ -492,6 +585,32 @@ declare namespace LlmLlamacpp {
         /** Tool definitions, as `run()` takes them. A name also in `history` rejects. */
         tools?: ChatFunctionDefinition[];
     }
+    /** One token and its log-probability (natural log). */
+    interface TokenLogprob {
+        id: number;
+        /**
+         * The token's text, special tokens rendered. Each token is decoded on its
+         * own, so a character split across tokens arrives as U+FFFD; compare `id`
+         * when an exact match matters.
+         */
+        text: string;
+        logprob: number;
+    }
+    /**
+     * Emitted as `response.on("logprobs", cb)` for each sampled token when
+     * `generationParams.top_logprobs` is set, before any text that token adds,
+     * and kept in `response.logprobs`. Entries and output chunks do not match
+     * one to one: an end-of-generation token has an entry but no text, an
+     * incomplete UTF-8 character's text is held back until it completes, and a
+     * reasoning opener the template forces open is text with no entry.
+     * Computed from the raw logits (log-softmax over the whole vocabulary),
+     * before temperature, grammar or any other sampler.
+     */
+    interface TokenLogprobs extends TokenLogprob {
+        type: "token_logprobs";
+        /** The `top_logprobs` most likely tokens, most likely first. */
+        topLogprobs: TokenLogprob[];
+    }
     interface GenerationParams {
         temp?: number;
         top_p?: number;
@@ -522,6 +641,11 @@ declare namespace LlmLlamacpp {
          *
          * Accepts either a JSON Schema object literal or a pre-stringified
          * JSON Schema. Mutually exclusive with `grammar` — passing both throws.
+         *
+         * On Inkling the JSON comes inside the template's text block, as every
+         * other Inkling reply does: `<|message_model|><|content_text|>` JSON
+         * `<|end_message|>`, after a thinking block when reasoning is on. Strip
+         * that framing before `JSON.parse`; `@qvac/sdk` does it for you.
          */
         json_schema?: string | Record<string, unknown>;
         /**
@@ -548,16 +672,41 @@ declare namespace LlmLlamacpp {
          * value is restored afterwards.
          */
         reasoning_budget?: number;
+        /**
+         * Named effort for this request. The loaded chat template determines
+         * which levels are supported. Omit to use its default.
+         */
+        reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+        /**
+         * Leave the last message, which must be an assistant message, open and
+         * generate its continuation right after its `content`, like Hugging
+         * Face's `continue_final_message`. The output holds only the new text.
+         * Rejected on a message with `tool_calls`, with empty `content` (also
+         * once an inline reasoning block is moved out of it) or with a reasoning
+         * block it opens and does not close, when only the legacy (non-Jinja)
+         * renderer can render the conversation, together with `grammar`,
+         * `json_schema` or a `tool_choice` that demands a call, and under a
+         * grammar or JSON schema set at load.
+         * With reasoning on, the kept text follows a closed reasoning block, so
+         * the model does not reason before continuing.
+         */
+        continue_final_message?: boolean;
+        /**
+         * Report, for each generated token, the sampled token and this many most
+         * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+         * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+         * decoding or with backend sampling.
+         */
+        top_logprobs?: number;
     }
     interface RunOptions {
         /**
          * Run prefill only (cache warming): the prompt is evaluated but no tokens
          * are generated. On a model loaded with `parallel >= 2` a prefill needs a
          * `cacheKey` (the warmed conversation stays in its slot for the next
-         * request on that key) — a keyless prefill warms context state that no
-         * concurrent job could reach and is rejected with `InvalidArgument`; run
-         * keyless prefills on a `parallel: 1` model. The same rule applies per
-         * batch item.
+         * request on that key) — a keyless prefill warms state no later request
+         * can count on and is rejected with `InvalidArgument`; run keyless
+         * prefills on a `parallel: 1` model. The same rule applies per batch item.
          */
         prefill?: boolean;
         generationParams?: GenerationParams;
@@ -574,11 +723,26 @@ declare namespace LlmLlamacpp {
          * otherwise be lost with turns the file lacks: when it is set aside for
          * another key, evicted from its batch slot or from the RAM tier, or the
          * model is reloaded or unloaded. With `ephemeral: true` each of those
-         * drops it instead, so its next request starts cold. It still loads an
-         * existing file, and an explicit `saveCache(cacheKey)` still writes it.
+         * drops it instead, so its next request finds no state of its own (it
+         * still reuses any prefix it shares with what the model holds, except on
+         * encoder-decoder models). It still loads an existing file, and an
+         * explicit `saveCache(cacheKey)` still writes it.
          * The flag belongs to the conversation's latest request.
          */
         ephemeral?: boolean;
+        /**
+         * A `cacheKey` file to start from when nothing in memory serves more of
+         * the prompt, such as a system prompt and tools primed with `prefill`.
+         * It is read, never written: the request's own state goes to its
+         * `cacheKey`. A file that is missing or shares no prefix with the prompt
+         * is skipped. Once named, the file stays a source for later requests on
+         * this model, as any `cacheKey` file it used does, until files named
+         * or picked as a prompt's closest match more recently push it out (the
+         * model keeps the 256 most recent, as far as 64 MiB of memory holds
+         * their prompt records). No effect with `cache_share_across_keys:
+         * 'false'`.
+         */
+        baseCacheKey?: string;
         /**
          * Admission policy when the worker pool is full. `true` rejects before
          * submitting with an `Error` carrying `code === 'RUN_BUSY'` — branch on the
@@ -614,6 +778,18 @@ declare namespace LlmLlamacpp {
     interface BatchResult {
         id: string;
         output: string;
+    }
+    /** What a single `run()` resolves to. */
+    interface RunResponse extends InferQvacResponse {
+        /**
+         * Every `"logprobs"` event of this run so far, in order, so they can be
+         * read after `await()`. Empty without `generationParams.top_logprobs`.
+         * Every entry is kept for the life of the response, listener or not:
+         * `top_logprobs` + 1 tokens per generated token.
+         */
+        logprobs: TokenLogprobs[];
+        on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+        on<E extends keyof BareEventMap, R>(name: E, fn: (...args: BareEventMap[E]) => R): this;
     }
     interface BatchResponse extends InferQvacResponse {
         ids: string[];
@@ -660,7 +836,7 @@ declare namespace LlmLlamacpp {
          * model-level — never per-job.
          */
         avgConcurrentSeq: number;
-        backendDevice: "cpu" | "gpu";
+        backendDevice: "cpu" | "gpu" | "npu";
         /**
          * Draft tokens proposed by speculative decoding, and how many of them
          * the model accepted (llama-server's `draft_n` / `draft_n_accepted`).
@@ -789,5 +965,6 @@ declare namespace LlmLlamacpp {
     type FitStatus = LlamaFitStatus;
     type FitDevice = LlamaFitDevice;
     type FitStats = LlamaFitStats;
+    type FitUnknownReason = LlamaFitUnknownReason;
 }
 export = LlmLlamacpp;

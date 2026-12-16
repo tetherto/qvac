@@ -124,6 +124,60 @@ test('runStreaming rejects unknown per-call streaming options', async (t) => {
   t.pass('A valid streaming session still runs after the rejected options')
 })
 
+test('runStreaming treats max_speech_duration_s 0 as the 30-second default', async (t) => {
+  const binding = new MockedBinding()
+  const { model } = createWhisperModel({
+    binding,
+    config: {
+      whisperConfig: { vad_params: { max_speech_duration_s: 0 } },
+      vadModelPath: MODEL_PATH
+    }
+  })
+  await model.load()
+  const loadVadParams = JSON.stringify(binding._configurationParams)
+  t.absent(
+    /max_speech_duration_s/.test(loadVadParams),
+    'the load config leaves the cap to native instead of sending 0, which native rejects'
+  )
+
+  const response = await model.runStreaming(makeAudioChunks(1, 16000))
+  await response.await()
+  t.is(
+    binding.lastStreamingConfig?.maxSpeechDurationS,
+    30,
+    'the native session gets the default cap'
+  )
+
+  await model.destroy()
+})
+
+for (const value of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+  test(`runStreaming rejects max_speech_duration_s ${value} instead of using the default`, async (t) => {
+    const binding = new MockedBinding()
+    const { model } = createWhisperModel({
+      binding,
+      config: {
+        whisperConfig: { vad_params: { max_speech_duration_s: value } },
+        vadModelPath: MODEL_PATH
+      }
+    })
+    await model.load()
+
+    const error = await model.runStreaming(makeAudioChunks(1, 16000)).then(
+      () => null,
+      (err) => err
+    )
+    t.is(
+      error?.code,
+      ASRGgml.ERR_CODES.INVALID_CONFIG,
+      'the session is refused with INVALID_CONFIG'
+    )
+    t.is(binding.lastStreamingConfig, null, 'no native session was opened')
+
+    await model.destroy()
+  })
+}
+
 test('runStreaming forwards VAD and end-of-turn events without ending the job', async (t) => {
   const events = []
   const onOutput = (addon, event, jobId, output, error) => {

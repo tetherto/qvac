@@ -67,11 +67,7 @@ export interface BCIWhispercppConfig {
     miscConfig?: {
         caption_enabled?: boolean;
     };
-    /**
-     * Directory scanned, as given, for the dynamically-loaded ggml backend
-     * `.so` modules on Android and Linux. When omitted the native addon scans
-     * next to the module it was loaded from. Ignored on other platforms.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 export interface BCIWhispercppState {
@@ -204,5 +200,5 @@ export declare class BCIWhispercpp {
 }
 export { computeWER };
 export { assessFit } from "./lib/fit";
-export type { BciFitRequest, BciFitResult, BciFitStatus, BciFitDevice, BciFitStats, } from "./lib/fit";
+export type { BciFitRequest, BciFitResult, BciFitStatus, BciFitDevice, BciFitStats, BciFitUnknownReason, } from "./lib/fit";
 export default BCIWhispercpp;

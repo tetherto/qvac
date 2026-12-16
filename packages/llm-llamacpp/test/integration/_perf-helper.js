@@ -255,6 +255,7 @@ function _installExitHook() {
 
 function resolveBackend(device) {
   if (!device || device === 'cpu') return 'cpu'
+  if (device === 'npu') return 'xdna'
   if (platform === 'darwin' || platform === 'ios') return 'metal'
   if (platform === 'android') {
     const override =
@@ -306,9 +307,7 @@ function recordPerformance(label, totalTime, extra) {
   const promptTokens = stats ? _num(stats.promptTokens) : null
 
   const reportedDevice =
-    stats && (stats.backendDevice === 'cpu' || stats.backendDevice === 'gpu')
-      ? stats.backendDevice
-      : null
+    stats && ['cpu', 'gpu', 'npu'].includes(stats.backendDevice) ? stats.backendDevice : null
 
   const labelDevice = /\[gpu\]/i.test(label) ? 'gpu' : /\[cpu\]/i.test(label) ? 'cpu' : null
   const effectiveDevice = reportedDevice || (extra && extra.deviceId) || labelDevice
@@ -379,6 +378,16 @@ function recordPerformance(label, totalTime, extra) {
   return lines.join('\n')
 }
 
+// A request without a cacheKey keeps its state for the next one, which would
+// then reuse all of an identical prompt. A distinct first line per call keeps
+// every timed run's prefill cold.
+let promptRuns = 0
+function coldPrompt(prompt) {
+  const [first, ...rest] = prompt
+  promptRuns++
+  return [{ ...first, content: `Run ${promptRuns}. ${first.content}` }, ...rest]
+}
+
 module.exports = {
   platform,
   arch,
@@ -387,5 +396,6 @@ module.exports = {
   isLinuxArm64,
   isMobile,
   resolveBackend,
-  recordPerformance
+  recordPerformance,
+  coldPrompt
 }

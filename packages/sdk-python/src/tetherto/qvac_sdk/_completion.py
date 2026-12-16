@@ -32,13 +32,34 @@ ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_TRAILING_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
+_INKLING_MESSAGE = "<|message_model|>"
+_INKLING_MARKUP_RE = re.compile(
+    r"<\|content_(thinking|text|invoke_tool_text|tool_error)\|>(.*?)(?:<\|end_message\|>|(?=<\|message_model\|>)|\Z)"
+    r"|<\|content_invoke_tool_json\|>.*?(?:<\|end_message\|>|\Z)"
+    r"|<\|message_model\|>(?:[^<]*(?=<\|content_invoke_tool_json\|>))?"
+    r"|<\|end_message\|>|<\|content_model_end_sampling\|>",
+    re.DOTALL,
+)
+
+
+def _inkling_answer(raw: str) -> str:
+    def keep(match: re.Match[str]) -> str:
+        kind = match.group(1)
+        if kind is None or kind == "thinking":
+            return ""
+        return match.group(2)
+
+    return _INKLING_MARKUP_RE.sub(keep, raw)
 
 
 def normalize_assistant_cache_content(content: str) -> str:
-    """Canonicalize assistant text for the auto-cache key -- strip paired and
-    unclosed-trailing think blocks, then trim. Byte-for-byte the same rules
-    as utils/cache-normalize.ts, so pushing this string back into `history`
+    """Canonicalize assistant text for the auto-cache key -- reduce a raw
+    Inkling turn to its answer, strip paired and unclosed-trailing think
+    blocks, then trim. Byte-for-byte the same rules as
+    utils/cache-normalize.ts, so pushing this string back into `history`
     keeps hitting the server's cache."""
+    if content.lstrip().startswith(_INKLING_MESSAGE):
+        content = _inkling_answer(content)
     content = _THINK_BLOCK_RE.sub("", content)
     content = _UNCLOSED_TRAILING_THINK_RE.sub("", content)
     return content.strip()
@@ -115,6 +136,16 @@ def _normalize_tools(
             entry = wrapped
         wire_tools.append(entry)
     return wire_tools, handlers
+
+
+def _wire_tool_search(tool_search: dict[str, int]) -> dict[str, int]:
+    """Map the snake_case keys a Python caller reaches for to the wire keys.
+    `default_limit` is how many definitions one `tool_search` call loads when
+    the model gives no `limit`; `max_limit` is the most one call can load.
+    Limits are told to the model at the front of the prompt, so pass the same
+    ones on every turn of a conversation."""
+    aliases = {"default_limit": "defaultLimit", "max_limit": "maxLimit"}
+    return {aliases.get(key, key): value for key, value in tool_search.items()}
 
 
 def _fold_events(
@@ -226,10 +257,12 @@ def completion(
     model_id: str,
     history: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    tool_search: dict[str, int] | None = None,
     stream: bool = True,
     generation_params: dict[str, Any] | None = None,
     kv_cache: Any = None,
     prefill: bool | None = None,
+    seed_from: str | None = None,
     capture_thinking: bool | None = None,
     emit_raw_deltas: bool | None = None,
     tool_dialect: str | None = None,
@@ -253,12 +286,16 @@ def completion(
     }
     if wire_tools:
         payload["tools"] = wire_tools
+    if tool_search is not None:
+        payload["toolSearch"] = _wire_tool_search(tool_search)
     if generation_params is not None:
         payload["generationParams"] = generation_params
     if kv_cache is not None:
         payload["kvCache"] = kv_cache
     if prefill is not None:
         payload["prefill"] = prefill
+    if seed_from is not None:
+        payload["seedFrom"] = seed_from
     if capture_thinking is not None:
         payload["captureThinking"] = capture_thinking
     if emit_raw_deltas is not None:
@@ -324,11 +361,13 @@ def completion_orchestrate(
     model_id: str,
     history: list[dict[str, Any]],
     tools: list[dict[str, Any]],
+    tool_search: dict[str, int] | None = None,
     max_tool_turns: int | None = None,
     stream: bool = True,
     generation_params: dict[str, Any] | None = None,
     kv_cache: Any = None,
     prefill: bool | None = None,
+    seed_from: str | None = None,
     capture_thinking: bool | None = None,
     tool_dialect: str | None = None,
     request_id: str | None = None,
@@ -368,12 +407,16 @@ def completion_orchestrate(
     }
     if wire_tools:
         payload["tools"] = wire_tools
+    if tool_search is not None:
+        payload["toolSearch"] = _wire_tool_search(tool_search)
     if max_tool_turns is not None:
         payload["maxToolTurns"] = max_tool_turns
     if kv_cache is not None:
         payload["kvCache"] = kv_cache
     if prefill is not None:
         payload["prefill"] = prefill
+    if seed_from is not None:
+        payload["seedFrom"] = seed_from
     if generation_params is not None:
         payload["generationParams"] = generation_params
     if capture_thinking is not None:

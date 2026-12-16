@@ -1,15 +1,18 @@
 import { z } from 'zod'
+import { sessionScopedRequestSchema } from '@/schemas/request-base'
 
-const cancelBaseSchema = z.object({
-  type: z.literal('cancel')
-})
+const cancelBaseSchema = z
+  .strictObject({
+    type: z.literal('cancel')
+  })
+  .extend(sessionScopedRequestSchema.shape)
 
 /**
  * Public-API base for the broad-cancel escape hatch. Kept exported so
  * the bare-side `cancel({ modelId, kind? })` helper can parse the
  * `modelId` field consistently with the request envelope.
  */
-export const cancelInferenceBaseSchema = z.object({
+export const cancelInferenceBaseSchema = z.strictObject({
   modelId: z.string().describe('The model ID to cancel inference for')
 })
 
@@ -26,6 +29,9 @@ const cancelKindSchema = z
     'completion',
     'batchCompletion',
     'embeddings',
+    'imageEmbedding',
+    'stereoDepth',
+    'objectPose',
     'decision',
     'rerank',
     'transcribe',
@@ -35,13 +41,16 @@ const cancelKindSchema = z
     'audiogen',
     'tts',
     'ocr',
+    'classification',
     'vla',
+    'plugin',
+    'vectorIndex',
     'finetune',
     'loadModel',
     'downloadAsset',
+    'modelRegistry',
     'rpcServer',
-    'rpcDiscovery',
-    'rag'
+    'rpcDiscovery'
   ] as const)
   .describe(
     'Optional kind narrowing for the broad cancel. Omitting it cancels every in-flight request on the model.'
@@ -52,7 +61,7 @@ const cancelKindSchema = z
  * with the `requestId` field exposed on
  * `CompletionRun` (and the decorated promises returned by
  * `loadModel(...)`, `downloadAsset(...)`, `embed(...)`,
- * `transcribe(...)`, `rag*(...)` etc.) to cancel a specific in-flight
+ * `transcribe(...)` etc.) to cancel a specific in-flight
  * request rather than every request running on a given model.
  *
  * `clearCache` is honoured only when the targeted request is a
@@ -60,7 +69,7 @@ const cancelKindSchema = z
  * transfer so the partial file is deleted when the last subscriber
  * leaves. Ignored for other kinds.
  */
-const cancelByRequestIdParamsSchema = z.object({
+const cancelByRequestIdParamsSchema = z.strictObject({
   operation: z.literal('request').describe('Operation type'),
   requestId: z
     .string()
@@ -88,7 +97,7 @@ const cancelByRequestIdParamsSchema = z.object({
  * / `{ operation: "embeddings", modelId }` sugar forms and normalises
  * them into this shape.
  */
-const cancelBroadParamsSchema = z.object({
+const cancelBroadParamsSchema = z.strictObject({
   operation: z.literal('broad').describe('Operation type'),
   modelId: z.string().describe('Cancel every in-flight request on this model'),
   kind: cancelKindSchema.optional()
@@ -99,7 +108,10 @@ const cancelParamsSchema = z.discriminatedUnion('operation', [
   cancelBroadParamsSchema
 ])
 
-export const cancelRequestSchema = z.intersection(cancelBaseSchema, cancelParamsSchema)
+export const cancelRequestSchema = z.discriminatedUnion('operation', [
+  cancelBaseSchema.extend(cancelByRequestIdParamsSchema.shape),
+  cancelBaseSchema.extend(cancelBroadParamsSchema.shape)
+])
 
 export const cancelResponseSchema = z.object({
   type: z.literal('cancel'),

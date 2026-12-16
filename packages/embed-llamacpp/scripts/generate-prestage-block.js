@@ -10,7 +10,7 @@
 //
 // Run `node scripts/generate-prestage-block.js [android|ios]` and paste the
 // output under `extra-pre-test-commands:` (indented), or wire it via a workflow
-// step (see integration-mobile-test-embed-llamacpp.yml).
+// step (see ci/prepare-mobile.mjs).
 const fs = require('fs')
 const path = require('path')
 
@@ -26,13 +26,22 @@ function loadUrlOverrideMap() {
   return raw && typeof raw === 'object' ? raw : null
 }
 
+// The tests' Hugging Face models; entries CI fetches for other targets, such as
+// cpp:tests, stay off the device.
+function mobileModelNames(manifest) {
+  return Object.entries(manifest.models)
+    .filter(([, e]) => Array.isArray(e.urls) && (!e.targets || e.targets.includes('test:mobile')))
+    .map(([name]) => name)
+}
+
 function modelsFromManifest(manifest) {
   if (!manifest || !manifest.models) {
     throw new Error('[prestage] integration model manifest has no models')
   }
   const overrideMap = loadUrlOverrideMap()
   const models = []
-  for (const [name, entry] of Object.entries(manifest.models)) {
+  for (const name of mobileModelNames(manifest)) {
+    const entry = manifest.models[name]
     const url = entry && Array.isArray(entry.urls) ? entry.urls[0] : null
     const pinnedOk =
       typeof url === 'string' &&
@@ -55,28 +64,6 @@ function modelsFromManifest(manifest) {
     models.push({ name, url })
   }
   return models
-}
-
-// Optional PRESTAGE_S3_MODELS: JSON of { <model>: <presigned-url> } for models
-// with no Hugging Face source, so not in the manifest (the Laya GGUF, from
-// scripts/generate-laya-presigned-url.sh). Staged after the manifest models,
-// and checked on device against the size and sha256 its test pins.
-function modelsFromS3Map(manifest) {
-  const mapPath = process.env.PRESTAGE_S3_MODELS
-  if (!mapPath) return []
-  const raw = JSON.parse(fs.readFileSync(mapPath, 'utf8'))
-  if (!raw || typeof raw !== 'object') {
-    throw new Error(`[prestage] PRESTAGE_S3_MODELS ${mapPath} is not a JSON object`)
-  }
-  return Object.entries(raw).map(([name, url]) => {
-    if (manifest.models[name]) {
-      throw new Error(`[prestage] ${name} is in the manifest; stage it from there`)
-    }
-    if (typeof url !== 'string' || !url.startsWith('https://')) {
-      throw new Error(`[prestage] ${name} has no https URL in PRESTAGE_S3_MODELS`)
-    }
-    return { name, url }
-  })
 }
 
 // Host script. POSIX-sh friendly; adb + curl are available in the pre_test phase.
@@ -144,7 +131,7 @@ function buildScript(models, platform = 'android') {
 function main() {
   const platform = process.argv[2] || 'android'
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-  const models = [...modelsFromManifest(manifest), ...modelsFromS3Map(manifest)]
+  const models = modelsFromManifest(manifest)
   if (models.length === 0) {
     console.error('[prestage] no models found in models.manifest.json')
     process.exit(1)
@@ -163,4 +150,9 @@ function main() {
 
 if (require.main === module) main()
 
-module.exports = { modelsFromManifest, modelsFromS3Map, buildScript, IOS_BUNDLE_ID }
+module.exports = {
+  mobileModelNames,
+  modelsFromManifest,
+  buildScript,
+  IOS_BUNDLE_ID
+}

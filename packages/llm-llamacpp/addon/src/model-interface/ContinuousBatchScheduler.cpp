@@ -20,6 +20,7 @@
 #include <llama.h>
 
 #include "CacheCheckpointFile.hpp"
+#include "CacheDonors.hpp"
 #include "CacheManager.hpp"
 #include "GenerationParamsApply.hpp"
 #include "SpeculativeRuntime.hpp"
@@ -35,6 +36,14 @@ using qvac_lib_inference_addon_llama::errors::ADDON_ID;
 using namespace qvac_lib_inference_addon_cpp::logger;
 
 namespace {
+
+// A group's prompt-processing speed: its prefill tokens over the decode and
+// media-eval time spent on them. Zero when no prefill was timed.
+double groupPrefillTps(
+    const uint64_t prefillTokens, const std::chrono::nanoseconds duration) {
+  const double seconds = std::chrono::duration<double>(duration).count();
+  return seconds > 0.0 ? static_cast<double>(prefillTokens) / seconds : 0.0;
+}
 
 // Emit a best-effort teardown-failure log that can never throw. Composing the
 // message and invoking the logger both allocate (so they may throw, e.g.
@@ -93,19 +102,6 @@ bool persistedCacheBackingStoreMissing(const std::string& cacheKey) {
   return isParentDirectoryMissing(cacheKey) || isFileMissingOrEmpty(cacheKey);
 }
 
-/// Partition the whole-context KV pool uniformly across slots. Mirrors
-/// llama.cpp's `server` example which uses `n_ctx_slot = n_ctx /
-/// n_parallel` as the per-sequence hard ceiling.
-unsigned perSeqCeiling(unsigned ctxTotalTokens, size_t batchSize) {
-  bool valid = ctxTotalTokens > 0 && batchSize > 0;
-  if (!valid) {
-    throw std::invalid_argument(
-        "ContinuousBatchScheduler: ctxTotalTokens and batchSize must be "
-        ">= 1");
-  }
-  return ctxTotalTokens / static_cast<unsigned>(batchSize);
-}
-
 /// Terminal reason a driver should record for a scheduler-imposed stop.
 /// `ContextOverflow` survives `stopReasonAfterRequestRollback`, so a recurrent
 /// driver rolls back the current request.
@@ -148,6 +144,16 @@ bool generationBudgetExceeded(
          budgetSize + static_cast<unsigned>(nPredict) > perSeqMaxTokens;
 }
 
+unsigned perSeqCeiling(unsigned ctxTotalTokens, size_t batchSize) {
+  bool valid = ctxTotalTokens > 0 && batchSize > 0;
+  if (!valid) {
+    throw std::invalid_argument(
+        "ContinuousBatchScheduler: ctxTotalTokens and batchSize must be "
+        ">= 1");
+  }
+  return ctxTotalTokens / static_cast<unsigned>(batchSize);
+}
+
 TimedDecodeResult timeDecodeStep(
     llama_context* ctx, llama_batch& batch, const SchedulerDecodeFunc& decode,
     const SchedulerSynchronizeFunc& synchronize) {
@@ -165,14 +171,14 @@ TimedDecodeResult timeDecodeStep(
 ContinuousBatchScheduler::ContinuousBatchScheduler(
     LlmModelContext shared, unsigned maxChunkSize, unsigned ctxTotalTokens,
     size_t batchSize, int32_t batchCapacity, const common_params& baseParams,
-    DriverFactory driverFactory)
+    DriverFactory driverFactory, const DriveMode driveMode)
     : shared_(shared), baseSampling_(baseParams.sampling),
       baseNPredict_(baseParams.n_predict), baseParams_(baseParams),
       driverFactory_(std::move(driverFactory)),
       perSeqMaxTokens_(perSeqCeiling(ctxTotalTokens, batchSize)),
       batcher_(maxChunkSize, perSeqMaxTokens_, batchSize),
       batch_(batchCapacity, 0, static_cast<int32_t>(batchSize)),
-      slots_(batchSize), decodeFunc_(llama_decode),
+      slots_(batchSize), driveMode_(driveMode), decodeFunc_(llama_decode),
       synchronizeFunc_(llama_synchronize),
       evalMediaFunc_(
           [](SequenceDriver& driver, size_t mediaIndex, llama_pos pos) {
@@ -218,7 +224,9 @@ ContinuousBatchScheduler::~ContinuousBatchScheduler() {
     worker_.join();
   }
   std::scoped_lock lock(mutex_);
+  cancelPendingLocked();
   clearLocked();
+  failSaveJobsLocked();
 }
 
 BatchResult ContinuousBatchScheduler::processBatch(
@@ -255,13 +263,7 @@ BatchResult ContinuousBatchScheduler::processBatch(
     taggedGroups_.erase(groupTag);
   });
   ensureWorkerStartedLocked();
-  for (size_t i = 0; i < requests.size(); i++) {
-    pending_.enqueue(
-        QueuedRequest{
-            .request = std::move(requests[i]),
-            .group = group,
-            .outputIndex = i});
-  }
+  enqueueGroupLocked(group, std::move(requests));
   workCv_.notify_all();
   workCv_.wait(lock, [&group] { return group->done; });
   // Released before the guard re-locks it to erase the tag.
@@ -272,7 +274,113 @@ BatchResult ContinuousBatchScheduler::processBatch(
   return {
       .outputs = std::move(group->outputs),
       .stats = group->stats,
-      .requestStats = std::move(group->requestStats)};
+      .requestStats = std::move(group->requestStats),
+      .prefillTps =
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
+}
+
+void ContinuousBatchScheduler::submitCooperative(
+    std::vector<SubmitRequest>&& requests, const uint64_t groupTag) {
+  if (groupTag == 0) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative groups require a non-zero tag");
+  }
+
+  auto group = std::make_shared<BatchGroup>(requests.size());
+  group->totalCount = requests.size();
+  group->tag = groupTag;
+
+  std::scoped_lock lock(mutex_);
+  if (driveMode_ != DriveMode::Cooperative || workerStarted_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative driving cannot share a "
+        "scheduler with its worker thread");
+  }
+  if (taggedGroups_.contains(groupTag) ||
+      cooperativeGroups_.contains(groupTag)) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: duplicate live group tag");
+  }
+  if (pending_.size_approx() == 0 && !hasWorkLocked()) {
+    stats_.reset();
+  }
+  cooperativeGroups_[groupTag] = group;
+  taggedGroups_[groupTag] = group;
+  if (requests.empty()) {
+    group->stats = stats_;
+    group->done = true;
+    return;
+  }
+  enqueueGroupLocked(group, std::move(requests));
+}
+
+void ContinuousBatchScheduler::enqueueGroupLocked(
+    const std::shared_ptr<BatchGroup>& group,
+    std::vector<SubmitRequest>&& requests) {
+  for (size_t i = 0; i < requests.size(); ++i) {
+    pending_.enqueue(
+        QueuedRequest{
+            .request = std::move(requests[i]),
+            .group = group,
+            .outputIndex = i});
+  }
+}
+
+bool ContinuousBatchScheduler::stepCooperative() {
+  std::unique_lock lock(mutex_);
+  if (driveMode_ != DriveMode::Cooperative || workerStarted_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: cooperative driving cannot share a "
+        "scheduler with its worker thread");
+  }
+  driverThreadId_.store(std::this_thread::get_id());
+  ScopeGuard driverGuard([this] { driverThreadId_.store(std::thread::id{}); });
+  driveOneLocked(lock);
+  return pending_.size_approx() > 0 || hasWorkLocked() ||
+         cancelRequested_.load() || hasPendingCancels() || clearRequested_;
+}
+
+std::optional<BatchResult>
+ContinuousBatchScheduler::takeCooperativeResult(const uint64_t groupTag) {
+  std::unique_lock lock(mutex_);
+  const auto found = cooperativeGroups_.find(groupTag);
+  if (found == cooperativeGroups_.end()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: unknown cooperative group tag");
+  }
+  const std::shared_ptr<BatchGroup> group = found->second;
+  if (!group->done) {
+    return std::nullopt;
+  }
+  const std::exception_ptr error = group->error;
+  BatchResult result{
+      .outputs = std::move(group->outputs),
+      .stats = group->stats,
+      .requestStats = std::move(group->requestStats),
+      .prefillTps =
+          groupPrefillTps(group->prefillTokens, group->prefillDuration)};
+  taggedGroups_.erase(groupTag);
+  cooperativeGroups_.erase(found);
+  lock.unlock();
+  if (error) {
+    std::rethrow_exception(error);
+  }
+  return result;
 }
 
 uint32_t ContinuousBatchScheduler::submit(SubmitRequest&& request) {
@@ -282,12 +390,20 @@ uint32_t ContinuousBatchScheduler::submit(SubmitRequest&& request) {
 }
 
 void ContinuousBatchScheduler::ensureWorkerStartedLocked() {
+  if (driveMode_ == DriveMode::Cooperative) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        "ContinuousBatchScheduler: blocking operation is unavailable in "
+        "cooperative mode");
+  }
   if (!workerStarted_) {
     workerStarted_ = true;
     worker_ = std::thread([this] { workerLoop(); });
     // Published while still holding mutex_: the worker's first action is to
     // acquire that mutex, so every callback it later runs observes the id.
-    workerThreadId_.store(worker_.get_id());
+    driverThreadId_.store(worker_.get_id());
   }
 }
 
@@ -302,66 +418,66 @@ void ContinuousBatchScheduler::workerLoop() {
     if (stopping_) {
       break;
     }
-    applyDeferredTeardownLocked();
-    // No decode is in flight here, and saves go before admission so a queued
-    // request on the same key cannot get between the caller's request and its
-    // save.
-    serviceSaveJobsLocked();
-    if (cancelRequested_.load() && !hasWorkLocked()) {
-      cancelPendingLocked();
-      cancelRequested_.store(false);
-      continue;
-    }
-    admitPendingIntoFreeSlotsLocked();
-    if (!hasWorkLocked()) {
-      continue;
-    }
-    try {
-      const bool stepOk = stepLocked(&lock);
-      (void)stepOk;
-    } catch (...) {
-      // Unexpected internal error: a throw mid-step can leave slot state
-      // inconsistent, so the only safe recovery is to fail all and clear.
-      const std::exception_ptr error = std::current_exception();
-      for (const auto& slot : slots_) {
-        if (slot.has_value() && slot->group) {
-          failGroupLocked(slot->group, error, SaveCachePolicy::Skip);
-        }
-      }
-      QueuedRequest queued;
-      while (pending_.try_dequeue(queued)) {
-        if (queued.group) {
-          failGroupLocked(queued.group, error, SaveCachePolicy::Skip);
-        }
-      }
-      // Parked conversations of other keys took no part in the failed step,
-      // so their state is what their last request committed: keep them the
-      // way an eviction does instead of letting `clearLocked` drop them.
-      for (uint32_t seqId = 0; seqId < parked_.size(); ++seqId) {
-        evictParkedLocked(seqId);
-      }
-      clearLocked();
-      cancelRequested_.store(false);
-    }
-    // A cancel-all observed during the step above already finished the
-    // active slots (stepLocked marks them Cancelled). It must NOT be
-    // followed by admitting `pending_`: those queued prompts belong to the
-    // cancelled work and would otherwise start running post-cancel. Drain
-    // them here instead so cancel-all atomically covers active + queued.
-    applyDeferredTeardownLocked();
-    if (cancelRequested_.exchange(false)) {
-      cancelPendingLocked();
-    } else {
-      // A request that finished in the step above freed its key: a save or
-      // discard waiting for it runs now, before the next request on that key
-      // is admitted and adopts the state.
-      serviceSaveJobsLocked();
-      admitPendingIntoFreeSlotsLocked();
-    }
+    driveOneLocked(lock);
   }
   cancelPendingLocked();
   clearLocked();
   failSaveJobsLocked();
+}
+
+void ContinuousBatchScheduler::driveOneLocked(
+    std::unique_lock<std::mutex>& lock) {
+  applyDeferredTeardownLocked();
+  // No decode is in flight here, and saves go before admission so a queued
+  // request on the same key cannot get between the caller's request and its
+  // save.
+  serviceSaveJobsLocked();
+  if (cancelRequested_.load() && !hasWorkLocked()) {
+    cancelPendingLocked();
+    cancelRequested_.store(false);
+    return;
+  }
+  admitPendingIntoFreeSlotsLocked();
+  if (!hasWorkLocked()) {
+    return;
+  }
+  try {
+    const bool stepOk = stepLocked(&lock);
+    (void)stepOk;
+  } catch (...) {
+    // Unexpected internal error: a throw mid-step can leave slot state
+    // inconsistent, so the only safe recovery is to fail all and clear.
+    const std::exception_ptr error = std::current_exception();
+    for (const auto& slot : slots_) {
+      if (slot.has_value() && slot->group) {
+        failGroupLocked(slot->group, error, SaveCachePolicy::Skip);
+      }
+    }
+    QueuedRequest queued;
+    while (pending_.try_dequeue(queued)) {
+      if (queued.group) {
+        failGroupLocked(queued.group, error, SaveCachePolicy::Skip);
+      }
+    }
+    // Parked conversations of other keys took no part in the failed step,
+    // so their state is what their last request committed: keep them the
+    // way an eviction does instead of letting `clearLocked` drop them.
+    for (uint32_t seqId = 0; seqId < parked_.size(); ++seqId) {
+      evictParkedLocked(seqId);
+    }
+    clearLocked();
+    cancelRequested_.store(false);
+  }
+  // A cancel-all observed during the step above already finished the active
+  // slots (stepLocked marks them Cancelled). It must NOT be followed by
+  // admitting pending work from the same cancellation snapshot.
+  applyDeferredTeardownLocked();
+  if (cancelRequested_.exchange(false)) {
+    cancelPendingLocked();
+  } else {
+    serviceSaveJobsLocked();
+    admitPendingIntoFreeSlotsLocked();
+  }
 }
 
 void ContinuousBatchScheduler::admitPendingIntoFreeSlotsLocked() {
@@ -461,7 +577,13 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
       }
     }
   });
-  const auto maybeSeqId = chooseSeqIdLocked(request.cacheKey);
+  if (fileIndex_) {
+    fileIndex_->note(request.cacheKey);
+  }
+  // A conversation evicted to make room leaves its cells in the sequence:
+  // the request may share a prefix with it.
+  std::optional<std::vector<llama_token>> evicted;
+  const auto maybeSeqId = chooseSeqIdLocked(request.cacheKey, evicted);
   if (!maybeSeqId.has_value()) {
     throw qvac_errors::StatusError(
         ADDON_ID,
@@ -492,8 +614,21 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
                     MultiRequestBatcher::AddStatus::ErrNoFreeSlot)) +
             ")");
   }
+  // Cells an eviction left in the sequence belong to no conversation until
+  // `cacheGuard` below takes the sequence over: a throw before then clears
+  // them, or the next request admitted there would decode on top of them.
+  ScopeGuard evictedCellsGuard(
+      [this, seqId, leftCells = evicted.has_value()]() noexcept {
+        if (leftCells) {
+          clearSeqKv(seqId);
+        }
+      });
   std::unique_ptr<SequenceDriver> driver = driverFactory_(
       tmpParams, seqId, static_cast<llama_pos>(perSeqMaxTokens_));
+  if (evicted.has_value() && !driver->sharesCacheAcrossKeys()) {
+    clearSeqKv(seqId);
+    evicted.reset();
+  }
 
   // Where the conversation comes from, fastest first: still resident in this
   // sequence, the RAM tier, then the cacheKey file. A source whose file was
@@ -560,7 +695,15 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
         key, /*adoptFileCheckpoints=*/!checkpointStore_.contains(key));
     activeCacheSavedToDisk = isCacheLoaded;
   }
-  driver->setCacheReconciliationEnabled(!key.empty());
+  // Without a state of its own the request starts from what the eviction
+  // left in the sequence; `preparePrefill` reconciles it to the shared
+  // prefix or replaces it with a better donor. It is not the key's state, so
+  // a failed admission clears it.
+  if (!isCacheLoaded && evicted.has_value()) {
+    (void)driver->adoptResidentState(*evicted);
+  }
+  driver->setCacheReconciliationEnabled(
+      !key.empty() || driver->sharesCacheAcrossKeys());
   // Checkpoints travel with the state; a key whose state was only on disk
   // keeps them in `checkpointStore_`. They only describe prefixes, and the
   // driver checks each against the restored memory before use.
@@ -580,7 +723,9 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
   // A failed admission leaves the sequence as it found it: a conversation
   // adopted with unsaved turns is rolled back and parked again (its file
   // does not have them), anything else is cleared (it is still on disk, or
-  // there was nothing).
+  // there was nothing). A rollback onto another conversation's state, or onto
+  // nothing after a donor copy failed, is not the key's: its file keeps the
+  // turns it has.
   ScopeGuard cacheGuard([this,
                          seqId,
                          &driver,
@@ -590,7 +735,8 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
                          activeCacheSavedToDisk]() noexcept {
     if (adoptedDirtyState && driver) {
       try {
-        if (driver->onFailure({})) {
+        if (driver->onFailure({}) && !driver->holdsBorrowedState() &&
+            driver->getNPast() > 0) {
           std::vector<llama_token> words = driver->residentStateTokens();
           if (!words.empty()) {
             // Never park a ledger whose totals disagree with its header: a
@@ -614,11 +760,35 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
     }
     clearSeqKv(seqId);
   });
+  evictedCellsGuard.dismiss();
 
   // `json_schema` / `tool_choice` shape the chat-template render, not the
   // sampler, so they travel separately from the `tmpParams` overrides above.
   driver->setRenderOverrides(renderOverridesFrom(request.overrides));
+  driver->setTokenLogprobs(
+      request.overrides.top_logprobs.value_or(0), request.streams.onLogprobs);
 
+  // Donors are offered under this lock, during `preparePrefill` only. A
+  // request the generation budget below refuses is offered none: the
+  // sequence keeps its own state for the rollback.
+  driver->setCacheSourceProvider([this,
+                                  seqId = static_cast<llama_seq_id>(seqId),
+                                  nPredict = tmpParams.n_predict,
+                                  prefill = request.prefill](
+                                     const cache::Ledger& prompt,
+                                     llama_pos promptCells,
+                                     bool trimmable,
+                                     size_t minimum,
+                                     const cache::DonorAdopter& adopt) {
+    const auto cells = static_cast<unsigned>(promptCells);
+    if (!prefill &&
+        generationBudgetExceeded(cells, cells, nPredict, perSeqMaxTokens_)) {
+      return false;
+    }
+    return offerDonorLocked(seqId, prompt, trimmable, minimum, adopt);
+  });
+  ScopeGuard providerGuard(
+      [&driver]() noexcept { driver->setCacheSourceProvider({}); });
   PrefillPlan plan = driver->preparePrefill(
       request.chatMsgs,
       request.tools,
@@ -626,6 +796,8 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
       request.mediaPlan,
       isCacheLoaded,
       request.prefill);
+  providerGuard.dismiss();
+  driver->setCacheSourceProvider({});
 
   // Anchored post-`preparePrefill` so the cursor reflects any position
   // change preparation made. `TextLlmContext::evalMessageWithTools`
@@ -831,23 +1003,22 @@ ContinuousBatchScheduler::prefillCompleteFn() {
   // `failGroupLocked` -> `cancelSlotLocked(Skip)`. The last known-good cache
   // remains untouched.
   // path.
-  return
-      [this](uint32_t seqId, llama_pos currentPos, size_t prefillTokenCount) {
-        auto& slot = slots_[seqId];
-        if (!slot.has_value() || !slot->driver) {
-          throw qvac_errors::StatusError(
-              ADDON_ID,
-              qvac_errors::general_error::toString(
-                  qvac_errors::general_error::InternalError),
-              "ContinuousBatchScheduler::step: missing sequence driver for "
-              "prefill-complete seqId " +
-                  std::to_string(seqId));
-        }
-        slot->driver->onPrefillComplete(currentPos, prefillTokenCount);
-        if (slot->prefillOnly) {
-          batcher_.markFinished(seqId);
-        }
-      };
+  return [this](uint32_t seqId, llama_pos currentPos, size_t prefillKvCells) {
+    auto& slot = slots_[seqId];
+    if (!slot.has_value() || !slot->driver) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          qvac_errors::general_error::toString(
+              qvac_errors::general_error::InternalError),
+          "ContinuousBatchScheduler::step: missing sequence driver for "
+          "prefill-complete seqId " +
+              std::to_string(seqId));
+    }
+    slot->driver->onPrefillComplete(currentPos, prefillKvCells);
+    if (slot->prefillOnly) {
+      batcher_.markFinished(seqId);
+    }
+  };
 }
 
 void ContinuousBatchScheduler::clearSeqKv(uint32_t seqId) noexcept {
@@ -927,7 +1098,7 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
   SequenceDriver& driver = *slot->driver;
   llama_pos newPos = awaiting->currentPos;
   std::exception_ptr error;
-  std::chrono::steady_clock::duration evalDuration{};
+  std::chrono::nanoseconds evalDuration{};
   {
     StepUnlockGuard unlockGuard(*this, lock);
     const auto evalStart = std::chrono::steady_clock::now();
@@ -954,7 +1125,8 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
             nullptr);
       }
     }
-    evalDuration = std::chrono::steady_clock::now() - evalStart;
+    evalDuration = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - evalStart);
   }
 
   if (error) {
@@ -965,13 +1137,13 @@ void ContinuousBatchScheduler::serviceNextMediaSegmentLocked(
   assert(
       newPos >= awaiting->currentPos &&
       "media segment must not move the sequence position backwards");
-  const auto mediaPositions =
-      static_cast<uint64_t>(newPos - awaiting->currentPos);
-  stats_.recordDecodeStep(
-      numActiveLocked(),
-      mediaPositions,
-      0,
-      std::chrono::duration_cast<std::chrono::nanoseconds>(evalDuration));
+  const auto mediaTokens =
+      static_cast<uint64_t>(std::max<llama_pos>(0, awaiting->nKvTokens));
+  stats_.recordDecodeStep(numActiveLocked(), mediaTokens, 0, evalDuration);
+  if (slot->group && mediaTokens > 0) {
+    slot->group->prefillTokens += mediaTokens;
+    slot->group->prefillDuration += evalDuration;
+  }
   batcher_.completeMediaBarrier(awaiting->seqId, newPos, prefillCompleteFn());
   // Only now does the slot's cursor include the segment, so a teardown
   // recorded during the eval sees the memory it actually has.
@@ -1018,7 +1190,8 @@ void ContinuousBatchScheduler::drainFinishedLocked(
     // coherent rollback lands back on the conversation the request started
     // from, which is kept as it was before the request.
     if (rollbackOk && slot.driver->shouldPersistAfterFinalize()) {
-      slot.parkable = !slot.cacheKey.empty();
+      slot.parkable =
+          !slot.cacheKey.empty() || slot.driver->sharesCacheAcrossKeys();
     } else if (rollbackOk && slot.adoptedState && slot.driver->getNPast() > 0) {
       slot.parkable = !slot.cacheKey.empty();
       slot.parkAsAdopted = true;
@@ -1080,7 +1253,7 @@ bool ContinuousBatchScheduler::stepLocked(std::unique_lock<std::mutex>* lock) {
 
   int decodeRc = 0;
   bool speculativeFailed = false;
-  std::chrono::steady_clock::duration decodeDuration{};
+  std::chrono::nanoseconds decodeDuration{};
   {
     StepUnlockGuard unlockGuard(*this, lock);
     const TimedDecodeResult decodeTiming =
@@ -1128,9 +1301,23 @@ bool ContinuousBatchScheduler::stepLocked(std::unique_lock<std::mutex>* lock) {
       fillResult.numActiveSequences,
       fillResult.prefillTokens,
       fillResult.decodeTokens,
-      std::chrono::duration_cast<std::chrono::nanoseconds>(decodeDuration));
+      decodeDuration);
 
-  batcher_.advance(prefillCompleteFn());
+  ++decodeStep_;
+  batcher_.advance(
+      prefillCompleteFn(),
+      [this, &decodeDuration](uint32_t seqId, unsigned tokens) {
+        const auto& slot = slots_[seqId];
+        if (slot && slot->group) {
+          auto& group = *slot->group;
+          group.prefillTokens += tokens;
+          // Sibling slots in the same decode share one wall-clock interval.
+          if (std::exchange(group.lastPrefillDecodeStep, decodeStep_) !=
+              decodeStep_) {
+            group.prefillDuration += decodeDuration;
+          }
+        }
+      });
   // Verified before any deferred teardown, so a slot torn down below is
   // synced to memory that already dropped its rejected draft tail. A slot
   // with a pending teardown streams nothing from its verified run.
@@ -1399,18 +1586,18 @@ void RuntimeStatsSnapshot::recordSpeculativeStep(
 }
 
 void RuntimeStatsSnapshot::accumulateSlot(
-    int64_t nPast, int64_t toolsDropped, const Request& req) {
-  cacheTokens += nPast;
+    int64_t kvCells, int64_t toolsDropped, const Request& req) {
+  cacheTokens += kvCells;
   toolDefinitionsDropped += toolsDropped;
   generatedTokens += static_cast<int64_t>(req.generatedTokens.size());
   // Count tokens actually prefilled, not the prompt size planned at admission:
   // once prefill completes, prefillFedCount is reset to 0, so the full prompt
-  // is read from prefillTokenCount; a request cancelled mid/pre-prefill instead
+  // is read from prefillKvCells; a request cancelled mid/pre-prefill instead
   // reports the partial prefillFedCount (0 if no step ever ran). This keeps the
   // `cacheTokens ~= promptTokens + generatedTokens` invariant honest on the
   // cancel path.
   promptTokens += req.isPrefillComplete()
-                      ? static_cast<int64_t>(req.prefillTokenCount)
+                      ? static_cast<int64_t>(req.prefillKvCells)
                       : static_cast<int64_t>(req.prefillFedCount);
 }
 
@@ -1449,7 +1636,7 @@ double RuntimeStatsSnapshot::prefillTokensPerSecond() const {
 }
 
 bool ContinuousBatchScheduler::cancel(uint32_t seqId, uint64_t admissionId) {
-  if (std::this_thread::get_id() == workerThreadId_.load()) {
+  if (std::this_thread::get_id() == driverThreadId_.load()) {
     // A streaming callback (onToken/onAdmitted/onDone) is cancelling from
     // the worker thread, which holds mutex_ while it streams: locking it
     // here would self-deadlock (the hazard whole-model cancel dodges via
@@ -1488,7 +1675,7 @@ bool ContinuousBatchScheduler::cancelGroupQueued(const uint64_t groupTag) {
   if (groupTag == 0) {
     return false;
   }
-  if (std::this_thread::get_id() == workerThreadId_.load()) {
+  if (std::this_thread::get_id() == driverThreadId_.load()) {
     // Worker thread (a streaming callback) holds mutex_ — record only, exactly
     // as cancel(seqId, admissionId) does. The worker reconciles deferred
     // teardown at its loop top before it can admit anything or sleep.
@@ -1658,7 +1845,8 @@ void ContinuousBatchScheduler::cancelSlotLocked(
       if (savePolicy != SaveCachePolicy::Skip && rollbackOk) {
         auto& cancelled = *slots_[seqId];
         if (!failed && cancelled.driver->shouldPersistAfterFinalize()) {
-          cancelled.parkable = !cancelled.cacheKey.empty();
+          cancelled.parkable = !cancelled.cacheKey.empty() ||
+                               cancelled.driver->sharesCacheAcrossKeys();
         } else if (cancelled.adoptedState && cancelled.driver->getNPast() > 0) {
           cancelled.parkable = !cancelled.cacheKey.empty();
           cancelled.parkAsAdopted = true;
@@ -1885,6 +2073,56 @@ void ContinuousBatchScheduler::setRamTier(
   ramTier_ = std::move(ramTier);
 }
 
+void ContinuousBatchScheduler::setFileIndex(
+    std::shared_ptr<cache::CacheFileIndex> fileIndex) {
+  std::scoped_lock lock(mutex_);
+  fileIndex_ = std::move(fileIndex);
+}
+
+bool ContinuousBatchScheduler::offerDonorLocked(
+    llama_seq_id seqId, const cache::Ledger& prompt, bool trimmable,
+    size_t minimum, const cache::DonorAdopter& adopt) {
+  // Another parked sequence wins a tie: its state is copied without a file
+  // read.
+  std::optional<uint32_t> parkedDonor;
+  size_t inParked = minimum;
+  for (uint32_t donor = 0; donor < parked_.size(); ++donor) {
+    const auto& parked = parked_[donor];
+    if (static_cast<llama_seq_id>(donor) == seqId || !parked.has_value() ||
+        !isFreeLocked(donor) ||
+        (parked->activeCacheSavedToDisk &&
+         persistedCacheBackingStoreMissing(parked->cacheKey))) {
+      continue;
+    }
+    try {
+      const cache::DecodedLedger decoded = cache::deserialize(
+          parked->ledgerWords.data(), parked->ledgerWords.size());
+      const size_t reusable = cache::reusablePrefix(
+          decoded.ledger, &parked->checkpoints, prompt, trimmable);
+      if (reusable > inParked) {
+        inParked = reusable;
+        parkedDonor = donor;
+      }
+    } catch (const std::exception&) {
+      continue;
+    }
+  }
+  bool adopted = cache::offerStoredState(
+      ramTier_.get(), fileIndex_.get(), "", prompt, trimmable, inParked, adopt);
+  if (!adopted && parkedDonor.has_value()) {
+    const ParkedState& parked = *parked_[*parkedDonor];
+    adopted = adopt(
+        cache::sequenceDonor(
+            static_cast<llama_seq_id>(*parkedDonor),
+            parked.ledgerWords,
+            parked.checkpoints));
+  }
+  if (adopted) {
+    ++donorHits_;
+  }
+  return adopted;
+}
+
 void ContinuousBatchScheduler::flushForUnload() {
   std::scoped_lock lock(mutex_);
   if (numActiveLocked() > 0) {
@@ -1957,13 +2195,19 @@ uint64_t ContinuousBatchScheduler::ramTierHitsForTesting() const {
   return ramTierHits_;
 }
 
-std::optional<uint32_t>
-ContinuousBatchScheduler::chooseSeqIdLocked(const std::string& cacheKey) {
-  // Free means neither the batcher nor the scheduler holds a request there
-  // (see the note in `submitLocked` on the drain window).
-  const auto isFree = [this](uint32_t seqId) {
-    return batcher_.requestAt(seqId) == nullptr && !slots_[seqId].has_value();
-  };
+uint64_t ContinuousBatchScheduler::donorHitsForTesting() const {
+  std::scoped_lock lock(mutex_);
+  return donorHits_;
+}
+
+bool ContinuousBatchScheduler::isFreeLocked(uint32_t seqId) const {
+  return batcher_.requestAt(seqId) == nullptr && !slots_[seqId].has_value();
+}
+
+std::optional<uint32_t> ContinuousBatchScheduler::chooseSeqIdLocked(
+    const std::string& cacheKey,
+    std::optional<std::vector<llama_token>>& evicted) {
+  const auto isFree = [this](uint32_t seqId) { return isFreeLocked(seqId); };
   const auto nSeq = static_cast<uint32_t>(slots_.size());
   if (!cacheKey.empty()) {
     for (uint32_t seqId = 0; seqId < nSeq; ++seqId) {
@@ -1978,24 +2222,36 @@ ContinuousBatchScheduler::chooseSeqIdLocked(const std::string& cacheKey) {
       return seqId;
     }
   }
+  // An anonymous state goes before any keyed one: evicting it never writes a
+  // file, and nothing but a shared prefix will ask for it again.
+  const auto evictsBefore = [this](uint32_t a, uint32_t b) {
+    const bool anonymousA = parked_[a]->cacheKey.empty();
+    const bool anonymousB = parked_[b]->cacheKey.empty();
+    if (anonymousA != anonymousB) {
+      return anonymousA;
+    }
+    return parked_[a]->lastUse < parked_[b]->lastUse;
+  };
   std::optional<uint32_t> oldest;
   for (uint32_t seqId = 0; seqId < nSeq; ++seqId) {
     if (isFree(seqId) && parked_[seqId].has_value() &&
-        (!oldest.has_value() ||
-         parked_[seqId]->lastUse < parked_[*oldest]->lastUse)) {
+        (!oldest.has_value() || evictsBefore(seqId, *oldest))) {
       oldest = seqId;
     }
   }
   if (oldest.has_value()) {
-    evictParkedLocked(*oldest);
+    evicted = evictParkedLocked(*oldest, /*keepCells=*/true);
   }
   return oldest;
 }
 
-void ContinuousBatchScheduler::evictParkedLocked(uint32_t seqId) noexcept {
+std::optional<std::vector<llama_token>>
+ContinuousBatchScheduler::evictParkedLocked(
+    uint32_t seqId, bool keepCells) noexcept {
   if (seqId >= parked_.size() || !parked_[seqId].has_value()) {
-    return;
+    return std::nullopt;
   }
+  std::optional<std::vector<llama_token>> kept;
   ParkedState parked = std::move(*parked_[seqId]);
   parked_[seqId].reset();
   try {
@@ -2038,14 +2294,22 @@ void ContinuousBatchScheduler::evictParkedLocked(uint32_t seqId) noexcept {
       writeStateToFileLocked(
           seqId, parked.cacheKey, parked.ledgerWords, parked.checkpoints);
     }
-    if (!dropped && !inRam && !parked.checkpoints.empty()) {
+    if (!dropped && !inRam && !parked.checkpoints.empty() &&
+        !parked.cacheKey.empty()) {
       storeCheckpointsLocked(parked.cacheKey, std::move(parked.checkpoints));
+    }
+    // The conversation is safe where it went; its cells may still serve the
+    // prefix the next request in this sequence shares with them.
+    if (keepCells && !dropped) {
+      kept = std::move(parked.ledgerWords);
+      return kept;
     }
   } catch (...) {
     logTeardownFailureNoexcept(
         "evicting a parked cache state failed", seqId, nullptr);
   }
   clearSeqKv(seqId);
+  return std::nullopt;
 }
 
 bool ContinuousBatchScheduler::writeStateToFileLocked(
@@ -2122,6 +2386,11 @@ ContinuousBatchScheduler::enqueueSaveJob(
           std::string(discard ? "discardCache" : "saveCache") +
               ": the model is being unloaded");
     }
+    if (driveMode_ == DriveMode::Cooperative) {
+      saveJobs_.push_back(std::move(job));
+      serviceSaveJobsLocked();
+      return done;
+    }
     ensureWorkerStartedLocked();
     saveJobs_.push_back(std::move(job));
   }
@@ -2134,9 +2403,20 @@ ContinuousBatchScheduler::saveConversation(const std::string& cacheKey) {
   return enqueueSaveJob(cacheKey, /*discard=*/false).get();
 }
 
+std::future<SlotStateCache::SaveOutcome>
+ContinuousBatchScheduler::enqueueSaveConversation(const std::string& cacheKey) {
+  return enqueueSaveJob(cacheKey, /*discard=*/false);
+}
+
 void ContinuousBatchScheduler::discardConversation(
     const std::string& cacheKey) {
   (void)enqueueSaveJob(cacheKey, /*discard=*/true).get();
+}
+
+std::future<SlotStateCache::SaveOutcome>
+ContinuousBatchScheduler::enqueueDiscardConversation(
+    const std::string& cacheKey) {
+  return enqueueSaveJob(cacheKey, /*discard=*/true);
 }
 
 void ContinuousBatchScheduler::discardKeyLocked(
@@ -2293,8 +2573,15 @@ void ContinuousBatchScheduler::freeSlot(uint32_t seqId) noexcept {
     // where the request's state and checkpoints outlive its driver: parked
     // in the sequence when the request committed coherent keyed state,
     // otherwise the checkpoints alone are kept for the key.
-    if (slot.has_value() && slot->driver && !slot->cacheKey.empty()) {
-      busyKeys_.erase(slot->cacheKey);
+    // A request without a key parks anonymously when its driver shares its
+    // cache across keys: kept for the prefix later requests share with it,
+    // never written.
+    const bool anonymous = slot.has_value() && slot->cacheKey.empty();
+    if (slot.has_value() && slot->driver &&
+        (!anonymous || slot->driver->sharesCacheAcrossKeys())) {
+      if (!anonymous) {
+        busyKeys_.erase(slot->cacheKey);
+      }
       try {
         std::vector<llama_token> words;
         if (slot->parkable) {
@@ -2308,16 +2595,18 @@ void ContinuousBatchScheduler::freeSlot(uint32_t seqId) noexcept {
               .checkpoints = std::move(checkpoints),
               // A committed request added turns the file lacks; a rolled-back
               // one left the conversation as it was adopted.
-              .dirty = slot->parkAsAdopted ? slot->adoptedDirty : true,
+              .dirty = !anonymous &&
+                       (slot->parkAsAdopted ? slot->adoptedDirty : true),
               .activeCacheSavedToDisk = slot->activeCacheSavedToDisk,
-              .ephemeral = slot->parkAsAdopted ? slot->adoptedEphemeral
-                                               : slot->ephemeral,
+              .ephemeral =
+                  anonymous || (slot->parkAsAdopted ? slot->adoptedEphemeral
+                                                    : slot->ephemeral),
               .lastUse = ++parkClock_};
         } else {
           if (slot->parkable) {
             clearSeqKv(seqId);
           }
-          if (!checkpoints.empty()) {
+          if (!checkpoints.empty() && !anonymous) {
             storeCheckpointsLocked(slot->cacheKey, std::move(checkpoints));
           }
         }
@@ -2341,7 +2630,7 @@ ObservedRequestStats computeObservedStats(
   // Mirror accumulateSlot: full prompt once prefill completed, the partial
   // fed count for a request cancelled mid/pre-prefill.
   observed.promptTokens = req.isPrefillComplete()
-                              ? static_cast<int64_t>(req.prefillTokenCount)
+                              ? static_cast<int64_t>(req.prefillKvCells)
                               : static_cast<int64_t>(req.prefillFedCount);
   if (!req.firstTokenAt.has_value()) {
     return observed; // never sampled a token: no timing figures exist
@@ -2378,6 +2667,7 @@ aggregateObservedStats(const std::vector<ObservedRequestStats>& all) {
   for (const ObservedRequestStats& stats : all) {
     agg.generatedTokens += stats.generatedTokens;
     agg.promptTokens += stats.promptTokens;
+    agg.cacheTokens += stats.cacheTokens;
     // Summed like the token counts rather than averaged: a multi-item group's
     // caller asked one question, and "two of my renders dropped their tools"
     // is the honest answer to it.
@@ -2414,7 +2704,7 @@ aggregateObservedStats(const std::vector<ObservedRequestStats>& all) {
 
 void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     const SlotState& slot, const Request& req) {
-  int64_t nPast = 0;
+  int64_t kvCells = 0;
   int64_t toolsDropped = 0;
   // Read after the caller has finalized the driver, so a finished sequence
   // reports its terminal reason; a cancelled/prefill-only slot reports None.
@@ -2425,12 +2715,12 @@ void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     // during prefill or failed is rolled back to the admission cursor, so
     // `CacheTokens` matches the live driver cursor either way. Work performed
     // is still reported via `promptTokens` / `generatedTokens`.
-    nPast = static_cast<int64_t>(slot.driver->getNPast());
+    kvCells = static_cast<int64_t>(slot.driver->getKvCellsUsed());
     toolsDropped =
         static_cast<int64_t>(slot.driver->getToolDefinitionsDropped());
     stopReason = slot.driver->getGenerationStopReason();
   }
-  stats_.accumulateSlot(nPast, toolsDropped, req);
+  stats_.accumulateSlot(kvCells, toolsDropped, req);
   if (slot.driver) {
     stats_.speculative.add(slot.driver->speculativeStats());
   }
@@ -2445,6 +2735,7 @@ void ContinuousBatchScheduler::accumulateSlotRuntimeStats(
     // which only this function holds. The same two values also go into the
     // scheduler-wide accumulator above — that copy stays, for the whole-model
     // `runtimeStats()` read.
+    observed.cacheTokens = kvCells;
     observed.toolDefinitionsDropped = toolsDropped;
     if (slot.driver) {
       const auto speculativeStats = slot.driver->speculativeStats();

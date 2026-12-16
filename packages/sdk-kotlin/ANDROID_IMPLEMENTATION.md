@@ -15,19 +15,21 @@ generated contract and worker bundle.
 
 ## Runtime artifact
 
-The `android-barekit` AAR packages:
+Each profile's worker is the module bare-stow writes for its `bare-kit` target
+in Kotlin: the generated `start(context)` harness, the worker bundle as an
+asset, and the native addons it links. The `android-barekit` AAR packages:
 
-- BareKit Java classes and JNI libraries.
-- The generated `worker.bundle`.
-- Configured Android `.bare` addon libraries.
+- That module's harness, bundle and linked addons.
 - `libc++_shared.so` and the CMake runtime anchor.
 - The Binder service and AIDL callback interfaces.
+
+Bare Kit itself comes from `bare-kit-kotlin` and the worker's lifecycle from
+`bare-stow-host-kotlin`, both dependencies of the AAR.
 
 The all-in-one profile is restricted to `arm64-v8a`, API 29+, and packages
 every current SDK addon: completion/embeddings, Whisper/Parakeet/BCI
 transcription, translation, TTS/OCR/classification, audio generation,
-diffusion/video/world/upscaling, and VLA. Its MobileNetV3 weights are packaged
-as a checksummed AAR asset. Six smaller, immutable profiles are published
+diffusion/video/world/upscaling, and VLA. Six smaller, immutable profiles are published
 alongside it: `assistant`, `llm`, `speech`, `vision`, `media`, and `robotics`. Every AAR
 contains `qvac/profile.json`, and the transports expose it as a
 `QvacRuntimeProfile` so unsupported operations fail before dispatch.
@@ -41,7 +43,7 @@ non-streamed TTS buffers that exceed Binder's transaction limit.
 Required local gates:
 
 ```bash
-./gradlew checkContract
+./gradlew testContractGenerator checkWireLiterals
 ./gradlew jvmTest
 ./gradlew :android-example:testDebugUnitTest
 ./gradlew :android-example:checkDebugBuild
@@ -81,7 +83,7 @@ metadata, Android/JVM variants, and seven self-contained Android BareKit AARs:
 `publishSdkToReleaseRepository` publishes the same set when the Maven repository
 URL and credentials are supplied. CI should promote only after:
 
-1. Contract freshness and JVM tests pass.
+1. The contract generator, wire-vocabulary and JVM tests pass.
 2. The Android AAR and sample APK build for `arm64-v8a`.
 3. Instrumentation passes on the supported device profile.
 4. Worker/addon digests match the generated SDK version and profile manifest.

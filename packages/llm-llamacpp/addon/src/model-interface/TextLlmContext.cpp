@@ -12,7 +12,9 @@
 #include <llama.h>
 
 #include "CacheCheckpointFile.hpp"
+#include "CacheFileIndex.hpp"
 #include "CacheManager.hpp"
+#include "ContinuousBatchScheduler.hpp"
 #include "GenerationParamsApply.hpp"
 #include "RequestRecoveryHelpers.hpp"
 #include "addon/LlmErrors.hpp"
@@ -20,6 +22,7 @@
 #include "common/log.h"
 #include "inference-addon-cpp/Logger.hpp"
 #include "utils/ChatTemplateUtils.hpp"
+#include "utils/LlamaBatch.hpp"
 #include "utils/LogSafeString.hpp"
 #include "utils/LoggingMacros.hpp"
 #include "utils/ModelMemoryPolicy.hpp"
@@ -54,7 +57,10 @@ TextLlmContext::TextLlmContext(
         qvac_lib_inference_addon_llama::speculative::SpeculativeRuntime>
         speculative)
     : llamaInit_(std::move(llamaInit)), speculative_(std::move(speculative)),
-      params_(commonParams) {
+      params_(commonParams),
+      // `common_init_from_params` hands backend samplers to the llama context
+      // only while this is still set after it ran on `commonParams`.
+      samplesOnBackend_(commonParams.sampling.backend_sampling) {
   modelCtx_.model = llamaInit_->model();
   modelCtx_.lctx = llamaInit_->context();
   modelCtx_.speculative = speculative_.get();
@@ -70,10 +76,20 @@ TextLlmContext::TextLlmContext(
   initializeCommonState();
 }
 
+TextLlmContext::~TextLlmContext() {
+  // A request can end on a decode nothing waited for, and `llamaInit_` frees
+  // the LoRA adapters that decode reads before the context waits for it.
+  if (llamaInit_ && modelCtx_.lctx != nullptr) {
+    llama_synchronize(modelCtx_.lctx);
+  }
+}
+
 llama_pos TextLlmContext::ctxCeiling() const {
-  return perSeqCtxCeiling_ > 0
-             ? perSeqCtxCeiling_
-             : static_cast<llama_pos>(llama_n_ctx(modelCtx_.lctx));
+  // The slot's even share of the pool, so slots cannot overbook it.
+  return perSeqCtxCeiling_ > 0 ? perSeqCtxCeiling_
+                               : static_cast<llama_pos>(batching::perSeqCeiling(
+                                     llama_n_ctx(modelCtx_.lctx),
+                                     llama_n_seq_max(modelCtx_.lctx)));
 }
 
 void TextLlmContext::initializeCommonState() {
@@ -123,7 +139,9 @@ void TextLlmContext::initializeCommonState() {
       qvac_lib_inference_addon_llama::utils::takesSlidingWindowCheckpoints(
           llama_model_n_swa(model),
           params_.swa_full,
-          llama_n_ctx_seq(modelCtx_.lctx));
+          std::min(
+              llama_n_ctx_seq(modelCtx_.lctx),
+              static_cast<uint32_t>(ctxCeiling())));
   snapshotScope_ =
       qvac_lib_inference_addon_llama::utils::untrimmableSnapshotScope();
   requestRollback_.setScope(snapshotScope_);
@@ -152,6 +170,10 @@ void TextLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -307,6 +329,7 @@ void TextLlmContext::tokenizeChat(
   if (cacheReconciliationEnabled_) {
     const auto& lastRole = chatMsgs.back().role;
     isLastMessageFromUser = lastRole == "user" || lastRole == "tool";
+    historyEndsAtUserTurn_ = lastRole == "user";
     addSpecial = true;
   } else if (nPast_ == 0 && !isCacheLoaded) {
     const auto& lastRole = chatMsgs.back().role;
@@ -326,11 +349,11 @@ void TextLlmContext::tokenizeChat(
 
   // `tool_choice` may narrow the tool list (named function) and decides
   // whether the template emits an eager, lazy or no tool grammar. A
-  // per-request `json_schema` is deliberately NOT handed to the template:
-  // fabric's handlers return a response-format-only parser and exclude tool
-  // calls, so composing gains nothing over the sampler-side OUTPUT_FORMAT
-  // grammar and silently yields a never-arming lazy grammar on several
-  // model families.
+  // per-request `json_schema` is NOT handed to the template, except below
+  // for one that must open a block first: fabric's handlers return a
+  // response-format-only parser and exclude tool calls, so composing gains
+  // nothing over the sampler-side OUTPUT_FORMAT grammar and silently yields
+  // a never-arming lazy grammar on several model families.
   // Not const: `tools` is moved into `inputs` below. Only `.choice` is read
   // afterwards.
   ResolvedToolChoice toolChoice =
@@ -342,6 +365,17 @@ void TextLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  // Inkling's answer opens a block before the JSON, so its template builds
+  // the response-format grammar; see `isInklingTemplate`.
+  if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
+    inputs.json_schema = *renderOverrides_.jsonSchema;
+  }
+  if (renderOverrides_.continueFinalMessage) {
+    continueFinalMessage(inputs);
+  }
+
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
   // struct by const value turned it into a copy of the whole formatted chat
@@ -359,10 +393,16 @@ void TextLlmContext::tokenizeChat(
           : std::nullopt;
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    requireClosedReasoning(rendered);
+  }
   prompt = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // From every render, as llama-server's chat session does, so the format's
+  // markers reach the caller with or without tools.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -513,14 +553,15 @@ size_t TextLlmContext::countChatTokens(
 
 LlmContext::EvalMessageResult TextLlmContext::evalMessage(
     const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-    bool prefill) {
-  return evalMessageWithTools(chatMsgs, {}, isCacheLoaded, prefill);
+    bool prefill, const CancelRequested& cancelRequested) {
+  return evalMessageWithTools(
+      chatMsgs, {}, isCacheLoaded, prefill, cancelRequested);
 }
 
 LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
     const std::vector<common_chat_msg>& chatMsgs,
     const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-    bool prefill) {
+    bool prefill, const CancelRequested& cancelRequested) {
   // Clear per-inference rollback state before capturing this request's generic
   // prefill-entry checkpoint.
   requestRollback_.clear();
@@ -568,7 +609,10 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
   const auto prefillStart = std::chrono::steady_clock::now();
   llama_pos count = nPast_;
   llama_pos tokenIndex = 0;
-  while (tokenIndex < nTokens) {
+  while (tokenIndex < nTokens || stopGeneration_.load()) {
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     if (stopGeneration_.load()) {
       if (cacheRequestActive_) {
         // Cached request cancelled before it produced anything: restore the
@@ -656,6 +700,9 @@ LlmContext::EvalMessageResult TextLlmContext::evalMessageWithTools(
 
     nPast_ += textBatch->n_tokens;
     lastPromptTokenCount_ += textBatch->n_tokens;
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-narrowing-conversions,readability-implicit-bool-conversion,readability-identifier-naming)
     if (checkpointAt.has_value() && tokenIndex == *checkpointAt) {
       captureHistoryCheckpoint(nPast_);
@@ -735,20 +782,42 @@ PrefillPlan TextLlmContext::preparePrefill(
     const size_t fullSize = inputTokens.size();
     // Reconciliation trims or replaces the cached conversation, so a prompt
     // that cannot fit is refused before it, against the prefix it shares
-    // with the cache. A text ledger has one position per entry.
+    // with the cache. A text ledger has one position per entry. Whatever
+    // the cache shares, the prompt fits or not as a whole, so a refused
+    // prompt is refused before another conversation's state is copied in.
     const size_t shared =
         cache::commonPrefix(residentLedger_, cache::fromTokens(inputTokens));
     throwIfOverflows(static_cast<llama_pos>(shared), fullSize - shared);
+    if (cacheSourceProvider_ && sharesCacheAcrossKeys()) {
+      adoptBestCacheSource(
+          cache::fromTokens(inputTokens), isPrefillOnlyRequest);
+    }
     beginCacheRequest();
     inputTokens = reconcilePrompt(inputTokens, isPrefillOnlyRequest);
     // Only the generation prompt follows the history, so the history ends
     // `generationPromptTokens_` tokens before the end of the suffix too. A
-    // history end inside the reused prefix has nothing left to capture, and
-    // with `cache_checkpoints: 0` nothing would keep it.
+    // history end strictly inside the reused prefix has nothing left to
+    // capture, and with `cache_checkpoints: 0` nothing would keep it.
     if (generationPromptTokens_ > 0 && cacheCheckpointPolicy_.maxCount > 0 &&
-        inputTokens.size() > generationPromptTokens_) {
-      checkpointAt = inputTokens.size() - generationPromptTokens_;
-      historyCheckpointEntries_ = fullSize - generationPromptTokens_;
+        fullSize > generationPromptTokens_) {
+      const size_t historyEnd = fullSize - generationPromptTokens_;
+      if (inputTokens.size() > generationPromptTokens_) {
+        checkpointAt = inputTokens.size() - generationPromptTokens_;
+        historyCheckpointEntries_ = historyEnd;
+      } else if (
+          residentLedger_.entries.size() == historyEnd &&
+          std::ranges::none_of(
+              cacheCheckpoints_, [historyEnd](const CacheCheckpoint& kept) {
+                return kept.ledger.entries.size() == historyEnd;
+              })) {
+        // The memory reused ends at the history end without a checkpoint
+        // there, as another conversation's cut back to its checkpoint does:
+        // it is taken now, before anything past it is decoded.
+        historyCheckpointEntries_ = historyEnd;
+        captureHistoryCheckpoint(nPast_);
+        // Taken: the decode has nothing left to capture.
+        historyCheckpointEntries_ = 0;
+      }
     }
   }
 
@@ -765,7 +834,7 @@ void TextLlmContext::syncPosition(llama_pos currentPos) {
 }
 
 void TextLlmContext::onPrefillComplete(
-    llama_pos currentPos, size_t prefillTokenCount) {
+    llama_pos currentPos, size_t prefillKvCells) {
   nPast_ = currentPos;
   prefillComplete_ = true;
   // The prompt is decoded: a new generation starts (llama-server's
@@ -794,6 +863,7 @@ void TextLlmContext::onPrefillComplete(
   if (thinkingForcedOpen_ && reasoningEnabled_) {
     reasoningState_.inside_reasoning = true;
   }
+  thinkingOpenerPending_ = thinkingForcedOpen_;
 }
 
 void TextLlmContext::flushPendingUtf8ToCallback(
@@ -837,6 +907,7 @@ LlmContext::GenerateResponseResult TextLlmContext::generateResponse(
   // opener to the visible stream so consumers see a balanced tag pair;
   // `inside_reasoning` and the span capture were already set in
   // `onPrefillComplete`.
+  thinkingOpenerPending_ = false;
   if (thinkingForcedOpen_ && outputCallback) {
     outputCallback(thinkingForcedOpenText_);
     reasoningState_.inside_reasoning = true;
@@ -874,16 +945,12 @@ LlmContext::GenerateResponseResult TextLlmContext::generateResponse(
       break;
     }
 
-    common_batch_clear(*batch);
-    if (stopGeneration_.load()) {
-      // Route through the post-loop `onCancel` instead of injecting
-      // EOT — EOT would advance `nPast_` past the rollback target.
-      //
-      // `onLogitsReady` already streamed this token, so the caller saw it.
-      ++lastGeneratedTokenCount_;
-      break;
-    }
-    common_batch_add(*batch, step.token, nPast_, {seqId_}, true);
+    // `onLogitsReady` already streamed this token, so it is decoded even when
+    // a cancel landed meanwhile: a cancel keeps everything the caller
+    // received. The next stop check, at the loop top or after the loop, then
+    // routes the cancel to `onCancel`.
+    llamaBatchClear(*batch);
+    llamaBatchAdd(*batch, step.token, nPast_, {seqId_}, true);
 
     // NOLINT(clang-analyzer-core.CallAndMessage)
     if (llama_decode(modelCtx_.lctx, *batch) != 0) {
@@ -952,17 +1019,14 @@ void TextLlmContext::generateSpeculative(
   llama_token sampled = step.token;
 
   while (true) {
-    if (stopGeneration_.load()) {
-      // Like the plain loop: `sampled` was streamed, so the caller saw it.
-      ++lastGeneratedTokenCount_;
-      return;
-    }
-    if (params_.n_predict > 0 &&
-        generatedAfterAccept >= static_cast<unsigned>(params_.n_predict)) {
-      // The plain loop decodes the token it stops on for the prediction
-      // budget, so the sequence and the ledger hold it.
-      common_batch_clear(*batch);
-      common_batch_add(*batch, sampled, nPast_, {seqId_}, false);
+    if (stopGeneration_.load() ||
+        (params_.n_predict > 0 &&
+         generatedAfterAccept >= static_cast<unsigned>(params_.n_predict))) {
+      // `sampled` was streamed, so a cancel or the prediction budget stops
+      // after decoding it, like the plain loop: the sequence and the ledger
+      // hold every token the caller received.
+      llamaBatchClear(*batch);
+      llamaBatchAdd(*batch, sampled, nPast_, {seqId_}, false);
       if (llama_decode(modelCtx_.lctx, *batch) != 0) {
         throw qvac_errors::StatusError(
             ADDON_ID,
@@ -983,12 +1047,12 @@ void TextLlmContext::generateSpeculative(
       spec_.afterDraft();
     }
 
-    common_batch_clear(*batch);
+    llamaBatchClear(*batch);
     const bool verifying = spec_.hasDraft();
     if (verifying) {
       spec_.addToBatch(*batch, sampled, nPast_);
     } else {
-      common_batch_add(*batch, sampled, nPast_, {seqId_}, true);
+      llamaBatchAdd(*batch, sampled, nPast_, {seqId_}, true);
     }
     // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
     if (llama_decode(modelCtx_.lctx, *batch) != 0) {
@@ -1159,6 +1223,12 @@ SequenceStepResult TextLlmContext::onLogitsReady(
     int logitIdx, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch) {
+  // The batch path has no `generateResponse`; its first sample emits the
+  // force-opened reasoning opener, as `generateResponse` does.
+  if (thinkingOpenerPending_) {
+    thinkingOpenerPending_ = false;
+    emitOutputPiece(outputCallback, thinkingForcedOpenText_);
+  }
   const SequenceStepResult result = sampleFromLogits(
       logitIdx, generatedAfterAccept, outputCallback, inlineDecodeBatch);
   // The single-prompt loop records a token itself once it decoded it; on the
@@ -1176,7 +1246,7 @@ SequenceStepResult TextLlmContext::sampleFromLogits(
     LlamaBatch* inlineDecodeBatch) {
   if (stopGeneration_.load()) {
     // Leave `stopGeneration_` set so the post-loop `onCancel` runs;
-    // do NOT emit EOT since the rollback drops all sampled tokens.
+    // do NOT emit EOT, the cancel path settles the request itself.
     return {.finished = true};
   }
 
@@ -1200,6 +1270,8 @@ SequenceStepResult TextLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }
@@ -1208,8 +1280,11 @@ SequenceStepResult TextLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty()) {
     emitOutputPiece(outputCallback, completeChars);
@@ -1422,12 +1497,14 @@ void TextLlmContext::restoreCacheStateTokens(
       decoded.ledger, llama_vocab_n_tokens(modelCtx_.vocab));
   residentLedger_ = decoded.ledger;
   nPast_ = decoded.nPast;
+  residentStateBorrowed_ = false;
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
 }
 
 void TextLlmContext::clearCacheReconciliationState() {
   residentLedger_.entries.clear();
+  residentStateBorrowed_ = false;
   pendingPromptLedger_.entries.clear();
   preRequestLedger_.entries.clear();
   preRequestCacheSnapshot_.clear();
@@ -1487,6 +1564,157 @@ void TextLlmContext::rebuildSamplerFromLedger(const cache::Ledger& ledger) {
           smpl_.get(), static_cast<llama_token>(entry.identity), false);
     }
   }
+}
+
+void TextLlmContext::adoptBestCacheSource(
+    const cache::Ledger& fullPrompt, bool isPrefillOnlyRequest) {
+  // Generation decodes the last prompt token again. Full-state memory backs
+  // up to it only through a checkpoint, so its states are ranked and cut back
+  // up to that token; other memory trims back to it from any state.
+  const cache::Ledger prompt =
+      needsFullStateSnapshot_
+          ? cache::servablePrompt(fullPrompt, isPrefillOnlyRequest)
+          : fullPrompt;
+  // What this sequence already serves, measured the way `reconcilePrompt`
+  // will reuse it.
+  const size_t shared = cache::commonPrefix(residentLedger_, prompt);
+  const bool trimmable =
+      !needsFullStateSnapshot_ &&
+      canTrimSequenceTo(modelCtx_.lctx, residentLedger_.positions(shared));
+  const size_t own = cache::reusablePrefix(
+      residentLedger_, &cacheCheckpoints_, prompt, trimmable);
+  // Another state's sliding window cannot be checked before it is copied, so
+  // it is ranked as untrimmable: by its checkpoints, or whole.
+  const bool donorTrimmable =
+      !needsFullStateSnapshot_ && !slidingWindowCheckpoints_;
+  (void)cacheSourceProvider_(
+      prompt,
+      std::max(fullPrompt.positions(), fullPrompt.cacheTokens()),
+      donorTrimmable,
+      own,
+      [this, &prompt, own](const cache::DonorState& donor) {
+        return adoptDonorState(donor, prompt, own > 0);
+      });
+}
+
+bool TextLlmContext::adoptDonorState(
+    const cache::DonorState& donor, const cache::Ledger& prompt,
+    bool keepOwnOnFailure) {
+  llama_synchronize(modelCtx_.lctx);
+  // What this sequence serves may hold turns its key's file lacks, and a
+  // rollback of this request would return to it: a copy that fails falls back
+  // to it rather than to nothing. Without a copy of it the donor is declined.
+  SequenceStateSnapshot own;
+  if (keepOwnOnFailure) {
+    bool kept = false;
+    try {
+      kept = snapshotSequenceState(
+          modelCtx_.lctx,
+          seqId_,
+          nPast_,
+          own,
+          cacheCheckpointPolicy_.storage,
+          SnapshotScope::Full,
+          cacheCheckpointPolicy_.directory);
+    } catch (const std::exception& ex) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format("[TextLlm] own state snapshot threw: %s\n", ex.what()));
+    }
+    if (!kept) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format(
+              "[TextLlm] not starting from %s: the sequence's own state could "
+              "not be kept aside\n",
+              donor.source.c_str()));
+      return false;
+    }
+  }
+  cache::Ledger ownLedger = residentLedger_;
+  const llama_pos ownNPast = nPast_;
+  const bool ownBorrowed = residentStateBorrowed_;
+  cache::Checkpoints ownCheckpoints = std::exchange(cacheCheckpoints_, {});
+  // Every exit but the accepted one leaves the sequence as it was, or empty
+  // when there was nothing to keep or it cannot be put back.
+  ScopeGuard fallbackGuard([&]() noexcept {
+    try {
+      clearSequenceMemory(modelCtx_.lctx);
+      nPast_ = 0;
+      clearCacheReconciliationState();
+      if (own.empty()) {
+        return;
+      }
+      if (restoreSequenceState(modelCtx_.lctx, seqId_, own)) {
+        residentLedger_ = std::move(ownLedger);
+        nPast_ = ownNPast;
+        residentStateBorrowed_ = ownBorrowed;
+        cacheCheckpoints_ = std::move(ownCheckpoints);
+      } else {
+        clearSequenceMemory(modelCtx_.lctx);
+      }
+    } catch (...) {
+      QLOG_IF(
+          Priority::ERROR,
+          "[TextLlm] failed to put the sequence back after rejecting a donor "
+          "state\n");
+      try {
+        clearSequenceMemory(modelCtx_.lctx);
+      } catch (...) {
+      }
+      nPast_ = 0;
+      clearCacheReconciliationState();
+    }
+  });
+  clearSequenceMemory(modelCtx_.lctx);
+  nPast_ = 0;
+  clearCacheReconciliationState();
+  try {
+    if (!donor.copyInto(modelCtx_.lctx, seqId_)) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format(
+              "[TextLlm] could not copy the state of %s\n",
+              donor.source.c_str()));
+      return false;
+    }
+    acceptRestoredState(*donor.ledgerWords, donor.source);
+  } catch (const std::exception& ex) {
+    QLOG_IF(
+        Priority::WARNING,
+        string_format(
+            "[TextLlm] rejected the state of %s: %s\n",
+            donor.source.c_str(),
+            ex.what()));
+    return false;
+  }
+  // Memory that cannot be trimmed back to the shared prefix is cut back to
+  // the donor's longest checkpoint within it instead.
+  const size_t shared = cache::commonPrefix(residentLedger_, prompt);
+  if (shared < residentLedger_.entries.size() &&
+      (needsFullStateSnapshot_ ||
+       !canTrimSequenceTo(modelCtx_.lctx, residentLedger_.positions(shared)))) {
+    const CacheCheckpoint* best =
+        cache::longestCheckpointWithin(donor.checkpoints, prompt, shared);
+    if (best == nullptr ||
+        !restoreSequenceState(modelCtx_.lctx, seqId_, best->state)) {
+      return false;
+    }
+    residentLedger_ = best->ledger;
+    nPast_ = residentLedger_.positions();
+  }
+  residentStateBorrowed_ = true;
+  fallbackGuard.dismiss();
+  ++donorAdoptions_;
+  QLOG_IF(
+      Priority::DEBUG,
+      string_format(
+          "[TextLlm] starting from %s: %zu of %zu servable prompt entries "
+          "resident\n",
+          donor.source.c_str(),
+          cache::commonPrefix(residentLedger_, prompt),
+          prompt.entries.size()));
+  return true;
 }
 
 std::vector<llama_token> TextLlmContext::reconcilePrompt(
@@ -1591,6 +1819,8 @@ std::vector<llama_token> TextLlmContext::reconcilePrompt(
     }
   }
 
+  // What is left is a prefix of this request's own prompt.
+  residentStateBorrowed_ = false;
   rebuildSamplerFromLedger(residentLedger_);
   QLOG_IF(
       Priority::DEBUG,
@@ -1626,7 +1856,8 @@ void TextLlmContext::commitCacheRequest() {
         cacheCheckpoints_,
         std::move(*pendingHistoryCheckpoint_),
         cacheCheckpointPolicy_,
-        [](const CacheCheckpoint& entry) { return entry.state.bytes(); });
+        [](const CacheCheckpoint& entry) { return entry.state.bytes(); },
+        [](const CacheCheckpoint& entry) { return entry.endsAtUserTurn; });
     pendingHistoryCheckpoint_.reset();
   }
   cacheRequestActive_ = false;
@@ -1653,7 +1884,8 @@ void TextLlmContext::captureHistoryCheckpoint(llama_pos pos) {
             ledger.positions()));
     return;
   }
-  CacheCheckpoint checkpoint{.ledger = std::move(ledger)};
+  CacheCheckpoint checkpoint{
+      .ledger = std::move(ledger), .endsAtUserTurn = historyEndsAtUserTurn_};
   // Only an optimisation for the next turn: a failed capture costs that turn
   // a longer prefill, never this request.
   if (!snapshotSequenceState(
@@ -1753,12 +1985,13 @@ void TextLlmContext::acceptRestoredState(
             "': " + ex.what());
   }
   const llama_pos metadataNPast = nPast_;
-  if (metadataNPast > llama_n_ctx(modelCtx_.lctx)) {
+  if (metadataNPast > ctxCeiling()) {
     throw qvac_errors::StatusError(
         ADDON_ID,
         toString(ContextLengthExeeded),
         "TextLlmContext::loadCache: cache '" + cacheKey +
-            "' exceeds current context size");
+            "' exceeds the context limit of " + std::to_string(ctxCeiling()) +
+            " tokens");
   }
 
   auto* mem = llama_get_memory(modelCtx_.lctx);
@@ -1854,6 +2087,16 @@ bool TextLlmContext::loadCache(
       stateTokens.size(),
       &tokenCount);
   if (loadedBytes == 0) {
+    // A file over the slot limit fails to load when the other slots leave too
+    // few free cells; report it as the check after a load does.
+    if (cache::CacheFileIndex::ledgerExceeds(cacheKey, ctxCeiling())) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          toString(ContextLengthExeeded),
+          "TextLlmContext::loadCache: cache '" + cacheKey +
+              "' exceeds the context limit of " + std::to_string(ctxCeiling()) +
+              " tokens");
+    }
     throw qvac_errors::StatusError(
         ADDON_ID,
         toString(UnableToLoadSessionFile),
@@ -1979,25 +2222,36 @@ void TextLlmContext::stop() { stopGeneration_.store(true); }
 void TextLlmContext::resetStopFlag() { stopGeneration_.store(false); }
 
 void TextLlmContext::resetState(bool resetStats) {
-  // Reset the n_past
+  // Also finishes queued backend work before the memory is cleared.
+  resetStateKeepingMemory(resetStats);
   nPast_ = 0;
   clearCacheReconciliationState();
+  clearSequenceMemory(modelCtx_.lctx);
+}
 
-  // Clear UTF-8 buffer when resetting state
+void TextLlmContext::resetStateKeepingMemory(bool resetStats) {
+  // Between requests the memory, `nPast_`, the ledger and the checkpoints
+  // agree; only what a request leaves behind is dropped. What stays is no
+  // longer any key's until a request reconciles it.
+  residentStateBorrowed_ = nPast_ > 0;
+  discardPendingResidentToken();
+  pendingPromptLedger_.entries.clear();
+  preRequestLedger_.entries.clear();
+  preRequestCacheSnapshot_.clear();
+  pendingHistoryCheckpoint_.reset();
+  historyCheckpointEntries_ = 0;
+  cacheRequestActive_ = false;
+  cacheRequestRolledBack_ = false;
   utf8Buffer_.clear();
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
+  thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   requestRollback_.clear();
-  // Finish queued backend work before mutating KV/recurrent memory.
   llama_synchronize(modelCtx_.lctx);
-  clearSequenceMemory(modelCtx_.lctx);
-
-  // Reset performance metrics
   if (resetStats) {
     llama_perf_context_reset(modelCtx_.lctx);
   }
-
-  // Reset sampler if available
   common_sampler_reset(smpl_.get());
 }
 

@@ -16,7 +16,7 @@ This directory contains the mobile test entrypoint for the `@qvac/llm-llamacpp` 
 
 The mobile tests run the **same integration suite** that lives under `test/integration/`. They exercise the public `LlmLlamacpp` API end-to-end:
 
-1. **Construct the addon** with the new constructor shape — `new LlmLlamacpp({ files: { model: [absolutePath] }, config, logger?, opts? })`. For sharded GGUF models the caller pre-resolves the shard list (`tensors.txt` + every `*-NNNNN-of-MMMMM.gguf` file).
+1. **Construct the addon** with the new constructor shape — `new LlmLlamacpp({ files: { model: [absolutePath] }, config, logger?, opts? })`. For sharded GGUF models, pass only the first shard path. Every shard must be in the same directory under its original name; no tensor-name file is needed.
 2. **Load** the model into memory via `model.load()`.
 3. **Run** inference, finetuning, generation-parameter, KV-cache, and other scenarios depending on which test entry is invoked.
 4. **Unload** the model via `model.unload()` (or via `t.teardown()` in brittle tests).
@@ -25,27 +25,25 @@ There is **no separate `test.cjs` file** and the addon no longer takes a `Loader
 
 ## Test Groups & the Weekend Suite
 
-`test-groups.json` shards the suite into Device Farm runs. The per-PR mobile
-workflow auto-detects **only** the `android` and `ios` keys — every group under
-them runs on each labelled PR.
+`test-groups.json` shards the suite into Device Farm runs. The mobile workflow
+(`mobile-tests.yml`, run by dispatch) reads **only** the `android` and `ios`
+keys, and every group under them runs.
 
-The sibling `androidWeekly` / `iosWeekly` keys are **ignored by the PR path** and
-are consumed only by `.github/workflows/weekend-mobile-test-llm-llamacpp.yml`
-(Sundays 06:00 UTC + manual dispatch), which feeds them to the reusable mobile
-workflow as a `test_groups` override. The heavier/slower tests (both OCR tests,
-the Elephant + HighResAurora image functional tests, and the full
-`vlmPerf{Gemma4,Qwen35}` perf groups) live there to keep PR runs fast.
-
-To move a test between the per-PR and weekend cadence, just move its entry
-between the `android`/`ios` and `androidWeekly`/`iosWeekly` sections — no
-workflow edits required. The weekend run posts a pass/fail report to a
-`weekly-mobile-report`-labelled GitHub issue and to the run's Summary page.
+The sibling `androidWeekly` / `iosWeekly` keys are run only by the weekly job in
+`mobile-tests.yml` (on Sundays or by dispatch with `weekly: true`). The heavier/slower tests
+(Unlimited OCR, the Elephant + HighResAurora image functional tests, and the
+`vlmPerf{Gemma4,Qwen35}` perf groups) live there to keep the dispatched runs
+fast; to run one on dispatch, move its entry into the `android`/`ios` sections.
+Tests that always skip on a phone stay out of every group, so the weekend
+report shows no expected skips.
 
 Every generated runner must appear in a group, and every group must name a
 generated runner. Coverage is pooled across each OS family's daily and weekly
 maps, but each platform must keep its own daily `android`/`ios` map because
-Device Farm reads only those keys. Benchmark shards are scheduled through their dedicated workflow, while
-the MoE finetuning test is desktop-only, so neither is required here. These
+Device Farm reads only those keys. Benchmark shards are scheduled through their dedicated workflow, and
+desktop-only runners (`DESKTOP_ONLY`, e.g. MoE finetuning, LightON OCR, the
+multi-image prompt test) and per-platform skips (`PLATFORM_SKIPS`, Android
+aurora perf) are not required here. These
 rules live in `scripts/lib/validate-test-groups.js` and are enforced by
 `npm run test:mobile:validate` through `npm run test:unit`; they are deliberately
 outside the generator because that also runs before desktop integration tests.
@@ -176,7 +174,7 @@ The app drives the auto-generated entrypoints to execute the desired test scenar
 
 ### Model file not found
 - Ensure the test asset referenced by the failing integration test is present under `test/integration/` (or `testAssets/`).
-- For sharded models, every shard plus the `*.tensors.txt` file must be present — the caller is responsible for the full file set since the addon no longer downloads weights.
+- For sharded models, every shard must be in the same directory under its original name. Pass only the first shard path; no tensor-name file is needed.
 
 ### Out of memory
 - Mobile devices have limited RAM. Prefer the smaller test models (e.g. tinyllama / Qwen-0.6B) for on-device runs and skip large-model tests where possible.

@@ -230,6 +230,7 @@ function resolveBackend(device) {
  * @param {string} [extra.scenario]            'txt2img' | 'img2img' | 'upscale' | 'txt2vid' | 'img2vid'
  * @param {string} [extra.model]               Model id (e.g. 'stable-diffusion-v2-1-Q8_0')
  * @param {string} [extra.execution_provider]  'cpu' | 'gpu'
+ * @param {string} [extra.backend]             Observed backend label for the performance log
  * @param {number} [extra.ttfbMs]              Time from run() to first onUpdate event (ms)
  */
 function recordPerformance(label, stats, extra) {
@@ -251,7 +252,7 @@ function recordPerformance(label, stats, extra) {
 
   const labelDevice = /\[gpu\]/i.test(label) ? 'gpu' : /\[cpu\]/i.test(label) ? 'cpu' : null
   const effectiveDevice = (extra && extra.execution_provider) || labelDevice || 'gpu'
-  const backend = resolveBackend(effectiveDevice)
+  const backend = extra?.backend ?? resolveBackend(effectiveDevice)
 
   _perfReporter.record(
     label,

@@ -1,6 +1,6 @@
 import type { QvacResponse } from "@qvac/infer-base";
 import { ParakeetInterface, type ParakeetConfigurationParams } from "../parakeet/parakeet";
-import type { ASRRunOutput, AudioInput, BackendInfo } from "../../lib/types";
+import type { ASRRunOutput, AudioInput, BackendInfo, MossTranscribeProgress } from "../../lib/types";
 import type { ASRGgmlFiles, ASRRunOptions, AsrDriver, DriverContext, NormalizedAudioStream, StreamingSession } from "../types";
 export declare const ENGINE_MOSS_TRANSCRIBE: "moss-transcribe";
 /** MOSS-Transcribe-Diarize load-time configuration. */
@@ -15,10 +15,7 @@ export interface MossTranscribeConfig {
      * useGPU and fails at load if unavailable.
      */
     backend?: string;
-    /**
-     * Directory scanned, as given, for dynamically-loaded ggml backend
-     * libraries. Unset scans the addon's own, next to its native module.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 /** MOSS-Transcribe-Diarize branch of the discriminated engine-config union. */
@@ -40,6 +37,7 @@ export interface MossTranscribeRunOptions {
     prompt?: string;
     /** Bound on generated tokens (0 or unset = model default). */
     maxNewTokens?: number;
+    onProgress?: (progress: MossTranscribeProgress) => void;
 }
 /** Preserve native selector names; availability is checked by the engine. */
 export declare function mossTranscribeBackend(value: unknown): string;
@@ -56,6 +54,10 @@ export declare class MossTranscribeDriver implements AsrDriver {
     readonly supportsReload = false;
     addon?: ParakeetInterface;
     params: MossTranscribeConfig;
+    private progressFailed;
+    /** Native cancellation started by a throwing progress callback. */
+    private progressCancel;
+    private onProgress?;
     private readonly ctx;
     private readonly _files;
     constructor(ctx: DriverContext, files: ASRGgmlFiles, config: MossTranscribeEngineConfig);
@@ -68,10 +70,26 @@ export declare class MossTranscribeDriver implements AsrDriver {
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
     run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    private _owns;
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    private _abandonBatch;
     createStreamingSession(): Promise<StreamingSession>;
-    _pumpBatchAudio(audio: NormalizedAudioStream, job: Record<string, unknown>): Promise<void>;
+    _pumpBatchAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRRunOutput>, job: Record<string, unknown>): Promise<void>;
     _buildConfigurationParams(): ParakeetConfigurationParams;
     _createAddon(configurationParams: ParakeetConfigurationParams): ParakeetInterface;
     private _outputCallback;
+    private _failProgress;
     private _requireAddon;
 }

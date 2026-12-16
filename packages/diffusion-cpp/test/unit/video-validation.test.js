@@ -213,6 +213,9 @@ test('load | passes native-required path fields as strings', async (t) => {
   t.is(captured.t5XxlPath, FAKE_T5XXL)
   t.is(captured.llmPath, '')
   t.is(captured.vaePath, FAKE_VAE)
+  t.is(captured.taesdPath, '', 'video loads omit tiny-autoencoder weights as an empty string')
+  t.is(captured.coremlUnetPath, '', 'video loads omit Core ML UNet as an empty string')
+  t.is(captured.coremlTaeDecoderPath, '', 'video loads omit Core ML decoder as an empty string')
   t.is(captured.clipVisionPath, FAKE_CLIP_VISION)
   t.is(captured.esrganPath, '')
   t.is(captured.audioVaePath, '')
@@ -1056,5 +1059,19 @@ test('lifecycle | run() before load() throws "Addon not initialized"', async (t)
   await t.exception.all(
     m.run({ mode: 'txt2vid', prompt: 'hi' }),
     /Addon not initialized\. Call load\(\) first\./
+  )
+})
+
+test('video constructor rejects invalid tokenizer companion paths', async (t) => {
+  for (const tokenizer of ['', 'tokenizer.json']) {
+    await t.exception.all(
+      () => makeWanModel({ files: { model: FAKE_MODEL, tokenizer } }),
+      /tokenizer/,
+      'rejects invalid tokenizer path'
+    )
+  }
+  t.execution(
+    () => makeWanModel({ files: { model: FAKE_MODEL, tokenizer: '/tmp/tokenizer.json' } }),
+    'accepts an absolute tokenizer path'
   )
 })

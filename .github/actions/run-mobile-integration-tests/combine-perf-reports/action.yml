@@ -28,7 +28,7 @@ runs:
   using: composite
   steps:
     - name: Download perf report artifacts
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         pattern: ${{ inputs.artifact-pattern }}
         path: combined-reports
@@ -112,7 +112,7 @@ runs:
 
     - name: Upload combined HTML report
       if: always()
-      uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # 4.6.1
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: HTML-Report-All-Platforms-${{ github.run_number }}
         path: combined-output/performance-report-combined.html
@@ -121,7 +121,7 @@ runs:
 
     - name: Upload per-device HTML reports
       if: always()
-      uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # 4.6.1
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: HTML-Reports-Per-Device-${{ github.run_number }}
         path: per-device-reports/

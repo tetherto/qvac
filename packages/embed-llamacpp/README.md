@@ -2,7 +2,7 @@
 
 This native C++ addon, built using the `Bare` Runtime, simplifies running text embedding models to enable efficient generation of high-quality contextual text embeddings. It provides an easy interface to load, execute, and manage embedding model instances.
 
-It also runs [Laya](https://github.com/NandhaKishorM/laya) decision models through `LayaDecisions`: typed questions (`choice`, `score`, `noul`) about a text, answered with probabilities in one forward pass per question. See [Laya decision models](#laya-decision-models).
+Laya and other decision models run in [`@qvac/decision-ggml`](../decision-ggml).
 
 ## Table of Contents
 
@@ -18,7 +18,6 @@ It also runs [Laya](https://github.com/NandhaKishorM/laya) decision models throu
   - [6. Generate embeddings for input sequence](#6-generate-embeddings-for-input-sequence)
   - [7. Release Resources](#7-release-resources)
 - [API behavior by state](#api-behavior-by-state)
-- [Laya decision models](#laya-decision-models)
 - [Rerankers](#rerankers)
 - [Assessing fit](#assessing-fit)
 - [Vector index](#vector-index)
@@ -106,7 +105,7 @@ const args = {
 
 The `args` obj contains the following properties:
 
-* `files.model`: An array of absolute paths to the model file(s) on disk. For sharded models, provide all shard paths.
+* `files.model`: Exactly one absolute disk path: the single GGUF file or only the first shard. Fabric reads the remaining shards from the same directory.
 * `files.projectionModel` (optional): Absolute path to the projection model (mmproj) of a multimodal embedding model such as EmbeddingGemma 2. With it, `run()` also embeds images and audio (see [Embed images and audio](#embed-images-and-audio)).
 * `config`: A dictionary of hyper-parameters used to tweak the behaviour of the model (see [Create `config`](#3-create-config) below).
 * `logger`: This property is used to create a [`QvacLogger`](../logging) instance, which handles all logging functionality.
@@ -114,35 +113,23 @@ The `args` obj contains the following properties:
 
 #### Sharded model usage
 
-The addon does not discover companion files on disk — the caller MUST pass every file the model needs, in order, via `files.model`. For sharded GGUF models this includes the `.tensors.txt` companion file followed by each `.gguf` shard in numerical order.
+Models load from disk only. Pass exactly one absolute path in `files.model`:
+the single GGUF file, or the first shard (`*-00001-of-000NN.gguf`). All shards
+must already be in the same directory with their original names. Fabric reads
+the GGUF metadata, discovers the remaining shards and reads their weights.
+No JavaScript weight buffers or `.tensors.txt` file are needed.
+
+Passing multiple paths or weight buffers is rejected. Migrate an old all-files
+list to `[firstShardPath]`. The `loadWeights()` API has been removed.
+This removes model-weight streaming, while generated output still streams as before.
 
 ```js
-const path = require('bare-path')
-
-const dir = '/path/to/models'
 const model = new GGMLBert({
-  files: {
-    model: [
-      path.join(dir, 'gte-large.Q2_K.tensors.txt'),
-      path.join(dir, 'gte-large.Q2_K-00001-of-00005.gguf'),
-      path.join(dir, 'gte-large.Q2_K-00002-of-00005.gguf'),
-      path.join(dir, 'gte-large.Q2_K-00003-of-00005.gguf'),
-      path.join(dir, 'gte-large.Q2_K-00004-of-00005.gguf'),
-      path.join(dir, 'gte-large.Q2_K-00005-of-00005.gguf')
-    ]
-  },
-  config: { device: 'gpu', gpu_layers: '99' },
-  logger: console,
-  opts: { stats: true }
+  files: { model: ['/absolute/models/model-00001-of-00003.gguf'] },
+  config
 })
+await model.load()
 ```
-
-Rules for the `files.model` array:
-
-* **Order matters.** The `.tensors.txt` file must come first, then shards in ascending numerical order (`00001-of-00005`, `00002-of-00005`, ...).
-* **All shards are required.** Missing any shard or the `.tensors.txt` companion will fail loading.
-* **Non-sharded models** pass a single absolute path: `files: { model: [modelPath] }`.
-* **Absolute paths only.** The addon reads each file directly via `bare-fs` during `load()`.
 
 ### 3. Create `config`
 
@@ -168,12 +155,12 @@ These keys apply with [`files.projectionModel`](#embed-images-and-audio), with t
 
 | Key                    | Range / Type                         | Default | Description |
 |------------------------|--------------------------------------|---------|-------------|
-| `image-max-tokens`     | string of positive integer           | projector default (1120 for EmbeddingGemma 2) | Largest per-image token budget of a dynamic-resolution vision encoder. Lower it to embed larger or more images per input within `batch_size`, or to save compute on phones |
-| `image-min-tokens`     | string of positive integer           | projector default (70 for EmbeddingGemma 2) | Smallest per-image token budget. Must not exceed `image-max-tokens` |
+| `image-max-tokens`     | string of positive integer           | projector default (1120 for EmbeddingGemma 2), capped to half of `batch_size` | Largest per-image token budget of a dynamic-resolution vision encoder. Above half of `batch_size`, the load caps it to that with a warning, as llama-server does, leaving the other half for text. Lower it to embed more images per input, or to save compute on phones |
+| `image-min-tokens`     | string of positive integer           | projector default (70 for EmbeddingGemma 2) | Smallest per-image token budget. Must not exceed `image-max-tokens`, and is capped with it. Unset, a `batch_size` below twice the default (140 for EmbeddingGemma 2) fails the load; set it lower to load with a smaller batch |
 | `mmproj-no-audio`      | `"true"`/`"on"`/`"1"` or `"false"`/`"off"`/`"0"` | `"false"` | Skip loading the projector's audio encoder, for image-only use. Audio input is then rejected with `UnsupportedMedia` |
 | `mmproj-use-gpu`       | `"true"`/`"on"`/`"1"` or `"false"`/`"off"`/`"0"` | auto | Run the projector on the GPU. Unset, it follows the model, except on Android GPUs below Adreno 800 (Mali, older Adreno), where it runs on the CPU, as in `@qvac/llm-llamacpp`. Ignored with a warning when the model runs on the CPU |
 | `image-max-megapixels` | string of positive integer           | `"50"`  | Largest image accepted, read from its header before decoding. A larger one is rejected with `UnsupportedMedia` |
-| `audio-max-seconds`    | string of positive integer           | `"600"` | Longest audio accepted, read from its headers (WAV, FLAC) or frames (MP3) before decoding, which bounds the decoded samples. Longer audio, or audio whose length cannot be read (e.g. FLAC without a sample count), is rejected with `UnsupportedMedia`. Not in `@qvac/llm-llamacpp` |
+| `audio-max-seconds`    | string of positive integer           | `"600"` | Longest audio accepted. The decoder's own length is checked before the samples are allocated, so the limit bounds the decoded samples. Longer audio is rejected with `UnsupportedMedia`. So is audio whose length cannot be read before decoding, such as a FLAC without a sample count, with an error that says so |
 
 #### Native addon logging
 
@@ -218,7 +205,7 @@ const model = new GGMLBert(args)
 await model.load()
 ```
 
-`load()` takes no arguments. The addon streams each file listed in `files.model` directly from disk via `bare-fs` and then activates the model. There is no data loader, no progress callback, and no download step — the caller is responsible for ensuring the files already exist at the paths passed to the constructor.
+`load()` takes no arguments. The addon activates the native loader with the single disk path in `files.model`. Fabric discovers and reads any remaining shards. The caller must ensure that every model file is complete and present on disk before calling `load()`.
 
 ### 6. Generate embeddings for input sequence
 
@@ -268,7 +255,7 @@ Notes:
 
 * Inputs without media use the text path, so a model loaded with a projection model still embeds plain text as before.
 * Media input without `files.projectionModel` is rejected.
-* Each multimodal input is decoded in one pass, so its text and media tokens together must fit in `batch_size` (which is also the micro-batch size). With EmbeddingGemma 2 a large image takes up to 1120 tokens, so two of them in one input need a larger `batch_size` or a lower `image-max-tokens` (see the projector options under [Create `config`](#3-create-config)).
+* Each multimodal input is decoded in one pass, so its text and media tokens together must fit in `batch_size` (which is also the micro-batch size); a larger input is rejected with `InputTokensExceedBatchSize`. The load caps the per-image budget to half of `batch_size`, leaving the other half for text: at the default `batch_size` of 2048, a large image takes up to 1024 tokens with EmbeddingGemma 2. The cap bounds only the image, so an input with more text than the other half holds, or with two large images, needs a larger `batch_size` or a lower `image-max-tokens` (see the projector options under [Create `config`](#3-create-config)).
 * Images: the formats stb_image reads (JPEG, PNG including 16-bit, grayscale and alpha, BMP, GIF's first frame, TGA, PSD, HDR, PNM). Audio: WAV, MP3 and FLAC, resampled to the model's rate. TIFF, HEIC, JPEG 2000, WebP, AAC/M4A, AIFF and Ogg are rejected with `UnsupportedMedia`.
 * Task prompts such as `task: search result | query: ` are plain text. Add them as the model's documentation describes.
 * Video input is not supported.
@@ -299,128 +286,6 @@ The following table describes the expected behavior of `run` and `cancel` depend
 A second `run()` while a job is active is serialized by `exclusiveRunQueue` — it waits in the queue until the previous `_runInternal` returns, then enters the busy guard. Because the busy flag (`_hasActiveResponse`) is only cleared when the previous `response.await()` settles, the second call rejects with `"Cannot set new job: a job is already set or being processed"`. The queue eliminates race conditions but does not retry or buffer results; callers must wait for the previous `response.await()` to settle (or call `model.cancel()`) before issuing the next request.
 
 **Cancellation API:** Prefer cancelling from the model: `await model.cancel()`. This cancels the current job and the Promise resolves when the job has actually stopped (future-based in C++). You can also call `await response.cancel()` on the value returned by `run()`; it is equivalent and targets the same job. Both are no-op when idle.
-
-## Laya decision models
-
-`LayaDecisions` answers typed questions about a text (the *state*) with [Laya](https://github.com/NandhaKishorM/laya) checkpoints: a ModernBERT or mmBERT encoder with a decision head. It does not generate text: every answer is a probability distribution over the question's options (yours for `choice` and `score`, true and false for `noul`), computed in one forward pass per question. The request and response are laya's own format (`Agent.predict` / `predict_batch`), and the answers match fabric's `llama-laya` tool for the same model.
-
-It needs a fabric runtime that includes Laya (`qvac-fabric` 10549.5.1 or later). On an older runtime, `load()` fails with `model initialization returned a null model/context`; embeddings are unaffected.
-
-### Usage
-
-```js
-const { LayaDecisions } = require('@qvac/embed-llamacpp')
-
-const laya = new LayaDecisions({
-  files: { model: ['/models/laya-multilingual-Q8_0.gguf'] },
-  config: { device: 'gpu', gpu_layers: '99' }
-})
-await laya.load()
-
-const response = await laya.run({
-  state: 'My payment failed twice and I was charged both times. Please refund the duplicate.',
-  questions: {
-    department: {
-      type: 'choice',
-      instructions: 'Which team should handle this ticket?',
-      criteria: { billing: 'payments, refunds, invoices', technical: 'bugs, outages, errors' }
-    },
-    urgency: { type: 'score', instructions: 'How urgent is this?', criteria: ['not urgent', 'somewhat urgent', 'very urgent'] },
-    refund: { type: 'noul', instructions: 'The customer asks for a refund.' }
-  }
-})
-const [result] = await response.await()
-
-result.answers.department.choice // 'billing'
-result.answers.urgency.score // about 1.5: the expected level on the 0-2 scale
-result.answers.refund.noul // about 0.98: the probability that the statement holds
-
-await laya.unload()
-```
-
-`load()`, `run()`, `cancel()` and `unload()` behave as in `GGMLBert`, including [API behavior by state](#api-behavior-by-state): one request at a time, and `cancel()` stops a running request.
-
-### Request
-
-| Field | Description |
-|-------|-------------|
-| `state` | The text to decide about: a string, a structured object (for example `{ customer, message }`), or a conversation as a list of turns. A conversation too long for the budget keeps its newest turns. |
-| `states` | A list of states instead of `state`, answered in one call. The response is then one result per state. |
-| `questions` | Question id → question. Each question is answered independently. |
-| `max_len`, `head_max_len` | Optional overrides of the checkpoint's token budgets: the whole sequence, and the question with its options. |
-
-Question types:
-
-| `type` | `criteria` | Answer |
-|--------|------------|--------|
-| `choice` | A list of labels, or label → description | `choice`, plus `probabilities` per label |
-| `score` | A list of level descriptions, lowest first | `score` (the expected level, Σ i·p(i)), `probabilities` per level and a `legend` |
-| `noul` | Optional `{ true, false }` descriptions | `noul`, the probability that the statement holds |
-
-Every question takes `instructions` (the question itself) and an optional `option_order`, a permutation of the option indices that changes the order the model sees the options in; answers still come back in your order. A `noul` question also takes `labels` (`{ false, true }`) to rename its two options.
-
-### Response
-
-`response.await()` resolves to `[result]` for `state`, and to `[[result, ...]]` for `states`. Each result is `{ model, answers, usage }`:
-
-- `answers.<id>` holds the answer fields above, plus `confidence`, `answer_confidence` (the probability of the reported answer) and `action.act_probability`. For `choice` and `score`, `confidence` is 1 − the normalized entropy of the option distribution; for `noul` it is the probability of the more likely side.
-- `usage` reports `input_tokens`, `state_tokens`, `state_tokens_dropped`, `truncated`, `truncated_questions`, and `options` for questions whose options collapsed under the token budget.
-
-### Config
-
-Only these keys are accepted, multi-word ones in either spelling (`batch_size` or `batch-size`); anything else fails at load with `InvalidConfiguration`, because pooling, context size and the other context settings are fixed by Laya's single-pass setup.
-
-| Key | Values | Default | Description |
-|-----|--------|---------|-------------|
-| `device` | `"gpu"` \| `"cpu"` | — (required) | Device to run on |
-| `gpu_layers` | string of integer | all layers, fewer if memory is short | Layers to offload to the GPU |
-| `batch_size` | string of integer | `"2048"` | Tokens per forward pass. Every sequence (one question over one state) must fit, and the cost of a pass grows with the square of the batch size, so raise it only for longer states |
-| `threads` | string of integer | one per physical core | CPU threads, at most the device's CPU count; `"0"` uses every CPU |
-| `threads-batch` | string of integer | `threads` | CPU threads for batch processing, which is all of Laya's work; same limit as `threads` |
-| `poll` | string of integer `"0"`–`"100"` | `"0"` | Main GGML threadpool busy-wait level |
-| `poll-batch` | string of integer `"0"`–`"100"` | `poll` | Batch GGML threadpool busy-wait level |
-| `flash_attn` | `"on"` \| `"off"` \| `"auto"` | `"auto"` | Flash attention |
-| `main-gpu`, `split-mode`, `tensor-split` | | | GPU selection and multi-GPU split, as in [`config`](#3-create-config) |
-| `verbosity`, `openclCacheDir` | | | As in [`config`](#3-create-config) |
-
-With `opts: { stats: true }`, `response.stats` holds `total_tokens`, `total_time_ms`, `sequences` (one per question and state), `forward_passes`, `batch_size`, `context_size` and `backendDevice`.
-
-### Errors
-
-`load()` rejects with an error whose `code` names the cause:
-
-| `code` | When |
-|--------|------|
-| `[ GTE :: InvalidArgument ]` | `device` is missing (`must specify a device`) |
-| `[ GTE :: InvalidConfiguration ]` | A key outside the list above, a thread count that is not a whole number or exceeds the CPU count, or a `batch_size` too small for even a short sequence |
-| `[ GTE :: UnsupportedModel ]` | The GGUF is not a Laya checkpoint (detected before its weights load), or its decision metadata is malformed |
-| `[ GTE :: UnableToLoadMetadata ]`, `[ GTE :: UnableToLoadModel ]` | The file cannot be read or loaded, including a Laya model on a fabric runtime without Laya |
-
-`run()` rejects with an error that carries only a `message`, naming the problem: an invalid request (`predict: question 'q': unknown type "pick"; use one of choice, noul, score`), a sequence longer than `batch_size` (`predict: a sequence of 928 tokens does not fit the batch size 512`), a failed forward pass (`predict: llama_decode failed`), or `Job cancelled` after `cancel()`.
-
-### Choosing a checkpoint
-
-| Checkpoint | Encoder | Use for |
-|------------|---------|---------|
-| `laya-multilingual` | mmBERT-base | Text in any language, including non-Latin scripts |
-| `laya` | ModernBERT-large | English text |
-| `laya-typed-decisions` | ModernBERT-large | English text in the workflows it was fine-tuned on (invoice processing, security incidents, customer service, agent traces) |
-
-Pick the checkpoint for the language of the state: the addon does not choose one for you. The English checkpoints give confident wrong answers on non-Latin scripts. Both f16 and Q8_0 files are supported.
-
-GGUF files are converted from the Hugging Face checkpoints with the converter and quantizer in [qvac-fabric-llm.cpp](https://github.com/tetherto/qvac-fabric-llm.cpp):
-
-```bash
-hf download convaiinnovations/laya-multilingual --local-dir laya-multilingual
-python convert_hf_to_gguf.py laya-multilingual --outtype f16 --outfile laya-multilingual-f16.gguf
-llama-quantize laya-multilingual-f16.gguf laya-multilingual-Q8_0.gguf Q8_0
-```
-
-### Limits
-
-- Questions with many options (more than about 20) lose accuracy at the default token budgets, since the options share `head_max_len`.
-- `confidence` and `answer_confidence` are not calibrated for `laya-multilingual`, which ships without calibration temperatures. Choose any threshold you act on from measurements on your own data.
-- laya's Python-only features are not part of this class: automatic checkpoint routing (`Router`), long documents (`predict_long`), `predict_shortlist`, schema-driven `decide`, hooks and per-language temperatures.
 
 ## Rerankers
 
@@ -486,7 +351,7 @@ With `opts: { stats: true }`, `response.stats` holds `total_tokens`, `total_time
 | `[ GTE :: UnsupportedModel ]` | The GGUF is not a reranker: it declares a pooling other than rank (an embedding model), or has no classifier head (for example a chat model). Detected before its weights load |
 | `[ GTE :: UnableToLoadMetadata ]`, `[ GTE :: UnableToLoadModel ]` | The file cannot be read or loaded |
 
-A reranker GGUF that declares no pooling at all, as many converted cross-encoders do, is accepted. The classifier-head check reads the GGUF files from disk, so a model streamed in shards is not checked.
+A reranker GGUF that declares no pooling at all, as many converted cross-encoders do, is accepted. The classifier-head check reads the disk headers, including later shards discovered from the first GGUF.
 
 `run()` throws a `TypeError` when the request is not `{ query: string, documents: string[] }`, and otherwise rejects with an error that carries only a `message`: a document that with the query is longer than `batch_size` (`increase batch_size`) or than the model's trained context, a failed forward pass (`llama_decode failed`), or `Job cancelled` after `cancel()`.
 
@@ -506,6 +371,7 @@ fit.status // 'fits' | 'does-not-fit' | 'unknown'
 fit.devices // one row per device the model is assigned to, then the host CPU
 fit.devices[0] // { id, name, unified, usedBytes, freeBytes, totalBytes }
 fit.stats // { ctxSize, gpuLayers }
+fit.reason // set when `unknown`, e.g. 'cpu-load'
 ```
 
 Each device row gives the memory the load takes on that device, as `usedBytes`, and the device's free and total memory. `id` is the PCI bus ID when the backend reports one, and the device name otherwise. `unified` is true for memory the host owns: the CPU, an integrated GPU, a GPU that shares the host's memory, Android's OpenCL GPU, and a device that reports no memory of its own, which takes the host's figures. With `load_mode: 'mmap'`, the host row leaves out the mapped weights, which the OS can evict.
@@ -514,7 +380,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 
 `stats` is the load as the fit resolved it. On `fits`, `ctxSize` and `gpuLayers` are the context and GPU layer count the fitter settled on, which can be smaller than the load asked for. On `does-not-fit` they are the ones the load asked for.
 
-`status` is `unknown` for a load the fitter cannot project: one placed on the CPU, one with a LoRA adapter or a `projectionModel`, one with `fit` turned off, or one the fitter cannot break down per device, the host CPU included. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
+`status` is `unknown` for a load the fitter cannot project, and `reason` names why: `cpu-load` for one placed on the CPU, `lora-adapter` or `projector` for one carrying a LoRA adapter or a `projectionModel`, `fit-disabled` for one with `fit` turned off, `measurement-failed` when the fitter cannot break the load down per device, and `host-device-unavailable` when there is no host CPU row to report. `devices` is then empty and `stats` is `{}`. Projector options without a `projectionModel` reject, as the load refuses them.
 
 The projection reads the model's vocabulary, and llama asserts on a vocabulary it finds inconsistent. An assert aborts the process instead of rejecting, so take the model from a source you trust, or call `assessFit` behind a process boundary.
 
@@ -522,9 +388,14 @@ The projection reads the model's vocabulary, and llama asserts on a vocabulary i
 
 Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices the load claimed, so the answer is for that exact placement. Leave it unset for a projection that can place the model itself.
 
-The projection applies the embedding load's own normalization: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+`kind` names the model class the load runs, and the projection applies that class's own context setup, with the code that load runs:
 
-`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is where the dynamically-loaded ggml backends live.
+* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+* `rerank`, for `Reranker`: one pass scores the whole batch, so the context and micro-batch both follow `batch-size`, with rank pooling and a unified KV cache.
+
+Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
+
+`minCtxSize` sets a floor the fitter may not reduce the context below, defaulting to llama's own `fit-ctx` of 4096. The fitter only reduces a context of 0, and a rerank context is always the batch size, so `minCtxSize` has no effect on a `rerank` fit. `marginBytes` is the memory to leave free on every device. The load's own `fit-target`, 1 GiB per device by default, applies too, and the larger of the two binds. `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers its backends automatically.
 
 `assessFit` returns a Promise. Concurrent calls run one at a time within this addon.
 
@@ -558,7 +429,6 @@ npm run quickstart
 - [Batch Inference](./examples/batchInference.js) – Demonstrates running multiple prompts at once using batch inference.
 - [Native Logging](./examples/nativelog.js) – Demonstrates C++ addon logging integration.
 - [Rerank](./examples/rerank.js) – Ranks documents by relevance to a query with a reranker GGUF: `bare examples/rerank.js /path/to/reranker.gguf`.
-- [Laya Decisions](./examples/layaDecisions.js) – Answers `choice`, `score` and `noul` questions about a support ticket, then about several tickets in one call. Takes the path to a Laya GGUF: `bare examples/layaDecisions.js /path/to/laya-multilingual-Q8_0.gguf`.
 
 ## Benchmarking
 
@@ -581,11 +451,11 @@ Results are continuously updated with new releases to ensure up-to-date performa
 
 ## Tests
 
-Integration tests are located in [`test/integration/`](./test/integration/) and cover core embed functionality: single-file model load → embed → unload, multi-instance concurrency (two embed instances running simultaneously, repeated load/unload cycles, unloading one instance while another processes), and the public `run()` / `cancel()` lifecycle. `laya.test.js` covers `LayaDecisions` end to end: every question type, batches, CPU and GPU, request errors, cancel, and load errors. It runs when `LAYA_TEST_MODEL` points at a Laya GGUF and is skipped otherwise, since no Laya GGUF is pinned in `models.manifest.json` yet. `rerank.test.js` covers `Reranker` with the pinned jina-reranker-v1-tiny-en: ranking, batching, CPU and GPU, request errors, cancel, and load errors. These tests help prevent regressions and ensure the library remains stable as contributions are made to the project.
+Integration tests are located in [`test/integration/`](./test/integration/) and cover core embed functionality: single-file model load → embed → unload, multi-instance concurrency (two embed instances running simultaneously, repeated load/unload cycles, unloading one instance while another processes), and the public `run()` / `cancel()` lifecycle. `rerank.test.js` covers `Reranker` with the pinned jina-reranker-v1-tiny-en: ranking, batching, CPU and GPU, request errors, cancel, and load errors. These tests help prevent regressions and ensure the library remains stable as contributions are made to the project.
 
-C++ unit tests live under [`test/unit/`](./test/unit/) and exercise the native components at a lower level, including backend selection, single-step inference, end-to-end embedding generation, pooling, Laya decisions and reranking. These tests validate the native implementation and help catch issues early in development. The Laya tests that run a model need a Laya GGUF, from `LAYA_TEST_MODEL` or at `models/unit-test/laya-test.gguf`, and are skipped without one. The rerank tests need a reranker GGUF, from `RERANK_TEST_MODEL` or at `models/unit-test/rerank-test.gguf` ([jina-reranker-v1-tiny-en](https://huggingface.co/ggml-org/models/tree/main/jina-reranker-v1-tiny-en), as CI downloads it).
+C++ unit tests live under [`test/unit/`](./test/unit/) and exercise the native components at a lower level, including backend selection, single-step inference, end-to-end embedding generation, pooling and reranking. These tests validate the native implementation and help catch issues early in development. The rerank tests need a reranker GGUF, from `RERANK_TEST_MODEL` or at `models/unit-test/rerank-test.gguf` ([jina-reranker-v1-tiny-en](https://huggingface.co/ggml-org/models/tree/main/jina-reranker-v1-tiny-en), as CI downloads it).
 
-> **Note:** This package covers embeddings, rerankers and Laya decision models. There is no text generation, tool-calling, multimodal, KV-cache, or chat-template support — those features belong to the LLM addon ([`@qvac/llm-llamacpp`](../llm-llamacpp/)).
+> **Note:** This package covers embeddings and rerankers. There is no text generation, tool-calling, multimodal, KV-cache, or chat-template support — those features belong to the LLM addon ([`@qvac/llm-llamacpp`](../llm-llamacpp/)).
 
 ## Glossary
 

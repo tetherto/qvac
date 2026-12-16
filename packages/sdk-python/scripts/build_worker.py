@@ -1,27 +1,24 @@
 #!/usr/bin/env python3
-"""Ensure a built QVAC SDK worker exists for the real-worker tests/examples.
+"""Ensure a built QVAC SDK worker exists for the examples and the e2e catalog.
 
-The real-worker tests (`test_bare_rpc_transport.py`, the poc tests, the
-conformance corpus, the orchestrate e2e) and every example spawn a real worker
+Every example and the shared e2e catalog's Python runner spawn a real worker
 from the sibling `@qvac/sdk` package's `dist/src/worker/index.js`. That file is a
-build artifact -- if it's missing the tests skip themselves, which silently
-hides real integration coverage (notably in CI). This script builds it so they
-actually run.
+build artifact, and this script builds it.
 
-Idempotent: does nothing if the worker already exists, unless `--force`.
+Idempotent: does nothing if the worker and its shims already exist, unless
+`--force`.
 
     python3 scripts/build_worker.py            # build if missing
     python3 scripts/build_worker.py --force     # rebuild
     python3 scripts/build_worker.py --print     # just print the worker path
 
-Honors `QVAC_POC_SDK_DIR` (same override the tests read) to point at a
+Honors `QVAC_POC_SDK_DIR` to point at a
 different `@qvac/sdk` checkout; defaults to the monorepo sibling `../sdk`.
 """
 
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import shutil
@@ -86,7 +83,8 @@ def links_workspace_inference(sdk: Path) -> bool:
 
 def build(sdk: Path, *, force: bool) -> Path:
     worker = worker_path(sdk)
-    if worker.exists() and not force:
+    built = worker.exists() and (worker.parent / "unbundled-shim.js").exists()
+    if built and not force:
         print(f"▸ worker already built: {worker}", file=sys.stderr)
         return worker
     if not sdk.exists():
@@ -113,13 +111,6 @@ def build(sdk: Path, *, force: bool) -> Path:
             manifest.write_text(saved, encoding="utf-8")
     else:
         _run([npm, "install", "--ignore-scripts"], sdk)
-    # npm doesn't reliably set the exec bit on the prebuilt Bare binary, and
-    # the client execs it directly (node_modules/bare-runtime-<plat>/bin/bare),
-    # so it fails with EACCES on Linux CI. Make every installed bare runnable.
-    for bare in glob.glob(
-        str(sdk / "node_modules" / "bare-runtime-*" / "bin" / "bare")
-    ):
-        os.chmod(bare, 0o755)
     # --no: run the SDK's installed tsc / tsc-alias, never a registry download.
     # `--` keeps npm from reading the tool's flags as its own.
     _run([npx, "--no", "--", "tsc", "--project", "tsconfig.json"], sdk)

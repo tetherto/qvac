@@ -220,7 +220,7 @@ export const shardedModelLlmCompletion: TestDefinition = {
   testId: 'sharded-model-llm-completion',
   params: {
     history: [{ role: 'user', content: 'What is 2+2? Answer with only the number.' }],
-    generationParams: { temp: 0, seed: 42 }
+    generationParams: { temperature: 0, seed: 42 }
   },
   expectation: { validation: 'contains-all', contains: ['4'] },
   steps: [
@@ -238,7 +238,7 @@ export const shardedModelLlmReload: TestDefinition = {
   testId: 'sharded-model-llm-reload',
   params: {
     history: [{ role: 'user', content: 'What is 2+2? Answer with only the number.' }],
-    generationParams: { temp: 0, seed: 42 }
+    generationParams: { temperature: 0, seed: 42 }
   },
   expectation: { validation: 'contains-all', contains: ['4'] },
   // Answer, drop the model, answer again.
@@ -259,7 +259,7 @@ export const shardedModelLlmReload: TestDefinition = {
 export const shardedModelLlmMissingShards: TestDefinition = {
   testId: 'sharded-model-llm-missing-shards',
   params: { modelPath: '/invalid/path/sharded-model-00001-of-00005.gguf' },
-  expectation: { validation: 'throws-error', errorContains: 'Missing shards or' },
+  expectation: { validation: 'throws-error', errorContains: 'Missing shards' },
   steps: [
     {
       callError: {

@@ -2,7 +2,7 @@
 /**
  * Install the locked bare toolchain and put its bin directory first on PATH.
  *
- * The bin directory holds bare-make and every tool its dependencies ship:
+ * The bin directory holds bare-make, bare-link and every tool their dependencies ship:
  * clang, clang++, lld, llvm-profdata, llvm-cov, clang-format, cmake, ninja and
  * nasm. Putting it first makes coverage, formatting and any direct compiler call
  * use the same LLVM bare-make compiles with.
@@ -12,6 +12,9 @@
  *
  * Usage:
  *   node .github/bare-toolchain/install.mjs
+ *
+ * Compilation jobs set QVAC_SETUP_MSVC=true to activate the pinned Windows
+ * headers, libraries and CRT. Jobs that only load prebuilds leave it unset.
  */
 import { spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
@@ -33,6 +36,7 @@ function run(command, args, options = {}) {
 }
 
 run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir })
+run('npm', ['rebuild', '--ignore-scripts'], { cwd: dir })
 
 if (process.env.GITHUB_PATH) {
   appendFileSync(process.env.GITHUB_PATH, `${bin}\n`)
@@ -43,6 +47,28 @@ if (process.env.GITHUB_PATH) {
 // Windows spells it Path, and a second PATH key beside it is not the one used.
 const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
 const env = { ...process.env, [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ''}` }
-for (const tool of ['bare-make', 'clang', 'llvm-profdata']) {
-  run(tool, ['--version'], { env })
+for (const tool of ['bare-make', 'bare-link', 'clang', 'llvm-profdata']) {
+  // bare-link requires its entry argument even when only printing the version.
+  run(tool, tool === 'bare-link' ? ['--version', '.'] : ['--version'], { env })
+}
+
+// Compilation jobs need the same Microsoft headers, libraries and CRT, even
+// without CUDA. Test-only jobs use the CRT packaged with their prebuilds.
+if (
+  process.platform === 'win32' &&
+  process.env.GITHUB_ENV &&
+  process.env.QVAC_SETUP_MSVC === 'true'
+) {
+  run(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      join(dir, 'windows.ps1')
+    ],
+    { env, shell: false }
+  )
 }

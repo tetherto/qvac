@@ -8,6 +8,12 @@ export {
   embedConfigBaseSchema as llamacppEmbeddingConfigSchema,
   decisionConfigBaseSchema as llamacppDecisionConfigSchema,
   rerankConfigBaseSchema as llamacppRerankConfigSchema,
+  imageEmbeddingConfigSchema as ggmlImageEmbeddingConfigSchema,
+  type ImageEmbeddingConfig as GgmlImageEmbeddingConfig,
+  stereoDepthConfigSchema as ggmlStereoDepthConfigSchema,
+  type StereoDepthConfig as GgmlStereoDepthConfig,
+  objectPoseConfigSchema as ggmlObjectPoseConfigSchema,
+  type ObjectPoseConfig as GgmlObjectPoseConfig,
   modelSrcInputSchema as modelSourceSchema,
   type LlmConfigInput as LlamacppCompletionConfig,
   type EmbedConfigInput as LlamacppEmbeddingConfig,
@@ -24,3 +30,5 @@ export {
 export { configSchemaForModelType, MODEL_CONFIG_SCHEMA_BY_TYPE } from '@qvac/inference/surface'
 
 export { modelFitPolicySchema, type ModelFitPolicy } from '@qvac/inference/surface'
+
+export { reasoningEffortSchema, type ReasoningEffort } from '@qvac/inference/surface'

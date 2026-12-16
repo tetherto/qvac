@@ -8,7 +8,7 @@ type ResponseFormat =
   | { type: 'json_object' }
   | {
       type: 'json_schema'
-      json_schema: {
+      jsonSchema: {
         name: string
         schema: Record<string, unknown>
         description?: string
@@ -17,15 +17,16 @@ type ResponseFormat =
     }
 
 interface GenerationParams {
-  temp?: number
-  top_p?: number
-  top_k?: number
+  temperature?: number
+  topP?: number
+  topK?: number
   predict?: number
   seed?: number
-  frequency_penalty?: number
-  presence_penalty?: number
-  repeat_penalty?: number
-  reasoning_budget?: number
+  frequencyPenalty?: number
+  presencePenalty?: number
+  repeatPenalty?: number
+  reasoningBudget?: number
+  reasoningEffort?: NonNullable<CompletionFnParams['generationParams']>['reasoningEffort']
 }
 
 interface CompletionTestParams {
@@ -57,6 +58,12 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       }
       if (test.testId === 'completion-response-format-with-tools-rejected') {
         return [test.testId, this.responseFormatWithToolsRejected.bind(this)]
+      }
+      if (
+        test.testId === 'completion-reasoning-effort-unsupported' ||
+        test.testId === 'completion-reasoning-effort-budget-zero'
+      ) {
+        return [test.testId, this.reasoningEffortRejected.bind(this)]
       }
       if (test.testId === 'completion-stats') {
         return [test.testId, this.statsVerification.bind(this)]
@@ -450,9 +457,7 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       generationParams: params.generationParams
     } as CompletionFnParams)
     const firstFinal = await first.final
-    // The commit policy refuses a budget-exhausted or boundary-hit turn; a
-    // rolled-back turn one would make turn two a cold full-history resend.
-    if (firstFinal.stopReason !== undefined || firstFinal.raw.fullText.length === 0) {
+    if (firstFinal.stopReason !== 'eos' || firstFinal.raw.fullText.length === 0) {
       return {
         passed: false,
         output: `First turn is not commit-eligible: stopReason=${JSON.stringify(firstFinal.stopReason)} textLength=${firstFinal.raw.fullText.length}`
@@ -565,6 +570,24 @@ export class CompletionExecutor extends AbstractModelExecutor<typeof completionT
       return {
         passed: false,
         output: 'Expected zod refinement to reject responseFormat + tools combination'
+      }
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      return ValidationHelpers.validate(errorMsg, expectation)
+    }
+  }
+
+  // Mobile can't run catalog test steps, so it runs the reasoning effort
+  // error tests through this method.
+  async reasoningEffortRejected(
+    params: CompletionTestParams,
+    expectation: Expectation
+  ): Promise<TestResult> {
+    try {
+      await this.runCompletion(params)
+      return {
+        passed: false,
+        output: 'Expected completion() to reject generationParams.reasoningEffort'
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

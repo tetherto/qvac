@@ -89,6 +89,27 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun cacheableContentIsTheInklingAnswer() {
+        val think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+        fun answer(text: String) = "<|message_model|><|content_text|>$text<|end_message|>"
+        val cases = listOf(
+            think + answer("Paris") to "Paris",
+            think + answer("A") + "\n" + answer("B") to "A\nB",
+            "<|message_model|><|content_thinking|>Use <|content_text|>secret plan<|end_message|>" +
+                answer("Paris") to "Paris",
+            think + "<|message_model|><|content_text|>Partial\n" to "Partial",
+            "<|message_model|><|content_thinking|>Greet them." + answer("Hello!") to "Hello!",
+            "<|message_model|><|content_text|>A" + answer("B") to "AB",
+            "<|message_model|>web_search<|content_invoke_tool_json|>{\"name\":\"web_search\"}" +
+                answer("Done") to "",
+            "The header is <|message_model|>." to "The header is <|message_model|>.",
+        )
+        for ((raw, expected) in cases) {
+            assertEquals(expected, raw.normalizeAssistantCacheContent())
+        }
+    }
+
+    @Test
     fun cancelledCompletionRejectsFinalWithPartialResult() = runTest {
         val client = QvacClient(
             ApiTransport(
@@ -259,7 +280,7 @@ class QvacCompletionApiTest {
         )
         val history = listOf(
             QvacMessage.system("be brief"),
-            QvacMessage.user("what is this?", listOf(QvacAttachment("/image.png"))),
+            QvacMessage.user(listOf(QvacContentPart.Text("what is this?"), QvacContentPart.Media("/image.png"))),
         )
         val tools = listOf(
             QvacTool(
@@ -319,6 +340,75 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun toolSearchLimitsAndDeferredToolsReachTheWire() = runTest {
+        val transport = ApiTransport(
+            stream = flowOf(
+                completionFrame(done = true, event("completionDone", 0) { put("stopReason", "eos") }),
+            ),
+            duplexFactory = {
+                flowOf(
+                    buildJsonObject {
+                        put("type", "completionOrchestrate")
+                        put("turn", 0)
+                        put("events", buildJsonArray { add(event("completionDone", 0) { put("stopReason", "eos") }) })
+                    },
+                    buildJsonObject { put("type", "completionOrchestrate"); put("done", true) },
+                )
+            },
+        )
+        val tools = listOf(
+            QvacTool("create_issue", "Open an issue", deferLoading = true, group = "github") { JsonPrimitive("ok") },
+            QvacTool("get_weather", "Get weather") { JsonPrimitive("sunny") },
+        )
+        val options = QvacCompletionOptions(toolSearch = QvacToolSearchLimits(defaultLimit = 2, maxLimit = 5))
+        val client = QvacClient(transport)
+        try {
+            client.completion.run("model", listOf(QvacMessage.user("hi")), tools, options).final.await()
+            val streamed = transport.lastPayload!!
+            client.completion.orchestrate("model", listOf(QvacMessage.user("hi")), tools, options = options).final.await()
+            val orchestrated = transport.lastPayload!!
+
+            for (payload in listOf(streamed, orchestrated)) {
+                val limits = payload.getValue("toolSearch").jsonObject
+                assertEquals(2, limits.getValue("defaultLimit").jsonPrimitive.content.toInt())
+                assertEquals(5, limits.getValue("maxLimit").jsonPrimitive.content.toInt())
+                val (deferred, loaded) = payload.getValue("tools").jsonArray.map { it.jsonObject }
+                assertEquals(JsonPrimitive(true), deferred["deferLoading"])
+                assertEquals("github", deferred["group"]?.jsonPrimitive?.content)
+                assertEquals(null, loaded["deferLoading"])
+            }
+
+            client.completion.run("model", listOf(QvacMessage.user("hi")), tools).final.await()
+            assertEquals(null, transport.lastPayload?.get("toolSearch"), "no limits unless set")
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun positionalHandlerAndTrailingLambdaStillBuildTools() {
+        val handler: QvacToolHandler = { JsonPrimitive("ok") }
+        val positional = QvacTool("lookup", "Look up a value", emptyMap(), emptySet(), null, handler)
+        assertEquals(handler, positional.handler)
+        assertFalse(positional.deferLoading)
+        assertEquals(null, positional.group)
+
+        val trailing = QvacTool("lookup", "Look up a value") { JsonPrimitive("ok") }
+        assertTrue(trailing.handler != null)
+        assertFalse(trailing.deferLoading)
+    }
+
+    @Test
+    fun invalidToolSearchLimitsAreRejected() {
+        assertFailsWith<IllegalArgumentException> { QvacToolSearchLimits(defaultLimit = 0) }
+        assertFailsWith<IllegalArgumentException> { QvacToolSearchLimits(maxLimit = 0) }
+        assertFailsWith<IllegalArgumentException> { QvacToolSearchLimits(defaultLimit = 4, maxLimit = 2) }
+        assertFailsWith<IllegalArgumentException> { QvacToolSearchLimits(defaultLimit = 9) }
+        QvacToolSearchLimits(maxLimit = 1)
+        QvacToolSearchLimits(defaultLimit = 8)
+    }
+
+    @Test
     fun kvCacheAndToolDialectUseContractValues() = runTest {
         val transport = ApiTransport(
             stream = flowOf(
@@ -347,6 +437,41 @@ class QvacCompletionApiTest {
                 )
             }
             assertFailsWith<IllegalArgumentException> { QvacKvCache.Key("") }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun reasoningEffortUsesContractValues() = runTest {
+        val transport = ApiTransport(
+            stream = flowOf(
+                completionFrame(
+                    done = true,
+                    event("contentDelta", 0) { put("text", "ok") },
+                    event("completionDone", 1) { put("stopReason", "eos") },
+                ),
+            ),
+        )
+        val client = QvacClient(transport)
+        try {
+            client.completion.run(
+                modelId = "model",
+                history = listOf(QvacMessage.user("hi")),
+                options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "xhigh")),
+            ).final.await()
+            assertEquals(
+                "xhigh",
+                transport.lastPayload?.get("generationParams")?.jsonObject?.get("reasoningEffort")?.jsonPrimitive?.content,
+            )
+
+            assertFailsWith<IllegalArgumentException> {
+                client.completion.run(
+                    modelId = "model",
+                    history = listOf(QvacMessage.user("hi")),
+                    options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "extreme")),
+                )
+            }
         } finally {
             client.close()
         }
@@ -468,6 +593,39 @@ class QvacCompletionApiTest {
         assertFailsWith<IllegalArgumentException> {
             QvacMessage("assistant", "hi", toolCallId = "call_1")
         }
+    }
+
+    @Test
+    fun orderedPartsReachTheWireInOrder() = runTest {
+        val history = sentPayload(
+            listOf(
+                QvacMessage.user(
+                    listOf(
+                        QvacContentPart.Text("Compare"),
+                        QvacContentPart.Media("/a.jpg"),
+                        QvacContentPart.Text("with"),
+                        QvacContentPart.Media("/b.jpg"),
+                    ),
+                ),
+            ),
+        )["history"]!!.jsonArray.map { it.jsonObject }
+
+        assertEquals(
+            buildJsonArray {
+                add(buildJsonObject { put("type", "text"); put("text", "Compare") })
+                add(buildJsonObject { put("type", "media"); put("path", "/a.jpg") })
+                add(buildJsonObject { put("type", "text"); put("text", "with") })
+                add(buildJsonObject { put("type", "media"); put("path", "/b.jpg") })
+            },
+            history[0]["content"],
+        )
+    }
+
+    @Test
+    fun invalidPartsAreRejected() {
+        val parts = listOf(QvacContentPart.Text("hi"))
+        assertFailsWith<IllegalArgumentException> { QvacMessage("assistant", "", parts = parts) }
+        assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", parts = parts) }
     }
 
     private suspend fun sentPayload(history: List<QvacMessage>, tools: List<QvacTool> = emptyList()): JsonObject {

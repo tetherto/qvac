@@ -19,8 +19,8 @@
  * Expects the MOSS-SoundEffect GGUF (moss-sfx-v2-f16.gguf or
  * moss-sfx-v2-q8_0.gguf) under:
  *   models/
- * Produce it with engines/tts/scripts/convert-moss-sfx-to-gguf.py in
- * qvac-fabric-speech.cpp until it is published to the model registry.  Every
+ * Produce it with engines/speech/tts/scripts/convert-moss-sfx-to-gguf.py in
+ * qvac-fabric-llm.cpp until it is published to the model registry.  Every
  * clip costs the same whatever its length (the model always denoises a
  * 30-second latent); use a GPU for the default 100 steps.
  */

@@ -77,7 +77,7 @@ async def main() -> int:
                     "lmModelSrc": AUDIOGEN_ACESTEP_5HZ_LM_0_6B_Q8_0.src,
                     "ditModelSrc": AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M.src,
                     "vaeModelSrc": AUDIOGEN_VAE_BF16.src,
-                    "useGPU": True,
+                    "useGpu": True,
                     "inferenceSteps": 8,
                 },
                 on_progress=print_progress,
@@ -86,10 +86,6 @@ async def main() -> int:
 
             request_id = generate_client_request_id()
             request = AudioGenStreamRequest(
-                # The stub serializes with `exclude_unset=True`, so a `type`
-                # left to its default is dropped and the worker never routes
-                # the call as a stream. Set it explicitly.
-                type="audioGenStream",
                 model_id=model_id,
                 request_id=request_id,
                 caption=args.caption,

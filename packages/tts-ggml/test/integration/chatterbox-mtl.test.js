@@ -248,9 +248,14 @@ test(
       return
     }
 
+    // The model manifest stages the table for test:integration and the mobile
+    // test app bundles it, so a missing one fails: a pass here would report
+    // Chinese synthesis that never ran.
     const cangjie = await ensureCangjieTsv({ targetDir: path.join(baseDir, 'models') })
     if (!cangjie.success) {
-      t.pass('Skipped: Cangjie5_TC TSV not available')
+      t.fail(
+        'Cangjie5_TC table not available - stage models/Cangjie5_TC.json from test/integration/models.manifest.json or set CHATTERBOX_CANGJIE_TSV.'
+      )
       return
     }
 

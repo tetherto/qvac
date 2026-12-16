@@ -7,8 +7,30 @@ import {
   discoverRpcServersResponseSchema
 } from '@/schemas/rpc-server'
 import { z } from 'zod'
+import type { AbortSignalLike } from '@/schemas/abort-signal'
 import { perCallProfilingSchema } from '@/schemas/profiling'
+import { requestDeadlineSchema } from '@/schemas/deadlines'
 import { heartbeatRequestSchema, heartbeatResponseSchema } from '@/schemas/heartbeat'
+import {
+  getRuntimeCapabilitiesRequestSchema,
+  getRuntimeCapabilitiesResponseSchema
+} from '@/schemas/capabilities'
+import {
+  getReadinessRequestSchema,
+  getReadinessResponseSchema,
+  watchReadinessRequestSchema,
+  watchReadinessResponseSchema
+} from '@/schemas/readiness'
+import {
+  openSessionRequestSchema,
+  openSessionResponseSchema,
+  closeSessionRequestSchema,
+  closeSessionResponseSchema
+} from '@/schemas/session'
+import {
+  mintSessionTokenRequestSchema,
+  mintSessionTokenResponseSchema
+} from '@/schemas/session-endpoint'
 import {
   completionOrchestrateRequestSchema,
   completionOrchestrateResponseSchema,
@@ -29,7 +51,9 @@ import {
   unloadModelRequestSchema,
   unloadModelResponseSchema,
   deleteCacheRequestSchema,
-  deleteCacheResponseSchema
+  deleteCacheResponseSchema,
+  cleanupStorageRequestSchema,
+  cleanupStorageResponseSchema
 } from '@/schemas/model-ops'
 import {
   transcribeRequestSchema,
@@ -43,7 +67,12 @@ import {
   bciTranscribeStreamRequestSchema,
   bciTranscribeStreamResponseSchema
 } from '@/schemas/bci'
-import { embedRequestSchema, embedResponseSchema } from '@/schemas/embed'
+import {
+  embedRequestSchema,
+  embedResponseSchema,
+  embedBatchRequestSchema,
+  embedBatchResponseSchema
+} from '@/schemas/embed'
 import { cancelRequestSchema, cancelResponseSchema } from '@/schemas/cancel'
 import { translateRequestSchema, translateResponseSchema } from '@/schemas/translate'
 import { loggingStreamRequestSchema, loggingStreamResponseSchema } from '@/schemas/logging-stream'
@@ -54,7 +83,6 @@ import {
   textToSpeechStreamResponseSchema
 } from '@/schemas/text-to-speech'
 import { errorResponseSchema } from '@/schemas/error'
-import { ragRequestSchema, ragResponseSchema, ragProgressUpdateSchema } from '@/schemas/rag'
 import { vectorIndexRequestSchema, vectorIndexResponseSchema } from '@/schemas/vector-index'
 import {
   getModelInfoRequestSchema,
@@ -66,6 +94,10 @@ import {
   getSystemResourcesRequestSchema,
   getSystemResourcesResponseSchema
 } from '@/schemas/system-resources'
+import {
+  getSessionUsageRequestSchema,
+  getSessionUsageResponseSchema
+} from '@/schemas/session-usage'
 import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
@@ -114,6 +146,15 @@ import { decideRequestSchema, decideResponseSchema } from '@/schemas/decision'
 import { rerankRequestSchema, rerankResponseSchema } from '@/schemas/rerank'
 import { classifyRequestSchema, classifyResponseSchema } from '@/schemas/classification'
 import {
+  estimateDisparityRequestSchema,
+  estimateDisparityResponseSchema
+} from '@/schemas/stereo-depth'
+import {
+  estimateObjectPoseRequestSchema,
+  estimateObjectPoseResponseSchema
+} from '@/schemas/object-pose'
+import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
+import {
   audioEditStreamRequestSchema,
   audioEditStreamResponseSchema,
   audioGenStreamRequestSchema,
@@ -130,6 +171,11 @@ export const requestSchema = z.union([
   stopRpcServerRequestSchema,
   discoverRpcServersRequestSchema,
   heartbeatRequestSchema,
+  calcTokensRequestSchema,
+  openSessionRequestSchema,
+  closeSessionRequestSchema,
+  mintSessionTokenRequestSchema,
+  getSessionUsageRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -142,16 +188,20 @@ export const requestSchema = z.union([
   bciTranscribeStreamRequestSchema,
   loggingStreamRequestSchema,
   embedRequestSchema,
+  embedBatchRequestSchema,
   translateRequestSchema,
   ttsRequestSchema,
   textToSpeechStreamRequestSchema,
   cancelRequestSchema,
-  ragRequestSchema,
   vectorIndexRequestSchema,
   deleteCacheRequestSchema,
+  cleanupStorageRequestSchema,
   getModelInfoRequestSchema,
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
+  getRuntimeCapabilitiesRequestSchema,
+  getReadinessRequestSchema,
+  watchReadinessRequestSchema,
   assessModelFitRequestSchema,
   ocrStreamRequestSchema,
   diffusionStreamRequestSchema,
@@ -169,6 +219,8 @@ export const requestSchema = z.union([
   resumeRequestSchema,
   stateRequestSchema,
   classifyRequestSchema,
+  estimateDisparityRequestSchema,
+  estimateObjectPoseRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -181,6 +233,11 @@ export const responseSchema = z.discriminatedUnion('type', [
   stopRpcServerResponseSchema,
   discoverRpcServersResponseSchema,
   heartbeatResponseSchema,
+  calcTokensResponseSchema,
+  openSessionResponseSchema,
+  closeSessionResponseSchema,
+  mintSessionTokenResponseSchema,
+  getSessionUsageResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,
@@ -194,18 +251,21 @@ export const responseSchema = z.discriminatedUnion('type', [
   bciTranscribeStreamResponseSchema,
   loggingStreamResponseSchema,
   embedResponseSchema,
+  embedBatchResponseSchema,
   translateResponseSchema,
   ttsResponseSchema,
   textToSpeechStreamResponseSchema,
   cancelResponseSchema,
   errorResponseSchema,
-  ragResponseSchema,
-  ragProgressUpdateSchema,
   vectorIndexResponseSchema,
   deleteCacheResponseSchema,
+  cleanupStorageResponseSchema,
   getModelInfoResponseSchema,
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,
+  getRuntimeCapabilitiesResponseSchema,
+  getReadinessResponseSchema,
+  watchReadinessResponseSchema,
   assessModelFitResponseSchema,
   ocrStreamResponseSchema,
   diffusionStreamResponseSchema,
@@ -224,16 +284,13 @@ export const responseSchema = z.discriminatedUnion('type', [
   resumeResponseSchema,
   stateResponseSchema,
   classifyResponseSchema,
+  estimateDisparityResponseSchema,
+  estimateObjectPoseResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])
 
-/** Structural `AbortSignal`: fits the global one and bare-abort-controller's. */
-export interface AbortSignalLike {
-  readonly aborted: boolean
-  addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void
-  removeEventListener(type: 'abort', listener: () => void): void
-}
+export type { AbortSignalLike }
 
 export const rpcOptionsSchema = z.object({
   timeout: z
@@ -254,6 +311,22 @@ export const rpcOptionsSchema = z.object({
     .optional()
     .describe(
       'Per-call profiler configuration; when present, overrides the global profiler settings for this request.'
+    ),
+  sessionId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Caller session to run this request as. Set by a session handle; the ' +
+        'transport copies it onto the request body.'
+    ),
+  deadline: requestDeadlineSchema
+    .optional()
+    .describe(
+      'Deadlines the runtime enforces for this call: `queueMs`, `idleMs`, `runMs` and, for ' +
+        '`loadModel`, `loadMs`. Each value can shorten the value the runtime configuration ' +
+        'sets for the same field, and never lengthens it. On expiry the call fails with ' +
+        '`DeadlineExceededError`. The transport copies it onto the request body.'
     )
 })
 
@@ -261,5 +334,5 @@ export type Request = z.input<typeof requestSchema>
 export type Response = z.infer<typeof responseSchema>
 export type RPCOptions = z.infer<typeof rpcOptionsSchema>
 
-/** `signal` ends only streams with `endsOnAbort` (the log stream); stop inference with `cancel`. */
+/** `signal` aborting ends the call and cancels its request on the worker. */
 export type AbortableRPCOptions = RPCOptions & { signal?: AbortSignalLike }

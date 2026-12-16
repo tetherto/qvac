@@ -165,6 +165,12 @@ export class ModelFitRefusedError extends QvacErrorBase {
   }
 }
 
+export class ModelFitRejectedError extends QvacErrorBase {
+  constructor(modelType: string, detail: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.MODEL_FIT_REJECTED, [modelType, detail], cause))
+  }
+}
+
 export class ModelFileLocateFailedError extends QvacErrorBase {
   constructor(modelType: string, modelPath: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.MODEL_FILE_LOCATE_FAILED, [modelType, modelPath], cause))
@@ -319,7 +325,7 @@ function normalizeContextOverflowArgs(
 /**
  * Thrown when a request no longer fits the model's effective context
  * capacity — distinct from a generic `CompletionFailedError` so consumers
- * can drive UX (truncate, summarize, or surface a "increase ctx_size /
+ * can drive UX (truncate, summarize, or surface a "increase ctxSize /
  * start a new thread" CTA) instead of treating it as an opaque failure.
  *
  * All size fields are optional: they carry whatever the addon guard
@@ -338,7 +344,7 @@ export class ContextOverflowError extends QvacErrorBase {
   readonly cachedTokens?: number
   /** Total the failing guard reported, in `ctxSize` units; can equal the window (`>=` triggers). */
   readonly requiredTokens?: number
-  /** Effective per-request ceiling: `ctx_size` split across slots at `parallel > 1`. */
+  /** Effective per-request ceiling: `ctxSize` split across slots at `parallel > 1`. */
   readonly ctxSize?: number
   readonly modelId?: string
 
@@ -481,6 +487,56 @@ export class RequestRejectedByPolicyError extends QvacErrorBase {
   }
 }
 
+/** The limit a request ran past: see `DeadlineExceededError`. */
+export type DeadlineBoundary = 'queue' | 'load' | 'run' | 'idle'
+
+/**
+ * Thrown when a request runs past a deadline the runtime enforces. The caller
+ * receives it when the deadline passes; the request's native work is told to
+ * stop and keeps its admission slot until it has stopped.
+ *
+ * `boundary` names the limit: `queue` (waiting for an admission slot), `load`
+ * (loading a model), `run` (from admission to the end) or `idle` (time since
+ * the last progress). `capability` is the capability contract the limit was
+ * configured under; it is absent for `loadModel` and for a plugin handler
+ * outside every contract.
+ */
+export class DeadlineExceededError extends QvacErrorBase {
+  readonly requestId: string
+  readonly boundary: DeadlineBoundary
+  readonly timeoutMs: number
+  readonly capability: string | undefined
+  readonly modelId: string | undefined
+
+  constructor(
+    requestId: string,
+    boundary: DeadlineBoundary,
+    timeoutMs: number,
+    capability?: string,
+    modelId?: string,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(ERROR_CODES.DEADLINE_EXCEEDED, [requestId, boundary, timeoutMs], cause)
+    )
+    this.requestId = requestId
+    this.boundary = boundary
+    this.timeoutMs = timeoutMs
+    this.capability = capability
+    this.modelId = modelId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return {
+      requestId: this.requestId,
+      boundary: this.boundary,
+      timeoutMs: this.timeoutMs,
+      ...(this.capability !== undefined && { capability: this.capability }),
+      ...(this.modelId !== undefined && { modelId: this.modelId })
+    }
+  }
+}
+
 /**
  * Thrown when a long-running inference request was cancelled before
  * completion. The `events` stream on `CompletionRun` ends normally with
@@ -604,95 +660,22 @@ export class InvalidAudioInputError extends QvacErrorBase {
   }
 }
 
-// ============== RAG operations ==============
-
-export class RAGSaveFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_SAVE_FAILED, details ? [details] : undefined, cause))
-  }
-}
-
-export class RAGSearchFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_SEARCH_FAILED, details ? [details] : undefined, cause))
-  }
-}
-
-export class RAGDeleteFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_DELETE_FAILED, details ? [details] : undefined, cause))
-  }
-}
-
-export class RAGChunkFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_CHUNK_FAILED, details ? [details] : undefined, cause))
-  }
-}
-
-export class RAGCloseWorkspaceFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
+export class AudioEncodeFailedError extends QvacErrorBase {
+  readonly format: string
+  readonly details: string | undefined
+  constructor(format: string, details?: string, cause?: unknown) {
     super(
       createErrorOptions(
-        ERROR_CODES.RAG_WORKSPACE_CLOSE_FAILED,
-        details ? [details] : undefined,
+        ERROR_CODES.AUDIO_ENCODE_FAILED,
+        details ? [format, details] : [format],
         cause
       )
     )
+    this.format = format
+    this.details = details
   }
-}
-
-export class RAGListWorkspacesFailedError extends QvacErrorBase {
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        ERROR_CODES.RAG_LIST_WORKSPACES_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-  }
-}
-
-export class RAGUnknownOperationError extends QvacErrorBase {
-  constructor(operation: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_UNKNOWN_OPERATION, [operation], cause))
-  }
-}
-
-export class RAGHyperDBFailedError extends QvacErrorBase {
-  constructor(details: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_HYPERDB_FAILED, [details], cause))
-  }
-}
-
-export class RAGWorkspaceModelMismatchError extends QvacErrorBase {
-  constructor(workspace: string, existingModelId: string, newModelId: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        ERROR_CODES.RAG_WORKSPACE_MODEL_MISMATCH,
-        [workspace, existingModelId, newModelId],
-        cause
-      )
-    )
-  }
-}
-
-export class RAGWorkspaceNotFoundError extends QvacErrorBase {
-  constructor(workspace: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_WORKSPACE_NOT_FOUND, [workspace], cause))
-  }
-}
-
-export class RAGWorkspaceInUseError extends QvacErrorBase {
-  constructor(workspace: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_WORKSPACE_IN_USE, [workspace], cause))
-  }
-}
-
-export class RAGWorkspaceNotOpenError extends QvacErrorBase {
-  constructor(workspace: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.RAG_WORKSPACE_NOT_OPEN, [workspace], cause))
+  toErrorResponseFields(): Record<string, unknown> {
+    return { format: this.format, ...(this.details !== undefined && { details: this.details }) }
   }
 }
 
@@ -737,8 +720,35 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
-  constructor(fileName: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_VALIDATION_FAILED, [fileName], cause))
+  readonly expected: string | undefined
+
+  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
+        mismatch ? [source, mismatch.expected, mismatch.actual] : [source],
+        cause
+      )
+    )
+    this.expected = mismatch?.expected
+  }
+}
+
+export class ChecksumInvalidError extends QvacErrorBase {
+  constructor(source: string, value: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_INVALID, [source, value], cause))
+  }
+}
+
+export class ChecksumConflictError extends QvacErrorBase {
+  constructor(source: string, given: string, catalog: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_CONFLICT, [source, given, catalog], cause))
+  }
+}
+
+export class ChecksumUnsupportedSourceError extends QvacErrorBase {
+  constructor(source: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE, [source], cause))
   }
 }
 
@@ -854,6 +864,14 @@ export class DeleteCacheFailedError extends QvacErrorBase {
   }
 }
 
+export class CleanupStorageFailedError extends QvacErrorBase {
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(ERROR_CODES.CLEANUP_STORAGE_FAILED, details ? [details] : undefined, cause)
+    )
+  }
+}
+
 export class InvalidDeleteCacheParamsError extends QvacErrorBase {
   constructor(cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.INVALID_DELETE_CACHE_PARAMS, undefined, cause))
@@ -875,6 +893,42 @@ export class CacheDirNotWritableError extends QvacErrorBase {
         cause
       )
     )
+  }
+}
+
+export class InvalidSeedFromParamsError extends QvacErrorBase {
+  constructor(cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.INVALID_SEED_FROM_PARAMS, undefined, cause))
+  }
+}
+
+export class KvCacheSeedSourceNotFoundError extends QvacErrorBase {
+  readonly seedFrom: string
+  readonly modelId: string
+
+  constructor(seedFrom: string, modelId: string, cause?: unknown) {
+    super(
+      createErrorOptions(ERROR_CODES.KV_CACHE_SEED_SOURCE_NOT_FOUND, [seedFrom, modelId], cause)
+    )
+    this.seedFrom = seedFrom
+    this.modelId = modelId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { seedFrom: this.seedFrom, modelId: this.modelId }
+  }
+}
+
+export class KvCacheSeedSharingDisabledError extends QvacErrorBase {
+  readonly modelId: string
+
+  constructor(modelId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.KV_CACHE_SEED_SHARING_DISABLED, [modelId], cause))
+    this.modelId = modelId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { modelId: this.modelId }
   }
 }
 
@@ -1039,6 +1093,291 @@ export class LifecycleOperationBlockedError extends QvacErrorBase {
   }
 }
 
+// ============== Caller sessions and model leases ==============
+
+export class SessionIdConflictError extends QvacErrorBase {
+  readonly sessionId: string
+
+  constructor(sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_ID_CONFLICT, [sessionId], cause))
+    this.sessionId = sessionId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { sessionId: this.sessionId }
+  }
+}
+
+export class SessionNotOpenError extends QvacErrorBase {
+  readonly sessionId: string
+
+  constructor(sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_NOT_OPEN, [sessionId], cause))
+    this.sessionId = sessionId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { sessionId: this.sessionId }
+  }
+}
+
+/** A `reloadConfig` on a model another session holds a lease on. */
+export class ModelLeasedError extends QvacErrorBase {
+  readonly modelId: string
+  readonly leaseCount: number
+
+  constructor(modelId: string, leaseCount: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.MODEL_LEASED, [modelId, String(leaseCount)], cause))
+    this.modelId = modelId
+    this.leaseCount = leaseCount
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { modelId: this.modelId, leaseCount: this.leaseCount }
+  }
+}
+
+/**
+ * A load whose configuration hash names a model that a reload has since
+ * reconfigured, from a session that holds no lease on it.
+ */
+export class ModelReconfiguredError extends QvacErrorBase {
+  readonly modelId: string
+
+  constructor(modelId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.MODEL_RECONFIGURED, [modelId], cause))
+    this.modelId = modelId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { modelId: this.modelId }
+  }
+}
+
+/**
+ * A session with a grant called an operation the grant does not cover.
+ * `required` is the permission the call needs, or `null` for a plugin handler
+ * that no capability contract of its plugin lists, which no grant can cover.
+ */
+export class CapabilityNotGrantedError extends QvacErrorBase {
+  readonly operation: string
+  readonly sessionId: string
+  readonly required: string | null
+
+  constructor(operation: string, sessionId: string, required: string | null, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CAPABILITY_NOT_GRANTED,
+        [
+          operation,
+          sessionId,
+          required === null
+            ? 'no capability contract lists it, so no grant covers it'
+            : `it needs the permission "${required}"`
+        ],
+        cause
+      )
+    )
+    this.operation = operation
+    this.sessionId = sessionId
+    this.required = required
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { operation: this.operation, sessionId: this.sessionId, required: this.required }
+  }
+}
+
+/** An `openSession` whose grant names a permission the runtime does not have. */
+export class SessionGrantInvalidError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly permission: string
+  readonly details: string
+
+  constructor(sessionId: string, permission: string, details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_GRANT_INVALID, [sessionId, details], cause))
+    this.sessionId = sessionId
+    this.permission = permission
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { sessionId: this.sessionId, permission: this.permission, details: this.details }
+  }
+}
+
+/**
+ * A session's request would have to wait, and the session may not queue
+ * another request: it already has `maxQueuedRequests` waiting. A request waits
+ * when the session has `maxActiveRequests` active, or when the model it needs
+ * is busy with other requests, so a session with `maxQueuedRequests: 0` is
+ * refused also when it is under both limits and the model is busy. The request
+ * was refused before it started, so it holds nothing. Trying again can succeed
+ * once one of the session's requests has ended or the model has a free slot.
+ */
+export class SessionLimitExceededError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly limit: 'maxActiveRequests' | 'maxQueuedRequests'
+  readonly value: number
+  readonly recoverable = true
+
+  constructor(
+    sessionId: string,
+    limit: 'maxActiveRequests' | 'maxQueuedRequests',
+    value: number,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.SESSION_LIMIT_EXCEEDED,
+        [
+          sessionId,
+          limit === 'maxActiveRequests'
+            ? `it has ${value} active request(s), its maxActiveRequests, and may queue none`
+            : `the request would have to wait and the session may queue at most ${value} request(s) (maxQueuedRequests)`
+        ],
+        cause
+      )
+    )
+    this.sessionId = sessionId
+    this.limit = limit
+    this.value = value
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return {
+      sessionId: this.sessionId,
+      limit: this.limit,
+      value: this.value,
+      recoverable: this.recoverable
+    }
+  }
+}
+
+export class OwnerOnlyError extends QvacErrorBase {
+  readonly operation: string
+  readonly sessionId: string
+
+  constructor(operation: string, sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.OWNER_ONLY, [operation, sessionId], cause))
+    this.operation = operation
+    this.sessionId = sessionId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { operation: this.operation, sessionId: this.sessionId }
+  }
+}
+
+// ============== Runtime endpoint ==============
+//
+// `recoverable` tells a caller whether trying again can succeed without a new
+// session token. It says nothing about whether an interrupted request is safe
+// to send again.
+
+/**
+ * A descriptor or a `hello` that names a protocol or a protocol version this
+ * side does not speak. `offered` is what the other side named.
+ */
+export class EndpointProtocolIncompatibleError extends QvacErrorBase {
+  readonly offered: string
+  readonly supported: readonly number[]
+  readonly recoverable = false
+
+  constructor(offered: string | number, supported: readonly number[], cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE,
+        [String(offered), supported.join(', ')],
+        cause
+      )
+    )
+    this.offered = String(offered)
+    this.supported = supported
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { offered: this.offered, supported: this.supported, recoverable: this.recoverable }
+  }
+}
+
+/**
+ * A connection whose token the runtime does not accept. Unknown, expired and
+ * already used tokens and a wrong proof give the same error, so a peer learns
+ * nothing about a token it does not hold.
+ */
+export class SessionTokenRejectedError extends QvacErrorBase {
+  readonly recoverable = false
+
+  constructor(cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_TOKEN_REJECTED, undefined, cause))
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { recoverable: this.recoverable }
+  }
+}
+
+/** The runtime could not open the listener that accepts session connections. */
+export class SessionEndpointUnavailableError extends QvacErrorBase {
+  readonly details: string
+
+  constructor(details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE, [details], cause))
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { details: this.details }
+  }
+}
+
+/**
+ * The connection of a session in another process ended: the runtime stopped,
+ * its owner closed it, or the connection broke. The runtime has dropped the
+ * session, so no call on it can succeed again.
+ */
+export class EndpointConnectionLostError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly recoverable = false
+
+  constructor(sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECTION_LOST, [sessionId], cause))
+    this.sessionId = sessionId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { sessionId: this.sessionId, recoverable: this.recoverable }
+  }
+}
+
+/**
+ * Why connecting failed. `timeout`: the runtime did not finish the handshake in
+ * time, and the token is still unused if the runtime never saw the proof.
+ * `unreachable`: nothing accepts connections at the descriptor's address, or
+ * the connection closed before the handshake finished.
+ * `capacity`: the runtime already holds its maximum number of caller
+ * connections; the token is still unused.
+ * `wrong-runtime`: the process at the address could not prove that it holds
+ * the token, so it is not the runtime that minted it.
+ */
+export type EndpointConnectFailure = 'timeout' | 'unreachable' | 'capacity' | 'wrong-runtime'
+
+export class EndpointConnectFailedError extends QvacErrorBase {
+  readonly reason: EndpointConnectFailure
+  readonly recoverable: boolean
+
+  constructor(reason: EndpointConnectFailure, details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECT_FAILED, [reason, details], cause))
+    this.reason = reason
+    this.recoverable = reason === 'timeout' || reason === 'capacity'
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { reason: this.reason, recoverable: this.recoverable }
+  }
+}
+
 // ============== Security ==============
 
 export class PathTraversalError extends QvacErrorBase {
@@ -1079,6 +1418,30 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
 
   toErrorResponseFields(): Record<string, unknown> {
     return { registrySource: this.registrySource, registryPath: this.registryPath }
+  }
+}
+
+/**
+ * @deprecated No longer raised: each app has its own registry store. Kept so
+ * callers that check for it still compile.
+ *
+ * Another QVAC process had the model registry for longer than this call would
+ * wait. `holder` is `legacy` when that process runs an older SDK, which keeps
+ * the registry until it exits; `current` when it runs this one and will hand it
+ * over once its own registry work ends. `waitedMs` is how long this call waited.
+ */
+export class ModelRegistryBusyError extends QvacErrorBase {
+  readonly holder: 'current' | 'legacy'
+  readonly waitedMs: number
+
+  constructor(holder: 'current' | 'legacy', waitedMs: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.QVAC_MODEL_REGISTRY_BUSY, [holder, waitedMs], cause))
+    this.holder = holder
+    this.waitedMs = waitedMs
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { holder: this.holder, waitedMs: this.waitedMs }
   }
 }
 

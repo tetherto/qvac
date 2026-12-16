@@ -3,12 +3,14 @@
 #include <atomic>
 #include <deque>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
 #include <llama.h>
 #include <llama/mtmd/mtmd.h>
 
+#include "../utils/ChatTemplateUtils.hpp"
 #include "../utils/ReasoningUtils.hpp"
 #include "../utils/RequestRollbackState.hpp"
 #include "../utils/SequenceStateSnapshot.hpp"
@@ -59,7 +61,7 @@ public:
   /**
    * The destructor.
    */
-  ~MtmdLlmContext() override = default;
+  ~MtmdLlmContext() override;
   MtmdLlmContext(const MtmdLlmContext&) = delete;
   MtmdLlmContext& operator=(const MtmdLlmContext&) = delete;
   MtmdLlmContext(MtmdLlmContext&&) = delete;
@@ -75,7 +77,7 @@ public:
    */
   EvalMessageResult evalMessage(
       const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-      bool prefill) override;
+      bool prefill, const CancelRequested& cancelRequested = {}) override;
 
   /**
    * The eval message with tools method. It evaluates the message with tools and
@@ -90,7 +92,7 @@ public:
   EvalMessageResult evalMessageWithTools(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-      bool prefill) override;
+      bool prefill, const CancelRequested& cancelRequested = {}) override;
 
   /**
    * The generate response method. It generates the response.
@@ -194,6 +196,9 @@ public:
   historyReasoningTags() const override {
     return historyReasoningTags_;
   }
+  [[nodiscard]] bool samplesOnBackend() const override {
+    return samplesOnBackend_;
+  }
   [[nodiscard]] size_t countChatTokens(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools) const override;
@@ -207,6 +212,10 @@ public:
   }
   [[nodiscard]] size_t lastCacheReuseForTesting() const noexcept {
     return pendingReuseEntries_;
+  }
+  /// Requests that started from another conversation's state.
+  [[nodiscard]] size_t donorAdoptionsForTesting() const noexcept {
+    return donorAdoptions_;
   }
 
   [[nodiscard]] llama_pos getCacheTokens() const override;
@@ -223,8 +232,30 @@ public:
     renderOverrides_ = std::move(overrides);
   }
 
+  void setTokenLogprobs(int topK, TokenLogprobsCallback callback) override {
+    topLogprobs_ = topK;
+    logprobsCallback_ = std::move(callback);
+  }
+
   void setCacheReconciliationEnabled(bool enabled) override {
     cacheReconciliationEnabled_ = enabled;
+  }
+  /// See TextLlmContext: the ledger, media entries included, describes the
+  /// memory exactly whichever request left it there.
+  [[nodiscard]] bool sharesCacheAcrossKeys() const override {
+    return cacheSharedAcrossKeys_ && !llama_model_has_encoder(modelCtx_.model);
+  }
+  void setSharesCacheAcrossKeys(bool shares) override {
+    cacheSharedAcrossKeys_ = shares;
+  }
+  void setCacheSourceProvider(
+      qvac_lib_inference_addon_llama::cache::CacheSourceProvider provider)
+      override {
+    cacheSourceProvider_ = std::move(provider);
+  }
+  void resetStateKeepingMemory(bool resetStats) override;
+  [[nodiscard]] bool holdsBorrowedState() const override {
+    return residentStateBorrowed_;
   }
   void setCacheCheckpointPolicy(
       const qvac_lib_inference_addon_llama::cache::CheckpointPolicy& policy)
@@ -298,8 +329,7 @@ public:
 
   llama_pos evalMediaSegment(size_t mediaIndex, llama_pos pos) override;
 
-  void
-  onPrefillComplete(llama_pos currentPos, size_t prefillTokenCount) override;
+  void onPrefillComplete(llama_pos currentPos, size_t prefillKvCells) override;
 
   SequenceStepResult onLogitsReady(
       int logitIdx, unsigned generatedAfterAccept,
@@ -402,6 +432,17 @@ private:
   ledgerFromChunks(const mtmd::input_chunks& chunks) const;
   void rebuildSamplerFromLedger(
       const qvac_lib_inference_addon_llama::cache::Ledger& ledger);
+  /// See TextLlmContext::adoptBestCacheSource. This, `adoptDonorState` and
+  /// `resetStateKeepingMemory` repeat TextLlmContext's: a change to one
+  /// belongs in both.
+  void adoptBestCacheSource(
+      const qvac_lib_inference_addon_llama::cache::Ledger& fullPrompt,
+      bool isPrefillOnlyRequest);
+  /// See TextLlmContext::adoptDonorState.
+  bool adoptDonorState(
+      const qvac_lib_inference_addon_llama::cache::DonorState& donor,
+      const qvac_lib_inference_addon_llama::cache::Ledger& prompt,
+      bool keepOwnOnFailure);
   void commitCacheRequest();
   bool restorePreRequestCacheState();
   // Checks a state `loadCache` or `adoptResidentState` just put in memory
@@ -481,8 +522,11 @@ private:
   CommonSamplerPtr smpl_;
 
   common_params params_;
+  bool samplesOnBackend_ = false;
   uint64_t maxImagePixels_;
   common_chat_templates_ptr tmpls_;
+  qvac_lib_inference_addon_llama::utils::ReasoningEffortLevels
+      reasoningEffortLevels_;
   std::vector<llama_token> antipromptTokens_;
   // Per-request stop strings supplied by the chat template
   // (`common_chat_params::additional_stops`). Refreshed on every
@@ -496,6 +540,8 @@ private:
   int32_t toolDefinitionsDropped_ = 0;
   // Per-request `tool_choice` for the chat-template render.
   RenderOverrides renderOverrides_;
+  int topLogprobs_ = 0;
+  TokenLogprobsCallback logprobsCallback_;
 
   mtmd::bitmaps bitmaps_;
   /// Chunks staged by `preparePrefill` for the batch path; media barriers
@@ -521,11 +567,18 @@ private:
   bool isHarmonyModel_ = false;
   llama_token harmonyCallToken_ = LLAMA_TOKEN_NULL;
 
+  // The request's chat-format markers, rendered as text during generation;
+  // see `rendersTokenAsText`.
+  std::set<llama_token> preservedTokens_;
+
   // Force-opens the reasoning channel in the prompt suffix. The text mirrors
   // the template-specific visible reasoning opener so consumers see balanced
   // tags.
   bool thinkingForcedOpen_ = false;
   std::string thinkingForcedOpenText_;
+  // The batch path owes the opener to this request's stream: set by
+  // `onPrefillComplete`, cleared once the first `onLogitsReady` emits it.
+  bool thinkingOpenerPending_ = false;
 
   // Reasoning channel detection state (Qwen3 / Gemma 4 / ...). Empty
   // tags when the active model has no recognised channel.
@@ -557,6 +610,8 @@ private:
   bool isPrefillOnlyRequest_ = false;
 
   bool cacheReconciliationEnabled_ = false;
+  // `cache_share_across_keys`; see `sharesCacheAcrossKeys`.
+  bool cacheSharedAcrossKeys_ = true;
   bool cacheRequestActive_ = false;
   bool cacheRequestRolledBack_ = false;
   // Request phase, reset at request entry and set by `onPrefillComplete`.
@@ -564,6 +619,8 @@ private:
   // cancel after it keeps the prompt and streamed tokens, cached or not.
   bool prefillComplete_ = false;
   qvac_lib_inference_addon_llama::cache::Ledger residentLedger_;
+  // See `holdsBorrowedState`.
+  bool residentStateBorrowed_ = false;
   llama_token pendingResidentToken_ = LLAMA_TOKEN_NULL;
   // Scope of every rollback snapshot and checkpoint this context takes (see
   // `untrimmableSnapshotScope`). Only meaningful when
@@ -583,9 +640,13 @@ private:
   std::optional<CacheCheckpoint> pendingHistoryCheckpoint_;
   size_t generationPromptTokens_ = 0;
   size_t historyCheckpointEntries_ = 0;
+  bool historyEndsAtUserTurn_ = false;
   qvac_lib_inference_addon_llama::cache::CheckpointPolicy
       cacheCheckpointPolicy_;
   size_t pendingReuseEntries_ = 0;
+  size_t donorAdoptions_ = 0;
+  qvac_lib_inference_addon_llama::cache::CacheSourceProvider
+      cacheSourceProvider_;
   bool failNextMediaChunkForTesting_ = false;
 
   // Generic request-entry snapshot for cancellation on memory that cannot

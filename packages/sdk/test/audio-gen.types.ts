@@ -4,9 +4,13 @@ import type {
   AudioEditRepaintOperation,
   AudioGenClientParams,
   AudioGenConfig,
+  AudioGenEncodedAudio,
   AudioGenEngine,
   AudioGenGenerationMetadata,
+  AudioGenMinimaxCoremlComputeUnits,
+  AudioGenOutputFormat,
   AudioGenRepaintMode,
+  AudioGenResult,
   AudioGenRuntimeConfig,
   AudioGenStats,
   AudioGenTrack,
@@ -76,7 +80,7 @@ const minimaxConfig: AudioGenConfig = {
   engine: 'minimax',
   lmModelSrc: '/models/minimax-lm.gguf',
   synthModelSrc: '/models/minimax-synth.gguf',
-  useGPU: true,
+  useGpu: true,
   inferenceSteps: 12,
   cfgScale: 1.8
 }
@@ -209,7 +213,7 @@ void unknownMinimaxDevice
 
 const acestepDevice: AudioGenRuntimeConfig = {
   engine: 'acestep',
-  // @ts-expect-error ACE-Step takes useGPU and nGpuLayers, not device
+  // @ts-expect-error ACE-Step takes useGpu and nGpuLayers, not device
   device: 'gpu'
 }
 void acestepDevice
@@ -229,8 +233,8 @@ const editRunControls: AudioEditClientParams = {
   operations: [{ type: 'repaint', caption: 'analog synth solo', start: 10, end: 20 }],
   vocalLanguage: 'en',
   bpm: 120,
-  keyscale: 'C minor',
-  timesignature: '4/4',
+  keyScale: 'C minor',
+  timeSignature: '4/4',
   augmentCaptionWithMetadata: true,
   dcwEnabled: true,
   dcwScaler: 0.05,
@@ -250,3 +254,51 @@ void arMs
 
 const decodeSeed: number = recovered.seed
 void decodeSeed
+
+const minimaxCoremlConfig: AudioGenConfig = {
+  engine: 'minimax',
+  lmModelSrc: '/models/minimax-lm.gguf',
+  synthModelSrc: '/models/minimax-synth.gguf',
+  coremlProfileDir: '/models/minimax-coreml',
+  coremlComputeUnits: 'CPU_AND_NE'
+}
+void minimaxCoremlConfig
+
+const coremlUnits: AudioGenMinimaxCoremlComputeUnits = 'ALL'
+void coremlUnits
+
+// @ts-expect-error Core ML compute units are Apple's four policies
+const unknownCoremlUnits: AudioGenMinimaxCoremlComputeUnits = 'NPU'
+void unknownCoremlUnits
+
+const acestepCoremlConfig: AudioGenRuntimeConfig = {
+  engine: 'acestep',
+  // @ts-expect-error the Core ML profile is a MiniMax route
+  coremlProfileDir: '/models/minimax-coreml'
+}
+void acestepCoremlConfig
+
+const encodedRequest: AudioGenClientParams = {
+  modelId: 'acestep-model',
+  caption: 'a short piano note',
+  outputFormat: 'flac'
+}
+void encodedRequest
+
+const encodedEdit: AudioEditClientParams = {
+  modelId: 'acestep-model',
+  sourceAudio: '/path/to/song.wav',
+  operations: [{ type: 'repaint', caption: 'drum fill', start: 0 }],
+  outputFormat: 'm4a'
+}
+void encodedEdit
+
+// @ts-expect-error the addon ships no MP3 encoder
+const mp3Format: AudioGenOutputFormat = 'mp3'
+void mp3Format
+
+declare const audioRun: AudioGenResult
+const chunkView: AsyncGenerator<Int16Array> = audioRun.chunkStream
+void chunkView
+const encodedView: Promise<AudioGenEncodedAudio | undefined> = audioRun.encoded
+void encodedView

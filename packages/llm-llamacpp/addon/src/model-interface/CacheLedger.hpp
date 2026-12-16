@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -66,6 +67,13 @@ inline constexpr const char* CACHE_CHECKPOINT_DIR_KEY_DASHED =
 inline constexpr const char* CACHE_RAM_MIB_KEY = "cache_ram_mib";
 inline constexpr const char* CACHE_RAM_MIB_KEY_DASHED = "cache-ram-mib";
 inline constexpr uint64_t MAX_CACHE_RAM_MIB = 1ULL << 20; // 1 TiB
+// Whether a request may start from state another conversation left: memory
+// kept after a request without a key, another key's state, or a file this
+// model has used. Off, a request reuses only its own key's state.
+inline constexpr const char* CACHE_SHARE_ACROSS_KEYS_KEY =
+    "cache_share_across_keys";
+inline constexpr const char* CACHE_SHARE_ACROSS_KEYS_KEY_DASHED =
+    "cache-share-across-keys";
 
 struct CheckpointPolicy {
   size_t maxCount = DEFAULT_PROCESS_CHECKPOINTS;
@@ -158,18 +166,25 @@ struct Checkpoint {
   qvac_lib_inference_addon_llama::utils::SequenceStateSnapshot state;
   Ledger ledger;
   llama_pos cacheTokens = 0;
+  bool endsAtUserTurn = false;
 };
 using Checkpoints = std::deque<Checkpoint>;
 
 // Appends `checkpoint` and evicts from the oldest end until both limits of
 // `policy` hold: total payload bytes (measured by `bytesOf`) within
-// `maxBytes` when set, then count within `maxCount`. A single checkpoint
-// larger than the whole budget is evicted immediately.
-template <typename T, typename BytesOf>
+// `maxBytes` when set, then count within `maxCount`. The newest checkpoint
+// `isPinned` accepts is kept on top of `maxCount`, and under `maxBytes` while
+// it fits beside the newest one. A single checkpoint larger than the whole
+// budget is evicted immediately.
+template <typename T, typename BytesOf, typename IsPinned>
 void appendProcessCheckpoint(
     std::deque<T>& checkpoints, T checkpoint, const CheckpointPolicy& policy,
-    BytesOf bytesOf) {
+    BytesOf bytesOf, IsPinned isPinned) {
   checkpoints.push_back(std::move(checkpoint));
+  if (policy.maxCount == 0) {
+    checkpoints.clear();
+    return;
+  }
   const auto totalBytes = [&]() {
     uint64_t sum = 0;
     for (const T& entry : checkpoints) {
@@ -177,11 +192,40 @@ void appendProcessCheckpoint(
     }
     return sum;
   };
-  while (!checkpoints.empty() &&
-         (checkpoints.size() > policy.maxCount ||
-          (policy.maxBytes > 0 && totalBytes() > policy.maxBytes))) {
-    checkpoints.pop_front();
+  while (!checkpoints.empty()) {
+    size_t pinned = checkpoints.size();
+    for (size_t i = checkpoints.size(); i > 0; --i) {
+      if (isPinned(checkpoints[i - 1])) {
+        pinned = i - 1;
+        break;
+      }
+    }
+    const bool pinnedIsExtra = pinned + policy.maxCount < checkpoints.size();
+    const size_t countLimit = policy.maxCount + (pinnedIsExtra ? 1 : 0);
+    if (checkpoints.size() <= countLimit &&
+        (policy.maxBytes == 0 || totalBytes() <= policy.maxBytes)) {
+      break;
+    }
+    // The newest checkpoint is the one the next tool round restores.
+    const bool pairFits =
+        policy.maxBytes == 0 ||
+        bytesOf(checkpoints.front()) + bytesOf(checkpoints.back()) <=
+            policy.maxBytes;
+    const size_t victim =
+        pinned == 0 && checkpoints.size() > 2 && pairFits ? 1 : 0;
+    checkpoints.erase(
+        checkpoints.begin() + static_cast<std::ptrdiff_t>(victim));
   }
+}
+
+template <typename T, typename BytesOf>
+void appendProcessCheckpoint(
+    std::deque<T>& checkpoints, T checkpoint, const CheckpointPolicy& policy,
+    BytesOf bytesOf) {
+  appendProcessCheckpoint(
+      checkpoints, std::move(checkpoint), policy, bytesOf, [](const T&) {
+        return false;
+      });
 }
 
 // Checkpoints whose ledger is a prefix of `prompt` spanning at most
@@ -289,6 +333,31 @@ parseCacheRamBytes(std::unordered_map<std::string, std::string>& config) {
   const uint64_t mib =
       parseUnsigned64InRange(value->second, 0, MAX_CACHE_RAM_MIB, value->first);
   return mib * 1024ULL * 1024ULL;
+}
+
+// Consumes `cache_share_across_keys` (default on). Throws
+// std::invalid_argument for a malformed value or both spellings.
+inline bool parseCacheShareAcrossKeys(
+    std::unordered_map<std::string, std::string>& config) {
+  const auto value = takeConfigKey(
+      config, CACHE_SHARE_ACROSS_KEYS_KEY, CACHE_SHARE_ACROSS_KEYS_KEY_DASHED);
+  if (!value.has_value()) {
+    return true;
+  }
+  std::string lowered = value->second;
+  std::transform(
+      lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+      });
+  if (lowered == "1" || lowered == "on" || lowered == "true") {
+    return true;
+  }
+  if (lowered == "0" || lowered == "off" || lowered == "false") {
+    return false;
+  }
+  throw std::invalid_argument(
+      value->first + " must be 0/off/false or 1/on/true, got: \"" +
+      value->second + "\"");
 }
 
 inline uint64_t hashBytes(const void* data, size_t size) {

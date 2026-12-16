@@ -20,11 +20,35 @@ function platformFamily(key) {
   return key.replace(/Weekly$/, '')
 }
 
-// Benchmark shards run only through benchmark-perf-llm-llamacpp.yml's
+// Benchmark shards run only through the benchmarks.yml sweep, whose
 // test_groups override. The MoE finetune test is desktop opt-in only (see
-// test/integration/finetuning-moe.test.js), so neither belongs in this file.
-function isOverrideOnly(name) {
-  return name.startsWith('runBenchmarkPerf') || name === 'runFinetuningMoeTest'
+// test/integration/finetuning-moe.test.js), and the XDNA NPU exists only on
+// Linux x64 (see test/integration/xdna.test.js), so none belongs in this file.
+// The KV-cache extended suite is opt-in and the Qwen3.5 cache stress is Linux x64
+// by default, so on a device every test in them skips. LightON OCR-2 skips on
+// mobile (see test/integration/ocr-lighton.test.js), and the multi-image prompt
+// test is skipped (see test/integration/image-multi-prompt.test.js).
+const DESKTOP_ONLY = new Set([
+  'runFinetuningMoeTest',
+  'runXdnaTest',
+  'runKvCacheExtendedTest',
+  'runQwen35MultimodalCacheStressTest',
+  'runOcrLightonTest',
+  'runImageMultiPromptTest'
+])
+
+// Aurora perf skips on Android outside the benchmark sweep (QVAC-19368, see
+// test/integration/_vlm-image-perf.js), so it has no Android group.
+const PLATFORM_SKIPS = {
+  android: new Set(['runGemma4ImageHighResAuroraPerfTest', 'runQwen35ImageHighResAuroraPerfTest'])
+}
+
+function isOverrideOnly(name, platform) {
+  return (
+    name.startsWith('runBenchmarkPerf') ||
+    DESKTOP_ONLY.has(name) ||
+    Boolean(PLATFORM_SKIPS[platform]?.has(name))
+  )
 }
 
 function isGroupMap(value) {
@@ -62,7 +86,7 @@ function validateTestGroups(groups, runners, options = {}) {
     const covered = new Set(
       sources.flatMap((key) => Object.values(groups[key]).filter(Array.isArray).flat())
     )
-    const missing = runners.filter((name) => !covered.has(name) && !isOverrideOnly(name))
+    const missing = runners.filter((name) => !covered.has(name) && !isOverrideOnly(name, platform))
     const extra = [...covered].filter((name) => !known.has(name))
 
     if (missing.length) {

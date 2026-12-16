@@ -65,13 +65,15 @@ function readNativeTable(source, tableName) {
   return [...body.matchAll(/\{\s*"([^"]+)"/g)].map((match) => match[1])
 }
 
-const SIBLING_SPEECH_REPO_DIR_NAMES = ['qvac-fabric-speech.cpp', 'qvac-ext-lib-whisper.cpp']
-
-const VOICE_CONTROLS_RELATIVE_SUFFIX = 'engines/tts/src/voice_controls.cpp'
+const SIBLING_VOICE_CONTROLS_SOURCES = [
+  'qvac-fabric-llm.cpp/engines/speech/tts/src/voice_controls.cpp',
+  'qvac-fabric-speech.cpp/engines/tts/src/voice_controls.cpp',
+  'qvac-ext-lib-whisper.cpp/engines/tts/src/voice_controls.cpp'
+]
 
 function siblingVoiceControlsCandidates() {
-  return SIBLING_SPEECH_REPO_DIR_NAMES.map((dirName) =>
-    path.join(__dirname, '../../../../../', dirName, VOICE_CONTROLS_RELATIVE_SUFFIX)
+  return SIBLING_VOICE_CONTROLS_SOURCES.map((relativePath) =>
+    path.join(__dirname, '../../../../../', relativePath)
   )
 }
 
@@ -89,19 +91,19 @@ function nativeVoiceControlsSource() {
   return null
 }
 
-function assertCandidatesCoverDirNames(t, candidates, dirNames) {
-  for (const dirName of dirNames) {
+function assertCandidatesCoverSources(t, candidates, relativePaths) {
+  for (const relativePath of relativePaths) {
     t.ok(
-      candidates.some((candidate) => candidate.includes(dirName)),
-      `candidates include ${dirName}`
+      candidates.some((candidate) => candidate.endsWith(path.normalize(relativePath))),
+      `candidates include ${relativePath}`
     )
   }
 }
 
-test('voice controls: sibling candidates cover old and new speech repo dir names', (t) => {
+test('voice controls: sibling candidates cover the fabric and the retired speech checkouts', (t) => {
   const candidates = siblingVoiceControlsCandidates()
-  t.is(candidates.length, SIBLING_SPEECH_REPO_DIR_NAMES.length)
-  assertCandidatesCoverDirNames(t, candidates, SIBLING_SPEECH_REPO_DIR_NAMES)
+  t.is(candidates.length, SIBLING_VOICE_CONTROLS_SOURCES.length)
+  assertCandidatesCoverSources(t, candidates, SIBLING_VOICE_CONTROLS_SOURCES)
 })
 
 test('voice controls: the JS vocabulary mirrors the tts-cpp source of truth', (t) => {

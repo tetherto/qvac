@@ -2,6 +2,7 @@ import fs from 'bare-fs'
 import os from 'bare-os'
 import path from 'bare-path'
 import test from 'brittle'
+import { AbortController } from 'bare-abort-controller'
 import {
   clearRegistry,
   registerModel,
@@ -9,6 +10,8 @@ import {
   type AnyModel
 } from '@/runtime/model-registry'
 import {
+  cancelFinetune,
+  clearFinetuneRuntimeState,
   finetune as finetuneOp,
   getFinetuneState,
   getFinetuneStateFromCheckpoints,
@@ -18,6 +21,7 @@ import {
 import { getRequestRegistry } from '@/runtime/index'
 import { ModelType } from '@/schemas'
 import { CompletionFailedError, ModelNotFoundError } from '@/errors'
+import { openTestSessions } from './fixtures/sessions'
 
 function createTempCheckpointDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'finetune-op-test-'))
@@ -209,7 +213,7 @@ test('getFinetuneState: returns idle when no pause checkpoint exists', async (t)
   })
 
   try {
-    const result = getFinetuneState({
+    const result = await getFinetuneState({
       type: 'finetune',
       modelId,
       operation: 'getState',
@@ -281,7 +285,7 @@ test('getFinetuneState: returns running while finetune is active', async (t) => 
       }
     })
 
-    const result = getFinetuneState({
+    const result = await getFinetuneState({
       type: 'finetune',
       modelId,
       operation: 'getState',
@@ -450,12 +454,16 @@ test('startFinetune: detaches progress listeners after completion', async (t) =>
         }
       },
       (update) => {
-        seenSteps.push(update.global_steps)
+        seenSteps.push(update.globalSteps)
       }
     )
 
     t.alike(seenSteps, [2])
     t.is(result.status, 'COMPLETED')
+    t.alike(result.stats, {
+      globalSteps: 2,
+      epochsCompleted: 1
+    })
     t.is(removeListenerCalls, 1)
   } finally {
     unregisterModel(modelId)
@@ -840,5 +848,677 @@ test('startFinetune: revalidates checkpoint state after the exclusive-lane wait'
     unregisterModel(modelId)
     clearRegistry()
     cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+// A finetune belongs to the session that started it. These tests pin who may
+// stop it: that session and the owner, nobody else.
+
+function registerStoppableModel(modelId: string) {
+  const calls = { pause: 0, cancel: 0, finetune: 0 }
+  let settle: ((value: { status: string; stats: object }) => void) | null = null
+  registerModel(modelId, {
+    model: {
+      finetune: async function () {
+        calls.finetune++
+        return {
+          on: () => {},
+          removeListener: () => {},
+          await: () =>
+            new Promise((resolve) => {
+              settle = resolve
+            })
+        }
+      },
+      pause: async function () {
+        calls.pause++
+        settle?.({ status: 'PAUSED', stats: {} })
+      },
+      cancel: async function () {
+        calls.cancel++
+        settle?.({ status: 'CANCELLED', stats: {} })
+      }
+    } as unknown as AnyModel,
+    path: '/tmp/stoppable-model.gguf',
+    config: {},
+    modelType: ModelType.llamacppCompletion
+  })
+  return calls
+}
+
+const stopOptions = {
+  trainDatasetDir: '/tmp/train.jsonl',
+  validation: { type: 'none' as const },
+  outputParametersDir: '/tmp/out'
+}
+
+test('pauseFinetune: another session cannot pause a session finetune, its own session can', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-pause-other-session'
+  openTestSessions(t, 'A', 'B')
+  const calls = registerStoppableModel(modelId)
+
+  try {
+    const running = startFinetune({
+      type: 'finetune',
+      modelId,
+      operation: 'start',
+      options: stopOptions,
+      sessionId: 'A'
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+    const other = await pauseFinetune(modelId, 'B')
+    t.is(other.status, 'RUNNING', "session B's pause reports the finetune still running")
+    t.is(calls.pause, 0, 'the addon was not paused')
+
+    const own = await pauseFinetune(modelId, 'A')
+    t.is(own.status, 'PAUSED')
+    t.is(calls.pause, 1)
+    t.is((await running).status, 'PAUSED')
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+  }
+})
+
+test('cancelFinetune: another session cannot cancel a session finetune, the owner can', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-cancel-other-session'
+  openTestSessions(t, 'A', 'B')
+  const calls = registerStoppableModel(modelId)
+
+  try {
+    const running = finetuneOp({
+      type: 'finetune',
+      modelId,
+      operation: 'start',
+      options: stopOptions,
+      sessionId: 'A'
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+    const other = await finetuneOp({
+      type: 'finetune',
+      modelId,
+      operation: 'cancel',
+      sessionId: 'B'
+    })
+    t.is(other.status, 'RUNNING', "session B's cancel reports the finetune still running")
+    t.is(calls.cancel, 0, 'the addon was not cancelled')
+
+    const owner = await cancelFinetune(modelId)
+    t.is(owner.status, 'CANCELLED', 'the owner may cancel any session finetune')
+    t.is((await running).status, 'CANCELLED')
+    t.is(calls.cancel, 1)
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+  }
+})
+
+test('cancelFinetune: an owner invoke keeps the owner as the job session whatever the params name', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-owner-invoke-session'
+  openTestSessions(t, 'X')
+  const calls = registerStoppableModel(modelId)
+
+  try {
+    const running = finetuneOp(
+      { type: 'finetune', modelId, operation: 'start', options: stopOptions, sessionId: 'X' },
+      undefined,
+      { signal: new AbortController().signal, requestId: 'invoke-1', sessionId: undefined }
+    )
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+    const named = await finetuneOp({ type: 'finetune', modelId, operation: 'cancel' }, undefined, {
+      signal: new AbortController().signal,
+      requestId: 'invoke-x',
+      sessionId: 'X'
+    })
+    t.is(named.status, 'RUNNING', 'the session the params named does not own the job')
+    t.is(calls.cancel, 0)
+
+    t.is((await cancelFinetune(modelId)).status, 'CANCELLED', 'the owner stops its own job')
+    t.is((await running).status, 'CANCELLED')
+    t.is(calls.cancel, 1)
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+  }
+})
+
+test('cancelFinetune: a session invoke stops as its own session whatever the params name', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-session-invoke-stop'
+  openTestSessions(t, 'A', 'B')
+  const calls = registerStoppableModel(modelId)
+  const invokeAs = (sessionId: string) => ({
+    signal: new AbortController().signal,
+    requestId: `invoke-${sessionId}`,
+    sessionId
+  })
+
+  try {
+    const running = finetuneOp(
+      { type: 'finetune', modelId, operation: 'start', options: stopOptions },
+      undefined,
+      invokeAs('A')
+    )
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+
+    for (const operation of ['pause', 'cancel'] as const) {
+      const other = await finetuneOp(
+        { type: 'finetune', modelId, operation },
+        undefined,
+        invokeAs('B')
+      )
+      t.is(other.status, 'RUNNING', `session B's ${operation} without a params session is refused`)
+    }
+    t.is(calls.pause + calls.cancel, 0, 'the addon was not stopped')
+
+    const own = await finetuneOp(
+      { type: 'finetune', modelId, operation: 'cancel' },
+      undefined,
+      invokeAs('A')
+    )
+    t.is(own.status, 'CANCELLED')
+    t.is((await running).status, 'CANCELLED')
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+  }
+})
+
+test('startFinetune: under an invoke, a broad cancel from its session during the first checkpoint read stops it, 20x', async (t) => {
+  openTestSessions(t, 'A')
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-invoke-broad-cancel-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/invoke-broad-cancel-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      if (reads === 1) getRequestRegistry().cancel({ modelId, kind: 'finetune', sessionId: 'A' })
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await finetuneOp(
+        {
+          type: 'finetune',
+          modelId,
+          operation: 'resume',
+          options: {
+            trainDatasetDir: '/tmp/train.jsonl',
+            validation: { type: 'none' as const },
+            outputParametersDir: '/tmp/out',
+            checkpointSaveDir: checkpointDir
+          }
+        },
+        undefined,
+        { signal: new AbortController().signal, requestId: `invoke-A-${round}`, sessionId: 'A' }
+      )
+      t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
+      t.is(finetuneCalls, 0, `round ${round}: training never started`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+test('startFinetune: an unload during the first checkpoint read stops it before training, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-unload-prevalidation-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/unload-prevalidation-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      // The unload drains the model while the finetune has not begun yet.
+      if (reads === 1) await getRequestRegistry().withModelDraining(modelId, async () => {})
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
+      t.is(finetuneCalls, 0, `round ${round}: the unloaded model was not trained`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+test('startFinetune: a finetune unloaded during its first checkpoint read cannot hide the next run on the model, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-stale-release-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finishTraining: () => void = () => {}
+    let training: () => void = () => {}
+    const trainingStarted = new Promise<void>((resolve) => {
+      training = resolve
+    })
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          training()
+          return {
+            on: () => {},
+            removeListener: () => {},
+            await: () =>
+              new Promise((resolve) => {
+                finishTraining = () => resolve({ status: 'COMPLETED', stats: {} })
+              })
+          }
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/stale-release-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    let second: Promise<unknown> | undefined
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      if (reads === 1) {
+        // An unload, as unloadModel runs it, while this first finetune has not begun;
+        // then the model is back and a second finetune starts training on it.
+        await getRequestRegistry().withModelDraining(modelId, async () => {
+          clearFinetuneRuntimeState(modelId)
+        })
+        second = startFinetune({
+          type: 'finetune',
+          modelId,
+          operation: 'resume',
+          options: stateOptions(checkpointDir)
+        })
+        await Promise.race([
+          trainingStarted,
+          second.then(
+            () => {},
+            (error: unknown) => {
+              throw error
+            }
+          )
+        ])
+      }
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const first = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(first.status, 'CANCELLED', `round ${round}: the unloaded finetune stopped`)
+      // A third start must be refused at once: the second finetune is still training.
+      const third = startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      const refused = await Promise.race([
+        third.then(
+          () => null,
+          (error: unknown) => error
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve('not refused'), 300))
+      ])
+      t.ok(
+        refused instanceof CompletionFailedError &&
+          /already has an active finetune/.test(String(refused)),
+        `round ${round}: the second finetune still counts as running`
+      )
+      finishTraining()
+      await second
+      if (refused === 'not refused') {
+        // It queued behind the second instead; let it finish too.
+        await new Promise<void>((resolve) => setTimeout(resolve, 50))
+        finishTraining()
+        await third.catch(() => {})
+      }
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+const stateOptions = (checkpointSaveDir: string) => ({
+  trainDatasetDir: '/tmp/train.jsonl',
+  validation: { type: 'none' as const },
+  outputParametersDir: '/tmp/out',
+  checkpointSaveDir
+})
+
+test('getFinetuneStateFromCheckpoints: a missing checkpoint directory is idle', async (t) => {
+  const checkpointDir = createTempCheckpointDir()
+  cleanupCheckpointDir(checkpointDir)
+
+  t.is(await getFinetuneStateFromCheckpoints(stateOptions(checkpointDir)), 'IDLE')
+})
+
+test('getFinetuneStateFromCheckpoints: a checkpoint path that is a file fails', async (t) => {
+  const checkpointDir = createTempCheckpointDir()
+  const filePath = path.join(checkpointDir, 'not-a-directory')
+  fs.writeFileSync(filePath, 'x')
+
+  try {
+    await t.exception(
+      getFinetuneStateFromCheckpoints(stateOptions(filePath)),
+      /Failed to inspect finetune checkpoints/
+    )
+  } finally {
+    cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+test('startFinetune: a rejected explicit operation leaves the model idle and startable', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-rejected-operation-model'
+  const checkpointDir = createTempCheckpointDir()
+  let finetuneCalls = 0
+
+  registerModel(modelId, {
+    model: {
+      finetune: async function () {
+        finetuneCalls++
+        throw new Error('finetune reached')
+      },
+      pause: async function () {},
+      cancel: async function () {}
+    } as unknown as AnyModel,
+    path: '/tmp/rejected-operation-model.gguf',
+    config: {},
+    modelType: ModelType.llamacppCompletion
+  })
+
+  try {
+    await t.exception(
+      startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      }),
+      /no paused finetune checkpoint to resume/
+    )
+
+    const state = await getFinetuneState({
+      type: 'finetune',
+      modelId,
+      operation: 'getState',
+      options: stateOptions(checkpointDir)
+    })
+    t.is(state.status, 'IDLE')
+
+    await t.exception(
+      startFinetune({ type: 'finetune', modelId, options: stateOptions(checkpointDir) }),
+      /finetune reached/
+    )
+    t.is(finetuneCalls, 1)
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+    cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+test('getFinetuneState: an explicit resume is running as soon as it is called', async (t) => {
+  clearRegistry()
+  const modelId = 'finetune-resume-running-model'
+  const checkpointDir = createTempCheckpointDir()
+  let resolveAwait: ((value: unknown) => void) | null = null
+
+  createPauseCheckpointDir(checkpointDir, 2)
+  registerModel(modelId, {
+    model: {
+      finetune: async function () {
+        return {
+          on() {
+            return this
+          },
+          removeListener() {
+            return this
+          },
+          await() {
+            return new Promise((resolve) => {
+              resolveAwait = resolve
+            })
+          }
+        }
+      },
+      pause: async function () {},
+      cancel: async function () {}
+    } as unknown as AnyModel,
+    path: '/tmp/resume-running-model.gguf',
+    config: {},
+    modelType: ModelType.llamacppCompletion
+  })
+
+  try {
+    const startPromise = startFinetune({
+      type: 'finetune',
+      modelId,
+      operation: 'resume',
+      options: stateOptions(checkpointDir)
+    })
+
+    const result = await getFinetuneState({
+      type: 'finetune',
+      modelId,
+      operation: 'getState',
+      options: stateOptions(checkpointDir)
+    })
+    t.is(result.status, 'RUNNING')
+
+    while (!resolveAwait) await new Promise<void>((resolve) => setTimeout(resolve, 1))
+    ;(resolveAwait as (value: unknown) => void)({
+      op: 'finetune',
+      status: 'COMPLETED',
+      stats: { global_steps: 1, epochs_completed: 1 }
+    })
+    await startPromise
+  } finally {
+    unregisterModel(modelId)
+    clearRegistry()
+    cleanupCheckpointDir(checkpointDir)
+  }
+})
+
+test('startFinetune: a cancel during the admitted re-validation stops before training, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-cancel-revalidation-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/cancel-revalidation-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      // The second read is the re-validation, after the finetune is admitted.
+      if (reads === 2) await cancelFinetune(modelId)
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
+      t.is(finetuneCalls, 0, `round ${round}: training never started`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+test('startFinetune: a broad cancel during the first checkpoint read stops before training, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-broad-cancel-prevalidation-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {},
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/broad-cancel-prevalidation-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      // The first read comes before the request begins in the registry.
+      if (reads === 1) {
+        getRequestRegistry().cancel({ modelId, kind: 'finetune', allSessions: true })
+      }
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.is(result.status, 'CANCELLED', `round ${round}: cancelled`)
+      t.is(finetuneCalls, 0, `round ${round}: training never started`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
+  }
+})
+
+test('startFinetune: a pause during the admitted re-validation cancels before training, 20x', async (t) => {
+  for (let round = 0; round < 20; round++) {
+    clearRegistry()
+    const modelId = `finetune-pause-revalidation-${round}`
+    const checkpointDir = createTempCheckpointDir()
+    createPauseCheckpointDir(checkpointDir, 2)
+    let finetuneCalls = 0
+    let pauseCalls = 0
+    registerModel(modelId, {
+      model: {
+        finetune: async function () {
+          finetuneCalls++
+          throw new Error('finetune reached')
+        },
+        pause: async function () {
+          pauseCalls++
+        },
+        cancel: async function () {}
+      } as unknown as AnyModel,
+      path: '/tmp/pause-revalidation-model.gguf',
+      config: {},
+      modelType: ModelType.llamacppCompletion
+    })
+    const readdir = fs.promises.readdir
+    let reads = 0
+    let paused: unknown
+    fs.promises.readdir = (async (...args: Parameters<typeof readdir>) => {
+      reads++
+      // The second read is the re-validation, after the finetune is admitted.
+      if (reads === 2) paused = await pauseFinetune(modelId)
+      return readdir(...args)
+    }) as typeof readdir
+    try {
+      const result = await startFinetune({
+        type: 'finetune',
+        modelId,
+        operation: 'resume',
+        options: stateOptions(checkpointDir)
+      })
+      t.alike(paused, { type: 'finetune', status: 'CANCELLED' }, `round ${round}: nothing trained`)
+      t.is(result.status, 'CANCELLED', `round ${round}: the start reports it`)
+      t.is(pauseCalls, 0, `round ${round}: no pause of a job that does not exist`)
+      t.is(finetuneCalls, 0, `round ${round}: training never started`)
+    } finally {
+      fs.promises.readdir = readdir
+      unregisterModel(modelId)
+      clearRegistry()
+      cleanupCheckpointDir(checkpointDir)
+    }
   }
 })

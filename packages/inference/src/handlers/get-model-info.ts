@@ -5,12 +5,14 @@ import type {
   LoadedInstance,
   CacheFileInfo
 } from '@/schemas/index'
-import { models, type RegistryItem } from '@/models/registry/models'
+import { getModelByName, models, type RegistryItem } from '@/models/registry/models'
 import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
 import { generateShortHash } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import { getShardPath, getModelsCacheDir, getSingleFileCachePath } from '@/utils/cache/paths'
+import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { validateAndJoinPath } from '@/utils/path-security'
+import { sharedPathForLink } from '@/utils/cache/model-links'
 import { ModelNotFoundError } from '@/errors/index'
 import {
   findCoremlCompanionSet,
@@ -34,7 +36,7 @@ export async function handleGetModelInfo(
 ): Promise<GetModelInfoResponse> {
   const { name } = request
 
-  const catalogEntry: RegistryItem | undefined = models.find((m) => m.name === name)
+  const catalogEntry = findCatalogEntry(name)
 
   if (!catalogEntry) {
     throw new ModelNotFoundError(
@@ -65,9 +67,12 @@ export async function handleGetModelInfo(
     const entry = getModelEntry(id)
     if (!entry) continue
 
-    const matchesByName = entry.local.name && entry.local.name === name
+    const matchesByName =
+      entry.local.name && (entry.local.name === name || entry.local.name === catalogEntry.name)
 
-    const matchesByPath = !!matchPath && entry.local.path === matchPath
+    // A model loads through this app's link to the shared file.
+    const loadedPath = sharedPathForLink(entry.local.path) ?? entry.local.path
+    const matchesByPath = !!matchPath && loadedPath === matchPath
 
     if (matchesByName || matchesByPath) {
       const instance: LoadedInstance = {
@@ -114,6 +119,17 @@ export async function handleGetModelInfo(
   }
 }
 
+// A deprecated constant name resolves to the catalog entry of the file it
+// loads. The alias constant omits companion and shard metadata, so the entry
+// is read back by path.
+function findCatalogEntry(name: string): RegistryItem | undefined {
+  const match = getModelByName(name)
+  if (!match) return undefined
+  return models.find(
+    (m) => m.registrySource === match.registrySource && m.registryPath === match.registryPath
+  )
+}
+
 async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStatusResult> {
   const platform = getRuntimeContext().platform
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
@@ -133,7 +149,8 @@ async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStat
         filename
       )
       await fsPromises.access(primaryPath)
-      const set = await findCoremlCompanionSet(await getRegistryClient(), model, platform)
+      const client = await getRegistryClient()
+      const set = await findCoremlCompanionSet(client, model, platform)
       if (set) {
         const status = await handleCompanionSetModel(set, model.registryPath, model.addon)
         if (status.isCached) return status
@@ -192,10 +209,7 @@ async function handleCompanionSetModel(
     )
     const legacyResult = await checkCacheStatus(fileEntries, legacyPaths, primaryKey)
     if (legacyResult.isCached) return legacyResult
-  } else if (addon === 'nmt') {
-    // Legacy flat-cache compatibility for Bergamot-style companion sets.
-    // This is valid only for families whose runtime still works with explicit
-    // per-file absolute paths; it is not a generic rule for all companion sets.
+  } else if (acceptsLegacyFlatCache(addon)) {
     const flatPaths = files.map((f) => getSingleFileCachePath(f.registryPath))
     const flatResult = await checkCacheStatus(fileEntries, flatPaths, primaryKey)
     if (flatResult.isCached) return flatResult

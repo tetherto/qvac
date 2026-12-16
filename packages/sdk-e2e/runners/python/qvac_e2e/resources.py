@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from tetherto.qvac_sdk import load_model, unload_model
+from tetherto.qvac_sdk import Client, load_model, unload_model
 from tetherto.qvac_sdk import models as model_constants
 
 # The shared table, relative to this client. Overridable so a run can point at a catalog
@@ -40,8 +40,19 @@ def _load_table() -> dict[str, dict[str, Any]]:
     return {
         dep: entry
         for dep, entry in table.items()
-        if _PLATFORM in entry.get("on", [_PLATFORM])
+        if "on" not in entry or any(_applies(name) for name in entry["on"])
     }
+
+
+def _applies(name: str) -> bool:
+    """Whether a platform name covers this one: itself, or a leading run of its segments."""
+    if name == _PLATFORM:
+        return True
+    segments = _PLATFORM.split("-")
+    parts = name.split("-")
+    return len(parts) < len(segments) and all(
+        part == segments[index] for index, part in enumerate(parts)
+    )
 
 
 def _config_for(definition: dict[str, Any]) -> Any:
@@ -51,19 +62,9 @@ def _config_for(definition: dict[str, Any]) -> Any:
     if not overrides:
         return config
 
-    segments = _PLATFORM.split("-")
-
-    def applies(name: str) -> bool:
-        if name == _PLATFORM:
-            return True
-        parts = name.split("-")
-        return len(parts) < len(segments) and all(
-            part == segments[index] for index, part in enumerate(parts)
-        )
-
     merged = dict(config or {})
     for name, patch in overrides.items():
-        if applies(name):
+        if _applies(name):
             merged.update(patch)
     return merged or None
 
@@ -117,16 +118,29 @@ class UnknownResourceError(LookupError):
 
 
 class ResourceManager:
-    """Loads models on demand and evicts what a test did not declare."""
+    """Loads models on demand and evicts what a test did not declare.
 
-    def __init__(self, transport: Any, log) -> None:
-        self._transport = transport
+    A model a `loadModel` step loaded is test-scoped: released when the test ends, or
+    before the next one.
+    """
+
+    def __init__(self, client: Client, log) -> None:
+        self._client = client
         self._log = log
         self._loaded: dict[str, str] = {}
+        # A dict, not a set: released in load order.
+        self._test_scoped: dict[str, None] = {}
 
     @property
     def transport(self) -> Any:
-        return self._transport
+        return self._client.transport
+
+    async def restart(self) -> None:
+        """Stops the worker with the models it holds and starts a new one."""
+        self._loaded.clear()
+        self._test_scoped.clear()
+        await self._client.close()
+        await self._client.connect()
 
     def _definition(self, dep: str) -> dict[str, Any]:
         definition = resources().get(dep)
@@ -173,13 +187,41 @@ class ResourceManager:
 
         self._log(f"loading {dep}")
         model_id = await load_model(
-            self._transport,
+            self.transport,
             model_src=constant if constant is not None else definition.get("modelSrc"),
             model_type=definition.get("type"),
             model_config=config,
         )
         self._loaded[dep] = model_id
+        # Ids are hashes of the load request, so a key can land on a test-scoped id.
+        self._test_scoped.pop(model_id, None)
         return model_id
+
+    def adopt_test_load(self, model_id: str) -> None:
+        """No-op for a key-owned id: a config reload or an identical load returns it."""
+        if model_id in self._loaded.values():
+            return
+        self._test_scoped[model_id] = None
+
+    def released(self, model_id: str) -> None:
+        """Forgets an id a step unloaded, so no key hands out a stale id. Idempotent."""
+        self._test_scoped.pop(model_id, None)
+        for dep in [
+            d for d, loaded_id in self._loaded.items() if loaded_id == model_id
+        ]:
+            del self._loaded[dep]
+
+    async def release_test_scope(self) -> None:
+        """Never raises: an unload error is logged. Skips ids no longer test-scoped."""
+        for model_id in list(self._test_scoped):
+            if model_id not in self._test_scoped:
+                continue
+            del self._test_scoped[model_id]
+            self._log(f"releasing test-scoped model {model_id}")
+            try:
+                await unload_model(self.transport, model_id)
+            except Exception as error:  # noqa: BLE001 - a release must not fail a test
+                self._log(f"releasing {model_id} failed (continuing): {error}")
 
     async def evict(self, dep: str) -> None:
         """Unload one resource and forget it."""
@@ -188,16 +230,18 @@ class ResourceManager:
             return
         self._log(f"evicting {dep}")
         try:
-            await unload_model(self._transport, model_id)
+            await unload_model(self.transport, model_id)
         except Exception as error:  # noqa: BLE001 - eviction must not fail a test
             self._log(f"evicting {dep} failed (continuing): {error}")
 
     async def evict_all_except(self, keep: set[str]) -> None:
+        # Catches what a timed-out test left behind.
+        await self.release_test_scope()
         for dep in [d for d in self._loaded if d not in keep]:
             model_id = self._loaded.pop(dep)
             self._log(f"evicting {dep}")
             try:
-                await unload_model(self._transport, model_id)
+                await unload_model(self.transport, model_id)
             except Exception as error:  # noqa: BLE001 - eviction must not fail a test
                 self._log(f"evicting {dep} failed (continuing): {error}")
 

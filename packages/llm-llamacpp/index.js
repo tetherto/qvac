@@ -16,6 +16,7 @@ function normalizeRunOptions(runOptions) {
             generationParams: undefined,
             cacheKey: undefined,
             ephemeral: false,
+            baseCacheKey: undefined,
             rejectWhenBusy: undefined,
         };
     }
@@ -43,6 +44,9 @@ function normalizeRunOptions(runOptions) {
     if (options.ephemeral !== undefined && typeof options.ephemeral !== "boolean") {
         throw new TypeError("ephemeral must be a boolean when provided");
     }
+    if (options.baseCacheKey !== undefined && typeof options.baseCacheKey !== "string") {
+        throw new TypeError("baseCacheKey must be a string when provided");
+    }
     if (options.rejectWhenBusy !== undefined && typeof options.rejectWhenBusy !== "boolean") {
         throw new TypeError("rejectWhenBusy must be a boolean when provided");
     }
@@ -51,15 +55,45 @@ function normalizeRunOptions(runOptions) {
         generationParams: normalizeGenerationParams(options.generationParams),
         cacheKey: options.cacheKey,
         ephemeral: options.ephemeral === true,
+        baseCacheKey: options.baseCacheKey,
         // Left undefined when unset so admission falls back to the instance default.
         rejectWhenBusy: options.rejectWhenBusy,
     };
+}
+// Malformed parts (null, non-objects) are not byte media: they pass through
+// untouched so the native validator rejects them with `InvalidInputFormat`.
+function isByteMediaPart(part) {
+    const candidate = part;
+    return (candidate !== null &&
+        typeof candidate === "object" &&
+        candidate.type === "media" &&
+        candidate.content instanceof Uint8Array);
 }
 function promptToAddonMessages(prompt, runOptions) {
     if (!Array.isArray(prompt)) {
         throw new TypeError("Prompt input must be Message[]");
     }
-    const { prefill, generationParams, cacheKey, ephemeral } = normalizeRunOptions(runOptions);
+    const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } = normalizeRunOptions(runOptions);
+    if (generationParams?.continue_final_message === true) {
+        const turns = prompt.filter((message) => message?.type !== "function");
+        const last = turns.at(-1);
+        if (last?.role !== "assistant") {
+            throw new TypeError("generationParams.continue_final_message requires the last message to be an assistant message");
+        }
+        // A native refusal would reset the resident KV state of a request without a cacheKey.
+        if (Array.isArray(last.tool_calls) && last.tool_calls.length > 0) {
+            throw new TypeError("generationParams.continue_final_message cannot continue a message with tool_calls");
+        }
+        const hasText = Array.isArray(last.content)
+            ? last.content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text !== "")
+            : typeof last.content === "string" && last.content.length > 0;
+        if (!hasText) {
+            throw new TypeError("generationParams.continue_final_message cannot continue a message with empty content");
+        }
+    }
+    // Only ever JSON-serialized into the addon's text message: a byte-buffer
+    // media part reaches the native side path-less, bound to the hoisted buffer
+    // by position, so the wire shape is wider than the public `Message` type.
     const textMessages = [];
     const mediaItems = [];
     for (const message of prompt) {
@@ -67,10 +101,26 @@ function promptToAddonMessages(prompt, runOptions) {
         if (media.role === "user" && media.type === "media" && media.content instanceof Uint8Array) {
             mediaItems.push(media.content);
             textMessages.push({ ...media, content: "" });
+            continue;
         }
-        else {
-            textMessages.push(message);
+        // Ordered parts: hoist each media part's bytes next to the other media
+        // messages and leave a path-less part behind. The native side records the
+        // plan in marker order, so the bytes still bind to the right markers.
+        const text = message;
+        if (Array.isArray(text.content)) {
+            textMessages.push({
+                ...text,
+                content: text.content.map((part) => {
+                    if (isByteMediaPart(part)) {
+                        mediaItems.push(part.content);
+                        return { type: "media" };
+                    }
+                    return part;
+                }),
+            });
+            continue;
         }
+        textMessages.push(message);
     }
     const promptMessages = [];
     for (const mediaData of mediaItems) {
@@ -83,6 +133,7 @@ function promptToAddonMessages(prompt, runOptions) {
         generationParams,
         cacheKey,
         ephemeral,
+        baseCacheKey,
     });
     return promptMessages;
 }
@@ -104,7 +155,13 @@ const GENERATION_PARAM_KEYS = new Set([
     "tool_choice",
     "parallel_tool_calls",
     "reasoning_budget",
+    "reasoning_effort",
+    "continue_final_message",
+    "top_logprobs",
 ]);
+const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
 // (a JSON Schema literal) for ergonomics, so we stringify it here. Also
@@ -150,6 +207,20 @@ function normalizeGenerationParams(generationParams) {
         typeof sanitized.parallel_tool_calls !== "boolean") {
         throw new TypeError("generationParams.parallel_tool_calls must be a boolean when provided");
     }
+    if (sanitized.reasoning_effort !== undefined &&
+        !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)) {
+        throw new TypeError(`generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`);
+    }
+    if (sanitized.continue_final_message !== undefined &&
+        typeof sanitized.continue_final_message !== "boolean") {
+        throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+    }
+    if (sanitized.top_logprobs !== undefined &&
+        (!Number.isInteger(sanitized.top_logprobs) ||
+            sanitized.top_logprobs < 1 ||
+            sanitized.top_logprobs > MAX_TOP_LOGPROBS)) {
+        throw new TypeError(`generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`);
+    }
     const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
     const hasJsonSchema = sanitized.json_schema !== undefined &&
         sanitized.json_schema !== null &&
@@ -168,6 +239,11 @@ function normalizeGenerationParams(generationParams) {
     if (demandsToolCall && (hasGrammar || hasJsonSchema)) {
         throw new TypeError('generationParams.tool_choice "required" or a function name cannot be combined with ' +
             "generationParams.grammar or generationParams.json_schema");
+    }
+    // The grammar would constrain the continuation from its start, not from after the kept text.
+    if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+        throw new TypeError("generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+            'generationParams.json_schema or a tool_choice of "required" or a function name');
     }
     if (!hasJsonSchema)
         return sanitized;
@@ -239,13 +315,24 @@ function normalizeFinetuneParams(opts) {
     return out;
 }
 /**
- * Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole
- * entry for single-file models. Matches the C++ shard-expansion contract
- * in `GGUFShards::expandGGUFIntoShards`.
+ * Validates the single model path. For a sharded GGUF, pass only the first
+ * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
-function pickPrimaryGgufPath(files) {
-    const SHARD_REGEX = /-\d+-of-\d+\.gguf$/;
-    return files.find((p) => SHARD_REGEX.test(p)) || files[0];
+function validateModelPath(files) {
+    if (!Array.isArray(files) || files.length === 0) {
+        throw new TypeError("files.model must contain one absolute model path");
+    }
+    if (files.length !== 1) {
+        throw new TypeError("Weight streaming is no longer supported. Pass only one path in files.model; " +
+            "for a sharded model, pass only the first shard path. Do not pass a tensor-name file.");
+    }
+    if (typeof files[0] !== "string" || files[0].length === 0 || !path.isAbsolute(files[0])) {
+        throw new TypeError("files.model[0] must be an absolute path string; weight buffers are not supported");
+    }
+    if (files[0].endsWith(".tensors.txt")) {
+        throw new TypeError("Weight streaming is no longer supported. Pass the first GGUF shard path, not a tensor-name file.");
+    }
+    return files[0];
 }
 // Replace media Uint8Array contents with a small summary so the logger never
 // asks V8 to JSON.stringify multi-MB binary blobs.
@@ -257,12 +344,21 @@ function sanitizePromptForLog(prompt) {
         if (media && media.type === "media" && media.content instanceof Uint8Array) {
             return { ...media, content: `[Uint8Array byteLength=${media.content.byteLength}]` };
         }
+        const text = msg;
+        if (Array.isArray(text?.content)) {
+            return {
+                ...text,
+                content: text.content.map((part) => isByteMediaPart(part)
+                    ? { ...part, content: `[Uint8Array byteLength=${part.content.byteLength}]` }
+                    : part),
+            };
+        }
         return msg;
     });
 }
-/** LLM client wrapping the native LlamaInterface for inference, finetuning, and pause/resume. */
+/** LLM client wrapping LlamaInterface for inference, finetuning, and pause/resume. */
 const LlmLlamacpp = class LlmLlamacpp {
-    static pickPrimaryGgufPath = pickPrimaryGgufPath;
+    static validateModelPath = validateModelPath;
     static assessFit = fit_1.assessFit;
     // Attached for tests; untyped because `typeof QvacResponse` is not nameable by consumers.
     static QvacResponse = infer_base_1.QvacResponse;
@@ -270,7 +366,7 @@ const LlmLlamacpp = class LlmLlamacpp {
     opts;
     logger;
     state;
-    _files;
+    _modelPath;
     _projectionModelPath;
     _config;
     _finetuneJob;
@@ -279,19 +375,10 @@ const LlmLlamacpp = class LlmLlamacpp {
     _rejectWhenBusy;
     _jobSinks;
     _batchHandler;
+    _pendingCleanup;
     _checkpointSaveDir;
     constructor({ files, config, logger = null, opts = {} }) {
-        if (!files || !Array.isArray(files.model) || files.model.length === 0) {
-            throw new TypeError("files.model must be a non-empty array of absolute paths");
-        }
-        for (const [i, entry] of files.model.entries()) {
-            if (typeof entry !== "string" || entry.length === 0) {
-                throw new TypeError(`files.model[${i}] must be an absolute path string`);
-            }
-            if (!path.isAbsolute(entry)) {
-                throw new TypeError(`files.model[${i}] must be an absolute path (got: ${entry})`);
-            }
-        }
+        this._modelPath = validateModelPath(files?.model);
         if (files.projectionModel !== undefined) {
             if (typeof files.projectionModel !== "string" || files.projectionModel.length === 0) {
                 throw new TypeError("files.projectionModel must be an absolute path string");
@@ -300,7 +387,6 @@ const LlmLlamacpp = class LlmLlamacpp {
                 throw new TypeError(`files.projectionModel must be an absolute path (got: ${files.projectionModel})`);
             }
         }
-        this._files = files.model;
         this._projectionModelPath = files.projectionModel || "";
         this._config = config;
         this.logger = new QvacLogger(logger);
@@ -312,6 +398,7 @@ const LlmLlamacpp = class LlmLlamacpp {
         this._finetuneJob = (0, infer_base_1.createJobHandler)({ cancel: () => this.addon?.cancel() });
         this._run = (0, infer_base_1.exclusiveRunQueue)();
         this.addon = null;
+        this._pendingCleanup = new Set();
         this._checkpointSaveDir = null;
         // Concurrency is the caller's configured `parallel` (n_seq_max); values
         // >= 2 enable multi-job routing. Fixed for the model's lifetime, so it is
@@ -345,7 +432,13 @@ const LlmLlamacpp = class LlmLlamacpp {
         /// Maps the native-assigned jobId → response for active concurrent requests.
         this._jobSinks = new Map();
         this._batchHandler = new BatchHandler({
-            parsePrompt: promptToAddonMessages,
+            parsePrompt: (prompt, runOptions) => {
+                // Own keys only, as a single run reads them.
+                if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
+                    throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+                }
+                return promptToAddonMessages(prompt, runOptions);
+            },
             cancelHandler: (jobId) => this.addon?.cancelJob(jobId),
             runJob: (items) => this.addon.runJob(items),
         });
@@ -361,18 +454,14 @@ const LlmLlamacpp = class LlmLlamacpp {
     }
     async _load() {
         this.logger.info("Starting model load");
-        const primaryGgufPath = pickPrimaryGgufPath(this._files);
         const configurationParams = {
-            path: primaryGgufPath,
+            path: this._modelPath,
             projectionPath: this._projectionModelPath,
             config: { ...this._config },
         };
         this.logger.info("Creating addon with configuration:", configurationParams);
         try {
             this.addon = this._createAddon(configurationParams);
-            if (this._files.length > 1) {
-                await this._streamShards();
-            }
             this.logger.info("Activating addon");
             await this.addon.activate();
         }
@@ -380,25 +469,19 @@ const LlmLlamacpp = class LlmLlamacpp {
             this.logger.error("Error during model load:", loadError);
             // Best-effort cleanup of the partially-initialized addon so a subsequent
             // load() does not leak a zombie native instance.
+            const partialAddon = this.addon;
             try {
-                await this.addon?.unload?.();
+                await partialAddon?.unload?.();
             }
-            catch { }
-            this.addon = null;
+            catch {
+                if (partialAddon)
+                    this._pendingCleanup.add(partialAddon);
+            }
+            if (this.addon === partialAddon)
+                this.addon = null;
             throw loadError;
         }
         this.logger.info("Model load completed successfully");
-    }
-    async _streamShards() {
-        for (const filePath of this._files) {
-            const filename = path.basename(filePath);
-            const stream = fs.createReadStream(filePath);
-            for await (const chunk of stream) {
-                await this.addon.loadWeights({ filename, chunk, completed: false });
-            }
-            await this.addon.loadWeights({ filename, chunk: null, completed: true });
-            this.logger.info(`Streamed weights for ${filename}`);
-        }
     }
     run(prompt, runOptions) {
         if (BatchHandler.isBatchInput(prompt)) {
@@ -475,21 +558,23 @@ const LlmLlamacpp = class LlmLlamacpp {
         // rejectWhenBusy gates only this fast-fail pre-check: true rejects the moment
         // the pool is full (never queues); false falls through to the scheduler's
         // nearly unbounded queue, so it's only refused (below) under a runaway backlog.
-        if ((rejectWhenBusy ?? this._rejectWhenBusy) && this._atCapacity()) {
+        const effectiveRejectWhenBusy = rejectWhenBusy ?? this._rejectWhenBusy;
+        if (effectiveRejectWhenBusy && this._atCapacity()) {
             throw runBusyError();
         }
         this.logger.info("Starting inference with prompt:", sanitizePromptForLog(prompt));
         const promptMessages = promptToAddonMessages(prompt, runOptions);
         let jobId = null;
-        const response = new infer_base_1.QvacResponse({
+        // Cast like BatchResponse: the emitter types every event's payload as unknown.
+        const response = Object.assign(new infer_base_1.QvacResponse({
             cancelHandler: () => this.addon?.cancelJob(jobId),
-        });
+        }), { logprobs: [] });
         /// The native addon mints the jobId and hands it back here. Single-threaded
         /// JS guarantees this resolves before any tagged output callback runs, so
         /// registering the sink afterwards never races the first chunk.
         let admission;
         try {
-            admission = await this.addon.runJob(promptMessages);
+            admission = await this.addon.runJob(promptMessages, effectiveRejectWhenBusy);
         }
         catch (error) {
             response.failed(error);
@@ -638,6 +723,15 @@ const LlmLlamacpp = class LlmLlamacpp {
                 this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
             }
         }
+        else if (eventType === "Logprobs") {
+            if (sink?.logprobs) {
+                sink.logprobs.push(data);
+                sink.emit?.("logprobs", data);
+            }
+            else {
+                this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
+            }
+        }
         else if (eventType === "FinetuneProgress") {
             const progress = data;
             if (!ownsFinetune) {
@@ -688,7 +782,7 @@ const LlmLlamacpp = class LlmLlamacpp {
             return;
         this._handleAddonOutputEvent(mapped.type, mapped.data, mapped.error, jobId);
     }
-    /** Instantiate the native addon with the given parameters. */
+    /** Instantiate the selected engine binding with the given parameters. */
     _createAddon(configurationParams) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- resolved lazily so this module loads without prebuilds.
         const binding = require("./binding");
@@ -706,13 +800,15 @@ const LlmLlamacpp = class LlmLlamacpp {
     /**
      * Cancel finetuning and remove the pause checkpoint so the next
      * `finetune()` call starts fresh instead of resuming. Also cancels
-     * any inference job in flight.
+     * any inference job in flight. Resolves once the cancelled work has
+     * stopped, so a following `run()` is not refused as busy.
      */
     async cancel() {
         if (this.addon?.cancel) {
             await this.addon.cancel(0);
         }
-        this._clearPauseCheckpoints();
+        if (!this.addon?.clearsPauseCheckpoints)
+            this._clearPauseCheckpoints();
     }
     _clearPauseCheckpoints() {
         const checkpointDir = this._checkpointSaveDir;
@@ -771,13 +867,33 @@ const LlmLlamacpp = class LlmLlamacpp {
                 // Native cleanup is unconditional: whatever settlement does, the
                 // addon must be released and the instance left cleanly unloaded.
                 this._jobSinks.clear();
-                if (this.addon) {
-                    await this.addon.unload();
-                    // Null the addon reference so post-unload `cancel()` / `run()` calls hit the
-                    // `if (!this.addon)` guard instead of dereferencing a disposed native handle.
-                    this.addon = null;
+                const currentAddon = this.addon;
+                const cleanup = new Set(this._pendingCleanup);
+                if (currentAddon)
+                    cleanup.add(currentAddon);
+                this._pendingCleanup.clear();
+                let cleanupError = null;
+                try {
+                    for (const addon of cleanup) {
+                        try {
+                            await addon.unload();
+                        }
+                        catch (error) {
+                            this._pendingCleanup.add(addon);
+                            cleanupError ??= error instanceof Error ? error : new Error(String(error));
+                        }
+                    }
                 }
-                this.state.configLoaded = false;
+                finally {
+                    // Reset JavaScript state even when native cleanup reports an error.
+                    // A later load must create a new addon instead of reusing a disposed
+                    // or partially destroyed handle.
+                    if (this.addon === currentAddon)
+                        this.addon = null;
+                    this.state.configLoaded = false;
+                }
+                if (cleanupError)
+                    throw cleanupError;
             }
         });
     }
@@ -863,9 +979,20 @@ const LlmLlamacpp = class LlmLlamacpp {
         if (text !== undefined)
             params.text = text;
         // Media bytes are dropped rather than serialized: the native side rejects
-        // any media message by its type.
+        // any media message or ordered media part by its type.
         if (history !== undefined) {
-            params.history = JSON.stringify(history.map((message) => message?.type === "media" ? { ...message, content: "" } : message));
+            params.history = JSON.stringify(history.map((message) => {
+                if (message?.type === "media")
+                    return { ...message, content: "" };
+                const textMessage = message;
+                if (Array.isArray(textMessage?.content)) {
+                    return {
+                        ...message,
+                        content: textMessage.content.map((part) => isByteMediaPart(part) ? { type: "media" } : part),
+                    };
+                }
+                return message;
+            }));
         }
         if (tools !== undefined)
             params.tools = JSON.stringify(tools);
@@ -877,7 +1004,7 @@ const LlmLlamacpp = class LlmLlamacpp {
 };
 // Runtime-redundant: ESM named imports need the top-level `module.exports.X =` form.
 /* eslint-disable @typescript-eslint/no-unsafe-member-access -- `module.exports` is untyped CommonJS surface. */
-module.exports.pickPrimaryGgufPath = pickPrimaryGgufPath;
+module.exports.validateModelPath = validateModelPath;
 module.exports.assessFit = fit_1.assessFit;
 module.exports.QvacResponse = infer_base_1.QvacResponse;
 module.exports = LlmLlamacpp;

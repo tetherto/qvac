@@ -3,13 +3,14 @@ import type { QVACBlobBinding } from '@qvac/registry-client'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
-import { measureChecksum, calculatePercentage } from '@/utils/index'
+import { verifyFile, calculatePercentage } from '@/utils/index'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { getConfig } from '@/runtime/state'
 import { buildRegistryClientOptions } from '@/handlers/load-model/registry-client-options'
 import { ChecksumValidationFailedError, DownloadCancelledError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import type { DownloadHooks } from '@/handlers/load-model/types'
+import { partialDownloadPath, publishDownload } from '@/handlers/load-model/download-lock'
 
 const logger = getEngineLogger()
 
@@ -38,54 +39,10 @@ export function buildBlobBinding(meta: {
 }
 
 /**
- * Validate a cached file against expected size and checksum.
- */
-export async function validateCachedFile(
-  modelPath: string,
-  modelFileName: string,
-  expectedSize: number,
-  expectedChecksum?: string,
-  hooks?: DownloadHooks
-): Promise<string | null> {
-  try {
-    await fsPromises.access(modelPath)
-
-    const localStats = await fsPromises.stat(modelPath)
-    const localSize = localStats.size
-
-    if (localSize === expectedSize) {
-      logger.info(`✅ Model cached with correct size: ${modelPath}`)
-
-      if (expectedChecksum && expectedChecksum.length === 64) {
-        const checksum = await measureChecksum(modelPath, hooks)
-        if (checksum !== expectedChecksum) {
-          throw new ChecksumValidationFailedError(
-            `${modelFileName}. Expected: ${expectedChecksum}. Actual: ${checksum}. File may be corrupted`
-          )
-        }
-      }
-      logger.info(`✅ Model already cached and validated: ${modelPath}`)
-      return modelPath
-    }
-
-    logger.warn(
-      `🗑️ Removing incomplete cached file (expected ${expectedSize}, got ${localSize}): ${modelPath}`
-    )
-    await fsPromises.unlink(modelPath)
-    return null
-  } catch (error) {
-    if (error instanceof ChecksumValidationFailedError) {
-      logger.warn(`🗑️ Removing corrupted cached file: ${modelPath}`)
-      await fsPromises.unlink(modelPath).catch(() => {})
-    }
-    return null
-  }
-}
-
-/**
  * Download a single file from the registry to filesystem.
  * When blobBinding is provided, uses direct blob download (skips metadata sync).
  * Otherwise falls back to metadata-based downloadModel.
+ * Publishes to `modelPath` only after the checks pass. Callers hold the lock.
  */
 export async function downloadSingleFileFromRegistry(
   registryPath: string,
@@ -98,13 +55,12 @@ export async function downloadSingleFileFromRegistry(
   progressCallback?: (progress: ModelProgressUpdate) => void,
   signal?: AbortSignal,
   blobBinding?: QVACBlobBinding,
-  hooks?: DownloadHooks
+  hooks?: DownloadHooks,
+  shouldClearCache?: () => boolean
 ): Promise<void> {
   if (signal?.aborted) {
     throw new DownloadCancelledError()
   }
-
-  const client = await getRegistryClient()
 
   const dir = path.dirname(modelPath)
   await fsPromises.mkdir(dir, { recursive: true })
@@ -122,13 +78,16 @@ export async function downloadSingleFileFromRegistry(
       }
     : undefined
 
+  const partialPath = partialDownloadPath(modelPath)
   const clientOptions = buildRegistryClientOptions({
     config: getConfig(),
-    outputFile: modelPath,
+    outputFile: partialPath,
     onProgress,
-    signal
+    signal,
+    shouldClearCache
   })
 
+  const client = await getRegistryClient({ signal })
   if (blobBinding) {
     logger.info(`📥 Downloading blob directly: ${modelFileName}`)
     await client.downloadBlob(blobBinding, clientOptions)
@@ -137,26 +96,27 @@ export async function downloadSingleFileFromRegistry(
     await client.downloadModel(registryPath, registrySource, clientOptions)
   }
 
-  logger.info(`✅ Downloaded to ${modelPath}`)
-
-  const stats = await fsPromises.stat(modelPath)
+  const stats = await fsPromises.stat(partialPath)
   if (expectedSize && stats.size !== expectedSize) {
-    await fsPromises.unlink(modelPath).catch(() => {})
-    throw new ChecksumValidationFailedError(
-      `${modelFileName}. File size mismatch: expected ${expectedSize}, got ${stats.size}`
-    )
+    await fsPromises.unlink(partialPath).catch(() => {})
+    throw new ChecksumValidationFailedError(modelFileName, {
+      expected: `${expectedSize} bytes`,
+      actual: `${stats.size} bytes`
+    })
   }
 
-  if (expectedChecksum && expectedChecksum.length === 64) {
-    const checksum = await measureChecksum(modelPath, hooks)
-    if (checksum !== expectedChecksum) {
-      await fsPromises.unlink(modelPath)
-      throw new ChecksumValidationFailedError(
-        `${modelFileName}. Expected: ${expectedChecksum}. Actual: ${checksum}`
-      )
+  if (expectedChecksum) {
+    try {
+      await verifyFile(partialPath, expectedChecksum, modelFileName, hooks)
+    } catch (error) {
+      await fsPromises.unlink(partialPath).catch(() => {})
+      throw error
     }
     logger.info(`✅ Checksum validated for ${modelFileName}`)
   }
+
+  await publishDownload(modelPath)
+  logger.info(`✅ Downloaded to ${modelPath}`)
 
   if (progressCallback) {
     progressCallback({

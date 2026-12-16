@@ -28,8 +28,8 @@
  * moss-codec-decoder-f16.gguf, and, to clone, moss-codec-encoder-f16.gguf)
  * under:
  *   models/
- * Produce them with the converters in qvac-fabric-speech.cpp
- * (engines/tts/scripts/convert-moss-delay-to-gguf.py and
+ * Produce them with the converters in qvac-fabric-llm.cpp
+ * (engines/speech/tts/scripts/convert-moss-delay-to-gguf.py and
  * convert-moss-codec-to-gguf.py) until they are published to the model
  * registry.  A reference recording must be sampled at 24 kHz.
  */

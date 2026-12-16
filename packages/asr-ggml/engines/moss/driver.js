@@ -8,8 +8,18 @@ const error_1 = require("../../lib/error");
 const constants_1 = require("../../lib/constants");
 const audio_1 = require("../../lib/audio");
 exports.ENGINE_MOSS_TRANSCRIBE = "moss-transcribe";
-const MOSS_CONFIG_KEYS = ["maxThreads", "useGPU", "backend", "backendsDir"];
-const MOSS_RUN_OPTION_KEYS = ["hotwords", "prompt", "maxNewTokens"];
+const MOSS_CONFIG_KEYS = [
+    "maxThreads",
+    "useGPU",
+    "backend",
+    "backendsDir",
+];
+const MOSS_RUN_OPTION_KEYS = [
+    "hotwords",
+    "prompt",
+    "maxNewTokens",
+    "onProgress",
+];
 const MAX_HOTWORDS = 64;
 const MAX_HOTWORD_BYTES = 64;
 const ONE_BYTE_LIMIT = 0x80;
@@ -21,7 +31,10 @@ function asError(error) {
     return error instanceof Error ? error : new Error(String(error));
 }
 function invalidRunOption(adds) {
-    return new error_1.QvacErrorAddonASRGgml({ code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG, adds });
+    return new error_1.QvacErrorAddonASRGgml({
+        code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
+        adds,
+    });
 }
 /** Preserve native selector names; availability is checked by the engine. */
 function mossTranscribeBackend(value) {
@@ -47,12 +60,16 @@ function utf8Length(text) {
     return bytes;
 }
 function isHotword(value) {
-    return typeof value === "string" && value.length > 0 && utf8Length(value) <= MAX_HOTWORD_BYTES;
+    return (typeof value === "string" &&
+        value.length > 0 &&
+        utf8Length(value) <= MAX_HOTWORD_BYTES);
 }
 function assertHotwords(hotwords) {
     if (hotwords === undefined)
         return;
-    if (!Array.isArray(hotwords) || hotwords.length > MAX_HOTWORDS || !hotwords.every(isHotword)) {
+    if (!Array.isArray(hotwords) ||
+        hotwords.length > MAX_HOTWORDS ||
+        !hotwords.every(isHotword)) {
         throw invalidRunOption(`hotwords must be an array of up to ${MAX_HOTWORDS} non-empty strings of at most ` +
             `${MAX_HOTWORD_BYTES} UTF-8 bytes`);
     }
@@ -70,7 +87,10 @@ function assertPrompt(prompt, hotwords) {
 function assertMaxNewTokens(value) {
     if (value === undefined)
         return;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_NATIVE_INT) {
+    if (typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > MAX_NATIVE_INT) {
         throw invalidRunOption(`maxNewTokens must be an integer in [0, ${MAX_NATIVE_INT}]`);
     }
 }
@@ -88,8 +108,15 @@ function mossTranscribeJobFields(options = {}) {
     assertHotwords(fields.hotwords);
     assertPrompt(fields.prompt, fields.hotwords);
     assertMaxNewTokens(fields.maxNewTokens);
-    const present = MOSS_RUN_OPTION_KEYS.filter((key) => fields[key] !== undefined);
-    return Object.fromEntries(present.map((key) => [key, fields[key]]));
+    if (fields.onProgress !== undefined &&
+        typeof fields.onProgress !== "function") {
+        throw invalidRunOption("onProgress must be a function");
+    }
+    const present = MOSS_RUN_OPTION_KEYS.filter((key) => key !== "onProgress" && fields[key] !== undefined);
+    const job = Object.fromEntries(present.map((key) => [key, fields[key]]));
+    if (fields.onProgress !== undefined)
+        job.emitProgress = true;
+    return job;
 }
 /**
  * Returns an ArrayBuffer covering exactly the chunk's samples. Guards
@@ -112,6 +139,10 @@ class MossTranscribeDriver {
     supportsReload = false;
     addon;
     params;
+    progressFailed = false;
+    /** Native cancellation started by a throwing progress callback. */
+    progressCancel = null;
+    onProgress;
     ctx;
     _files;
     constructor(ctx, files, config) {
@@ -144,9 +175,13 @@ class MossTranscribeDriver {
             await this.addon.destroyInstance();
     }
     reload() {
-        return Promise.reject(new error_1.QvacErrorAddonASRGgml({ code: error_1.ERR_CODES.NOT_SUPPORTED, adds: "reload (moss-transcribe)" }));
+        return Promise.reject(new error_1.QvacErrorAddonASRGgml({
+            code: error_1.ERR_CODES.NOT_SUPPORTED,
+            adds: "reload (moss-transcribe)",
+        }));
     }
     async cancelActive(jobId) {
+        this.onProgress = undefined;
         if (this.addon?.cancel)
             await this.addon.cancel(jobId);
         if (this.ctx.job.active) {
@@ -165,13 +200,47 @@ class MossTranscribeDriver {
     getBackendInfo() {
         return this.addon?.getBackendInfo?.() ?? null;
     }
-    run(audio, options = {}) {
+    async run(audio, options = {}) {
         const job = mossTranscribeJobFields(options);
+        // A throwing progress callback cancels its native job asynchronously.
+        // A request that started before that cancel landed would have its own
+        // native job cancelled (or refused as busy), so wait for it first.
+        if (this.progressCancel)
+            await this.progressCancel;
+        // A replaced request (`exclusiveRun: false`) may have buffered audio
+        // that never reached native; it must not ride along with this one.
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
         const response = this.ctx.job.start();
-        void this._pumpBatchAudio(audio, job).catch((error) => {
-            this.ctx.job.fail(asError(error));
+        this.onProgress = options?.onProgress;
+        this.progressFailed = false;
+        void this._pumpBatchAudio(audio, response, job).catch((error) => {
+            this._abandonBatch(response, error);
         });
-        return Promise.resolve(response);
+        return response;
+    }
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    _owns(response) {
+        return this.ctx.job.active === response;
+    }
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    _abandonBatch(response, error) {
+        if (!this._owns(response))
+            return;
+        this.onProgress = undefined;
+        this.addon?.discardBufferedAudio();
+        this.ctx.job.fail(asError(error));
     }
     createStreamingSession() {
         return Promise.reject(new error_1.QvacErrorAddonASRGgml({
@@ -179,14 +248,16 @@ class MossTranscribeDriver {
             adds: "runStreaming (moss-transcribe transcribes whole recordings; use run())",
         }));
     }
-    async _pumpBatchAudio(audio, job) {
+    async _pumpBatchAudio(audio, response, job) {
         const addon = this._requireAddon();
         for await (const chunk of audio) {
-            if (!this.ctx.job.active)
+            // A cancelled, failed or replaced request's source must not feed the
+            // buffer of the job that is current now.
+            if (!this._owns(response))
                 return;
             await addon.append({ type: "audio", data: chunkBuffer(chunk) });
         }
-        if (!this.ctx.job.active)
+        if (!this._owns(response))
             return;
         await addon.append({ type: constants_1.END_OF_INPUT, job });
     }
@@ -206,19 +277,56 @@ class MossTranscribeDriver {
         return new parakeet_1.ParakeetInterface(binding, configurationParams, this._outputCallback.bind(this), this.ctx.logger.info.bind(this.ctx.logger));
     }
     _outputCallback(_addon, event, _jobId, data, error) {
+        if (event === "Progress") {
+            const response = this.ctx.job.active;
+            if (!response || !this.onProgress)
+                return;
+            try {
+                this.onProgress(data);
+            }
+            catch (callbackError) {
+                this.progressFailed = true;
+                this.onProgress = undefined;
+                const cancelling = this._failProgress(response, callbackError);
+                this.progressCancel = cancelling;
+                void cancelling.finally(() => {
+                    if (this.progressCancel === cancelling)
+                        this.progressCancel = null;
+                });
+            }
+            return;
+        }
         if (event === "Error") {
+            this.onProgress = undefined;
             this.ctx.job.fail(asError(error));
             return;
         }
         if (event === "Output") {
+            if (this.progressFailed)
+                return;
             this.ctx.job.output(data);
             return;
         }
         if (event === "JobEnded") {
+            this.onProgress = undefined;
             if (this.ctx.enableStats)
                 this.ctx.job.end(data);
             else
                 this.ctx.job.end();
+        }
+    }
+    async _failProgress(response, error) {
+        try {
+            await this.addon?.cancel();
+        }
+        catch {
+            // Preserve the consumer's callback error if cancellation also fails.
+        }
+        finally {
+            // Cancellation is asynchronous: fail the request whose callback threw,
+            // never one that started while it ran.
+            if (this._owns(response))
+                this.ctx.job.fail(asError(error));
         }
     }
     _requireAddon() {

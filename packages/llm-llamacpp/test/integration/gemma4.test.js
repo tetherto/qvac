@@ -429,6 +429,66 @@ test(
   }
 )
 
+// `<|turn>` is a CONTROL token Gemma 4's chat format preserves, so generation
+// renders it as text (llama-server's `accept_special_token`). The grammar
+// forces it, and each load reaches a different emit site: the text context,
+// the multimodal single-prompt loop, and the multimodal batch path.
+test(
+  'Gemma 4 streams its preserved <|turn> token from every context',
+  {
+    timeout: 1_800_000
+  },
+  async (t) => {
+    const [modelName, dirPath] = await ensureModel(GEMMA4_MODEL.llmModel)
+    const modelPath = path.join(dirPath, modelName)
+    const loads = [{ label: 'text', files: { model: [modelPath] }, config: {} }]
+    if (!isDarwinX64) {
+      const [projModelName] = await ensureModel(GEMMA4_MODEL.projModel)
+      const projectionModel = path.join(dirPath, projModelName)
+      // ubatch-size keeps Gemma 4's Metal compute buffer under the iPhone
+      // Jetsam ceiling, as in the sliding-window checkpoint test above.
+      const mtmdConfig = { 'ubatch-size': '320' }
+      loads.push(
+        { label: 'multimodal', files: { model: [modelPath], projectionModel }, config: mtmdConfig },
+        {
+          label: 'multimodal batch',
+          files: { model: [modelPath], projectionModel },
+          config: { ...mtmdConfig, parallel: '2' }
+        }
+      )
+    }
+
+    for (const load of loads) {
+      const addon = new LlmLlamacpp({
+        files: load.files,
+        config: {
+          device: useCpu ? 'cpu' : 'gpu',
+          gpu_layers: '999',
+          ctx_size: '1024',
+          n_predict: '8',
+          temp: '0',
+          seed: '42',
+          'reasoning-budget': '0',
+          verbosity: '0',
+          ...load.config
+        },
+        logger: createLogger()
+      })
+      try {
+        await addon.load()
+        const response = await addon.run(BASE_PROMPT, {
+          generationParams: { grammar: 'root ::= <|turn> "model"', predict: 8 }
+        })
+        const output = await collectResponse(response)
+        t.ok(output.includes('<|turn>'), `${load.label}: <|turn> reaches the output: "${output}"`)
+        t.ok(output.includes('model'), `${load.label}: the grammar's text follows it: "${output}"`)
+      } finally {
+        await addon.unload().catch(() => {})
+      }
+    }
+  }
+)
+
 test(
   'Gemma 4 reasoning-budget=0 disables thinking',
   {

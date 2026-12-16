@@ -12,9 +12,9 @@
 
 #include "ModelMetadata.hpp"
 #include "addon/BertErrors.hpp"
-#include "inference-addon-cpp/GGUFShards.hpp"
 #include "logging.hpp"
 #include "utils.hpp"
+#include "utils/LlamaBatch.hpp"
 
 using namespace qvac_lib_infer_llamacpp_embed::errors;
 using namespace qvac_lib_infer_llamacpp_embed::logging;
@@ -26,8 +26,7 @@ void batchAddSeq(
     llama_seq_id seqId) {
   size_t numTokens = tokens.size();
   for (size_t i = 0; i < numTokens; i++) {
-    common_batch_add(
-        batch, tokens[i], static_cast<llama_pos>(i), {seqId}, true);
+    llamaBatchAdd(batch, tokens[i], static_cast<llama_pos>(i), {seqId}, true);
   }
 }
 
@@ -271,31 +270,28 @@ std::optional<int> readTrainedContextSize(const ModelMetaData& metadata) {
 /// model's trained context. When the caller did not configure ctx_size, the
 /// trained context is used as the default (overriding llama.cpp's hard-coded
 /// 4096 fallback). When the caller configured an oversized ctx_size, it is
-/// capped and an ERROR-level message is emitted so users see it without
-/// bumping verbosity.
+/// capped.
 void adjustEmbeddingContextSize(
     common_params& params, int trainedCtx, bool ctxSizeConfigured) {
-  const int requestedCtx = params.n_ctx;
-
-  if (!ctxSizeConfigured) {
+  if (!ctxSizeConfigured || params.n_ctx > trainedCtx) {
     params.n_ctx = trainedCtx;
-    return;
   }
+}
 
-  if (requestedCtx > trainedCtx) {
-    params.n_ctx = trainedCtx;
-    qvac_lib_infer_llamacpp_embed::logging::llamaLogCallback(
-        GGML_LOG_LEVEL_ERROR,
-        string_format(
-            "%s: requested ctx_size %d exceeds model trained context size %d; "
-            "capping to %d\n",
-            __func__,
-            requestedCtx,
-            trainedCtx,
-            trainedCtx)
-            .c_str(),
-        nullptr);
-  }
+/// @brief Reports a configured ctx_size the load capped at the trained context,
+/// at ERROR level so users see it without bumping verbosity. Only a load
+/// reports it: assessFit applies the same cap and loads nothing.
+void reportCappedContextSize(int requestedCtx, int cappedCtx) {
+  qvac_lib_infer_llamacpp_embed::logging::llamaLogCallback(
+      GGML_LOG_LEVEL_ERROR,
+      string_format(
+          "requested ctx_size %d exceeds model trained context size %d; "
+          "capping to %d\n",
+          requestedCtx,
+          cappedCtx,
+          cappedCtx)
+          .c_str(),
+      nullptr);
 }
 
 /// @brief RANK pooling yields n_cls_out classifier scores per sequence, not an
@@ -346,19 +342,14 @@ BertModel::BertModel(
       pooling_type(LLAMA_POOLING_TYPE_NONE), n_embd(0),
       projectionPath_(projectionPath),
       loader_(
-          "BertModel", loadHooks(), modelGgufPath,
+          loadHooks(), modelGgufPath,
           withoutMultimodalOptions(config, projectionPath, multimodalOptions_),
           backendsDir) {}
 
 BertModel::BertModel(BertModelSetup& setup)
     : model_(nullptr), ctx_(nullptr), vocab_(nullptr), batch_{},
       pooling_type(LLAMA_POOLING_TYPE_NONE), n_embd(0),
-      loader_("BertModel", loadHooks(), setup) {}
-
-void BertModel::resolveShardPaths(
-    GGUFShards& shards, const std::string& modelPath) {
-  LlamaModelLoader::resolveShardPaths(shards, modelPath);
-}
+      loader_(loadHooks(), setup) {}
 
 LlamaModelLoader::Hooks BertModel::loadHooks() {
   return {
@@ -367,7 +358,11 @@ LlamaModelLoader::Hooks BertModel::loadHooks() {
               common_params& params,
               const ModelMetaData& metadata,
               bool ctxSizeConfigured) {
+            const int requestedCtx = params.n_ctx;
             configureParams(params, metadata, ctxSizeConfigured);
+            if (ctxSizeConfigured && params.n_ctx < requestedCtx) {
+              reportCappedContextSize(requestedCtx, params.n_ctx);
+            }
           },
       .onLoaded =
           [this](llama_model* model, llama_context* ctx) {
@@ -525,7 +520,7 @@ void BertModel::initializeBackend(
 void BertModel::reset() {
   stopCancelled_.store(false);
   // Clear the batch state - this is the most important part
-  common_batch_clear(batch_);
+  llamaBatchClear(batch_);
 
   // Clear memory and KV cache (llama_memory_clear handles both)
   if (ctx_ != nullptr) {
@@ -632,7 +627,7 @@ BertEmbeddings BertModel::processBatched(
           (pooling_type == LLAMA_POOLING_TYPE_NONE ? batch_.n_tokens
                                                    : numPromptsInBatch);
       numPromptsInBatch = 0;
-      common_batch_clear(batch_);
+      llamaBatchClear(batch_);
     }
 
     // add to batch

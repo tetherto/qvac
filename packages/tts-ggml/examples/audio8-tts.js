@@ -28,8 +28,8 @@
  * audio8-codec-decoder-q8_0.gguf, and, to clone,
  * audio8-codec-encoder-q8_0.gguf) under:
  *   models/
- * Produce them with the converters in qvac-fabric-speech.cpp
- * (engines/tts/scripts/convert-audio8-{lm,codec}-to-gguf.py) until they are
+ * Produce them with the converters in qvac-fabric-llm.cpp
+ * (engines/speech/tts/scripts/convert-audio8-{lm,codec}-to-gguf.py) until they are
  * published to the model registry.
  *
  * GPU offload uses Vulkan on Linux and Windows. CPU remains the default.

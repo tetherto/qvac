@@ -19,11 +19,19 @@ void missingArgs;
 const missingFiles = new LlmLlamacpp({});
 void missingFiles;
 
-const primary: string = LlmLlamacpp.pickPrimaryGgufPath([
+const primary: string = LlmLlamacpp.validateModelPath([
   "/abs/model-00001-of-00002.gguf",
-  "/abs/model-00002-of-00002.gguf",
 ]);
 void primary;
+
+// @ts-expect-error - model weights must be one disk path
+void new LlmLlamacpp({ files: { model: ["/abs/first.gguf", "/abs/second.gguf"] }, config: { device: "cpu" } });
+// @ts-expect-error - an empty model list is not a disk path
+void new LlmLlamacpp({ files: { model: [] }, config: { device: "cpu" } });
+// @ts-expect-error - weight buffers are not disk paths
+void new LlmLlamacpp({ files: { model: [new Uint8Array(8)] }, config: { device: "cpu" } });
+// @ts-expect-error - the weight streaming API has been removed
+void model.addon?.loadWeights;
 
 // Attached at runtime, deliberately absent from the type surface.
 // @ts-expect-error - not part of the published constructor surface
@@ -92,6 +100,26 @@ void flashAttnUnderscore;
 const badFlashAttn: LlmLlamacpp.LlamaConfig = { device: "gpu", "flash-attn": "yes" };
 void badFlashAttn;
 
+// DSpark drafts with the model given as spec_draft_model.
+const dsparkConfig: LlmLlamacpp.LlamaConfig = {
+  device: "gpu",
+  spec_type: "draft-dspark",
+  spec_draft_model: "/models/dspark.gguf",
+};
+void dsparkConfig;
+
+// 'auto' reads the type from the drafter's header.
+const autoSpecConfig: LlmLlamacpp.LlamaConfig = {
+  device: "gpu",
+  spec_type: "auto",
+  spec_draft_model: "/models/dspark.gguf",
+};
+void autoSpecConfig;
+
+// @ts-expect-error - not a speculative type the addon accepts
+const badSpecType: LlmLlamacpp.LlamaConfig = { device: "gpu", spec_type: "draft-eagle3" };
+void badSpecType;
+
 const generationParams: LlmLlamacpp.GenerationParams = {
   temp: 0.7,
   json_schema: { type: "object" },
@@ -104,6 +132,7 @@ const runOptions: LlmLlamacpp.RunOptions = {
   prefill: false,
   generationParams,
   cacheKey: "k",
+  baseCacheKey: "base",
   ephemeral: false,
   rejectWhenBusy: true,
 };
@@ -112,6 +141,10 @@ void runOptions;
 // @ts-expect-error - saveCacheToDisk was removed; use saveCache(cacheKey)
 const removedSave: LlmLlamacpp.RunOptions = { saveCacheToDisk: true };
 void removedSave;
+
+// @ts-expect-error - baseCacheKey is a cacheKey file path
+const badBaseCacheKey: LlmLlamacpp.RunOptions = { baseCacheKey: 1 };
+void badBaseCacheKey;
 
 const messages: LlmLlamacpp.Message[] = [
   { role: "user", content: "hello" },
@@ -226,3 +259,7 @@ void args;
 
 const fit: Promise<LlmLlamacpp.FitResult> = LlmLlamacpp.assessFit({ modelPath: "/abs/model.gguf" });
 void fit;
+async function readFitReason(): Promise<LlmLlamacpp.FitUnknownReason | undefined> {
+  return (await fit).reason;
+}
+void readFitReason;

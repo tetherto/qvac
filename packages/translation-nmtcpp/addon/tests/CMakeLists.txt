@@ -21,6 +21,7 @@ set(TEST_SOURCES
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_tokenization.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_state_backend.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader_parse.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_decoder.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_encoder.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_beam_search.cpp
@@ -33,6 +34,7 @@ if(USE_BERGAMOT)
    list(APPEND TEST_SOURCES
      bergamot_validation_tests.cpp
      batch_bergamot_validation_tests.cpp
+     bergamot_target_prefix_tests.cpp
      ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bergamot.cpp
    )
 endif()

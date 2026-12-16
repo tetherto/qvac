@@ -1,32 +1,58 @@
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import { getModel } from '@/runtime/model-registry'
 import Buffer from 'bare-buffer'
 import type ImgStableDiffusion from '@qvac/diffusion-cpp'
 import { getRequestRegistry, withRequestContext } from '@/runtime'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { getEngineLogger } from '@/logging'
-import { InferenceCancelledError } from '@/errors'
+import { InferenceCancelledError, PluginRequestValidationFailedError } from '@/errors'
 import type {
   DiffusionRequest,
   DiffusionStreamResponse,
   DiffusionStats
 } from '@/schemas/sdcpp-config'
+import type { TrackedRequest } from '@/schemas/request-base'
 
 interface ResponseWithStats {
   stats?: DiffusionStats
 }
 
-export type DiffusionOpResult = { stats: DiffusionStats | undefined }
+export type DiffusionOpResult = { requestId: string; stats: DiffusionStats | undefined }
+
+type CoremlDiffusionKey = 'coremlDiffusionModelSrc' | 'coremlUnetModelSrc'
+
+const coremlDiffusionModels = new WeakMap<object, CoremlDiffusionKey>()
+
+/**
+ * Marks an image model whose denoiser (a UNet or the FLUX.2 transformer) runs
+ * as a Core ML sidecar, which takes no LoRA, with the config key that set it.
+ */
+export function markCoremlDiffusionModel(model: ImgStableDiffusion, key: CoremlDiffusionKey) {
+  coremlDiffusionModels.set(model, key)
+}
 
 export async function* diffusion(
-  request: DiffusionRequest
+  request: DiffusionRequest & TrackedRequest,
+  context?: PluginHandlerContext
 ): AsyncGenerator<DiffusionStreamResponse, DiffusionOpResult> {
   await using ctx = await getRequestRegistry().begin({
-    requestId: generateRandomRequestId(),
+    requestId: request.requestId ?? generateRandomRequestId(),
+    sessionId: request.sessionId,
+    ...requestParent(context),
     kind: 'diffusion',
     modelId: request.modelId
   })
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
   const model = getModel(request.modelId)
+  // The native engine refuses it too, but only once the request reaches it.
+  const coremlKey = coremlDiffusionModels.get(model)
+  if (request.lora !== undefined && coremlKey !== undefined) {
+    throw new PluginRequestValidationFailedError(
+      'diffusionStream',
+      `lora is not supported with a Core ML denoiser (modelConfig.${coremlKey}). ` +
+        `Load the model without ${coremlKey} to apply a LoRA.`
+    )
+  }
   const cancellable = model as typeof model & Pick<ImgStableDiffusion, 'cancel'>
   const logger = withRequestContext(getEngineLogger(), ctx)
 
@@ -44,32 +70,35 @@ export async function* diffusion(
   })
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
 
-  const init_image = request.init_image ? Buffer.from(request.init_image, 'base64') : undefined
+  const initImage = request.initImage ? Buffer.from(request.initImage, 'base64') : undefined
 
-  const init_images = request.init_images
-    ? request.init_images.map((b64) => Buffer.from(b64, 'base64'))
+  const initImages = request.initImages
+    ? request.initImages.map((b64) => Buffer.from(b64, 'base64'))
     : undefined
 
   try {
     const response = await model.run({
       prompt: request.prompt,
-      negative_prompt: request.negative_prompt,
+      negative_prompt: request.negativePrompt,
       width: request.width,
       height: request.height,
       steps: request.steps,
-      cfg_scale: request.cfg_scale,
-      img_cfg_scale: request.img_cfg_scale ?? -1,
+      cfg_scale: request.cfgScale,
+      img_cfg_scale: request.imgCfgScale ?? -1,
       guidance: request.guidance,
-      sampling_method: request.sampling_method,
+      sampling_method: request.samplingMethod,
       scheduler: request.scheduler,
+      custom_sigmas: request.customSigmas,
       seed: request.seed,
-      batch_count: request.batch_count,
-      vae_tiling: request.vae_tiling,
-      cache_preset: request.cache_preset,
-      init_image,
-      init_images,
-      increase_ref_index: request.increase_ref_index,
-      auto_resize_ref_image: request.auto_resize_ref_image,
+      batch_count: request.batchCount,
+      vae_tiling: request.vaeTiling,
+      vae_tile_size: request.vaeTileSize,
+      cache_preset: request.cachePreset,
+      init_image: initImage,
+      init_image_mode: request.initImageMode,
+      init_images: initImages,
+      increase_ref_index: request.increaseRefIndex,
+      auto_resize_ref_image: request.autoResizeRefImage,
       strength: request.strength,
       lora: request.lora,
       upscale: request.upscale === false ? undefined : request.upscale
@@ -117,7 +146,7 @@ export async function* diffusion(
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
 
     const responseWithStats = response as typeof response & ResponseWithStats
-    return { stats: responseWithStats.stats ?? undefined }
+    return { requestId: ctx.requestId, stats: responseWithStats.stats ?? undefined }
   } catch (error) {
     if (ctx.signal.aborted) {
       if (error instanceof InferenceCancelledError) throw error

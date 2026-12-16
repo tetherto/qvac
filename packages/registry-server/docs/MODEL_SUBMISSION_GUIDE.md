@@ -31,10 +31,11 @@ Supported identifiers come from the generated manifest at
 Validation does not require a sibling SDK directory. Unknown identifiers are
 rejected, even if they have the right spelling format.
 
-When adding an engine, run `npm run contract:export` in `packages/sdk` to regenerate
-both the SDK contract and the registry manifest from the same canonical definitions.
-`npm run contract:check` checks both artifacts for freshness. Manifest-only edits
-also trigger the required SDK checks in CI. Do not edit the manifest by hand.
+When adding an engine, run `npm run engine-manifest:write` in `packages/sdk` to write
+the registry manifest from the SDK's canonical definitions, and commit it.
+`npm run engine-manifest:check` in `packages/sdk` checks it is current, and runs
+in the SDK's CI checks. Manifest-only edits also trigger the required SDK checks
+in CI. Do not edit the manifest by hand.
 
 An addon package can implement several plugins. Classify each model by the plugin
 that loads it, rather than inferring its capability from the shared package.
@@ -88,7 +89,7 @@ The validation script enforces this for all new S3 entries. Legacy paths predati
 The staging registry syncs **automatically on merge to `main`**. No manual labels required.
 
 1. Submit PR targeting `main` with `models.prod.json` changes.
-2. Ensure validation passes (the `validate-json` job runs on PRs with the `verify` label).
+2. Ensure validation passes (the `validate-json` job runs on every non-draft PR that changes `models.prod.json`; fork PRs wait for `fork-ci` approval first).
 3. Once approved, merge to `main`. The `sync-staging` pipeline triggers automatically on push to `main` when `models.prod.json` is modified.
 
 How sync works:

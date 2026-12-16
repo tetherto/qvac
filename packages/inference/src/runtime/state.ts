@@ -1,5 +1,6 @@
 import fs from 'bare-fs'
 import path from 'bare-path'
+import os from 'bare-os'
 import { getQvacPath } from '@/utils/qvac-paths'
 import {
   CacheDirNotAbsoluteError,
@@ -32,6 +33,7 @@ const logger = getEngineLogger()
 
 const configRegistry: QvacConfig = {
   cacheDirectory: undefined,
+  appName: undefined,
   swarmRelays: undefined,
   loggerLevel: undefined,
   loggerConsoleOutput: undefined,
@@ -42,8 +44,7 @@ const configRegistry: QvacConfig = {
   registryDownloadMaxRetries: undefined,
   registryStreamTimeoutMs: undefined,
   fitStubBudgetMs: undefined,
-  deviceDefaults: undefined,
-  ragTurbovec: undefined
+  deviceDefaults: undefined
 }
 
 let configIsSet = false
@@ -71,7 +72,8 @@ export function setConfig(config: QvacConfig) {
     try {
       fs.mkdirSync(config.cacheDirectory, { recursive: true })
 
-      const testFile = path.join(config.cacheDirectory, '.qvac-test')
+      // Unique per process: processes starting together share the folder.
+      const testFile = path.join(config.cacheDirectory, `.qvac-test-${os.pid()}-${Date.now()}`)
       fs.writeFileSync(testFile, 'test')
       fs.unlinkSync(testFile)
     } catch (error) {
@@ -84,6 +86,11 @@ export function setConfig(config: QvacConfig) {
 
     configRegistry.cacheDirectory = config.cacheDirectory
     logger.info(`✅ Cache directory set to: ${config.cacheDirectory}`)
+  }
+
+  if (config.appName !== undefined && config.appName !== null) {
+    configRegistry.appName = config.appName
+    logger.info(`✅ App name set to: ${config.appName}`)
   }
 
   if (config.swarmRelays !== undefined && config.swarmRelays !== null) {
@@ -146,11 +153,9 @@ export function setConfig(config: QvacConfig) {
     logger.info(`✅ Device defaults configured: ${config.deviceDefaults.length} pattern(s)`)
   }
 
-  if (config.ragTurbovec !== undefined && config.ragTurbovec !== null) {
-    configRegistry.ragTurbovec = config.ragTurbovec
-    logger.info(
-      `✅ New RAG workspaces will use ${config.ragTurbovec ? 'TurboVec' : 'HyperDB'} (ragTurbovec: ${config.ragTurbovec})`
-    )
+  if (config.deadlines !== undefined && config.deadlines !== null) {
+    configRegistry.deadlines = config.deadlines
+    logger.info('✅ Request deadlines configured')
   }
 
   // Mark config as set - now it's immutable

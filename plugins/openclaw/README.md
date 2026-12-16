@@ -1,15 +1,16 @@
 # @qvac/openclaw-plugin
 
 Run [OpenClaw](https://openclaw.ai) against a **local, on-device** QVAC model.
-The plugin registers a `qvac` provider, exposes the shared QVAC model catalog,
-and starts `qvac serve --openai --no-default` itself when the provider is used.
-Requires `@qvac/cli` 0.17.0 or newer.
+The plugin registers a `qvac` provider, lists models from the shared QVAC model
+catalog, and starts `qvac serve --openai --no-default` itself when the provider
+is used.
+Requires `@qvac/cli` 0.23.0 or newer.
 
 ## Install
 
 ```bash
 npm install -g openclaw @qvac/openclaw-plugin @qvac/cli @qvac/sdk
-openclaw plugins install @qvac/openclaw-plugin --force --accept-capabilities
+openclaw plugins install npm:@qvac/openclaw-plugin --force --accept-capabilities
 openclaw plugins enable qvac --accept-capabilities
 openclaw config set plugins.allow '["qvac"]' --strict-json
 openclaw onboard --auth-choice provider-plugin:qvac
@@ -19,6 +20,9 @@ openclaw onboard --auth-choice provider-plugin:qvac
 > trust and capability consent, and plugin-contributed auth choices moved behind
 > a `provider-plugin:` prefix. On **openclaw < 2026.8.1** drop the two consent
 > flags and use the bare `--auth-choice qvac`.
+>
+> **OpenClaw 2026.11.5 resolves a bare package name on ClawHub only.** The
+> plugin is published to npm, so keep the `npm:` prefix on `plugins install`.
 
 `@qvac/sdk` must be available next to the `qvac` command so serve can resolve
 model constants from the catalog. Installing and enabling the plugin alone does
@@ -277,9 +281,10 @@ upgrade `@qvac/cli` to 0.16.0 or newer.
   managed `qvac serve --openai` process through a file SecretRef
 - Base URL: `http://qvac.invalid/v1` in config; each run uses the port reported
   by the plugin's own `qvac serve --openai --no-default`
-- Model catalog: the shared `@qvac/ai-sdk-provider` catalog ids, including
+- Model catalog: these ids from the shared `@qvac/ai-sdk-provider` catalog:
   `qwen3.5-0.8b`, `qwen3.5-2b`, `qwen3.5-4b`, `qwen3.5-9b`,
-  `qwen3.6-27b`, `qwen3.6-35b-a3b`, `gpt-oss-20b`, and `gemma4-31b`
+  `qwen3.6-27b`, `qwen3.6-35b-a3b`, `gpt-oss-20b`, and `gemma4-31b`. The
+  catalog's other ids are not available in OpenClaw
 
 ## Current Scope
 

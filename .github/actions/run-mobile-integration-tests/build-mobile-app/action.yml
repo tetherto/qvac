@@ -164,6 +164,10 @@ runs:
         fi
         echo "Pack file: $PACK_FILE ($(du -h "$PACK_FILE" | cut -f1))"
 
+    - name: Install locked Bare toolchain
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../../bare-toolchain/install.mjs"
+
     - name: Setup test framework dependencies
       shell: bash
       working-directory: ./test-framework
@@ -171,7 +175,13 @@ runs:
         echo "Setting up mobile test framework..."
         # react-native-bare-kit 0.16 no longer links the worklet's native
         # addons; "Link native addons" below does it with bare-link.
-        npm pkg set dependencies.react-native-bare-kit=^0.16.0 devDependencies.bare-link=^4.0.1
+        # The linker is installed separately from the repository lockfile.
+        npm pkg delete devDependencies.bare-link
+        npm pkg set dependencies.react-native-bare-kit=^0.16.0
+        # bare-type 1.5+ needs Bare >= 1.37 and fails to load on this app's
+        # runtime (CANNOT_LOAD: missing js_is_detachable_arraybuffer).
+        # bare-inspect and bare-assert pull it in with ^1.x.
+        npm pkg set overrides.bare-type=1.4.0
         npm install
 
     # A leftover tree from an earlier job on the same self-hosted runner must
@@ -185,7 +195,7 @@ runs:
     # prebuilds publishes only the bundle.
     - name: Download PR fabric prebuilds
       if: inputs.fabric-prebuild-run-id != ''
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
+      uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         name: fabric-prebuilds
         run-id: ${{ inputs.fabric-prebuild-run-id }}
@@ -243,13 +253,19 @@ runs:
       working-directory: ./test-framework
       env:
         PLATFORM: ${{ inputs.platform }}
+        BARE_LINK: ${{ github.action_path }}/../../../bare-toolchain/node_modules/.bin/bare-link
       run: |
         if [ "$PLATFORM" = "Android" ]; then
-          preset=android out=node_modules/react-native-bare-kit/android/src/main/addons
+          # The APK builds only arm64-v8a; arm64-only platform packages cannot
+          # provide the other Android ABIs.
+          targets=(--host android-arm64)
+          out=node_modules/react-native-bare-kit/android/src/main/addons
         else
-          preset=ios out=node_modules/react-native-bare-kit/ios/addons
+          targets=(--host ios-arm64 --host ios-arm64-simulator --host ios-x64-simulator --xcframework)
+          out=node_modules/react-native-bare-kit/ios/addons
         fi
-        npx --no-install bare-link --preset "$preset" --out "$out" backend/backend.cjs
+        "$BARE_LINK" --version backend/backend.cjs
+        "$BARE_LINK" "${targets[@]}" --out "$out" backend/backend.cjs
         echo "Linked addons in $out:"
         find "$out" -mindepth 1 -maxdepth 2 | sort
 
@@ -316,14 +332,14 @@ runs:
 
     - name: Set up JDK 17 (Android)
       if: inputs.platform == 'Android'
-      uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # 5.2.0
+      uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         java-version: 17
         distribution: temurin
 
     - name: Setup Android SDK
       if: inputs.platform == 'Android'
-      uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # 3.2.2
+      uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         # The action's default list still names the legacy `tools` package, which
         # sdkmanager no longer serves; the build only needs platform-tools.
@@ -382,16 +398,13 @@ runs:
       run: |
         echo "Available Xcode versions:"
         ls /Applications | grep Xcode || echo "No Xcode apps found"
-        if [ -d "/Applications/Xcode_16.1.app" ]; then
-          echo "Switching to Xcode 16.1..."
-          sudo xcode-select -s /Applications/Xcode_16.1.app
-        elif [ -d "/Applications/Xcode_16.1.0.app" ]; then
-          sudo xcode-select -s /Applications/Xcode_16.1.0.app
-        elif [ -d "/Applications/Xcode_16.2.app" ]; then
-          echo "WARN: 16.1 not found, falling back to 16.2"
-          sudo xcode-select -s /Applications/Xcode_16.2.app
+        # ibtool needs the iOS runtime matching the Xcode SDK. macos-15 only
+        # ships iOS 18.5+ runtimes, so older 16.x fails on the storyboard.
+        if [ -d "/Applications/Xcode_26.3.app" ]; then
+          echo "Switching to Xcode 26.3..."
+          sudo xcode-select -s /Applications/Xcode_26.3.app
         else
-          echo "ERROR: No suitable Xcode (need >= 16.1)"
+          echo "ERROR: Xcode 26.3 not found"
           exit 1
         fi
         xcodebuild -version

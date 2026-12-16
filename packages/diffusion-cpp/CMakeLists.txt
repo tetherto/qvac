@@ -19,17 +19,6 @@ if(SD_OPENCL)
   list(APPEND VCPKG_MANIFEST_FEATURES "opencl")
 endif()
 
-# CUDA is opt-in through SD_CUDA; Linux release prebuilds enable it in CI.
-# Ordinary source, unit-test, coverage and fuzz builds need no CUDA toolkit.
-# Vulkan and Metal use the registry ports' platform-specific defaults.
-#
-# GGML_BACKEND_DL is ON on Android and desktop Linux (set in the ggml
-# portfile), mirroring qvac-fabric: GPU backends are dlopen'd MODULE .so files
-# shipped next to the addon, so the .bare itself never links
-# libvulkan/libOpenCL and loads on hosts without a graphics stack (QVAC-23767).
-# Windows CUDA source builds also use runtime-loaded GPU modules; other
-# Windows builds and macOS/iOS (Metal) keep static GPU backends.
-
 find_package(cmake-bare REQUIRED PATHS node_modules/cmake-bare)
 find_package(cmake-vcpkg REQUIRED PATHS node_modules/cmake-vcpkg)
 
@@ -37,10 +26,10 @@ set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/../../vcpkg-overlays/tri
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../vcpkg-overlays/toolchains/export-bare-make-env.cmake")
 
 project(inference-addon-sd C CXX)
+qvac_use_windows_shared_crt()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_compile_options(-stdlib=libc++)
-  add_link_options(-stdlib=libc++ -static-libstdc++)
 endif()
 
 find_path(VCPKG_INSTALLED_PATH share/lint-cpp/.clang-format REQUIRED)
@@ -57,12 +46,12 @@ find_path(QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS "inference-addon-cpp/JsInter
 # parse/transform drivers keep full ASan + LSan.
 qvac_addon_fuzz_only_return()
 
-# stable-diffusion.cpp – uses the CMake config installed by the registry port
-find_package(stable-diffusion-cpp CONFIG REQUIRED)
-
-# ggml is installed alongside stable-diffusion.cpp as separate static libs.
-# stable-diffusion.a references ggml symbols externally, so we must link them.
-find_package(ggml CONFIG REQUIRED)
+qvac_addon_use_fabric()
+include(cmake/FabricDiffusion.cmake)
+qvac_addon_diffusion_engine()
+qvac_fabric_write_port_header(
+  "${CMAKE_CURRENT_BINARY_DIR}/diffusion-fabric-port.h"
+  QVAC_DIFFUSION_FABRIC_PORT "${QVAC_FABRIC_PORT_VERSION}")
 
 find_path(STB_IMAGE_WRITE_INCLUDE_DIR "stb_image_write.h" REQUIRED)
 
@@ -70,16 +59,8 @@ if(WIN32)
   add_definitions(-DNOMINMAX -DWIN32_LEAN_AND_MEAN -DNOGDI)
 endif()
 
-# The module is named after the platform package that ships it,
-# qvac__diffusion-cpp-<suffix> (every iOS host shares `ios`), so that package
-# is an ordinary addon: require.addon(), bare-pack and bare-link all find
-# prebuilds/<host>/qvac__diffusion-cpp-<suffix>.bare there. cmake-bare installs
-# the dynamically loadable ggml backends to <host>/<module name>, the directory
-# the addon looks in next to itself (see ModuleBackendsDir.hpp); bare-link
-# flattens them next to the module in a mobile app instead. Keep the suffix in
-# sync with "#host-addon" in package.json and SLICE_DEFINITIONS in
-# scripts/ci/slice-platform-packages.mjs.
 bare_target(bare_target_value)
+qvac_install_windows_runtime("${bare_target_value}")
 if(bare_target_value MATCHES "^ios-")
   set(module_name "qvac__diffusion-cpp-ios")
 else()
@@ -87,39 +68,9 @@ else()
 endif()
 message("Building inference-addon-sd module '${module_name}'")
 
-# With GGML_BACKEND_DL, install GPU backend modules alongside the addon
-# on Android, Linux, and Windows CUDA source builds. CPU
-# backends are statically linked (GGML_CPU_STATIC) and excluded from this
-# loop.
-set(BACKEND_DL_EXPORTS "")
-if(GGML_BACKEND_DL AND (ANDROID OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
-  foreach(_backend ${GGML_AVAILABLE_BACKENDS})
-    if("${_backend}" MATCHES "^ggml-cpu")
-      continue()
-    endif()
-    if(TARGET ggml::${_backend})
-      list(APPEND BACKEND_DL_EXPORTS INSTALL TARGET ggml::${_backend})
-      continue()
-    endif()
-    # qvac ggml ports prefix backend module filenames (e.g.
-    # libqvac-ggml-vulkan.so / libqvac-diffusion-ggml-vulkan.so); the ggml
-    # portfile installs them under vcpkg's lib/ or bin/.
-    find_library(_${_backend}_LIB NAMES
-      "qvac-diffusion-${_backend}"
-      "${_backend}"
-      PATHS
-        "${VCPKG_INSTALLED_PATH}/bin"
-        "${VCPKG_INSTALLED_PATH}/lib"
-      REQUIRED)
-    add_library(ggml::${_backend} SHARED IMPORTED)
-    set_target_properties(ggml::${_backend} PROPERTIES
-      IMPORTED_LOCATION "${_${_backend}_LIB}"
-      IMPORTED_NO_SONAME TRUE)
-    list(APPEND BACKEND_DL_EXPORTS INSTALL TARGET ggml::${_backend})
-  endforeach()
-endif()
+add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS)
+qvac_addon_link_fabric(${inference-addon-sd} ${qvac_fabric_target})
 
-add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPORTS})
   set(ADDON_SOURCES
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/handlers/SdCtxHandlers.cpp
@@ -131,6 +82,7 @@ add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPO
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/SdModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/WorldSessionModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/utils/BackendLoader.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/utils/PerformanceProfiles.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/utils/EsrganUpscaler.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/utils/ImageCodec.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/utils/AviWriter.cpp
@@ -153,6 +105,7 @@ add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPO
       ${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}
       ${STB_IMAGE_WRITE_INCLUDE_DIR}
       ${PROJECT_SOURCE_DIR}/addon/src
+      ${CMAKE_CURRENT_BINARY_DIR}
   )
 
   target_link_libraries(
@@ -161,21 +114,7 @@ add_bare_module(inference-addon-sd NAME ${module_name} EXPORTS ${BACKEND_DL_EXPO
       stable-diffusion::stable-diffusion
   )
 
-  # ggml's exported cmake config does not propagate its CUDA runtime
-  # dependencies; without an explicit link the shared .bare module builds with
-  # __cudaRegisterFatBinary et al. unresolved (shared links tolerate undefined
-  # symbols) and fails only at dlopen. Link the toolkit runtime directly.
-  # Under GGML_BACKEND_DL the rationale inverts: ggml-cuda is a dlopen'd
-  # MODULE that carries its own CUDA deps, and linking the toolkit here would
-  # put hard DT_NEEDED libcudart/libcublas/libcublasLt entries back on the
-  # .bare — the exact load-time abort class this DL layout removes (gh#3853).
-  if(SD_CUDA AND NOT GGML_BACKEND_DL)
-    find_package(CUDAToolkit REQUIRED)
-    target_link_libraries(${inference-addon-sd} PRIVATE CUDA::cudart CUDA::cublas CUDA::cublasLt)
-  endif()
-
 target_compile_features(${inference-addon-sd} PRIVATE cxx_std_20)
-target_compile_definitions(${inference-addon-sd} PUBLIC JS_LOGGER)
 target_compile_definitions(${inference-addon-sd} PRIVATE
   QVAC_ADDON_MODULE_NAME="${module_name}")
 
@@ -208,10 +147,6 @@ if(WIN32)
   endif()
 endif()
 
-if(GGML_BACKEND_DL)
-  target_compile_definitions(${inference-addon-sd} PRIVATE GGML_BACKEND_DL)
-endif()
-
 if(BUILD_TESTING)
   find_package(GTest CONFIG REQUIRED)
   include(GoogleTest)
@@ -221,14 +156,6 @@ if(BUILD_TESTING)
   add_subdirectory(test/unit)
 endif()
 
-# Symbol-export hygiene: hide this addon's statically linked ggml /
-# stable-diffusion symbols so they cannot interpose on another ggml addon
-# loaded into the same process (see
-# .github/actions/verify-prebuild-symbols/verify-prebuild-symbols.mjs). Matches
-# every other ggml addon, which all rely on --exclude-libs,ALL alone;
-# diffusion-cpp previously shipped nothing.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_link_options(${inference-addon-sd}_module PRIVATE -Wl,--exclude-libs,ALL)
-endif()
+qvac_addon_finalize(${inference-addon-sd})
 
 qvac_addon_add_fuzz_subdirectory()

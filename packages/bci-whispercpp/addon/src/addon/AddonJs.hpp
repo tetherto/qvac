@@ -136,6 +136,7 @@ struct FitDevice {
 struct FitResult {
   std::string status;
   std::vector<FitDevice> devices;
+  std::optional<std::string> reason;
 };
 
 // The PCI bus ID when the backend reports one, so the same GPU matches across
@@ -184,10 +185,11 @@ inline FitDevice fitDevice(
 // request or model file the fitter refuses rejects as an invalid argument, and
 // any other failure as an internal one.
 inline FitResult unsizedOrThrow(const std::string& reason) {
-  if (reason == "measurement-failed" ||
+  if (reason == "coreml-memory-estimate-unavailable" ||
+      reason == "measurement-failed" ||
       reason == "memory-capacity-unavailable" ||
       reason == "backend-memory-unavailable") {
-    return FitResult{"unknown", {}};
+    return FitResult{"unknown", {}, reason};
   }
   const bool invalid = reason == "invalid-arguments" ||
                        reason == "model-unreadable" ||
@@ -345,6 +347,9 @@ inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
   }
   result.setProperty(env, "devices", devices);
   result.setProperty(env, "stats", js::Object::create(env));
+  if (fit.reason.has_value()) {
+    result.setProperty(env, "reason", js::String::create(env, *fit.reason));
+  }
   return result;
 }
 
@@ -358,9 +363,7 @@ inline FitResult runFit(const FitRequest& request) {
 
   // whisper_fit_params reads ggml's global device registry and loads nothing
   // itself, so whatever is registered here is its whole view of the machine.
-#if defined(__ANDROID__) || defined(__linux__)
   ensureBackendsLoaded(request.backendsDir);
-#endif
 
   whisper_fit_options options = whisper_fit_default_options();
   options.model_path = request.modelPath.c_str();

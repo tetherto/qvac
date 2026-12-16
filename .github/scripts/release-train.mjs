@@ -3,20 +3,20 @@
 //   release-train.mjs resolve <ref> <base-sha> <head-sha> [--check-npm]
 //   release-train.mjs slugs <train>
 //   release-train.mjs projects <train>
-//   release-train.mjs from-npm <train>
 //   release-train.mjs published-commit <release-train-<train>-x.y.z>
 //   release-train.mjs exclude <train>
 //   release-train.mjs linked <train>
 //   release-train.mjs pack <train> <dest-dir>
 //   release-train.mjs stage <package-dir> <tarball-dir>
-//   release-train.mjs publish <moved-json> [--dry-run]
+//   release-train.mjs publish <moved-json> <tarball-dir> [--dry-run]
 //   release-train.mjs wait <moved-json> <published-json> <tarball-dir>
 //   release-train.mjs tag <moved-json> [--push]
 //
 // resolve prints the train and the packages whose version moved between the two
 // commits; publish, wait and tag take that list. Inside a workflow the results
-// go to GITHUB_OUTPUT. exclude takes the train's fromNpm packages out of
-// pnpm-workspace.yaml, for the release commit.
+// go to GITHUB_OUTPUT. exclude takes every workspace package the train depends
+// on outside itself out of pnpm-workspace.yaml, for the release commit, and
+// linked fails if the install still links one.
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -30,6 +30,7 @@ import {
   linkedOutsideTrain,
   loadTrain,
   movedProjects,
+  outsideTrain,
   parseBranch,
   parseLsRemote,
   parseNpmView,
@@ -37,10 +38,12 @@ import {
   publishedCommit,
   publishedElsewhere,
   readRepoJson,
+  repackMismatches,
   repoRoot,
   shasumMismatches,
   slugOf,
   stageManifest,
+  workspaceDirs,
 } from './lib/release-train.mjs'
 
 const CATALOG = '.github/release-trains.json'
@@ -95,6 +98,32 @@ function fail (errors) {
 
 function train (name) {
   return loadTrain(name, readRepoJson(CATALOG), readRepoJson('nx.json'))
+}
+
+// The packages the train installs from npm, read from the files on disk.
+function outsideOnDisk (resolved) {
+  const workspace = readFileSync(join(repoRoot, WORKSPACE), 'utf8')
+  const subdirs = (parent) => {
+    const path = join(repoRoot, parent)
+    return existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : []
+  }
+  const manifest = (dir) => {
+    const path = join(repoRoot, dir, 'package.json')
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null
+  }
+  return outsideTrain(resolved.projects, workspaceDirs(workspace, subdirs).map((dir) => ({ dir, manifest: manifest(dir) })))
+}
+
+// The same, read from a commit.
+function outsideAt (resolved, sha) {
+  const workspace = gitShow(sha, WORKSPACE) ?? ''
+  const subdirs = (parent) => capture('git', ['ls-tree', '-d', '--name-only', sha, `${parent}/`])
+    .split('\n').filter(Boolean).map((path) => path.slice(parent.length + 1))
+  const manifest = (dir) => {
+    const text = gitShow(sha, `${dir}/package.json`)
+    return text && JSON.parse(text)
+  }
+  return outsideTrain(resolved.projects, workspaceDirs(workspace, subdirs).map((dir) => ({ dir, manifest: manifest(dir) })))
 }
 
 function projectRoots (names) {
@@ -154,7 +183,7 @@ function resolveTrain ([ref, base, headRef], options) {
       versionPlans: capture('git', ['ls-tree', '-r', '--name-only', head, '--', '.nx/version-plans']).split('\n').filter(Boolean),
       manifests: Object.fromEntries(projects.map((project) => [project.name, manifestAt(head, project)])),
       workspace: gitShow(head, WORKSPACE) ?? '',
-      fromNpm: resolved.fromNpm.map((dir) => ({ dir, name: manifestAt(head, { dir })?.name ?? null })),
+      outside: outsideAt(resolved, head),
     })
     if (options['check-npm']) {
       for (const project of moved) {
@@ -191,47 +220,55 @@ function printProjects ([name]) {
   console.log(train(name).projects.join(','))
 }
 
-function printFromNpm ([name]) {
-  console.log(JSON.stringify(train(name).fromNpm))
-}
-
 function printPublishedCommit ([ref]) {
   const branch = parseBranch(ref ?? '')
   if (!branch) fail([`usage: published-commit <release-train-<train>-x.y.z>; got '${ref}'`])
   console.log(publishedCommit(train(branch.train), branch.version, (name, version) => npmView(`${name}@${version}`, 'gitHead')))
 }
 
-function excludeFromNpm ([name]) {
+function excludeOutside ([name]) {
   const path = join(repoRoot, WORKSPACE)
   const before = readFileSync(path, 'utf8')
-  const after = excludeFromWorkspace(before, train(name).fromNpm)
+  const dirs = outsideOnDisk(train(name)).map((pkg) => pkg.dir)
+  const after = excludeFromWorkspace(before, dirs)
   if (after === before) {
-    console.log(`${WORKSPACE} already leaves out every fromNpm package of the '${name}' train`)
+    console.log(`${WORKSPACE} already leaves out every package the '${name}' train installs from npm`)
     return
   }
   writeFileSync(path, after)
-  console.log(`${WORKSPACE}: left out ${train(name).fromNpm.join(', ')}. Run \`pnpm install --lockfile-only\` next.`)
+  console.log(`${WORKSPACE}: left out ${dirs.join(', ')}. Run \`pnpm install --lockfile-only\` next.`)
 }
 
 function checkLinked ([name]) {
   const resolved = train(name)
-  const list = (filter, depth) => JSON.parse(capture('pnpm', ['--filter', filter, 'list', '--depth', depth, '--json']))[0]
   const deps = linkedOutsideTrain(resolved.projects, (project) => {
-    const entry = list(project, '0')
-    return ['dependencies', 'optionalDependencies', 'peerDependencies'].flatMap((field) =>
+    const entry = JSON.parse(capture('pnpm', ['--filter', project, 'list', '--depth', '0', '--json']))[0]
+    return ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap((field) =>
       Object.entries(entry?.[field] ?? {}).map(([dep, resolution]) => ({ name: dep, version: resolution.version ?? '' })))
   })
-  const errors = []
-  for (const dep of deps) {
-    const { version } = list(dep.name, '-1')
-    if (isPublished(dep.name, version)) {
-      console.log(`${dep.name}@${version} is on npm (linked by ${dep.dependents.join(', ')})`)
-    } else {
-      errors.push(`${dep.name}@${version} is linked from the workspace but not on npm. ` +
-        `${dep.dependents.join(', ')} would build against code no consumer can install. Release it first, or lower the range.`)
-    }
+  if (deps.length) {
+    fail(deps.map((dep) => `${dep.name} is linked from the workspace for ${dep.dependents.join(', ')}; ` +
+      `the '${name}' train installs it from npm. Run \`node .github/scripts/release-train.mjs exclude ${name}\` ` +
+      'and `pnpm install --lockfile-only`, and commit both files'))
   }
-  if (errors.length) fail(errors)
+  console.log(`The '${name}' train links no package outside itself`)
+}
+
+// Packs one project's tarball into `out` and returns its file name. The same
+// call builds the tarballs the checks install and re-packs before publishing,
+// so the two can be compared byte for byte.
+function packProject (dir, out, head) {
+  const dist = join(repoRoot, dir, 'dist')
+  if (!existsSync(dist) || !readdirSync(dist).length) throw new Error(`${dir}/dist is empty; build it first`)
+  const before = new Set(readdirSync(out))
+  const restore = stampGitHead(dir, head)
+  try {
+    capture('pnpm', ['pack', '--pack-destination', out], { cwd: join(repoRoot, dir), env: { ...process.env, PNPM_CONFIG_IGNORE_SCRIPTS: 'true' } })
+  } finally {
+    restore()
+  }
+  const [file] = readdirSync(out).filter((entry) => !before.has(entry))
+  return file
 }
 
 function packTrain ([name, dest]) {
@@ -243,21 +280,26 @@ function packTrain ([name, dest]) {
   mkdirSync(out, { recursive: true })
   const index = {}
   for (const project of resolved.projects) {
-    const dir = roots[project]
-    const dist = join(repoRoot, dir, 'dist')
-    if (!existsSync(dist) || !readdirSync(dist).length) throw new Error(`${dir}/dist is empty; build it first`)
-    const before = new Set(readdirSync(out))
-    const restore = stampGitHead(dir, head)
-    try {
-      capture('pnpm', ['pack', '--pack-destination', out], { cwd: join(repoRoot, dir), env: { ...process.env, PNPM_CONFIG_IGNORE_SCRIPTS: 'true' } })
-    } finally {
-      restore()
-    }
-    const [file] = readdirSync(out).filter((entry) => !before.has(entry))
+    const file = packProject(roots[project], out, head)
     index[project] = file
     console.log(`packed ${project} as ${file} (sha1 ${sha1(join(out, file))})`)
   }
   writeFileSync(join(out, TARBALL_INDEX), JSON.stringify(index, null, 2) + '\n')
+}
+
+// What this job would publish, packed again and compared with the tarballs
+// the checks ran on. A dist that did not reach this job, or reached it under
+// another path, packs to other bytes and stops here, before npm has anything.
+function unlikeBuilt (projects, tarballDir, head) {
+  const index = JSON.parse(readFileSync(join(tarballDir, TARBALL_INDEX), 'utf8'))
+  const out = mkdtempSync(join(tmpdir(), 'train-repack-'))
+  try {
+    return repackMismatches(projects,
+      (project) => sha1(join(out, packProject(project.dir, out, head))),
+      (project) => sha1(join(tarballDir, index[project.name])))
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
 }
 
 function stagePackage ([dir, tarballDir]) {
@@ -269,7 +311,8 @@ function stagePackage ([dir, tarballDir]) {
   console.log(`${path}: ${Object.keys(tarballs).join(', ')} resolve from ${resolve(tarballDir)}`)
 }
 
-function publishTrain ([movedJson], options) {
+function publishTrain ([movedJson, tarballDir], options) {
+  if (!tarballDir) fail(['usage: publish <moved-json> <tarball-dir> [--dry-run]'])
   const moved = JSON.parse(movedJson ?? '[]')
   const head = capture('git', ['rev-parse', 'HEAD']).trim()
   // A re-run of failed jobs does not resolve the train again, so a version
@@ -295,6 +338,9 @@ function publishTrain ([movedJson], options) {
     setOutputs({ published: '[]' })
     return
   }
+
+  const unlike = unlikeBuilt(pending, resolve(tarballDir), head)
+  if (unlike.length) fail(unlike)
 
   const restores = pending.map((project) => stampGitHead(project.dir, head))
   try {
@@ -383,9 +429,8 @@ const commands = {
   resolve: resolveTrain,
   slugs: printSlugs,
   projects: printProjects,
-  'from-npm': printFromNpm,
   'published-commit': printPublishedCommit,
-  exclude: excludeFromNpm,
+  exclude: excludeOutside,
   linked: checkLinked,
   pack: packTrain,
   stage: stagePackage,

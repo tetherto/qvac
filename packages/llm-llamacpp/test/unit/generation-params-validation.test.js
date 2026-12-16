@@ -182,3 +182,154 @@ test('parallel_tool_calls must be a boolean', async (t) => {
   })
   t.is(ok.addon.runJob.lastArgs[0][0].generationParams.parallel_tool_calls, false)
 })
+
+test('named reasoning effort is validated and forwarded with a token budget', async (t) => {
+  const model = createModel()
+  const prompt = [{ role: 'user', content: 'a' }]
+  for (const reasoningEffort of ['', 'none', 'med', 3]) {
+    await t.exception.all(
+      () => model.run(prompt, { generationParams: { reasoning_effort: reasoningEffort } }),
+      /reasoning_effort must be one of/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0)
+
+  await model.run(prompt, { generationParams: { reasoning_effort: 'low', reasoning_budget: 128 } })
+  const params = model.addon.runJob.lastArgs[0][0].generationParams
+  t.is(params.reasoning_effort, 'low')
+  t.is(params.reasoning_budget, 128)
+})
+
+test('top_logprobs must be an integer from 1 to 50', async (t) => {
+  const model = createModel()
+  const prompt = [{ role: 'user', content: 'a' }]
+  for (const topLogprobs of [0, 51, 1.5, -1, '5', NaN]) {
+    await t.exception.all(
+      () => model.run(prompt, { generationParams: { top_logprobs: topLogprobs } }),
+      /top_logprobs must be an integer from 1 to 50/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  for (const topLogprobs of [1, 50]) {
+    await model.run(prompt, { generationParams: { top_logprobs: topLogprobs } })
+    t.is(model.addon.runJob.lastArgs[0][0].generationParams.top_logprobs, topLogprobs)
+  }
+})
+
+test('top_logprobs is refused in a batch run', async (t) => {
+  const model = createModel()
+  await t.exception.all(
+    () =>
+      model.run([
+        {
+          prompt: [{ role: 'user', content: 'a' }],
+          runOptions: { generationParams: { top_logprobs: 3 } }
+        }
+      ]),
+    /top_logprobs is not supported in a batch run/
+  )
+  t.is(model.addon.runJob.called, false)
+})
+
+test('an inherited top_logprobs does not refuse a batch run', async (t) => {
+  const model = createModel()
+  const generationParams = Object.create({ top_logprobs: 3 })
+  generationParams.temp = 0
+  await model.run([{ prompt: [{ role: 'user', content: 'a' }], runOptions: { generationParams } }])
+  t.is(model.addon.runJob.callCount, 1, 'the batch is admitted, as a single run would be')
+  // A batch item carries its params on its last (text) message.
+  const forwarded = model.addon.runJob.lastArgs[0][0].messages.at(-1).generationParams
+  t.is(forwarded.top_logprobs, undefined, 'the inherited value never reaches the addon')
+  t.is(forwarded.temp, 0)
+})
+
+test('continue_final_message must be a boolean and needs a final assistant message', async (t) => {
+  const model = createModel()
+  const user = { role: 'user', content: 'Which agent?' }
+  const assistant = { role: 'assistant', content: '{"agent": "' }
+  const tool = { type: 'function', name: 'lookup', parameters: { type: 'object' } }
+
+  await t.exception.all(
+    () => model.run([user, assistant], { generationParams: { continue_final_message: 'true' } }),
+    /continue_final_message must be a boolean/
+  )
+  await t.exception.all(
+    () => model.run([user], { generationParams: { continue_final_message: true } }),
+    /requires the last message to be an assistant message/
+  )
+  await t.exception.all(
+    () => model.run([assistant, user], { generationParams: { continue_final_message: true } }),
+    /requires the last message to be an assistant message/
+  )
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run([user, assistant, tool], { generationParams: { continue_final_message: true } })
+  t.is(model.addon.runJob.lastArgs[0][0].generationParams.continue_final_message, true)
+  await model.run([user], { generationParams: { continue_final_message: false } })
+  t.is(model.addon.runJob.callCount, 2)
+})
+
+test('continue_final_message refuses a message with tool_calls or empty content', async (t) => {
+  const model = createModel()
+  const user = { role: 'user', content: 'Which agent?' }
+  const continueParams = { generationParams: { continue_final_message: true } }
+
+  await t.exception.all(
+    () =>
+      model.run(
+        [user, { role: 'assistant', content: '', tool_calls: [{ name: 'lookup', arguments: {} }] }],
+        continueParams
+      ),
+    /cannot continue a message with tool_calls/
+  )
+  for (const content of ['', [], [{ type: 'text', text: '' }]]) {
+    await t.exception.all(
+      () => model.run([user, { role: 'assistant', content }], continueParams),
+      /cannot continue a message with empty content/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run(
+    [user, { role: 'assistant', content: '{"agent": "', tool_calls: [] }],
+    continueParams
+  )
+  await model.run(
+    [user, { role: 'assistant', content: [{ type: 'text', text: '{"agent": "' }] }],
+    continueParams
+  )
+  t.is(model.addon.runJob.callCount, 2)
+})
+
+test('continue_final_message is refused with an output grammar or a demanded tool call', async (t) => {
+  const model = createModel()
+  const prompt = [
+    { role: 'user', content: 'Which agent?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ]
+  const tool = { type: 'function', name: 'lookup', parameters: { type: 'object' } }
+  for (const constraint of [
+    { json_schema: { type: 'object' } },
+    { grammar: 'root ::= "a"' },
+    { tool_choice: 'required' },
+    { tool_choice: 'lookup' }
+  ]) {
+    await t.exception.all(
+      () =>
+        model.run([...prompt, tool], {
+          generationParams: { continue_final_message: true, ...constraint }
+        }),
+      /continue_final_message cannot be combined with generationParams.grammar/
+    )
+  }
+  t.is(model.addon.runJob.callCount, 0, 'it must not reach native admission')
+
+  await model.run(prompt, {
+    generationParams: { continue_final_message: false, json_schema: { type: 'object' } }
+  })
+  await model.run([...prompt, tool], {
+    generationParams: { continue_final_message: true, tool_choice: 'auto' }
+  })
+  t.is(model.addon.runJob.callCount, 2)
+})

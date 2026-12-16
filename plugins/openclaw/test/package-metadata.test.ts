@@ -25,6 +25,7 @@ interface PluginManifest {
           readonly input?: readonly string[]
           readonly compat?: {
             readonly requiresStringContent?: boolean
+            readonly supportsPromptCacheKey?: boolean
           }
         }[]
       }
@@ -85,8 +86,8 @@ test('package entrypoint exports the plugin and serve config helpers', () => {
     preload: true,
     default: true,
     config: {
-      ctx_size: 32768,
-      reasoning_budget: -1,
+      ctxSize: 32768,
+      reasoningBudget: -1,
       tools: true
     }
   })
@@ -129,14 +130,14 @@ test('openclaw.plugin.json declares static QVAC model catalog rows', () => {
   assert.deepEqual(
     manifest.modelCatalog?.providers?.qvac?.models?.map((model) => model.compat),
     [
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true },
-      { requiresStringContent: true }
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true },
+      { requiresStringContent: true, supportsPromptCacheKey: true }
     ]
   )
   assert.equal(Object.hasOwn(manifest.configSchema?.properties ?? {}, 'configPath'), false)

@@ -1,4 +1,5 @@
 import {
+  errorResponseSchema,
   transcribeResponseSchema,
   transcribeStreamResponseSchema,
   type TranscribeRequest,
@@ -19,6 +20,7 @@ import {
 import { stream, duplex, type DuplexReadable } from '@/client/rpc/rpc-client'
 import { getClientLogger } from '@/logging'
 import { TranscriptionFailedError } from '@/utils/errors-client'
+import { reconstructError } from '@/client/rpc/rpc-error'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 
@@ -58,7 +60,9 @@ function buildTranscribeRequest(
  * @param params.prompt - Optional initial prompt to guide the transcription
  * @param params.metadata - When true, resolves to an array of transcript
  *                          segments (`{ text, startMs, endMs, append, id }`,
- *                          plus `isEndOfTurn` and `startsWord` on parakeet)
+ *                          plus `isEndOfTurn` and `startsWord` on parakeet, and
+ *                          `language`, `noSpeechProb`, `speakerTurnNext` and
+ *                          `tokens` on whisper when the engine reports them)
  *                          instead of joined text.
  * @param options - Optional RPC options including per-call profiling
  * @returns A promise (decorated with `requestId`) resolving to the
@@ -96,7 +100,7 @@ export function createTranscribeCall(
 ): TranscribeCall<string | TranscribeSegment[]> {
   // Client-generated id surfaced synchronously on the returned promise
   // — same shape as `loadModel` / `downloadAsset` / `completion`. The
-  // CLI cancel bridge in `qvac serve` binds `req.on('close')` to
+  // cancel bridge in `qvac-sdk serve` binds `req.on('close')` to
   // `cancel({ requestId })` immediately after the call returns so a
   // client disconnect aborts the in-flight transcription.
   const requestId = generateClientRequestId()
@@ -193,7 +197,9 @@ export function transcribeStream(
  * @param params.prompt - Optional initial prompt to guide transcription
  * @param params.metadata - When true, the session yields transcript segment
  *                          objects (`{ text, startMs, endMs, append, id }`,
- *                          plus `isEndOfTurn` and `startsWord` on parakeet)
+ *                          plus `isEndOfTurn` and `startsWord` on parakeet, and
+ *                          `language`, `noSpeechProb`, `speakerTurnNext` and
+ *                          `tokens` on whisper when the engine reports them)
  *                          instead of plain text.
  * @param options - Optional RPC options including per-call profiling.
  * @returns A session object: call `write(audioChunk)` with a `Uint8Array`
@@ -515,6 +521,11 @@ function parseResponseLine(line: string): TranscribeStreamResponse | null {
 
   const obj = parsed as Record<string, unknown>
   if (obj['type'] === 'error') {
+    // The worker's error rides along as `cause` so its code survives.
+    const frame = errorResponseSchema.safeParse(parsed)
+    if (frame.success) {
+      throw new TranscriptionFailedError(frame.data.message, reconstructError(frame.data))
+    }
     throw new TranscriptionFailedError((obj['message'] as string) ?? 'Unknown server error')
   }
 
@@ -585,6 +596,8 @@ export function processLineConversation(
           speaking: response.vad.speaking,
           probability: response.vad.probability,
           ...(response.vad.source && { source: response.vad.source }),
+          ...(response.vad.timestamp !== undefined && { timestamp: response.vad.timestamp }),
+          ...(response.vad.chunkIndex !== undefined && { chunkIndex: response.vad.chunkIndex }),
           ...(response.vad.speakerId !== undefined && { speakerId: response.vad.speakerId })
         }
       }
@@ -596,9 +609,13 @@ export function processLineConversation(
             silenceDurationMs: response.endOfTurn.silenceDurationMs
           }
         }
+        const { timestamp, chunkIndex, confidence } = response.endOfTurn
         return {
           type: 'endOfTurn',
-          source: 'parakeet'
+          source: 'parakeet',
+          ...(timestamp !== undefined && { timestamp }),
+          ...(chunkIndex !== undefined && { chunkIndex }),
+          ...(confidence !== undefined && { confidence })
         }
       }
       if (wantsMetadata) {

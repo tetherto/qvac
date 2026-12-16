@@ -1,326 +1,291 @@
 # QVAC SDK Architecture
 
-Author(s): [Yuri Samarin](https://github.com/yuranich) - QVAC Team
+[Yuri Samarin](https://github.com/yuranich) · QVAC Team
 
-Last Update: Sep 7, 2026
-
-Related Documents & Links
+Last updated December 10, 2026
 
 - [C4 Model Reference](https://c4model.com/)
-- [Agent Integrations](./AGENT-INTEGRATIONS.md) - AI SDK provider, OpenCode plugin, CLI serve, models.dev, layer ownership, and release workflow
+- [Agent Integrations](./AGENT-INTEGRATIONS.md)
+- [Architecture Principles](./PRINCIPLES.md)
 
----
+## Product Executive Summary
 
-# Product Executive Summary
+QVAC SDK runs models and works with vector indexes on the device. The same inference engine serves two entry points.
 
-QVAC SDK is a local-first AI platform for JavaScript, Bare, and Python applications. The architecture is split by responsibility:
+- **Worker-backed.** `@qvac/sdk` hosts the worker for TypeScript applications. `tetherto-qvac-sdk`, the Kotlin SDK, and the Swift SDK provide typed clients for the same worker contract. A bare-stow harness starts the Bare worker and gives the client an IPC stream. The worker owns the engine and its native addons.
+- **Direct Bare.** A Bare application imports `@qvac/inference`, registers its plugins, and calls the engine in its own process.
 
-- **`@qvac/inference`** is the engine: dispatch, plugins, models, P2P, RAG, schemas, and request lifecycle. Direct Bare apps import this package and call it in process.
-- **`@qvac/sdk`** is the TypeScript host for Node.js, Bun, Electron, Expo/React Native, and Pear. It owns the client, worker shell, RPC, bundling, and the default all-plugin distribution. The worker runs `@qvac/inference` inside Bare and re-exports the engine public API.
-- **`tetherto-qvac-sdk`** is the generated Python client. It uses the same worker RPC contract as TypeScript.
+The process that starts a runtime, by either path, is its owner. Other processes of the same user can share that runtime: the owner mints a session token, and a caller process connects with it over a local socket and gets one session, limited to the grant the owner chose. A caller runs no engine of its own.
 
-`@qvac/bare-sdk` is deprecated. Bare consumers use `@qvac/inference`.
+The engine owns request dispatch, caller sessions, loaded models, artifact resolution, and vector indexes. It loads model files from a local path or a cache populated through HTTP, the QVAC Model Registry, or Hyperdrive. An application can also opt in to GGML RPC devices for supported model loads.
 
-The core execution model is the same across packages:
-
-- Plugins implement `QvacPlugin`, provide Zod schemas, create model instances, and expose unary, server-streaming, or duplex handlers.
-- Host clients either call the engine in process or send the same request envelope to a Bare worker over the platform transport.
-- Models load and execute in the local engine. The runtime model registry contains local model instances only.
-- Model distribution uses HTTP, the QVAC Model Registry, Hyperdrive, or local filesystem paths.
-
----
-
-# System Context Diagram
+## System Context Diagram
 
 ![System Context Diagram](puml/images/01-system-context.png)
 
 [PlantUML source](puml/01-system-context.puml)
 
-*Key - Blue: system in scope; grey: external systems; arrows: intent [transport]. Registry catalog and model bytes use Holepunch (Hyperswarm plus a Hypercore blob store). HTTP/CDN is a separate HTTPS path.*
+*Blue identifies the SDK. Grey boxes identify external systems. Arrows show the direction of the dependency.*
 
-The family is one software system at this zoom. Package choice is in the [executive summary](#product-executive-summary). Runtime boxes are on the [container diagram](#container-diagram).
+The registry supplies catalog data and model blobs through Holepunch. Direct HTTP downloads and native GGML RPC use their own network paths.
 
----
-
-# Container Diagram
+## Container Diagram
 
 ![Container Diagram](puml/images/02-container.png)
 
 [PlantUML source](puml/02-container.puml)
 
-*Key - Blue: runtime boxes; grey: external systems; cylinder: data store; arrows: intent [transport]. External I/O leaves `@qvac/inference`. Holepunch includes the QVAC Model Registry. Host RPC transports are in the [deployment table](#deployment-diagram).*
+*Boxes show the host, worker, and engine roles. Cylinders show persistent stores. Grey boxes show model sources.*
 
-Host, worker, and `@qvac/inference` are the runtime path for `@qvac/sdk` and Python. Direct Bare skips this diagram's host and worker; it is the right-hand [deployment](#deployment-diagram) topology.
+The host client owns the application-facing API and its connection to the worker. The worker owns the inference engine and performs model I/O. The [deployment diagram](#deployment-diagram) shows which boundaries cross an OS process.
 
----
-
-# Component Overview
+## Component Overview
 
 ![Component Overview](puml/images/03-component-overview.png)
 
 [PlantUML source](puml/03-component-overview.puml)
 
-*Key - Host process above, `@qvac/inference` below. Host to engine is `bare-rpc` (or in-process on direct Bare). Internal engine arrows are in-process. Python uses the same public API, generated from the wire contract.*
+*The host connects to the worker over IPC. Calls from the worker bridge into the inference engine stay in process.*
 
-Physical process placement is covered in the [Deployment Diagram](#deployment-diagram).
+The worker bridge adapts the language-neutral RPC contract to the engine's `send`, `stream`, and `duplex` entry points. Its request-serving code lives in `@qvac/inference` (`src/endpoint`), so the SDK worker and a direct Bare host serve a bare-rpc stream the same way: the owner's IPC stream as the owner, and each connection of a caller process as that caller's session. Dispatch validates the caller and routes each operation to the engine subsystem that owns it.
 
----
+## Worker Generation & Bundle System
 
-# Plugin Architecture
+The SDK's `bundleSdk` function reads the plugin list and optional RPC server provider from `qvac.config.{json,js,ts}`. It writes `qvac/worker.entry.mjs`, which imports the selected plugins and calls `startWorker` from `@qvac/sdk/worker`. Bare-stow packages the entry with a launcher and harness for the selected target and host language.
 
-Each AI capability is an independent plugin. A `QvacPlugin` defines its canonical `modelType`, addon metadata, load-config schema, model factory, optional artifact resolution, and handler set. Handlers declare Zod request/response schemas and whether they are unary, server-streaming, or duplex.
+`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`, and the Swift SDK's with `target: 'bare-kit'` and `language: 'swift'`. A Swift app with its own plugin list calls `bundleSdk` the same way.
 
-The plugin registry provides uniform dispatch for built-in and custom plugins. Distribution-specific registration rules live in [Worker Generation & Bundle System](#worker-generation--bundle-system).
+| Target | Host and launcher | Native addon packaging |
+|---|---|---|
+| `bare-sidecar` | JavaScript desktop or Python starts a Bare subprocess | Prebuilds accompany the bundle |
+| `pear-runtime` | The JavaScript harness launches the bundle through the registered Pear runtime | Prebuilds accompany the bundle |
+| `react-native` | Expo starts a BareKit worklet through the generated JavaScript harness | Expo prebuild links the selected addons into BareKit |
+| `bare-kit` (Kotlin build scripts) | The Kotlin harness starts a BareKit worklet on Android or desktop JVM | Android links addons into the selected profile's AAR. The experimental JVM host embeds the bundle and desktop native resources |
+| `bare-kit` (Swift) | The Swift harness starts a BareKit worklet on iOS or macOS | The worker and each native addon ship as xcframeworks in a Swift package |
 
-**Built-in plugins:**
+The JavaScript harness is written under `qvac/worker/` by default, with its entry module, manifest, and bundle. Python can use a generated harness for a custom bundle or the worker shipped in the release wheel. Kotlin and Swift profile builds generate their language's harness and package it with their worker and selected addons. The bundle verifier checks native prebuilds for the selected targets before replacing an existing bundle. Split addon packages resolve their platform-specific prebuilds through `#host-addon`.
 
-| Plugin | Model Type | Wraps |
-|--------|------------|-------|
-| LLM Completion | `llamacpp-completion` | `@qvac/llm-llamacpp` |
-| Embeddings | `llamacpp-embedding` | `@qvac/embed-llamacpp` |
-| Whisper | `whispercpp-transcription` | `@qvac/asr-ggml` |
-| BCI Whisper | `bci-whispercpp-transcription` | `@qvac/bci-whispercpp` |
-| Parakeet | `parakeet-transcription` | `@qvac/asr-ggml` |
-| NMT | `nmtcpp-translation` | `@qvac/translation-nmtcpp` |
-| TTS | `tts-ggml` | `@qvac/tts-ggml` |
-| OCR | `ggml-ocr` | `@qvac/ocr-ggml` |
-| Diffusion / Video / Upscale | `sdcpp-generation` | `@qvac/diffusion-cpp` |
-| Audio Generation | `audiogen-ggml` | `@qvac/audiogen-ggml` |
-| Vision-Language-Action | `ggml-vla` | `@qvac/vla-ggml` |
-| Classification | `ggml-classification` | `@qvac/classification-ggml` |
+**TypeScript desktop worker resolution**
 
-Model types follow an `engine-usecase` naming convention. Backward-compatible aliases (`llm`, `whisper`, `bci`, `embeddings`, `nmt`, `parakeet`, `tts`, `ocr`, `diffusion`, `audiogen`, `vla`, `classification`) are supported and normalized to canonical types.
+1. `QVAC_WORKER_PATH`, pointing to a bundled worker directory or an unbundled worker entry.
+2. The worker bundled with Electron under its resources directory.
+3. `qvac/worker/` in the project.
+4. `qvac/worker.entry.mjs` in the project, launched unbundled.
+5. The SDK's unbundled default entry, with all built-in plugins.
 
-**Custom plugins** ship as npm packages whose plugin manifest is imported through a `/plugin` subpath.
+The Pear client selects a `pear-runtime` bundle from the applicable directory locations. On a sidecar host an unbundled entry uses the SDK's shim and the installed native prebuilds. It connects through the same bare-stow IPC interface as a bundle. See [Python worker resolution](../../packages/sdk-python/README.md#worker-resolution), [Kotlin packaging](../../packages/sdk-kotlin/README.md#package-naming), and [Swift worker profiles](../../packages/sdk-swift/README.md#use-a-published-worker-profile).
 
-**Plugin Invocation Flow:**
+## Deployment Diagram
 
-![Plugin Invocation Flow](puml/images/04-plugin-invocation-flow.png)
+![Deployment Diagram](puml/images/04-deployment.png)
 
-[PlantUML source](puml/04-plugin-invocation-flow.puml)
+[PlantUML source](puml/04-deployment.puml)
 
-Streaming uses `invokePluginStream` (async generator, newline-delimited JSON). Transport is the same as the [RPC flow](#rpc-communication-flow).
+*Process boundaries show where the host, Android service, and worker run. Arrows identify the IPC path for each deployment.*
 
----
+| Platform | Worker placement | Client-to-worker path |
+|---|---|---|
+| Node.js, Bun, Electron | Separate Bare subprocess | bare-stow over the `bare-sidecar` IPC pipe |
+| Python | Separate Bare subprocess | bare-stow over the `bare-sidecar` wheel's IPC pipe |
+| Pear with `@qvac/sdk/pear` | Worker launched by the registered Pear runtime | bare-stow over the Pear worker pipe |
+| Expo / React Native | BareKit worklet in the app process | bare-stow over worklet IPC |
+| Kotlin Android (embedded) | BareKit worklet in the app process | bare-stow over worklet IPC |
+| Kotlin Android (bound service) | BareKit worklet in the app-private `:qvac_worker` process | Android Binder to `QvacWorkerService`, then bare-stow over worklet IPC |
+| Kotlin desktop JVM (experimental) | BareKit worklet inside the JVM process | bare-stow over worklet IPC |
+| Swift iOS and macOS | BareKit worklet in the app process | bare-stow over worklet IPC |
+| Direct Bare | Engine inside the Bare application | In-process calls |
 
-# Worker Generation & Bundle System
+TypeScript, Python, Kotlin, and Swift use their language's bare-rpc implementation for the worker connection. See the [Android service transport](../../packages/sdk-kotlin/README.md#android) and [desktop JVM host](../../packages/sdk-kotlin/README.md#desktop-jvm).
 
-Plugin registration is determined by the package and runtime path:
+A runtime listens for callers once its owner mints the first session token. The socket is a Unix domain socket under `<home>/.qvac/runtimes/`, or a named pipe on Windows, that only the current user can open. A caller is a process with no runtime of its own:
 
-- `@qvac/inference` registers no plugins by default. Consumers assemble the engine explicitly with `plugins([...])` or `registerPlugin(...)`.
-- `@qvac/sdk` ships a default worker that runs `@qvac/inference` with every built-in plugin registered.
-- `qvac bundle sdk` generates an optimized worker entry for the plugin list in `qvac.config.{json,js,ts}`.
+| Caller | Connects with |
+|---|---|
+| Bare program | `connectSession` of `@qvac/inference`, on `bare-pipe` |
+| Node.js, Bun, Electron | `connectSession` of `@qvac/sdk`, on `node:net` |
+| Python | `connect_session` of `tetherto-qvac-sdk`, on asyncio |
+| Kotlin desktop JVM (JDK 16 or newer) | `connectSession`, on a Unix domain socket channel |
+| Swift on macOS | `QvacSession.connect`, on a Unix domain socket |
 
-The bundle command emits:
+A runtime on iOS or Android accepts no callers: `mintSessionToken` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. The app uses `openSession()` for a limited handle. `connectSession` of `@qvac/sdk` in React Native JavaScript rejects with `SessionConnectUnavailableError`, and `QvacSession.connect` on iOS throws a `QvacError` of kind `.clientSessionConnectUnavailable`.
 
-- `qvac/worker.entry.mjs` - standalone worker entry with RPC and lifecycle, used by desktop/Electron packaging.
-- `qvac/worker.pear.entry.mjs` - Pear worker entry (same process), generated by the Pear pre-hook.
-- `qvac/worker.bundle.js` - mobile bundle for Expo/React Native BareKit.
-- `qvac/addons.manifest.json` - native addon manifest derived from the bundle.
+## RPC Communication Flow
 
-**TypeScript desktop worker resolution:**
+![Bare Worker Lifecycle and RPC](puml/images/05-rpc-communication-flow.png)
 
-| Priority | Source | Description |
-|----------|--------|-------------|
-| 1 | `QVAC_WORKER_PATH` env var | Explicit path override |
-| 2 | Packaged Electron worker | `resources/.../qvac/worker.entry.mjs` |
-| 3 | `qvac/worker.entry.mjs` in project root | Output of `npx qvac bundle sdk` |
-| 4 | Default SDK worker | Fallback that runs `@qvac/inference` with all built-in plugins |
+[PlantUML source](puml/05-rpc-communication-flow.puml)
 
----
+*The harness owns launch and channel lifetime. Control frames carry worker state. Data frames carry bare-rpc calls and replies.*
 
-# Deployment Diagram
+The worker registers its plugins and binds the RPC endpoint before the harness reports `ready`. The host then sends `__init_config` with its runtime context and home directory, along with any custom configuration. Application calls start after the worker acknowledges initialization. Bare-stow frames both the RPC byte stream and the lifecycle signals, including `ready`, `error`, `exit`, and `terminate`. The SDK contract supports request/reply, server streaming, and duplex calls.
 
-![Deployment Diagram](puml/images/05-deployment.png)
+A caller's connection carries the same bare-rpc frames with JSON bodies on the runtime's socket. Its first request, `__endpointHello`, names the protocol `qvac-runtime-endpoint` and its version, the id of the caller's token and a random value; the runtime refuses another protocol or version with `EndpointProtocolIncompatibleError` before any engine call. The runtime answers with its own random value and an HMAC-SHA256 proof that it holds the token. The caller checks that proof, then sends its own in `__endpointProve` and gets its session id and grant. Both proofs cover the socket's address and both random values, and the token itself never crosses the connection. Every later request is served as the owner's are, with the connection's session id put on it; `openSession`, `closeSession`, `__init_config` and the owner-only operations are refused. The protocol is in [`packages/inference/src/endpoint/protocol.ts`](../../packages/inference/src/endpoint/protocol.ts).
 
-[PlantUML source](puml/05-deployment.puml)
+A client timeout, cancellation, or early stream close can abort the corresponding request in the engine. `deadlines.capabilities` configures opt-in queue, idle, and run deadlines by capability ID. The separate `deadlines.load.loadMs` limit starts after the download. A call can supply an unset limit or shorten a configured one.
 
-*Key - Nested boxes: deployment environment; blue: runtime instances; cylinder: persistent storage; arrows: intent [transport]. Left is host plus worker: subprocess on Node/Python/Electron, same process on Pear (in-process) and Expo (BareKit). Right is direct Bare: the app imports `@qvac/inference` and there is no SDK worker.*
+During an orderly shutdown the harness sends `terminate`, and the worker closes the engine, draining work and releasing models, the registry store, and vector indexes. Host adapters supervise shutdown and stop an unresponsive worker.
 
-| Platform | Host | Worker placement | Transport |
-|---|---|---|---|
-| Node.js / Bun / Electron | `@qvac/sdk` | Bare subprocess | Unix socket or named pipe |
-| Python | `tetherto-qvac-sdk` | Bare subprocess | Loopback TCP |
-| Pear | `@qvac/sdk` | Same process | In-process |
-| Expo / React Native | `@qvac/sdk` | BareKit worklet | Native bridge |
-| Direct Bare | `@qvac/inference` | None | In-process |
+## Domain Model Diagram
 
-Native addon packaging follows the deployment target: Node/Bun use installed prebuilds, Electron and Expo/RN package native addons with the app, and Bare/Pear builds include the addons selected by the authored or generated worker entry.
-
----
-
-# Domain Model Diagram
-
-![Domain Model Diagram](puml/images/06-domain-model.png)
+![Domain Model](puml/images/06-domain-model.png)
 
 [PlantUML source](puml/06-domain-model.puml)
 
----
+*The relationships show model sources and plugins, inference inputs and outputs, and how sessions own requests and keep models loaded.*
 
-# RPC Communication Flow
+Calls without an explicit session run as the runtime owner. A caller session scopes requests by `(sessionId, requestId)`. `openSession({ grant })` can restrict calls through that handle to permissions such as `transcription/transcribe` or `runtime/loadModel`. An operation that requires a permission outside the grant fails with `CapabilityNotGrantedError`.
 
-![RPC Communication Flow](puml/images/07-rpc-communication-flow.png)
+Sessions loading the same configuration share one native model instance through leases. Releasing the last lease unloads the model. A reload requires sole ownership of the model's leases.
 
-[PlantUML source](puml/07-rpc-communication-flow.puml)
+Closing a session cancels and drains its requests, disposes its vector indexes, and releases its model leases. The owner controls runtime-wide operations such as shutdown, suspend, cache deletion, starting or stopping native RPC servers, and minting session tokens. The owner's model-wide cancel can reach work from all caller sessions. Session handles opened with `openSession()` coordinate callers inside a trusted process.
 
-Worker-backed clients use the same JSON request/response envelopes over different transports:
+`mintSessionToken({ grant })` gives another process a descriptor: the runtime's address and a token that opens one session, once, within 60 seconds. `connectSession(descriptor)` in that process returns a session handle. The runtime closes a caller's session when its connection ends.
 
-- TypeScript Node/Bun/Electron clients use `bare-rpc` over a Unix socket or Windows named pipe.
-- Expo clients use `bare-rpc` over the BareKit worklet IPC bridge.
-- Python clients use `bare-rpc-python` over loopback TCP (`127.0.0.1:0`) because asyncio has no cross-platform Unix-socket/named-pipe server.
-- Kotlin clients use `bare-rpc-kotlin`: the JVM transport over loopback TCP, the Android transport over the BareKit worklet IPC bridge.
+The owner can give a session `limits`: at most `maxActiveRequests` admitted and `maxQueuedRequests` waiting. The request registry enforces them when a request begins, before it does any work, and refuses a request beyond them with `SessionLimitExceededError`. A request held back by its own session's limit lets other sessions' requests pass it on a model's admission lane. `getSessionUsage()` reports each session's queued and active requests and its model leases, with ids, kinds and counts only; memory and compute of a shared model are not divided by session.
 
-Any local user can reach a loopback port, so on TCP endpoints the worker first sends a per-session token it receives in `QVAC_IPC_AUTH_TOKEN` (environment, not argv); the client drops every connection that does not present it.
+## Plugin Architecture
 
-In-process Bare (`@qvac/inference`) bypasses sockets and calls the dispatch layer directly.
+A `QvacPlugin` defines a canonical model type, addon metadata, a load-config schema, a model factory, and handlers. Plugins can also provide artifact resolution and memory-fit hooks. Handlers declare Zod request and response schemas for unary, streaming, and duplex operations. Direct Bare consumers register the plugins they need. The SDK default entry registers the built-in set, and a custom bundle registers its configured subset.
 
----
+The optional `provides` field declares the capability contracts a plugin implements. Built-in plugins declare their contracts through this field. `registerPlugin` rejects invalid declarations, including mismatched handler call shapes. `getRuntimeCapabilities()` reports the contracts and major versions available from registered plugins.
 
-# Model Loading Flow
+| Plugin | Model type | Native addon |
+|---|---|---|
+| LLM completion | `llamacpp-completion` | `@qvac/llm-llamacpp` |
+| Text embeddings | `llamacpp-embedding` | `@qvac/embed-llamacpp` |
+| Decision | `llamacpp-decision` | `@qvac/embed-llamacpp` |
+| Reranking | `llamacpp-rerank` | `@qvac/embed-llamacpp` |
+| Image embeddings | `ggml-image-embedding` | `@qvac/classification-ggml` |
+| Stereo depth | `ggml-stereo-depth` | `@qvac/classification-ggml` |
+| Object pose | `ggml-object-pose` | `@qvac/classification-ggml` |
+| Whisper | `whispercpp-transcription` | `@qvac/asr-ggml` |
+| Parakeet | `parakeet-transcription` | `@qvac/asr-ggml` |
+| MOSS transcription | `moss-transcribe` | `@qvac/asr-ggml` |
+| BCI Whisper | `bci-whispercpp-transcription` | `@qvac/bci-whispercpp` |
+| Translation | `nmtcpp-translation` | `@qvac/translation-nmtcpp` |
+| TTS | `tts-ggml` | `@qvac/tts-ggml` |
+| OCR | `ggml-ocr` | `@qvac/ocr-ggml` |
+| Diffusion, video, upscale | `sdcpp-generation` | `@qvac/diffusion-cpp` |
+| Audio generation | `audiogen-ggml` | `@qvac/audiogen-ggml` |
+| Vision-language-action | `ggml-vla` | `@qvac/vla-ggml` |
+| Classification | `ggml-classification` | `@qvac/classification-ggml` |
+
+Custom plugin packages expose their manifest through a `/plugin` subpath. Built-in model-type aliases normalize to the canonical types before dispatch.
+
+![Plugin Invocation Flow](puml/images/07-plugin-invocation-flow.png)
+
+[PlantUML source](puml/07-plugin-invocation-flow.puml)
+
+*The sequence follows one plugin invocation after dispatch receives it.*
+
+A plugin operation inherits the calling session and abort signal. The plugin can pass that context to nested engine operations so cancellation follows the whole request.
+
+`qvac-sdk serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/sdk-tools/src/serve/extensions/default/routes/plugins.ts).
+
+## Model Loading Flow
 
 ![Model Loading Flow](puml/images/08-model-loading-flow.png)
 
 [PlantUML source](puml/08-model-loading-flow.puml)
 
-**Model Constants:** Model constants are rich objects (not plain strings) containing metadata such as `name`, `src`, `modelId`, `blobCoreKey`, `expectedSize`, `sha256Checksum`, and `addon`. APIs accept string URIs, local paths, descriptor objects, and model constants via the `ModelSrcInput` union type. Python receives the same constants from `packages/sdk/contract/models.json`.
+*The flow shows how the engine resolves artifacts and either reuses a loaded model or loads a new one.*
 
----
+The loader accepts local paths, source URIs, descriptors, and generated model constants shared across TypeScript, Python, Kotlin, and Swift. Downloads write to partial files and move them into place after verification. Per-resource file locks let processes sharing the models directory coordinate downloads and deletion.
 
-# RAG Component Diagram
+Model files are shared by every app on a machine under `<home>/.qvac/models`. Each app, named by `appName`, hard links the files it uses into `<home>/.qvac/apps/<app>/` and loads through those links, so a file leaves the disk only when no app links it. KV caches are kept per app, and registry and Hyperdrive stores per running process under `apps/<app>/run/<n>/`. Deletion, `unloadModel({ clearStorage: true })` and the `cleanupStorage` call share one removal path, which drops only the calling app's link and never removes a model any process of that app has loaded. See [Model Cache](../../packages/inference/docs/model-cache.md#storage-layout). The runtime serializes loads by model ID. Reloading can change the loaded configuration while preserving the ID. If the loaded configuration differs from the original, a caller without a lease who requests the original configuration receives `ModelReconfiguredError`.
 
-![RAG Components](puml/images/10-rag-components.png)
+`assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/contributors/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
 
-[PlantUML source](puml/10-rag-components.puml)
+## Vector Indexes and Retrieval
 
-*Key - Host API calls engine handlers. Operations: chunk, ingest, search, delete, reindex, plus workspace create/open/close.*
+The SDK provides embeddings and a session-owned vector index API. TurboVec runs index operations asynchronously on addon-owned threads. The engine serializes operations on each index and disposes that session's indexes when it closes.
 
-**Workspace Isolation:** Each workspace is bound to a specific embedding model at creation. Documents from different workspaces cannot be mixed.
+Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac-sdk serve --openai` uses that library directly for `/v1/vector_stores`. `@qvac/sdk-tools` owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
 
----
+## Model Registry (Online Catalog)
 
-# Model Registry (Online Catalog)
+The engine owns the `@qvac/registry-client` integration. The SDK exposes catalog listing, search, and lookup, and returned descriptors can be passed to `loadModel()` or `downloadAsset()`. Each process opens its own registry Corestore in its run folder and keeps it open until the engine closes, so no process waits on another's registry work.
 
-The SDK includes a client for the QVAC Model Registry (`@qvac/registry-client`), providing catalog-based model discovery. Client APIs: `modelRegistryList`, `modelRegistrySearch`, `modelRegistryGetModel`. Models discovered through the registry can be loaded via `loadModel()` or pre-downloaded via `downloadAsset()`.
+## Native GGML RPC
 
----
+The engine can register an optional RPC server provider. In a worker bundle, select it through `rpcServerProvider`. The provider starts and stops native servers, and discovery uses a shared Hyperswarm topic to advertise and find candidate endpoints. The application passes selected endpoints and their device aliases to a supported model load. Native GGML RPC carries inference traffic over TCP or RDMA where supported. See the [SDK RPC server example](../../packages/sdk/examples/rpc-server.ts).
 
-# Language Contract & Python Client
+## Language Contract
 
-The language-neutral SDK contract lives under `packages/sdk/contract/**`:
+The SDK exports the language-neutral worker contract on demand from its schemas and method registry with `npm run contract:export`. The JSON artifacts are written under [`packages/sdk/contract`](../../packages/sdk/contract/README.md).
 
-- `schema.json` contains JSON Schema for every request/response wire type and registered public constants.
-- `manifest.json` lists every RPC method and call shape (`request-reply`, `server-stream`, `duplex`).
-- `models.json` contains the generated model constants catalog.
+| Artifact | Role |
+|---|---|
+| `schema.json` | Request and response JSON Schema and registered public constants |
+| `manifest.json` | RPC methods, call shapes, and owner-only operations |
+| `models.json` | Model constants and artifact metadata |
 
-`packages/sdk` owns contract generation via `npm run contract:export` and drift detection via `npm run contract:check`. `packages/sdk-python` consumes the contract to generate Pydantic models, typed method stubs, model type maps, error-code registries, model constants, and the pinned SDK version.
+The contract JSON and generated client sources are build outputs. The Python, Kotlin, and Swift build, test, and packaging workflows export the contract and then generate typed calls, models, and constants. Each client supplies its own transport and lifecycle. The [SDK e2e catalog](../../packages/sdk-e2e/README.md) drives JavaScript, Python, Kotlin, and Swift runners, including the built Python wheel and the Kotlin Maven package. The [SDK release train](../ci/RELEASE-TRAIN.md) checks and publishes the packages in dependency order.
 
-The Python package provides:
-
-- A flat public API under `tetherto.qvac_sdk`, plus `tetherto.qvac_sdk.models` for model constants.
-- Ergonomic wrappers for common calls, generated stubs for the full RPC surface, typed errors, logging/profiling helpers, VLA helpers, and a notebook `SyncClient` facade.
-- Thin PyPI installs that resolve a worker from explicit paths, `QVAC_*` env vars, a local `@qvac/sdk`, a managed `install-worker` cache, or global npm.
-- Self-contained release wheels that bundle the worker and Bare runtime for supported platforms.
-
----
-
-# Security Model
+## Security Model
 
 | Boundary | Mechanism |
-|----------|-----------|
-| P2P Model Distribution | Noise protocol encryption (Hyperswarm default) |
-| Model Integrity | SHA256 checksum verification (model constants include checksums; optional for custom URLs) |
-| Path Security | Path traversal protection for model file resolution |
-| Local Worker RPC | Local IPC/loopback only; trusted local process model |
-| Local Storage | No encryption at rest; relies on OS-level file permissions |
+|---|---|
+| P2P model distribution | Hyperswarm encrypts connections with Noise |
+| Model integrity | SHA-256 verification when the source supplies a checksum |
+| Model cache | Paths are constrained to the cache layout, and app names are mapped to safe folder names. OS permissions govern on-disk access |
+| Local worker IPC | The process pipe or worklet channel stays local to the trusted host |
+| Runtime socket | A Unix domain socket in a directory only the user can open (mode 0700), or a named pipe restricted to the user. Another user's process cannot connect |
+| Session tokens | 32 random bytes, one session, once, 60 seconds. The runtime keeps the token's id and proof key, not the token. Each side proves it holds the token with HMAC-SHA256 over its role, the socket address and both sides' random values, and the caller sends its proof only after checking the runtime's. A process that relays the socket under another address gets proofs that do not match. A wrong proof does not spend the token |
+| Caller grants | A token always carries a grant. The runtime runs every request of the connection as its session and refuses operations outside the grant and the owner-only operations |
+| Android service | A non-exported Binder service restricts binding to components under the owning application's UID |
+| Native GGML RPC | Trusted private network. Native inference traffic is unauthenticated and unencrypted, and a discovery topic supplies no peer identity |
 
-**Not in scope:** Authentication/authorization for local API calls (SDK runs as trusted local process).
-
----
-
-# Failure Modes
+## Failure Modes
 
 | Failure | Behavior |
-|---------|----------|
-| Download interrupted | Partial file cached; resume on retry (HTTP range requests, Hyperdrive sparse sync) |
-| Model load fails (corrupt/incompatible) | Error with cause chain; model not registered |
-| Native addon crash | Server process may terminate; client receives RPC error |
-| Server process OOM | OS kills subprocess; client receives RPC connection error and must restart SDK |
-| Worker crash during an in-flight request | Client life-signal race rejects pending calls instead of hanging |
-| Plugin not enabled | Fast-fail with a plugin registration / no-handler error and guidance to configure or register the plugin |
-| `@qvac/inference` call before plugin assembly | Fast-fail with guidance to call `plugins([...])` or `registerPlugin(...)` |
+|---|---|
+| Download interrupted | Partial data remains available for HTTP range resumption or reuse of previously fetched P2P blocks |
+| Model fails to load | The engine preserves the cause and leaves the model unregistered |
+| Fit policy refuses the load | The engine rejects the load before the plugin allocates the model |
+| Worker deadline expires | The caller receives `DeadlineExceededError`. The engine aborts the request and holds any occupied slot until teardown finishes |
+| Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
+| Runtime ends under a connected caller | Calls in flight reject with `EndpointConnectionLostError`; later calls fail in the caller with `SessionInvalidatedError` (`disconnected`) |
+| Token unknown, expired or used | `connectSession` rejects with `SessionTokenRejectedError` |
+| Runtime unreachable when connecting | `connectSession` rejects with `EndpointConnectFailedError` within its time limit, 5 seconds by default; only a timed-out connect, or one refused at the connection limit, is `recoverable` |
+| Plugin absent from the worker | Dispatch reports a missing plugin or handler |
+| Reload attempted while another caller holds a lease | The engine rejects the reload and preserves the existing model |
 
-**Cancellation:** `cancel({ requestId })` is the preferred targeted path for migrated long-running operations, including completion/batch completion, embeddings, transcription, translation, fine-tuning, model loading, asset downloads, RAG, and audio generation. Broad cancellation by `modelId` remains available for shutdown, unload, and admin sweeps.
+## Native Addons Architecture
 
----
+Fabric provides a shared GGML runtime with platform-specific prebuilds. Compatible addons load the platform runtime in the worker. Speech and audio generation addons use the same shared runtime. The plugin layer owns model-specific configuration and capability routing.
 
-# Native Addons Architecture
+On Linux x64, the Fabric platform package brings in a separate, version-matched CUDA carrier. The llama.cpp addon also has an experimental WebAssembly and WebGPU build for direct browser use. See [Fabric packaging](../../packages/fabric/README.md#platform-packages) and the [llama.cpp browser guide](../../packages/llm-llamacpp/docs/browser.md).
 
-- [Addon C++ Framework](../../packages/inference-addon-cpp/docs/architecture.md)
-- [LLM Completion - llama.cpp](../../packages/llm-llamacpp/docs/architecture.md)
-- [Embeddings - llama.cpp](../../packages/embed-llamacpp/docs/architecture.md)
-- [Speech-to-text - ASR GGML](../../packages/asr-ggml/docs/architecture.md)
-- [Translation - nmt.cpp](../../packages/translation-nmtcpp/docs/architecture.md)
-- [Diffusion - stable-diffusion.cpp](../../packages/diffusion-cpp/docs/architecture.md)
-- [Classification - GGML](../../packages/classification-ggml/docs/architecture.md)
+- [Fabric platform packages](qips/fabric-platform-packages.md)
+- [Addon C++ framework](../../packages/inference-addon-cpp/docs/architecture.md)
+- [LLM completion](../../packages/llm-llamacpp/docs/architecture.md)
+- [Embeddings](../../packages/embed-llamacpp/docs/architecture.md)
+- [Speech-to-text](../../packages/asr-ggml/docs/architecture.md)
+- [Translation](../../packages/translation-nmtcpp/docs/architecture.md)
+- [Diffusion](../../packages/diffusion-cpp/docs/architecture.md)
+- [Classification](../../packages/classification-ggml/docs/architecture.md)
 
----
+## Cross-Cutting Concerns
 
-# Cross-Cutting Concerns
+- **Logging.** Addons forward logs to the worker. Clients can subscribe to a live log stream and configure level and console output.
+- **Errors.** Structured errors carry numeric codes. Client, engine, and addon layers preserve the original cause when translating failures. See [Error Handling](../../packages/sdk/docs/contributors/error-handling.md).
+- **Request cleanup.** The engine uses request contexts and disposable scopes for cancellation, concurrency admission, and cleanup. See [Request Lifecycle](../../packages/inference/docs/request-lifecycle.md).
+- **Completion state.** The SDK sends full history and tool definitions on each cached turn. The llama.cpp addon matches the rendered token prefix against its cache. Supported parallel configurations share one KV buffer with per-slot limits. See [LLM KV Cache](../../packages/inference/docs/kv-cache.md) and [Continuous Batching](../../packages/llm-llamacpp/docs/continuous-batching.md).
+- **Audio frames.** TTS encodes little-endian PCM as base64 inside the JSON response. Host clients decode the audio at the transport boundary.
 
-**Logging:** Logs span host client, worker core, and native addons. Addon logs are forwarded to JS via registered callbacks (plugins can configure this via `logging.module` and `logging.namespace`). A streaming mechanism (`loggingStream` / `subscribeServerLogs`) allows real-time log forwarding from subprocess to client for debugging UIs. Log level and console output are configurable via `qvac.config` and Python `Client(config=...)`.
+## Repositories
 
-**Error Handling:** All SDK errors expose a numeric `code` property for programmatic handling, with original errors preserved via `cause` chain. Errors are structured classes extending `QvacErrorBase`. Client (50,001-52,000) and server (52,001-54,000) error codes are strictly separated.
-
-**Worker Lifecycle:** The SDK worker shell frames RPC, acquires the process lock, and calls `@qvac/inference` `send` / `stream` / `duplex`. Startup registers SIGTERM/SIGINT handlers, registers built-in plugins on the engine, then `ensureRPCSetup()` creates the IPC client (desktop) or BareKit RPC server (mobile). Direct Bare imports `@qvac/inference` and skips the worker. On termination, the engine clears registries, unloads models, closes RAG instances, cancels downloads, and closes the registry client; those shutdown paths tear down their P2P resources before the worker lock is released where the runtime owns process exit.
-
-**Request Lifecycle:** Long-running operations run through request lifecycle primitives (`RequestRegistry`, `RequestContext`, `DisposableScope`) that provide request IDs, cancellation, structured cleanup, concurrency policy, and per-request logging. Client-side `completion`, `loadModel`, and `downloadAsset` expose request IDs synchronously so callers can cancel in-flight work.
-
----
-
-# Repositories
-
-Most packages live in this monorepo under `packages/`. Integration plugins live under `plugins/`, and the documentation site lives under `docs/website`.
-
-**SDK & CLI**
-
-| Directory | Package | Purpose |
-|-----------|---------|---------|
-| `sdk` | `@qvac/sdk` | TypeScript host: public API, worker shell, RPC transports, bundling; re-exports `@qvac/inference` |
-| `bare-sdk` | `@qvac/bare-sdk` | Removed from the repo; last npm release 0.18.2. Bare consumers use `@qvac/inference` |
-| `inference` | `@qvac/inference` | Engine: dispatch, plugins, models, P2P, RAG, schemas; Bare in-process, no worker/RPC |
-| `sdk-python` | `tetherto-qvac-sdk` | Generated Python client for the SDK worker contract |
-| `cli` | `@qvac/cli` | CLI tooling (`qvac bundle sdk`, verification, release helpers) |
-| `ai-sdk-provider` | `@qvac/ai-sdk-provider` | Vercel AI SDK provider integration |
-| `test-suite` | `@qvac/test-suite` | Distributed MQTT test-orchestration framework (`qvac-test` CLI) driving the SDK e2e suites across desktop, Electron, Snap, Android, and iOS |
-| `sdk-e2e` | - | Private, unpublished SDK e2e suite: the test catalog, its executors and consumers, and the cross-client conformance corpus |
-| `plugins/opencode` | `@qvac/opencode-plugin` | OpenCode integration |
-| `plugins/openclaw` | `@qvac/openclaw-plugin` | OpenClaw integration |
-| `docs/website` | - | Documentation site (Next.js / Fumadocs) |
-
-**Inference Addons**
-
-| Directory | Package | Purpose |
-|-----------|---------|---------|
-| `llm-llamacpp` | `@qvac/llm-llamacpp` | LLM completion (llama.cpp) |
-| `embed-llamacpp` | `@qvac/embed-llamacpp` | Text embeddings (llama.cpp) |
-| `asr-ggml` | `@qvac/asr-ggml` | Whisper and Parakeet speech-to-text (GGML) |
-| `bci-whispercpp` | `@qvac/bci-whispercpp` | BCI neural-signal transcription |
-| `translation-nmtcpp` | `@qvac/translation-nmtcpp` | Translation (nmt.cpp) |
-| `tts-ggml` | `@qvac/tts-ggml` | Text-to-speech (GGML) |
-| `ocr-ggml` | `@qvac/ocr-ggml` | OCR (GGML) |
-| `diffusion-cpp` | `@qvac/diffusion-cpp` | Image/video generation and upscaling |
-| `audiogen-ggml` | `@qvac/audiogen-ggml` | Text-conditioned audio generation |
-| `vla-ggml` | `@qvac/vla-ggml` | Vision-language-action inference |
-| `classification-ggml` | `@qvac/classification-ggml` | MobileNet image classification and MegaLoc image embeddings |
-
-**Support Libraries**
-
-| Directory | Package | Purpose |
-|-----------|---------|---------|
-| `rag` | `@qvac/rag` | RAG with HyperDB |
-| `turbovec-ggml` | `@qvac/turbovec-ggml` | CPU vector index (`IdMapIndex`, TurboVec quantization) |
-| `decoder-audio` | `@qvac/decoder-audio` | Audio decoding |
-| `logging` | `@qvac/logging` | Logging utilities |
-| `error` | `@qvac/error` | Base error types |
-| `langdetect-text` | `@qvac/langdetect-text` | Language detection |
-| `registry-server` | process package plus `@qvac/registry-client` / shared packages | Distributed model registry service and client/shared contracts |
+| Directory | Role |
+|---|---|
+| [`packages/sdk`](../../packages/sdk) | TypeScript client, worker, bundling, contract generation, and default distribution |
+| [`packages/inference`](../../packages/inference) | In-process inference engine, plugin contract, and the request serving and session endpoint every host uses |
+| [`packages/sdk-python`](../../packages/sdk-python) | Python client and worker distribution |
+| [`packages/sdk-kotlin`](../../packages/sdk-kotlin) | Kotlin client and BareKit hosts |
+| [`packages/sdk-swift`](../../packages/sdk-swift) | Swift client, BareKit host, and worker profiles |
+| [`packages/sdk-e2e`](../../packages/sdk-e2e) | Client-neutral end-to-end catalog and JavaScript, Python, Kotlin, and Swift runners |
+| [`packages/sdk-tools`](../../packages/sdk-tools) | CLI, HTTP server, and worker build tooling |
+| [`packages/registry-server`](../../packages/registry-server) | Model catalog, distribution service, and client |
+| [`packages/rag`](../../packages/rag) | Standalone document ingestion and retrieval |
+| [`packages/turbovec-ggml`](../../packages/turbovec-ggml) | Native vector index |
+| [`packages/fabric`](../../packages/fabric) | Shared native GGML runtime |

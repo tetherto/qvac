@@ -9,6 +9,7 @@
 
 #include "audiogen-cpp/minimax/engine.h"
 #include "model-interface/BackendUtils.hpp"
+#include "model-interface/EngineOptions.hpp"
 
 namespace qvac::audiogenggml::minimax {
 
@@ -22,23 +23,6 @@ constexpr int64_t K_BACKEND_DEVICE_CPU = 0;
 constexpr int64_t K_BACKEND_DEVICE_GPU = 1;
 constexpr int K_STEREO_CHANNELS = 2;
 constexpr double K_MILLISECONDS_PER_SECOND = 1000.0;
-
-// Mirrors tts-ggml's BackendUtils.hpp mapping (and AcestepModel.cpp) so the
-// codes the engines report cannot drift apart. Metal registers as "MTL" on
-// newer ggml.
-int64_t backendIdFromName(const std::string& name) {
-  if (name == "CPU")
-    return 0;
-  if (name.rfind("Metal", 0) == 0 || name.rfind("MTL", 0) == 0)
-    return 1;
-  if (name.rfind("CUDA", 0) == 0)
-    return 2;
-  if (name.rfind("Vulkan", 0) == 0)
-    return 3;
-  if (name.rfind("OpenCL", 0) == 0)
-    return 4;
-  return 99;
-}
 
 int64_t backendDeviceFromName(const std::string& name) {
   return name == "CPU" ? K_BACKEND_DEVICE_CPU : K_BACKEND_DEVICE_GPU;
@@ -60,16 +44,20 @@ int64_t gpuFallbackReasonCode(tts_cpp::GpuFallbackReason reason) {
   return 99;
 }
 
-class CancellationReset {
-public:
-  explicit CancellationReset(std::atomic_bool& requested)
-      : requested_(requested) {}
+EngineCancellation::Action
+cancelOf(const std::shared_ptr<tts_cpp::minimax::Engine>& engine) {
+  return [engine] { engine->cancel(); };
+}
 
-  ~CancellationReset() { requested_.store(false); }
-
-private:
-  std::atomic_bool& requested_;
-};
+// Spends a cancel the engine may have kept for its next call: arm it, then
+// generate, which returns at its first cancellation check and clears the flag.
+EngineCancellation::Action
+consumeCancelOf(const std::shared_ptr<tts_cpp::minimax::Engine>& engine) {
+  return [engine] {
+    engine->cancel();
+    (void)engine->generate(tts_cpp::minimax::GenerateParams{});
+  };
+}
 
 int16_t f32ToI16(float sample) {
   float value = sample * K_INT16_SCALE;
@@ -138,21 +126,7 @@ void MinimaxModel::load() {
 void MinimaxModel::loadLocked() {
   if (engine_)
     return;
-  tts_cpp::minimax::EngineOptions options;
-  options.model_dir = config_.modelDir;
-  options.lm_model_path = config_.lmModelPath;
-  options.synth_model_path = config_.synthModelPath;
-  options.n_threads = config_.threads;
-  options.coreml_profile_dir = config_.coremlProfileDir;
-  options.coreml_compute_units = config_.coremlComputeUnits;
-  // Without an explicit device, "auto" keeps the addon's useGPU contract: take
-  // a GPU when one is usable, otherwise fall back to CPU. An explicit "gpu"
-  // makes creation fail instead. runtimeStats reports the backend in use.
-  if (!config_.device.empty()) {
-    options.device = config_.device;
-  } else {
-    options.device = config_.useGpu ? "auto" : "cpu";
-  }
+  auto options = engineOptions(config_);
   options.backends_dir = resolveBackendsDir(config_.backendsDir).string();
   engine_ = tts_cpp::minimax::Engine::create(options);
   if (!engine_) {
@@ -181,12 +155,7 @@ void MinimaxModel::reload(MinimaxConfig config) {
   loadLocked();
 }
 
-void MinimaxModel::cancel() const {
-  cancelRequested_.store(true);
-  std::lock_guard lock(engineMutex_);
-  if (engine_)
-    engine_->cancel();
-}
+void MinimaxModel::cancel() const { cancellation_.request(); }
 
 std::any MinimaxModel::process(const std::any& input) {
   return std::any(generate(std::any_cast<const AnyInput&>(input)));
@@ -194,8 +163,8 @@ std::any MinimaxModel::process(const std::any& input) {
 
 MinimaxModel::Output MinimaxModel::generate(const AnyInput& input) {
   std::lock_guard operationLock(operationMutex_);
-  CancellationReset cancellationReset(cancelRequested_);
-  if (cancelRequested_.load()) {
+  EngineCancellation::JobScope job(cancellation_, input.cancelTicket);
+  if (cancellation_.requested()) {
     throw std::runtime_error("MiniMax generation cancelled");
   }
   const auto start = std::chrono::steady_clock::now();
@@ -219,11 +188,21 @@ MinimaxModel::Output MinimaxModel::generate(const AnyInput& input) {
       [this](const std::string& stage, int64_t step, int64_t total) -> bool {
     if (progressSink_)
       progressSink_(AudioGenProgress{stage, step, total});
-    return !cancelRequested_.load();
+    return !cancellation_.requested();
   };
-  const auto result = engine->generate(params, progress);
-  if (cancelRequested_.load()) {
+  tts_cpp::minimax::GenerateResult result;
+  {
+    EngineCancellation::EngineCall call(
+        cancellation_, cancelOf(engine), consumeCancelOf(engine));
+    result = engine->generate(params, progress);
+  }
+  if (cancellation_.requested()) {
     throw std::runtime_error("MiniMax generation cancelled");
+  }
+  // The engine returns no audio only when it was cancelled, so an empty
+  // result for a job nobody cancelled must not reach the caller as a success.
+  if (result.pcm.empty()) {
+    throw std::runtime_error("MiniMax generation returned no audio");
   }
   Output pcm = convertPcm(result.pcm);
   const auto finish = std::chrono::steady_clock::now();

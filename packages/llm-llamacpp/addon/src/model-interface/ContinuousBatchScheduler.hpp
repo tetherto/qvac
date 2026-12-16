@@ -21,11 +21,16 @@
 #include <concurrentqueue/concurrentqueue.h>
 #include <llama.h>
 
+#include "CacheSourceSelection.hpp"
 #include "LlmContext.hpp"
 #include "MediaLoadOrder.hpp"
 #include "MultiRequestBatcher.hpp"
 #include "SequenceDriver.hpp"
 #include "SlotStateCache.hpp"
+
+namespace qvac_lib_inference_addon_llama::cache {
+class CacheFileIndex;
+} // namespace qvac_lib_inference_addon_llama::cache
 
 /// Defined in test/unit/test_internal_peers.hpp (tests only); befriended below
 /// so unit tests can inject decode/media-eval stubs. Never defined in
@@ -63,6 +68,11 @@ namespace qvac_lib_inference_addon_llama::batching {
     unsigned promptSize, unsigned promptKvSize, int nPredict,
     unsigned perSeqMaxTokens);
 
+/// Per-sequence hard ceiling: the slot's even share of the pool,
+/// `ctxTotalTokens / batchSize`. When the KV cache is one shared pool, this
+/// ceiling, not the cache, keeps a slot to its share.
+[[nodiscard]] unsigned perSeqCeiling(unsigned ctxTotalTokens, size_t batchSize);
+
 /// Observed end-to-end figures for one finished request, computed from its
 /// wall-clock stamps at drain. This is what the submitting caller experienced
 /// (queue wait + shared-GPU decode) — NOT the request's isolated compute
@@ -75,6 +85,7 @@ struct ObservedRequestStats {
   double genTps = 0.0;
   int64_t generatedTokens = 0;
   int64_t promptTokens = 0;
+  int64_t cacheTokens = 0;
   /// Renders where this request's own chat template dropped the tool
   /// definitions. Read off the slot driver at drain rather than off the
   /// scheduler-wide accumulator: that
@@ -129,6 +140,8 @@ struct StreamCallbacks {
   /// a cancel for this request — the scheduler tears the slot down before
   /// it ever decodes.
   std::function<bool(uint32_t seqId, uint64_t admissionId)> onAdmitted;
+  /// Each sampled token's log-probabilities, when `top_logprobs` is set.
+  TokenLogprobsCallback onLogprobs;
 };
 
 struct SubmitRequest {
@@ -154,8 +167,8 @@ struct SubmitRequest {
   /// slot reuses its pre-built base sampler; otherwise the scheduler
   /// builds a per-request override sampler via
   /// `applyGenerationParamsToContext`. The merged `n_predict` is enforced
-  /// strictly against the scheduler's per-seq ceiling (`ctxTotalTokens /
-  /// batchSize`); requests with `prompt + n_predict` over that ceiling
+  /// strictly against the scheduler's per-seq ceiling (`perSeqCeiling`);
+  /// requests with `prompt + n_predict` over that ceiling
   /// are rejected at admission rather than silently truncated.
   GenerationParams overrides;
   StreamCallbacks streams;
@@ -200,7 +213,8 @@ struct RuntimeStatsSnapshot {
   /// Fold one completed slot's contribution into the running totals. Every
   /// counter is required: a defaulted one would let a future caller drop a
   /// stat silently, with no compile error.
-  void accumulateSlot(int64_t nPast, int64_t toolsDropped, const Request& req);
+  void
+  accumulateSlot(int64_t kvCells, int64_t toolsDropped, const Request& req);
 
   /// Speculative steps feed the sample plus a draft but stream only the
   /// accepted tokens, and spend time drafting outside `llama_decode`.
@@ -269,6 +283,7 @@ struct BatchResult {
   RuntimeStatsSnapshot stats;
   /// Per-request observed figures, in input order (parallel to `outputs`).
   std::vector<ObservedRequestStats> requestStats;
+  double prefillTps = 0.0;
 };
 
 /// Builds the per-slot `SequenceDriver` at admission time. The model layer
@@ -283,18 +298,25 @@ using DriverFactory = std::function<std::unique_ptr<SequenceDriver>(
 /// to `llama_decode`, `common_sampler_*`, `common_token_to_piece`,
 /// `llama_vocab_is_eog` and `llama_memory_seq_rm`.
 ///
-/// Callers enqueue request groups and wait for their result. A scheduler-owned
-/// worker thread admits queued requests into free slots, runs decode chunks,
-/// and refills slots as soon as completed requests are drained.
+/// In background-thread mode callers enqueue request groups and wait while a
+/// scheduler-owned worker admits requests, decodes chunks and refills free
+/// slots. In cooperative mode the caller drives the same state machine with
+/// `stepCooperative()` and drains completed groups with
+/// `takeCooperativeResult()`.
+///
+/// It is also where an admitted request looks for a conversation that serves
+/// more of its prompt than its own sequence (`cache::CacheSourceProvider`):
+/// other parked sequences, the RAM tier and the cacheKey files the model has
+/// used.
 class ContinuousBatchScheduler {
 public:
+  enum class DriveMode { BackgroundThread, Cooperative };
   /// @param shared             Live llama handles. Must outlive `*this`.
   /// @param maxChunkSize       Tokens fed per slot per step (typically
   /// n_batch).
   /// @param ctxTotalTokens     Whole-pool KV-cache size (== llama_n_ctx).
-  ///                            Partitioned uniformly across `batchSize`
-  ///                            slots; per-seq ceiling is
-  ///                            `ctxTotalTokens / batchSize`.
+  ///                            Shared by the `batchSize` slots; per-seq
+  ///                            ceiling is `perSeqCeiling`.
   /// @param batchSize          Concurrent slots (== llama_n_seq_max).
   /// @param batchCapacity      Underlying llama_batch token capacity.
   /// @param baseParams          Baseline llama/common params copied into each
@@ -304,10 +326,12 @@ public:
   ///                            non-empty: the model layer owns the single
   ///                            text-vs-multimodal selection, so the scheduler
   ///                            never names a concrete driver type.
+  /// @param driveMode          Background worker or caller-driven execution.
   ContinuousBatchScheduler(
       LlmModelContext shared, unsigned maxChunkSize, unsigned ctxTotalTokens,
       size_t batchSize, int32_t batchCapacity, const common_params& baseParams,
-      DriverFactory driverFactory);
+      DriverFactory driverFactory,
+      DriveMode driveMode = DriveMode::BackgroundThread);
 
   ContinuousBatchScheduler(const ContinuousBatchScheduler&) = delete;
   ContinuousBatchScheduler& operator=(const ContinuousBatchScheduler&) = delete;
@@ -324,6 +348,26 @@ public:
   /// for an untargetable group.
   [[nodiscard]] BatchResult
   processBatch(std::vector<SubmitRequest>&& requests, uint64_t groupTag = 0);
+
+  /// Queue a tagged group without starting the scheduler thread. The caller
+  /// drives it with `stepCooperative()` and takes the terminal result with
+  /// `takeCooperativeResult()`. This is the no-pthread equivalent of
+  /// `processBatch`: it reuses the same slots, cancellation and statistics,
+  /// but returns to the host event loop between decode steps.
+  void
+  submitCooperative(std::vector<SubmitRequest>&& requests, uint64_t groupTag);
+
+  /// Drive at most one scheduler quantum without creating a worker thread.
+  /// Returns whether queued or active scheduler work remains. Completed
+  /// groups stay available to `takeCooperativeResult()` but do not keep the
+  /// pump spinning.
+  [[nodiscard]] bool stepCooperative();
+
+  /// Return and forget a completed cooperative group. `nullopt` means the
+  /// group is still live. Unknown tags are rejected so a caller cannot
+  /// mistake a consumed result for a pending one.
+  [[nodiscard]] std::optional<BatchResult>
+  takeCooperativeResult(uint64_t groupTag);
 
   /// Admit one request and return the assigned slot id (`seqId`).
   ///
@@ -353,6 +397,10 @@ public:
   /// by a request in either direction; callers use it as a fast-fail hint,
   /// never as an invariant.
   [[nodiscard]] unsigned occupancy() const;
+
+  /// The load-time params every request's sampling starts from; set once at
+  /// construction, so safe to read from any thread.
+  [[nodiscard]] const common_params& baseParams() const { return baseParams_; }
 
   void resetRuntimeStats();
   [[nodiscard]] RuntimeStatsSnapshot runtimeStats() const;
@@ -416,6 +464,10 @@ public:
   /// budget disables it. Resident slots do not depend on it.
   void setRamTier(std::shared_ptr<SlotStateCache> ramTier);
 
+  /// cacheKey files the model has used, shared with the single-prompt path.
+  /// Every key a request names is noted in it.
+  void setFileIndex(std::shared_ptr<cache::CacheFileIndex> fileIndex);
+
   /// Writes every parked, non-ephemeral conversation with unsaved turns to
   /// its `cacheKey` file. Run when the model is reloaded or unloaded; skipped
   /// while a slot is decoding.
@@ -429,11 +481,19 @@ public:
   /// `UnableToSaveSessionFile` and keeps the conversation, still unsaved.
   SlotStateCache::SaveOutcome saveConversation(const std::string& cacheKey);
 
+  /// No-thread equivalent used by browser cooperative driving. Queues the
+  /// operation and lets stepCooperative() service it before admitting a
+  /// queued request on the same key.
+  std::future<SlotStateCache::SaveOutcome>
+  enqueueSaveConversation(const std::string& cacheKey);
+
   /// The caller's explicit discard (`discardCache`): drops the conversation
   /// kept for `cacheKey` (parked sequence, RAM-tier entry, checkpoints)
   /// without writing it. Ordered like `saveConversation`: it waits for a
   /// request running on that key. Blocks until done.
   void discardConversation(const std::string& cacheKey);
+  std::future<SlotStateCache::SaveOutcome>
+  enqueueDiscardConversation(const std::string& cacheKey);
 
   /// Sequences that hold a parked conversation (a committed keyed request's
   /// state kept for the next request on its `cacheKey`).
@@ -455,6 +515,8 @@ public:
   /// Test seams: how often admission reused a parked slot or a RAM-tier state.
   [[nodiscard]] uint64_t residentHitsForTesting() const;
   [[nodiscard]] uint64_t ramTierHitsForTesting() const;
+  /// How often an admitted request started from another conversation.
+  [[nodiscard]] uint64_t donorHitsForTesting() const;
 
   /// Decode function used by stepLocked() (defaults to llama_decode), context
   /// synchronization used before recording decode/media step time (defaults to
@@ -549,6 +611,9 @@ private:
     std::vector<std::string> outputs;
     std::vector<ObservedRequestStats> requestStats;
     RuntimeStatsSnapshot stats;
+    uint64_t prefillTokens = 0;
+    std::chrono::nanoseconds prefillDuration{};
+    uint64_t lastPrefillDecodeStep = 0;
     size_t completedCount = 0;
     size_t totalCount = 0;
     /// Requests of this group that have reached a slot. `< totalCount` means
@@ -600,6 +665,10 @@ private:
 
   void ensureWorkerStartedLocked();
   void workerLoop();
+  void driveOneLocked(std::unique_lock<std::mutex>& lock);
+  void enqueueGroupLocked(
+      const std::shared_ptr<BatchGroup>& group,
+      std::vector<SubmitRequest>&& requests);
   void admitPendingIntoFreeSlotsLocked();
   [[nodiscard]] uint32_t submitLocked(QueuedRequest&& queued);
   /// Drives one fillBatch + decode + advance + sample iteration.
@@ -716,14 +785,32 @@ private:
   void notifyDoneNoexcept(uint32_t seqId) noexcept;
   void freeSlot(uint32_t seqId) noexcept;
   /// Free sequence for a request on `cacheKey`: the one parked with that key,
-  /// else one with nothing parked, else the least recently used parked one,
-  /// evicted first. Nullopt when every sequence is busy.
-  [[nodiscard]] std::optional<uint32_t>
-  chooseSeqIdLocked(const std::string& cacheKey);
-  void evictParkedLocked(uint32_t seqId) noexcept;
+  /// else one with nothing parked, else the least recently used parked one
+  /// (anonymous ones first), evicted first. Nullopt when every sequence is
+  /// busy. An evicted conversation's cells stay in the sequence and its
+  /// ledger words are returned in `evicted`, so the request can reuse the
+  /// prefix it shares with them.
+  [[nodiscard]] std::optional<uint32_t> chooseSeqIdLocked(
+      const std::string& cacheKey,
+      std::optional<std::vector<llama_token>>& evicted);
+  /// Moves the conversation parked on `seqId` to the RAM tier or its file
+  /// (see `evictParked`) and clears the sequence, unless `keepCells` is set:
+  /// the cells then stay, and the ledger words describing them are returned.
+  std::optional<std::vector<llama_token>>
+  evictParkedLocked(uint32_t seqId, bool keepCells = false) noexcept;
+  /// Neither the batcher nor the scheduler holds a request on `seqId` (see
+  /// the note in `submitLocked` on the drain window).
+  [[nodiscard]] bool isFreeLocked(uint32_t seqId) const;
+  /// The `cache::CacheSourceProvider` of the driver admitted on `seqId`,
+  /// called from its `preparePrefill` under the scheduler lock. A parked
+  /// sequence, the RAM tier and the files each lend a copy; none of them
+  /// changes.
+  bool offerDonorLocked(
+      llama_seq_id seqId, const cache::Ledger& prompt, bool trimmable,
+      size_t minimum, const cache::DonorAdopter& adopt);
   /// Writes the live state of `seqId`, described by `ledgerWords`, to
-  /// `cacheKey` through a temp file, followed by the newest of the
-  /// conversation's `checkpoints` (see `cache::appendCheckpointSection`).
+  /// `cacheKey` through a temp file, followed by the conversation's checkpoints
+  /// for the next turn (see `cache::appendCheckpointSection`).
   /// Returns false (logged) on failure.
   bool writeStateToFileLocked(
       uint32_t seqId, const std::string& cacheKey,
@@ -764,7 +851,7 @@ private:
   common_params baseParams_;
   DriverFactory driverFactory_;
 
-  /// Per-seq hard ceiling = ctxTotalTokens / batchSize. Drives prompt-size
+  /// Per-seq hard ceiling, from `perSeqCeiling`. Drives prompt-size
   /// admission and per-request `prompt + n_predict` validation.
   unsigned perSeqMaxTokens_;
   MultiRequestBatcher batcher_;
@@ -777,11 +864,12 @@ private:
   std::thread worker_;
   bool workerStarted_ = false;
   bool stopping_ = false;
-  /// The worker's thread id, set once when it starts (under `mutex_`, so it
-  /// is visible to every streaming callback the worker later runs). Lets
+  DriveMode driveMode_ = DriveMode::BackgroundThread;
+  /// The current driver thread id: the permanent worker in native mode, or
+  /// the host thread for the duration of one cooperative step. Lets
   /// cancel() detect a call from the worker's own callbacks -- which hold
   /// `mutex_` -- and record instead of self-deadlocking on it.
-  std::atomic<std::thread::id> workerThreadId_{};
+  std::atomic<std::thread::id> driverThreadId_{};
   /// Guarded by `pendingCancelsMtx_`, NOT `mutex_`: worker-thread callers
   /// of cancel() (streaming callbacks fired with `mutex_` held) must be able
   /// to record a cancel without touching the scheduler lock. Lock order is
@@ -815,9 +903,12 @@ private:
   void storeCheckpointsLocked(
       const std::string& cacheKey, cache::Checkpoints&& checkpoints);
 
-  /// A committed keyed conversation kept in its sequence after its request
-  /// ended, for the next request on the same `cacheKey`. The sequence is free
-  /// for admission; claiming it for another key evicts this first.
+  /// A committed conversation kept in its sequence after its request ended,
+  /// for the next request on the same `cacheKey` and as a state other
+  /// requests can start from. A request without a key parks anonymously
+  /// (empty `cacheKey`, ephemeral): never written, dropped when evicted
+  /// without a RAM tier. The sequence is free for admission; claiming it for
+  /// another key evicts this first.
   struct ParkedState {
     std::string cacheKey;
     std::vector<llama_token> ledgerWords;
@@ -831,6 +922,7 @@ private:
   std::vector<std::optional<ParkedState>> parked_;
   uint64_t parkClock_ = 0;
   std::shared_ptr<SlotStateCache> ramTier_;
+  std::shared_ptr<cache::CacheFileIndex> fileIndex_;
   /// Keys with a request in a slot. A request on a busy key waits in
   /// `keyDeferred_` so each key is served in order and never forks.
   std::unordered_set<std::string> busyKeys_;
@@ -845,6 +937,7 @@ private:
   std::deque<std::shared_ptr<SaveJob>> saveJobs_;
   uint64_t residentHits_ = 0;
   uint64_t ramTierHits_ = 0;
+  uint64_t donorHits_ = 0;
   bool teardownDeferred_ = false;
   /// Live tagged groups, so a cancel can find a group that holds no slot yet.
   /// Guarded by `mutex_`; an entry lives exactly as long as its `processBatch`
@@ -852,11 +945,16 @@ private:
   /// kept alive here. Tags come from the submitter (never reused while live),
   /// so an entry can never be mistaken for a later group.
   std::unordered_map<uint64_t, std::weak_ptr<BatchGroup>> taggedGroups_;
+  /// Strong ownership for no-thread groups between submit and result take.
+  /// Native `processBatch` keeps its group alive on its own stack and never
+  /// enters this map.
+  std::unordered_map<uint64_t, std::shared_ptr<BatchGroup>> cooperativeGroups_;
   /// Source of the strictly-incrementing per-admission ownership tokens.
   /// Guarded by `mutex_` (minted inside submitLocked). Starts past
   /// `K_UNKNOWN_ADMISSION_ID` so the sentinel never matches a live slot.
   uint64_t nextAdmissionId_ = K_UNKNOWN_ADMISSION_ID + 1;
   RuntimeStatsSnapshot stats_;
+  uint64_t decodeStep_ = 0;
 
   /// Decode function used in stepLocked(). Defaults to llama_decode; a test
   /// stub can be injected via

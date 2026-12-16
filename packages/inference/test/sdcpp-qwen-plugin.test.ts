@@ -1,8 +1,119 @@
 import test from 'brittle'
 import Buffer from 'bare-buffer'
-import { sdcppConfigSchema, type DiffusionStreamResponse } from '@/schemas/sdcpp-config'
+import {
+  sdcppConfigSchema,
+  diffusionRequestSchema,
+  diffusionStreamRequestSchema,
+  type DiffusionStreamResponse
+} from '@/schemas/sdcpp-config'
 import { loadModelSrcRequestSchema } from '@/schemas/load-model'
-import { createDiffusionFitRequest } from '@/model-fit/request/engines/diffusion'
+import { sdcppFitRequest } from '@/plugins/builtin/sdcpp-generation/fit'
+import type { DiffusionFitRequest } from '@qvac/diffusion-cpp'
+
+const turboSigmas = [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0]
+const generation = { modelId: 'qwen-turbo', prompt: 'A red teapot.' }
+
+const schemasWithEnvelope = [
+  [diffusionRequestSchema, {}],
+  [diffusionStreamRequestSchema, { type: 'diffusionStream' }]
+] as const
+
+test('custom sigma schemas accept Turbo, one-step and float-boundary schedules without rewriting them', (t) => {
+  for (const [schema, envelope] of schemasWithEnvelope) {
+    for (const customSigmas of [turboSigmas, [14, 0], [3.4028234663852886e38, 2 ** -149, 0]]) {
+      const parsed = schema.parse({
+        ...generation,
+        ...envelope,
+        steps: 30,
+        scheduler: 'karras',
+        customSigmas,
+        vaeTiling: true,
+        vaeTileSize: 64
+      })
+      t.alike(parsed.customSigmas, customSigmas)
+      t.is(parsed.steps, 30, 'the native addon owns the effective step count')
+      t.is(parsed.scheduler, 'karras', 'the addon applies schedule precedence')
+      t.is(parsed.vaeTileSize, 64)
+    }
+  }
+  const ordinary = diffusionRequestSchema.parse({ ...generation, steps: 30 })
+  t.is(ordinary.customSigmas, undefined)
+  t.is(ordinary.steps, 30)
+})
+
+test('custom sigma validation rejects malformed schedules before native execution', (t) => {
+  for (const customSigmas of [
+    null,
+    true,
+    '1,0',
+    [],
+    [0],
+    [1, 0.5],
+    [0, 0],
+    [1, 1, 0],
+    [0.5, 1, 0],
+    [1, -0.1, 0],
+    [NaN, 0],
+    [Infinity, 0],
+    [Number.MAX_VALUE, 0],
+    [3.4028235e38, 0],
+    [1, 1 - Number.EPSILON, 0],
+    [1, Number.MIN_VALUE, 0],
+    ['1', 0]
+  ]) {
+    const result = diffusionStreamRequestSchema.safeParse({
+      ...generation,
+      type: 'diffusionStream',
+      customSigmas
+    })
+    t.is(result.success, false)
+    if (!result.success) t.is(result.error.issues[0]?.path[0], 'customSigmas')
+  }
+})
+
+test('diffusion tile sizes accept native integer bounds and WxH strings without rewriting them', (t) => {
+  for (const [schema, envelope] of schemasWithEnvelope) {
+    const request = { ...generation, ...envelope }
+    t.is(schema.parse(request).vaeTileSize, undefined)
+    for (const vaeTileSize of [1, 64, 2147483647, '64x32', '001x064', '2147483647x1']) {
+      t.is(schema.parse({ ...request, vaeTileSize }).vaeTileSize, vaeTileSize)
+    }
+  }
+})
+
+test('diffusion tile sizes reject malformed dimensions before native execution', (t) => {
+  for (const [schema, envelope] of schemasWithEnvelope) {
+    for (const vaeTileSize of [
+      0,
+      -1,
+      64.5,
+      2147483648,
+      NaN,
+      Infinity,
+      null,
+      false,
+      '',
+      '64',
+      'garbage',
+      '64X32',
+      '64x',
+      'x32',
+      '0x64',
+      '64x0',
+      '-1x64',
+      '64x-1',
+      '64.5x32',
+      '64x32.5',
+      '2147483648x64',
+      '64x2147483648',
+      '64x32x16'
+    ]) {
+      const result = schema.safeParse({ ...generation, ...envelope, vaeTileSize })
+      t.is(result.success, false, `reject ${String(vaeTileSize)}`)
+      if (!result.success) t.is(result.error.issues[0]?.path[0], 'vaeTileSize')
+    }
+  }
+})
 
 const companions = {
   llmModelSrc: '/models/encoder.gguf',
@@ -52,7 +163,7 @@ test('Qwen companions resolve into load and fit files without native config sour
   const { diffusionPlugin } = await import('@/plugins/builtin/sdcpp-generation/plugin')
   const calls: unknown[] = []
   const resolved = await diffusionPlugin.resolveConfig!(
-    sdcppConfigSchema.parse({ ...companions, flash_attn: true }),
+    sdcppConfigSchema.parse({ ...companions, flashAttention: true }),
     {
       ...context,
       resolveModelPath: async (src) => {
@@ -62,7 +173,7 @@ test('Qwen companions resolve into load and fit files without native config sour
     }
   )
   t.alike(calls, Object.values(companions), 'resolve each user-provided companion once')
-  t.alike(resolved.config, { mode: 'diffusion', flash_attn: true })
+  t.alike(resolved.config, { mode: 'diffusion', flashAttention: true })
   t.alike(resolved.artifacts, companionPaths)
 
   const result = diffusionPlugin.createModel({
@@ -78,15 +189,17 @@ test('Qwen companions resolve into load and fit files without native config sour
     llmVision: companionPaths.projectionModelPath,
     vae: companionPaths.vaeModelPath
   })
-  const fit = createDiffusionFitRequest({
+  const fit = sdcppFitRequest({
     modelPath: context.modelSrc,
     modelConfig: resolved.config,
-    artifacts: resolved.artifacts
+    artifacts: resolved.artifacts,
+    isShardedModel: false
   })
-  t.ok(fit.supported)
-  if (fit.supported && fit.probe.engine === 'diffusion-cpp') {
-    t.alike(fit.probe.request.files, files, 'fit accounts for the same projector as load')
-    t.alike(fit.probe.request.config, { flash_attn: true })
+  t.ok('request' in fit)
+  if ('request' in fit) {
+    const request = fit.request as DiffusionFitRequest
+    t.alike(request.files, files, 'fit accounts for the same projector as load')
+    t.alike(request.config, { flash_attn: true })
   }
   await result.model.unload?.()
 })
@@ -175,12 +288,19 @@ test('diffusion handler passes ordered reference Buffers and output base64 throu
     modelType: context.modelType
   })
   try {
-    for (const refs of [{ init_image: 'AQID' }, { init_images: ['AQID', 'BAUG'] }]) {
+    for (const refs of [{ initImage: 'AQID' }, { initImages: ['AQID', 'BAUG'] }]) {
       const chunks = []
       const stream = diffusionPlugin.handlers.diffusionStream.handler({
         modelId,
         prompt: 'A portrait.',
-        img_cfg_scale: -1,
+        imgCfgScale: -1,
+        steps: 30,
+        scheduler: 'karras',
+        customSigmas: turboSigmas,
+        cfgScale: 1,
+        samplingMethod: 'euler',
+        vaeTiling: true,
+        vaeTileSize: 64,
         ...refs
       }) as AsyncGenerator<DiffusionStreamResponse>
       for await (const chunk of stream) {
@@ -194,7 +314,15 @@ test('diffusion handler passes ordered reference Buffers and output base64 throu
     }
     t.alike(received[0]?.['init_image'], Buffer.from([1, 2, 3]))
     t.alike(received[1]?.['init_images'], [Buffer.from([1, 2, 3]), Buffer.from([4, 5, 6])])
-    t.is(received[1]?.['scheduler'], undefined, 'leave native scheduling automatic')
+    for (const params of received) {
+      t.alike(params['custom_sigmas'], turboSigmas)
+      t.is(params['scheduler'], 'karras')
+      t.is(params['steps'], 30)
+      t.is(params['cfg_scale'], 1)
+      t.is(params['sampling_method'], 'euler')
+      t.is(params['vae_tiling'], true)
+      t.is(params['vae_tile_size'], 64)
+    }
   } finally {
     unregisterModel(modelId)
   }

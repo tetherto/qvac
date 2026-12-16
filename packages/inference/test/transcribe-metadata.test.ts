@@ -270,10 +270,128 @@ test('toTranscribeSegment: carries the parakeet-only segment flags', (t) => {
   t.ok(transcribeSegmentSchema.safeParse(segment).success, 'still schema-valid')
 })
 
+test('toTranscribeSegment: carries the parakeet streaming fields', (t) => {
+  // What the native streaming serializer sends for an ASR chunk, including an
+  // empty final marker: `isFinal` is the finality signal, not non-empty text.
+  const segment = toTranscribeSegment({
+    text: '',
+    start: 3.2,
+    end: 3.2,
+    toAppend: true,
+    id: 9,
+    tokenIds: [1024, 7, 0],
+    isFinal: true,
+    chunkIndex: 4,
+    eotConfidence: 0
+  })
+  t.alike(segment.tokenIds, [1024, 7, 0], 'token ids survive')
+  t.is(segment.isFinal, true, 'isFinal survives')
+  t.is(segment.chunkIndex, 4, 'chunkIndex survives')
+  t.is(segment.eotConfidence, 0, 'a zero confidence survives')
+  const parsed = transcribeSegmentSchema.safeParse(segment)
+  t.ok(parsed.success, 'still schema-valid')
+  if (parsed.success) t.alike(parsed.data, segment, 'the wire schema keeps every streaming field')
+
+  const unknownChunk = toTranscribeSegment({ text: 'x', isFinal: false, chunkIndex: -1 })
+  t.is(unknownChunk.chunkIndex, -1, 'the native unknown-chunk sentinel is kept')
+  t.is(unknownChunk.isFinal, false, 'a partial chunk keeps isFinal: false')
+  t.ok(transcribeSegmentSchema.safeParse(unknownChunk).success, '-1 is schema-valid')
+})
+
 test('toTranscribeSegment: omits the parakeet flags for whisper segments', (t) => {
   const segment = toTranscribeSegment({ text: 'hi', start: 0, end: 1, toAppend: false, id: 0 })
   t.is('isEndOfTurn' in segment, false, 'no isEndOfTurn key when the engine sent none')
   t.is('startsWord' in segment, false, 'no startsWord key when the engine sent none')
+  for (const key of ['tokenIds', 'isFinal', 'chunkIndex', 'eotConfidence']) {
+    t.is(key in segment, false, `no ${key} key when the engine sent none`)
+  }
+})
+
+test('toTranscribeSegment: carries the whisper-only segment fields', (t) => {
+  const segment = toTranscribeSegment({
+    text: ' Hello there.',
+    start: 0.5,
+    end: 1.75,
+    id: 2,
+    language: 'en',
+    noSpeechProb: 0.0125,
+    speakerTurnNext: true,
+    tokens: [
+      { text: ' Hello', start: 0.5, end: 0.9, probability: 0.98 },
+      { text: ' there', start: 0.9, end: 1.5, probability: 0.91 },
+      { text: '.', start: 1.5, end: 1.75, probability: 0.99 }
+    ]
+  })
+  t.is(segment.language, 'en', 'language survives')
+  t.is(segment.noSpeechProb, 0.0125, 'noSpeechProb survives')
+  t.is(segment.speakerTurnNext, true, 'speakerTurnNext survives')
+  t.alike(
+    segment.tokens,
+    [
+      { text: ' Hello', startMs: 500, endMs: 900, probability: 0.98 },
+      { text: ' there', startMs: 900, endMs: 1500, probability: 0.91 },
+      { text: '.', startMs: 1500, endMs: 1750, probability: 0.99 }
+    ],
+    'token timing is converted from seconds to milliseconds'
+  )
+  const parsed = transcribeSegmentSchema.safeParse(segment)
+  t.ok(parsed.success, 'still schema-valid')
+  if (parsed.success) t.alike(parsed.data, segment, 'the wire schema keeps every whisper field')
+})
+
+test('toTranscribeSegment: whisper fields are absent unless the engine sent them', (t) => {
+  const segment = toTranscribeSegment({
+    text: 'turn ends here',
+    start: 1,
+    end: 2,
+    isEndOfTurn: true,
+    speakerTurnNext: false
+  })
+  t.is('language' in segment, false, 'no language key when the engine sent none')
+  t.is('noSpeechProb' in segment, false, 'no noSpeechProb key when the engine sent none')
+  t.is('tokens' in segment, false, 'no tokens key when token_timestamps is off')
+  t.is(segment.speakerTurnNext, false, 'speakerTurnNext survives even when false')
+  t.alike(toTranscribeSegment({ text: '', tokens: [] }).tokens, [], 'an empty token list is kept')
+})
+
+test('transcribeSegmentSchema: bounds the whisper confidence fields', (t) => {
+  const base = { text: 'hi', startMs: 0, endMs: 10, append: false, id: 0 }
+  t.absent(
+    transcribeSegmentSchema.safeParse({ ...base, noSpeechProb: 1.5 }).success,
+    'noSpeechProb above 1 is rejected'
+  )
+  t.absent(
+    transcribeSegmentSchema.safeParse({
+      ...base,
+      tokens: [{ text: 'x', startMs: 0, endMs: 10, probability: -0.1 }]
+    }).success,
+    'token probability below 0 is rejected'
+  )
+  t.absent(
+    transcribeSegmentSchema.safeParse({ ...base, tokens: [{ text: 'x', probability: 0.5 }] })
+      .success,
+    'a token without timing is rejected'
+  )
+})
+
+test('transcribeStreamResponseSchema: round-trips whisper segment fields', (t) => {
+  const segment: TranscribeSegment = {
+    text: 'bonjour',
+    startMs: 0,
+    endMs: 800,
+    append: false,
+    id: 0,
+    language: 'fr',
+    noSpeechProb: 0.2,
+    speakerTurnNext: false,
+    tokens: [{ text: 'bonjour', startMs: 0, endMs: 800, probability: 0.75 }]
+  }
+  const parsed = transcribeStreamResponseSchema.safeParse({
+    type: 'transcribeStream' as const,
+    segment
+  })
+  t.ok(parsed.success, 'duplex wire frame with whisper fields is valid')
+  if (parsed.success) t.alike(parsed.data.segment, segment, 'whisper fields preserved')
 })
 
 test('assertMetadataSupported: throws for unknown / empty engine', (t) => {

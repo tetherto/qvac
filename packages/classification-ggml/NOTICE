@@ -28,6 +28,44 @@ Source: https://github.com/gmberton/MegaLoc
 Model weights are not included in this package.
 
 --------------------------------------------------------------------------------
+BridgeDepth: stereo depth model implementation
+Copyright (c) 2025 aeolusguan
+Licensed under the MIT License; see LICENSE-BridgeDepth.
+Source: https://github.com/aeolusguan/BridgeDepth
+The ViT-S variant follows https://github.com/gbionics/BridgeDepth (bench-vits).
+Model weights are not included in this package.
+
+--------------------------------------------------------------------------------
+Depth Anything V2 Small: monocular depth model used by BridgeDepth
+Copyright (c) 2024 Depth Anything authors
+Licensed under the Apache License, Version 2.0.
+Source: https://github.com/DepthAnything/Depth-Anything-V2
+Model weights are not included in this package.
+
+--------------------------------------------------------------------------------
+CleanPose — category-level object pose estimator
+Copyright (c) 2025 Xiao Lin
+Licensed under the MIT License. See LICENSE-CleanPose.
+Source: https://github.com/chrislin0621/CleanPose
+The inference graph follows CleanPose and uses the DINOv2 architecture.
+The checkpoint and category feature bank are not included in this package.
+
+--------------------------------------------------------------------------------
+RTMDet-Ins-m: COCO instance segmentation checkpoint
+Copyright (c) 2018-2023 OpenMMLab.
+Licensed under the Apache License, Version 2.0.
+Source: https://github.com/open-mmlab/mmdetection/tree/cfd5d3a985b0249de009b67d04f37263e11cdf3d/configs/rtmdet
+Checkpoint: https://huggingface.co/LibreYOLO/LibreRTMDetm-seg
+The LibreYOLO checkpoint preserves the upstream EMA parameters. QVAC folds
+batch normalization into convolutions when converting the checkpoint to GGUF.
+Model weights are not included in this package.
+
+The test photo rtmdet-ins-two-dogs.png is a resized copy of "Two dogs" by
+Karen Arnold, released under CC0 1.0.
+Source: https://commons.wikimedia.org/wiki/File:Two_dogs.jpg
+License: https://creativecommons.org/publicdomain/zero/1.0/
+
+--------------------------------------------------------------------------------
 ggml — a tensor library for machine learning
 Copyright (c) 2022-2025 Georgi Gerganov
 Licensed under the MIT License.

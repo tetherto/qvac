@@ -4,11 +4,14 @@
  * or applies a reload reads (and, for reloadable fields, writes) one of these
  * groups instead of the wrapper instance itself.
  */
+import type { ParlerCoremlFields } from "./engines/parler";
 import type { EngineType } from "./engineIds";
+import type { FabricOptions } from "./fabricOptions";
 import type { NormalizedFiles } from "./modelFiles";
 import type { TTSConfigurationParams } from "../tts";
 
 export interface TTSGgmlRuntimeConfig {
+  backend?: string;
   /**
    * Language code; default "en". Chatterbox MTL accepts
    * es/fr/de/pt/it/zh/ja/ko/... CosyVoice3: reserved / not yet effective — the
@@ -38,6 +41,7 @@ export interface TTSGgmlRuntimeConfig {
    * MOSS emits its native 24 kHz only and rejects any other rate.
    */
   outputSampleRate?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;
@@ -76,7 +80,7 @@ export interface ModelPaths {
  * CosyVoice3 instruct rendered to its string. Reload rewrites the reloadable
  * subset in place and rolls the whole object back when a reload is rejected.
  */
-export interface SynthesisSettings {
+export interface SynthesisSettings extends FabricOptions, ParlerCoremlFields {
   referenceAudio?: string;
   referenceText?: string;
   greedy?: boolean;
@@ -140,6 +144,7 @@ export interface BackendPaths {
   enhancerCoremlComputeUnits?: string;
   denoiserCoremlModelPath?: string;
   denoiserCoremlComputeUnits?: string;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;

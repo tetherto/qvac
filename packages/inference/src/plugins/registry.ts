@@ -13,6 +13,9 @@ import {
 import { createAddonLoggerCallback } from '@/logging/addon'
 import { getEngineLogger } from '@/logging'
 import { formatZodError } from '@/utils/zod-error'
+import type { RuntimeCapability } from '@/schemas/capabilities'
+import { collectRuntimeCapabilities, findProvidesProblem } from '@/plugins/capabilities'
+import { notifyReadinessChanged } from '@/runtime/readiness-events'
 
 const plugins = new Map<string, QvacPlugin>()
 
@@ -106,6 +109,11 @@ export function registerPlugin(plugin: QvacPlugin): void {
     throw new PluginAlreadyRegisteredError(plugin.modelType)
   }
 
+  const providesProblem = findProvidesProblem(plugin, plugins.values())
+  if (providesProblem) {
+    throw new PluginDefinitionInvalidError(plugin.modelType, providesProblem)
+  }
+
   const pluginProvidingTurboVecIndex = plugin.capabilities?.turbovecIndexProvider
     ? findPluginProvidingTurboVecIndex()
     : undefined
@@ -138,6 +146,7 @@ export function registerPlugin(plugin: QvacPlugin): void {
   }
 
   plugins.set(plugin.modelType, plugin)
+  notifyReadinessChanged()
 
   if (loggingModule && plugin.logging?.namespace && !pluginUsingLoggingModule) {
     loggingModule.setLogger(createAddonLoggerCallback(plugin.logging.namespace))
@@ -275,6 +284,7 @@ export function unregisterPlugin(modelType: string): boolean {
   const loggingModule = getLoggingModule(plugin)
   const resolverNamespace = getLoggingResolver(plugin) ? plugin.logging?.namespace : undefined
   plugins.delete(modelType)
+  notifyReadinessChanged()
   if (loggingModule && !findPluginUsingLoggingModule(loggingModule)) {
     loggingModule.releaseLogger?.()
   }
@@ -285,6 +295,11 @@ export function unregisterPlugin(modelType: string): boolean {
 
 export function getAllPlugins(): QvacPlugin[] {
   return Array.from(plugins.values())
+}
+
+/** The capability contracts the registered plugins provide. */
+export function getProvidedCapabilities(): RuntimeCapability[] {
+  return collectRuntimeCapabilities(plugins.values())
 }
 
 export function getTurboVecIndexProvider() {
@@ -301,6 +316,7 @@ export function clearPlugins(): void {
   }
   const lazyModules = new Map(lazyAddonLoggers)
   plugins.clear()
+  notifyReadinessChanged()
   lazyAddonLoggers.clear()
   for (const [loggingModule, modelType] of loggingModules) {
     releaseLoggerSafely(loggingModule, modelType, 'clearPlugins')

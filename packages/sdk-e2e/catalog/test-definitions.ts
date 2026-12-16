@@ -1,5 +1,7 @@
+import { embeddingGemma2Tests } from './embeddinggemma2-tests.js'
 import { speakerAwareTests } from './speaker-aware-tests.js'
 import { decisionTests } from './decision-tests.js'
+import { imageEmbeddingTests } from './image-embedding-tests.js'
 import { rerankTests } from './rerank-tests.js'
 import { rpcServerTests } from './rpc-server-tests.js'
 // Real SDK tests
@@ -7,10 +9,10 @@ import type { Step, TestDefinition } from '@qvac/test-suite'
 import { applyPlatformSkips } from './platform-skips.js'
 import { batchCompletionTests } from './batch-completion-tests.js'
 import { completionTests } from './completion-tests.js'
+import { calcTokensTests } from './calc-tokens-tests.js'
 import { transcriptionTests } from './transcription-tests.js'
 import { transcribeStreamEventsTests } from './transcribe-stream-events-tests.js'
 import { embeddingTests } from './embedding-tests.js'
-import { ragTests } from './rag-tests.js'
 import { vectorIndexTests } from './vector-index-tests.js'
 import { translationIndicTransTests } from './translation-indictrans-tests.js'
 import { translationBergamotTests } from './translation-bergamot-tests.js'
@@ -39,17 +41,23 @@ import { bciTests } from './bci-tests.js'
 import { visionTests } from './vision-tests.js'
 import { downloadTests } from './download-tests.js'
 import { downloadResilienceTests } from './download-resilience-tests.js'
+import { pathTraversalTests } from './path-traversal-tests.js'
 import { diffusionTests } from './diffusion-tests.js'
 import { worldTests } from './world-tests.js'
 import { audioGenTests } from './audio-gen-tests.js'
 import { finetuneTests } from './finetune-tests.js'
 import { lifecycleTests } from './lifecycle-tests.js'
+import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
+import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
+import { sessionTests } from './session-tests.js'
+import { sharedRuntimeTests } from './shared-runtime-tests.js'
 import { vlaTests } from './vla-tests.js'
 import { pluginTests } from './plugin-tests.js'
+import { qvacRagTests } from './qvac-rag-tests.js'
 import { snapStorageTests } from './snap-storage-tests.js'
 import { systemResourcesTests } from './system-resources-tests.js'
 
@@ -99,7 +107,23 @@ export const modelLoadLlmLoadModeNone: TestDefinition = {
   testId: 'model-load-llm-load-mode-none',
   params: { loadMode: 'none' },
   expectation: { validation: 'type', expectedType: 'string' },
-  steps: loadsWithConfig('llm', { verbosity: 0, ctx_size: 2048, load_mode: '$params.loadMode' }),
+  steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, loadMode: '$params.loadMode' }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
+  metadata: {
+    category: 'model',
+    dependency: 'none',
+    estimatedDurationMs: 60000
+  }
+}
+
+// On a host without a listed NPU the addon falls back to the GPU order, then the CPU, so the load
+// passes only if the SDK accepts `device: 'npu'` and the addon does not reject it.
+export const modelLoadLlmNpuDevice: TestDefinition = {
+  testId: 'model-load-llm-npu-device',
+  params: {},
+  expectation: { validation: 'type', expectedType: 'string' },
+  steps: loadsWithConfig('llm', { verbosity: 0, ctxSize: 2048, device: 'npu' }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -150,17 +174,20 @@ export const modelLoadLlmPromptCacheKeys: TestDefinition = {
     cacheCheckpoints: 2,
     cacheCheckpointsMaxBytes: 1073741824,
     cacheCheckpointStorage: 'memory',
-    cacheRamMib: 256
+    cacheRamMib: 256,
+    cacheShareAcrossKeys: false
   },
   expectation: { validation: 'type', expectedType: 'string' },
   steps: loadsWithConfig('llm', {
     verbosity: 0,
-    ctx_size: 2048,
-    cache_checkpoints: '$params.cacheCheckpoints',
-    cache_checkpoints_max_bytes: '$params.cacheCheckpointsMaxBytes',
-    cache_checkpoint_storage: '$params.cacheCheckpointStorage',
-    cache_ram_mib: '$params.cacheRamMib'
+    ctxSize: 2048,
+    cacheCheckpoints: '$params.cacheCheckpoints',
+    cacheCheckpointsMaxBytes: '$params.cacheCheckpointsMaxBytes',
+    cacheCheckpointStorage: '$params.cacheCheckpointStorage',
+    cacheRamMib: '$params.cacheRamMib',
+    cacheShareAcrossKeys: '$params.cacheShareAcrossKeys'
   }),
+  finally: [{ call: { method: 'unloadModel', params: { modelId: '$modelId?' } } }],
   metadata: {
     category: 'model',
     dependency: 'none',
@@ -180,7 +207,7 @@ export const modelLoadLlmCacheCheckpointsOutOfRangeRejected: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { cache_checkpoints: '$params.cacheCheckpoints' }
+          modelConfig: { cacheCheckpoints: '$params.cacheCheckpoints' }
         },
         as: 'err'
       }
@@ -263,7 +290,7 @@ export const modelLoadOcr: TestDefinition = {
   }
 }
 
-// Loads OCR_DOCTR with no explicit pipelineType/detectorModelSrc — the
+// Loads OCR_DOCTR_RECOGNIZER with no explicit pipelineType/detectorModelSrc — the
 // gap that let QVAC-22514 ship: with only OCR_LATIN (EasyOCR) covered, the
 // plugin could assume the EasyOCR pipeline for every recognizer and no e2e
 // test noticed. This exercises the auto pipelineType: "doctr" inference and
@@ -381,7 +408,7 @@ export const modelSwitchLlm: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { verbosity: 0, ctx_size: 2048 }
+          modelConfig: { verbosity: 0, ctxSize: 2048 }
         },
         as: 'loaded'
       }
@@ -410,7 +437,7 @@ export const modelReloadAfterError: TestDefinition = {
         params: {
           modelSrc: '$src.modelSrc',
           modelType: '$src.modelType',
-          modelConfig: { verbosity: 0, ctx_size: 2048 }
+          modelConfig: { verbosity: 0, ctxSize: 2048 }
         },
         as: 'loaded'
       }
@@ -436,7 +463,7 @@ export const modelLoadInferredType: TestDefinition = {
     {
       call: {
         method: 'loadModel',
-        params: { modelSrc: '$src.modelSrc', modelConfig: { verbosity: 0, ctx_size: 2048 } },
+        params: { modelSrc: '$src.modelSrc', modelConfig: { verbosity: 0, ctxSize: 2048 } },
         as: 'loaded'
       }
     },
@@ -538,6 +565,7 @@ const catalog: TestDefinition[] = [
   // Model tests (first section)
   modelLoadLlm,
   modelLoadLlmLoadModeNone,
+  modelLoadLlmNpuDevice,
   modelLoadLlmLegacyNoMmapRejected,
   modelLoadLlmPromptCacheKeys,
   modelLoadLlmCacheCheckpointsOutOfRangeRejected,
@@ -557,6 +585,7 @@ const catalog: TestDefinition[] = [
 
   // Completion tests
   ...completionTests,
+  ...calcTokensTests,
   ...batchCompletionTests,
 
   // Transcription tests
@@ -570,11 +599,9 @@ const catalog: TestDefinition[] = [
 
   // Embedding tests
   ...embeddingTests,
+  ...embeddingGemma2Tests,
 
-  // RAG tests
-  ...ragTests,
-
-  // Vector index tests (embed + TurboVec index, no RAG workspace)
+  // Vector index tests (embed + TurboVec index)
   ...vectorIndexTests,
 
   // Translation: IndicTrans2 (EN↔HI)
@@ -620,6 +647,7 @@ const catalog: TestDefinition[] = [
   ...classificationTests,
   ...decisionTests,
   ...rerankTests,
+  ...imageEmbeddingTests,
 
   // TTS tests
   ...ttsTests,
@@ -643,6 +671,9 @@ const catalog: TestDefinition[] = [
   // Download resilience: survive suspend/resume + network drop (QVAC-21225)
   ...downloadResilienceTests,
 
+  // Sources and names that would resolve outside the cache are refused
+  ...pathTraversalTests,
+
   // Diffusion tests
   ...diffusionTests,
 
@@ -658,6 +689,7 @@ const catalog: TestDefinition[] = [
   // Lifecycle tests (suspend/resume)
   ...rpcServerTests,
   ...lifecycleTests,
+  ...readinessTests,
 
   // Registry-download config tests (retries + stream timeout)
   ...configTests,
@@ -665,11 +697,20 @@ const catalog: TestDefinition[] = [
   // Wrong-model error tests
   ...wrongModelTests,
 
+  // A model descriptor's sha256Checksum is enforced or refused
+  ...checksumTests,
+
   // No-lingering-bare regression tests
   ...noLingeringBareTests,
 
   // Typed cancel outcomes + KvCacheSession rollback e2e
   ...cancellationTests,
+
+  // Caller sessions: scoped cancel, model leases, owner-only shutdown
+  ...sessionTests,
+
+  // One runtime used by other processes through session tokens
+  ...sharedRuntimeTests,
 
   // VLA (SmolVLA + π₀.₅) — the π₀.₅ GGUF is too large for the Device Farm
   // infra, so the catalog keeps it off mobile; see catalog/platform-skips.ts.
@@ -677,6 +718,9 @@ const catalog: TestDefinition[] = [
 
   // Custom plugin system tests (custom-echo-plugin, error paths)
   ...pluginTests,
+
+  // @qvac/rag with a real embeddings model, in the worker (Bare) and in the consumer (Node)
+  ...qvacRagTests,
 
   // Strict Snap storage-path conformance
   ...snapStorageTests,

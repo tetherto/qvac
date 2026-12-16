@@ -1,3 +1,4 @@
+import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
 import { SpeakerAwareExecutor } from '../shared/executors/node/speaker-aware-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
@@ -15,12 +16,12 @@ import {
   startNodeMemoryPoller,
   type TestDefinition
 } from '@qvac/test-suite'
-import { createStepBindings } from '../shared/step-bindings.js'
+import { createScratchDirectory, createStepBindings } from '../shared/step-bindings.js'
 import { profiler } from '@qvac/sdk'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { ResourceManager } from '../shared/resource-manager.js'
-import { collectTestDeps } from '../shared/collect-test-deps.js'
+import { resolveBootstrapDeps, resolveBootstrapModels } from '../shared/bootstrap-deps.js'
 import { ModelLoadingExecutor } from '../shared/executors/model-loading-executor.js'
 import { CompletionExecutor } from '../shared/executors/completion-executor.js'
 import { ToolsExecutor } from '../shared/executors/tools-executor.js'
@@ -34,7 +35,6 @@ import { KvCacheExecutor } from '../shared/executors/kv-cache-executor.js'
 import { EmbeddingExecutor } from '../shared/executors/embedding-executor.js'
 import { TranscriptionExecutor } from '../shared/executors/node/transcription-executor.js'
 import { TranscribeStreamEventsExecutor } from '../shared/executors/node/transcribe-stream-events-executor.js'
-import { RagExecutor } from '../shared/executors/node/rag-executor.js'
 import { VectorIndexExecutor } from '../shared/executors/vector-index-executor.js'
 import { OcrExecutor } from '../shared/executors/node/ocr-executor.js'
 import { ClassificationExecutor } from '../shared/executors/node/classification-executor.js'
@@ -45,6 +45,7 @@ import { ModelInfoExecutor } from '../shared/executors/model-info-executor.js'
 import { ModelFitExecutor } from '../shared/executors/model-fit-executor.js'
 import { WrongModelExecutor } from '../shared/executors/wrong-model-executor.js'
 import { ErrorExecutor } from '../shared/executors/error-executor.js'
+import { PathTraversalExecutor } from '../shared/executors/path-traversal-executor.js'
 import { TtsExecutor } from '../shared/executors/tts-executor.js'
 import { ParakeetStreamExecutor } from '../shared/executors/node/parakeet-stream-executor.js'
 import { ParakeetExecutor } from '../shared/executors/node/parakeet-executor.js'
@@ -57,6 +58,8 @@ import { SystemResourcesExecutor } from '../shared/executors/system-resources-ex
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { BatchCompletionExecutor } from '../shared/executors/batch-completion-executor.js'
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
+import { SessionExecutor } from '../shared/executors/session-executor.js'
+import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 import { SnapStorageExecutor } from '../shared/executors/node/snap-storage-executor.js'
 import { runSnapRefreshProbe as executeSnapRefreshProbe } from './snap-refresh-probe.js'
@@ -97,7 +100,7 @@ function resolveElectronRuntimeDir() {
   return snapCommon ? path.join(snapCommon, 'qvac-test-runtime') : process.cwd()
 }
 
-function resolveBatchAttachmentPath(inputPath: string) {
+function resolveBatchMediaPath(inputPath: string) {
   const fileName = inputPath.split('/').pop()
   if (!fileName) return inputPath
   return path.resolve(process.cwd(), 'assets/images', fileName)
@@ -136,8 +139,12 @@ function ensureElectronE2EConfig() {
 export async function bootstrap(filteredTests?: TestDefinition[]) {
   ensureElectronE2EConfig()
 
-  const allowedDeps = filteredTests ? collectTestDeps(filteredTests) : undefined
-  await resources.downloadAllOnce(console.log, { allowedDeps })
+  const allowedDeps = resolveBootstrapDeps(filteredTests)
+  await resources.downloadAllOnce(console.log, {
+    allowedDeps,
+    // Standalone bootstrap only
+    onlyModels: filteredTests ? undefined : resolveBootstrapModels()
+  })
 }
 
 export async function runSnapRefreshProbe() {
@@ -153,6 +160,7 @@ const stepBindings = createStepBindings(resources)
 
 export const executor = createExecutor({
   handlers: [
+    new ImageEmbeddingExecutor(resources),
     new SpeakerAwareExecutor(resources),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
@@ -162,18 +170,18 @@ export const executor = createExecutor({
     // catalog/platform-skips.ts.
     new ModelLoadingExecutor(resources),
     new BatchCompletionExecutor(resources, {
-      resolveAttachmentPath: resolveBatchAttachmentPath
+      resolveMediaPath: resolveBatchMediaPath
     }),
     new CompletionExecutor(resources),
     new TranscriptionExecutor(resources),
     new TranscribeStreamEventsExecutor(resources),
     new EmbeddingExecutor(resources),
-    new RagExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources),
+    new ModelFitExecutor(resources, false, process.platform),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
+    new PathTraversalExecutor(),
     new ToolsExecutor(resources),
     new DeferredToolsExecutor(resources),
 
@@ -203,6 +211,8 @@ export const executor = createExecutor({
     new SystemResourcesExecutor(),
     new ConfigExecutor(),
     new NodeCancellationExecutor(resources),
+    new SessionExecutor(resources),
+    new NodeSharedRuntimeExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

@@ -320,7 +320,7 @@ TEST(MossEngineOptions, DirectableAndDialogueFieldsReachTheEngine) {
   const auto opts = MossModel::toEngineOptions(cfg);
   EXPECT_EQ(opts.dialogue_reference_paths, cfg.dialogueReferences);
   EXPECT_EQ(opts.duration_tokens, DURATION_TOKENS);
-  EXPECT_EQ(opts.backends_dir.rfind(BACKENDS_ROOT, 0), 0u);
+  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::resolveBackendsDir("").string());
 }
 
 TEST(MossEngineOptions, UnsetDirectableFieldsKeepEngineDefaults) {
@@ -328,7 +328,7 @@ TEST(MossEngineOptions, UnsetDirectableFieldsKeepEngineDefaults) {
   const auto opts = MossModel::toEngineOptions(minimallyValidStubConfig());
   EXPECT_TRUE(opts.dialogue_reference_paths.empty());
   EXPECT_EQ(opts.duration_tokens, defaults.duration_tokens);
-  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::defaultBackendsDir().string());
+  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::resolveBackendsDir("").string());
 }
 
 TEST(MossEngineOptions, ZeroThreadsKeepsTheEngineDefault) {

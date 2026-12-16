@@ -1,3 +1,6 @@
+import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
+import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import type { ZodSchema } from 'zod'
 import {
   ModelType,
@@ -14,7 +17,7 @@ import {
 } from '@/schemas/transcription-config'
 import { bciConfigSchema } from '@/schemas/bci-config'
 import { ocrConfigSchema } from '@/schemas/ocr'
-import { sdcppConfigSchema } from '@/schemas/sdcpp-config'
+import { sdcppLoadConfigSchema } from '@/schemas/sdcpp-config'
 import { vlaConfigSchema } from '@/schemas/vla'
 import { decisionConfigSchema } from '@/schemas/decision'
 import { rerankConfigSchema } from '@/schemas/rerank'
@@ -26,6 +29,9 @@ export const CANONICAL_TO_ALIAS: Record<CanonicalModelType, string> = {
   [ModelType.llamacppEmbedding]: 'embeddings',
   [ModelType.llamacppDecision]: 'llamacpp-decision',
   [ModelType.llamacppRerank]: 'llamacpp-rerank',
+  [ModelType.ggmlImageEmbedding]: 'ggml-image-embedding',
+  [ModelType.ggmlStereoDepth]: 'ggml-stereo-depth',
+  [ModelType.ggmlObjectPose]: 'ggml-object-pose',
   [ModelType.whispercppTranscription]: 'whisper',
   [ModelType.bciWhispercppTranscription]: 'bci',
   [ModelType.parakeetTranscription]: 'parakeet',
@@ -45,12 +51,15 @@ export const MODEL_CONFIG_SCHEMAS: Partial<Record<CanonicalModelType, ZodSchema>
   [ModelType.llamacppEmbedding]: embedConfigSchema,
   [ModelType.llamacppDecision]: decisionConfigSchema,
   [ModelType.llamacppRerank]: rerankConfigSchema,
+  [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
+  [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
+  [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
   [ModelType.whispercppTranscription]: whisperConfigSchema,
   [ModelType.bciWhispercppTranscription]: bciConfigSchema,
   [ModelType.parakeetTranscription]: parakeetRuntimeConfigSchema.passthrough(),
   [ModelType.mossTranscribe]: mossTranscribeConfigSchema,
   [ModelType.ggmlOcr]: ocrConfigSchema,
-  [ModelType.sdcppGeneration]: sdcppConfigSchema,
+  [ModelType.sdcppGeneration]: sdcppLoadConfigSchema,
   [ModelType.audiogenGgml]: audioGenConfigSchema,
   [ModelType.ggmlVla]: vlaConfigSchema,
   [ModelType.ggmlClassification]: classificationConfigSchema
@@ -76,7 +85,8 @@ export const BUILTIN_DEVICE_PATTERNS: DevicePattern[] = [
     },
     defaults: {
       [ModelType.llamacppCompletion]: { device: 'cpu' },
-      [ModelType.llamacppEmbedding]: { device: 'cpu' }
+      [ModelType.llamacppEmbedding]: { device: 'cpu' },
+      [ModelType.llamacppRerank]: { device: 'cpu' }
     }
   }
 ]

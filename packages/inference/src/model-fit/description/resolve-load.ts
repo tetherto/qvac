@@ -1,5 +1,7 @@
 import fs from 'bare-fs'
+import path from 'bare-path'
 
+import { PluginLoadConfigValidationFailedError, PluginNotFoundError } from '@/errors/index'
 import type { TtsFitWorkload } from '@/schemas/assess-model-fit'
 import {
   ModelType,
@@ -7,11 +9,24 @@ import {
   type ModelSrcInput,
   type TranscriptionFitWorkload
 } from '@/schemas/index'
+import { registryUrlSchema } from '@/schemas/load-model'
 import type { ResolveContext } from '@/schemas/plugin'
 import { getPlugin } from '@/plugins/registry'
-import { getRuntimeContext } from '@/runtime/state'
+import { getConfiguredCacheDir, getRuntimeContext } from '@/runtime/state'
+import {
+  acceptsLegacyFlatCache,
+  coremlDirectoryOf,
+  getModelCacheLayout,
+  getSingleFileCacheName
+} from '@/utils/cache/layout'
+import { hasFileOfSize } from '@/utils/cache/paths'
+import { findCachedLiveCoremlModelPath } from '@/handlers/load-model/coreml-sidecars'
+import { getDarwinMajor } from '@/utils/darwin-version'
+import { withoutBackendsDir } from '@/utils/backends-dir'
+import { generateShortHash } from '@/utils/formatting'
+import { joinWithinBase } from '@/utils/path-security'
 import { formatZodError } from '@/utils/zod-error'
-import { getModelByPath } from '@/models/registry/index'
+import { getModelByPath, type RegistryItem } from '@/models/registry/index'
 import {
   fetchFitStub,
   fetchFitStubSet,
@@ -21,6 +36,7 @@ import {
   type FitStubSetMember,
   type FitStubUnavailableReason
 } from '@/model-fit/description/fetch'
+import { fitModelPath } from '@/model-fit/model-path'
 
 export interface LoadDescription {
   transcriptionWorkload?: TranscriptionFitWorkload | undefined
@@ -41,9 +57,7 @@ export type ResolvedLoad = {
 }
 
 export type LoadResolution =
-  | ResolvedLoad
-  | { status: 'no-stub'; reason: FitStubUnavailableReason; message?: string }
-  | { status: 'unsupported-load'; detail: string }
+  ResolvedLoad | { status: 'no-stub'; reason: FitStubUnavailableReason; message?: string }
 
 function srcString(modelSrc: ModelSrcInput): string {
   return typeof modelSrc === 'string' ? modelSrc : modelSrc.src
@@ -51,11 +65,22 @@ function srcString(modelSrc: ModelSrcInput): string {
 
 /**
  * The stub ref a source carries, or `undefined` where it names no registry
- * artifact. A catalog constant carries the checksum and coordinates; a bare
- * string names a location and nothing the registry can be asked about.
+ * artifact. A catalog constant carries the checksum and coordinates. A
+ * `registry://` address, such as the companion source a plugin derives, takes
+ * them from its catalog entry. Any other string names a location and nothing
+ * the registry can be asked about.
  */
 function stubRefFor(modelSrc: ModelSrcInput) {
-  if (typeof modelSrc === 'string') return undefined
+  if (typeof modelSrc === 'string') {
+    const entry = catalogEntryFor(modelSrc)
+    if (entry === undefined) return undefined
+    return {
+      name: entry.name,
+      sha256Checksum: entry.sha256Checksum,
+      registryPath: entry.registryPath,
+      registrySource: entry.registrySource
+    }
+  }
   const { sha256Checksum, registryPath, registrySource } = modelSrc
   if (sha256Checksum === undefined || registryPath === undefined) return undefined
   return {
@@ -64,6 +89,69 @@ function stubRefFor(modelSrc: ModelSrcInput) {
     registryPath,
     ...(registrySource !== undefined && { registrySource })
   }
+}
+
+/** The catalog entry a source names, as a catalog constant or a `registry://` address. */
+function catalogEntryFor(modelSrc: ModelSrcInput): RegistryItem | undefined {
+  if (typeof modelSrc !== 'string') {
+    return modelSrc.registryPath === undefined ? undefined : getModelByPath(modelSrc.registryPath)
+  }
+  const address = registryUrlSchema.safeParse(modelSrc)
+  return address.success ? getModelByPath(address.data.registryPath) : undefined
+}
+
+/**
+ * The path `loadModel` would load a catalog model from, when every file the
+ * loader keeps for it is in the models cache at its registry size. A
+ * companion set in the legacy flat cache is read first, as the loader reads it.
+ */
+async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefined> {
+  const cacheDir = getConfiguredCacheDir()
+  const flat = await legacyFlatCachePath(entry, cacheDir)
+  if (flat !== undefined) return flat
+
+  const { platform } = getRuntimeContext()
+  const darwinMajor = getDarwinMajor(platform)
+  const layout = getModelCacheLayout(entry, platform, generateShortHash, darwinMajor)
+  if (layout === undefined) {
+    return await findCachedLiveCoremlModelPath(entry, platform, cacheDir, darwinMajor)
+  }
+
+  for (const file of layout.files) {
+    if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) return undefined
+  }
+
+  if (layout.files.length === 1 && layout.files[0]?.path === layout.path) {
+    return joinWithinBase(cacheDir, layout.path)
+  }
+  const { companionSet } = entry
+  const primary = companionSet?.files.find((file) => file.key === companionSet.primaryKey)
+  const primaryName = primary?.targetName ?? path.basename(entry.registryPath)
+  return joinWithinBase(cacheDir, `${layout.path}/${primaryName}`)
+}
+
+/**
+ * The primary file of a companion set kept in the legacy flat cache, one file
+ * per registry path, when the loader accepts that cache for it and every file
+ * is there at its registry size.
+ */
+async function legacyFlatCachePath(
+  entry: RegistryItem,
+  cacheDir: string
+): Promise<string | undefined> {
+  const { companionSet } = entry
+  if (companionSet === undefined || !acceptsLegacyFlatCache(entry.addon)) return undefined
+
+  let primaryPath: string | undefined
+  for (const file of companionSet.files) {
+    const filePath = joinWithinBase(
+      cacheDir,
+      getSingleFileCacheName(file.registryPath, generateShortHash)
+    )
+    if (!(await hasFileOfSize(filePath, file.expectedSize))) return undefined
+    if (file.key === companionSet.primaryKey) primaryPath = filePath
+  }
+  return primaryPath
 }
 
 function stubSetFor(registryPath: string): FitStubSet | undefined {
@@ -92,7 +180,13 @@ function stubSetFor(registryPath: string): FitStubSet | undefined {
  * Engines whose fitter sizes the files on disk and reads no registry
  * description, so a stub would be answered for as if it were the model.
  */
-const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([ModelType.nmtcppTranslation])
+const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([
+  ModelType.nmtcppTranslation,
+  ModelType.ggmlClassification,
+  ModelType.ggmlImageEmbedding,
+  ModelType.ggmlStereoDepth,
+  ModelType.ggmlObjectPose
+])
 
 class NoStubError extends Error {
   reason: FitStubUnavailableReason
@@ -113,20 +207,24 @@ class NoStubError extends Error {
  * keys are the real load's.
  *
  * A source already on disk is read directly, since it describes the load more
- * exactly than a stub does. A files-only engine reads only sources on disk.
+ * exactly than a stub does: a path that exists, or a catalog model whose files
+ * are in the models cache. A files-only engine reads only sources on disk.
+ *
+ * @throws {PluginNotFoundError} When no plugin handles the model type.
+ * @throws {PluginLoadConfigValidationFailedError} When the plugin's schema
+ *   refuses the config.
+ * @throws The plugin's own error when its `resolveConfig` refuses the load.
  */
 export async function resolveLoadFromStubs(
   load: LoadDescription,
   options: FitStubOptions = {}
 ): Promise<LoadResolution> {
   const plugin = getPlugin(load.modelType)
-  if (!plugin) {
-    return { status: 'unsupported-load', detail: `no plugin registered for ${load.modelType}` }
-  }
+  if (!plugin) throw new PluginNotFoundError(load.modelType)
 
-  const parsed = plugin.loadConfigSchema.safeParse(load.modelConfig ?? {})
+  const parsed = plugin.loadConfigSchema.safeParse(withoutBackendsDir(load.modelConfig ?? {}))
   if (!parsed.success) {
-    return { status: 'unsupported-load', detail: formatZodError(parsed.error) }
+    throw new PluginLoadConfigValidationFailedError(load.modelType, formatZodError(parsed.error))
   }
   const modelConfig = parsed.data as Record<string, unknown>
 
@@ -137,7 +235,17 @@ export async function resolveLoadFromStubs(
 
   const resolveModelPath = async (src: ModelSrcInput): Promise<string> => {
     const location = srcString(src)
-    if (location !== '' && fs.existsSync(location)) return location
+    // Fitters take absolute paths only, while a load also takes one relative
+    // to the working directory.
+    if (location !== '' && fs.existsSync(location)) return fitModelPath(location)
+    // No fitter reads a compiled Core ML bundle or folder of them: a plugin
+    // that takes one answers `unknown` for the load, so it needs no description.
+    if (coremlDirectoryOf(location) !== undefined) return location
+
+    const entry = catalogEntryFor(src)
+    const cached = entry === undefined ? undefined : await cachedCatalogPath(entry)
+    if (cached !== undefined) return cached
+
     if (FILES_ONLY_ENGINES.has(load.modelType)) throw new NoStubError('files-only-engine')
 
     const ref = stubRefFor(src)
@@ -185,15 +293,9 @@ export async function resolveLoadFromStubs(
     }
   } catch (error) {
     await release()
-    if (error instanceof NoStubError) {
-      return error.message === error.reason
-        ? { status: 'no-stub', reason: error.reason }
-        : { status: 'no-stub', reason: error.reason, message: error.message }
-    }
-    // A config the plugin refuses describes a load that would not start either.
-    return {
-      status: 'unsupported-load',
-      detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-    }
+    if (!(error instanceof NoStubError)) throw error
+    return error.message === error.reason
+      ? { status: 'no-stub', reason: error.reason }
+      : { status: 'no-stub', reason: error.reason, message: error.message }
   }
 }

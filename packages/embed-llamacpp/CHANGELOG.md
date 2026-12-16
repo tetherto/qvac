@@ -1,6 +1,340 @@
 # Changelog
 
-## [Unreleased]
+## [0.65.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.64.0] - 2026-12-10
+
+### Breaking
+
+- Removed Laya decision models from this package: `LayaDecisions`,
+  `LayaInterface`, `mapLayaEvent`, the `Laya*` types, the `laya.js` /
+  `laya.d.ts` entry and the native `createLayaInstance`. Laya runs in
+  `@qvac/decision-ggml`, through `DecisionEngine`, which needs GGUFs from
+  upstream llama.cpp's converter: the fabric-format Laya files this package
+  loaded (`general.architecture` `laya`) do not load there. Its answers have
+  no `answer_confidence` or `action` (`action.act_probability`), so code that
+  reads either must change; `confidence` is still reported. See
+  [Laya models](../decision-ggml/README.md#laya-models) in the decision-ggml
+  README ([#6203](https://github.com/tetherto/qvac/pull/6203)).
+
+## [0.63.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- `assessFit()` follows the fabric's fit, which now counts the host weights a
+  load keeps resident, so some verdicts change. The host row's `usedBytes`
+  counts the same weights as the verdict: evictable mapped pages stay out,
+  while weights the CPU repacks, weights a load reads or locks into memory,
+  and mapped weights next to a GPU that shares host memory (as on Apple
+  silicon) count.
+
+## [0.62.0] - 2026-12-04
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.35.0` -> `^0.36.0`, which carries
+  `qvac-fabric` `12032.4.0` -> `12429.0.0`
+  ([#6139](https://github.com/tetherto/qvac/pull/6139)): the fabric moves to
+  upstream llama.cpp `b12429` and shares one ggml core between the fabric and
+  its dynamically loaded backends on Linux, Windows and Android; Metal runs
+  NVFP4 weights; and speculative decoding on recurrent and hybrid models keeps
+  a sequence's rollback snapshots when a ubatch moves its cell. The mobile dev
+  and peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move
+  to `^0.36.0` with it.
+- `@qvac/fabric` 0.36 moves the RPC protocol 119 -> 121 (upstream removed
+  `GGML_OP_ADD1` and `GGML_OP_DIAG_MASK_*`, so later op ids move) and drops or
+  changes functions in `ggml.h`, `llama.h` and `common/fit.h`, so native code
+  built against its headers needs the 0.36 runtime. Every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor, and RPC peers must run
+  the same release. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.36.0` together.
+- The memory fit calls the `b12429` fit API, which takes the model paths as
+  a list (`paths_model`) and reports `hp_ngl_skip`.
+
+## [0.61.0] - 2026-12-02
+
+### Added
+
+- `assessFit` takes `kind`, typed as `EmbedFitKind`: `embedding` (the
+  default) or `rerank`. A `rerank` fit applies the `Reranker` load's own
+  context setup, so its context is the batch size
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+- An `unknown` `assessFit` result carries `reason`, typed as
+  `EmbedFitUnknownReason`: `cpu-load`, `lora-adapter`, `projector`,
+  `fit-disabled`, `measurement-failed` or `host-device-unavailable`
+  ([#6070](https://github.com/tetherto/qvac/pull/6070)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.34.0` -> `^0.35.0`, which carries
+  `qvac-fabric` `12032.2.0` -> `12032.4.0`
+  ([#6101](https://github.com/tetherto/qvac/pull/6101)): Inkling 2 speed-ups on
+  Vulkan, Metal and CUDA, RDNA3 Vulkan mat-mul and MoE paths, the Paravirtual
+  GPU of Intel macOS VMs skipped by Metal so work runs on CPU instead of
+  returning wrong results, and CUDA `IM2COL_3D` on strided inputs. The
+  server-context build option, Hexagon and `engines/speech` changes are not
+  built into `@qvac/fabric`. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.35.0` with it.
+- `@qvac/fabric` 0.35 gives `common_json_error` an out-of-line virtual
+  destructor, so native code built against its headers needs the 0.35
+  runtime. The RPC protocol stays at 119. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. Mobile apps must move
+  `@qvac/fabric` and `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to
+  `0.35.0` together.
+- This package needed no code change for the new fabric.
+- An `embedding` fit runs the `GGMLBert` load's own context setup, so it
+  rejects rank pooling, from `pooling: 'rank'` or the GGUF, as the load does
+  ([#6071](https://github.com/tetherto/qvac/pull/6071)).
+
+## [0.60.0] - 2026-12-01
+
+### Changed
+
+- With `files.projectionModel`, the load caps the per-image token budget
+  (`image-max-tokens`, or the projector's default) to half of `batch_size`,
+  with a warning, as llama-server does. A large image now embeds with a small
+  `batch_size` instead of failing with `InputTokensExceedBatchSize`. At the
+  default `batch_size` of 2048, EmbeddingGemma 2's budget goes from 1120 to
+  1024 tokens, so the embeddings of the largest images change slightly
+  ([#5645](https://github.com/tetherto/qvac/pull/5645)).
+
+## [0.59.1] - 2026-11-27
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.33.0` -> `^0.34.0`, which carries
+  `qvac-fabric` `12032.0.1` -> `12032.2.0`
+  ([#6016](https://github.com/tetherto/qvac/pull/6016)): Inkling 2 and
+  Inkling 2 Mini with the DSpark and DFlash2 speculative drafters, qwen4exp
+  sparse attention over per-token K/V rows, and Vulkan fusions and RDNA3 and
+  RDNA4 matmul tuning. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.34.0` with it.
+- `@qvac/fabric` 0.34 changes the RPC protocol from 118 to 119 and the
+  `common.h` structs, so it is not ABI-compatible with 0.33.x. Every addon
+  loaded in one process must resolve the same `@qvac/fabric` minor.
+  This is a patch release, so existing caret ranges pick it up: mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.34.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.59.0] - 2026-11-23
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.31.0` -> `^0.33.0`, which carries
+  `qvac-fabric` `11739.5.0` -> `12032.0.0`
+  ([#5923](https://github.com/tetherto/qvac/pull/5923)): fabric rebased onto
+  upstream b12032, faster few-row CUDA and Vulkan mat-muls, CUTLASS FP4 matmuls
+  for compute capability 12.x GPUs, and WebGPU fixes. It also brings 0.32's
+  Linux x64 CUDA package split
+  ([#5824](https://github.com/tetherto/qvac/pull/5824)), which installs CUDA
+  automatically. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.33.0` with it.
+- `@qvac/fabric` 0.33 changes the RPC protocol from 117 to 118 and the
+  `common.h` and `mtmd` structs, so it is not ABI-compatible with 0.31.x or
+  0.32.x. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.33.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.58.1] - 2026-11-23
+
+### Changed
+
+- `audio-max-seconds` and `image-max-megapixels` are now enforced by fabric's
+  mtmd-helper, against the length and size its own decoders read, before it
+  allocates the decoded output
+  ([#5782](https://github.com/tetherto/qvac/pull/5782)). The addon's own audio
+  header parser (`AudioLengthLimit`) is gone: it had to match each decoder by
+  hand and could not size a free-format MP3, so it rejected every one. Audio
+  over the limit is still rejected with `UnsupportedMedia`, and a free-format
+  MP3 within it now embeds. Audio whose length cannot be read before decoding
+  (e.g. a FLAC without a sample count) is still rejected, now with
+  `cannot decode the audio`. Images keep the header check that rejects formats
+  stb_image cannot read (WebP, video).
+
+## [0.58.0] - 2026-11-19
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.30.1` -> `^0.31.0`, which carries
+  `qvac-fabric` `11739.3.0#1` -> `11739.4.0`
+  ([#5831](https://github.com/tetherto/qvac/pull/5831)): opt-in WebGPU builds,
+  mtmd-helper decode limits, Core ML FFN prefill for Qwen3.5 0.8B and 2B,
+  OpenCL fixes for device-side uploads, GROUP_NORM and long flash-attention
+  chunks, the XDNA fused decode and host-decode fallback, and TurboVec IVF
+  lists stored contiguously. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.31.0` with it.
+- `@qvac/fabric` 0.31 adds fields to `common_params_speculative_draft` and the
+  `mtmd_helper_*` structs, so it is not ABI-compatible with 0.30.x. The RPC
+  protocol stays at 117. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.31.0` together.
+- This package needed no code change for the new fabric.
+- `qvac-lib-inference-addon-cpp` dependency floor raised `1.5.0` -> `1.7.0`
+  ([#5812](https://github.com/tetherto/qvac/pull/5812)). 1.6.0 lets runtime
+  stat values be strings (`RuntimeStatValue`), and 1.7.0 adds
+  `JsAsyncTask::runOn` for running async work on an addon-owned executor.
+  Compile-time only; no API or runtime behaviour change for this package.
+
+## [0.57.0] - 2026-11-16
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.29.0` -> `^0.30.1`, which carries
+  `qvac-fabric` `11739.2.1` -> `11739.3.0#1`
+  ([#5781](https://github.com/tetherto/qvac/pull/5781),
+  [#5787](https://github.com/tetherto/qvac/pull/5787)): the fused Flux RoPE,
+  logical buffer-capacity queries with a Vulkan provider, DSpine draft models,
+  Metal `IM2COL_3D`, OpenCL (Adreno) ops for the speech engines, and fixes for
+  the RPC device's ragged ops, the CPU AMX matmul and CPU `IM2COL_3D`. 0.30.0
+  was not published for every platform, so the range starts at `0.30.1`. The
+  mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.30.1` with it.
+- `@qvac/fabric` 0.30 shifts the `common_params` layout and moves the RPC
+  protocol from 116 to 117, so it is not ABI-compatible with 0.29.x. Every
+  addon loaded in one process must resolve the same `@qvac/fabric` minor.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.30.1` together.
+- This package needed no code change for the new fabric.
+
+## [0.56.1] - 2026-11-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.28.0` -> `^0.29.0`, which carries
+  `qvac-fabric` `11739.1.1` -> `11739.2.0`
+  ([#5706](https://github.com/tetherto/qvac/pull/5706)): FP8 E4M3 weights and
+  KV cache with CUDA FP8 matmuls, the ConvRot ops, ragged ubatches for
+  qwen35 recurrent layers, a fix for speculative-draft sampling chains that
+  shared buffers, and XDNA and Metal decode work. A caret on a `0.x` version
+  locks the minor, so `^0.28.0` would not have resolved `0.29.0` on its own.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.29.0` with it.
+- `@qvac/fabric` 0.29.0 renumbers the TurboQuant and PolarQuant KV-cache types
+  (43-50 -> 52-59) and moves the RPC protocol from 113 to 116, so it is not
+  ABI-compatible with 0.28.x. Every addon loaded in one process must resolve
+  the same `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.29.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.56.0] - 2026-11-09
+
+### Fixed
+
+- `./binding.js` is now in the package `exports`, so mobile test apps can bundle
+  the integration tests that require it (`model-loading.test.js`). Without it,
+  the mobile test-app bundle failed with `PACKAGE_PATH_NOT_EXPORTED`
+  ([#5638](https://github.com/tetherto/qvac/pull/5638)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.26.0` -> `^0.28.0`, which carries
+  `qvac-fabric` `11739.0.0` -> `11739.1.1`
+  ([#5574](https://github.com/tetherto/qvac/pull/5574),
+  [#5658](https://github.com/tetherto/qvac/pull/5658)): the Linux x64 package
+  ships the AMD XDNA backend (system XRT 2.25 or newer to load it), which falls
+  back to the CPU on any setup error, plus OpenCL, TurboQuant and mtmd fixes.
+  A caret on a `0.x` version locks the minor, so `^0.26.0` would not have
+  resolved `0.28.0` on its own. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.28.0` with it.
+- `@qvac/fabric` 0.28.0 adds four fields to `common_params`, which this addon
+  uses, so it is rebuilt against the 0.28.0 headers and is not ABI-compatible
+  with 0.26.x. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.28.0` together.
+
+## [0.55.0] - 2026-11-04
+
+### Breaking
+
+- Removed model-weight streaming from `GGMLBert`, `LayaDecisions` and `Reranker`.
+  `files.model` now accepts exactly one absolute disk path: a single GGUF or
+  only its first shard. All shards must already be in the same directory.
+  Multiple paths and weight buffers are rejected; the `loadWeights()` API
+  has been removed ([#5398](https://github.com/tetherto/qvac/pull/5398)).
+- Renamed `pickPrimaryGgufPath` to `validateModelPath`. `files.model` is typed
+  as a one-element tuple so TypeScript also rejects multi-path model inputs
+  ([#5398](https://github.com/tetherto/qvac/pull/5398)).
+- Removed addon-side shard-name expansion. Fabric discovers and reads disk
+  shards from the first GGUF, preventing excessive allocation from a shard
+  count embedded in a filename. Tensor-name companion files are not needed
+  ([#5398](https://github.com/tetherto/qvac/pull/5398)).
+- Reranker classifier checks still inspect all disk shards, using the bounded
+  shard count in the GGUF header ([#5398](https://github.com/tetherto/qvac/pull/5398)).
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.25.0` -> `^0.26.0`, which carries
+  `qvac-fabric` `11259.2.0` -> `11739.0.0`
+  ([#5331](https://github.com/tetherto/qvac/pull/5331)):
+  a rebase onto upstream llama.cpp b11739, TurboVec 1.1.2, an mtmd
+  image-resize fix, and Linux CUDA, Jetson and HIP backend modules that load
+  in hosts without libstdc++ (such as `bare-sidecar`) instead of falling back
+  to the CPU. A caret on a `0.x` version locks the minor, so `^0.25.0`
+  would not have resolved `0.26.0` on its own. The mobile dev dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.26.0` with it.
+- `@qvac/fabric` 0.26.0 changes the `common` library's API and is not
+  ABI-compatible with 0.25.x, so every addon loaded in one process must resolve
+  the same `@qvac/fabric` minor. Mobile apps must move `@qvac/fabric` and
+  `@qvac/fabric-android-arm64` or `@qvac/fabric-ios` to `0.26.0` together.
+- The addon fills its `llama_batch` with its own helpers, since fabric's
+  `common` library dropped `common_batch_clear` and `common_batch_add`
+  ([#5331](https://github.com/tetherto/qvac/pull/5331)).
+
+### Fixed
+
+- With a projector that resizes images dynamically, half-way image dimensions
+  round to even, as the reference implementation does, so such an image can
+  get a different token count and embedding than on 0.54.0
+  ([#5331](https://github.com/tetherto/qvac/pull/5331)).
+
+## [0.54.0] - 2026-11-03
 
 ### Breaking
 

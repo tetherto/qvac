@@ -16,6 +16,7 @@ import type {
   ASRRunOutput,
   AudioInput,
   BackendInfo,
+  MossTranscribeProgress,
 } from "../../lib/types";
 import type {
   ASRGgmlFiles,
@@ -40,10 +41,7 @@ export interface MossTranscribeConfig {
    * useGPU and fails at load if unavailable.
    */
   backend?: string;
-  /**
-   * Directory scanned, as given, for dynamically-loaded ggml backend
-   * libraries. Unset scans the addon's own, next to its native module.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
 }
 
@@ -67,10 +65,21 @@ export interface MossTranscribeRunOptions {
   prompt?: string;
   /** Bound on generated tokens (0 or unset = model default). */
   maxNewTokens?: number;
+  onProgress?: (progress: MossTranscribeProgress) => void;
 }
 
-const MOSS_CONFIG_KEYS: readonly string[] = ["maxThreads", "useGPU", "backend", "backendsDir"];
-const MOSS_RUN_OPTION_KEYS: readonly string[] = ["hotwords", "prompt", "maxNewTokens"];
+const MOSS_CONFIG_KEYS: readonly string[] = [
+  "maxThreads",
+  "useGPU",
+  "backend",
+  "backendsDir",
+];
+const MOSS_RUN_OPTION_KEYS: readonly string[] = [
+  "hotwords",
+  "prompt",
+  "maxNewTokens",
+  "onProgress",
+];
 const MAX_HOTWORDS = 64;
 const MAX_HOTWORD_BYTES = 64;
 const ONE_BYTE_LIMIT = 0x80;
@@ -84,7 +93,10 @@ function asError(error: unknown): Error {
 }
 
 function invalidRunOption(adds: string): QvacErrorAddonASRGgml {
-  return new QvacErrorAddonASRGgml({ code: ERR_CODES_PARAKEET.INVALID_CONFIG, adds });
+  return new QvacErrorAddonASRGgml({
+    code: ERR_CODES_PARAKEET.INVALID_CONFIG,
+    adds,
+  });
 }
 
 /** Preserve native selector names; availability is checked by the engine. */
@@ -111,12 +123,20 @@ function utf8Length(text: string): number {
 }
 
 function isHotword(value: unknown): boolean {
-  return typeof value === "string" && value.length > 0 && utf8Length(value) <= MAX_HOTWORD_BYTES;
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    utf8Length(value) <= MAX_HOTWORD_BYTES
+  );
 }
 
 function assertHotwords(hotwords: unknown): void {
   if (hotwords === undefined) return;
-  if (!Array.isArray(hotwords) || hotwords.length > MAX_HOTWORDS || !hotwords.every(isHotword)) {
+  if (
+    !Array.isArray(hotwords) ||
+    hotwords.length > MAX_HOTWORDS ||
+    !hotwords.every(isHotword)
+  ) {
     throw invalidRunOption(
       `hotwords must be an array of up to ${MAX_HOTWORDS} non-empty strings of at most ` +
         `${MAX_HOTWORD_BYTES} UTF-8 bytes`,
@@ -127,37 +147,62 @@ function assertHotwords(hotwords: unknown): void {
 function assertPrompt(prompt: unknown, hotwords: unknown): void {
   if (prompt === undefined) return;
   if (typeof prompt !== "string" || utf8Length(prompt) > MAX_PROMPT_BYTES) {
-    throw invalidRunOption(`prompt must be a string of at most ${MAX_PROMPT_BYTES} UTF-8 bytes`);
+    throw invalidRunOption(
+      `prompt must be a string of at most ${MAX_PROMPT_BYTES} UTF-8 bytes`,
+    );
   }
   if (hotwords !== undefined) {
-    throw invalidRunOption("prompt replaces the default instruction and cannot be combined with hotwords");
+    throw invalidRunOption(
+      "prompt replaces the default instruction and cannot be combined with hotwords",
+    );
   }
 }
 
 function assertMaxNewTokens(value: unknown): void {
   if (value === undefined) return;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_NATIVE_INT) {
-    throw invalidRunOption(`maxNewTokens must be an integer in [0, ${MAX_NATIVE_INT}]`);
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_NATIVE_INT
+  ) {
+    throw invalidRunOption(
+      `maxNewTokens must be an integer in [0, ${MAX_NATIVE_INT}]`,
+    );
   }
 }
 
 function assertKnownRunOptions(options: Record<string, unknown>): void {
   for (const key of Object.keys(options)) {
     if (!MOSS_RUN_OPTION_KEYS.includes(key)) {
-      throw invalidRunOption(`${key} is not a valid moss-transcribe run option`);
+      throw invalidRunOption(
+        `${key} is not a valid moss-transcribe run option`,
+      );
     }
   }
 }
 
 /** Validates the per-call options and returns the fields the native job reads. */
-export function mossTranscribeJobFields(options: ASRRunOptions | null = {}): Record<string, unknown> {
+export function mossTranscribeJobFields(
+  options: ASRRunOptions | null = {},
+): Record<string, unknown> {
   const fields = (options ?? {}) as Record<string, unknown>;
   assertKnownRunOptions(fields);
   assertHotwords(fields.hotwords);
   assertPrompt(fields.prompt, fields.hotwords);
   assertMaxNewTokens(fields.maxNewTokens);
-  const present = MOSS_RUN_OPTION_KEYS.filter((key) => fields[key] !== undefined);
-  return Object.fromEntries(present.map((key) => [key, fields[key]]));
+  if (
+    fields.onProgress !== undefined &&
+    typeof fields.onProgress !== "function"
+  ) {
+    throw invalidRunOption("onProgress must be a function");
+  }
+  const present = MOSS_RUN_OPTION_KEYS.filter(
+    (key) => key !== "onProgress" && fields[key] !== undefined,
+  );
+  const job = Object.fromEntries(present.map((key) => [key, fields[key]]));
+  if (fields.onProgress !== undefined) job.emitProgress = true;
+  return job;
 }
 
 /**
@@ -168,7 +213,10 @@ function chunkBuffer(chunk: Float32Array): ArrayBuffer {
   if (chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength) {
     return chunk.buffer as ArrayBuffer;
   }
-  return chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer;
+  return chunk.buffer.slice(
+    chunk.byteOffset,
+    chunk.byteOffset + chunk.byteLength,
+  ) as ArrayBuffer;
 }
 
 /**
@@ -184,10 +232,18 @@ export class MossTranscribeDriver implements AsrDriver {
   addon?: ParakeetInterface;
   params: MossTranscribeConfig;
 
+  private progressFailed = false;
+  /** Native cancellation started by a throwing progress callback. */
+  private progressCancel: Promise<void> | null = null;
+  private onProgress?: (progress: MossTranscribeProgress) => void;
   private readonly ctx: DriverContext;
   private readonly _files: { model: string };
 
-  constructor(ctx: DriverContext, files: ASRGgmlFiles, config: MossTranscribeEngineConfig) {
+  constructor(
+    ctx: DriverContext,
+    files: ASRGgmlFiles,
+    config: MossTranscribeEngineConfig,
+  ) {
     this.ctx = ctx;
     this._files = { model: files.model };
     this.params = config.mossTranscribeConfig || {};
@@ -211,7 +267,10 @@ export class MossTranscribeDriver implements AsrDriver {
 
   async load(): Promise<void> {
     const configurationParams = this._buildConfigurationParams();
-    this.ctx.logger.info("Creating MOSS-Transcribe addon with configuration:", configurationParams);
+    this.ctx.logger.info(
+      "Creating MOSS-Transcribe addon with configuration:",
+      configurationParams,
+    );
     this.addon = this._createAddon(configurationParams);
     await this.addon.activate();
   }
@@ -222,14 +281,20 @@ export class MossTranscribeDriver implements AsrDriver {
 
   reload(): Promise<void> {
     return Promise.reject(
-      new QvacErrorAddonASRGgml({ code: ERR_CODES.NOT_SUPPORTED, adds: "reload (moss-transcribe)" }),
+      new QvacErrorAddonASRGgml({
+        code: ERR_CODES.NOT_SUPPORTED,
+        adds: "reload (moss-transcribe)",
+      }),
     );
   }
 
   async cancelActive(jobId?: number): Promise<void> {
+    this.onProgress = undefined;
     if (this.addon?.cancel) await this.addon.cancel(jobId);
     if (this.ctx.job.active) {
-      this.ctx.job.fail(new QvacErrorAddonASRGgml(ERR_CODES_PARAKEET.JOB_CANCELLED));
+      this.ctx.job.fail(
+        new QvacErrorAddonASRGgml(ERR_CODES_PARAKEET.JOB_CANCELLED),
+      );
     }
   }
 
@@ -247,13 +312,52 @@ export class MossTranscribeDriver implements AsrDriver {
     return this.addon?.getBackendInfo?.() ?? null;
   }
 
-  run(audio: NormalizedAudioStream, options: ASRRunOptions = {}): Promise<QvacResponse<ASRRunOutput>> {
+  async run(
+    audio: NormalizedAudioStream,
+    options: ASRRunOptions = {},
+  ): Promise<QvacResponse<ASRRunOutput>> {
     const job = mossTranscribeJobFields(options);
+    // A throwing progress callback cancels its native job asynchronously.
+    // A request that started before that cancel landed would have its own
+    // native job cancelled (or refused as busy), so wait for it first.
+    if (this.progressCancel) await this.progressCancel;
+    // A replaced request (`exclusiveRun: false`) may have buffered audio
+    // that never reached native; it must not ride along with this one.
+    if (this.ctx.job.active) this.addon?.discardBufferedAudio();
     const response = this.ctx.job.start() as QvacResponse<ASRRunOutput>;
-    void this._pumpBatchAudio(audio, job).catch((error: unknown) => {
-      this.ctx.job.fail(asError(error));
+    this.onProgress = options?.onProgress;
+    this.progressFailed = false;
+    void this._pumpBatchAudio(audio, response, job).catch((error: unknown) => {
+      this._abandonBatch(response, error);
     });
-    return Promise.resolve(response);
+    return response;
+  }
+
+  /**
+   * True while `response` is still the job this driver is serving. A
+   * caller's audio source outlives its request: once the request is
+   * cancelled, failed or replaced by a newer run, its pump must not append
+   * to, complete or fail whatever job is current now.
+   */
+  private _owns(response: QvacResponse<unknown>): boolean {
+    return this.ctx.job.active === response;
+  }
+
+  /**
+   * A batch source threw (or end-of-input was refused) before its audio
+   * reached native. Drop what it buffered, then fail it: the queue slot it
+   * releases on settle must not hand the next run a half-filled buffer. A
+   * request that was already cancelled or replaced has settled, and the
+   * current job belongs to someone else, so its late failure is ignored.
+   */
+  private _abandonBatch(
+    response: QvacResponse<ASRRunOutput>,
+    error: unknown,
+  ): void {
+    if (!this._owns(response)) return;
+    this.onProgress = undefined;
+    this.addon?.discardBufferedAudio();
+    this.ctx.job.fail(asError(error));
   }
 
   createStreamingSession(): Promise<StreamingSession> {
@@ -265,13 +369,19 @@ export class MossTranscribeDriver implements AsrDriver {
     );
   }
 
-  async _pumpBatchAudio(audio: NormalizedAudioStream, job: Record<string, unknown>): Promise<void> {
+  async _pumpBatchAudio(
+    audio: NormalizedAudioStream,
+    response: QvacResponse<ASRRunOutput>,
+    job: Record<string, unknown>,
+  ): Promise<void> {
     const addon = this._requireAddon();
     for await (const chunk of audio) {
-      if (!this.ctx.job.active) return;
+      // A cancelled, failed or replaced request's source must not feed the
+      // buffer of the job that is current now.
+      if (!this._owns(response)) return;
       await addon.append({ type: "audio", data: chunkBuffer(chunk) });
     }
-    if (!this.ctx.job.active) return;
+    if (!this._owns(response)) return;
     await addon.append({ type: END_OF_INPUT, job });
   }
 
@@ -286,7 +396,9 @@ export class MossTranscribeDriver implements AsrDriver {
     };
   }
 
-  _createAddon(configurationParams: ParakeetConfigurationParams): ParakeetInterface {
+  _createAddon(
+    configurationParams: ParakeetConfigurationParams,
+  ): ParakeetInterface {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is resolved lazily from package prebuilds.
     const binding = require("../../binding.js") as ParakeetBinding;
     return new ParakeetInterface(
@@ -297,18 +409,58 @@ export class MossTranscribeDriver implements AsrDriver {
     );
   }
 
-  private _outputCallback(_addon: unknown, event: unknown, _jobId: number, data: unknown, error: unknown): void {
+  private _outputCallback(
+    _addon: unknown,
+    event: unknown,
+    _jobId: number,
+    data: unknown,
+    error: unknown,
+  ): void {
+    if (event === "Progress") {
+      const response = this.ctx.job.active;
+      if (!response || !this.onProgress) return;
+      try {
+        this.onProgress(data as MossTranscribeProgress);
+      } catch (callbackError) {
+        this.progressFailed = true;
+        this.onProgress = undefined;
+        const cancelling = this._failProgress(response, callbackError);
+        this.progressCancel = cancelling;
+        void cancelling.finally(() => {
+          if (this.progressCancel === cancelling) this.progressCancel = null;
+        });
+      }
+      return;
+    }
     if (event === "Error") {
+      this.onProgress = undefined;
       this.ctx.job.fail(asError(error));
       return;
     }
     if (event === "Output") {
+      if (this.progressFailed) return;
       this.ctx.job.output(data);
       return;
     }
     if (event === "JobEnded") {
+      this.onProgress = undefined;
       if (this.ctx.enableStats) this.ctx.job.end(data);
       else this.ctx.job.end();
+    }
+  }
+
+  private async _failProgress(
+    response: QvacResponse<unknown>,
+    error: unknown,
+  ): Promise<void> {
+    try {
+      await this.addon?.cancel();
+    } catch {
+      // Preserve the consumer's callback error if cancellation also fails.
+    } finally {
+      // Cancellation is asynchronous: fail the request whose callback threw,
+      // never one that started while it ran.
+      if (this._owns(response)) this.ctx.job.fail(asError(error));
     }
   }
 

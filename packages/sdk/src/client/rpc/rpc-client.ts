@@ -2,6 +2,7 @@ import type RPC from 'bare-rpc'
 import {
   requestSchema,
   responseSchema,
+  UNTRACKED_REQUEST_TYPES,
   PROFILING_TRAILER_KEY,
   nowMs,
   shouldProfile,
@@ -15,6 +16,7 @@ import {
   stripProfilingMeta,
   recordFailure,
   untilAborted,
+  EndpointConnectionLostError,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -29,9 +31,27 @@ import {
   close as closeRPC,
   createDuplexSession,
   getWorkerLifeSignal,
-  notifyChannelClosed
+  notifyChannelClosed,
+  mountBrowserFile as mountBrowserFileRPC,
+  mountBrowserFiles as mountBrowserFilesRPC,
+  releaseBrowserMounts,
+  isConnectionRetired
 } from '#rpc'
-import { WorkerCrashedError, RequestValidationFailedError } from '@/utils/errors-client'
+import {
+  WorkerCrashedError,
+  WorkerShutdownError,
+  RequestValidationFailedError
+} from '@/utils/errors-client'
+import {
+  assertOwnerModelUsable,
+  assertSessionUsable,
+  awaitSessionUsable,
+  endAllSessions,
+  isSessionEnded,
+  sessionOf,
+  type SessionConnection,
+  type SessionRecord
+} from '@/client/session-registry'
 import { formatZodError } from '@/utils/zod-error'
 import { z } from 'zod'
 import {
@@ -43,12 +63,21 @@ import {
   flushConnectionTime,
   resetConnectionTracking
 } from './profiling'
+import type { BrowserFiles } from '@/client/rpc/browser-files'
 
 const logger = getClientLogger()
 
 let rpcInstance: Promise<RPC> | null = null
+let closePromise: Promise<void> | null = null
 let commandCounter = 0
 let firstConnectionPending = true
+
+function openRequest(rpc: RPC) {
+  // The transport knows when a close retired the connection, even one this
+  // wrapper has not seen yet, such as a worker that became ready as close began.
+  if (isConnectionRetired(rpc)) throw new WorkerShutdownError()
+  return rpc.request(getNextCommandId())
+}
 
 function getNextCommandId() {
   commandCounter = (commandCounter + 1) % Number.MAX_SAFE_INTEGER
@@ -78,7 +107,26 @@ function pinpointRequestError(request: unknown, fallback: z.ZodError): z.ZodErro
   for (const option of requestSchema.options) {
     if (memberDiscriminator(option as RequestMemberIntrospect) !== type) continue
     const result = (option as z.ZodType).safeParse(request)
-    return result.success ? fallback : result.error
+    if (result.success) return fallback
+    // A method can itself accept several input shapes. Preserve field errors
+    // shared by every shape, such as an invalid modelId on either embed arm.
+    const union = result.error.issues.find(
+      (issue) => issue.code === 'invalid_union' && issue.path.length === 0
+    )
+    if (union?.code === 'invalid_union' && union.errors.length > 0) {
+      const shared = union.errors[0]!.filter((issue) =>
+        union.errors.every((branch) =>
+          branch.some(
+            (other) =>
+              other.code === issue.code &&
+              other.message === issue.message &&
+              JSON.stringify(other.path) === JSON.stringify(issue.path)
+          )
+        )
+      )
+      if (shared.length > 0) return new z.ZodError(shared)
+    }
+    return result.error
   }
   return fallback
 }
@@ -98,7 +146,7 @@ function parseRequest<T extends Request>(request: T): Request {
 // bare-rpc's `_onerror`/`_onclose` reject a pending reply or destroy a
 // stream with its own generic `RPCError` (e.g. `CHANNEL_CLOSED`) as soon
 // as the channel dies, which can beat the SDK's own crash detection
-// (driven by the child process's `'exit'` event). Since `req.reply()` and
+// (driven by the worker IPC's `'close'` event). Since `req.reply()` and
 // response streams never reject with an application-level error — those
 // always arrive as a resolved payload handled by `checkAndThrowError` —
 // any rejection reaching these helpers other than our own `withTimeout`
@@ -109,7 +157,7 @@ function parseRequest<T extends Request>(request: T): Request {
 // When we win that race, the life signal hasn't aborted yet, so nothing
 // has invalidated the cached RPC connection — the next call would reuse
 // the same dead channel and fail again. `notifyChannelClosed()` tears it
-// down eagerly instead of waiting on the slow exit event; it's a no-op
+// down eagerly instead of waiting on the `'close'` event; it's a no-op
 // once the signal is already aborted, so this is safe to call every time.
 
 function lifeSignalAbortError(signal: AbortSignal): Error {
@@ -119,14 +167,14 @@ function lifeSignalAbortError(signal: AbortSignal): Error {
 }
 
 async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
-  // Null on Bare-direct / Expo and pre-spawn.
+  // Null on Bare-direct and before the worker starts.
   const lifeSignal = getWorkerLifeSignal()
   if (!lifeSignal) return p
   if (lifeSignal.aborted) {
-    // `p` (e.g. `req.reply()`) may already be a rejected promise — bare-rpc
-    // 1.3.8 rejects synchronously once its channel is closed. We're
-    // discarding it in favour of the life signal's classification, so give
-    // it a handler or its rejection surfaces as an unhandled rejection.
+    // `p` (e.g. `req.reply()`) may already be rejected, since bare-rpc rejects
+    // once its channel is closed. It is discarded in favour of the life
+    // signal's classification, so it gets a handler or its rejection surfaces
+    // as an unhandled rejection.
     p.catch(() => {})
     throw lifeSignalAbortError(lifeSignal)
   }
@@ -156,16 +204,20 @@ async function awaitWithLifeSignal<T>(p: Promise<T>): Promise<T> {
   })
 }
 
-async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenerator<T> {
-  // Null on Bare-direct / Expo and pre-spawn.
-  const lifeSignal = getWorkerLifeSignal()
+async function* iterateWithLifeSignal<T>(
+  source: AsyncGenerator<T>,
+  // Null on Bare-direct and before the worker starts.
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
+): AsyncGenerator<T> {
   if (!lifeSignal) {
     yield* source
     return
   }
-  if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
   try {
     while (true) {
+      // Checked on every pull: a close while the caller held a chunk has
+      // already fired the abort, and a terminated worker sends no end.
+      if (lifeSignal.aborted) throw lifeSignalAbortError(lifeSignal)
       const nextP = source.next()
       const result = await new Promise<IteratorResult<T>>((resolve, reject) => {
         let settled = false
@@ -204,9 +256,125 @@ async function* iterateWithLifeSignal<T>(source: AsyncGenerator<T>): AsyncGenera
   }
 }
 
-// Destroying the response stream makes the worker abort the engine stream.
-// Registered before `untilAborted`, so the destroyed stream's late rejection is
-// dropped there instead of reaching `iterateWithLifeSignal` as a worker crash.
+// A session from `connectSession()` talks to a runtime that another process
+// owns. Its connection, not this process's worker, decides whether a failed
+// transport is final. The session ends only when its socket errors or closes:
+// bare-rpc fails the requests in flight from the socket's `error` or `close`
+// listener, the session's own listener for the same event ends the record,
+// and both run before any rejection reaches this code. A rejection on a
+// session that has not ended is local to its request, such as a response
+// stream the caller destroyed.
+
+function connectedSession(options: RPCOptions | undefined): SessionRecord | undefined {
+  const record = sessionOf(options)
+  return record?.connection ? record : undefined
+}
+
+function connectionLost(record: SessionRecord, cause: unknown): unknown {
+  if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
+    return cause
+  }
+  if (!isSessionEnded(record)) return cause
+  return new EndpointConnectionLostError(record.sessionId, cause)
+}
+
+// bare-rpc destroys an open response stream when the socket closes, but on a
+// Node socket the destroy waits for a write that never completes, so a read
+// pending on the stream would never settle. Each read is raced against the
+// loss of the connection instead. The loss listener of a read is removed when
+// the read settles, so a long stream holds one at a time.
+function readOrLoss<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): Promise<IteratorResult<T>> {
+  let removeListener = () => {}
+  return new Promise<IteratorResult<T>>((resolve, reject) => {
+    removeListener = connection.onLost(() =>
+      reject(new EndpointConnectionLostError(record.sessionId))
+    )
+    source.next().then(resolve, reject)
+  }).finally(() => removeListener())
+}
+
+async function* iterateConnection<T>(
+  source: AsyncGenerator<T>,
+  record: SessionRecord,
+  connection: SessionConnection
+): AsyncGenerator<T> {
+  let reading = false
+  try {
+    while (true) {
+      reading = true
+      let result: IteratorResult<T>
+      try {
+        result = await readOrLoss(source, record, connection)
+      } catch (error) {
+        throw connectionLost(record, error)
+      }
+      reading = false
+      if (result.done) return
+      yield result.value
+    }
+  } finally {
+    // A `return()` queues behind a read that never settles.
+    if (reading) void source.return(undefined).catch(() => {})
+    else await source.return(undefined)
+  }
+}
+
+async function awaitTransport<T>(p: Promise<T>, options: RPCOptions | undefined): Promise<T> {
+  const record = connectedSession(options)
+  if (!record) return awaitWithLifeSignal(p)
+  try {
+    return await p
+  } catch (error) {
+    throw connectionLost(record, error)
+  }
+}
+
+async function* iterateTransport<T>(
+  source: AsyncGenerator<T>,
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null = getWorkerLifeSignal()
+): AsyncGenerator<T> {
+  const record = connectedSession(options)
+  if (!record?.connection) {
+    yield* iterateWithLifeSignal(source, lifeSignal)
+    return
+  }
+  yield* iterateConnection(source, record, record.connection)
+}
+
+/** The two streams of a duplex request over a connection to another process's runtime. */
+function connectionDuplex(rpc: RPC, payload: string, commandId: number) {
+  const req = rpc.request(commandId)
+  const requestStream = req.createRequestStream()
+  const responseStream = req.createResponseStream({ encoding: 'utf-8' })
+  // As the worker hosts do: an error of the request stream reaches the consumer
+  // through the response stream instead of being thrown uncaught.
+  requestStream.on('error', (error: unknown) => responseStream.destroy(error as Error))
+  requestStream.write(payload, 'utf-8')
+  return { requestStream, responseStream }
+}
+
+/** A reply that times out cancels the request, so the worker stops its work too. */
+async function replyWithin(
+  req: RPC.OutgoingRequest,
+  timeout?: number
+): Promise<Buffer | string | null> {
+  try {
+    return await withTimeout(req.reply('utf-8'), timeout)
+  } catch (error) {
+    if (error instanceof OperationTimeoutError) req.cancel(error)
+    throw error
+  }
+}
+
+// Destroying the response stream before the reply ends cancels the request,
+// and the worker cancels its work. Registered before `untilAborted`, so the
+// destroyed stream's late rejection is dropped there instead of reaching
+// `iterateWithLifeSignal` as a worker crash.
 function destroyOnAbort(responseStream: { destroy(): void }, signal?: AbortSignalLike): () => void {
   if (!signal) return () => {}
   const onAbort = () => responseStream.destroy()
@@ -240,20 +408,99 @@ function invalidateRPCInstance(): void {
   resetConnectionTracking()
 }
 
+// The worker died under the sessions: every handle this process opened is
+// now invalid, and later calls on them fail locally.
+function onWorkerLost(): void {
+  invalidateRPCInstance()
+  endAllSessions('crashed')
+}
+
+/**
+ * A request made through a session handle carries the session id. The call
+ * waits for the session's `openSession` round trip, so a handle is usable the
+ * moment `openSession()` returns, and is refused locally once the session is
+ * closed or lost. The handle's id replaces any id the request carries, so a
+ * caller cannot send a request as another session; only the session methods
+ * themselves (`openSession`, `closeSession`) name the session they act on.
+ *
+ * An owner request is refused the same way when it names a model the owner
+ * loaded on a runtime that has since stopped.
+ *
+ * An owner request is stamped without a promise: it must claim the worker
+ * start in the tick it is made, so a `close()` called right after it sees
+ * that start and shuts it down.
+ */
+function stampSession<T extends Request>(request: T, options?: RPCOptions): T | Promise<T> {
+  const sessionId = options?.sessionId
+  const target = request as { modelId?: string | undefined }
+  if (sessionId === undefined) {
+    assertOwnerModelUsable(request)
+    return request
+  }
+  return stampSessionRequest(request, sessionId, options, target)
+}
+
+async function stampSessionRequest<T extends Request>(
+  request: T,
+  sessionId: string,
+  options: RPCOptions | undefined,
+  target: { modelId?: string | undefined }
+): Promise<T> {
+  // A bare `sessionId` with no handle behind it has no local state; the
+  // worker decides whether that session is open.
+  const record = sessionOf(options)
+  if (record) await awaitSessionUsable(record, target)
+  if (request.type === 'openSession' || request.type === 'closeSession') return request
+  return { ...request, sessionId }
+}
+
+/**
+ * `rpcOptions.deadline` travels on the request body, where the worker reads it
+ * and enforces it. Request types that register no work take no deadline.
+ */
+function stampDeadline<T extends Request>(request: T, options?: RPCOptions): T {
+  const deadline = options?.deadline
+  if (deadline === undefined || UNTRACKED_REQUEST_TYPES.has(request.type)) return request
+  return { ...request, deadline }
+}
+
+function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
+  return value instanceof Promise
+}
+
+/**
+ * The owner's `close()` can end a session while its request waits for the
+ * stamp. Each call checks again right before acquiring the connection, with
+ * no await in between, so such a call fails locally instead of starting a
+ * worker that never opened the session.
+ */
+function assertStampedSessionUsable(request: Request, options: RPCOptions | undefined): void {
+  const record = sessionOf(options)
+  if (record) assertSessionUsable(record, request as { modelId?: string | undefined })
+}
+
 async function getRPCInstance(): Promise<RPCResult> {
   if (rpcInstance) return { rpc: await rpcInstance }
 
   const connectionStart = firstConnectionPending ? nowMs() : null
-  rpcInstance = getRPC()
-  const rpc = await rpcInstance
+  const connecting = getRPC()
+  rpcInstance = connecting
+  let rpc: RPC
+  try {
+    rpc = await connecting
+  } catch (error) {
+    // A failed start is not cached, so the next call starts a new worker.
+    if (rpcInstance === connecting) rpcInstance = null
+    throw error
+  }
 
   // Drop the cache on worker death so the next call respawns and
   // records connectionMs again as a "first" connection.
   const lifeSignal = getWorkerLifeSignal()
   if (lifeSignal?.aborted) {
-    invalidateRPCInstance()
+    onWorkerLost()
   } else if (lifeSignal) {
-    lifeSignal.addEventListener('abort', invalidateRPCInstance, {
+    lifeSignal.addEventListener('abort', onWorkerLost, {
       once: true
     })
   }
@@ -292,11 +539,18 @@ async function prepareRPCContext(
 }
 
 export async function send<T extends Request>(
-  request: T,
+  input: T,
   options?: RPCOptions,
   rpc?: RPC
 ): Promise<Response> {
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const stamped = stampSession(stampDeadline(input, options), options)
+  const request = isPromise(stamped) ? await stamped : stamped
+  assertStampedSessionUsable(request, options)
+  const ctx = await prepareRPCContext(
+    request.type,
+    options?.profiling,
+    rpc ?? connectedSession(options)?.connection?.rpc
+  )
 
   if (!ctx.profilingEnabled) {
     return sendBase(request, ctx.rpc, options, ctx.signalDisable)
@@ -311,7 +565,7 @@ async function sendBase<T extends Request>(
   signalDisable: boolean = false
 ): Promise<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client sending:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -319,7 +573,7 @@ async function sendBase<T extends Request>(
   const payload = JSON.stringify(payloadObj)
   req.send(payload, 'utf-8')
 
-  const response = await awaitWithLifeSignal(withTimeout(req.reply('utf-8'), options?.timeout))
+  const response = await awaitTransport(replyWithin(req, options?.timeout), options)
 
   const resPayload = responseSchema.parse(JSON.parse(response?.toString() || '{}'))
   logger.debug('ResPayload', { type: resPayload.type })
@@ -345,7 +599,7 @@ async function sendProfiled<T extends Request>(
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client sending:', summarizeRequest(request))
 
     const profilingMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -358,7 +612,7 @@ async function sendProfiled<T extends Request>(
     timings.sendStart = nowMs()
     req.send(payload, 'utf-8')
 
-    const response = await awaitWithLifeSignal(withTimeout(req.reply('utf-8'), options?.timeout))
+    const response = await awaitTransport(replyWithin(req, options?.timeout), options)
     timings.firstResponseAt = nowMs()
 
     const parseStart = nowMs()
@@ -394,14 +648,21 @@ async function sendProfiled<T extends Request>(
   }
 }
 
-/** `options.signal` ends the stream; only `endsOnAbort` handlers stop on the worker. */
+/** `options.signal` ends the stream and cancels the request on the worker. */
 export async function* stream<T extends Request>(
-  request: T,
+  input: T,
   options: AbortableRPCOptions = {},
   rpc?: RPC
 ): AsyncGenerator<Response> {
   if (options.signal?.aborted) return
-  const ctx = await prepareRPCContext(request.type, options?.profiling, rpc)
+  const stamped = stampSession(stampDeadline(input, options), options)
+  const request = isPromise(stamped) ? await stamped : stamped
+  assertStampedSessionUsable(request, options)
+  const ctx = await prepareRPCContext(
+    request.type,
+    options?.profiling,
+    rpc ?? connectedSession(options)?.connection?.rpc
+  )
   if (options.signal?.aborted) return
 
   if (!ctx.profilingEnabled) {
@@ -418,7 +679,7 @@ async function* streamBase<T extends Request>(
   signalDisable: boolean = false
 ): AsyncGenerator<Response> {
   const parsedRequest = parseRequest(request)
-  const req = rpc.request(getNextCommandId())
+  const req = openRequest(rpc)
   logger.debug('RPC Client streaming:', summarizeRequest(request))
   const payloadObj = signalDisable
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
@@ -438,8 +699,9 @@ async function* streamBase<T extends Request>(
   const streamWithTimeout = withTimeoutStream(processStream(), options?.timeout)
 
   try {
-    for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+    for await (const chunk of iterateTransport(
+      untilAborted(streamWithTimeout, options.signal),
+      options
     )) {
       buffer += chunk.toString()
 
@@ -461,6 +723,7 @@ async function* streamBase<T extends Request>(
     }
   } finally {
     stopDestroyOnAbort()
+    responseStream.destroy()
   }
 }
 
@@ -476,13 +739,14 @@ async function* streamProfiled<T extends Request>(
   const timings = createClientStreamTimings(profileId, requestType)
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
   let stopDestroyOnAbort = () => {}
+  let responseStream: RPC.IncomingStream | undefined
 
   try {
     const zodStart = nowMs()
     const parsedRequest = parseRequest(request)
     timings.requestZodValidationMs = nowMs() - zodStart
 
-    const req = rpc.request(getNextCommandId())
+    const req = openRequest(rpc)
     logger.debug('RPC Client streaming:', summarizeRequest(request))
 
     const requestMeta = createProfilingMeta(profileId, includeServer, includeResources)
@@ -495,7 +759,7 @@ async function* streamProfiled<T extends Request>(
     timings.sendStart = nowMs()
     req.send(payload, 'utf-8')
 
-    const responseStream = req.createResponseStream({ encoding: 'utf-8' })
+    responseStream = req.createResponseStream({ encoding: 'utf-8' })
     stopDestroyOnAbort = destroyOnAbort(responseStream, options.signal)
     let buffer = ''
 
@@ -507,8 +771,9 @@ async function* streamProfiled<T extends Request>(
 
     const streamWithTimeout = withTimeoutStream(processStream(), options?.timeout)
 
-    for await (const chunk of iterateWithLifeSignal(
-      untilAborted(streamWithTimeout, options.signal)
+    for await (const chunk of iterateTransport(
+      untilAborted(streamWithTimeout, options.signal),
+      options
     )) {
       const chunkTime = nowMs()
       if (timings.firstChunkAt === undefined) {
@@ -554,6 +819,7 @@ async function* streamProfiled<T extends Request>(
     throw error
   } finally {
     stopDestroyOnAbort()
+    responseStream?.destroy()
     if (timings.chunkCount > 0) {
       timings.requestEnd = nowMs()
       recordClientStreamEvents(timings, profilingMeta)
@@ -587,8 +853,12 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
-function withLifeSignalDuplex(raw: DuplexReadable): DuplexReadable {
-  const generator = iterateWithLifeSignal(toAsyncGenerator(raw))
+function withTransportDuplex(
+  raw: DuplexReadable,
+  options: RPCOptions | undefined,
+  lifeSignal: AbortSignal | null
+): DuplexReadable {
+  const generator = iterateTransport(toAsyncGenerator(raw), options, lifeSignal)
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
@@ -599,22 +869,35 @@ function withLifeSignalDuplex(raw: DuplexReadable): DuplexReadable {
   }
 }
 
+type OpenDuplex = (
+  payload: string,
+  commandId: number
+) => ReturnType<typeof createDuplexSession> | ReturnType<typeof connectionDuplex>
+
 export async function duplex<T extends Request>(
-  request: T,
+  input: T,
   options?: RPCOptions
 ): Promise<DuplexSession> {
-  const ctx = await prepareRPCContext(request.type, options?.profiling)
+  const stamped = stampSession(stampDeadline(input, options), options)
+  const request = isPromise(stamped) ? await stamped : stamped
+  assertStampedSessionUsable(request, options)
+  const connection = connectedSession(options)?.connection
+  const ctx = await prepareRPCContext(request.type, options?.profiling, connection?.rpc)
+  const openDuplex: OpenDuplex = connection
+    ? (payload, commandId) => connectionDuplex(connection.rpc, payload, commandId)
+    : createDuplexSession
 
   if (!ctx.profilingEnabled) {
-    return duplexBase(request, ctx.signalDisable, options?.timeout)
+    return duplexBase(request, ctx.signalDisable, openDuplex, options)
   }
-  return duplexProfiled(request, options)
+  return duplexProfiled(request, openDuplex, options)
 }
 
 async function duplexBase<T extends Request>(
   request: T,
   signalDisable: boolean,
-  timeout?: number
+  openDuplex: OpenDuplex,
+  options?: RPCOptions
 ): Promise<DuplexSession> {
   const parsedRequest = parseRequest(request)
   logger.debug('RPC Client duplex:', summarizeRequest(request))
@@ -623,16 +906,24 @@ async function duplexBase<T extends Request>(
     ? injectProfilingMetaIntoObject(parsedRequest, createProfilingDisabledMeta())
     : parsedRequest
   const payload = JSON.stringify(payloadObj)
-  const sessionPromise = createDuplexSession(payload, getNextCommandId())
-  const session = await withTimeout(sessionPromise, timeout)
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
+  const sessionPromise = Promise.resolve(openDuplex(payload, getNextCommandId()))
+  const session = await withTimeout(sessionPromise, options?.timeout)
   return {
     requestStream: session.requestStream,
-    responseStream: withLifeSignalDuplex(session.responseStream as DuplexReadable)
+    responseStream: withTransportDuplex(
+      session.responseStream as DuplexReadable,
+      options,
+      lifeSignal ?? getWorkerLifeSignal()
+    )
   }
 }
 
 async function duplexProfiled<T extends Request>(
   request: T,
+  openDuplex: OpenDuplex,
   options: RPCOptions = {}
 ): Promise<DuplexSession> {
   const requestType = request.type
@@ -642,6 +933,9 @@ async function duplexProfiled<T extends Request>(
   const timings = createClientStreamTimings(profileId, requestType)
 
   let session: Awaited<ReturnType<typeof createDuplexSession>>
+  // Taken before the session opens: a close or crash meanwhile ends it. With no
+  // worker then, the session's own worker is the one it answers to.
+  const lifeSignal = getWorkerLifeSignal()
 
   try {
     const zodStart = nowMs()
@@ -658,7 +952,7 @@ async function duplexProfiled<T extends Request>(
     timings.requestStringifyMs = nowMs() - stringifyStart
 
     timings.sendStart = nowMs()
-    const sessionPromise = createDuplexSession(payload, getNextCommandId())
+    const sessionPromise = Promise.resolve(openDuplex(payload, getNextCommandId()))
     session = await withTimeout(sessionPromise, options?.timeout)
   } catch (error) {
     const base = {
@@ -673,7 +967,11 @@ async function duplexProfiled<T extends Request>(
 
   let profilingMeta: ReturnType<typeof extractProfilingMeta> = undefined
 
-  const rawReadable = withLifeSignalDuplex(session.responseStream as DuplexReadable)
+  const rawReadable = withTransportDuplex(
+    session.responseStream as DuplexReadable,
+    options,
+    lifeSignal ?? getWorkerLifeSignal()
+  )
 
   async function* profiledResponseStream(): AsyncGenerator<string> {
     let lineBuffer = ''
@@ -760,8 +1058,43 @@ async function duplexProfiled<T extends Request>(
   }
 }
 
+/** Owner shutdown. Every session handle opened on this runtime ends with it. */
 export async function close() {
-  if (!rpcInstance) return
-  invalidateRPCInstance()
-  await closeRPC()
+  endAllSessions('shutdown')
+  if (closePromise) return closePromise
+  if (!rpcInstance && !getWorkerLifeSignal()) {
+    releaseBrowserMounts()
+    return
+  }
+
+  const closingRPC = rpcInstance
+  if (closingRPC) invalidateRPCInstance()
+  const closing = (async () => {
+    try {
+      await closeRPC()
+    } catch (error) {
+      const lifeSignal = getWorkerLifeSignal()
+      if (closingRPC && !rpcInstance && lifeSignal && !lifeSignal.aborted) {
+        // The worker was kept with a new life signal; its loss must drop it too.
+        rpcInstance = closingRPC
+        lifeSignal.addEventListener('abort', onWorkerLost, { once: true })
+      }
+      throw error
+    }
+  })()
+  closePromise = closing
+
+  try {
+    await closing
+  } finally {
+    if (closePromise === closing) closePromise = null
+  }
+}
+
+export async function mountBrowserFile(file: File): Promise<string> {
+  return mountBrowserFileRPC(file)
+}
+
+export async function mountBrowserFiles(files: BrowserFiles): Promise<string[]> {
+  return mountBrowserFilesRPC(files)
 }

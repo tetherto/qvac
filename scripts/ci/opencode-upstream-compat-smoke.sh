@@ -3,12 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 VERIFY_RUN_OUTPUT="$SCRIPT_DIR/verify-opencode-run-output.cjs"
+REPORT_PROMPT_SURFACE="$SCRIPT_DIR/report-opencode-prompt-surface.cjs"
 
 SMOKE_DIR="${SMOKE_DIR:-$(mktemp -d)}"
 ARTIFACT_DIR="${ARTIFACT_DIR:-$(mktemp -d)}"
-QVAC_MODEL="${QVAC_MODEL:-qwen3.5-0.8b}"
+QVAC_MODEL="${QVAC_MODEL:-qwen3.5-2b}"
 OPENCODE_TIMEOUT="${OPENCODE_TIMEOUT:-45m}"
 QVAC_HOST_LOG="${QVAC_HOST_LOG:-}"
+# Override to smoke an unpublished build, e.g. a local `npm pack` tarball.
+QVAC_PLUGIN_SPEC="${QVAC_PLUGIN_SPEC:-@qvac/opencode-plugin@latest}"
 
 mkdir -p "$SMOKE_DIR" "$ARTIFACT_DIR"
 SMOKE_DIR="$(cd "$SMOKE_DIR" && pwd -P)"
@@ -27,11 +30,11 @@ printf '%s\n' \
   > .npmrc
 
 npm install --no-fund --no-audit \
-  opencode-ai@latest \
-  @qvac/opencode-plugin@latest
+  @opencode/cli@latest \
+  "$QVAC_PLUGIN_SPEC"
 
 npm ls --json \
-  opencode-ai \
+  @opencode/cli \
   @qvac/opencode-plugin \
   @qvac/ai-sdk-provider \
   @qvac/cli \
@@ -47,7 +50,7 @@ const { createRequire } = require('node:module')
 
 const requireFromProject = createRequire(`${process.cwd()}/package.json`)
 const names = [
-  'opencode-ai',
+  '@opencode/cli',
   '@qvac/opencode-plugin',
   '@qvac/ai-sdk-provider',
   '@qvac/cli',
@@ -99,19 +102,51 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat "$ARTIFACT_DIR/versions.md" >> "$GITHUB_STEP_SUMMARY"
 fi
 
+QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac"
+if [[ ! -x "$QVAC_REAL_BIN" ]]; then
+  echo "QVAC CLI not installed at $QVAC_REAL_BIN; @qvac/opencode-plugin should bring @qvac/cli" >&2
+  exit 1
+fi
+
+# The managed runner swallows serve output, so wrap the binary to tee it to
+# disk. `exec` keeps the PID and the ready fd. Plugins without `serveBinPath`
+# ignore it and run the serve unwrapped.
+QVAC_SERVE_WRAPPER="$SMOKE_DIR/qvac-serve-wrapper.sh"
+cat > "$QVAC_SERVE_WRAPPER" <<WRAPPER
+#!/usr/bin/env bash
+exec "$QVAC_REAL_BIN" "\$@" \
+  > >(tee -a "$ARTIFACT_DIR/qvac-serve.stdout") \
+  2> >(tee -a "$ARTIFACT_DIR/qvac-serve.stderr" >&2)
+WRAPPER
+chmod +x "$QVAC_SERVE_WRAPPER"
+
+echo "QVAC CLI version:" | tee "$ARTIFACT_DIR/qvac-version.txt"
+if ! "$QVAC_REAL_BIN" --version | tee -a "$ARTIFACT_DIR/qvac-version.txt"; then
+  echo "Unable to read QVAC CLI version from $QVAC_REAL_BIN" | tee -a "$ARTIFACT_DIR/qvac-version.txt"
+fi
+
+# OpenCode 2.x installs a plugin named by package into its own cache, so point it
+# at the copy installed above; that is the one whose versions are reported.
+QVAC_PLUGIN_DIR="$SMOKE_DIR/node_modules/@qvac/opencode-plugin"
+
+# Deny every tool and cap the agent's steps: OpenCode always keeps `skill`, and
+# a model that calls it instead of answering otherwise loops until the timeout.
 cat > opencode.json <<JSON
 {
   "\$schema": "https://opencode.ai/config.json",
-  "plugin": [
-    [
-      "@qvac/opencode-plugin",
-      {
+  "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }],
+  "agents": { "build": { "steps": 5 } },
+  "plugins": [
+    {
+      "package": "${QVAC_PLUGIN_DIR}",
+      "options": {
         "model": "${QVAC_MODEL}",
         "ctxSize": 32768,
         "reasoningBudget": 0,
-        "tools": true
+        "tools": true,
+        "serveBinPath": "${QVAC_SERVE_WRAPPER}"
       }
-    ]
+    }
   ]
 }
 JSON
@@ -135,21 +170,37 @@ fi
 
 run_opencode=(
   npx opencode run
+  --standalone
   --print-logs
-  --log-level DEBUG
+  --log-level debug
   --model "qvac/${QVAC_MODEL}"
   --format json
   "Reply with only the word qvac-ok."
 )
 
+run_status=0
 if command -v timeout > /dev/null 2>&1; then
   timeout "$OPENCODE_TIMEOUT" "${run_opencode[@]}" \
     > "$ARTIFACT_DIR/opencode-run.jsonl" \
-    2> "$ARTIFACT_DIR/opencode-run.stderr"
+    2> "$ARTIFACT_DIR/opencode-run.stderr" || run_status=$?
 else
   "${run_opencode[@]}" \
     > "$ARTIFACT_DIR/opencode-run.jsonl" \
-    2> "$ARTIFACT_DIR/opencode-run.stderr"
+    2> "$ARTIFACT_DIR/opencode-run.stderr" || run_status=$?
+fi
+
+# Report tool count, prompt size and TTFT even when the run failed.
+node "$REPORT_PROMPT_SURFACE" \
+  "$ARTIFACT_DIR/qvac-serve.stdout" \
+  "$ARTIFACT_DIR/prompt-surface.md" || true
+
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$ARTIFACT_DIR/prompt-surface.md" ]]; then
+  cat "$ARTIFACT_DIR/prompt-surface.md" >> "$GITHUB_STEP_SUMMARY"
+fi
+
+if (( run_status != 0 )); then
+  echo "OpenCode exited ${run_status}; see opencode-run.stderr and qvac-serve.stderr" >&2
+  exit "$run_status"
 fi
 
 node "$VERIFY_RUN_OUTPUT" "$ARTIFACT_DIR/opencode-run.jsonl"
@@ -158,7 +209,7 @@ node "$VERIFY_RUN_OUTPUT" "$ARTIFACT_DIR/opencode-run.jsonl"
   echo
   echo "## Smoke result"
   echo
-  echo "OpenCode completed successfully through \`@qvac/opencode-plugin@latest\` using \`qvac/${QVAC_MODEL}\`."
+  echo "OpenCode completed successfully through \`${QVAC_PLUGIN_SPEC}\` using \`qvac/${QVAC_MODEL}\`."
 } | tee "$ARTIFACT_DIR/smoke-result.md" > /dev/null
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then

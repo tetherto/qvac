@@ -3,12 +3,15 @@ import {
   AudioEditOperationType,
   ENGINE_ACESTEP,
   ENGINE_MINIMAX,
+  OUTPUT_FORMATS,
   RepaintMode
 } from '@qvac/audiogen-ggml'
 import {
   AUDIOGEN_EDIT_OPERATIONS,
   AUDIOGEN_ENGINES,
   AUDIOGEN_MAX_AUDIO_CODES,
+  AUDIOGEN_MINIMAX_COREML_COMPUTE_UNITS,
+  AUDIOGEN_OUTPUT_FORMATS,
   AUDIOGEN_REPAINT_MODES,
   AUDIOGEN_TASK_TYPES,
   AUDIOGEN_TRACKS,
@@ -61,7 +64,7 @@ test('audioGenConfigSchema accepts MiniMax model pairs and rejects mixed engine 
       engine: 'minimax',
       lmModelSrc: 'minimax-lm.gguf',
       synthModelSrc: 'minimax-synth.gguf',
-      useGPU: true,
+      useGpu: true,
       inferenceSteps: 12,
       cfgScale: 1.8
     }).success
@@ -156,7 +159,7 @@ test('AudioGen ACE-Step load config holds the addon step and shift ranges', (t) 
   t.absent(accepts({ shift: 1e39 }), 'shift is within the float32 range')
 })
 
-test('AudioGen MiniMax load config names a device instead of useGPU', (t) => {
+test('AudioGen MiniMax load config names a device instead of useGpu', (t) => {
   const minimax = {
     engine: 'minimax',
     lmModelSrc: 'minimax-lm.gguf',
@@ -168,19 +171,19 @@ test('AudioGen MiniMax load config names a device instead of useGPU', (t) => {
   }
   t.absent(audioGenConfigSchema.safeParse({ ...minimax, device: 'metal' }).success)
 
-  const both = audioGenConfigSchema.safeParse({ ...minimax, useGPU: true, device: 'gpu' })
-  t.absent(both.success, 'the addon takes useGPU or device, not both')
+  const both = audioGenConfigSchema.safeParse({ ...minimax, useGpu: true, device: 'gpu' })
+  t.absent(both.success, 'the addon takes useGpu or device, not both')
   t.alike(
     both.error?.issues.map((issue) => issue.path),
     [['device']]
   )
   t.absent(
-    audioGenRuntimeConfigSchema.safeParse({ engine: 'minimax', useGPU: false, device: 'cpu' })
+    audioGenRuntimeConfigSchema.safeParse({ engine: 'minimax', useGpu: false, device: 'cpu' })
       .success
   )
   t.absent(
     audioGenConfigSchema.safeParse({ ...modelConfig, device: 'gpu' }).success,
-    'ACE-Step takes useGPU and nGpuLayers, not device'
+    'ACE-Step takes useGpu and nGpuLayers, not device'
   )
 })
 
@@ -403,12 +406,12 @@ test('audioGen shared ACE-Step controls follow the addon ranges', (t) => {
   t.absent(accepts({ dcwHighScaler: 1e39 }), 'DCW scalers are within the float32 range')
 })
 
-test('audioGenStatsSchema carries ACE-Step metadata and the MiniMax stage timings', (t) => {
+test('audioGenStatsSchema carries ACE-Step metadata, the GPU fallback code and the MiniMax stage timings', (t) => {
   const metadata = {
     caption: 'a hopeful indie track with jangly guitars',
     lyrics: '[verse]\nopen roads',
     bpm: 112,
-    keyscale: 'D major',
+    keyScale: 'D major',
     beatsPerBar: 4,
     vocalLanguage: 'en',
     seed: 4_294_967_296,
@@ -439,7 +442,8 @@ test('audioGenStatsSchema carries ACE-Step metadata and the MiniMax stage timing
     arMs: 41_000,
     conditionMs: 120,
     flowMs: 28_000,
-    vocoderMs: 4_000
+    vocoderMs: 4_000,
+    gpuFallbackReason: 0
   })
 })
 
@@ -546,8 +550,8 @@ test('audioEdit client params take the edit-run controls the addon reads', (t) =
     referenceAudio: '/tmp/reference.mp3',
     vocalLanguage: 'en',
     bpm: 120,
-    keyscale: 'C minor',
-    timesignature: '4/4',
+    keyScale: 'C minor',
+    timeSignature: '4/4',
     augmentCaptionWithMetadata: true,
     dcwEnabled: false,
     dcwScaler: 0.04,
@@ -575,7 +579,7 @@ test('audioEdit client params take the edit-run controls the addon reads', (t) =
   rejects({ dcwScaler: 1e39 }, 'DCW scalers are within the float32 range')
   rejects({ inferenceSteps: 1001 }, 'steps are capped at 1000')
   rejects({ shift: 1e-50 }, 'a positive shift that rounds to a float32 zero')
-  rejects({ keyscale: '' }, 'prompt metadata strings are not empty')
+  rejects({ keyScale: '' }, 'prompt metadata strings are not empty')
   rejects({ referenceAudio: 42 }, 'a reference is a path or PCM bytes')
 
   t.ok(
@@ -584,7 +588,7 @@ test('audioEdit client params take the edit-run controls the addon reads', (t) =
       ...base,
       sourceAudio: { type: 'filePath', value: '/tmp/song.wav' },
       referenceAudio: { type: 'filePath', value: '/tmp/reference.mp3' },
-      timesignature: '3/4'
+      timeSignature: '3/4'
     }).success,
     'the wire form carries the reference and the prompt metadata'
   )
@@ -982,8 +986,8 @@ const understandResult = {
   caption: 'downtempo synthwave',
   bpm: 96,
   duration: 12.5,
-  keyscale: 'F minor',
-  timesignature: '4/4',
+  keyScale: 'F minor',
+  timeSignature: '4/4',
   vocalLanguage: 'en',
   audioCodes: [7, -3, 2048],
   seed: 11
@@ -1092,5 +1096,181 @@ test('audioUnderstandResponseSchema streams the description and repeats it on st
       data: 'AAECAw=='
     }).success,
     'the reverse pipeline never carries PCM'
+  )
+})
+
+test('AudioGen MiniMax load config takes the Core ML profile and its compute units as a pair', (t) => {
+  const minimax = {
+    engine: 'minimax',
+    lmModelSrc: 'minimax-lm.gguf',
+    synthModelSrc: 'minimax-synth.gguf'
+  }
+  t.alike(
+    [...AUDIOGEN_MINIMAX_COREML_COMPUTE_UNITS],
+    ['CPU_ONLY', 'CPU_AND_GPU', 'CPU_AND_NE', 'ALL']
+  )
+  for (const coremlComputeUnits of AUDIOGEN_MINIMAX_COREML_COMPUTE_UNITS) {
+    const config = { ...minimax, coremlProfileDir: '/models/minimax-coreml', coremlComputeUnits }
+    t.ok(audioGenConfigSchema.safeParse(config).success, coremlComputeUnits)
+    t.ok(
+      audioGenRuntimeConfigSchema.safeParse({
+        engine: 'minimax',
+        coremlProfileDir: '/models/minimax-coreml',
+        coremlComputeUnits
+      }).success,
+      coremlComputeUnits
+    )
+  }
+
+  const profileOnly = audioGenConfigSchema.safeParse({
+    ...minimax,
+    coremlProfileDir: '/models/minimax-coreml'
+  })
+  t.absent(profileOnly.success)
+  t.alike(
+    profileOnly.error?.issues.map((issue) => issue.path),
+    [['coremlComputeUnits']]
+  )
+  const unitsOnly = audioGenConfigSchema.safeParse({ ...minimax, coremlComputeUnits: 'ALL' })
+  t.absent(unitsOnly.success)
+  t.alike(
+    unitsOnly.error?.issues.map((issue) => issue.path),
+    [['coremlProfileDir']]
+  )
+
+  const pair = { coremlProfileDir: '/models/minimax-coreml', coremlComputeUnits: 'CPU_AND_NE' }
+  t.absent(
+    audioGenConfigSchema.safeParse({ ...minimax, ...pair, coremlComputeUnits: 'NPU' }).success
+  )
+  t.absent(audioGenConfigSchema.safeParse({ ...minimax, ...pair, coremlProfileDir: '' }).success)
+  t.absent(
+    audioGenConfigSchema.safeParse({ ...minimax, ...pair, coremlProfileDir: '/models/a\0b' })
+      .success,
+    'the addon refuses a NUL in the path'
+  )
+  t.ok(
+    audioGenConfigSchema.safeParse({ ...minimax, ...pair, device: 'gpu' }).success,
+    'the Core ML route takes precedence over device rather than conflicting with it'
+  )
+  t.absent(
+    audioGenConfigSchema.safeParse({ ...modelConfig, ...pair }).success,
+    'Core ML is a MiniMax route'
+  )
+})
+
+test('AudioGen ACE-Step load config names its backends and a stage dump directory', (t) => {
+  const accepts = (config: Record<string, unknown>) =>
+    audioGenRuntimeConfigSchema.safeParse(config).success &&
+    audioGenConfigSchema.safeParse({ ...modelConfig, ...config }).success
+
+  t.ok(accepts({ backend: 'CUDA0', lmBackend: 'cpu' }), 'the two are chosen independently')
+  t.ok(accepts({ lmBackend: 'MTL0' }), 'the LM backend alone')
+  t.ok(accepts({ useGpu: true, nGpuLayers: 99, backend: 'auto' }), 'auto keeps useGpu placement')
+  t.ok(accepts({ dumpStagesDir: '/tmp/acestep-stages' }))
+
+  for (const key of ['backend', 'lmBackend', 'dumpStagesDir']) {
+    t.absent(accepts({ [key]: '' }), `${key}: omit it instead of passing an empty string`)
+    t.absent(accepts({ [key]: 'a\0b' }), `${key}: the addon refuses a NUL`)
+    t.absent(accepts({ [key]: 0 }), `${key}: a string`)
+    t.absent(
+      audioGenRuntimeConfigSchema.safeParse({ engine: 'minimax', [key]: 'cpu' }).success,
+      `${key} is an ACE-Step control`
+    )
+  }
+})
+
+test('AudioGen MiniMax load config takes a Core ML conditioner on its own', (t) => {
+  const minimax = {
+    engine: 'minimax',
+    lmModelSrc: 'minimax-lm.gguf',
+    synthModelSrc: 'minimax-synth.gguf'
+  }
+  const coremlConditionerPath = '/models/minimax-conditioner.mlmodelc'
+
+  t.ok(
+    audioGenConfigSchema.safeParse({ ...minimax, coremlConditionerPath }).success,
+    'it does not need the full profile pair'
+  )
+  t.ok(
+    audioGenConfigSchema.safeParse({ ...minimax, coremlConditionerPath, device: 'gpu' }).success,
+    'the other stages keep their device'
+  )
+  t.ok(audioGenRuntimeConfigSchema.safeParse({ engine: 'minimax', coremlConditionerPath }).success)
+  t.absent(audioGenConfigSchema.safeParse({ ...minimax, coremlConditionerPath: '' }).success)
+  t.absent(
+    audioGenConfigSchema.safeParse({ ...minimax, coremlConditionerPath: '/models/a\0b' }).success,
+    'the addon refuses a NUL in the path'
+  )
+  t.absent(
+    audioGenConfigSchema.safeParse({ ...modelConfig, coremlConditionerPath }).success,
+    'the conditioner is a MiniMax stage'
+  )
+})
+
+test('audioGen and audioEdit take an outputFormat from the addon encoder list', (t) => {
+  t.alike(
+    [...AUDIOGEN_OUTPUT_FORMATS],
+    ['wav', 'flac', 'alac', 'aiff', 'caf', 'm4a', 'aac', 'opus', 'ogg', 'ac3', 'wma', 'mp2']
+  )
+  // The SDK list is the addon's, minus the raw `pcm` every run already returns.
+  t.alike(
+    [...AUDIOGEN_OUTPUT_FORMATS],
+    OUTPUT_FORMATS.filter((format) => format !== 'pcm')
+  )
+
+  const generation = { modelId: 'audio-model', caption: 'ambient electronic music' }
+  const edit = {
+    modelId: 'audio-model',
+    sourceAudio: '/path/to/song.wav',
+    operations: [{ type: 'repaint', caption: 'drum fill', start: 0 }]
+  }
+  for (const outputFormat of AUDIOGEN_OUTPUT_FORMATS) {
+    t.is(
+      audioGenClientParamsSchema.parse({ ...generation, outputFormat }).outputFormat,
+      outputFormat
+    )
+    t.ok(
+      audioGenStreamRequestSchema.safeParse({ ...generation, type: 'audioGenStream', outputFormat })
+        .success,
+      outputFormat
+    )
+    // The wire form of the source differs from the client one, so the wire
+    // request is built from what the client schema produced.
+    const parsedEdit = audioEditClientParamsSchema.parse({ ...edit, outputFormat })
+    t.is(parsedEdit.outputFormat, outputFormat)
+    t.ok(
+      audioEditStreamRequestSchema.safeParse({ ...parsedEdit, type: 'audioEditStream' }).success,
+      outputFormat
+    )
+  }
+  t.is(audioGenClientParamsSchema.parse(generation).outputFormat, undefined)
+  for (const outputFormat of ['mp3', 'pcm', 'WAV', '']) {
+    t.absent(
+      audioGenClientParamsSchema.safeParse({ ...generation, outputFormat }).success,
+      outputFormat
+    )
+    t.absent(audioEditClientParamsSchema.safeParse({ ...edit, outputFormat }).success, outputFormat)
+  }
+})
+
+test('audioGen and audioEdit frames carry the encoded file', (t) => {
+  const encoded = { data: 'UklGRg==', format: 'wav', mimeType: 'audio/wav', extension: 'wav' }
+  t.alike(audioGenStreamResponseSchema.parse({ type: 'audioGenStream', encoded }).encoded, encoded)
+  t.alike(
+    audioEditStreamResponseSchema.parse({ type: 'audioEditStream', encoded }).encoded,
+    encoded
+  )
+  t.absent(
+    audioGenStreamResponseSchema.safeParse({
+      type: 'audioGenStream',
+      encoded: { ...encoded, format: 'mp3' }
+    }).success
+  )
+  t.absent(
+    audioGenStreamResponseSchema.safeParse({
+      type: 'audioGenStream',
+      encoded: { data: 'UklGRg==', format: 'wav' }
+    }).success,
+    'the MIME type and extension travel with the bytes'
   )
 })

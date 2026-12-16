@@ -9,29 +9,40 @@ import {
 import type { LoadTimingStats } from '@/profiling/types'
 import { nowMs } from '@/profiling/clock'
 import { forwardBackendDiagnostics } from '@/profiling/backend-diagnostics'
-import { isModelLoaded, registerModel, type AnyModel } from '@/runtime/model-registry'
-import { startLogBuffering, stopLogBufferingWithTimeout } from '@/runtime/logging-stream-registry'
 import {
-  detectShardedModel,
-  generateShardFilenames,
-  validateShardedModelCache
-} from '@/utils/index'
+  addModelLease,
+  getModelEntry,
+  isModelLoaded,
+  isModelReconfigured,
+  registerModel,
+  type AnyModel
+} from '@/runtime/model-registry'
+import { OWNER_SESSION_ID } from '@/runtime/session-id'
+import { withModelWorkLock } from '@/runtime/model-work-lock'
+import { markModelReady } from '@/runtime/readiness'
+import {
+  startLogBuffering,
+  stopLogBufferingWithTimeout,
+  unregisterAllLoggingStreams
+} from '@/runtime/logging-stream-registry'
+import { detectShardedModel, checkAllShardsExist } from '@/utils/index'
 import {
   PluginNotFoundError,
   ModelFileNotFoundError,
   ModelFileNotFoundInDirError,
   ModelFileLocateFailedError,
   ModelFitRefusedError,
+  ModelReconfiguredError,
   InferenceCancelledError
 } from '@/errors/index'
 import { ensureAddonLoggerReady, getPlugin } from '@/plugins/index'
-import { runAdvisoryFitCheck } from '@/model-fit/load-check'
+import { runLoadFitCheck } from '@/model-fit/load-check'
 import { refusesLoad, resolveModelFitPolicy, runsProbe } from '@/schemas/model-fit-policy'
 import { getConfig } from '@/runtime/state'
-import { resolveToolDialect } from '@/utils/tools/dialect'
+import { resolveToolDialectMatch } from '@/utils/tools/dialect'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { getEngineLogger } from '@/logging/index'
+import { getEngineLogger, unregisterAddonLogger } from '@/logging/index'
 
 const logger = getEngineLogger()
 
@@ -42,27 +53,52 @@ export interface LoadModelResult {
 export interface LoadModelOptions {
   collectTiming?: boolean
   request?: { signal: AbortSignal; requestId: string }
+  /** Session that takes a lease on the model. Defaults to the owner session. */
+  sessionId?: string
+}
+
+// Read through a call: the compiler narrows `signal.aborted` to `false` after
+// the checks before the native load and keeps that across the `await`.
+function abortedDuringLoad(signal: AbortSignal): boolean {
+  return signal.aborted
 }
 
 export async function loadModel(
   params: LoadModelServerParams,
   options?: LoadModelOptions
 ): Promise<LoadModelResult> {
-  const {
-    modelId,
-    modelPath,
-    options: modelOptions,
-    artifacts,
-    modelName
-  } = loadModelServerParamsSchema.parse(params)
+  const parsed = loadModelServerParamsSchema.parse(params)
+  return withModelWorkLock(parsed.modelId, () => loadModelLocked(parsed, options), options?.request)
+}
+
+async function loadModelLocked(
+  params: LoadModelServerParams,
+  options?: LoadModelOptions
+): Promise<LoadModelResult> {
+  const { modelId, modelPath, options: modelOptions, artifacts, modelName } = params
   const { modelConfig, modelType: rawModelType, modelFitPolicy } = modelOptions
 
   // Normalize modelType to canonical form (handles aliases and custom types)
   const modelType = normalizeModelType(rawModelType)
 
-  // Check if model is already loaded
+  const sessionId = options?.sessionId ?? OWNER_SESSION_ID
+
+  // A cancel that landed while this load waited for another load of the same
+  // model must not take a lease the caller no longer wants.
+  if (options?.request?.signal.aborted === true) {
+    throw new InferenceCancelledError(options.request.requestId)
+  }
+
+  // An already loaded model is shared: the caller takes a lease on it. A
+  // session that holds no lease on a reconfigured model is refused: it asked
+  // for the configuration the id hashes, which the model no longer has.
   if (isModelLoaded(modelId)) {
-    logger.info(`${modelType} model ${modelId} is already loaded`)
+    const entry = getModelEntry(modelId)
+    if (entry && !entry.leases.has(sessionId) && isModelReconfigured(modelId)) {
+      throw new ModelReconfiguredError(modelId)
+    }
+    addModelLease(modelId, sessionId)
+    logger.info(`${modelType} model ${modelId} is already loaded; lease added for ${sessionId}`)
     return {}
   }
 
@@ -76,14 +112,10 @@ export async function loadModel(
     throw new PluginNotFoundError(modelType)
   }
   if (isShardedModel) {
-    // For sharded models, validate all shards and tensors.txt exist
     const shardDir = path.dirname(modelPath)
-    const isValid = await validateShardedModelCache(shardDir, modelFileName)
-
-    if (!isValid) {
-      const numberedShards = generateShardFilenames(modelFileName)
+    if (!(await checkAllShardsExist(shardDir, modelFileName))) {
       throw new ModelFileNotFoundError(
-        `Missing shards or ${shardInfo.baseFilename}.tensors.txt. Expected ${numberedShards.length} shard files + tensors.txt in ${shardDir}`
+        `Missing shards. Expected ${shardInfo.totalShards} shard files in ${shardDir}`
       )
     }
   } else if (!plugin.skipPrimaryModelPathValidation) {
@@ -111,8 +143,8 @@ export async function loadModel(
   // the native load for device memory.
   const fitPolicy = resolveModelFitPolicy(modelFitPolicy, getConfig().modelFitPolicy)
   const request = options?.request
-  const fitProbe = runsProbe(fitPolicy)
-    ? await runAdvisoryFitCheck(
+  const fitCheck = runsProbe(fitPolicy)
+    ? await runLoadFitCheck(
         {
           modelId,
           modelType: modelType as CanonicalModelType,
@@ -124,13 +156,14 @@ export async function loadModel(
         request !== undefined ? { signal: request.signal } : {}
       )
     : undefined
+  const fitProbe = fitCheck?.probe
 
   if (request?.signal.aborted === true) {
     throw new InferenceCancelledError(request.requestId)
   }
 
   if (refusesLoad(fitPolicy, fitProbe?.verdict)) {
-    throw new ModelFitRefusedError(modelType, fitProbe!.reason, fitProbe!.message)
+    throw new ModelFitRefusedError(modelType, 'does-not-fit', fitCheck?.detail)
   }
 
   // Load the addon's logger before the addon itself runs. Plugins that defer
@@ -158,20 +191,53 @@ export async function loadModel(
 
     logger.info(`${modelType} model ${modelId} loaded`)
 
-    const toolDialect =
+    const dialectMatch =
       'completionStream' in plugin.handlers
-        ? await resolveToolDialect(modelName, modelPath)
+        ? await resolveToolDialectMatch(modelName, modelPath)
         : undefined
+    const toolDialect = dialectMatch?.dialect
 
-    registerModel(modelId, {
-      model: result.model,
-      path: modelPath,
-      config: modelConfig,
-      modelType: modelType as CanonicalModelType,
-      name: modelName,
-      fitProbe,
-      toolDialect
-    })
+    // The native load takes no abort signal, so a cancel or a deadline that
+    // landed during it is honored here. The caller receives no model id, so a
+    // model registered now could never be unloaded by the caller. The plugin
+    // registered the model's addon logger in `createModel()`, and no later
+    // unload will remove it.
+    if (request !== undefined && abortedDuringLoad(request.signal)) {
+      try {
+        await result.model.unload?.()
+      } finally {
+        unregisterAddonLogger(modelId)
+        unregisterAllLoggingStreams(modelId)
+      }
+      throw new InferenceCancelledError(request.requestId)
+    }
+
+    if (
+      dialectMatch?.source === 'unknown' &&
+      (modelConfig as { tools?: unknown } | undefined)?.tools === true
+    ) {
+      // Otherwise a family whose calls hermes cannot read fails silently.
+      logger.warn(
+        `${modelType}: model ${modelId} is of an unknown tool-call format (architecture ` +
+          `${dialectMatch.architecture ?? 'unreadable'}); tool calls are parsed as "hermes". ` +
+          'Pass `toolDialect` to completion() if calls come back as text.'
+      )
+    }
+
+    registerModel(
+      modelId,
+      {
+        model: result.model,
+        path: modelPath,
+        config: modelConfig,
+        modelType: modelType as CanonicalModelType,
+        name: modelName,
+        fitProbe,
+        toolDialect
+      },
+      sessionId
+    )
+    markModelReady(modelId)
 
     const loadResult: LoadModelResult =
       modelInitializationTimeMs !== undefined ? { timing: { modelInitializationTimeMs } } : {}

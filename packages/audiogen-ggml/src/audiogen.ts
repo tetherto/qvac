@@ -11,14 +11,15 @@ export interface AudioGenConfigurationParams {
   useGPU?: boolean
   /** MiniMax compute device ('cpu' | 'gpu' | 'auto'); overrides useGPU. */
   device?: string
+  backend?: string
+  lmBackend?: string
+  dumpStagesDir?: string
+  coremlConditionerPath?: string
   coremlProfileDir?: string
   coremlComputeUnits?: string
   nGpuLayers?: number
   threads?: number
-  /**
-   * Directory the native side scans, as given, for dlopen'd ggml backend
-   * modules. Unset scans the addon's own, next to its native module.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 

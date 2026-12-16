@@ -23,6 +23,7 @@ import {
 import { getMetricCount } from '../utils/profiler-adapter.js'
 import { aggregateMemory, type MemorySummary } from '../utils/memory-aggregator.js'
 import { buildMqttSessionEndOptions } from '../utils/mqtt-session.js'
+import { isSkippedEverywhere } from '../utils/platform-match.js'
 
 interface TestCase {
   id: string // Unique test ID
@@ -907,6 +908,11 @@ export class BatchOrchestrator {
           else if (fs.statSync(memNdjsonPath).size === 0) reason = `${memNdjsonPath} is empty`
         } catch {}
         console.log(`📉 Memory: skipped (${reason})`)
+        // The consumer's own logs only reach the artifacts; surface the gap in
+        // the job summary so a broken memory poller doesn't go unnoticed.
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          console.log(`::warning title=No app memory collected::${reason}`)
+        }
       }
     } catch (error) {
       console.error('\n⚠️  Failed to generate reports:', error)
@@ -1014,7 +1020,7 @@ export class BatchOrchestrator {
     let skippedCount = 0
 
     for (const test of tests) {
-      if (test.skip && !test.skip.platforms) {
+      if (test.skip && isSkippedEverywhere(test)) {
         skippedCount++
         console.log(
           `⏭️  Skipping ${test.testId}: ${test.skip.reason}${test.skip.issue ? ` (${test.skip.issue})` : ''}`

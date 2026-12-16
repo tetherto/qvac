@@ -4,7 +4,7 @@ import { AbortController, type AbortSignal } from 'bare-abort-controller'
 import type { QVACBlobBinding } from '@qvac/registry-client'
 
 import { getCacheDir } from '@/utils/cache/paths'
-import { calculateFileChecksum } from '@/utils/checksum'
+import { calculateFileChecksum, SHA256_HEX } from '@/utils/checksum'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 
@@ -37,7 +37,10 @@ export type FitStubUnavailableReason =
   | 'unresolvable-ref'
   /** The registry has no entry at those coordinates. */
   | 'not-in-registry'
-  /** The entry predates fit blobs, or its description could not be built. */
+  /**
+   * The entry predates fit blobs, its description could not be built, or its
+   * binding does not carry a SHA-256 digest.
+   */
   | 'no-fit-blob'
   | 'download-failed'
   /** The lookup and the fetch together did not finish within the budget. */
@@ -67,7 +70,11 @@ export interface FitStubOptions {
   /** Overall budget for the lookup and the fetch. Defaults to `FIT_STUB_BUDGET_MS`. */
   budgetMs?: number
   logger?: Logger
-  getEntry?: (registryPath: string, registrySource: string) => Promise<FitStubEntry | null>
+  getEntry?: (
+    registryPath: string,
+    registrySource: string,
+    signal?: AbortSignal
+  ) => Promise<FitStubEntry | null>
   downloadBlob?: (
     binding: FitBlobBinding,
     outputFile: string,
@@ -93,11 +100,12 @@ export const FIT_STUB_BUDGET_MS = 40_000
 
 async function defaultGetEntry(
   registryPath: string,
-  registrySource: string
+  registrySource: string,
+  signal?: AbortSignal
 ): Promise<FitStubEntry | null> {
   const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient()
-  return client.getModel(registryPath, registrySource)
+  const client = await getRegistryClient({ signal })
+  return await client.getModel(registryPath, registrySource)
 }
 
 async function defaultDownloadBlob(
@@ -106,8 +114,8 @@ async function defaultDownloadBlob(
   signal?: AbortSignal
 ): Promise<unknown> {
   const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient()
-  return client.downloadBlob(binding, {
+  const client = await getRegistryClient({ signal })
+  return await client.downloadBlob(binding, {
     outputFile,
     maxRetries: 1,
     ...(signal !== undefined && { signal })
@@ -190,6 +198,10 @@ function withinBudget(
   })
 }
 
+// The staged file of a single fetch. Its directory is already unique, and no
+// value from the record ever reaches a path.
+const STUB_NAME = 'stub.gguf'
+
 // One directory per fetch, so two assessments of the same model never share a
 // file that one of them is about to remove.
 async function makeStagingDir(options: FitStubOptions): Promise<string> {
@@ -205,17 +217,26 @@ async function makeStagingDir(options: FitStubOptions): Promise<string> {
 
 async function bindingFor(
   ref: FitStubRef,
-  options: FitStubOptions
+  options: FitStubOptions,
+  signal: AbortSignal
 ): Promise<FitBlobBinding | FitStubUnavailableReason> {
   const { registryPath, registrySource } = ref
   if (!registryPath || !registrySource) return 'unresolvable-ref'
 
   const getEntry = options.getEntry ?? defaultGetEntry
-  const entry = await getEntry(registryPath, registrySource)
+  const entry = await getEntry(registryPath, registrySource, signal)
   if (entry === null || entry === undefined) return 'not-in-registry'
 
   const binding = entry.fitBlobBinding
   if (binding === undefined || binding === null) return 'no-fit-blob'
+  // A binding without a digest could never verify, so it is not fetched.
+  if (!SHA256_HEX.test(binding.sha256)) {
+    const logger = options.logger ?? getEngineLogger()
+    logger.warn(
+      `fit stub for ${ref.name} refused: the record's sha256 ${JSON.stringify(binding.sha256)} is not a SHA-256 digest`
+    )
+    return 'no-fit-blob'
+  }
   return binding
 }
 
@@ -270,23 +291,29 @@ async function fetchWithin(
 ): Promise<FitStubOutcome> {
   const logger = options.logger ?? getEngineLogger()
 
+  let dir: string | undefined
+  let ready = false
+
   try {
-    const binding = await bindingFor(ref, options)
+    const binding = await bindingFor(ref, options, signal)
     if (typeof binding === 'string') return unavailable(binding)
     if (signal.aborted) return unavailable('timed-out')
 
-    const dir = await makeStagingDir(options)
-    const dest = path.join(dir, `${binding.sha256}.gguf`)
+    dir = await makeStagingDir(options)
+    const dest = path.join(dir, STUB_NAME)
 
     const staged = await stageOne(ref, binding, dest, options, signal)
-    if (staged.status !== 'staged') {
-      await removeStub(dest)
-      return staged
-    }
+    if (staged.status !== 'staged') return staged
+
+    ready = true
     return { status: 'ready', path: dest, bytes: staged.bytes }
   } catch (error) {
     logger.debug(`fit stub for ${ref.name} unavailable: ${describe(error)}`)
     return unavailable('download-failed', describe(error))
+  } finally {
+    if (!ready && dir !== undefined) {
+      await fsPromises.rm(dir, { recursive: true, force: true }).catch(() => {})
+    }
   }
 }
 
@@ -300,7 +327,7 @@ async function fetchSetWithin(
   let ready = false
 
   try {
-    const binding = await bindingFor(set.primary, options)
+    const binding = await bindingFor(set.primary, options, signal)
     if (typeof binding === 'string') return unavailable(binding)
     if (signal.aborted) return unavailable('timed-out')
 
@@ -312,7 +339,7 @@ async function fetchSetWithin(
 
     for (const member of set.others) {
       if (signal.aborted) break
-      const memberBinding = await bindingFor(member, options)
+      const memberBinding = await bindingFor(member, options, signal)
       if (typeof memberBinding === 'string') {
         logger.debug(`companion ${member.targetName} has no fit stub: ${memberBinding}`)
         continue

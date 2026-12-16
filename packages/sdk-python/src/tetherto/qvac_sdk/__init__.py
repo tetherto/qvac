@@ -32,6 +32,8 @@ from .errors import __all__ as _errors_all
 from ._generated.numeric_constants import *  # noqa: F401,F403
 from ._generated.numeric_constants import __all__ as _numeric_constants_all
 from .client import Client, WorkerNotFoundError  # noqa: F401
+from .caller_session import Session, open_session  # noqa: F401
+from .deadlines import DeadlineTransport, with_deadline  # noqa: F401
 from .logging_streams import (  # noqa: F401
     SDK_ALL_LOG_ID,
     SDK_LOG_ID,
@@ -43,6 +45,9 @@ from .vla import (  # noqa: F401
     vla_hparams,
     vla_pad_state,
     vla_preprocess_image,
+    vla_preprocess_molmoact2_image,
+    VlaRgbImage,
+    VlaDepthCache,
     vla_set_embodiment,
 )
 from .sessions import (  # noqa: F401
@@ -74,6 +79,7 @@ from ._api import (  # noqa: F401
     translate,
     unload_model,
 )
+from .session_endpoint import connect_session, mint_session_token  # noqa: F401
 from ._completion import (  # noqa: F401
     CompletionFinal,
     CompletionRun,
@@ -108,6 +114,10 @@ _ERGONOMIC = [
     "model_registry_search",
     "model_registry_get_model",
     "generate_client_request_id",
+    "connect_session",
+    "mint_session_token",
+    "with_deadline",
+    "DeadlineTransport",
     "completion",
     "CompletionRun",
     "CompletionFinal",
@@ -120,6 +130,9 @@ _ERGONOMIC = [
     "vla",
     "vla_hparams",
     "vla_preprocess_image",
+    "vla_preprocess_molmoact2_image",
+    "VlaRgbImage",
+    "VlaDepthCache",
     "vla_pad_state",
     "vla_set_embodiment",
     "transcribe_stream_session",

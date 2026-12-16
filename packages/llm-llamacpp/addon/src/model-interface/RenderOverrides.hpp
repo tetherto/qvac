@@ -15,4 +15,10 @@ struct RenderOverrides {
   std::optional<std::string> toolChoice;
   // Unset keeps fabric's default of one call per response.
   std::optional<bool> parallelToolCalls;
+  std::optional<std::string> reasoningEffort;
+  // The request's JSON Schema text. Handed to the render only for Inkling,
+  // whose answer opens a block before the JSON (see `isInklingTemplate`);
+  // every other template gets the sampler-side OUTPUT_FORMAT grammar alone.
+  std::optional<std::string> jsonSchema;
+  bool continueFinalMessage = false;
 };

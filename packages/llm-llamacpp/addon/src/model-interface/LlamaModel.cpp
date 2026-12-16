@@ -33,6 +33,7 @@
 #include <picojson/picojson.h>
 
 #include "BatchEntryGuard.hpp"
+#include "CacheFileIndex.hpp"
 #include "ImagePixelLimit.hpp"
 #include "MediaLoadOrder.hpp"
 #include "MtmdLlmContext.hpp"
@@ -40,7 +41,6 @@
 #include "TextLlmContext.hpp"
 #include "addon/LlmErrors.hpp"
 #include "handlers/LoadConfigHandlers.hpp"
-#include "inference-addon-cpp/LlamacppUtils.hpp"
 #include "utils/BackendSelection.hpp"
 #include "utils/ChatTemplateUtils.hpp"
 #include "utils/JsonDepth.hpp"
@@ -55,6 +55,21 @@ using namespace qvac_lib_inference_addon_cpp::logger;
 using namespace qvac_lib_inference_addon_llama::logging;
 
 namespace {
+
+void requireDraftModelMatch(
+    const common_params& params, const std::string& modelPath) {
+  const std::string mismatch =
+      common_speculative_draft_mismatch(params, modelPath);
+  if (mismatch.empty()) {
+    return;
+  }
+  throw qvac_errors::StatusError(
+      ADDON_ID,
+      toString(qvac_lib_inference_addon_llama::errors::UnableToLoadModel),
+      "[Speculative] the draft model '" +
+          params.speculative.draft.mparams.path +
+          "' does not match the model: " + mismatch);
+}
 
 // llama-server's `draft_n` / `draft_n_accepted` timings, reported only when
 // the model decodes speculatively, and its acceptance log lines.
@@ -115,23 +130,10 @@ static void preflightImagePixels(
   }
 }
 
-void LlamaModel::resolveShardPaths(
-    GGUFShards& shards, const std::string& modelPath) {
-  if (shards.gguf_files.empty())
-    return;
-  auto baseDir = std::filesystem::path(modelPath).parent_path();
-  if (baseDir.empty())
-    return;
-  for (auto& f : shards.gguf_files)
-    f = (baseDir / f).string();
-  shards.tensors_file = (baseDir / shards.tensors_file).string();
-}
-
 LlamaModel::LlamaModel(
     std::string&& modelPath, std::string&& projectionPath,
     std::unordered_map<std::string, std::string>&& configFilemap)
-    : loadingContext_(InitLoader::getLoadingContext("LlamaModel")),
-      constructionArgs_{
+    : constructionArgs_{
           std::move(modelPath),
           std::move(projectionPath),
           std::move(configFilemap)} {
@@ -143,18 +145,6 @@ LlamaModel::LlamaModel(
 
 void LlamaModel::reload(
     std::optional<FinetuneConfigOverrides> newFinetuneOverrides) {
-  {
-    std::shared_lock lock(stateMtx_);
-    if (state_->asyncWeightsLoader_.isStreaming()) {
-      // TODO: Make Fabric support moving/streaming existing loaded tensors
-      // TODO: to a different backend.
-      throw qvac_errors::StatusError(
-          ADDON_ID,
-          toString(ReloadNotSupportedForStreamedModel),
-          "Cannot reload a model that was loaded via streamed shards; "
-          "the streamed weights have already been consumed.");
-    }
-  }
   setInitLoader(InitLoader::LOADER_TYPE::IMMEDIATE, newFinetuneOverrides);
 }
 
@@ -232,8 +222,7 @@ void LlamaModel::setInitLoader(
   if (loaderType.has_value()) {
     constructionArgs_.loaderType = loaderType.value();
   }
-  state_ = std::make_shared<ReloadableState>(
-      constructionArgs_, loadingContext_, metadata_);
+  state_ = std::make_shared<ReloadableState>();
   bool callerHoldsLock =
       constructionArgs_.loaderType == InitLoader::LOADER_TYPE::IMMEDIATE;
   state_->initLoader_.init(
@@ -261,19 +250,7 @@ void LlamaModel::init(bool acquireLock) {
 
   setVerbosityLevel(configFilemap);
 
-  if (!snap->asyncWeightsLoader_.isStreaming()) {
-    if (!snap.promoteToWrite()) {
-      return;
-    }
-    resolveShardPaths(snap->shards_, modelPath);
-    snap.demoteToRead();
-  }
-
-  metadata_.parse(
-      modelPath,
-      snap->shards_,
-      snap->asyncWeightsLoader_.isStreaming(),
-      ADDON_ID);
+  metadata_.parse(modelPath, ADDON_ID);
   {
     auto fileType = metadata_.tryGetU32("general.file_type");
     QLOG_IF(
@@ -317,6 +294,9 @@ void LlamaModel::init(bool acquireLock) {
     snap->cacheRamBytes_ =
         qvac_lib_inference_addon_llama::cache::parseCacheRamBytes(
             configFilemap);
+    snap->cacheShareAcrossKeys_ =
+        qvac_lib_inference_addon_llama::cache::parseCacheShareAcrossKeys(
+            configFilemap);
     speculativeConfig =
         qvac_lib_inference_addon_llama::speculative::parseSpeculativeConfig(
             configFilemap);
@@ -351,7 +331,6 @@ void LlamaModel::init(bool acquireLock) {
   snap->normalizedFitSnapshot_ = normalized.fitSnapshot;
   runtimeBackendDevice_ = normalized.runtimeBackendDevice;
   common_params params = std::move(normalized.params);
-  const bool isStreaming = snap->asyncWeightsLoader_.isStreaming();
   try {
     qvac_lib_inference_addon_llama::speculative::applySpeculativeConfig(
         speculativeConfig, params);
@@ -359,34 +338,10 @@ void LlamaModel::init(bool acquireLock) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument, e.what());
   }
-
-  // Match llama-server for every on-disk GGUF. llama_model_load_from_file
-  // discovers the remaining split files from shard 0, while
-  // common_init_from_params runs fabric's automatic fit before loading.
-  if (!isStreaming && !snap->shards_.gguf_files.empty()) {
-    params.model.path = snap->shards_.gguf_files.front();
-  }
-
-  const std::string errorWhenFailed = toString(UnableToLoadModel);
-  auto streamedFiles =
-      snap->asyncWeightsLoader_.extractIndividualStreamedFiles();
+  requireDraftModelMatch(params, modelPath);
 
   snap.demoteToRead();
-
-  common_init_result_ptr llamaInit;
-  if (isStreaming) {
-    llamaInit = initFromConfig(
-        params,
-        modelPath,
-        streamedFiles,
-        snap->shards_,
-        loadingContext_,
-        true,
-        ADDON_ID,
-        errorWhenFailed);
-  } else {
-    llamaInit = common_init_from_params(params);
-  }
+  common_init_result_ptr llamaInit = common_init_from_params(params);
 
   if (!snap.promoteToWrite()) {
     return;
@@ -411,6 +366,7 @@ void LlamaModel::init(bool acquireLock) {
 
   if (snap->llmContext_) {
     snap->llmContext_->setCacheCheckpointPolicy(snap->cacheCheckpointPolicy_);
+    snap->llmContext_->setSharesCacheAcrossKeys(snap->cacheShareAcrossKeys_);
     validateCheckpointBudget(*snap);
     snap->cacheManager_.emplace(
         snap->llmContext_.get(),
@@ -418,6 +374,9 @@ void LlamaModel::init(bool acquireLock) {
     snap->ramTier_ =
         std::make_shared<batching::SlotStateCache>(snap->cacheRamBytes_);
     snap->cacheManager_->setRamTier(snap->ramTier_);
+    snap->fileIndex_ = std::make_shared<
+        qvac_lib_inference_addon_llama::cache::CacheFileIndex>();
+    snap->cacheManager_->setFileIndex(snap->fileIndex_);
   }
 
   if (isMultiBatchActivated(*snap)) {
@@ -447,7 +406,9 @@ void LlamaModel::validateCheckpointBudget(ReloadableState& state) {
   const bool fullState = utils::needsFullStateSnapshot(
       llama_model_is_recurrent(mdl), llama_model_is_hybrid(mdl), isDeepSeekV4);
   const int32_t nSwa = llama_model_n_swa(mdl);
-  const uint32_t nCtxSeq = llama_n_ctx_seq(ctx);
+  // The slot limit, not n_ctx_seq, which is the whole pool when unified.
+  const uint32_t nCtxSeq =
+      batching::perSeqCeiling(llama_n_ctx(ctx), llama_n_seq_max(ctx));
   const bool slidingWindow = !fullState && utils::takesSlidingWindowCheckpoints(
                                                nSwa, params.swa_full, nCtxSeq);
   if (!fullState && !slidingWindow) {
@@ -506,8 +467,12 @@ namespace {
 batching::DriverFactory buildDriverFactory(
     LlmModelContext shared, mtmd_context* sharedVision,
     qvac_lib_inference_addon_llama::cache::CheckpointPolicy checkpointPolicy,
-    uint64_t maxImagePixels) {
-  return [shared, sharedVision, checkpointPolicy, maxImagePixels](
+    bool sharesCacheAcrossKeys, uint64_t maxImagePixels) {
+  return [shared,
+          sharedVision,
+          checkpointPolicy,
+          sharesCacheAcrossKeys,
+          maxImagePixels](
              const common_params& params,
              uint32_t seqId,
              llama_pos perSeqCtxCeiling) -> std::unique_ptr<SequenceDriver> {
@@ -521,6 +486,7 @@ batching::DriverFactory buildDriverFactory(
           params, shared, sid, perSeqCtxCeiling);
     }
     driver->setCacheCheckpointPolicy(checkpointPolicy);
+    driver->setSharesCacheAcrossKeys(sharesCacheAcrossKeys);
     return driver;
   };
 }
@@ -547,6 +513,13 @@ LlamaModel::initBatchScheduler(ReloadableState& state) {
   // load unmapped. Both traps are really a `parallel` misconfiguration, so
   // they are reported as InvalidArgument naming the knobs the caller sets.
   try {
+#ifdef __EMSCRIPTEN__
+    constexpr auto driveMode =
+        batching::ContinuousBatchScheduler::DriveMode::Cooperative;
+#else
+    constexpr auto driveMode =
+        batching::ContinuousBatchScheduler::DriveMode::BackgroundThread;
+#endif
     auto scheduler = std::make_unique<batching::ContinuousBatchScheduler>(
         shared,
         maxChunkSize,
@@ -558,8 +531,11 @@ LlamaModel::initBatchScheduler(ReloadableState& state) {
             shared,
             state.llmContext_->visionContext(),
             state.cacheCheckpointPolicy_,
-            maxImagePixels_));
+            state.cacheShareAcrossKeys_,
+            maxImagePixels_),
+        driveMode);
     scheduler->setRamTier(state.ramTier_);
+    scheduler->setFileIndex(state.fileIndex_);
     return scheduler;
   } catch (const std::invalid_argument& e) {
     throw qvac_errors::StatusError(
@@ -575,10 +551,11 @@ LlamaModel::initBatchScheduler(ReloadableState& state) {
 }
 
 void LlamaModel::setWeightsForFile(
-    const std::string& filename,
-    std::unique_ptr<std::basic_streambuf<char>>&& shard) {
-  std::shared_lock lock(stateMtx_);
-  state_->asyncWeightsLoader_.setWeightsForFile(filename, std::move(shard));
+    const std::string&, std::unique_ptr<std::basic_streambuf<char>>&&) {
+  throw qvac_errors::StatusError(
+      qvac_errors::general_error::InvalidArgument,
+      "Weight streaming is no longer supported. Pass a disk path; for a "
+      "sharded model, pass only the first shard path.");
 }
 
 bool LlamaModel::isLoaded() {
@@ -772,7 +749,11 @@ std::any LlamaModel::process(const std::any& input) {
     // holds stateMtx_ while this one runs.
     lock.unlock();
     std::string status = finetuner_.finetune(
-        *prompt.finetuningParams, &stats, prompt.progressCallback);
+        *prompt.finetuningParams,
+        &stats,
+        prompt.progressCallback,
+        prompt.controlCallback,
+        prompt.checkpointCallback);
     FinetuneTerminalResult result{"finetune", std::move(status)};
     if (stats.globalSteps > 0 || stats.epochsCompleted > 0) {
       result.stats = stats;
@@ -795,9 +776,9 @@ bool LlamaModel::isConcurrentEligible(const Prompt& prompt) {
     return false;
   }
   // A prefill earns a lane exactly when its product survives the slot
-  // teardown: a keyed conversation stays in its sequence for the next request
-  // on that key. A keyless prefill's product is warm state in the shared
-  // single context, which a lane wipes.
+  // teardown as a conversation: a keyed one stays in its sequence for the
+  // next request on that key. A lane keeps a keyless request's state at most
+  // anonymously, first to be evicted, which no request can count on.
   return !prompt.prefill || !prompt.cacheKey.empty();
 }
 
@@ -1009,7 +990,7 @@ std::vector<std::string> LlamaModel::processConcurrentBatch(
   // counts summed (see aggregateObservedStats).
   if (!result.requestStats.empty()) {
     qvac_lib_inference_addon_cpp::RuntimeStats terminal = jobTerminalStats(
-        result.stats, batching::aggregateObservedStats(result.requestStats));
+        result, batching::aggregateObservedStats(result.requestStats));
     std::lock_guard<std::mutex> statsLock(jobStatsMtx_);
     jobStats_[id] = std::move(terminal);
   }
@@ -1114,7 +1095,7 @@ std::string LlamaModel::processConcurrent(
   // throwing job never gets a jobEnded, so nothing is stored on that path.
   if (!result.requestStats.empty()) {
     qvac_lib_inference_addon_cpp::RuntimeStats terminal =
-        jobTerminalStats(result.stats, result.requestStats.front());
+        jobTerminalStats(result, result.requestStats.front());
     std::lock_guard<std::mutex> statsLock(jobStatsMtx_);
     jobStats_[id] = std::move(terminal);
   }
@@ -1126,7 +1107,7 @@ std::string LlamaModel::processConcurrent(
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats LlamaModel::jobTerminalStats(
-    const batching::RuntimeStatsSnapshot& stats,
+    const batching::BatchResult& result,
     const batching::ObservedRequestStats& observed) const {
   // batchRuntimeStatsLocked's key set with the job's own observed figures in
   // place of the aggregate values. Composed purely from the run's returned
@@ -1136,8 +1117,8 @@ qvac_lib_inference_addon_cpp::RuntimeStats LlamaModel::jobTerminalStats(
   qvac_lib_inference_addon_cpp::RuntimeStats terminal = {
       {"TTFT", observed.ttftMs},
       {"TPS", observed.genTps},
-      {"ppTPS", stats.prefillTokensPerSecond()},
-      {"CacheTokens", stats.cacheTokens},
+      {"ppTPS", result.prefillTps},
+      {"CacheTokens", observed.cacheTokens},
       {"generatedTokens", observed.generatedTokens},
       {"promptTokens", observed.promptTokens},
       // This comes from `observed`, not the aggregate: the aggregate is
@@ -1151,7 +1132,7 @@ qvac_lib_inference_addon_cpp::RuntimeStats LlamaModel::jobTerminalStats(
       // batchRuntimeStatsLocked: concurrent prompts share the one
       // per-context accumulator, so a per-job value would be misattributed.
       // Unlike the two above, those have no per-slot source to move to.
-      {"avgConcurrentSeq", stats.avgConcurrentSeq()},
+      {"avgConcurrentSeq", result.stats.avgConcurrentSeq()},
       {"backendDevice", runtimeBackendDevice_}};
   // Unlike the vision counters, the stop reason IS per-sequence, so a job can
   // report its own without misattribution — a single concurrent prompt would
@@ -1194,15 +1175,55 @@ void LlamaModel::cancelById(qvac_lib_inference_addon_cpp::JobId id) const {
   liveJobs_.cancel(id);
 }
 
+void LlamaModel::rejectUnsupportedLogprobs(
+    const Prompt& prompt, const LlmContext& context) {
+  if (!prompt.generationParams.top_logprobs.has_value()) {
+    return;
+  }
+  if (context.getSpeculative() != nullptr) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "generationParams.top_logprobs is not supported with speculative "
+        "decoding");
+  }
+  // A backend sampler keeps only its own output, not the raw row.
+  if (context.samplesOnBackend()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "generationParams.top_logprobs is not supported with backend "
+        "sampling");
+  }
+}
+
+void LlamaModel::rejectUnsupportedContinuation(
+    const Prompt& prompt, const LlmContext& context,
+    const common_params& params, const std::vector<common_chat_msg>& messages) {
+  if (!prompt.generationParams.continue_final_message.value_or(false)) {
+    return;
+  }
+  qvac_lib_inference_addon_llama::utils::requireContinuableMessage(
+      messages, params.use_jinja, context.historyReasoningTags());
+  qvac_lib_inference_addon_llama::utils::requireNoLoadedOutputGrammar(
+      params.sampling.grammar);
+}
+
 LlamaModel::ResolvedPrompt
 LlamaModel::resolveChatAndTools(const Prompt& prompt) {
   ResolvedPrompt resolved;
   auto parseAndPreflight = [this, &prompt](const std::string& input) {
     auto parsed = formatPrompt(input);
+    // handleCache mutates the active session after parsing, so these refusals
+    // leave it untouched.
     if (!state_->isTextLlm_) {
-      // handleCache mutates the active session after parsing.
       preflightImagePixels(parsed, prompt.media, maxImagePixels_);
     }
+    rejectUnsupportedContinuation(
+        prompt,
+        *state_->llmContext_,
+        state_->llmContext_->getParams(),
+        parsed.chatMsgs);
     return parsed;
   };
   // Load all prompt media (hoisted byte buffers and inline paths) in
@@ -1237,6 +1258,10 @@ LlamaModel::resolveChatAndTools(const Prompt& prompt) {
         }
       };
   if (state_->cacheManager_.has_value()) {
+    // The base key's file is a source like any file this model has used.
+    if (state_->fileIndex_) {
+      state_->fileIndex_->note(prompt.baseCacheKey);
+    }
     ParsedPromptPayload parsedPrompt;
     resolved.isCacheLoaded = state_->cacheManager_->handleCache(
         parsedPrompt,
@@ -1247,9 +1272,12 @@ LlamaModel::resolveChatAndTools(const Prompt& prompt) {
     validateAndLoadPlannedMedia(parsedPrompt);
     resolved.chatMsgs = std::move(parsedPrompt.chatMsgs);
     resolved.tools = std::move(parsedPrompt.tools);
+    // A context that shares its cache across keys keeps a request's state
+    // without a key too, for the prefix the next request may share with it.
     resolved.shouldResetAfterInference =
-        state_->cacheManager_->isCacheDisabled() ||
-        !state_->cacheManager_->wasCacheUsedInLastPrompt();
+        !state_->llmContext_->sharesCacheAcrossKeys() &&
+        (state_->cacheManager_->isCacheDisabled() ||
+         !state_->cacheManager_->wasCacheUsedInLastPrompt());
   } else {
     ParsedPromptPayload parsedPrompt = parseAndPreflight(prompt.input);
     validateAndLoadPlannedMedia(parsedPrompt);
@@ -1288,10 +1316,13 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
   // Prompt media (both hoisted byte buffers and inline paths) is loaded by
   // resolveChatAndTools in prompt-marker order; see computeMediaLoadOrder.
   std::string out;
+  // Before the cache session is resolved, so a refusal leaves it untouched.
+  rejectUnsupportedLogprobs(prompt, *state_->llmContext_);
   ResolvedPrompt resolved = resolveChatAndTools(prompt);
   state_->llmContext_->setCacheReconciliationEnabled(
       state_->cacheManager_.has_value() &&
-      state_->cacheManager_->wasCacheUsedInLastPrompt());
+      (state_->cacheManager_->wasCacheUsedInLastPrompt() ||
+       state_->llmContext_->sharesCacheAcrossKeys()));
 
   // Media staged above is consumed by `tokenizeChat`, which drains `bitmaps_`
   // on both its success and its `mtmd_tokenize`-failure paths — but only if it
@@ -1350,6 +1381,9 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
   // next request's prompt render.
   state_->llmContext_->setRenderOverrides(
       renderOverridesFrom(prompt.generationParams));
+  state_->llmContext_->setTokenLogprobs(
+      prompt.generationParams.top_logprobs.value_or(0),
+      prompt.logprobsCallback);
 
   try {
     // Labelled: `restore()` rebuilds the sampler and is the one guarded
@@ -1357,19 +1391,23 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
     ScopeGuard paramsGuard(
         [&] {
           state_->llmContext_->setRenderOverrides({});
+          state_->llmContext_->setTokenLogprobs(0, {});
           restore();
         },
         "paramsGuard/generationParams-restore");
 
     const LlmContext::EvalMessageResult evalResult =
-        resolved.tools.empty()
-            ? state_->llmContext_->evalMessage(
-                  resolved.chatMsgs, resolved.isCacheLoaded, prompt.prefill)
-            : state_->llmContext_->evalMessageWithTools(
-                  resolved.chatMsgs,
-                  resolved.tools,
-                  resolved.isCacheLoaded,
-                  prompt.prefill);
+        resolved.tools.empty() ? state_->llmContext_->evalMessage(
+                                     resolved.chatMsgs,
+                                     resolved.isCacheLoaded,
+                                     prompt.prefill,
+                                     prompt.cancelRequested)
+                               : state_->llmContext_->evalMessageWithTools(
+                                     resolved.chatMsgs,
+                                     resolved.tools,
+                                     resolved.isCacheLoaded,
+                                     prompt.prefill,
+                                     prompt.cancelRequested);
     // Eval owns the media from here: `tokenizeChat` has drained it, or has
     // thrown past this line and left the guard to.
     mediaGuard.dismiss();
@@ -1419,6 +1457,16 @@ std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
         resetAndInvalidateActiveCache();
       }
     }
+  } catch (const qvac_lib_inference_addon_llama::utils::ContinuationRefusal&) {
+    // Refused while rendering, before reconciliation or any decode, so a
+    // keyless request keeps the state it found. A keyed one rolls back as
+    // below.
+    const bool cachedRequest = state_->cacheManager_.has_value() &&
+                               state_->cacheManager_->hasActiveCache();
+    if (cachedRequest && !state_->llmContext_->rollbackFailedRequest()) {
+      resetAndInvalidateActiveCache();
+    }
+    throw;
   } catch (...) {
     // Once `handleCache()` has activated or loaded a cache session, restore the
     // request transaction before deciding whether the session must be dropped.
@@ -1449,6 +1497,9 @@ void LlamaModel::saveCache(const std::string& cacheKey) {
         ADDON_ID,
         toString(qvac_errors::general_error::InvalidArgument),
         "saveCache: the model is not loaded");
+  }
+  if (state_->fileIndex_) {
+    state_->fileIndex_->note(cacheKey);
   }
   using Outcome = batching::SlotStateCache::SaveOutcome;
   Outcome outcome = Outcome::NotHere;
@@ -1523,10 +1574,200 @@ void LlamaModel::discardCache(const std::string& cacheKey) {
   }
 }
 
+void LlamaModel::flushCachesForUnload() {
+  std::unique_lock lock(stateMtx_);
+  flushResidentCaches();
+}
+
+std::future<LlamaModel::CooperativeCacheOutcome>
+LlamaModel::enqueueCooperativeCache(
+    const std::string& cacheKey, const bool discard) {
+  if (cacheKey.empty()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        std::string(discard ? "discardCache" : "saveCache") +
+            ": cacheKey must be a non-empty string");
+  }
+  std::shared_lock lock(stateMtx_);
+  if (!state_ || !state_->batchScheduler_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        std::string(discard ? "discardCache" : "saveCache") +
+            ": cooperative scheduler is not loaded");
+  }
+  if (!discard && state_->fileIndex_) {
+    state_->fileIndex_->note(cacheKey);
+  }
+  return discard ? state_->batchScheduler_->enqueueDiscardConversation(cacheKey)
+                 : state_->batchScheduler_->enqueueSaveConversation(cacheKey);
+}
+
+void LlamaModel::completeCooperativeCache(
+    const std::string& cacheKey, const bool discard,
+    const CooperativeCacheOutcome outcome) const {
+  if (discard || outcome != CooperativeCacheOutcome::NotHere) {
+    return;
+  }
+  std::error_code ec;
+  if (std::filesystem::file_size(cacheKey, ec) > 0 && !ec) {
+    return;
+  }
+  throw qvac_errors::StatusError(
+      ADDON_ID,
+      toString(qvac_errors::general_error::InvalidArgument),
+      "saveCache: no conversation is cached under '" + cacheKey + "'");
+}
+
 std::vector<std::string>
 LlamaModel::processPromptBatch(const std::vector<Prompt>& prompts) {
   std::shared_lock lock(stateMtx_);
   return processPromptBatchImpl(prompts).outputs;
+}
+
+void LlamaModel::submitCooperative(
+    const std::vector<Prompt>& prompts,
+    const qvac_lib_inference_addon_cpp::JobId id) {
+  if (id == qvac_lib_inference_addon_cpp::kNoJobId || prompts.empty()) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "Cooperative inference requires a job id and at least one prompt");
+  }
+
+  auto run = std::make_shared<CooperativeRunState>();
+  {
+    std::shared_lock stateLock(stateMtx_);
+    run->state = state_;
+  }
+  if (!run->state || !run->state->batchScheduler_) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        toString(qvac_errors::general_error::InvalidArgument),
+        "Cooperative inference requires parallel > 1");
+  }
+  {
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    if (cooperativeJobs_.contains(id)) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          toString(qvac_errors::general_error::InvalidArgument),
+          "Duplicate cooperative job id");
+    }
+    cooperativeJobs_[id] = run;
+  }
+  ScopeGuard cleanup([this, id] {
+    liveJobs_.remove(id);
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    cooperativeJobs_.erase(id);
+  });
+
+  auto* scheduler = run->state->batchScheduler_.get();
+  const uint64_t groupTag = static_cast<uint64_t>(id);
+  const auto cancelGroup = [run, scheduler, groupTag] {
+    std::vector<std::pair<uint32_t, uint64_t>> slots;
+    {
+      std::scoped_lock slotsLock(run->slotsMtx);
+      run->cancelled = true;
+      slots.assign(run->slots.begin(), run->slots.end());
+      run->slots.clear();
+    }
+    for (const auto& [seqId, admissionId] : slots) {
+      scheduler->cancel(seqId, admissionId);
+    }
+    scheduler->cancelGroupQueued(groupTag);
+  };
+  if (liveJobs_.add(id, cancelGroup)) {
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_lib_inference_addon_llama::errors::toString(
+            qvac_lib_inference_addon_llama::errors::Cancelled),
+        "Cooperative job was cancelled before submission");
+  }
+
+  const SeqAssignedObserver onSeqAssigned =
+      [this, id, run, cancelGroup](
+          size_t, uint32_t seqId, uint64_t admissionId) {
+        {
+          std::scoped_lock slotsLock(run->slotsMtx);
+          if (run->cancelled) {
+            return true;
+          }
+          run->slots[seqId] = admissionId;
+        }
+        if (liveJobs_.bind(id, cancelGroup)) {
+          std::scoped_lock slotsLock(run->slotsMtx);
+          run->cancelled = true;
+          run->slots.erase(seqId);
+          return true;
+        }
+        return false;
+      };
+  const SeqObserver onSeqDone = [run](size_t, uint32_t seqId) {
+    std::scoped_lock slotsLock(run->slotsMtx);
+    run->slots.erase(seqId);
+  };
+
+  run->batchGuard = enterBatchProcessing(*run->state);
+  std::vector<batching::SubmitRequest> requests =
+      prepareBatchRequests(*run->state, prompts, onSeqAssigned, onSeqDone);
+  scheduler->submitCooperative(std::move(requests), groupTag);
+  cleanup.dismiss();
+}
+
+bool LlamaModel::stepCooperative() {
+  std::shared_ptr<CooperativeRunState> run;
+  {
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    if (cooperativeJobs_.empty()) {
+      return false;
+    }
+    run = cooperativeJobs_.begin()->second;
+  }
+  return run->state->batchScheduler_->stepCooperative();
+}
+
+std::optional<std::vector<std::string>>
+LlamaModel::takeCooperative(const qvac_lib_inference_addon_cpp::JobId id) {
+  std::shared_ptr<CooperativeRunState> run;
+  {
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    const auto found = cooperativeJobs_.find(id);
+    if (found == cooperativeJobs_.end()) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          toString(qvac_errors::general_error::InvalidArgument),
+          "Unknown cooperative job id");
+    }
+    run = found->second;
+  }
+
+  std::optional<batching::BatchResult> result;
+  try {
+    result = run->state->batchScheduler_->takeCooperativeResult(
+        static_cast<uint64_t>(id));
+  } catch (...) {
+    liveJobs_.remove(id);
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    cooperativeJobs_.erase(id);
+    throw;
+  }
+  if (!result.has_value()) {
+    return std::nullopt;
+  }
+  if (!result->requestStats.empty()) {
+    qvac_lib_inference_addon_cpp::RuntimeStats terminal = jobTerminalStats(
+        *result, batching::aggregateObservedStats(result->requestStats));
+    std::scoped_lock statsLock(jobStatsMtx_);
+    jobStats_[id] = std::move(terminal);
+  }
+  liveJobs_.remove(id);
+  {
+    std::scoped_lock jobsLock(cooperativeJobsMtx_);
+    cooperativeJobs_.erase(id);
+  }
+  return std::move(result->outputs);
 }
 
 bool LlamaModel::supportsBatching() const {
@@ -1546,51 +1787,7 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
     const std::vector<Prompt>& prompts,
     const SeqAssignedObserver& onSeqAssigned, const SeqObserver& onSeqDone,
     const uint64_t groupTag) {
-  // `onSeqAssigned` (optional) fires once per request when the scheduler
-  // assigns its seqId. Serialize the entry section (prior-count check, cache
-  // invalidation, KV wipe) under batchEntryMutex_: without it a second caller
-  // can see activeBatchJobs_ == 0 before the first increments it, skip the
-  // wipe, and reach scheduler.processBatch() while the first is still clearing
-  // KV — wiping the second caller's sequences. The lock is released before
-  // processBatch() so concurrent batch calls still overlap; jobGuard outlives
-  // it so its decrement spans the whole job.
-  std::optional<batching::BatchEntryGuard> jobGuard;
-  {
-    std::lock_guard<std::mutex> entryLock(state_->batchEntryMutex_);
-    jobGuard.emplace(
-        activeBatchJobs_, [this] { validateBitnetQuantization(); });
-    const unsigned priorBatchJobs = jobGuard->prior();
-    state_->lastRun_.store(
-        ReloadableState::LastRunInfo{.wasBatch = true},
-        std::memory_order_relaxed);
-
-    // Invalidate single-prompt cache state and clear any stale KV left by
-    // single-prompt runs so the batch scheduler starts on clean KV. Only the
-    // first batch job entering does this: while another batch job is already in
-    // flight the scheduler owns the live KV slots, and an unconditional wipe
-    // here would clear that active job's sequences before its own admission.
-    if (priorBatchJobs == 0) {
-      // An explicit saveCache may be reading the single-prompt session.
-      std::scoped_lock singleRunLock(singleRunMtx_);
-      if (state_->cacheManager_.has_value()) {
-        state_->cacheManager_->invalidate();
-      }
-      // Conversations the scheduler parked for their next request on the same
-      // cacheKey are its own state, not single-prompt leftovers. No batch job
-      // is in flight, but the worker can still run a save or discard job, so
-      // the wipe and the perf counter reset run under the scheduler's lock.
-      // batchRuntimeStatsLocked() deliberately never resets the counters: it
-      // runs under a shared stateMtx_ while peers may be mid-decode.
-      if (state_->batchScheduler_) {
-        state_->batchScheduler_->clearUnparkedSequences();
-      } else if (llama_context* lctx = getContext(); lctx != nullptr) {
-        if (llama_memory_t mem = llama_get_memory(lctx); mem != nullptr) {
-          llama_memory_seq_rm(mem, -1, -1, -1);
-        }
-        llama_perf_context_reset(lctx);
-      }
-    }
-  }
+  auto batchGuard = enterBatchProcessing(*state_);
 
   if (prompts.empty()) {
     return {};
@@ -1605,11 +1802,55 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
   }
   auto& scheduler = *state_->batchScheduler_;
 
+  std::vector<batching::SubmitRequest> requests =
+      prepareBatchRequests(*state_, prompts, onSeqAssigned, onSeqDone);
+  return scheduler.processBatch(std::move(requests), groupTag);
+}
+
+std::unique_ptr<batching::BatchEntryGuard>
+LlamaModel::enterBatchProcessing(ReloadableState& state) {
+  // Serialize the entry section (prior-count check, cache invalidation, KV
+  // wipe) under batchEntryMutex_: without it a second caller sees a prior
+  // count of 1, skips the wipe, and reaches the scheduler while the first is
+  // still clearing KV, wiping the second caller's sequences. The lock is
+  // released on return so concurrent batch calls still overlap; the caller
+  // keeps the guard for the whole job.
+  std::lock_guard<std::mutex> entryLock(state.batchEntryMutex_);
+  auto guard = std::make_unique<batching::BatchEntryGuard>(
+      activeBatchJobs_, [this] { validateBitnetQuantization(); });
+  state.lastRun_.store(
+      ReloadableState::LastRunInfo{.wasBatch = true},
+      std::memory_order_relaxed);
+  if (guard->prior() == 0) {
+    std::scoped_lock singleRunLock(singleRunMtx_);
+    if (state.cacheManager_.has_value()) {
+      state.cacheManager_->invalidate();
+    }
+    state.llmContext_->clearCacheReconciliationState();
+    state.llmContext_->setNPast(0);
+    state.llmContext_->setCacheTokens(0);
+    if (state.batchScheduler_) {
+      state.batchScheduler_->clearUnparkedSequences();
+    } else if (
+        llama_context* lctx = state.llmContext_->getCtx(); lctx != nullptr) {
+      if (llama_memory_t mem = llama_get_memory(lctx); mem != nullptr) {
+        llama_memory_seq_rm(mem, -1, -1, -1);
+      }
+      llama_perf_context_reset(lctx);
+    }
+  }
+  return guard;
+}
+
+std::vector<batching::SubmitRequest> LlamaModel::prepareBatchRequests(
+    ReloadableState& state, const std::vector<Prompt>& prompts,
+    const SeqAssignedObserver& onSeqAssigned, const SeqObserver& onSeqDone) {
+
   std::vector<batching::SubmitRequest> requests;
   requests.reserve(prompts.size());
   for (size_t i = 0; i < prompts.size(); i++) {
     const Prompt& prompt = prompts[i];
-    if (!prompt.media.empty() && state_->isTextLlm_) {
+    if (!prompt.media.empty() && state.isTextLlm_) {
       throw qvac_errors::StatusError(
           ADDON_ID,
           toString(qvac_errors::general_error::InvalidArgument),
@@ -1622,16 +1863,17 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
           "processPromptBatch: finetuning is not a batch processing operation");
     }
     // Same keyless prefill policy as the single-prompt path: batch items
-    // always run in scheduler lanes, and a lane wipes a keyless request's
-    // warmed KV at teardown, so it would produce nothing reachable.
+    // always run in scheduler lanes, and a lane keeps a keyless request's
+    // state at most anonymously, first to be evicted and never written.
     if (!isConcurrentEligible(prompt)) {
       throw qvac_errors::StatusError(
           ADDON_ID,
           toString(qvac_errors::general_error::InvalidArgument),
           "processPromptBatch: prefill without a cacheKey cannot run on a "
-          "parallel model: its warmed context is unreachable by concurrent "
-          "jobs; set a cacheKey or load with parallel=1");
+          "parallel model: its warmed state would belong to no conversation; "
+          "set a cacheKey or load with parallel=1");
     }
+    rejectUnsupportedLogprobs(prompt, *state.llmContext_);
     ParsedPromptPayload parsed = formatPrompt(prompt.input);
     if (parsed.chatMsgs.empty()) {
       throw qvac_errors::StatusError(
@@ -1639,14 +1881,25 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
           toString(EmptyPrompt),
           "processPromptBatch: prompt produced no chat messages");
     }
-    if (!parsed.mediaPaths.empty() && state_->isTextLlm_) {
+    // The scheduler's base copy: a single request on seq 0 may be applying
+    // its own overrides to the context's params meanwhile.
+    rejectUnsupportedContinuation(
+        prompt,
+        *state.llmContext_,
+        state.batchScheduler_->baseParams(),
+        parsed.chatMsgs);
+    if (!parsed.mediaPaths.empty() && state.isTextLlm_) {
       throw qvac_errors::StatusError(
           ADDON_ID,
           toString(qvac_errors::general_error::InvalidArgument),
           "processPromptBatch: media requires a multimodal model");
     }
-    if (!state_->isTextLlm_) {
+    if (!state.isTextLlm_) {
       preflightImagePixels(parsed, prompt.media, maxImagePixels_);
+    }
+    // The base key's file is a source like any file this model has used.
+    if (state.fileIndex_) {
+      state.fileIndex_->note(prompt.baseCacheKey);
     }
     batching::SubmitRequest sr;
     sr.chatMsgs = std::move(parsed.chatMsgs);
@@ -1680,6 +1933,7 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
         userCb(piece);
       }
     };
+    sr.streams.onLogprobs = prompt.logprobsCallback;
     sr.streams.onDone =
         [notifySeq, onSeqDone, requestIndex = i](uint32_t seqId) {
           notifySeq(seqId, batching::K_UNKNOWN_ADMISSION_ID);
@@ -1691,7 +1945,7 @@ batching::BatchResult LlamaModel::processPromptBatchImpl(
     requests.push_back(std::move(sr));
   }
 
-  return scheduler.processBatch(std::move(requests), groupTag);
+  return requests;
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats LlamaModel::runtimeStats() const {
@@ -1827,6 +2081,74 @@ std::string optionalString(
     throwInvalidToolTurn(typeError);
   }
   return it->second.get<std::string>();
+}
+
+[[noreturn]] void throwInvalidContentPart(const std::string& what) {
+  throwInvalidToolTurn(what.c_str());
+}
+
+// Expands an OpenAI-shaped `content` array into one turn's text. Text parts are
+// concatenated; each media part leaves an `<__media__>` marker at its own
+// position and records its source in the media plan, in marker order. This is
+// what lets a single message interleave text and images, which separate
+// `type: "media"` messages cannot express without splitting the turn.
+void appendContentParts(
+    const picojson::array& parts, const std::string& role, bool isTextLlm,
+    std::string& content, std::vector<PlannedMedia>& mediaPlan,
+    std::vector<std::string>& mediaPaths) {
+  for (const auto& partValue : parts) {
+    if (!partValue.is<picojson::object>()) {
+      throwInvalidContentPart("content parts must be objects");
+    }
+    const picojson::object& part = partValue.get<picojson::object>();
+    auto typeIt = part.find("type");
+    if (typeIt == part.end() || !typeIt->second.is<std::string>()) {
+      throwInvalidContentPart("content parts require a string type");
+    }
+    const std::string& type = typeIt->second.get<std::string>();
+    if (type == "text") {
+      auto textIt = part.find("text");
+      if (textIt == part.end() || !textIt->second.is<std::string>()) {
+        throwInvalidContentPart("text content parts require a string text");
+      }
+      content += textIt->second.get<std::string>();
+      continue;
+    }
+    if (type != "media") {
+      throwInvalidContentPart(
+          string_format("unsupported content part type: %s", type.c_str()));
+    }
+    if (role != "user") {
+      throwInvalidContentPart(
+          "media content parts are only valid on user messages");
+    }
+    if (isTextLlm) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          toString(MediaNotSupported),
+          "Media not supported by text-only models");
+    }
+    const auto partContentIt = part.find("content");
+    if (partContentIt != part.end() &&
+        !partContentIt->second.is<picojson::null>()) {
+      if (!partContentIt->second.is<std::string>()) {
+        throwInvalidContentPart(
+            "media content parts require a string path or a byte buffer");
+      }
+      const std::string path = partContentIt->second.get<std::string>();
+      if (!path.empty()) {
+        mediaPaths.push_back(path);
+        mediaPlan.push_back({MediaSource::Path, path});
+        content += mtmd_default_marker();
+        continue;
+      }
+    }
+    // The JS layer hoists byte buffers into the leading media messages and
+    // leaves the part path-less, the same placeholder a path-less media
+    // message uses.
+    mediaPlan.push_back({MediaSource::ByteBuffer, ""});
+    content += mtmd_default_marker();
+  }
 }
 
 using qvac_lib_inference_addon_llama::utils::K_MAX_JSON_DEPTH;
@@ -2056,15 +2378,35 @@ ParsedPromptPayload parsePromptPayload(
           throw qvac_errors::StatusError(
               ADDON_ID, toString(NoContentProvided), errorMsg);
         }
-        if (!contentMissing && !contentIt->second.is<std::string>()) {
-          std::string errorMsg =
-              string_format("%s: content must be a string\n", parseTag);
+        std::string content;
+        if (contentMissing) {
+          content = std::string();
+        } else if (contentIt->second.is<std::string>()) {
+          content = contentIt->second.get<std::string>();
+        } else if (contentIt->second.is<picojson::array>()) {
+          if (type == "media") {
+            resetMedia();
+            throwInvalidContentPart("media messages require string content");
+          }
+          try {
+            appendContentParts(
+                contentIt->second.get<picojson::array>(),
+                newMsg.role,
+                isTextLlm,
+                content,
+                parsed.mediaPlan,
+                parsed.mediaPaths);
+          } catch (...) {
+            resetMedia();
+            throw;
+          }
+        } else {
+          std::string errorMsg = string_format(
+              "%s: content must be a string or an array of content parts\n",
+              parseTag);
           throw qvac_errors::StatusError(
               ADDON_ID, toString(InvalidInputFormat), errorMsg);
         }
-        std::string content = contentMissing
-                                  ? std::string()
-                                  : contentIt->second.get<std::string>();
 
         if (type == "media") {
           if (isTextLlm) {

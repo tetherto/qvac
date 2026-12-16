@@ -5,6 +5,8 @@ import {
   type CacheMessage,
   getAutoCacheLookupHistory,
   getKVCacheDir,
+  kvCacheDirIdFor,
+  resolveKvCacheDirId,
   validateAndJoinPath
 } from '@/utils/index'
 import { getEngineLogger } from '@/logging/index'
@@ -21,7 +23,8 @@ const logger = getEngineLogger()
 
 export function extractSystemPrompt(messages: CacheMessage[]): string | null {
   const systemMessage = messages.find((msg) => msg.role === 'system')
-  return systemMessage ? systemMessage.content : null
+  if (!systemMessage || typeof systemMessage.content !== 'string') return null
+  return systemMessage.content
 }
 
 // Names the cache file by system prompt only. Tools stay out on purpose: the
@@ -51,10 +54,16 @@ export function generateCacheKey(messages: CacheMessage[], tools?: readonly Tool
   return hashString.substring(0, 16)
 }
 
-function resolveCacheFilePath(modelId: string, configHash: string, cacheKey: string): string {
+// Resolves the path without creating its directories, for a cache that may
+// not exist (a seed source).
+export function resolveCacheFilePath(
+  modelId: string,
+  configHash: string,
+  cacheKey: string
+): string {
   const cacheDir = getKVCacheDir()
   const sessionCacheDir = validateAndJoinPath(cacheDir, cacheKey)
-  const modelCacheDir = validateAndJoinPath(sessionCacheDir, modelId)
+  const modelCacheDir = validateAndJoinPath(sessionCacheDir, kvCacheDirIdFor(modelId))
   return path.join(modelCacheDir, `${configHash}.bin`)
 }
 
@@ -179,7 +188,9 @@ export async function deleteCache(
   // empty/dot modelId collapses back to that same dir and would silently broaden
   // the delete — reject it.
   const targetDir =
-    options.modelId !== undefined ? validateAndJoinPath(kvCacheDir, options.modelId) : kvCacheDir
+    options.modelId !== undefined
+      ? validateAndJoinPath(kvCacheDir, await resolveKvCacheDirId(options.modelId))
+      : kvCacheDir
   if (options.modelId !== undefined && path.resolve(targetDir) === path.resolve(kvCacheDir)) {
     throw new PathTraversalError(options.modelId, kvCacheDir)
   }

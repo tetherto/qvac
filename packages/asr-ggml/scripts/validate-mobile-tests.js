@@ -9,6 +9,8 @@ const repoRoot = path.resolve(__dirname, '..')
 const integrationDir = path.join(repoRoot, 'test', 'integration')
 const mobileAutoFile = path.join(repoRoot, 'test', 'mobile', 'integration.auto.cjs')
 const perfTestsFile = path.join(repoRoot, 'test', 'mobile', 'perf-tests.json')
+const testGroupsFile = path.join(repoRoot, 'test', 'mobile', 'test-groups.json')
+const SHARDED_PLATFORMS = ['ios', 'android']
 const manifestGeneratorFile = path.join(repoRoot, 'scripts', 'generate-mobile-model-manifest.js')
 
 // Mirrors scripts/generate-mobile-integration-tests.js so both agree on the
@@ -22,8 +24,8 @@ function toFunctionName(fileName) {
 
 // test/mobile/perf-tests.json is the on-device benchmark registry. It is read
 // by two consumers, both of which fail hard (not warn) when a name is wrong:
-//   - .github/workflows/integration-mobile-test-asr-ggml.yml derives the Mocha
-//     grep for a benchmark matrix row from it, and
+//   - ci/prepare-mobile.mjs derives the Mocha grep for a benchmark run's
+//     row from it, and
 //   - .github/actions/run-mobile-integration-tests/upload-to-devicefarm uses it
 //     as the perf-only filter.
 // Keep it in exact sync with the mobile-perf runners: every mobile-perf test
@@ -107,6 +109,60 @@ function validateManifestKeys(integrationFiles) {
   return true
 }
 
+// Device Farm runs only the runners test/mobile/test-groups.json assigns to a
+// shard, so a generated runner left out of every shard never runs on a
+// device and nothing says so. Each runner must be in exactly one shard per
+// platform, or listed in `excluded` with the reason it cannot run there.
+function findShardProblems(groups, runners) {
+  const problems = []
+  const known = new Set(runners)
+  const excluded = groups.excluded || {}
+  for (const [runner, reason] of Object.entries(excluded)) {
+    if (!known.has(runner)) problems.push(`excluded runner ${runner} does not exist`)
+    if (typeof reason !== 'string' || reason.trim() === '') {
+      problems.push(`excluded runner ${runner} needs a reason`)
+    }
+  }
+  for (const platform of SHARDED_PLATFORMS) {
+    // Device Farm joins each shard's runner names into a filter: a bare
+    // string crashes it, and an empty list filters nothing, running every
+    // test in that shard.
+    const shards = groups[platform] || {}
+    for (const [shard, tests] of Object.entries(shards)) {
+      const valid =
+        Array.isArray(tests) &&
+        tests.length > 0 &&
+        tests.every((runner) => typeof runner === 'string' && runner.length > 0)
+      if (!valid) {
+        problems.push(`${platform} shard ${shard} must be a nonempty array of runner names`)
+      }
+    }
+    const assigned = Object.values(shards).filter(Array.isArray).flat()
+    for (const runner of assigned) {
+      if (!known.has(runner)) {
+        problems.push(`${platform} shards name ${runner}, which does not exist`)
+      }
+      if (runner in excluded) {
+        problems.push(`${platform} shards name ${runner}, which is excluded`)
+      }
+    }
+    const duplicates = assigned.filter((runner, index) => assigned.indexOf(runner) !== index)
+    for (const runner of new Set(duplicates)) {
+      problems.push(`${platform} shards name ${runner} more than once`)
+    }
+    for (const runner of runners) {
+      if (!assigned.includes(runner) && !(runner in excluded)) {
+        problems.push(`${runner} is in no ${platform} shard and is not excluded`)
+      }
+    }
+  }
+  return problems.sort()
+}
+
+function getGeneratedRunners(content) {
+  return Array.from(content.matchAll(/^async function (run[A-Za-z0-9]+)\s*\(/gm), (m) => m[1])
+}
+
 function getIntegrationTestFiles() {
   if (!fs.existsSync(integrationDir)) {
     throw new Error(`Integration directory not found: ${integrationDir}`)
@@ -174,6 +230,17 @@ try {
   }
 
   if (!validatePerfTests(integrationFiles) || !validateManifestKeys(integrationFiles)) {
+    process.exit(1)
+  }
+
+  const groups = JSON.parse(fs.readFileSync(testGroupsFile, 'utf8'))
+  const shardProblems = findShardProblems(groups, getGeneratedRunners(mobileAutoContent))
+  if (shardProblems.length > 0) {
+    console.error('test/mobile/test-groups.json does not account for every mobile runner')
+    printMismatchDetails('Problems', shardProblems)
+    console.error(
+      '   Assign each runner to a shard on every platform, or list it in `excluded` with the reason.'
+    )
     process.exit(1)
   }
 

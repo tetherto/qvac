@@ -2,13 +2,15 @@ import fs, { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { getQvacPath } from '@/utils/qvac-paths'
+import { getKvCacheRoot } from '@/runtime/app-storage'
 import type { ShardFileMetadata } from '@/schemas/index'
 import { calculateCachedFileChecksum } from '@/utils/checksum'
 import { validateAndJoinPath, joinWithinBase } from '@/utils/path-security'
 import { generateShortHash } from '@/utils/formatting'
+import { getSingleFileCacheName } from '@/utils/cache/layout'
 import { getEngineLogger } from '@/logging/index'
 import { nowMs } from '@/profiling/index'
-import { resolveClearStorageTarget } from '@/utils/clear-storage'
+import { resolveClearStorageTarget, isCacheShardPath } from '@/utils/clear-storage'
 
 const logger = getEngineLogger()
 
@@ -42,7 +44,16 @@ export function getModelsCacheDir(): string {
 }
 
 export function getKVCacheDir(): string {
-  return getCacheDir('kv-cache')
+  const dir = getKvCacheRoot()
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch (error) {
+    logger.error(
+      'Error creating KV cache directory:',
+      error instanceof Error ? error.message : String(error)
+    )
+  }
+  return dir
 }
 
 /**
@@ -98,10 +109,20 @@ export function getCompanionSetPath(setKey: string, targetName: string): string 
  * Get cache path for a single (non-sharded, non-companion) registry model.
  */
 export function getSingleFileCachePath(registryPath: string): string {
-  // A path ending in "/" falls back to the whole path, separators included.
-  const filename = registryPath.split('/').pop() || registryPath
-  const sourceHash = generateShortHash(registryPath)
-  return joinWithinBase(getModelsCacheDir(), `${sourceHash}_${filename}`)
+  return joinWithinBase(
+    getModelsCacheDir(),
+    getSingleFileCacheName(registryPath, generateShortHash)
+  )
+}
+
+/** Whether `path` is a file of `expectedSize` bytes. Reads the size only, never the content. */
+export async function hasFileOfSize(path: string, expectedSize: number): Promise<boolean> {
+  if (expectedSize <= 0) return false
+  try {
+    return (await fsPromises.stat(path)).size === expectedSize
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -114,6 +135,13 @@ export function getShardPath(hyperdriveKey: string, shardFilename: string): stri
 }
 
 /**
+ * Marker written next to a verified HTTP download, holding its size.
+ */
+export function completeMarkerPath(modelPath: string): string {
+  return `${modelPath}.complete`
+}
+
+/**
  * Returns the deletion target for `clearStorage`. Scoped to the QVAC cache
  * directory — companion set and legacy ONNX paths delete the parent directory.
  */
@@ -122,6 +150,21 @@ export function getClearStorageTarget(modelPath: string): {
   kind: 'file' | 'directory'
 } {
   return resolveClearStorageTarget(modelPath, getModelsCacheDir())
+}
+
+/**
+ * Returns the deletion targets for `clearStorage` on a sharded model: its
+ * cache directory when it lives in the QVAC cache, otherwise only its files.
+ */
+export function getShardedClearStorageTargets(
+  modelPath: string,
+  modelFiles: readonly string[]
+): { path: string; kind: 'file' | 'directory' }[] {
+  const shardDir = path.dirname(modelPath)
+  if (isCacheShardPath(modelPath, getModelsCacheDir(), path.sep)) {
+    return [{ path: shardDir, kind: 'directory' }]
+  }
+  return modelFiles.map((name) => ({ path: path.join(shardDir, name), kind: 'file' as const }))
 }
 
 /**

@@ -1,4 +1,11 @@
-import { loadModel, downloadAsset, unloadModel, cancel } from '@qvac/sdk'
+import {
+  loadModel,
+  downloadAsset,
+  unloadModel,
+  cancel,
+  getLoadedModelInfo,
+  SDK_SERVER_ERROR_CODES
+} from '@qvac/sdk'
 import type { ModelConstant } from '@qvac/sdk'
 import {
   resolveBootstrapDownloadConcurrency,
@@ -13,9 +20,8 @@ type ModelConfigResolver = () => Promise<ModelConfig>
 
 interface ModelDefinition {
   /**
-   * Registry constant for the model. Omit for addons that ship bundled
-   * weights inside the package (`@qvac/classification-ggml`) — `loadModel`
-   * is then invoked without `modelSrc` and `skipPreDownload` is implied.
+   * Registry constant for the model. Without it, `loadModel` is invoked
+   * without `modelSrc` and `skipPreDownload` is implied.
    */
   constant?: ModelConstant
   constantSourceOnly?: boolean
@@ -83,6 +89,24 @@ interface TrackedModel {
   lastUsedAtTest: number
 }
 
+export interface PreDownloadOptions {
+  /** Root defs that contribute constants; every def when omitted */
+  allowedDeps?: ReadonlySet<string>
+  /** Constant names to keep; every collected constant when omitted */
+  onlyModels?: ReadonlySet<string>
+}
+
+export interface PreDownloadPlan {
+  /** Unique constants, in first-seen order, with the defs that reference each */
+  constants: { constant: ModelConstant; owners: string[] }[]
+  definedCount: number
+  contributorCount: number
+  /** Defs `allowedDeps` excluded */
+  filteredOutCount: number
+  /** Allowed defs marked `skipPreDownload` */
+  skippedDeps: string[]
+}
+
 export interface ResourceManagerOptions {
   /**
    * Milliseconds to sleep after a successful unloadModel() call inside
@@ -94,7 +118,7 @@ export interface ResourceManagerOptions {
    * load can crash with EXC_CRASH/SIGABRT inside the GGML allocator if it
    * arrives at the still-resident-residue moment.
    *
-   * Desktop doesn't need it — `unloadModel` over the IPC socket completes
+   * Desktop doesn't need it — `unloadModel` to the worker process completes
    * with the worker process already having freed the memory, and the
    * kernel reclaims fast.
    *
@@ -102,20 +126,29 @@ export interface ResourceManagerOptions {
    */
   unloadSettleMs?: number
   downloadTarget?: BootstrapDownloadTarget
+  /** Keys never kept loaded between tests (`singleUseResources` in catalog/platform-policy.ts). */
+  singleUseResources?: readonly string[]
 }
 
+/**
+ * A model behind a resource key is shared across tests. A model a `loadModel` step loaded is
+ * test-scoped: released when the test ends, or at the latest before the next one starts.
+ */
 export class ResourceManager {
   private definitions = new Map<string, ModelDefinition>()
   private resolvedConfigs = new Map<string, ModelConfig>()
   private models = new Map<string, TrackedModel>()
+  private testScoped = new Set<string>()
   private testCount = 0
   private downloaded = false
   private readonly unloadSettleMs: number
   private readonly downloadTarget: BootstrapDownloadTarget
+  private readonly singleUseResources: readonly string[]
 
   constructor(options: ResourceManagerOptions = {}) {
     this.unloadSettleMs = options.unloadSettleMs ?? 0
     this.downloadTarget = options.downloadTarget ?? 'desktop'
+    this.singleUseResources = options.singleUseResources ?? []
   }
 
   private async resolveConfig(dep: string, def: ModelDefinition): Promise<ModelConfig | undefined> {
@@ -132,54 +165,38 @@ export class ResourceManager {
   }
 
   /**
-   * Pre-download every model constant referenced by every registered
-   * definition, including constants buried inside `config` (companion
-   * models, pivot models, upscaler/VAE/projection/etc.). Per-test
-   * `ensureLoaded` then mmaps from the already-cached files.
+   * Every model constant `downloadAllOnce` would fetch, without fetching
+   * anything: each registered definition's root `constant` plus every
+   * constant buried inside its `config` (companion models, pivot models,
+   * upscaler/VAE/projection/etc.), with the defs that reference it.
    *
-   * Behaviour:
    *  - `options.allowedDeps`, if given, narrows the set of *root* defs
-   *    that contribute constants to the pre-download list.
+   *    that contribute constants.
    *  - A root def with `skipPreDownload: true` contributes nothing — not
    *    its root `constant` and not anything its `config` references. A
-   *    constant that is *also* referenced by a non-skipped def will still
-   *    be downloaded via that other def.
-   *  - Idempotent on `downloaded`. Pass the full filter on the first
-   *    call; later calls with a different filter are a no-op.
+   *    constant that is *also* referenced by a non-skipped def is still
+   *    listed via that other def.
+   *  - `options.onlyModels`, if given, keeps only constants with those
+   *    names (CI: the models the cache restore did not provide).
+   *
+   * The CI model-cache plan is built from this list.
    */
-  async downloadAllOnce(
-    log?: (msg: string) => void,
-    options: { allowedDeps?: ReadonlySet<string> } = {}
-  ): Promise<void> {
-    if (this.downloaded) return
-    this.downloaded = true
-
+  async preDownloadConstants(options: PreDownloadOptions = {}): Promise<PreDownloadPlan> {
     const allowed = options.allowedDeps
     const isAllowed = (dep: string) => allowed === undefined || allowed.has(dep)
 
     const allDefinitions = Array.from(this.definitions.entries())
+    const filteredOut = allDefinitions.filter(([dep]) => !isAllowed(dep)).length
+    const skipped = allDefinitions
+      .filter(([dep, def]) => def.skipPreDownload && isAllowed(dep))
+      .map(([dep]) => dep)
 
-    if (allowed !== undefined) {
-      const filteredOut = allDefinitions.filter(([dep]) => !isAllowed(dep)).length
-      log?.(
-        `🎯 Bootstrap dep-filter active: keeping ${allowed.size} dep(s); ${filteredOut} of ${allDefinitions.length} defined excluded`
-      )
-    }
-
-    const skipped = allDefinitions.filter(([dep, def]) => def.skipPreDownload && isAllowed(dep))
-    if (skipped.length > 0) {
-      log?.(
-        `⏭️  Skipping ${skipped.length} def(s) marked skipPreDownload: ${skipped.map(([dep]) => dep).join(', ')}`
-      )
-    }
-
-    // Discover every constant referenced by every contributing def, keyed
-    // by `src` so the same constant referenced by multiple defs (or listed
-    // both as the root `constant` and inside `config`) is only downloaded
-    // once. `src` (the full registry URL) is the unique identity — `modelId`
-    // is the bare filename, which distinct models can share (both GR00T
-    // conversions ship `groot-q5_vf16.gguf`), and keying on it silently
-    // drops one of the colliding models from the pre-download list.
+    // Keyed by `src` so the same constant referenced by multiple defs (or
+    // listed both as the root `constant` and inside `config`) appears once.
+    // `src` (the full registry URL) is the unique identity — `modelId` is the
+    // bare filename, which distinct models can share (both GR00T conversions
+    // ship `groot-q5_vf16.gguf`), and keying on it silently drops one of the
+    // colliding models.
     const contributors = allDefinitions.filter(
       ([dep, def]) => !def.skipPreDownload && isAllowed(dep)
     )
@@ -202,19 +219,64 @@ export class ResourceManager {
       }
     }
 
-    const downloadList = Array.from(constants.values())
+    const only = options.onlyModels
+    return {
+      constants: Array.from(constants.values())
+        .filter((constant) => only === undefined || only.has(constant.name))
+        .map((constant) => ({
+          constant,
+          owners: owners.get(constant.src) ?? []
+        })),
+      definedCount: allDefinitions.length,
+      contributorCount: contributors.length,
+      filteredOutCount: filteredOut,
+      skippedDeps: skipped
+    }
+  }
+
+  /**
+   * Pre-download every model constant `preDownloadConstants` lists, so
+   * per-test `ensureLoaded` then mmaps from the already-cached files.
+   * Idempotent on `downloaded`. Pass the full filter on the first call;
+   * later calls with a different filter are a no-op.
+   */
+  async downloadAllOnce(
+    log?: (msg: string) => void,
+    options: PreDownloadOptions = {}
+  ): Promise<void> {
+    if (this.downloaded) return
+    this.downloaded = true
+
+    const plan = await this.preDownloadConstants(options)
+
+    if (options.allowedDeps !== undefined) {
+      log?.(
+        `🎯 Bootstrap dep-filter active: keeping ${options.allowedDeps.size} dep(s); ${plan.filteredOutCount} of ${plan.definedCount} defined excluded`
+      )
+    }
+
+    if (options.onlyModels !== undefined) {
+      log?.(`🎯 Bootstrap model filter active: ${options.onlyModels.size} model(s) not yet cached`)
+    }
+
+    if (plan.skippedDeps.length > 0) {
+      log?.(
+        `⏭️  Skipping ${plan.skippedDeps.length} def(s) marked skipPreDownload: ${plan.skippedDeps.join(', ')}`
+      )
+    }
+
     const env = typeof process !== 'undefined' ? process.env : {}
     const concurrency = resolveBootstrapDownloadConcurrency(env, this.downloadTarget)
     const retryConcurrency = resolveBootstrapRetryConcurrency(concurrency)
     log?.(
-      `📥 Pre-downloading ${downloadList.length} unique model constant(s) from ${contributors.length} def(s) ` +
+      `📥 Pre-downloading ${plan.constants.length} unique model constant(s) from ${plan.contributorCount} def(s) ` +
         `(concurrency=${concurrency}, retryConcurrency=${retryConcurrency})...`
     )
 
-    const downloadItems: BootstrapDownloadItem[] = downloadList.map((constant) => ({
+    const downloadItems: BootstrapDownloadItem[] = plan.constants.map(({ constant, owners }) => ({
       id: constant.src,
       name: constant.name,
-      ownerLabel: (owners.get(constant.src) ?? []).join(',') || '?',
+      ownerLabel: owners.join(',') || '?',
       run: async () => {
         await downloadAsset({
           assetSrc: constant as never,
@@ -230,7 +292,7 @@ export class ResourceManager {
     })
 
     log?.(
-      `📦 All ${downloadList.length} constant(s) pre-cached (max concurrent: ${result.maxConcurrent})`
+      `📦 All ${plan.constants.length} constant(s) pre-cached (max concurrent: ${result.maxConcurrent})`
     )
   }
 
@@ -272,13 +334,7 @@ export class ResourceManager {
     }
 
     const modelId = await loadModel((await this.loadParams(dep)) as never)
-
-    this.models.set(dep, {
-      modelId,
-      dep,
-      lastUsedAtTest: this.testCount
-    })
-
+    this.register(dep, modelId)
     return modelId
   }
 
@@ -287,6 +343,39 @@ export class ResourceManager {
    */
   register(dep: string, modelId: string) {
     this.models.set(dep, { modelId, dep, lastUsedAtTest: this.testCount })
+    // Ids are hashes of the load request, so a key can land on a test-scoped id; the key wins.
+    this.testScoped.delete(modelId)
+  }
+
+  /** No-op for a key-owned id: a config reload or an identical load returns it. */
+  adoptTestLoad(modelId: string): void {
+    if (this.isShared(modelId)) return
+    this.testScoped.add(modelId)
+  }
+
+  /** Forgets an id a step unloaded, so no key hands out a stale id. Idempotent. */
+  released(modelId: string): void {
+    this.testScoped.delete(modelId)
+    this.unregister(modelId)
+  }
+
+  /**
+   * Never throws: an unload error is logged. A timed-out test's release can overlap the next test,
+   * so it unloads only ids it started with that are still test-scoped.
+   */
+  async releaseTestScope(): Promise<void> {
+    for (const modelId of Array.from(this.testScoped)) {
+      if (!this.testScoped.delete(modelId)) continue
+      console.info(`🧹 Releasing test-scoped model ${modelId}`)
+      await this.unload(modelId, modelId)
+    }
+  }
+
+  private isShared(modelId: string): boolean {
+    for (const entry of this.models.values()) {
+      if (entry.modelId === modelId) return true
+    }
+    return false
   }
 
   /**
@@ -305,7 +394,39 @@ export class ResourceManager {
     return this.models.get(dep)?.modelId ?? null
   }
 
+  /**
+   * Drops tracked models the worker no longer holds. A crashed worker is respawned empty, and
+   * its old ids would fail every later test with MODEL_NOT_FOUND.
+   */
+  async forgetLostModels(): Promise<void> {
+    const lost: string[] = []
+    for (const [dep, entry] of this.models) {
+      if (await this.isLost(entry.modelId)) lost.push(dep)
+    }
+    for (const dep of lost) {
+      this.models.delete(dep)
+    }
+    for (const modelId of Array.from(this.testScoped)) {
+      if (await this.isLost(modelId)) this.testScoped.delete(modelId)
+    }
+    if (lost.length > 0) {
+      console.warn(`♻️  Worker lost ${lost.join(', ')}; reloading on next use`)
+    }
+  }
+
+  private async isLost(modelId: string): Promise<boolean> {
+    try {
+      await getLoadedModelInfo({ modelId })
+      return false
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      return code === SDK_SERVER_ERROR_CODES.MODEL_NOT_FOUND
+    }
+  }
+
   async evictExcept(keep: string[]): Promise<string[]> {
+    // Catches what a timed-out test left behind.
+    await this.releaseTestScope()
     const keepSet = new Set(keep)
     const evicted: string[] = []
     for (const dep of this.models.keys()) {
@@ -337,32 +458,50 @@ export class ResourceManager {
       console.info(
         `🧹 Evicting model ${dep} (test count: ${this.testCount}, last used at test: ${entry.lastUsedAtTest})`
       )
-      try {
-        await cancel({ operation: 'inference', modelId: entry.modelId })
-      } catch (error) {
-        console.debug(`Error canceling inference ${dep}: ${error}`)
-      }
-      try {
-        await unloadModel({ modelId: entry.modelId })
-        // Optionally yield so the OS can reclaim pages before the next
-        // load starts allocating. See `unloadSettleMs` docs above. Only
-        // wait when the unload actually succeeded; on failure there's
-        // nothing to settle.
-        if (this.unloadSettleMs > 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, this.unloadSettleMs))
-        }
-      } catch (error) {
-        console.warn(`Error unloading model ${dep}: ${error}`)
-      }
-
+      await this.unload(dep, entry.modelId)
       this.models.delete(dep)
     }
   }
 
+  /** Never throws: errors are logged. */
+  private async unload(label: string, modelId: string): Promise<void> {
+    try {
+      await cancel({ operation: 'inference', modelId })
+    } catch (error) {
+      console.debug(`Error canceling inference ${label}: ${error}`)
+    }
+    try {
+      await unloadModel({ modelId })
+      // Optionally yield so the OS can reclaim pages before the next
+      // load starts allocating. See `unloadSettleMs` docs above. Only
+      // wait when the unload actually succeeded; on failure there's
+      // nothing to settle.
+      if (this.unloadSettleMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, this.unloadSettleMs))
+      }
+    } catch (error) {
+      console.warn(`Error unloading model ${label}: ${error}`)
+    }
+  }
+
+  /** Unloads the keys this platform never keeps between tests. */
+  async evictSingleUse(): Promise<void> {
+    for (const dep of this.singleUseResources) {
+      await this.evict(dep)
+    }
+  }
+
   async evictAll(): Promise<void> {
+    await this.releaseTestScope()
     for (const dep of this.models.keys()) {
       await this.evict(dep)
     }
     this.models.clear()
+  }
+
+  /** Drops every tracked model without unloading it, once the worker that held them is gone. */
+  forgetAll(): void {
+    this.models.clear()
+    this.testScoped.clear()
   }
 }

@@ -86,6 +86,18 @@ function sineWav(frequency = 440, seconds = 1, sampleRate = 16000) {
   return buf
 }
 
+// MPEG-1 layer III frames at 44.1 kHz, mono, with bitrate index 0 (free
+// format): the header carries no frame size, so only decoding the frames tells
+// the length. Empty side info and main data decode to silence.
+function freeFormatMp3(frames) {
+  const frameBytes = 418 // 1152 samples each
+  const buf = new Uint8Array(frames * frameBytes)
+  for (let i = 0; i < frames; i++) {
+    buf.set([0xff, 0xfb, 0x00, 0xc0], i * frameBytes)
+  }
+  return buf
+}
+
 function cosine(a, b) {
   let dot = 0
   let na = 0
@@ -290,9 +302,23 @@ safeTest('image-max-tokens bounds the tokens of a large image', {}, async (t) =>
     'image-max-tokens': '280'
   })
   t.comment(`tokens: default ${byDefault}, image-max-tokens 280 -> ${capped}`)
-  // BOS and EOS around the image tokens.
-  t.ok(capped <= 282, `capped image uses at most 280 tokens (${capped})`)
+  // BOS, EOS and the image's start and end markers around the image tokens.
+  t.ok(capped <= 280 + 4, `capped image uses at most 280 tokens (${capped})`)
   t.ok(capped < byDefault, 'the cap lowers the default budget')
+})
+
+safeTest('a small batch_size caps the image budget so a large image embeds', {}, async (t) => {
+  // Uncapped, the image takes more than a 256-token batch holds, so it would
+  // fail with InputTokensExceedBatchSize. The load caps the budget to half the
+  // batch, as llama-server does.
+  const uncapped = await withModel(t, OPTIONS_DEVICE, (model) => imageTokens(model, BIG))
+  const capped = await withModel(t, OPTIONS_DEVICE, (model) => imageTokens(model, BIG), {
+    batch_size: '256'
+  })
+  t.comment(`tokens: batch_size 2048 ${uncapped}, batch_size 256 -> ${capped}`)
+  t.ok(uncapped > 256, `uncapped, the image exceeds the batch (${uncapped})`)
+  // BOS, EOS and the image's start and end markers around the image tokens.
+  t.ok(capped <= 128 + 4, `the image uses at most 128 tokens (${capped})`)
 })
 
 safeTest('mmproj-no-audio rejects audio and keeps images', {}, async (t) => {
@@ -335,6 +361,9 @@ safeTest('audio-max-seconds rejects longer audio before decoding', {}, async (t)
       )
       const [short] = await embed(model, { inputs: [[{ media: sineWav(440, 1) }]] })
       t.is(short.length, 768, 'audio within the limit still embeds')
+      // miniaudio counts 16001 frames for 1 s of 48 kHz audio at 16 kHz.
+      const [atLimit] = await embed(model, { inputs: [[{ media: sineWav(440, 1, 48000) }]] })
+      t.is(atLimit.length, 768, '48 kHz audio exactly at the limit embeds')
     },
     { 'audio-max-seconds': '1' }
   )
@@ -347,6 +376,24 @@ safeTest('a WAV that decodes past the limit is rejected before decoding', {}, as
     const wav = sineWav(440, 700, 1)
     await t.exception.all(embed(model, { inputs: [[{ media: wav }]] }), /exceeds the 600 s limit/)
   })
+})
+
+safeTest('audio-max-seconds bounds a free-format MP3', {}, async (t) => {
+  await withModel(
+    t,
+    OPTIONS_DEVICE,
+    async (model) => {
+      // About 5.2 s that no header states.
+      await t.exception.all(
+        embed(model, { inputs: [[{ media: freeFormatMp3(200) }]] }),
+        /exceeds the 1 s limit/
+      )
+      // About 0.5 s.
+      const [short] = await embed(model, { inputs: [[{ media: freeFormatMp3(20) }]] })
+      t.is(short.length, 768, 'a free-format MP3 within the limit embeds')
+    },
+    { 'audio-max-seconds': '1' }
+  )
 })
 
 safeTest('cancel stops a running multimodal request', { timeout: 600_000 }, async (t) => {

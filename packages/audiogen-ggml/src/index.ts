@@ -109,15 +109,19 @@ export interface AudioGenRuntimeConfig {
   coremlProfileDir?: string
   /** MiniMax only: explicit Core ML device policy; requires coremlProfileDir. */
   coremlComputeUnits?: AudiogenMinimaxCoreMLComputeUnits
+  /** MiniMax only: compiled conditioner .mlmodelc; the remaining stages use device/useGPU. */
+  coremlConditionerPath?: string
+  /** ACE-Step primary backend name or device name; empty/auto preserves native selection. */
+  backend?: string
+  /** ACE-Step LM backend, selected independently from the primary backend. */
+  lmBackend?: string
+  /** ACE-Step diagnostics: existing directory receiving native intermediate tensor dumps. */
+  dumpStagesDir?: string
   /** ACE-Step only: GPU layers to offload when `useGPU` is set (99 = all). */
   nGpuLayers?: number
   /** 0 = engine auto-picks. */
   threads?: number
-  /**
-   * Directory the native engine scans, as given, for dlopen'd ggml backend
-   * modules. Unset scans the addon's own, next to its native module, which is
-   * where the platform package and bare-link put them.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 
@@ -144,7 +148,10 @@ export interface GenerateOptions {
   timesignature?: string
   /** Append BPM/tempo, time signature and key to the internal conditioning caption. */
   augmentCaptionWithMetadata?: boolean
-  /** Target length in seconds; MiniMax converts it to 25 semantic frames per second. */
+  /**
+   * Target length in seconds. ACE-Step takes 0 to 600, where 0 lets the LM
+   * decide; MiniMax converts it to 25 semantic frames per second.
+   */
   duration?: number
   /** MiniMax semantic-frame cap. Cannot be combined with `duration`. */
   maxFrames?: number
@@ -194,8 +201,11 @@ export interface GenerateOptions {
   /**
    * Percentile loudness normalization on the generated audio (default true):
    * the 99.999th-percentile sample scales to full scale and the tiny tail
-   * above it clips, matching the reference loudness. Set false for the raw
-   * engine output. Audio edits are never normalized.
+   * above it clips, matching the reference loudness; the result is then
+   * scaled to a 0.9 peak for int16 headroom. Set false for the raw engine
+   * output at its own gain: samples the VAE leaves outside [-1, 1] saturate
+   * at int16 full scale. Audio edits and lego stems are never normalized, so
+   * a stem keeps its mix gain relative to the source.
    */
   normalizeLoudness?: boolean
   /**
@@ -521,7 +531,8 @@ export interface UnderstandOptions {
 }
 
 /** Name of a backend `AudiogenStats.backendId` can resolve to. */
-export type AudiogenBackendName = 'cpu' | 'metal' | 'cuda' | 'vulkan' | 'opencl' | 'other'
+export type AudiogenBackendName =
+  'cpu' | 'metal' | 'cuda' | 'vulkan' | 'opencl' | 'webgpu' | 'other'
 
 /** `AudiogenStats.backendId` codes, named. Codes match @qvac/tts-ggml. */
 export const AUDIOGEN_BACKEND_NAMES: Readonly<Record<number, AudiogenBackendName>> = {
@@ -530,6 +541,7 @@ export const AUDIOGEN_BACKEND_NAMES: Readonly<Record<number, AudiogenBackendName
   2: 'cuda',
   3: 'vulkan',
   4: 'opencl',
+  5: 'webgpu',
   99: 'other'
 }
 
@@ -928,8 +940,24 @@ function validateAcestepOptions(files: AudioGenFiles, config: AudioGenRuntimeCon
   if (config.device !== undefined) {
     throw invalidInput('ACE-Step does not accept device (use useGPU and nGpuLayers)')
   }
-  if (config.coremlProfileDir !== undefined || config.coremlComputeUnits !== undefined) {
-    throw invalidInput('coremlProfileDir and coremlComputeUnits are MiniMax-only options')
+  validateRuntimeStrings(config)
+  if (
+    config.coremlConditionerPath !== undefined ||
+    config.coremlProfileDir !== undefined ||
+    config.coremlComputeUnits !== undefined
+  ) {
+    throw invalidInput(
+      'coremlConditionerPath, coremlProfileDir and coremlComputeUnits are MiniMax-only options'
+    )
+  }
+}
+
+function validateRuntimeStrings(config: AudioGenRuntimeConfig): void {
+  for (const key of ['backend', 'lmBackend', 'dumpStagesDir', 'coremlConditionerPath'] as const) {
+    const value = config[key]
+    if (value !== undefined && (typeof value !== 'string' || value.includes('\0'))) {
+      throw invalidInput(`${key} must be a string without NUL characters`)
+    }
   }
 }
 
@@ -952,6 +980,14 @@ function validateMinimaxCoreMLConfig(config: AudioGenRuntimeConfig): void {
 }
 
 function validateMinimaxConfig(config: AudioGenRuntimeConfig): void {
+  validateRuntimeStrings(config)
+  if (
+    config.backend !== undefined ||
+    config.lmBackend !== undefined ||
+    config.dumpStagesDir !== undefined
+  ) {
+    throw invalidInput('MiniMax does not accept backend, lmBackend or dumpStagesDir')
+  }
   validateMinimaxCoreMLConfig(config)
   if (config.useGPU !== undefined && typeof config.useGPU !== 'boolean') {
     throw invalidInput('useGPU must be a boolean')
@@ -1216,6 +1252,7 @@ export class AudioGen {
         threads,
         useGPU: config.useGPU ?? false,
         device: config.device,
+        coremlConditionerPath: config.coremlConditionerPath,
         coremlProfileDir: config.coremlProfileDir,
         coremlComputeUnits: config.coremlComputeUnits,
         backendsDir
@@ -1239,6 +1276,9 @@ export class AudioGen {
         inferenceSteps: this._defaultInferenceSteps,
         shift: requireAcestepShift(config.shift ?? 0),
         useGPU: config.useGPU ?? false,
+        backend: config.backend,
+        lmBackend: config.lmBackend,
+        dumpStagesDir: config.dumpStagesDir,
         nGpuLayers: requireFiniteNumber(config.nGpuLayers ?? 99, 'nGpuLayers', true),
         threads,
         backendsDir

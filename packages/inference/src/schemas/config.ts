@@ -1,3 +1,6 @@
+import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
+import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import { z } from 'zod'
 import { logLevelSchema } from '@/schemas/logging-stream'
 import { decisionConfigBaseSchema } from '@/schemas/decision'
@@ -14,6 +17,8 @@ import { sdcppConfigSchema } from '@/schemas/sdcpp-config'
 import { vlaConfigSchema } from '@/schemas/vla'
 import { runtimeContextSchema } from '@/schemas/runtime-context'
 import { modelFitPolicySchema } from '@/schemas/model-fit-policy'
+import { CAPABILITY_ID_PATTERN } from '@/schemas/capabilities'
+import { capabilityDeadlineSchema, loadDeadlineSchema } from '@/schemas/deadlines'
 
 // Alias keys for user convenience (maps to canonical types)
 const AliasKeys = {
@@ -57,6 +62,9 @@ export const deviceConfigDefaultsSchema = z
     [ModelType.llamacppEmbedding]: embedConfigBaseSchema.optional(),
     [ModelType.llamacppDecision]: decisionConfigBaseSchema.optional(),
     [ModelType.llamacppRerank]: rerankConfigBaseSchema.optional(),
+    [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema.optional(),
+    [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema.optional(),
+    [ModelType.ggmlObjectPose]: objectPoseConfigSchema.optional(),
     [ModelType.whispercppTranscription]: whisperConfigSchema.partial().optional(),
     [ModelType.parakeetTranscription]: parakeetConfigSchema.partial().optional(),
     [ModelType.mossTranscribe]: mossTranscribeConfigSchema.optional(),
@@ -111,6 +119,17 @@ export const qvacConfigSchema = z.object({
   cacheDirectory: directoryPath.optional(),
 
   /**
+   * Names this app's storage. Model files are shared by every app, and each app
+   * keeps links to the models it uses under this name, with its KV caches and
+   * registry stores. A model is removed from disk only when no app links to it.
+   * Apps with the same name share one set of links. The SDK defaults it to the
+   * package name on Node and Electron, the entry script on Python, the jar or
+   * main class on desktop Kotlin and the bundle identifier or process name on
+   * Swift. Defaults to `default` otherwise.
+   */
+  appName: z.string().min(1).max(214).optional(),
+
+  /**
    * Array of Hyperswarm relay public keys (hex strings) for improved P2P connectivity.
    * Blind relays help with NAT traversal and firewall bypassing.
    */
@@ -131,11 +150,10 @@ export const qvacConfigSchema = z.object({
   loggerConsoleOutput: z.boolean().optional(),
 
   /**
-   * Timeout in milliseconds for the worker RPC handshake performed when the SDK
-   * initializes. Raise this on slow storage or embedded hardware where the first
-   * worker start (native addon load) legitimately exceeds the default.
-   * The `QVAC_RPC_INIT_TIMEOUT_MS` environment variable takes precedence.
-   * Defaults to 30000 (30 seconds).
+   * Timeout in milliseconds for the worker to start when the SDK initializes,
+   * from launch until it has applied this configuration. Raise this on slow
+   * storage or embedded hardware where the first worker start (native addon
+   * load) legitimately exceeds the default. Defaults to 60000 (60 seconds).
    */
   rpcInitTimeoutMs: z.number().int().positive().optional(),
 
@@ -157,7 +175,8 @@ export const qvacConfigSchema = z.object({
   /**
    * Require HTTP model downloads to be verified against a trusted checksum.
    * Sources that expose one (currently Hugging Face, via the Hub's SHA-256)
-   * are always verified regardless of this flag, and a mismatch always fails.
+   * and downloads whose descriptor sets `sha256Checksum` are always verified
+   * regardless of this flag, and a mismatch always fails.
    * This flag only governs the unverifiable cases:
    * - false (default): a source with no available checksum downloads with a
    *   warning (Hugging Face URLs that expose no SHA-256, and non-Hugging-Face
@@ -212,8 +231,8 @@ export const qvacConfigSchema = z.object({
   /**
    * Budget in milliseconds for the registry fetch of a model's weightless
    * description during `assessModelFit`. One budget covers the lookup and the
-   * whole companion set; past it the assessment falls back to the computed
-   * floor. Raise this on slow or high-latency connections.
+   * whole companion set; past it that model's verdict is `unknown`. Raise this
+   * on slow or high-latency connections.
    * Defaults to 40000 (40 seconds).
    */
   fitStubBudgetMs: z.number().int().positive().optional(),
@@ -240,14 +259,49 @@ export const qvacConfigSchema = z.object({
   deviceDefaults: z.array(devicePatternSchema).optional(),
 
   /**
-   * Create new RAG workspaces on the TurboVec index instead of HyperDB.
-   * The choice is per workspace and one-way: a workspace records its adapter
-   * on first open and keeps it regardless of later config changes. The only
-   * way to move an existing workspace back is `deleteWorkspace`, which
-   * deletes its data.
-   * Defaults to false.
+   * Deadlines the runtime enforces on requests. Nothing is bounded unless it
+   * is set here or on the call (`rpcOptions.deadline`); a call can shorten a
+   * value set here and never lengthens it.
+   *
+   * `capabilities` is keyed by capability contract ID without the major
+   * version (`completion`, `image-generation`, `acme.diarization`). The
+   * `default` entry applies to every capability; an entry for one capability
+   * replaces `default` field by field, and `null` removes a default for that
+   * capability. A request maps to the contract that lists its operation.
+   *
+   * `load.loadMs` bounds a model load from the end of the download. It takes
+   * nothing from `capabilities.default`.
+   *
+   * @example
+   * ```json
+   * {
+   *   "deadlines": {
+   *     "capabilities": {
+   *       "default": { "queueMs": 120000, "idleMs": 60000 },
+   *       "completion": { "idleMs": 300000 },
+   *       "video-generation": { "idleMs": null }
+   *     },
+   *     "load": { "loadMs": 300000 }
+   *   }
+   * }
+   * ```
    */
-  ragTurbovec: z.boolean().optional(),
+  deadlines: z
+    .object({
+      capabilities: z
+        .record(
+          z
+            .string()
+            .regex(
+              CAPABILITY_ID_PATTERN,
+              'deadline keys must be capability IDs: lowercase words joined by hyphens, with dots between namespaces'
+            ),
+          capabilityDeadlineSchema
+        )
+        .optional(),
+      load: loadDeadlineSchema.optional()
+    })
+    .optional(),
 
   /**
    * Inert: we do not read this field. Plugins are registered
@@ -267,13 +321,7 @@ export const qvacConfigSchema = z.object({
   includeAudioDecoder: z.boolean().optional(),
 
   /** Optional provider module selected at SDK bundle time. Direct Bare callers register in code. */
-  rpcServerProvider: z.string().min(1).optional(),
-
-  /**
-   * Inert: we have no bundling or ABI-verification step, so this field is
-   * unused. Carried over from the bundle-time config schema.
-   */
-  bareRuntimeVersion: z.string().optional()
+  rpcServerProvider: z.string().min(1).optional()
 })
 
 export type QvacConfig = z.infer<typeof qvacConfigSchema>

@@ -1,15 +1,14 @@
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import ImgStableDiffusion, {
   EsrganUpscaler,
   VideoStableDiffusion,
   assessFit as diffusionAssessFit,
-  type DiffusionFiles,
-  type SdConfig,
-  type VideoStableDiffusionArgs
+  type SdConfig
 } from '@qvac/diffusion-cpp'
 import {
   definePlugin,
   defineHandler,
-  sdcppConfigSchema,
+  sdcppLoadConfigSchema,
   diffusionRequestSchema,
   diffusionStreamResponseSchema,
   videoRequestSchema,
@@ -32,7 +31,10 @@ import { createStreamLogger, registerAddonLogger, getEngineLogger } from '@/logg
 import { ModelLoadFailedError } from '@/errors/index'
 import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
-import { diffusion } from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
+import {
+  diffusion,
+  markCoremlDiffusionModel
+} from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
 import {
   markLtxVideoModel,
   markH3VideoModel,
@@ -46,11 +48,20 @@ import {
   worldScenePath,
   worldStep
 } from '@/plugins/builtin/sdcpp-generation/ops/world'
+import { sdcppFitRequest } from '@/plugins/builtin/sdcpp-generation/fit'
 import {
-  flattenUpscalerKeys,
-  toEsrganAddonConfig
-} from '@/plugins/builtin/sdcpp-generation/upscaler-config'
+  assertUpscalerResolved,
+  imageConfigFor,
+  imageFilesFor,
+  videoConfigFor,
+  videoFilesFor
+} from '@/plugins/builtin/sdcpp-generation/load-files'
+import { toEsrganAddonConfig } from '@/plugins/builtin/sdcpp-generation/upscaler-config'
 import { splitWorldConfig } from '@/plugins/builtin/sdcpp-generation/world-config'
+import {
+  coremlSidecarRefusal,
+  coremlSidecarSource
+} from '@/plugins/builtin/sdcpp-generation/coreml'
 
 // Wait for op cleanup before emitting completion.
 async function* withCompletionFrame<TChunk, TResult>(
@@ -79,11 +90,17 @@ type DiffusionArtifactKey =
   | 'vaeModelPath'
   | 'highNoiseDiffusionModelPath'
   | 'uncondModelPath'
+  | 'tokenizerPath'
   | 'audioVaeModelPath'
   | 'embeddingsConnectorsModelPath'
   | 'esrganModelPath'
   | 'taehvModelPath'
   | 'seedScenePath'
+  | 'taesdModelPath'
+  | 'coremlDiffusionModelPath'
+  | 'coremlUnetModelPath'
+  | 'coremlTextEncoderModelPath'
+  | 'coremlTaeDecoderModelPath'
 
 /**
  * Stable-diffusion.cpp plugin for image diffusion, upscaling, and Wan video.
@@ -95,7 +112,8 @@ export const diffusionPlugin = definePlugin({
   modelType: ModelType.sdcppGeneration,
   displayName: 'Image Generation & Upscaling (stable-diffusion.cpp)',
   addonPackage: ADDON_DIFFUSION,
-  loadConfigSchema: sdcppConfigSchema,
+  loadConfigSchema: sdcppLoadConfigSchema,
+  fitRequest: sdcppFitRequest,
   assessFit: diffusionAssessFit,
 
   async resolveConfig(
@@ -125,6 +143,21 @@ export const diffusionPlugin = definePlugin({
           'modelConfig.llmModelSrc (Qwen3-VL) and modelConfig.vaeModelSrc.'
       )
     }
+    if (cfg.tokenizerSrc && cfg.mode !== 'diffusion') {
+      throw new ModelLoadFailedError(
+        'modelConfig.tokenizerSrc is MOSS-Image diffusion only. ' +
+          "Use mode: 'diffusion' or remove tokenizerSrc."
+      )
+    }
+    if (cfg.tokenizerSrc && (!cfg.llmModelSrc || !cfg.vaeModelSrc)) {
+      throw new ModelLoadFailedError(
+        'modelConfig.tokenizerSrc selects the MOSS-Image layout and requires ' +
+          'modelConfig.llmModelSrc (Qwen3.5) and modelConfig.vaeModelSrc.'
+      )
+    }
+    // Checked before any companion download, the sidecars being platform-bound.
+    const coremlRefusal = coremlSidecarRefusal(cfg, ctx.platform)
+    if (coremlRefusal) throw new ModelLoadFailedError(coremlRefusal)
     // A high-noise expert only has somewhere to go in the Wan 2.2 A14B video
     // layout: every other mode builds a model with no second-expert slot, and
     // embeddingsConnectorsModelSrc selects LTX-2 instead. Check it ahead of the
@@ -180,13 +213,13 @@ export const diffusionPlugin = definePlugin({
       // Where world has a nested equivalent, name it — the rest just say so.
       const worldEquivalent: Record<string, string> = {
         device: 'world.backend',
-        'main-gpu': 'world.backend',
+        mainGpu: 'world.backend',
         backend: 'world.backend',
         threads: 'world.threads',
-        offload_to_cpu: 'world.offloadParamsToCpu',
-        params_backend: 'world.paramsBackend',
-        max_vram: 'world.maxVram',
-        stream_layers: 'world.streamLayers',
+        offloadToCpu: 'world.offloadParamsToCpu',
+        paramsBackend: 'world.paramsBackend',
+        maxVram: 'world.maxVram',
+        streamLayers: 'world.streamLayers',
         verbosity: 'world.verbosity'
       }
       const unsupported = Object.keys(cfg).filter(
@@ -239,10 +272,16 @@ export const diffusionPlugin = definePlugin({
       vaeModelSrc,
       highNoiseDiffusionModelSrc,
       uncondModelSrc,
+      tokenizerSrc,
       audioVaeModelSrc,
       embeddingsConnectorsModelSrc,
       taehvModelSrc,
       sceneSrc,
+      taesdModelSrc,
+      coremlDiffusionModelSrc,
+      coremlUnetModelSrc,
+      coremlTextEncoderModelSrc,
+      coremlTaeDecoderModelSrc,
       upscaler,
       ...rest
     } = cfg
@@ -286,7 +325,7 @@ export const diffusionPlugin = definePlugin({
     // World does not either, but it REJECTS the field above rather than dropping
     // it silently, so it cannot reach here.
     const effectiveUpscaler = cfg.mode === 'video' ? undefined : upscaler
-    const { model_src: esrganModelSrc, ...upscalerRuntime } = effectiveUpscaler ?? {}
+    const { modelSrc: esrganModelSrc, ...upscalerRuntime } = effectiveUpscaler ?? {}
     const runtimeConfig = {
       ...rest,
       ...(effectiveUpscaler && { upscaler: upscalerRuntime })
@@ -302,11 +341,17 @@ export const diffusionPlugin = definePlugin({
       vaeModelSrc,
       highNoiseDiffusionModelSrc,
       uncondModelSrc,
+      tokenizerSrc,
       audioVaeModelSrc,
       embeddingsConnectorsModelSrc,
       esrganModelSrc,
       taehvModelSrc,
-      sceneSrc
+      sceneSrc,
+      taesdModelSrc,
+      coremlDiffusionModelSrc,
+      coremlUnetModelSrc,
+      coremlTextEncoderModelSrc,
+      coremlTaeDecoderModelSrc
     }
     const hasSources = Object.values(sources).some(Boolean)
 
@@ -325,11 +370,17 @@ export const diffusionPlugin = definePlugin({
       vaeModelPath,
       highNoiseDiffusionModelPath,
       uncondModelPath,
+      tokenizerPath,
       audioVaeModelPath,
       embeddingsConnectorsModelPath,
       esrganModelPath,
       taehvModelPath,
-      seedScenePath
+      seedScenePath,
+      taesdModelPath,
+      coremlDiffusionModelPath,
+      coremlUnetModelPath,
+      coremlTextEncoderModelPath,
+      coremlTaeDecoderModelPath
     ] = await Promise.all([
       clipLModelSrc ? resolve(clipLModelSrc) : undefined,
       clipGModelSrc ? resolve(clipGModelSrc) : undefined,
@@ -340,11 +391,20 @@ export const diffusionPlugin = definePlugin({
       vaeModelSrc ? resolve(vaeModelSrc) : undefined,
       highNoiseDiffusionModelSrc ? resolve(highNoiseDiffusionModelSrc) : undefined,
       uncondModelSrc ? resolve(uncondModelSrc) : undefined,
+      tokenizerSrc ? resolve(tokenizerSrc) : undefined,
       audioVaeModelSrc ? resolve(audioVaeModelSrc) : undefined,
       embeddingsConnectorsModelSrc ? resolve(embeddingsConnectorsModelSrc) : undefined,
       esrganModelSrc ? resolve(esrganModelSrc) : undefined,
       taehvModelSrc ? resolve(taehvModelSrc) : undefined,
-      sceneSrc ? resolve(sceneSrc) : undefined
+      sceneSrc ? resolve(sceneSrc) : undefined,
+      taesdModelSrc ? resolve(taesdModelSrc) : undefined,
+      // Core ML sidecars are directories; a registry folder needs its trailing slash.
+      coremlDiffusionModelSrc ? resolve(coremlSidecarSource(coremlDiffusionModelSrc)) : undefined,
+      coremlUnetModelSrc ? resolve(coremlSidecarSource(coremlUnetModelSrc)) : undefined,
+      coremlTextEncoderModelSrc
+        ? resolve(coremlSidecarSource(coremlTextEncoderModelSrc))
+        : undefined,
+      coremlTaeDecoderModelSrc ? resolve(coremlSidecarSource(coremlTaeDecoderModelSrc)) : undefined
     ])
 
     return {
@@ -359,11 +419,17 @@ export const diffusionPlugin = definePlugin({
         ...(vaeModelPath && { vaeModelPath }),
         ...(highNoiseDiffusionModelPath && { highNoiseDiffusionModelPath }),
         ...(uncondModelPath && { uncondModelPath }),
+        ...(tokenizerPath && { tokenizerPath }),
         ...(audioVaeModelPath && { audioVaeModelPath }),
         ...(embeddingsConnectorsModelPath && { embeddingsConnectorsModelPath }),
         ...(esrganModelPath && { esrganModelPath }),
         ...(taehvModelPath && { taehvModelPath }),
-        ...(seedScenePath && { seedScenePath })
+        ...(seedScenePath && { seedScenePath }),
+        ...(taesdModelPath && { taesdModelPath }),
+        ...(coremlDiffusionModelPath && { coremlDiffusionModelPath }),
+        ...(coremlUnetModelPath && { coremlUnetModelPath }),
+        ...(coremlTextEncoderModelPath && { coremlTextEncoderModelPath }),
+        ...(coremlTaeDecoderModelPath && { coremlTaeDecoderModelPath })
       }
     }
   },
@@ -373,32 +439,21 @@ export const diffusionPlugin = definePlugin({
     const config = (modelConfig ?? {}) as SdcppConfig
 
     // no multi-gpu on mobile
-    if (isMobile()) {
-      const stripped = stripMultiGpuKeys(config)
+    const forHost = (nativeConfig: SdConfig) => {
+      if (!isMobile()) return nativeConfig
+      const stripped = stripMultiGpuKeys(nativeConfig)
       if (stripped.length > 0) {
         getEngineLogger().warn(
           `[${ModelType.sdcppGeneration}:${modelId}] Multi-GPU parameters (${stripped.join(', ')}) are not supported on mobile (single-GPU device) — removing from config; model will load with single-GPU defaults`
         )
       }
+      return nativeConfig
     }
 
-    // In diffusion mode the ESRGAN file (when post-generation upscale is
-    // wanted) must come from upscaler.model_src — the primary modelPath is
-    // the main diffusion checkpoint. Reject early with a clear error
-    // instead of letting the native addon fail mid-load. Done before any
-    // logger / native side-effects so callers can recover cleanly.
-    if (
-      config.mode === 'diffusion' &&
-      config.upscaler !== undefined &&
-      !artifacts?.['esrganModelPath']
-    ) {
-      throw new ModelLoadFailedError(
-        'modelConfig.upscaler.model_src is required when modelConfig.upscaler ' +
-          'is set in diffusion mode. Provide the ESRGAN model, omit the ' +
-          "upscaler block, or switch to modelConfig.mode = 'upscale' to load " +
-          'a standalone upscaler.'
-      )
-    }
+    // Reject early with a clear error instead of letting the native addon fail
+    // mid-load. Done before any logger / native side-effects so callers can
+    // recover cleanly.
+    assertUpscalerResolved(config, artifacts)
 
     const logger = createStreamLogger(modelId, ModelType.sdcppGeneration)
     registerAddonLogger(modelId, ModelType.sdcppGeneration, logger)
@@ -444,154 +499,38 @@ export const diffusionPlugin = definePlugin({
     }
 
     if (config.mode === 'video') {
-      // Companion layout selection, mirroring how the addon self-detects it:
-      // the LTX-2 text-embedding connectors switch to the LTX-2 layout (Gemma
-      // via llm + video VAE + connectors, optional audio VAE —
-      // `SdModel::isLtxModel_ = !embeddingsConnectorsPath.empty()`); without
-      // them, an audio VAE (or an llm with no Wan T5) means MiniMax-H3
-      // (llm + video VAE, with an optional audio VAE); everything else is Wan
-      // via t5Xxl.
-      // Native code verifies the model's tensors.
-      const embeddingsConnectorsModelPath = artifacts?.['embeddingsConnectorsModelPath']
-
-      if (!artifacts?.['vaeModelPath']) {
-        throw new ModelLoadFailedError(
-          'modelConfig.vaeModelSrc is required in video mode. ' +
-            'Provide the Wan, LTX-2 or MiniMax-H3 video VAE before loading the video pipeline.'
-        )
-      }
-      const vaeModelPath = artifacts['vaeModelPath']
-
-      let files: VideoStableDiffusionArgs['files']
-      if (embeddingsConnectorsModelPath) {
-        if (!artifacts['llmModelPath']) {
-          throw new ModelLoadFailedError(
-            'modelConfig.llmModelSrc is required for LTX-2 video. ' +
-              'Provide the Gemma text encoder model before loading the LTX-2 pipeline.'
-          )
-        }
-        files = {
-          model: modelPath,
-          vae: vaeModelPath,
-          llm: artifacts['llmModelPath'],
-          embeddingsConnectors: embeddingsConnectorsModelPath,
-          ...(artifacts['audioVaeModelPath'] && {
-            audioVae: artifacts['audioVaeModelPath']
-          }),
-          ...(artifacts['esrganModelPath'] && { esrgan: artifacts['esrganModelPath'] })
-        }
-      } else if (
-        artifacts['audioVaeModelPath'] ||
-        (artifacts['llmModelPath'] && !artifacts['t5XxlModelPath'])
-      ) {
-        if (!artifacts['llmModelPath']) {
-          throw new ModelLoadFailedError('MiniMax-H3 requires llmModelSrc and vaeModelSrc.')
-        }
-        if (
-          artifacts['t5XxlModelPath'] ||
-          artifacts['highNoiseDiffusionModelPath'] ||
-          artifacts['clipVisionModelPath'] ||
-          artifacts['clipLModelPath'] ||
-          artifacts['clipGModelPath']
-        ) {
-          throw new ModelLoadFailedError(
-            'MiniMax-H3 cannot use Wan T5, high-noise, CLIP-vision or CLIP-L/G companions.'
-          )
-        }
-        files = {
-          model: modelPath,
-          vae: vaeModelPath,
-          llm: artifacts['llmModelPath'],
-          ...(artifacts['audioVaeModelPath'] && {
-            audioVae: artifacts['audioVaeModelPath']
-          })
-        }
-      } else {
-        if (!artifacts['t5XxlModelPath']) {
-          throw new ModelLoadFailedError(
-            'modelConfig.t5XxlModelSrc is required in video mode. ' +
-              'Provide the Wan text encoder model before loading the video pipeline.'
-          )
-        }
-        files = {
-          model: modelPath,
-          vae: vaeModelPath,
-          t5Xxl: artifacts['t5XxlModelPath'],
-          ...(artifacts['highNoiseDiffusionModelPath'] && {
-            highNoiseDiffusionModel: artifacts['highNoiseDiffusionModelPath']
-          }),
-          ...(artifacts['clipVisionModelPath'] && {
-            clipVision: artifacts['clipVisionModelPath']
-          }),
-          ...(artifacts['esrganModelPath'] && { esrgan: artifacts['esrganModelPath'] })
-        }
-      }
-
-      /* eslint-disable @typescript-eslint/no-unused-vars */
-      const {
-        clipLModelSrc,
-        clipGModelSrc,
-        clipVisionModelSrc,
-        t5XxlModelSrc,
-        llmModelSrc,
-        projectionModelSrc,
-        vaeModelSrc,
-        highNoiseDiffusionModelSrc,
-        uncondModelSrc,
-        audioVaeModelSrc,
-        embeddingsConnectorsModelSrc,
-        upscaler,
-        mode,
-        ...rest
-      } = config
-      /* eslint-enable @typescript-eslint/no-unused-vars */
-
+      const files = videoFilesFor(modelPath, artifacts)
       const model = new VideoStableDiffusion({
         files,
-        config: rest as SdConfig,
+        config: forHost(videoConfigFor(config)),
         logger,
         opts: { stats: true }
       })
-      if (embeddingsConnectorsModelPath) markLtxVideoModel(model)
+      if (files.embeddingsConnectors) markLtxVideoModel(model)
       else if (files.llm) markH3VideoModel(model)
       if (files.highNoiseDiffusionModel) markMoeCapableVideoModel(model)
       return { model }
     }
 
-    const files: DiffusionFiles = {
-      model: modelPath,
-      ...(artifacts?.['clipLModelPath'] && { clipL: artifacts['clipLModelPath'] }),
-      ...(artifacts?.['clipGModelPath'] && { clipG: artifacts['clipGModelPath'] }),
-      ...(artifacts?.['t5XxlModelPath'] && { t5Xxl: artifacts['t5XxlModelPath'] }),
-      ...(artifacts?.['llmModelPath'] && { llm: artifacts['llmModelPath'] }),
-      ...(artifacts?.['projectionModelPath'] && { llmVision: artifacts['projectionModelPath'] }),
-      ...(artifacts?.['vaeModelPath'] && { vae: artifacts['vaeModelPath'] }),
-      ...(artifacts?.['uncondModelPath'] && {
-        uncondModel: artifacts['uncondModelPath']
-      }),
-      ...(artifacts?.['esrganModelPath'] && { esrgan: artifacts['esrganModelPath'] })
-    }
-
-    // `mode` is consumed by this plugin to select the model class above; the
-    // stable-diffusion.cpp native config does not understand it. Strip it
-    // before forwarding `rest` to the addon.
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { upscaler, mode, ...rest } = config
-    const addonConfig = {
-      ...rest,
-      ...flattenUpscalerKeys(upscaler)
-    } as SdConfig
-
+    const files = imageFilesFor(modelPath, artifacts)
     const model = new ImgStableDiffusion({
       files,
-      config: addonConfig,
+      config: forHost(imageConfigFor(config)),
       logger,
       opts: { stats: true }
     })
+    if (files.coremlDiffusion) markCoremlDiffusionModel(model, 'coremlDiffusionModelSrc')
+    else if (files.coremlUnet) markCoremlDiffusionModel(model, 'coremlUnetModelSrc')
 
     return { model }
   },
 
+  provides: [
+    CAPABILITY_CONTRACTS.imageGeneration,
+    CAPABILITY_CONTRACTS.imageUpscaling,
+    CAPABILITY_CONTRACTS.videoGeneration,
+    CAPABILITY_CONTRACTS.worldSimulation
+  ],
   handlers: {
     diffusionStream: defineHandler({
       requestSchema: diffusionRequestSchema,
@@ -600,9 +539,10 @@ export const diffusionPlugin = definePlugin({
       // sdcpp diffusion exposes a model-wide hard cancel — compute
       // is interrupted on the currently-running generation.
       cancel: { scope: 'model', hard: true },
-      handler: (request) =>
-        withCompletionFrame(diffusion(request), ({ stats }) => ({
+      handler: (request, _inputStream, context) =>
+        withCompletionFrame(diffusion(request, context), ({ requestId, stats }) => ({
           type: 'diffusionStream' as const,
+          requestId,
           done: true,
           stats
         }))
@@ -612,8 +552,8 @@ export const diffusionPlugin = definePlugin({
       responseSchema: videoStreamResponseSchema,
       streaming: true,
       cancel: { scope: 'model', hard: true },
-      handler: (request) =>
-        withCompletionFrame(video(request), ({ stats }) => ({
+      handler: (request, _inputStream, context) =>
+        withCompletionFrame(video(request, context), ({ stats }) => ({
           type: 'videoStream' as const,
           done: true,
           stats

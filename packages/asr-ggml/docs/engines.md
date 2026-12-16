@@ -247,8 +247,9 @@ Adding engine `foo` touches these places and nothing else:
 **Everything else**
 
 11. `package.json` — an `example:foo` script and any model-staging scripts.
-12. `README.md` — the engine's row in the engines table and its config
-    vocabulary section; this document's tables.
+12. `README.md` — the engine's row in the Models table; `docs/models.md` —
+    its row in the engines table; `docs/configuration.md` — its config
+    vocabulary section; a `docs/foo.md` engine guide; this document's tables.
 13. `benchmarks/` — a `config-foo*.yaml`, a `src/foo/` client module wired
     into `src/main.py`'s dispatcher, a `server/src/services/foo.js` branch on
     the `/run` engine discriminator, and a `manual-results/foo/` directory.

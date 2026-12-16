@@ -5,53 +5,74 @@ export const RESOURCE_TABLE: ResourceTable = {
   llm: {
     constant: { $const: 'LLAMA_3_2_1B_INST_Q4_0' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 }
+    config: { verbosity: 0, ctxSize: 2048 }
+  },
+
+  'llm-shared-cache': {
+    constant: { $const: 'LLAMA_3_2_1B_INST_Q4_0' },
+    type: 'llamacpp-completion',
+    config: { verbosity: 0, ctxSize: 2048, cacheShareAcrossKeys: true }
   },
 
   'llm-small-ctx': {
     constant: { $const: 'LLAMA_3_2_1B_INST_Q4_0' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 512 }
+    config: { verbosity: 0, ctxSize: 512 }
   },
 
   // Keeps its multi-token-prediction layers, for speculative decoding.
   'llm-mtp': {
     constant: { $const: 'QWEN3_5_0_8B_MTP_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 }
+    config: { verbosity: 0, ctxSize: 2048 }
   },
 
   // The same model without its MTP layers, drafted for by `llm-mtp`'s head.
   'llm-no-mtp': {
     constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 }
+    config: { verbosity: 0, ctxSize: 2048 }
+  },
+
+  // The DSpark pair the addon's own tests use, pinned until the pair is in the registry.
+  'llm-dspark': {
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    type: 'llamacpp-completion',
+    config: { verbosity: 0, ctxSize: 2048 }
+  },
+
+  // The DSpark drafter for `llm-dspark`. Only ever loaded as its `draftModelSrc`.
+  'llm-dspark-draft': {
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-DSpark-GGUF/resolve/9235d674d3bbda8a775ca42a4275d11a8c0ab008/LFM2.5-1.2B-Instruct-DSpark-Q8_0.gguf',
+    type: 'llamacpp-completion'
   },
 
   'llm-batch': {
     constant: { $const: 'LLAMA_3_2_1B_INST_Q4_0' },
     type: 'llm',
-    config: { verbosity: 0, ctx_size: 4096, parallel: 4 }
+    config: { verbosity: 0, ctxSize: 4096, parallel: 4 }
   },
 
   'tools-batch': {
     constant: { $const: 'QWEN3_1_7B_INST_Q4' },
     type: 'llm',
-    config: { ctx_size: 4096, tools: true, parallel: 2 }
+    config: { ctxSize: 4096, tools: true, parallel: 2 }
   },
 
   'finetune-llm': {
     on: ['desktop'],
     constant: { $const: 'QWEN3_1_7B_INST_Q4' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 }
+    config: { verbosity: 0, ctxSize: 2048 }
   },
 
   'finetune-llm-qwen35': {
     on: ['desktop'],
     constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q8_0' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 }
+    config: { verbosity: 0, ctxSize: 2048 }
   },
 
   decision: {
@@ -62,13 +83,43 @@ export const RESOURCE_TABLE: ResourceTable = {
   'decision-parity': {
     constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision',
-    // Keep these short question/state sequences in separate forward passes for numerical parity.
-    config: { device: 'cpu', flash_attn: 'off', batch_size: 64 }
+    // One slot runs a batch's states one after another, as separate calls do.
+    config: { device: 'cpu', parallel: 1 }
+  },
+
+  // The registry has no causal decision model that takes images, so these tests
+  // pin openjev and its projector, as the addon's own image tests do.
+  'decision-image': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision',
+    config: {
+      projectionModelSrc:
+        'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf'
+    }
   },
 
   embeddings: {
     constant: { $const: 'GTE_LARGE_FP16' },
     type: 'llamacpp-embedding'
+  },
+
+  embeddinggemma2: {
+    constant: { $const: 'EMBEDDINGGEMMA_2_Q8_0' },
+    type: 'llamacpp-embedding',
+    config: {
+      projectionModelSrc: { $const: 'MMPROJ_EMBEDDINGGEMMA_2_Q8_0' },
+      ctxSize: 2048,
+      batchSize: 2048
+    },
+    configOn: { 'mobile-android': { flashAttention: 'off' } }
+  },
+
+  'image-embedding': {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows', 'mobile', 'electron', 'snap'],
+    constant: { $const: 'MEGALOC_MIXED' },
+    type: 'ggml-image-embedding',
+    config: { backend: 'CPU', threads: 4 }
   },
 
   // The reranker the addon's own tests use, pinned until a reranker is in the registry.
@@ -79,26 +130,26 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   whisper: {
-    constant: { $const: 'WHISPER_TINY' },
+    constant: { $const: 'WHISPER_TINY_Q8_0' },
     type: 'whispercpp-transcription',
     config: {
       vadModelSrc: { $const: 'VAD_SILERO_5_1_2' },
-      audio_format: 'f32le',
+      audioFormat: 'f32le',
       strategy: 'greedy',
       language: 'en',
       translate: false,
-      no_timestamps: false,
-      single_segment: false,
+      noTimestamps: false,
+      singleSegment: false,
       temperature: 0.0,
-      suppress_blank: true,
-      suppress_nst: true,
-      vad_params: {
+      suppressBlank: true,
+      suppressNst: true,
+      vadParams: {
         threshold: 0.35,
-        min_speech_duration_ms: 200,
-        min_silence_duration_ms: 150,
-        max_speech_duration_s: 30.0,
-        speech_pad_ms: 600,
-        samples_overlap: 0.3
+        minSpeechDurationMs: 200,
+        minSilenceDurationMs: 150,
+        maxSpeechDurationS: 30.0,
+        speechPadMs: 600,
+        samplesOverlap: 0.3
       }
     }
   },
@@ -106,33 +157,54 @@ export const RESOURCE_TABLE: ResourceTable = {
   tools: {
     constant: { $const: 'QWEN3_1_7B_INST_Q4' },
     type: 'llamacpp-completion',
-    config: { ctx_size: 4096, tools: true }
+    config: { ctxSize: 4096, tools: true }
   },
 
   'prefill-llm': {
     constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { ctx_size: 4096, tools: true, parallel: 1 }
+    config: { ctxSize: 4096, tools: true, parallel: 1 }
   },
 
   'prefill-llm-parallel': {
     constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { ctx_size: 4096, tools: true, parallel: 2 }
+    config: { ctxSize: 4096, tools: true, parallel: 2 }
+  },
+
+  // A prefill needs a message; this one comes from `systemPrompt`.
+  'prefill-llm-system-prompt': {
+    constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M' },
+    type: 'llamacpp-completion',
+    config: {
+      ctxSize: 4096,
+      tools: true,
+      parallel: 1,
+      systemPrompt: 'Follow the user instructions. Be brief.'
+    }
   },
 
   'tools-qwen35': {
     on: ['desktop', 'electron', 'snap'],
     constant: { $const: 'QWEN3_5_0_8B_MULTIMODAL_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { ctx_size: 4096, tools: true }
+    config: { ctxSize: 4096, tools: true }
+  },
+
+  // Pythonic tool calls (LFM2): the `llm-dspark` file, so no leg downloads more.
+  'tools-pythonic': {
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
+    modelSrc:
+      'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    type: 'llamacpp-completion',
+    config: { ctxSize: 4096, tools: true }
   },
 
   'tools-gemma4': {
-    on: ['desktop'],
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
     constant: { $const: 'GEMMA4_2B_MULTIMODAL_Q4_K_M' },
     type: 'llamacpp-completion',
-    config: { ctx_size: 4096, tools: true }
+    config: { ctxSize: 4096, tools: true }
   },
 
   ocr: {
@@ -162,7 +234,7 @@ export const RESOURCE_TABLE: ResourceTable = {
 
   doctr: {
     on: ['desktop', 'electron', 'snap'],
-    constant: { $const: 'OCR_DOCTR' },
+    constant: { $const: 'OCR_DOCTR_RECOGNIZER' },
     type: 'ggml-ocr'
   },
 
@@ -182,7 +254,7 @@ export const RESOURCE_TABLE: ResourceTable = {
 
   'vla-groot': {
     on: ['desktop'],
-    constant: { $const: 'GROOT_Q5_VF16' },
+    constant: { $const: 'GROOT_MULTI_Q5_VF16' },
     type: 'ggml-vla',
     config: { backend: ['cpu'] }
   },
@@ -195,23 +267,19 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   classification: {
-    type: 'ggml-classification',
-    // Bundled weights: the worker finds them itself on desktop, and cannot on mobile, where the
-    // Bare bundle does not expose package data files at `__dirname`.
-    configOn: {
-      mobile: {
-        modelPath: {
-          $packageAsset: {
-            package: '@qvac/classification-ggml',
-            file: 'weights/mobilenetv3_3class_v3_fp16.gguf'
-          }
-        }
-      }
-    }
+    constant: { $const: 'MOBILENETV3_3CLASS_V3_FP16' },
+    type: 'ggml-classification'
   },
 
   echo: {
     type: 'echo',
+    modelSrc: '',
+    skipPreDownload: true
+  },
+
+  // The rag-e2e-plugin fixture: @qvac/rag in the worker, no weights of its own.
+  'rag-e2e': {
+    type: 'rag-e2e',
     modelSrc: '',
     skipPreDownload: true
   },
@@ -225,7 +293,7 @@ export const RESOURCE_TABLE: ResourceTable = {
   'sharded-llm': {
     constant: { $const: 'LLAMA_3_2_1B_INST_Q4_0_SHARD' },
     type: 'llamacpp-completion',
-    config: { verbosity: 0, ctx_size: 2048 },
+    config: { verbosity: 0, ctxSize: 2048 },
     skipPreDownload: true
   },
 
@@ -286,7 +354,7 @@ export const RESOURCE_TABLE: ResourceTable = {
       to: 'it',
       pivotModel: {
         modelSrc: { $const: 'BERGAMOT_EN_IT' },
-        beamsize: 4,
+        beamSize: 4,
         temperature: 0.3
       }
     }
@@ -298,7 +366,7 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: {
       ttsEngine: 'chatterbox',
       language: 'en',
-      useGPU: true,
+      useGpu: true,
       s3genModelSrc: { $const: 'TTS_S3GEN_EN_CHATTERBOX_Q4_0' },
       streamChunkTokens: 25,
       streamFirstChunkTokens: 10,
@@ -308,11 +376,13 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   'tts-parler': {
+    // Every leg defines it for `model-fit-tts-parler`; mobile never loads it.
+    skipPreDownloadOn: ['mobile'],
     constant: { $const: 'TTS_MINI_V1_EN_PARLER_TTS_Q8_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'parler',
-      useGPU: true,
+      useGpu: true,
       seed: 42,
       topK: 1,
       maxFrames: 430,
@@ -326,7 +396,7 @@ export const RESOURCE_TABLE: ResourceTable = {
     type: 'tts-ggml',
     config: {
       ttsEngine: 'parler',
-      useGPU: true,
+      useGpu: true,
       seed: 42,
       topK: 1,
       maxFrames: 430,
@@ -335,21 +405,21 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   'tts-cosyvoice3': {
-    constant: { $const: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0' },
+    constant: { $const: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'cosyvoice3',
-      useGPU: true,
+      useGpu: true,
       seed: 42
     }
   },
 
   'tts-cosyvoice3-native-stream': {
-    constant: { $const: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0' },
+    constant: { $const: 'TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'cosyvoice3',
-      useGPU: true,
+      useGpu: true,
       seed: 42,
       streamChunkTokens: 25,
       streamFirstChunkTokens: 10
@@ -357,11 +427,11 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   'tts-moss-sfx': {
-    on: ['desktop'],
+    on: ['desktop-linux'],
     constant: { $const: 'AUDIOGEN_MOSS_SFX_V2_Q8_0' },
     constantSourceOnly: true,
     type: 'tts-ggml',
-    config: { ttsEngine: 'moss-sfx', useGPU: true, seed: 42 }
+    config: { ttsEngine: 'moss-sfx', useGpu: true, seed: 42 }
   },
 
   'tts-moss-speech': {
@@ -370,7 +440,7 @@ export const RESOURCE_TABLE: ResourceTable = {
     type: 'tts-ggml',
     config: {
       ttsEngine: 'moss-speech',
-      useGPU: true,
+      useGpu: true,
       mossSpeechCodecModelSrc: { $const: 'TTS_CODEC_MOSS_SPEECH_F16' }
     }
   },
@@ -388,13 +458,13 @@ export const RESOURCE_TABLE: ResourceTable = {
   },
 
   'tts-supertonic': {
-    constant: { $const: 'TTS_EN_SUPERTONIC_Q8_0' },
+    constant: { $const: 'TTS_EN_SUPERTONIC_Q4_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'supertonic',
       language: 'en',
       voice: 'F1',
-      useGPU: true
+      useGpu: true
     }
   },
 
@@ -405,30 +475,31 @@ export const RESOURCE_TABLE: ResourceTable = {
       ttsEngine: 'supertonic',
       language: 'es',
       voice: 'F1',
-      useGPU: true
+      useGpu: true
     }
   },
 
+  // Same model with 8 kHz output, for the sample-rate ratio test.
   'tts-supertonic-8k': {
-    constant: { $const: 'TTS_EN_SUPERTONIC_Q8_0' },
+    constant: { $const: 'TTS_EN_SUPERTONIC_Q4_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'supertonic',
       language: 'en',
       voice: 'F1',
-      useGPU: true,
+      useGpu: true,
       outputSampleRate: 8000
     }
   },
 
   'tts-supertonic-enhanced': {
-    constant: { $const: 'TTS_EN_SUPERTONIC_Q8_0' },
+    constant: { $const: 'TTS_EN_SUPERTONIC_Q4_0' },
     type: 'tts-ggml',
     config: {
       ttsEngine: 'supertonic',
       language: 'en',
       voice: 'F1',
-      useGPU: true,
+      useGpu: true,
       lavasrDenoiserModelSrc: { $const: 'TTS_DENOISER_LAVASR_FP16' },
       lavasrEnhancerModelSrc: { $const: 'TTS_ENHANCER_LAVASR_FP16' }
     }
@@ -467,12 +538,12 @@ export const RESOURCE_TABLE: ResourceTable = {
   'moss-transcribe': {
     constant: { $const: 'MOSS_TRANSCRIBE_DIARIZE_Q8_0' },
     type: 'moss-transcribe',
-    config: { useGPU: false, maxThreads: 4 }
+    config: { useGpu: false, threads: 4 }
   },
   'nemotron-diarization': {
     constant: { $const: 'PARAKEET_NEMOTRON_3_DIARIZATION_Q8_0' },
     type: 'parakeet-transcription',
-    config: { useGPU: false, maxThreads: 4 }
+    config: { useGpu: false, threads: 4 }
   },
 
   'parakeet-eou': {
@@ -506,6 +577,24 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: {}
   },
 
+  // The full 25-language TranscribePsy-250M-EU: one GGUF with its CAFE language
+  // adapters and gate embedded. ggml on every platform (no Core ML
+  // distribution); without `language` the gate routes each recording itself.
+  'parakeet-transcribepsy-eu': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0' },
+    type: 'parakeet-transcription',
+    config: {}
+  },
+
+  // The same GGUF pinned to its English trunk (`language: "en"`), the route
+  // the gate would pick for the English fixtures; `"other"` would select the
+  // non-English adapters instead.
+  'parakeet-transcribepsy-eu-en': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0' },
+    type: 'parakeet-transcription',
+    config: { language: 'en' }
+  },
+
   bci: {
     // Defined on every leg: `model-fit-bci` assesses the load without running it. Mobile
     // never loads it, so it must not pay for the weights.
@@ -514,40 +603,40 @@ export const RESOURCE_TABLE: ResourceTable = {
     type: 'bci-whispercpp-transcription',
     config: {
       whisperConfig: { language: 'en', temperature: 0.0 },
-      miscConfig: { caption_enabled: false },
+      miscConfig: { captionEnabled: false },
 
-      bciConfig: { day_idx: 1 }
+      bciConfig: { dayIdx: 1 }
     }
   },
 
   vision: {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
-      ctx_size: 4096,
-      image_no_upscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      ctxSize: 4096,
+      imageNoUpscale: 'on',
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-batch': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
-      ctx_size: 2048,
+      ctxSize: 2048,
       parallel: 2,
-      image_no_upscale: 'on',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      imageNoUpscale: 'on',
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
   'vision-upscale': {
-    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M' },
+    constant: { $const: 'VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M' },
     type: 'llamacpp-completion',
     config: {
-      ctx_size: 4096,
-      image_no_upscale: 'off',
-      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0' }
+      ctxSize: 4096,
+      imageNoUpscale: 'off',
+      projectionModelSrc: { $const: 'MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0' }
     }
   },
 
@@ -565,8 +654,23 @@ export const RESOURCE_TABLE: ResourceTable = {
     }
   },
 
+  // MOSS-Image pulls about 16 GB, so it runs on the Linux JS leg only.
+  'diffusion-moss': {
+    on: ['desktop-linux'],
+    constant: { $const: 'MOSS_IMAGE_SFT_5B_BF16' },
+    type: 'sdcpp-generation',
+    config: {
+      device: 'gpu',
+      threads: 4,
+      flashAttention: true,
+      llmModelSrc: { $const: 'QWEN3_5_9B_MULTIMODAL_Q4_K_M' },
+      vaeModelSrc: { $const: 'MOSS_IMAGE_VAE' },
+      tokenizerSrc: { $const: 'MOSS_IMAGE_SFT_TOKENIZER' }
+    }
+  },
+
   world: {
-    on: ['desktop'],
+    on: ['desktop-linux', 'desktop-python', 'desktop-kotlin'],
     constant: { $const: 'ABOT_WORLD_0_5B_Q8_0' },
     type: 'sdcpp-generation',
     config: {
@@ -587,7 +691,7 @@ export const RESOURCE_TABLE: ResourceTable = {
       lmModelSrc: { $const: 'AUDIOGEN_ACESTEP_5HZ_LM_0_6B_Q8_0' },
       ditModelSrc: { $const: 'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M' },
       vaeModelSrc: { $const: 'AUDIOGEN_VAE_BF16' },
-      useGPU: true,
+      useGpu: true,
       inferenceSteps: 8
     }
   },
@@ -602,7 +706,7 @@ export const RESOURCE_TABLE: ResourceTable = {
       prediction: 'flux2_flow',
       llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
       vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
-      diffusion_fa: true
+      diffusionFlashAttention: true
     }
   },
 
@@ -616,39 +720,42 @@ export const RESOURCE_TABLE: ResourceTable = {
       prediction: 'flux2_flow',
       llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
       vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
-      diffusion_fa: false
+      diffusionFlashAttention: false
     }
   },
 
   'diffusion-esrgan': {
     on: ['desktop'],
-    constant: { $const: 'SD_V2_1_1B_Q8_0' },
+    constant: { $const: 'FLUX_2_KLEIN_4B_Q4_0' },
     type: 'sdcpp-generation',
     config: {
       device: 'gpu',
       threads: 4,
-      prediction: 'v',
-      params_backend: 'vae=cpu',
+      prediction: 'flux2_flow',
+      llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
+      vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
       upscaler: {
         type: 'esrgan',
-        model_src: { $const: 'REALESRGAN_X4PLUS_ANIME_6B' },
-        tile_size: 128
+        modelSrc: { $const: 'REALESRGAN_X4PLUS_ANIME_6B' },
+        tileSize: 128
       }
     }
   },
 
   'diffusion-esrgan-fit-probe': {
     on: ['desktop'],
-    constant: { $const: 'SD_V2_1_1B_Q8_0' },
+    constant: { $const: 'FLUX_2_KLEIN_4B_Q4_0' },
     type: 'sdcpp-generation',
     config: {
       device: 'gpu',
       threads: 4,
-      prediction: 'v',
+      prediction: 'flux2_flow',
+      llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
+      vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
       upscaler: {
         type: 'esrgan',
-        model_src: { $const: 'REALESRGAN_X4PLUS_ANIME_6B' },
-        tile_size: 128
+        modelSrc: { $const: 'REALESRGAN_X4PLUS_ANIME_6B' },
+        tileSize: 128
       }
     }
   },
@@ -660,7 +767,7 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: {
       mode: 'upscale',
       upscaler: {
-        tile_size: 128
+        tileSize: 128
       }
     }
   },
@@ -673,7 +780,7 @@ export const RESOURCE_TABLE: ResourceTable = {
       mode: 'upscale',
       device: 'cpu',
       upscaler: {
-        tile_size: 64
+        tileSize: 64
       }
     }
   }

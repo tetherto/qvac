@@ -1,5 +1,9 @@
+import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
+import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import { z } from 'zod'
 import type { Logger } from '@/logging'
+import { trackedRequestSchema } from './request-base'
 import {
   llmConfigBaseSchema,
   embedConfigBaseSchema,
@@ -31,8 +35,10 @@ import {
   modelSrcInputSchema,
   modelInputToSrcSchema,
   modelInputToNameSchema,
+  modelInputChecksum,
   MODEL_SOURCE_URI_HINT,
-  type ModelDescriptor
+  type ModelDescriptor,
+  type ModelSrcInput
 } from './model-src-utils'
 import {
   llmModelTypeSchema,
@@ -54,7 +60,7 @@ import {
   type CanonicalModelType,
   type ModelTypeInput
 } from './model-types'
-import { sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
+import { refineSdcppPerformanceLimits, sdcppConfigSchema, type SdcppConfig } from './sdcpp-config'
 import { vlaConfigSchema } from './vla'
 import { decisionConfigBaseSchema } from './decision'
 import { rerankConfigBaseSchema } from './rerank'
@@ -111,6 +117,9 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
   [ModelType.llamacppEmbedding, configKeys(embedConfigBaseSchema)],
   [ModelType.llamacppDecision, configKeys(decisionConfigBaseSchema)],
   [ModelType.llamacppRerank, configKeys(rerankConfigBaseSchema)],
+  [ModelType.ggmlImageEmbedding, configKeys(imageEmbeddingConfigSchema)],
+  [ModelType.ggmlStereoDepth, configKeys(stereoDepthConfigSchema)],
+  [ModelType.ggmlObjectPose, configKeys(objectPoseConfigSchema)],
   [ModelType.nmtcppTranslation, configKeys(...nmtConfigBaseSchema.options)],
   [
     ModelType.ttsGgml,
@@ -253,7 +262,7 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
     .object({
       ...loadModelCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict(),
   z
@@ -277,6 +286,27 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
       modelSrc: modelSrcInputSchema.optional().describe(MODEL_SRC_DESCRIPTION),
       modelType: classificationModelTypeSchema,
       modelConfig: classificationConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlImageEmbedding),
+      modelConfig: imageEmbeddingConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlStereoDepth),
+      modelConfig: stereoDepthConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlObjectPose),
+      modelConfig: objectPoseConfigSchema.strict().optional()
     })
     .strict()
 ])
@@ -304,13 +334,16 @@ export const loadModelOptionsSchema = loadModelOptionsBaseSchema.transform((data
 // this into each transform so a new one is added in a single place, not copied
 // across every model type.
 function optionalRequestFields(data: {
+  modelSrc?: ModelSrcInput | undefined
   fallbackSrc?: string | undefined
   requireHttpChecksum?: boolean | undefined
   requireSecureTransport?: boolean | undefined
   modelFitPolicy?: ModelFitPolicy | undefined
   requestId?: string | undefined
 }) {
+  const sha256Checksum = modelInputChecksum(data.modelSrc)
   return {
+    ...(sha256Checksum !== undefined && { sha256Checksum }),
     ...(data.fallbackSrc !== undefined && { fallbackSrc: data.fallbackSrc }),
     ...(data.requireHttpChecksum !== undefined && {
       requireHttpChecksum: data.requireHttpChecksum
@@ -494,7 +527,7 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
     .object({
       ...loadModelRequestCommonFields,
       modelType: diffusionModelTypeSchema,
-      modelConfig: sdcppConfigSchema.strict().optional()
+      modelConfig: sdcppConfigSchema.strict().superRefine(refineSdcppPerformanceLimits).optional()
     })
     .strict()
     .transform((data) => ({
@@ -593,6 +626,57 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlImageEmbedding),
+      modelConfig: imageEmbeddingConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlImageEmbedding,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlStereoDepth),
+      modelConfig: stereoDepthConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlStereoDepth,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlObjectPose),
+      modelConfig: objectPoseConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlObjectPose,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
     }))
 ])
 
@@ -624,43 +708,42 @@ export const loadModelOptionsToRequestSchema = misplacedLoadModelConfigGuard.pip
   loadModelOptionsToRequestBaseSchema
 )
 
-const commonModelConfigSchema = z.object({
-  type: z.literal('loadModel'),
-  modelSrc: z.string().describe(MODEL_SRC_DESCRIPTION),
-  modelName: z.string().optional(),
-  withProgress: z.boolean().optional(),
-  seed: z.boolean().optional(),
-  fallbackSrc: z
-    .string()
-    .optional()
-    .describe(
-      'Alternate source — an HTTP URL or local file path — used to load a built-in registry model when it cannot be downloaded from the registry. The bytes are validated against the model checksum before use.'
-    ),
-  requireHttpChecksum: z
-    .boolean()
-    .optional()
-    .describe(
-      'Reject a Hugging Face HTTP download that exposes no usable SHA-256 instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
-    ),
-  requireSecureTransport: z
-    .boolean()
-    .optional()
-    .describe(
-      'Reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source on this call (loopback exempt); when unset, only Hugging Face transport is hardened. Overrides the engine config for this call; defaults to the config value (false).'
-    ),
-  modelFitPolicy: modelFitPolicySchema
-    .optional()
-    .describe(
-      "What the engine fitter's verdict does to this load: `log` reports it and loads anyway, `refuse` rejects a load the fitter projects will not fit, `off` skips the check. Overrides the engine config for this call; defaults to the config value (`log`)."
-    ),
-  requestId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Stable identifier for this in-flight load, generated by the client at call time. Optional on the wire so legacy clients keep working — the server falls back to a server-generated id when the field is missing. Exposed on the client-side decorated promise so callers can target this load with `cancel({ requestId })`.'
-    )
-})
+const commonModelConfigSchema = z
+  .strictObject({
+    type: z.literal('loadModel'),
+    modelSrc: z.string().describe(MODEL_SRC_DESCRIPTION),
+    modelName: z.string().optional(),
+    withProgress: z.boolean().optional(),
+    seed: z.boolean().optional(),
+    sha256Checksum: z
+      .string()
+      .optional()
+      .describe("The model descriptor's sha256Checksum, checked against the resolved file."),
+    fallbackSrc: z
+      .string()
+      .optional()
+      .describe(
+        'Alternate source — an HTTP URL or local file path — used to load a built-in registry model when it cannot be downloaded from the registry. The bytes are validated against the model checksum before use.'
+      ),
+    requireHttpChecksum: z
+      .boolean()
+      .optional()
+      .describe(
+        'Reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no sha256Checksum instead of downloading it unverified. Overrides the engine config for this call; defaults to the config value (false).'
+      ),
+    requireSecureTransport: z
+      .boolean()
+      .optional()
+      .describe(
+        'Reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source on this call (loopback exempt); when unset, only Hugging Face transport is hardened. Overrides the engine config for this call; defaults to the config value (false).'
+      ),
+    modelFitPolicy: modelFitPolicySchema
+      .optional()
+      .describe(
+        "What the engine fitter's verdict does to this load: `log` reports it and loads anyway, `refuse` rejects a load the fitter projects will not fit, `off` skips the check. Overrides the engine config for this call; defaults to the config value (`log`)."
+      )
+  })
+  .extend(trackedRequestSchema.shape)
 
 // Request schemas for each model type (use canonical types since transforms normalize)
 // Use base schemas (no defaults) for client-side validation.
@@ -745,7 +828,7 @@ export const loadOcrModelRequestSchema = commonModelConfigSchema
 export const loadDiffusionModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.sdcppGeneration),
-    modelConfig: sdcppConfigSchema.optional()
+    modelConfig: sdcppConfigSchema.superRefine(refineSdcppPerformanceLimits).optional()
   })
   .strict()
 
@@ -760,6 +843,27 @@ export const loadVlaModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.ggmlVla),
     modelConfig: vlaConfigSchema.optional()
+  })
+  .strict()
+
+export const loadImageEmbeddingModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlImageEmbedding),
+    modelConfig: imageEmbeddingConfigSchema.strict().optional()
+  })
+  .strict()
+
+export const loadStereoDepthModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlStereoDepth),
+    modelConfig: stereoDepthConfigSchema.strict().optional()
+  })
+  .strict()
+
+export const loadObjectPoseModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlObjectPose),
+    modelConfig: objectPoseConfigSchema.strict().optional()
   })
   .strict()
 
@@ -791,6 +895,9 @@ export const loadModelSrcRequestSchema = z
     loadEmbeddingsModelRequestSchema,
     loadDecisionModelRequestSchema,
     loadRerankModelRequestSchema,
+    loadImageEmbeddingModelRequestSchema,
+    loadStereoDepthModelRequestSchema,
+    loadObjectPoseModelRequestSchema,
     loadNmtModelRequestSchema,
     loadTtsModelRequestSchema,
     loadOcrModelRequestSchema,
@@ -965,7 +1072,13 @@ export type InferredConfig<S> = S extends {
                       ? z.input<typeof audioGenConfigSchema>
                       : S extends { engine: typeof ModelType.ggmlVla }
                         ? z.input<typeof vlaConfigSchema>
-                        : Record<string, unknown>
+                        : S extends { engine: typeof ModelType.ggmlImageEmbedding }
+                          ? z.input<typeof imageEmbeddingConfigSchema>
+                          : S extends { engine: typeof ModelType.ggmlStereoDepth }
+                            ? z.input<typeof stereoDepthConfigSchema>
+                            : S extends { engine: typeof ModelType.ggmlObjectPose }
+                              ? z.input<typeof objectPoseConfigSchema>
+                              : Record<string, unknown>
 
 /**
  * `loadModel` options for descriptors that preserve a literal `engine`.

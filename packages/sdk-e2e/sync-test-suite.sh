@@ -12,11 +12,32 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/../test-suite"
 dest="$here/node_modules/@qvac/test-suite"
+template="$dest/templates/mobile-consumer/package.json.template"
+
+# Reads or sets the mobile consumer's @qvac/inference override (the local pin).
+inference_pin() {
+  node -e '
+    const fs = require("node:fs")
+    const [file, spec] = process.argv.slice(1)
+    const json = JSON.parse(fs.readFileSync(file, "utf8"))
+    if (spec === undefined) {
+      process.stdout.write(json.overrides?.["@qvac/inference"] ?? "")
+    } else {
+      json.overrides = { ...json.overrides, "@qvac/inference": spec }
+      fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n")
+    }
+  ' "$template" "$@"
+}
+
+# The template copy below drops the pin, so keep it to restore afterwards.
+pin=""
+if [ -f "$template" ]; then pin="$(inference_pin)"; fi
 
 ( cd "$src" && npm run build >/dev/null )
-rm -rf "$dest/dist" "$dest/schema"
+rm -rf "$dest/dist" "$dest/schema" "$dest/templates"
 cp -R "$src/dist" "$dest/dist"
 cp -R "$src/schema" "$dest/schema"
+cp -R "$src/templates" "$dest/templates"
 cp "$src/package.json" "$dest/package.json"
 
 # The copy loses the executable bit, and `npx qvac-test` resolves through a
@@ -35,9 +56,10 @@ chmod +x "$dest/dist/cli/index.js"
 synced_consumers=0
 for consumer_dest in "$here"/build/consumers/*/node_modules/@qvac/test-suite; do
   [ -d "$consumer_dest" ] || continue
-  rm -rf "$consumer_dest/dist" "$consumer_dest/schema"
+  rm -rf "$consumer_dest/dist" "$consumer_dest/schema" "$consumer_dest/templates"
   cp -R "$src/dist" "$consumer_dest/dist"
   cp -R "$src/schema" "$consumer_dest/schema"
+  cp -R "$src/templates" "$consumer_dest/templates"
   cp "$src/package.json" "$consumer_dest/package.json"
   synced_consumers=$((synced_consumers + 1))
 done
@@ -45,4 +67,9 @@ done
 echo "synced @qvac/test-suite from $src"
 if [ "$synced_consumers" -gt 0 ]; then
   echo "  and $synced_consumers packaged consumer bundle(s)"
+fi
+
+if [ -n "$pin" ]; then
+  inference_pin "$pin"
+  echo "  kept the mobile @qvac/inference pin: $pin"
 fi

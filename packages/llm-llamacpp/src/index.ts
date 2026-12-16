@@ -12,7 +12,8 @@ import {
   type LlamaFitRequest,
   type LlamaFitResult,
   type LlamaFitStats,
-  type LlamaFitStatus
+  type LlamaFitStatus,
+  type LlamaFitUnknownReason
 } from "./fit";
 import type * as AddonModule from "./addon";
 
@@ -28,6 +29,8 @@ type InferQvacResponseOf<Output> = QvacResponse<Output>;
 type BatchPrompt = LlmLlamacpp.BatchPrompt;
 type BatchResponse = LlmLlamacpp.BatchResponse;
 type CalcTokensInput = LlmLlamacpp.CalcTokensInput;
+type TokenLogprobs = LlmLlamacpp.TokenLogprobs;
+type RunResponse = LlmLlamacpp.RunResponse;
 type FinetuneHandle = LlmLlamacpp.FinetuneHandle;
 type FinetuneOptions = LlmLlamacpp.FinetuneOptions;
 type FinetuneProgressStats = LlmLlamacpp.FinetuneProgressStats;
@@ -37,6 +40,7 @@ type LlmLlamacppArgs = LlmLlamacpp.LlmLlamacppArgs;
 type Message = LlmLlamacpp.Message;
 type RunOptions = LlmLlamacpp.RunOptions;
 type UserMediaMessage = LlmLlamacpp.UserMediaMessage;
+type UserTextMessage = LlmLlamacpp.UserTextMessage;
 
 /** `exclusiveRunQueue()` is published as `Promise<any>`; keep it generic here. */
 type RunExclusive = <T>(fn: () => Promise<T>) => Promise<T>;
@@ -46,6 +50,7 @@ interface NormalizedRunOptions {
   generationParams: GenerationParams | undefined;
   cacheKey: string | undefined;
   ephemeral: boolean;
+  baseCacheKey: string | undefined;
   rejectWhenBusy: boolean | undefined;
 }
 
@@ -61,6 +66,8 @@ interface JobSink {
   finetune?: boolean;
   updateOutput(data: unknown): void;
   updateStats(stats: unknown): void;
+  emit?(event: string, data: unknown): boolean;
+  logprobs?: unknown[];
   ended(result?: unknown): void;
   failed(error: Error): void;
 }
@@ -72,6 +79,7 @@ function normalizeRunOptions(runOptions: unknown): NormalizedRunOptions {
       generationParams: undefined,
       cacheKey: undefined,
       ephemeral: false,
+      baseCacheKey: undefined,
       rejectWhenBusy: undefined,
     };
   }
@@ -111,6 +119,10 @@ function normalizeRunOptions(runOptions: unknown): NormalizedRunOptions {
     throw new TypeError("ephemeral must be a boolean when provided");
   }
 
+  if (options.baseCacheKey !== undefined && typeof options.baseCacheKey !== "string") {
+    throw new TypeError("baseCacheKey must be a string when provided");
+  }
+
   if (options.rejectWhenBusy !== undefined && typeof options.rejectWhenBusy !== "boolean") {
     throw new TypeError("rejectWhenBusy must be a boolean when provided");
   }
@@ -120,9 +132,24 @@ function normalizeRunOptions(runOptions: unknown): NormalizedRunOptions {
     generationParams: normalizeGenerationParams(options.generationParams),
     cacheKey: options.cacheKey,
     ephemeral: options.ephemeral === true,
+    baseCacheKey: options.baseCacheKey,
     // Left undefined when unset so admission falls back to the instance default.
     rejectWhenBusy: options.rejectWhenBusy,
   };
+}
+
+// Malformed parts (null, non-objects) are not byte media: they pass through
+// untouched so the native validator rejects them with `InvalidInputFormat`.
+function isByteMediaPart(
+  part: unknown,
+): part is { type: "media"; content: Uint8Array } {
+  const candidate = part as { type?: unknown; content?: unknown } | null;
+  return (
+    candidate !== null &&
+    typeof candidate === "object" &&
+    candidate.type === "media" &&
+    candidate.content instanceof Uint8Array
+  );
 }
 
 function promptToAddonMessages(
@@ -133,9 +160,33 @@ function promptToAddonMessages(
     throw new TypeError("Prompt input must be Message[]");
   }
 
-  const { prefill, generationParams, cacheKey, ephemeral } = normalizeRunOptions(runOptions);
+  const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } =
+    normalizeRunOptions(runOptions);
 
-  const textMessages: Message[] = [];
+  if (generationParams?.continue_final_message === true) {
+    const turns = prompt.filter((message) => message?.type !== "function");
+    const last = turns.at(-1) as UserTextMessage | undefined;
+    if (last?.role !== "assistant") {
+      throw new TypeError(
+        "generationParams.continue_final_message requires the last message to be an assistant message",
+      );
+    }
+    // A native refusal would reset the resident KV state of a request without a cacheKey.
+    if (Array.isArray(last.tool_calls) && last.tool_calls.length > 0) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with tool_calls");
+    }
+    const hasText = Array.isArray(last.content)
+      ? last.content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text !== "")
+      : typeof last.content === "string" && last.content.length > 0;
+    if (!hasText) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with empty content");
+    }
+  }
+
+  // Only ever JSON-serialized into the addon's text message: a byte-buffer
+  // media part reaches the native side path-less, bound to the hoisted buffer
+  // by position, so the wire shape is wider than the public `Message` type.
+  const textMessages: unknown[] = [];
   const mediaItems: Uint8Array[] = [];
 
   for (const message of prompt) {
@@ -143,9 +194,28 @@ function promptToAddonMessages(
     if (media.role === "user" && media.type === "media" && media.content instanceof Uint8Array) {
       mediaItems.push(media.content);
       textMessages.push({ ...media, content: "" });
-    } else {
-      textMessages.push(message);
+      continue;
     }
+
+    // Ordered parts: hoist each media part's bytes next to the other media
+    // messages and leave a path-less part behind. The native side records the
+    // plan in marker order, so the bytes still bind to the right markers.
+    const text = message as UserTextMessage;
+    if (Array.isArray(text.content)) {
+      textMessages.push({
+        ...text,
+        content: text.content.map((part) => {
+          if (isByteMediaPart(part)) {
+            mediaItems.push(part.content);
+            return { type: "media" };
+          }
+          return part;
+        }),
+      });
+      continue;
+    }
+
+    textMessages.push(message);
   }
 
   const promptMessages: AddonModule.AddonRunJobMessage[] = [];
@@ -161,6 +231,7 @@ function promptToAddonMessages(
     generationParams,
     cacheKey,
     ephemeral,
+    baseCacheKey,
   });
 
   return promptMessages;
@@ -184,7 +255,14 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "tool_choice",
   "parallel_tool_calls",
   "reasoning_budget",
+  "reasoning_effort",
+  "continue_final_message",
+  "top_logprobs",
 ]);
+
+const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
@@ -245,6 +323,33 @@ function normalizeGenerationParams(
     throw new TypeError("generationParams.parallel_tool_calls must be a boolean when provided");
   }
 
+  if (
+    sanitized.reasoning_effort !== undefined &&
+    !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)
+  ) {
+    throw new TypeError(
+      `generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`,
+    );
+  }
+
+  if (
+    sanitized.continue_final_message !== undefined &&
+    typeof sanitized.continue_final_message !== "boolean"
+  ) {
+    throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+  }
+
+  if (
+    sanitized.top_logprobs !== undefined &&
+    (!Number.isInteger(sanitized.top_logprobs) ||
+      sanitized.top_logprobs < 1 ||
+      sanitized.top_logprobs > MAX_TOP_LOGPROBS)
+  ) {
+    throw new TypeError(
+      `generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`,
+    );
+  }
+
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
   const hasJsonSchema =
     sanitized.json_schema !== undefined &&
@@ -271,6 +376,14 @@ function normalizeGenerationParams(
     throw new TypeError(
       'generationParams.tool_choice "required" or a function name cannot be combined with ' +
         "generationParams.grammar or generationParams.json_schema",
+    );
+  }
+
+  // The grammar would constrain the continuation from its start, not from after the kept text.
+  if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+    throw new TypeError(
+      "generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+        'generationParams.json_schema or a tool_choice of "required" or a function name',
     );
   }
 
@@ -357,13 +470,26 @@ function normalizeFinetuneParams(opts: FinetuneOptions): FinetuneParamsPayload {
 }
 
 /**
- * Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole
- * entry for single-file models. Matches the C++ shard-expansion contract
- * in `GGUFShards::expandGGUFIntoShards`.
+ * Validates the single model path. For a sharded GGUF, pass only the first
+ * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
-function pickPrimaryGgufPath(files: string[]): string {
-  const SHARD_REGEX = /-\d+-of-\d+\.gguf$/;
-  return files.find((p) => SHARD_REGEX.test(p)) || files[0];
+function validateModelPath(files: string[]): string {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new TypeError("files.model must contain one absolute model path");
+  }
+  if (files.length !== 1) {
+    throw new TypeError(
+      "Weight streaming is no longer supported. Pass only one path in files.model; " +
+        "for a sharded model, pass only the first shard path. Do not pass a tensor-name file.",
+    );
+  }
+  if (typeof files[0] !== "string" || files[0].length === 0 || !path.isAbsolute(files[0])) {
+    throw new TypeError("files.model[0] must be an absolute path string; weight buffers are not supported");
+  }
+  if (files[0].endsWith(".tensors.txt")) {
+    throw new TypeError("Weight streaming is no longer supported. Pass the first GGUF shard path, not a tensor-name file.");
+  }
+  return files[0];
 }
 
 // Replace media Uint8Array contents with a small summary so the logger never
@@ -375,6 +501,17 @@ function sanitizePromptForLog(prompt: Message[]): unknown {
     if (media && media.type === "media" && media.content instanceof Uint8Array) {
       return { ...media, content: `[Uint8Array byteLength=${media.content.byteLength}]` };
     }
+    const text = msg as UserTextMessage;
+    if (Array.isArray(text?.content)) {
+      return {
+        ...text,
+        content: text.content.map((part) =>
+          isByteMediaPart(part)
+            ? { ...part, content: `[Uint8Array byteLength=${part.content.byteLength}]` }
+            : part,
+        ),
+      };
+    }
     return msg;
   });
 }
@@ -382,7 +519,7 @@ function sanitizePromptForLog(prompt: Message[]): unknown {
 // An interface rather than the class type, so private fields stay out of the
 // generated declarations.
 interface LlmLlamacpp {
-  /** The native addon, or `null` before `load()` and after `unload()`. Advanced/test access only. */
+  /** The engine interface, or `null` before `load()` and after `unload()`. Advanced/test access only. */
   addon: LlmLlamacpp.Addon | null;
   opts: { stats?: boolean };
   logger: QvacLogger;
@@ -400,7 +537,7 @@ interface LlmLlamacpp {
    * default for `parallel >= 2`). Use `response.cancel()` to cancel just
    * that call's job or batch group.
    */
-  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
   /**
@@ -408,7 +545,8 @@ interface LlmLlamacpp {
    * and queued, across all concurrent `run()` calls — plus any finetuning in
    * progress (its pause checkpoint is removed so the next `finetune()` starts
    * fresh). For cancelling a single request or batch group, use
-   * `response.cancel()` on that call's response instead.
+   * `response.cancel()` on that call's response instead. Resolves once the
+   * cancelled work has stopped, so a following `run()` is not refused as busy.
    */
   cancel(): Promise<void>;
   pause(): Promise<void>;
@@ -449,14 +587,14 @@ interface LlmLlamacpp {
 interface LlmLlamacppConstructor {
   new (args: LlmLlamacppArgs): LlmLlamacpp;
   readonly prototype: LlmLlamacpp;
-  /** Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole entry for single-file models. */
-  readonly pickPrimaryGgufPath: typeof pickPrimaryGgufPath;
+  /** Validates and returns the single absolute model path; split models require the first shard. */
+  readonly validateModelPath: typeof validateModelPath;
   readonly assessFit: typeof assessFitImpl;
 }
 
-/** LLM client wrapping the native LlamaInterface for inference, finetuning, and pause/resume. */
+/** LLM client wrapping LlamaInterface for inference, finetuning, and pause/resume. */
 const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
-  static readonly pickPrimaryGgufPath = pickPrimaryGgufPath;
+  static readonly validateModelPath = validateModelPath;
   static readonly assessFit = assessFitImpl;
   // Attached for tests; untyped because `typeof QvacResponse` is not nameable by consumers.
   static readonly QvacResponse = QvacResponse;
@@ -466,7 +604,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   logger: QvacLogger;
   state: { configLoaded: boolean };
 
-  private readonly _files: string[];
+  private readonly _modelPath: string;
   private readonly _projectionModelPath: string;
   private readonly _config: LlamaConfig | undefined;
   private readonly _finetuneJob: JobHandler;
@@ -475,20 +613,11 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   private readonly _rejectWhenBusy: boolean;
   private readonly _jobSinks: Map<number, JobSink>;
   private readonly _batchHandler: BatchHandler;
+  private readonly _pendingCleanup: Set<LlamaInterface>;
   private _checkpointSaveDir: string | null;
 
   constructor({ files, config, logger = null, opts = {} }: LlmLlamacppArgs) {
-    if (!files || !Array.isArray(files.model) || files.model.length === 0) {
-      throw new TypeError("files.model must be a non-empty array of absolute paths");
-    }
-    for (const [i, entry] of files.model.entries()) {
-      if (typeof entry !== "string" || entry.length === 0) {
-        throw new TypeError(`files.model[${i}] must be an absolute path string`);
-      }
-      if (!path.isAbsolute(entry)) {
-        throw new TypeError(`files.model[${i}] must be an absolute path (got: ${entry})`);
-      }
-    }
+    this._modelPath = validateModelPath(files?.model);
     if (files.projectionModel !== undefined) {
       if (typeof files.projectionModel !== "string" || files.projectionModel.length === 0) {
         throw new TypeError("files.projectionModel must be an absolute path string");
@@ -499,7 +628,6 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
         );
       }
     }
-    this._files = files.model;
     this._projectionModelPath = files.projectionModel || "";
     this._config = config;
     this.logger = new QvacLogger(logger as QvacLogger.LoggerInterface);
@@ -511,6 +639,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this._finetuneJob = createJobHandler({ cancel: () => this.addon?.cancel() });
     this._run = exclusiveRunQueue() as RunExclusive;
     this.addon = null;
+    this._pendingCleanup = new Set();
     this._checkpointSaveDir = null;
     // Concurrency is the caller's configured `parallel` (n_seq_max); values
     // >= 2 enable multi-job routing. Fixed for the model's lifetime, so it is
@@ -545,7 +674,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     /// Maps the native-assigned jobId → response for active concurrent requests.
     this._jobSinks = new Map();
     this._batchHandler = new BatchHandler({
-      parsePrompt: promptToAddonMessages,
+      parsePrompt: (prompt, runOptions) => {
+        // Own keys only, as a single run reads them.
+        if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
+          throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+        }
+        return promptToAddonMessages(prompt, runOptions);
+      },
       cancelHandler: (jobId: number | null) => this.addon?.cancelJob(jobId as number),
       runJob: (items) => (this.addon as LlamaInterface).runJob(items),
     });
@@ -562,9 +697,8 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
 
   private async _load(): Promise<void> {
     this.logger.info("Starting model load");
-    const primaryGgufPath = pickPrimaryGgufPath(this._files);
     const configurationParams = {
-      path: primaryGgufPath,
+      path: this._modelPath,
       projectionPath: this._projectionModelPath,
       config: { ...this._config } as Record<string, unknown>,
     };
@@ -573,42 +707,30 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
 
     try {
       this.addon = this._createAddon(configurationParams);
-      if (this._files.length > 1) {
-        await this._streamShards();
-      }
       this.logger.info("Activating addon");
       await this.addon.activate();
     } catch (loadError) {
       this.logger.error("Error during model load:", loadError);
       // Best-effort cleanup of the partially-initialized addon so a subsequent
       // load() does not leak a zombie native instance.
+      const partialAddon = this.addon;
       try {
-        await this.addon?.unload?.();
-      } catch {}
-      this.addon = null;
+        await partialAddon?.unload?.();
+      } catch {
+        if (partialAddon) this._pendingCleanup.add(partialAddon);
+      }
+      if (this.addon === partialAddon) this.addon = null;
       throw loadError;
     }
     this.logger.info("Model load completed successfully");
   }
 
-  private async _streamShards(): Promise<void> {
-    for (const filePath of this._files) {
-      const filename = path.basename(filePath);
-      const stream = fs.createReadStream(filePath) as AsyncIterable<Uint8Array>;
-      for await (const chunk of stream) {
-        await (this.addon as LlamaInterface).loadWeights({ filename, chunk, completed: false });
-      }
-      await (this.addon as LlamaInterface).loadWeights({ filename, chunk: null, completed: true });
-      this.logger.info(`Streamed weights for ${filename}`);
-    }
-  }
-
-  run(prompt: Message[], runOptions?: RunOptions): Promise<QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   run(
     prompt: Message[] | (Message[] | BatchPrompt)[],
     runOptions?: RunOptions,
-  ): Promise<QvacResponse | BatchResponse> {
+  ): Promise<RunResponse | BatchResponse> {
     if (BatchHandler.isBatchInput(prompt)) {
       if (runOptions !== undefined) {
         throw new TypeError("Batch run options must be set per BatchPrompt item");
@@ -684,7 +806,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   private async _runInternal(
     prompt: Message[],
     runOptions: RunOptions = {},
-  ): Promise<QvacResponse> {
+  ): Promise<RunResponse> {
     if (!this.addon) {
       throw new Error("Addon not initialized. Call load() first.");
     }
@@ -694,7 +816,8 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     // rejectWhenBusy gates only this fast-fail pre-check: true rejects the moment
     // the pool is full (never queues); false falls through to the scheduler's
     // nearly unbounded queue, so it's only refused (below) under a runaway backlog.
-    if ((rejectWhenBusy ?? this._rejectWhenBusy) && this._atCapacity()) {
+    const effectiveRejectWhenBusy = rejectWhenBusy ?? this._rejectWhenBusy;
+    if (effectiveRejectWhenBusy && this._atCapacity()) {
       throw runBusyError();
     }
 
@@ -702,16 +825,20 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     const promptMessages = promptToAddonMessages(prompt, runOptions);
 
     let jobId: number | null = null;
-    const response = new QvacResponse({
-      cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
-    });
+    // Cast like BatchResponse: the emitter types every event's payload as unknown.
+    const response = Object.assign(
+      new QvacResponse({
+        cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
+      }),
+      { logprobs: [] as TokenLogprobs[] },
+    ) as unknown as RunResponse;
 
     /// The native addon mints the jobId and hands it back here. Single-threaded
     /// JS guarantees this resolves before any tagged output callback runs, so
     /// registering the sink afterwards never races the first chunk.
     let admission: AddonModule.AddonRunJobResult;
     try {
-      admission = await this.addon.runJob(promptMessages);
+      admission = await this.addon.runJob(promptMessages, effectiveRejectWhenBusy);
     } catch (error) {
       response.failed(error as Error);
       throw error;
@@ -870,6 +997,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
       } else {
         this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
       }
+    } else if (eventType === "Logprobs") {
+      if (sink?.logprobs) {
+        sink.logprobs.push(data);
+        sink.emit?.("logprobs", data);
+      } else {
+        this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
+      }
     } else if (eventType === "FinetuneProgress") {
       const progress = data as { stats?: FinetuneProgressStats } | null;
       if (!ownsFinetune) {
@@ -924,7 +1058,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this._handleAddonOutputEvent(mapped.type, mapped.data, mapped.error, jobId);
   }
 
-  /** Instantiate the native addon with the given parameters. */
+  /** Instantiate the selected engine binding with the given parameters. */
   private _createAddon(
     configurationParams: AddonModule.AddonConfigurationParams,
   ): LlamaInterface {
@@ -946,13 +1080,14 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   /**
    * Cancel finetuning and remove the pause checkpoint so the next
    * `finetune()` call starts fresh instead of resuming. Also cancels
-   * any inference job in flight.
+   * any inference job in flight. Resolves once the cancelled work has
+   * stopped, so a following `run()` is not refused as busy.
    */
   async cancel(): Promise<void> {
     if (this.addon?.cancel) {
       await this.addon.cancel(0);
     }
-    this._clearPauseCheckpoints();
+    if (!this.addon?.clearsPauseCheckpoints) this._clearPauseCheckpoints();
   }
 
   private _clearPauseCheckpoints(): void {
@@ -1008,13 +1143,28 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
         // Native cleanup is unconditional: whatever settlement does, the
         // addon must be released and the instance left cleanly unloaded.
         this._jobSinks.clear();
-        if (this.addon) {
-          await this.addon.unload();
-          // Null the addon reference so post-unload `cancel()` / `run()` calls hit the
-          // `if (!this.addon)` guard instead of dereferencing a disposed native handle.
-          this.addon = null;
+        const currentAddon = this.addon;
+        const cleanup = new Set(this._pendingCleanup);
+        if (currentAddon) cleanup.add(currentAddon);
+        this._pendingCleanup.clear();
+        let cleanupError: Error | null = null;
+        try {
+          for (const addon of cleanup) {
+            try {
+              await addon.unload();
+            } catch (error) {
+              this._pendingCleanup.add(addon);
+              cleanupError ??= error instanceof Error ? error : new Error(String(error));
+            }
+          }
+        } finally {
+          // Reset JavaScript state even when native cleanup reports an error.
+          // A later load must create a new addon instead of reusing a disposed
+          // or partially destroyed handle.
+          if (this.addon === currentAddon) this.addon = null;
+          this.state.configLoaded = false;
         }
-        this.state.configLoaded = false;
+        if (cleanupError) throw cleanupError;
       }
     });
   }
@@ -1103,12 +1253,22 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     const params: AddonModule.AddonCalcTokensParams = {};
     if (text !== undefined) params.text = text;
     // Media bytes are dropped rather than serialized: the native side rejects
-    // any media message by its type.
+    // any media message or ordered media part by its type.
     if (history !== undefined) {
       params.history = JSON.stringify(
-        history.map((message) =>
-          (message as UserMediaMessage)?.type === "media" ? { ...message, content: "" } : message,
-        ),
+        history.map((message) => {
+          if ((message as UserMediaMessage)?.type === "media") return { ...message, content: "" };
+          const textMessage = message as UserTextMessage;
+          if (Array.isArray(textMessage?.content)) {
+            return {
+              ...message,
+              content: textMessage.content.map((part) =>
+                isByteMediaPart(part) ? { type: "media" } : part,
+              ),
+            };
+          }
+          return message;
+        }),
       );
     }
     if (tools !== undefined) params.tools = JSON.stringify(tools);
@@ -1129,8 +1289,8 @@ namespace LlmLlamacpp {
   export type AddonMediaMessage = AddonModule.AddonMediaMessage;
   export type AddonRunJobMessage = AddonModule.AddonRunJobMessage;
   /**
-   * Discriminated admission result: the native binding only sets `id` when the
-   * scheduler minted one, so a job id exists exactly when the job was accepted.
+   * Discriminated admission result: the binding only sets `id` when a job was
+   * accepted.
    */
   export type AdmissionResult = AddonModule.AdmissionResult;
   export type AddonRunJobResult = AddonModule.AddonRunJobResult;
@@ -1144,19 +1304,15 @@ namespace LlmLlamacpp {
   export type AddonBatchRunResult = AddonModule.AddonBatchRunResult;
 
   export interface Addon {
-    loadWeights(
-      data: { filename: string; chunk: Uint8Array | null; completed: boolean },
-      logger?: QvacLogger,
-    ): Promise<void>;
     activate(): Promise<void>;
-    /** Single-request admission: resolves the accepted flag plus the native-assigned job id. */
+    /** Single-request admission: resolves the accepted flag plus the binding-assigned job id. */
     runJob(data: AddonRunJobMessage[]): Promise<AddonRunJobResult>;
     /** Batch admission: resolves the accepted flag plus the assigned sequence ids. */
     runJob(data: AddonBatchRunItem[]): Promise<AddonBatchRunResult>;
     cancel(): Promise<void>;
-    /** Cancel a single job by its native-assigned id, leaving other concurrent jobs running. */
+    /** Cancel a single job by its binding-assigned id, leaving other jobs running. */
     cancelJob(id: number): Promise<void>;
-    /** Active jobs (in-flight + queued) per the native scheduler — the authoritative admission count. */
+    /** Active jobs (in-flight + queued) reported by the selected binding. */
     activeJobs(): number;
     /**
      * Requests occupying or waiting for a continuous-batching slot
@@ -1172,12 +1328,22 @@ namespace LlmLlamacpp {
   }
 
   export interface LlamaConfig {
+    /**
+     * Device class to run on: `'gpu'`, `'cpu'` or `'npu'`. `'npu'` selects the
+     * first NPU fabric lists, the AMD XDNA NPU on Linux x64, falls back to the
+     * GPU order and then the CPU when there is none, and
+     * cannot be combined with `backend`, `devices`, `split-mode`, `main-gpu`,
+     * `rpc-servers` or finetuning. Only the defaults `backend: 'auto'`,
+     * `devices: ''` and `split-mode: 'none'` are accepted with it. GPU
+     * selection never picks the NPU.
+     */
     device?: string;
     /**
      * Comma-separated GPU backend priority list, e.g. `'cuda,vulkan'`.
-     * Accepted names: cuda, vulkan, metal, opencl, plus
+     * Accepted names: cuda, vulkan, metal, opencl, webgpu, plus
      * `auto` for no preference. An unrecognised name is rejected; a recognised
      * one with no device present is skipped. Use `device: 'cpu'` to run on CPU.
+     * Use `device: 'npu'` for the AMD XDNA NPU.
      */
     backend?: string;
     gpu_layers?: NumericLike;
@@ -1307,9 +1473,24 @@ namespace LlmLlamacpp {
      * per device class: GPU on desktop/iOS and Android Adreno 800+; CPU on all other
      * Android GPUs (Arm Mali, Adreno <800, and GPUs whose Adreno tier can't be
      * detected) — the LLM layers still run on the GPU while the projector stays on
-     * CPU. Only honoured when a GPU backend is selected (ignored with a warning on CPU).
+     * CPU. On an NPU load it defaults to a GPU beside the NPU, else the CPU; `true`
+     * with no GPU runs it on the NPU. Only honoured when a GPU or NPU backend is
+     * selected (ignored with a warning on CPU).
      */
     "mmproj-use-gpu"?: string;
+    /**
+     * Run part of the vision encoder's FFN through a Core ML sidecar on
+     * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
+     * projectors, for images of 256 or more patches. `''`, `'true'`,
+     * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
+     * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+     * vision encoders and builds keep the normal FFN, with a warning. The
+     * compiled programs go to `coreml-ffn-cache`. Also accepted as
+     * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+     * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+     * supplying more than one spelling is an error.
+     */
+    "coreml-ffn-vision"?: string;
     /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
     openclCacheDir?: string;
     /**
@@ -1328,16 +1509,19 @@ namespace LlmLlamacpp {
      * single response active at a time, batching disabled).
      *
      * Cost: `parallel` is a real resource commitment, sized upfront so a busy
-     * server is ready to serve at full concurrency with no warm-up. It sizes
-     * the native scheduler's worker pool one-to-one — that many OS threads are
-     * created at load and held for the model's lifetime, idle or not — and the
-     * KV cache is split evenly across the slots (each gets `ctx_size /
-     * parallel` tokens). Size it to the concurrency you actually intend to
-     * serve, not to a generous upper bound.
+     * server is ready to serve at full concurrency with no warm-up. The KV
+     * cache is split evenly across the slots (each gets `ctx_size / parallel`
+     * tokens). Native builds create an eager `parallel`-sized admission worker
+     * pool and a scheduler worker; the no-thread browser build advances the
+     * scheduler cooperatively between event-loop turns. On MiniMax-M3,
+     * `parallel >= 2` turns sparse attention off; DeepSeek V4
+     * and long-RoPE models have known issues with it
+     * (docs/continuous-batching.md). Size it to the concurrency you actually
+     * intend to serve, not to a generous upper bound.
      *
      * Range `1..256`. The upper bound is the engine's own sequence limit
      * (`LLAMA_MAX_SEQ`): a larger value is rejected up front rather than
-     * spawning its whole thread pool and then failing the model load with a
+     * allocating an invalid slot layout and then failing the model load with a
      * generic error. `ctx_size / parallel` must also leave at least one token
      * per slot, so a `parallel` too large for the context is refused as an
      * `InvalidArgument` naming both knobs.
@@ -1407,28 +1591,49 @@ namespace LlmLlamacpp {
      */
     cache_ram_mib?: NumericLike;
     /**
+     * Whether a request on a decoder-only model may start from state another
+     * conversation left: the memory a request without a `cacheKey` keeps,
+     * another key's state in a sequence or the RAM tier, or a `cacheKey` file
+     * the model has used. `'true'` (default) shares it, as llama-server's
+     * prompt cache does. `'false'` keeps every request to its own key's state,
+     * for a model serving callers who must not learn through `cacheTokens` or
+     * timing whether another conversation shares their prompt: a request
+     * without a key starts cold and is reset afterwards, a new key starts cold,
+     * and `baseCacheKey` has no effect. Also accepted as
+     * `cache-share-across-keys`.
+     */
+    cache_share_across_keys?: "true" | "false" | "on" | "off" | "1" | "0";
+    /**
      * Speculative decoding, as llama-server's `--spec-type`. `'draft-mtp'`
      * drafts with the model's own multi-token-prediction (MTP / NextN) head,
      * or with the external MTP head given as `spec_draft_model`; the model or
      * the head must ship MTP layers (`blk.N.nextn.*`), or the load fails.
      * `'draft-dflash'` drafts with the DFlash model given as
-     * `spec_draft_model`. Either way the model verifies the draft, so the
-     * output keeps the distribution of plain decoding. `'none'` (default)
-     * decodes one token per step. Works on single prompts, multimodal
-     * prompts and continuous batching. Also accepted as `spec-type`.
+     * `spec_draft_model`, and `'draft-dspark'` with the DSpark model (a
+     * DFlash model with a Markov head) given as `spec_draft_model`. `'auto'`
+     * reads which of the three from the `spec_draft_model` header, as
+     * llama-server does for `-md` without `--spec-type`: a `dflash` model is
+     * DSpark with a Markov head and DFlash without, and MTP is detected only
+     * by the last block's `blk.N.nextn.eh_proj` tensor, so a Gemma 4
+     * assistant needs `'draft-mtp'` given explicitly. It fails the load for
+     * a model none of them fits. Either way the
+     * model verifies the draft, so the output keeps the distribution of plain
+     * decoding. `'none'` (default) decodes one token per step. Works on single
+     * prompts, multimodal prompts and continuous batching. Also accepted as
+     * `spec-type`.
      */
-    spec_type?: "none" | "draft-mtp" | "draft-dflash";
+    spec_type?: "none" | "draft-mtp" | "draft-dflash" | "draft-dspark" | "auto";
     /**
      * Absolute path of the draft model, as llama-server's
-     * `--spec-draft-model` (`-md`): the DFlash model, required by
-     * `spec_type: 'draft-dflash'`, or an external MTP head for
-     * `spec_type: 'draft-mtp'`. The draft model is placed like the model
-     * (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
+     * `--spec-draft-model` (`-md`): the DFlash or DSpark model, required by
+     * `spec_type: 'draft-dflash'` and `'draft-dspark'`, or an external MTP
+     * head for `spec_type: 'draft-mtp'`. The draft model is placed like the
+     * model (`device`, `gpu_layers`). Also accepted as `spec-draft-model`.
      */
     spec_draft_model?: string;
     /**
-     * Longest draft per step (default 3, maximum 64), as
-     * `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
+     * Longest draft per step (default 3, or 5 for `draft-dflash`; maximum 64),
+     * as `--spec-draft-n-max`. Requires `spec_type`. Also accepted as
      * `spec-draft-n-max`.
      */
     spec_draft_n_max?: NumericLike;
@@ -1439,15 +1644,42 @@ namespace LlmLlamacpp {
     spec_draft_n_min?: NumericLike;
     /**
      * Minimum draft-head probability for a token to extend the draft
-     * (default 0, between 0 and 1), as `--spec-draft-p-min`. Also accepted
-     * as `spec-draft-p-min`.
+     * (default 0, between 0 and 1), as `--spec-draft-p-min`. With
+     * `'draft-dspark'` it is the confidence head's threshold: the draft stops
+     * at the first token below it. With a DSpark model that has no confidence
+     * head, a value above 0 makes fabric refuse to draft, and the model
+     * decodes without speculation, as llama-server does. Also accepted as
+     * `spec-draft-p-min`.
      */
     spec_draft_p_min?: NumericLike;
+    /**
+     * Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, run by
+     * `'draft-dflash'` or `'auto'`): keep this many drafted tokens unless
+     * the full draft's expected accepted tokens pay for
+     * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
+     * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
+     * 64. Greedy drafts only. A nonzero value fails the load with
+     * `InvalidArgument` when the type, including the one `'auto'` detects,
+     * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+     * throws while initializing the speculative state, such as for a draft
+     * that is not a lattice drafter, where llama-server logs it and decodes
+     * without speculation. A model whose context cannot remove sequence
+     * tails still loads without speculation, with a warning. Also accepted
+     * as `spec-draft-n-short`.
+     */
+    spec_draft_n_short?: NumericLike;
+    /**
+     * The cost of a step that verifies the full draft relative to one that
+     * verifies `spec_draft_n_short` tokens (default 1, above 0), as
+     * `--spec-draft-long-cost`. Also accepted as `spec-draft-long-cost`.
+     */
+    spec_draft_long_cost?: NumericLike;
     [key: string]: string | number | boolean | string[] | undefined;
   }
 
   export interface LlmLlamacppArgs {
-    files: { model: string[]; projectionModel?: string };
+    /** One absolute model path, or only the first shard path. Weight buffers, multiple paths and tensor-name files are unsupported. */
+    files: { model: [string]; projectionModel?: string };
     config: LlamaConfig;
     logger?: QvacLogger | Console | null;
     /**
@@ -1459,10 +1691,31 @@ namespace LlmLlamacpp {
     opts?: { stats?: boolean; rejectWhenBusy?: boolean };
   }
 
+  /**
+   * One ordered piece of a message's `content`. Media parts keep their place in
+   * the turn: a single user message can interleave text and media, which a
+   * string `content` plus separate `type: "media"` messages cannot express
+   * without splitting the turn.
+   */
+  export type UserContentPart =
+    | { type: "text"; text: string }
+    | {
+        type: "media";
+        /**
+         * Either an absolute path to the media file (`string`) or its raw bytes
+         * (`Uint8Array`), the same two forms a `type: "media"` message accepts.
+         */
+        content: string | Uint8Array;
+      };
+
   export interface UserTextMessage {
     // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- the literals document the known roles; any string is accepted.
     role: "system" | "assistant" | "user" | "tool" | "session" | string;
-    content: string;
+    /**
+     * Plain text, or ordered text/media parts rendered as one turn. Media parts
+     * are only valid on user messages.
+     */
+    content: string | UserContentPart[];
     /**
      * An assistant turn's reasoning, separate from its answer in `content`, as
      * in OpenAI-compatible APIs. Optional: an answer sent back with its
@@ -1523,6 +1776,34 @@ namespace LlmLlamacpp {
     tools?: ChatFunctionDefinition[];
   }
 
+  /** One token and its log-probability (natural log). */
+  export interface TokenLogprob {
+    id: number;
+    /**
+     * The token's text, special tokens rendered. Each token is decoded on its
+     * own, so a character split across tokens arrives as U+FFFD; compare `id`
+     * when an exact match matters.
+     */
+    text: string;
+    logprob: number;
+  }
+
+  /**
+   * Emitted as `response.on("logprobs", cb)` for each sampled token when
+   * `generationParams.top_logprobs` is set, before any text that token adds,
+   * and kept in `response.logprobs`. Entries and output chunks do not match
+   * one to one: an end-of-generation token has an entry but no text, an
+   * incomplete UTF-8 character's text is held back until it completes, and a
+   * reasoning opener the template forces open is text with no entry.
+   * Computed from the raw logits (log-softmax over the whole vocabulary),
+   * before temperature, grammar or any other sampler.
+   */
+  export interface TokenLogprobs extends TokenLogprob {
+    type: "token_logprobs";
+    /** The `top_logprobs` most likely tokens, most likely first. */
+    topLogprobs: TokenLogprob[];
+  }
+
   export interface GenerationParams {
     temp?: number;
     top_p?: number;
@@ -1553,6 +1834,11 @@ namespace LlmLlamacpp {
      *
      * Accepts either a JSON Schema object literal or a pre-stringified
      * JSON Schema. Mutually exclusive with `grammar` — passing both throws.
+     *
+     * On Inkling the JSON comes inside the template's text block, as every
+     * other Inkling reply does: `<|message_model|><|content_text|>` JSON
+     * `<|end_message|>`, after a thinking block when reasoning is on. Strip
+     * that framing before `JSON.parse`; `@qvac/sdk` does it for you.
      */
     json_schema?: string | Record<string, unknown>;
     /**
@@ -1581,6 +1867,32 @@ namespace LlmLlamacpp {
      * value is restored afterwards.
      */
     reasoning_budget?: number;
+    /**
+     * Named effort for this request. The loaded chat template determines
+     * which levels are supported. Omit to use its default.
+     */
+    reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+    /**
+     * Leave the last message, which must be an assistant message, open and
+     * generate its continuation right after its `content`, like Hugging
+     * Face's `continue_final_message`. The output holds only the new text.
+     * Rejected on a message with `tool_calls`, with empty `content` (also
+     * once an inline reasoning block is moved out of it) or with a reasoning
+     * block it opens and does not close, when only the legacy (non-Jinja)
+     * renderer can render the conversation, together with `grammar`,
+     * `json_schema` or a `tool_choice` that demands a call, and under a
+     * grammar or JSON schema set at load.
+     * With reasoning on, the kept text follows a closed reasoning block, so
+     * the model does not reason before continuing.
+     */
+    continue_final_message?: boolean;
+    /**
+     * Report, for each generated token, the sampled token and this many most
+     * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+     * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+     * decoding or with backend sampling.
+     */
+    top_logprobs?: number;
   }
 
   export interface RunOptions {
@@ -1588,10 +1900,9 @@ namespace LlmLlamacpp {
      * Run prefill only (cache warming): the prompt is evaluated but no tokens
      * are generated. On a model loaded with `parallel >= 2` a prefill needs a
      * `cacheKey` (the warmed conversation stays in its slot for the next
-     * request on that key) — a keyless prefill warms context state that no
-     * concurrent job could reach and is rejected with `InvalidArgument`; run
-     * keyless prefills on a `parallel: 1` model. The same rule applies per
-     * batch item.
+     * request on that key) — a keyless prefill warms state no later request
+     * can count on and is rejected with `InvalidArgument`; run keyless
+     * prefills on a `parallel: 1` model. The same rule applies per batch item.
      */
     prefill?: boolean;
     generationParams?: GenerationParams;
@@ -1608,11 +1919,26 @@ namespace LlmLlamacpp {
      * otherwise be lost with turns the file lacks: when it is set aside for
      * another key, evicted from its batch slot or from the RAM tier, or the
      * model is reloaded or unloaded. With `ephemeral: true` each of those
-     * drops it instead, so its next request starts cold. It still loads an
-     * existing file, and an explicit `saveCache(cacheKey)` still writes it.
+     * drops it instead, so its next request finds no state of its own (it
+     * still reuses any prefix it shares with what the model holds, except on
+     * encoder-decoder models). It still loads an existing file, and an
+     * explicit `saveCache(cacheKey)` still writes it.
      * The flag belongs to the conversation's latest request.
      */
     ephemeral?: boolean;
+    /**
+     * A `cacheKey` file to start from when nothing in memory serves more of
+     * the prompt, such as a system prompt and tools primed with `prefill`.
+     * It is read, never written: the request's own state goes to its
+     * `cacheKey`. A file that is missing or shares no prefix with the prompt
+     * is skipped. Once named, the file stays a source for later requests on
+     * this model, as any `cacheKey` file it used does, until files named
+     * or picked as a prompt's closest match more recently push it out (the
+     * model keeps the 256 most recent, as far as 64 MiB of memory holds
+     * their prompt records). No effect with `cache_share_across_keys:
+     * 'false'`.
+     */
+    baseCacheKey?: string;
     /**
      * Admission policy when the worker pool is full. `true` rejects before
      * submitting with an `Error` carrying `code === 'RUN_BUSY'` — branch on the
@@ -1651,6 +1977,22 @@ namespace LlmLlamacpp {
   export interface BatchResult {
     id: string;
     output: string;
+  }
+
+  /** What a single `run()` resolves to. */
+  export interface RunResponse extends InferQvacResponse {
+    /**
+     * Every `"logprobs"` event of this run so far, in order, so they can be
+     * read after `await()`. Empty without `generationParams.top_logprobs`.
+     * Every entry is kept for the life of the response, listener or not:
+     * `top_logprobs` + 1 tokens per generated token.
+     */
+    logprobs: TokenLogprobs[];
+    on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+    on<E extends keyof BareEventMap, R>(
+      name: E,
+      fn: (...args: BareEventMap[E]) => R,
+    ): this;
   }
 
   export interface BatchResponse extends InferQvacResponse {
@@ -1702,7 +2044,7 @@ namespace LlmLlamacpp {
      * model-level — never per-job.
      */
     avgConcurrentSeq: number;
-    backendDevice: "cpu" | "gpu";
+    backendDevice: "cpu" | "gpu" | "npu";
     /**
      * Draft tokens proposed by speculative decoding, and how many of them
      * the model accepted (llama-server's `draft_n` / `draft_n_accepted`).
@@ -1852,13 +2194,14 @@ namespace LlmLlamacpp {
   export type FitStatus = LlamaFitStatus;
   export type FitDevice = LlamaFitDevice;
   export type FitStats = LlamaFitStats;
+  export type FitUnknownReason = LlamaFitUnknownReason;
 }
 
 export = LlmLlamacpp;
 
 // Runtime-redundant: ESM named imports need the top-level `module.exports.X =` form.
 /* eslint-disable @typescript-eslint/no-unsafe-member-access -- `module.exports` is untyped CommonJS surface. */
-module.exports.pickPrimaryGgufPath = pickPrimaryGgufPath;
+module.exports.validateModelPath = validateModelPath;
 module.exports.assessFit = assessFitImpl;
 module.exports.QvacResponse = QvacResponse;
 /* eslint-enable @typescript-eslint/no-unsafe-member-access */

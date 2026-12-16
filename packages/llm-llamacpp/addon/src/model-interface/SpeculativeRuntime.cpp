@@ -1,6 +1,7 @@
 #include "SpeculativeRuntime.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -8,8 +9,8 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
-#include <gguf.h>
 #include <inference-addon-cpp/Errors.hpp>
 
 #include "CacheLedger.hpp"
@@ -40,6 +41,27 @@ float parseProbability(const std::string& raw, const std::string& option) {
   return value;
 }
 
+float parsePositive(const std::string& raw, const std::string& option) {
+  char* end = nullptr;
+  const float value = raw.empty() ? NAN : std::strtof(raw.c_str(), &end);
+  if (end != raw.c_str() + raw.size() || !std::isfinite(value) ||
+      value <= 0.0F) {
+    throw std::invalid_argument(
+        option + " must be a number above 0, got: \"" + raw + "\"");
+  }
+  return value;
+}
+
+// The types `spec-draft-model` and the `spec-draft-*` options apply to.
+constexpr const char* SPEC_TYPES_WITH_DRAFT =
+    "\"draft-mtp\", \"draft-dflash\", \"draft-dspark\" or \"auto\"";
+
+// Only the DFlash family walks a lattice: fabric rejects n-short for the
+// other types when it initializes them.
+constexpr const char* N_SHORT_NEEDS_A_LATTICE_TYPE =
+    "spec-draft-n-short requires spec-type \"draft-dflash\" or \"auto\" with a "
+    "lattice draft (DFlash2, DSpine or LiliCorr)";
+
 bool hasType(
     const common_params_speculative& params, common_speculative_type type) {
   for (const auto candidate : params.types) {
@@ -50,17 +72,8 @@ bool hasType(
   return false;
 }
 
-// A positive u32 at `key`, or 0.
-int64_t readGgufU32(const gguf_context* ctx, const std::string& key) {
-  const int64_t id = gguf_find_key(ctx, key.c_str());
-  if (id < 0 || gguf_get_kv_type(ctx, id) != GGUF_TYPE_UINT32) {
-    return 0;
-  }
-  return gguf_get_val_u32(ctx, id);
-}
-
 // The speculative types the addon creates a draft context for: MTP, on the
-// target's layers or an external head, or a DFlash model.
+// target's layers or an external head, or a DFlash or DSpark model.
 bool hasDraftContext(const common_params_speculative& params) {
   return hasType(params, COMMON_SPECULATIVE_TYPE_DRAFT_MTP) || params.has_dft();
 }
@@ -93,34 +106,6 @@ bool allowsPositionGaps(const llama_model* model) {
 
 } // namespace
 
-GgufShape readGgufShape(const std::string& path) {
-  GgufShape shape;
-  gguf_init_params init = {};
-  init.no_alloc = true;
-  gguf_context* ctx = gguf_init_from_file(path.c_str(), init);
-  if (ctx == nullptr) {
-    return shape;
-  }
-  const int64_t arch = gguf_find_key(ctx, "general.architecture");
-  if (arch >= 0 && gguf_get_kv_type(ctx, arch) == GGUF_TYPE_STRING) {
-    const std::string prefix = gguf_get_val_str(ctx, arch);
-    shape.arch = prefix;
-    // As fabric's `n_embd_out()`: a Gemma 4 assistant carries the target's
-    // width in `embedding_length_out` and its own in `embedding_length`.
-    shape.width = readGgufU32(ctx, prefix + ".embedding_length_out");
-    if (shape.width == 0) {
-      shape.width = readGgufU32(ctx, prefix + ".embedding_length");
-    }
-    shape.mtpLayers = readGgufU32(ctx, prefix + ".nextn_predict_layers");
-  }
-  const int64_t tokens = gguf_find_key(ctx, "tokenizer.ggml.tokens");
-  if (tokens >= 0 && gguf_get_kv_type(ctx, tokens) == GGUF_TYPE_ARRAY) {
-    shape.vocab = static_cast<int64_t>(gguf_get_arr_n(ctx, tokens));
-  }
-  gguf_free(ctx);
-  return shape;
-}
-
 SpeculativeConfig
 parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
   SpeculativeConfig result;
@@ -130,21 +115,25 @@ parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
       result.type = COMMON_SPECULATIVE_TYPE_DRAFT_MTP;
     } else if (type->second == "draft-dflash") {
       result.type = COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH;
+    } else if (type->second == "draft-dspark") {
+      result.type = COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK;
+    } else if (type->second == "auto") {
+      result.autoDetect = true;
     } else if (type->second != "none") {
       throw std::invalid_argument(
           type->first +
-          " must be \"none\", \"draft-mtp\" or \"draft-dflash\", got: \"" +
+          " must be \"none\", \"draft-mtp\", \"draft-dflash\", "
+          "\"draft-dspark\" or \"auto\", got: \"" +
           type->second + "\"");
     }
   }
   if (const auto draftModel = takeConfigKey(
           config, SPEC_DRAFT_MODEL_KEY, SPEC_DRAFT_MODEL_KEY_DASHED)) {
-    // A DFlash model, or an external MTP head (llama-server's
+    // A DFlash or DSpark model, or an external MTP head (llama-server's
     // `--spec-type draft-mtp -md`).
     if (!result.enabled()) {
       throw std::invalid_argument(
-          draftModel->first +
-          " requires spec-type \"draft-mtp\" or \"draft-dflash\"");
+          draftModel->first + " requires spec-type " + SPEC_TYPES_WITH_DRAFT);
     }
     const std::string& path = draftModel->second;
     const auto isSeparator = [](char c) { return c == '/' || c == '\\'; };
@@ -158,10 +147,20 @@ parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
     }
     result.draftModelPath = path;
   }
-  if (result.type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH &&
-      result.draftModelPath.empty()) {
-    throw std::invalid_argument(
-        "spec-type \"draft-dflash\" requires spec-draft-model");
+  if (result.draftModelPath.empty()) {
+    if (result.type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+      throw std::invalid_argument(
+          "spec-type \"draft-dflash\" requires spec-draft-model");
+    }
+    if (result.type == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK) {
+      throw std::invalid_argument(
+          "spec-type \"draft-dspark\" requires spec-draft-model");
+    }
+    if (result.autoDetect) {
+      throw std::invalid_argument(
+          "spec-type \"auto\" requires spec-draft-model, whose header it "
+          "reads the type from");
+    }
   }
   const common_params_speculative_draft defaults;
   if (const auto nMax = takeConfigKey(
@@ -178,19 +177,44 @@ parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
           config, SPEC_DRAFT_P_MIN_KEY, SPEC_DRAFT_P_MIN_KEY_DASHED)) {
     result.draftPMin = parseProbability(pMin->second, pMin->first);
   }
-  const bool hasDraftOption = result.draftNMax.has_value() ||
-                              result.draftNMin.has_value() ||
-                              result.draftPMin.has_value();
+  if (const auto nShort = takeConfigKey(
+          config, SPEC_DRAFT_N_SHORT_KEY, SPEC_DRAFT_N_SHORT_KEY_DASHED)) {
+    result.draftNShort = static_cast<int32_t>(parseUnsignedInRange(
+        nShort->second, 0, MAX_SPEC_DRAFT_N_MAX, nShort->first));
+  }
+  if (const auto longCost = takeConfigKey(
+          config, SPEC_DRAFT_LONG_COST_KEY, SPEC_DRAFT_LONG_COST_KEY_DASHED)) {
+    result.draftLongCost = parsePositive(longCost->second, longCost->first);
+  }
+  const bool hasDraftOption =
+      result.draftNMax.has_value() || result.draftNMin.has_value() ||
+      result.draftPMin.has_value() || result.draftNShort.has_value() ||
+      result.draftLongCost.has_value();
   if (hasDraftOption && !result.enabled()) {
     throw std::invalid_argument(
-        "spec-draft-* options require spec-type \"draft-mtp\" or "
-        "\"draft-dflash\"");
+        std::string("spec-draft-* options require spec-type ") +
+        SPEC_TYPES_WITH_DRAFT);
   }
-  const int32_t nMax = result.draftNMax.value_or(defaults.n_max);
-  if (result.draftNMin.value_or(defaults.n_min) > nMax) {
+  // `auto` is checked once applySpeculativeConfig detects its type.
+  if (result.draftNShort.value_or(0) > 0 && !result.autoDetect &&
+      result.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
+  }
+  // A step cut to n-short drafts below n-min would be discarded.
+  if (result.draftNShort.value_or(0) > 0 &&
+      *result.draftNShort < result.draftNMin.value_or(defaults.n_min)) {
+    throw std::invalid_argument(
+        "spec-draft-n-short must be 0 or at least spec-draft-n-min (" +
+        std::to_string(result.draftNMin.value_or(defaults.n_min)) + ")");
+  }
+  // Without spec-draft-n-max the default depends on the type, which `auto`
+  // only knows once the draft model is read; applySpeculativeConfig checks
+  // n-min against it.
+  if (result.draftNMax.has_value() &&
+      result.draftNMin.value_or(defaults.n_min) > *result.draftNMax) {
     throw std::invalid_argument(
         "spec-draft-n-min must not exceed spec-draft-n-max (" +
-        std::to_string(nMax) + ")");
+        std::to_string(*result.draftNMax) + ")");
   }
   return result;
 }
@@ -207,36 +231,46 @@ void requireDraftModelFile(const SpeculativeConfig& config) {
   }
 }
 
-std::string mtpHeadMismatch(
-    int64_t headWidth, int64_t targetWidth, int64_t headVocab,
-    int64_t targetVocab) {
-  std::string reason;
-  if (headWidth > 0 && targetWidth > 0 && headWidth != targetWidth) {
-    reason = "hidden width " + std::to_string(headWidth) + ", the model's " +
-             std::to_string(targetWidth);
+common_speculative_type detectSpeculativeType(const std::string& path) {
+  // Fabric's own detection, which llama-server runs for -md without
+  // --spec-type; it reads the first file of a split model.
+  const auto types = common_speculative_types_from_gguf(path);
+  if (types.empty()) {
+    throw std::invalid_argument(
+        "spec-type \"auto\" detected no speculative type from '" + path +
+        "': it is neither a DFlash or DSpark model nor a model whose last "
+        "block has an MTP projection (blk.N.nextn.eh_proj); set spec-type "
+        "explicitly");
   }
-  if (headVocab > 0 && targetVocab > 0 && headVocab != targetVocab) {
-    reason += reason.empty() ? "" : "; ";
-    reason += std::to_string(headVocab) + " tokens, the model's " +
-              std::to_string(targetVocab);
-  }
-  return reason;
+  return types.front();
 }
 
 void applySpeculativeConfig(
-    const SpeculativeConfig& config, common_params& params) {
-  if (!config.enabled()) {
+    const SpeculativeConfig& requested, common_params& params) {
+  if (!requested.enabled()) {
     return;
+  }
+  SpeculativeConfig config = requested;
+  if (config.autoDetect) {
+    config.type = detectSpeculativeType(config.draftModelPath);
+    config.autoDetect = false;
+    QLOG_IF(
+        Priority::INFO,
+        string_format(
+            "[Speculative] spec-type \"auto\" detected \"%s\" from '%s'\n",
+            common_speculative_type_to_str(config.type).c_str(),
+            config.draftModelPath.c_str()));
+  }
+  // `auto` may detect draft-mtp; checked before params change, so assessFit
+  // rejects what the load would.
+  if (config.draftNShort.value_or(0) > 0 &&
+      config.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
   }
   params.speculative.types = {config.type};
   if (config.draftNMax.has_value()) {
     params.speculative.draft.n_max = *config.draftNMax;
-  }
-  if (config.draftNMin.has_value()) {
-    params.speculative.draft.n_min = *config.draftNMin;
-  }
-  if (config.draftPMin.has_value()) {
-    params.speculative.draft.p_min = *config.draftPMin;
+    params.speculative.draft.n_max_explicit = true;
   }
   if (!config.draftModelPath.empty()) {
     // llama-server's -md, with -ngld / -devd following the target model:
@@ -245,11 +279,39 @@ void applySpeculativeConfig(
     params.speculative.draft.n_gpu_layers = params.n_gpu_layers;
     params.speculative.draft.devices = params.devices;
   }
+  // As fabric's argument parser does once the types and the draft model path
+  // are final: draft-dflash drafts n_max_dflash tokens unless
+  // spec-draft-n-max is set or the draft has a Markov head (DSpark).
+  common_speculative_set_default_n_max(params.speculative);
+  if (config.draftNMin.has_value()) {
+    if (*config.draftNMin > params.speculative.draft.n_max) {
+      throw std::invalid_argument(
+          "spec-draft-n-min must not exceed spec-draft-n-max (" +
+          std::to_string(params.speculative.draft.n_max) + ")");
+    }
+    params.speculative.draft.n_min = *config.draftNMin;
+  }
+  if (config.draftPMin.has_value()) {
+    params.speculative.draft.p_min = *config.draftPMin;
+  }
+  if (config.draftNShort.has_value()) {
+    params.speculative.draft.n_short = *config.draftNShort;
+  }
+  if (config.draftLongCost.has_value()) {
+    params.speculative.draft.long_cost = *config.draftLongCost;
+  }
+  // As fabric's argument parser checks once n-min is final.
+  if (params.speculative.draft.n_short > 0 &&
+      params.speculative.draft.n_short < params.speculative.draft.n_min) {
+    throw std::invalid_argument(
+        "spec-draft-n-short must be 0 or at least spec-draft-n-min (" +
+        std::to_string(params.speculative.draft.n_min) + ")");
+  }
 
   // Every generating sequence feeds its sample plus its whole draft in one
   // step: the batch scheduler grants a sequence at most one ubatch and drops
-  // a draft that does not fit, and DFlash drafts every sequence in one batch
-  // of n_batch tokens, which fabric asserts on overflow.
+  // a draft that does not fit, and DFlash and DSpark draft every sequence in
+  // one batch of n_batch tokens, which fabric asserts on overflow.
   const int32_t perSeqTokens = std::min(
       std::min(params.n_ubatch, params.n_batch),
       params.n_batch / std::max<int32_t>(1, params.n_parallel));
@@ -305,7 +367,7 @@ SpeculativeFitModel::create(const common_params& params) {
   }
   model->cparams_.n_rs_seq = 0;
   model->extra_ = {
-      /*.path_model   =*/model->params_.model.path.c_str(),
+      /*.paths_model  =*/model->params_.model.get_paths(),
       /*.mparams      =*/&model->mparams_,
       /*.cparams      =*/&model->cparams_,
       // an MTP context runs on the target's weights, a draft model on its own
@@ -324,17 +386,19 @@ bool SpeculativeFitModel::addMemory(
   }
   std::vector<ggml_backend_dev_t> draftDevices;
   uint32_t nLayer = 0;
+  uint32_t nLayerSkip = 0;
   uint32_t nCtxTrain = 0;
   uint32_t nExpert = 0;
   common_device_memory_data_vec measured;
   try {
     measured = common_get_extra_device_memory_data(
         &extra_,
-        pathTarget,
+        {pathTarget},
         &mparamsTarget,
         &cparamsTarget,
         draftDevices,
         nLayer,
+        nLayerSkip,
         nCtxTrain,
         nExpert,
         GGML_LOG_LEVEL_INFO);
@@ -359,6 +423,8 @@ bool addDraftMemory(
                        const common_device_memory_data& from) {
     if (countWeights) {
       into.model += from.model;
+      into.model_copied += from.model_copied;
+      into.model_wrapped += from.model_wrapped;
     }
     into.context += from.context;
     into.compute += from.compute;
@@ -388,22 +454,6 @@ std::unique_ptr<SpeculativeRuntime> SpeculativeRuntime::create(
       hasType(params.speculative, COMMON_SPECULATIVE_TYPE_DRAFT_MTP);
   {
     common_params paramsDft = common_base_params_to_speculative(params);
-    // Checked from the head's header, before fabric loads it.
-    if (isMtp && params.speculative.has_dft()) {
-      const GgufShape head = readGgufShape(paramsDft.model.path);
-      const std::string mismatch = mtpHeadMismatch(
-          head.width,
-          llama_model_n_embd_out(modelTgt),
-          head.vocab,
-          llama_vocab_n_tokens(llama_model_get_vocab(modelTgt)));
-      if (!mismatch.empty()) {
-        throw qvac_errors::StatusError(
-            ADDON_ID,
-            toString(UnableToLoadModel),
-            "[Speculative] the MTP head '" + paramsDft.model.path +
-                "' does not match the model: " + mismatch + "\n");
-      }
-    }
     runtime->specInit_ =
         common_speculative_init_from_params(paramsDft, modelTgt, ctxTgt);
     if (params.speculative.has_dft() &&
@@ -457,6 +507,18 @@ std::unique_ptr<SpeculativeRuntime> SpeculativeRuntime::create(
     runtime->spec_.reset(common_speculative_init(
         params.speculative, static_cast<uint32_t>(params.n_parallel)));
   } catch (const std::exception& e) {
+    // fabric rejects spec-draft-n-short for a draft that is not a lattice
+    // drafter only here, once it knows the draft. With n-short set, any
+    // failure here fails the load: running without speculation would hide a
+    // misconfiguration.
+    if (params.speculative.draft.n_short > 0) {
+      disable();
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          qvac_errors::general_error::toString(
+              qvac_errors::general_error::InvalidArgument),
+          string_format("[Speculative] %s\n", e.what()));
+    }
     QLOG_IF(
         Priority::ERROR,
         string_format(
@@ -514,6 +576,70 @@ void SpeculativeRuntime::resetSequence(llama_seq_id seqId) const {
   common_speculative_set_state(spec_.get(), seqId, {});
 }
 
+namespace {
+
+// common_speculative_process() takes only a common_batch, while the addon
+// decodes llama_batch. Same conversion and defaults as fabric's former
+// common_batch_from_llama_batch(): seq 0, positions continue from memory, last
+// token is output.
+common_batch toCommonBatch(llama_context* ctx, const llama_batch& batch) {
+  common_batch res(ctx);
+
+  const bool hasToken = batch.token != nullptr;
+  const bool hasEmbd = batch.embd != nullptr;
+  const auto nEmbd =
+      static_cast<size_t>(llama_model_n_embd_inp(llama_get_model(ctx)));
+
+  llama_memory_t mem = llama_get_memory(ctx);
+  std::vector<llama_pos> posNext(llama_n_seq_max(ctx));
+  for (size_t s = 0; s < posNext.size(); ++s) {
+    posNext[s] =
+        llama_memory_seq_pos_max(mem, static_cast<llama_seq_id>(s)) + 1;
+  }
+
+  for (int32_t i = 0; i < batch.n_tokens; ++i) {
+    const int32_t nSeqIds = batch.n_seq_id != nullptr ? batch.n_seq_id[i] : 1;
+    const llama_seq_id seqId = batch.seq_id != nullptr ? batch.seq_id[i][0] : 0;
+
+    std::array<llama_pos, GGML_MROPE_SECTIONS> pos{};
+    if (batch.pos == nullptr) {
+      pos[0] = posNext[seqId]++;
+    } else if (hasToken) {
+      pos[0] = batch.pos[i];
+    } else {
+      // Embedding batch: section-major layout pos[j * n_tokens + i].
+      for (int32_t j = 0; j < res.n_pos; ++j) {
+        pos[j] = batch.pos[j * batch.n_tokens + i];
+      }
+    }
+
+    const bool output = batch.logits != nullptr ? batch.logits[i] != 0
+                                                : i == batch.n_tokens - 1;
+    const llama_embd embd = {
+        hasEmbd ? batch.embd + static_cast<size_t>(i) * nEmbd : nullptr,
+        1,
+        nEmbd};
+
+    int32_t idx = 0;
+    if (hasToken) {
+      idx = res.add(batch.token[i], pos[0], seqId, output);
+      if (hasEmbd) {
+        res.set_embd(idx, embd);
+      }
+    } else {
+      idx = res.add_embd(embd, pos.data(), seqId, output);
+    }
+
+    for (int32_t s = 1; s < nSeqIds; ++s) {
+      res.add_seq(idx, batch.seq_id[i][s]);
+    }
+  }
+
+  return res;
+}
+
+} // namespace
+
 bool SpeculativeRuntime::process(const llama_batch& batch) const {
   // llama-server mirrors every target memory edit onto the draft context
   // (`common_memory`). The addon edits the target sequence in many places
@@ -544,7 +670,7 @@ bool SpeculativeRuntime::process(const llama_batch& batch) const {
       }
     }
   }
-  return common_speculative_process(spec_.get(), batch);
+  return common_speculative_process(spec_.get(), toCommonBatch(ctxTgt_, batch));
 }
 
 DraftSequenceState captureDraftSequenceState(

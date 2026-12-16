@@ -2,7 +2,12 @@
 // `VlaModel` must resolve as both a value and a type; compiled with the SDK's
 // module settings. Type-checked only — never executed.
 
-import { VlaModel } from "../../index";
+import {
+  VlaModel,
+  preprocessMolmoAct2Image,
+  MOLMOACT2_IMAGE_SIZE,
+  MOLMOACT2_PATCH_SIZE,
+} from "../../index";
 import type {
   VlaHparams,
   VlaModelOptions,
@@ -73,6 +78,24 @@ async function exerciseRun(): Promise<VlaRunStats> {
   return result.stats;
 }
 void exerciseRun;
+
+// MolmoAct2 named exports and the Think surface.
+const molmoPatches: Float32Array = preprocessMolmoAct2Image(
+  new Uint8Array(3 * 4 * 4),
+  4,
+  4,
+);
+void molmoPatches;
+const molmoSide: number = MOLMOACT2_IMAGE_SIZE / MOLMOACT2_PATCH_SIZE;
+void molmoSide;
+const depthBins: Int32Array | null = model.lastDepthBins();
+void depthBins;
+const depthReasoning: boolean | undefined = hparams?.depthReasoning;
+void depthReasoning;
+function readDepthMs(stats: VlaRunStats): number {
+  return stats.depth_ms;
+}
+void readDepthMs;
 
 // Named value exports carried on the CommonJS export object.
 export {};

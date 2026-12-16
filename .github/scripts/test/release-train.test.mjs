@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   changelogSection,
   checkRelease,
@@ -8,6 +12,7 @@ import {
   linkedOutsideTrain,
   loadTrain,
   movedProjects,
+  outsideTrain,
   parseBranch,
   parseLsRemote,
   parseNpmView,
@@ -16,9 +21,12 @@ import {
   publishedElsewhere,
   rangeErrors,
   readRepoJson,
+  repackMismatches,
+  repoRoot,
   satisfies,
   shasumMismatches,
   stageManifest,
+  workspaceDirs,
   workspaceEntries,
 } from '../lib/release-train.mjs'
 
@@ -32,7 +40,7 @@ const NX_JSON = {
 }
 const CATALOG = {
   sdk: { groups: ['engine', 'agentstack'], anchorGroup: 'engine', githubRelease: { project: '@qvac/sdk', name: 'QVAC SDK' } },
-  cli: { groups: ['agentstack'], anchorProject: '@qvac/cli', fromNpm: ['packages/sdk'] },
+  cli: { groups: ['agentstack'], anchorProject: '@qvac/cli' },
 }
 const TRAIN = loadTrain('sdk', CATALOG, NX_JSON)
 const CLI_TRAIN = loadTrain('cli', CATALOG, NX_JSON)
@@ -71,18 +79,12 @@ test('rejects a train the config cannot release', () => {
     () => loadTrain('cli', { cli: { ...CATALOG.cli, anchorGroup: 'agentstack' } }, NX_JSON),
     /replaces anchorGroup/,
   )
-  assert.throws(
-    () => loadTrain('cli', { cli: { ...CATALOG.cli, fromNpm: ['packages/*'] } }, NX_JSON),
-    /fromNpm must list package directories/,
-  )
 })
 
 test('a train inside another, versioned by one project', () => {
   assert.deepEqual(CLI_TRAIN.projects, ['@qvac/cli'])
   assert.deepEqual(CLI_TRAIN.anchorProjects, ['@qvac/cli'])
-  assert.deepEqual(CLI_TRAIN.fromNpm, ['packages/sdk'])
   assert.deepEqual(TRAIN.anchorProjects, ['@qvac/inference', '@qvac/sdk'])
-  assert.deepEqual(TRAIN.fromNpm, [])
   assert.throws(
     () => loadTrain('sdk', { sdk: { ...CATALOG.sdk, githubRelease: { project: '@qvac/rag' } } }, NX_JSON),
     /@qvac\/rag is not in the train/,
@@ -91,9 +93,14 @@ test('a train inside another, versioned by one project', () => {
     () => loadTrain('sdk', { sdk: { ...CATALOG.sdk, checks: ['lint-everything'] } }, NX_JSON),
     /unknown checks lint-everything/,
   )
+  assert.deepEqual(loadTrain('sdk', { sdk: { ...CATALOG.sdk, checks: ['sdk-kotlin'] } }, NX_JSON).checks, ['sdk-kotlin'])
   assert.throws(
-    () => loadTrain('sdk', { sdk: { ...CATALOG.sdk, checks: ['package-checks'] } }, NX_JSON),
-    /package-checks needs packageChecks/,
+    () => loadTrain('cli', { cli: { ...CATALOG.cli, checks: ['sdk-kotlin'] } }, NX_JSON),
+    /sdk-kotlin needs the @qvac\/sdk GitHub release/,
+  )
+  assert.throws(
+    () => loadTrain('cli', { cli: { ...CATALOG.cli, checks: ['sdk-swift'] } }, NX_JSON),
+    /sdk-swift needs the @qvac\/sdk GitHub release/,
   )
 })
 
@@ -208,7 +215,7 @@ const WORKSPACE_YAML = `packages:
 linkWorkspacePackages: true
 `
 
-function checkCli (workspace, fromNpm = [{ dir: 'packages/sdk', name: '@qvac/sdk' }]) {
+function checkCli (workspace) {
   return checkRelease({
     branch: { train: 'cli', version: '0.16.0' },
     train: CLI_TRAIN,
@@ -217,20 +224,68 @@ function checkCli (workspace, fromNpm = [{ dir: 'packages/sdk', name: '@qvac/sdk
     changelogAt: () => '## [0.16.0]\n\n- notes\n',
     manifests: { '@qvac/cli': MANIFESTS['@qvac/cli'] },
     workspace,
-    fromNpm,
+    outside: [{ dir: 'packages/sdk', name: '@qvac/sdk' }],
   })
 }
 
-test('a train installs its fromNpm packages from npm only once they leave the workspace', () => {
+test('a train installs the packages outside it from npm only once they leave the workspace', () => {
   const [error] = checkCli(WORKSPACE_YAML)
   assert.match(error, /^packages\/sdk is in the pnpm workspace, but the 'cli' train installs @qvac\/sdk from npm/)
   assert.deepEqual(checkCli(excludeFromWorkspace(WORKSPACE_YAML, ['packages/sdk'])), [])
-  assert.deepEqual(checkCli(WORKSPACE_YAML, [{ dir: 'packages/cli', name: '@qvac/cli' }]), [
-    "@qvac/cli is in the 'cli' train, so it cannot come from npm",
+})
+
+const DIRS = { packages: ['inference', 'sdk', 'cli', 'rag', 'embed', 'lint-config', 'docs'], plugins: ['opencode'] }
+const PACKAGES = [
+  { dir: 'packages/inference', manifest: { name: '@qvac/inference', dependencies: { '@qvac/rag': '^0.9.0', zod: '^4.0.0' }, optionalDependencies: { '@qvac/embed': '^0.53.0' } } },
+  { dir: 'packages/sdk', manifest: { name: '@qvac/sdk', dependencies: { '@qvac/inference': '^0.22.0', '@qvac/rag': '^0.9.0' }, devDependencies: { '@qvac/lint-config': '^1.0.0' } } },
+  { dir: 'packages/cli', manifest: { name: '@qvac/cli', peerDependencies: { '@qvac/sdk': '^0.22.0' } } },
+  { dir: 'packages/rag', manifest: { name: '@qvac/rag' } },
+  { dir: 'packages/embed', manifest: { name: '@qvac/embed' } },
+  { dir: 'packages/lint-config', manifest: { name: '@qvac/lint-config' } },
+  { dir: 'packages/docs', manifest: null },
+]
+
+test('finds every workspace directory, the ones the workspace leaves out too', () => {
+  const yaml = 'packages:\n  - "packages/*"\n  - "!packages/rag"\n  - packages/registry/client\n  - "plugins/*"\n'
+  assert.deepEqual(workspaceDirs(yaml, (parent) => DIRS[parent] ?? []), [
+    ...DIRS.packages.map((dir) => `packages/${dir}`),
+    'packages/registry/client',
+    'plugins/opencode',
   ])
-  assert.deepEqual(checkCli(WORKSPACE_YAML, [{ dir: 'packages/gone', name: null }]), [
-    "packages/gone/package.json does not exist; fix fromNpm in the 'cli' train",
+  assert.throws(() => workspaceDirs('packages:\n  - "packages/**"\n', () => []), /"packages\/\*\*" is neither a directory nor <dir>\/\*/)
+})
+
+test('installs every workspace dependency outside the train from npm, development ones too', () => {
+  assert.deepEqual(outsideTrain(['@qvac/inference', '@qvac/sdk', '@qvac/cli'], PACKAGES), [
+    { name: '@qvac/embed', dir: 'packages/embed' },
+    { name: '@qvac/lint-config', dir: 'packages/lint-config' },
+    { name: '@qvac/rag', dir: 'packages/rag' },
   ])
+  assert.deepEqual(outsideTrain(['@qvac/cli'], PACKAGES), [{ name: '@qvac/sdk', dir: 'packages/sdk' }])
+})
+
+test('rejects a package name two directories share, and a train package the workspace lacks', () => {
+  assert.throws(
+    () => outsideTrain(['@qvac/cli'], [...PACKAGES, { dir: 'packages/rag-copy', manifest: { name: '@qvac/rag' } }]),
+    /@qvac\/rag is the name of both packages\/rag and packages\/rag-copy/,
+  )
+  assert.throws(() => outsideTrain(['@qvac/gone'], PACKAGES), /No workspace package is named @qvac\/gone/)
+})
+
+test('every train in the repo finds its packages and the ones it installs from npm', () => {
+  const catalog = readRepoJson('.github/release-trains.json')
+  const nxJson = readRepoJson('nx.json')
+  const workspace = readFileSync(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8')
+  const subdirs = (parent) => readdirSync(join(repoRoot, parent), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+  const packages = workspaceDirs(workspace, subdirs).map((dir) => {
+    const path = join(repoRoot, dir, 'package.json')
+    return { dir, manifest: existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null }
+  })
+  for (const name of Object.keys(catalog)) {
+    const outside = outsideTrain(loadTrain(name, catalog, nxJson).projects, packages)
+    assert.ok(outside.length > 0, `train '${name}'`)
+  }
 })
 
 test('leaves a package out of the workspace once, after the other entries', () => {
@@ -352,4 +407,53 @@ test('reports workspace links to packages outside the train, once each', () => {
   assert.deepEqual(linkedOutsideTrain(['@qvac/inference', '@qvac/sdk'], (name) => deps[name] ?? []), [
     { name: '@qvac/rag', dependents: ['@qvac/inference', '@qvac/sdk'] },
   ])
+})
+
+test('repackMismatches passes a package that packs to the built tarball', () => {
+  const projects = [{ name: '@qvac/sdk', version: '0.24.2' }]
+  assert.deepEqual(repackMismatches(projects, () => 'aaa', () => 'aaa'), [])
+})
+
+test('repackMismatches reports a package that packs to other bytes', () => {
+  const projects = [{ name: '@qvac/inference', version: '0.24.2' }, { name: '@qvac/sdk', version: '0.24.2' }]
+  const packed = { '@qvac/inference': 'aaa', '@qvac/sdk': 'bbb' }
+  assert.deepEqual(repackMismatches(projects, (project) => packed[project.name], () => 'aaa'), [
+    '@qvac/sdk@0.24.2 packs to sha1 bbb in this job; the built tarball has aaa',
+  ])
+})
+
+test('repackMismatches reports a package that cannot be packed, such as one with no dist', () => {
+  const projects = [{ name: '@qvac/sdk', version: '0.24.2' }]
+  const noDist = () => { throw new Error('packages/sdk/dist is empty; build it first') }
+  assert.deepEqual(repackMismatches(projects, noDist, () => 'aaa'), [
+    '@qvac/sdk@0.24.2: packages/sdk/dist is empty; build it first',
+  ])
+})
+
+// The checkout keeps no credentials, so the tag step must hand git the token
+// itself, and must not write it into the repository's config.
+test('the tag step gives git the job token without writing it to the config', (t) => {
+  const workflow = readFileSync(join(repoRoot, '.github/workflows/release-train.yml'), 'utf8')
+  const step = workflow.split('      - name: Tag\n')[1].split('\n\n')[0]
+  const run = step.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n')
+  const cwd = mkdtempSync(join(tmpdir(), 'qvac-train-tag-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const repo = join(cwd, 'repo')
+  const bin = join(cwd, 'bin')
+  assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0)
+  spawnSync('mkdir', [bin])
+  // Stands in for release-train.mjs: records the header git would send.
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\ngit config --get http.https://github.com/.extraheader > "$SEEN"\n')
+  chmodSync(join(bin, 'node'), 0o755)
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', run], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', MOVED: '[]', TOKEN: 'fake-token', SEEN: join(cwd, 'seen') },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:fake-token').toString('base64')}`
+  assert.equal(readFileSync(join(cwd, 'seen'), 'utf8').trim(), header)
+  const config = readFileSync(join(repo, '.git/config'), 'utf8')
+  assert.doesNotMatch(config, /extraheader|AUTHORIZATION/i)
+  assert.ok(!config.includes(Buffer.from('x-access-token:fake-token').toString('base64')))
 })

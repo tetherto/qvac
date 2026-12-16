@@ -1,3 +1,6 @@
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- bare-path uses CommonJS.
+import path = require("bare-path");
+
 export type NumericLike = `${number}`;
 
 export interface GGMLConfig {
@@ -22,7 +25,7 @@ export interface GGMLConfig {
   verbosity?: NumericLike;
   /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
   openclCacheDir?: string;
-  /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Alias: `image_max_tokens`. */
+  /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Either is capped to half of `batch_size` at load, leaving the other half for text. Alias: `image_max_tokens`. */
   "image-max-tokens"?: NumericLike;
   /** With `files.projectionModel`: smallest per-image token budget. Unset keeps the projector's default. Alias: `image_min_tokens`. */
   "image-min-tokens"?: NumericLike;
@@ -32,7 +35,7 @@ export interface GGMLConfig {
   "mmproj-use-gpu"?: "true" | "false" | "on" | "off" | "1" | "0";
   /** With `files.projectionModel`: largest image accepted, in megapixels, checked before decoding. Defaults to 50. Alias: `image_max_megapixels`. */
   "image-max-megapixels"?: NumericLike;
-  /** With `files.projectionModel`: longest audio accepted, in seconds, read from its headers before decoding. Defaults to 600. Alias: `audio_max_seconds`. */
+  /** With `files.projectionModel`: longest audio accepted, in seconds, checked against the decoder's length before the samples are allocated. Defaults to 600. Alias: `audio_max_seconds`. */
   "audio-max-seconds"?: NumericLike;
   [key: string]: string | number | boolean | string[] | undefined;
 }
@@ -40,11 +43,7 @@ export interface GGMLConfig {
 export interface AddonConfigurationParams {
   path: string;
   config: GGMLConfig;
-  /**
-   * Directory holding the ggml compute backend modules, overriding the ones
-   * @qvac/fabric ships. Empty (the default) lets fabric load its own, which
-   * it locates next to its runtime on every platform.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
    * Projection model (mmproj) that lets the model embed images and audio.
@@ -167,12 +166,6 @@ export function toBertJobInput(input: EmbedRunInput): BertJobInput {
   throw new TypeError("input must be a string, an array or { inputs: [...] }");
 }
 
-export interface LoadWeightsData {
-  filename: string;
-  chunk: Uint8Array | null;
-  completed: boolean;
-}
-
 export interface RuntimeStats {
   total_tokens: number;
   total_time_ms: number;
@@ -198,13 +191,11 @@ export interface BertBinding {
   ): object;
   activate(handle: unknown): Promise<void> | void;
   runJob(handle: unknown, input: BertJobInput): Promise<boolean>;
-  loadWeights(handle: unknown, data: LoadWeightsData): Promise<void>;
   cancel(handle: unknown): Promise<void>;
   destroyInstance(handle: unknown): void;
 }
 
 export interface Addon {
-  loadWeights(data: LoadWeightsData): Promise<void>;
   activate(): Promise<void>;
   runJob(input: BertJobInput): Promise<boolean>;
   cancel(): Promise<void>;
@@ -257,13 +248,26 @@ export function mapAddonEvent(
 }
 
 /**
- * Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole
- * entry for single-file models. Matches the C++ shard-expansion contract
- * in `GGUFShards::expandGGUFIntoShards`.
+ * Validates the single disk path. For a sharded GGUF, pass only the first
+ * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
-export function pickPrimaryGgufPath(files: string[]): string {
-  const SHARD_REGEX = /-\d+-of-\d+\.gguf$/;
-  return files.find((p) => SHARD_REGEX.test(p)) || files[0];
+export function validateModelPath(files: string[]): string {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new TypeError("files.model must contain one absolute disk path");
+  }
+  if (files.length !== 1) {
+    throw new TypeError(
+      "Weight streaming is no longer supported. Pass only one disk path in files.model; " +
+        "for a sharded model, pass only the first shard path. Do not pass a tensor-name file.",
+    );
+  }
+  if (typeof files[0] !== "string" || files[0].length === 0 || !path.isAbsolute(files[0])) {
+    throw new TypeError("files.model[0] must be an absolute disk path string; weight buffers are not supported");
+  }
+  if (files[0].endsWith(".tensors.txt")) {
+    throw new TypeError("Weight streaming is no longer supported. Pass the first GGUF shard path, not a tensor-name file.");
+  }
+  return files[0];
 }
 
 /** An interface between the Bare C++ addon and the JS runtime. */
@@ -300,10 +304,6 @@ export class BertInterface implements Addon {
    */
   async runJob(data: BertJobInput): Promise<boolean> {
     return this._binding.runJob(this._handle, data);
-  }
-
-  async loadWeights(data: LoadWeightsData): Promise<void> {
-    return this._binding.loadWeights(this._handle, data);
   }
 
   /** Activates the model to start processing the queue. */

@@ -1,4 +1,5 @@
-import { Reranker } from '@qvac/embed-llamacpp'
+import { Reranker, assessFit as embedAssessFit } from '@qvac/embed-llamacpp'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   definePlugin,
   defineHandler,
@@ -12,8 +13,9 @@ import {
 import { createStreamLogger, registerAddonLogger, getEngineLogger } from '@/logging/index'
 import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
-import { getModelShardFiles } from '@/utils/shard-utils'
+import { getFirstShardPath } from '@/utils/shard-utils'
 import { rerank } from './ops/rerank'
+import { rerankFitRequest } from './fit'
 import { transformRerankConfig } from './helpers'
 
 function createRerankModel(params: CreateModelParams): Reranker {
@@ -28,9 +30,8 @@ function createRerankModel(params: CreateModelParams): Reranker {
   }
   const logger = createStreamLogger(params.modelId, ModelType.llamacppRerank)
   registerAddonLogger(params.modelId, ModelType.llamacppRerank, logger)
-  // Reranker streams every shard, as LayaDecisions does.
   return new Reranker({
-    files: { model: getModelShardFiles(params.modelPath) },
+    files: { model: [getFirstShardPath(params.modelPath)] },
     config,
     logger
   })
@@ -42,6 +43,9 @@ export const rerankPlugin = definePlugin({
   addonPackage: ADDON_EMBEDDING,
   loadConfigSchema: rerankConfigSchema,
   createModel: (params) => ({ model: createRerankModel(params) }),
+  fitRequest: rerankFitRequest,
+  assessFit: embedAssessFit,
+  provides: [CAPABILITY_CONTRACTS.reranking],
   handlers: {
     rerank: defineHandler({
       requestSchema: rerankRequestSchema,

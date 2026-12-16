@@ -7,8 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.Base64
 import io.tether.qvac.sdk.QvacClient
-import io.tether.qvac.sdk.QvacAttachment
 import io.tether.qvac.sdk.QvacCompletionOptions
+import io.tether.qvac.sdk.QvacContentPart
 import io.tether.qvac.sdk.QvacDataInput
 import io.tether.qvac.sdk.QvacGenerationOptions
 import io.tether.qvac.sdk.QvacMessage
@@ -16,10 +16,6 @@ import io.tether.qvac.sdk.QvacProgressEvent
 import io.tether.qvac.sdk.completion
 import io.tether.qvac.sdk.generated.ModelConstant
 import io.tether.qvac.sdk.generated.Models
-import io.tether.qvac.sdk.generated.schema.LoadModelRequest
-import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequest
-import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestGgmlClassification
-import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestGgmlClassificationModelConfig
 import io.tether.qvac.sdk.embeddings
 import io.tether.qvac.sdk.loadModel
 import io.tether.qvac.sdk.models
@@ -120,7 +116,7 @@ class FeatureLabRunner(
     private suspend fun runOcr(progress: (String) -> Unit): String {
         val image = createOcrImage()
         return try {
-            withModel(Models.OCR_DOCTR, null, progress) { modelId ->
+            withModel(Models.OCR_DOCTR_RECOGNIZER, null, progress) { modelId ->
                 val text = client.vision.ocr(
                     modelId = modelId,
                     image = QvacDataInput.FilePath(image.absolutePath),
@@ -193,43 +189,21 @@ class FeatureLabRunner(
         }
 
     private suspend fun runClassification(progress: (String) -> Unit): String {
-        progress("loading bundled MobileNetV3")
-        val weights = copyAssetToCache(
-            "qvac/classification/mobilenetv3_3class_v3_fp16.gguf",
-            "qvac-feature-lab-mobilenetv3.gguf",
-        )
         val image = createVisionImage()
-        var modelId: String? = null
         return try {
-            val load = client.loadModel(
-                LoadModelRequest.LoadModelSrcRequest(
-                    LoadModelSrcRequest.GgmlClassification(
-                        LoadModelSrcRequestGgmlClassification(
-                            modelConfig = LoadModelSrcRequestGgmlClassificationModelConfig(
-                                modelPath = weights.absolutePath,
-                            ),
-                            modelSrc = "",
-                            seed = false,
-                            withProgress = false,
-                        ),
-                    ),
-                ),
-            )
-            check(load.success) { load.error ?: "Classification model failed to load" }
-            modelId = requireNotNull(load.modelId)
-            val encoded = Base64.encodeToString(image.readBytes(), Base64.NO_WRAP)
-            val results = client.vision.classify(
-                imageBase64 = encoded,
-                modelId = requireNotNull(modelId),
-                topK = 3,
-            )
-            check(results.isNotEmpty()) { "Classification returned no labels" }
-            val best = results.first()
-            "${best.label} · ${(best.confidence * 100).toInt()}%"
+            withModel(Models.MOBILENETV3_3CLASS_V3_FP16, null, progress) { modelId ->
+                val encoded = Base64.encodeToString(image.readBytes(), Base64.NO_WRAP)
+                val results = client.vision.classify(
+                    imageBase64 = encoded,
+                    modelId = modelId,
+                    topK = 3,
+                )
+                check(results.isNotEmpty()) { "Classification returned no labels" }
+                val best = results.first()
+                "${best.label} · ${(best.confidence * 100).toInt()}%"
+            }
         } finally {
             image.delete()
-            weights.delete()
-            modelId?.let { runCatching { client.models.unload(it, clearStorage = false) } }
         }
     }
 
@@ -242,10 +216,13 @@ class FeatureLabRunner(
         return client.completion.run(
             modelId = modelId,
             history = listOf(
-                QvacMessage.user(
-                    content = prompt,
-                    attachments = attachment?.let { listOf(QvacAttachment(it.absolutePath)) }.orEmpty(),
-                ),
+                if (attachment == null) {
+                    QvacMessage.user(prompt)
+                } else {
+                    QvacMessage.user(
+                        listOf(QvacContentPart.Media(attachment.absolutePath), QvacContentPart.Text(prompt)),
+                    )
+                },
             ),
             options = QvacCompletionOptions(
                 captureThinking = true,

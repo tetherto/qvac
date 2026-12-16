@@ -44,6 +44,8 @@ struct GenerationParams {
   // `json_schema_to_grammar()` and applied identically to `grammar`.
   // Mutually exclusive with `grammar` — the JS wrapper rejects requests
   // that set both. Mirrors the load-time `--json-schema` flag.
+  // On Inkling the schema goes to the template instead, and the JSON comes
+  // inside its text block; see `isInklingTemplate`.
   std::optional<std::string> json_schema;
   // Reasoning channel budget override. `-1` keeps reasoning unrestricted, `0`
   // disables it, and positive values cap the reasoning channel at that many
@@ -51,6 +53,7 @@ struct GenerationParams {
   // applied to `params_.reasoning_budget` for the duration of the request and
   // restored on completion.
   std::optional<int> reasoning_budget;
+  std::optional<std::string> reasoning_effort;
   // OpenAI-style tool choice for a request that carries tools: "auto"
   // (default), "none", "required", or the name of one declared function
   // (restricts the call to that function). Consumed at prompt render time,
@@ -59,6 +62,10 @@ struct GenerationParams {
   // Whether one response may carry more than one tool call. Render-time like
   // `tool_choice`, so also absent from `hasOverrides()`.
   std::optional<bool> parallel_tool_calls;
+  // Render-time: leave the trailing assistant message open and continue it.
+  std::optional<bool> continue_final_message;
+  // Per-token log-probabilities; not a sampler setting.
+  std::optional<int> top_logprobs;
 
   // Reports overrides that need `applyGenerationParamsToContext` (sampler /
   // common_params rebuild). `tool_choice` is excluded because it
@@ -74,7 +81,11 @@ struct GenerationParams {
 /// The render-time subset of a request's `GenerationParams`.
 inline RenderOverrides renderOverridesFrom(const GenerationParams& p) {
   return RenderOverrides{
-      .toolChoice = p.tool_choice, .parallelToolCalls = p.parallel_tool_calls};
+      .toolChoice = p.tool_choice,
+      .parallelToolCalls = p.parallel_tool_calls,
+      .reasoningEffort = p.reasoning_effort,
+      .jsonSchema = p.json_schema,
+      .continueFinalMessage = p.continue_final_message.value_or(false)};
 }
 
 struct CommonSamplerDeleter {
@@ -156,6 +167,8 @@ struct LlmModelContext {
 /// (de)serializer must persist and restore. Any driver implementing
 class LlmContext { // NOLINT(cppcoreguidelines-special-member-functions)
 public:
+  using CancelRequested = std::function<bool()>;
+
   LlmContext() = default;
   LlmContext(const LlmContext&) = delete;
   LlmContext& operator=(const LlmContext&) = delete;
@@ -186,7 +199,7 @@ public:
    */
   virtual EvalMessageResult evalMessage(
       const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-      bool prefill) = 0;
+      bool prefill, const CancelRequested& cancelRequested = {}) = 0;
 
   /**
    * The eval message with tools method. It evaluates the message with tools and
@@ -201,7 +214,7 @@ public:
   virtual EvalMessageResult evalMessageWithTools(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-      bool prefill) = 0;
+      bool prefill, const CancelRequested& cancelRequested = {}) = 0;
 
   struct GenerateResponseResult {
     bool ok = true;
@@ -253,6 +266,17 @@ public:
    * associated with this context.
    */
   virtual common_params& getParams() = 0;
+
+  /**
+   * Whether backend samplers were handed to the llama context when it was
+   * created, which keeps only a sampler's output instead of each step's raw
+   * logits. Read once at construction: `getParams().sampling.backend_sampling`
+   * is cleared in place by fabric's `common_sampler_init` while the samplers
+   * stay attached. Fabric can still decline a sampler (tensor split, or a chain
+   * it cannot offload), so this errs towards true. Meaningful on the context
+   * that owns the llama context; per-sequence drivers report false.
+   */
+  [[nodiscard]] virtual bool samplesOnBackend() const = 0;
 
   /**
    * Speculative decoding state shared by every sequence of this context;
@@ -311,6 +335,32 @@ public:
   /// existing behavior.
   virtual void setCacheReconciliationEnabled(bool enabled) { (void)enabled; }
 
+  /// See `SequenceDriver::sharesCacheAcrossKeys`.
+  [[nodiscard]] virtual bool sharesCacheAcrossKeys() const { return false; }
+
+  /// See `SequenceDriver::setSharesCacheAcrossKeys`.
+  virtual void setSharesCacheAcrossKeys(bool shares) { (void)shares; }
+
+  /// See `SequenceDriver::setCacheSourceProvider`.
+  virtual void setCacheSourceProvider(
+      qvac_lib_inference_addon_llama::cache::CacheSourceProvider provider) {
+    (void)provider;
+  }
+
+  /// Ends the per-request state like `resetState`, but keeps the sequence
+  /// memory and the ledger describing it, so the next request can reuse the
+  /// prefix it shares with them whatever its `cacheKey`. Contexts that do
+  /// not share their cache across keys reset fully.
+  virtual void resetStateKeepingMemory(bool resetStats) {
+    resetState(resetStats);
+  }
+
+  /// True while the memory holds another conversation's state that no
+  /// request has reconciled against its own prompt yet: a conversation set
+  /// aside in place or a donor just copied in. It belongs to no key, so it
+  /// must not be saved as the active key's.
+  [[nodiscard]] virtual bool holdsBorrowedState() const { return false; }
+
   /// Process-local checkpoint policy (count, byte budget, storage); see
   /// `cache::parseCheckpointPolicy`. Set once at model load.
   virtual void setCacheCheckpointPolicy(
@@ -349,6 +399,13 @@ public:
    */
   virtual void setRenderOverrides(RenderOverrides overrides) {
     (void)overrides;
+  }
+
+  /// Reports the top @p topK log-probabilities of each sampled token to
+  /// @p callback; 0 turns it off. Set and cleared like the render overrides.
+  virtual void setTokenLogprobs(int topK, TokenLogprobsCallback callback) {
+    (void)topK;
+    (void)callback;
   }
 
   /**

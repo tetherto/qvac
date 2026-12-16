@@ -1,10 +1,12 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include <ggml-opt.h>
 #include <llama.h>
@@ -48,6 +50,8 @@ class LlamaFinetuner {
 public:
   using ProgressCallback = std::function<void(
       const llama_finetuning_helpers::FinetuneProgressStats&)>;
+  using ControlCallback = std::function<void()>;
+  using CheckpointCallback = std::function<void(const std::filesystem::path&)>;
 
   explicit LlamaFinetuner(LlamaModel& model) : model_(model) {}
   ~LlamaFinetuner() = default;
@@ -60,7 +64,9 @@ public:
   std::string finetune(
       const qvac_lib_inference_addon_llama::LlamaFinetuningParams& params,
       FinetuneTerminalResult::Stats* outStats = nullptr,
-      ProgressCallback progressCallback = nullptr);
+      ProgressCallback progressCallback = nullptr,
+      ControlCallback controlCallback = nullptr,
+      CheckpointCallback checkpointCallback = nullptr);
 
   bool isFinetuneRunning() const;
   bool requestPause(bool savePauseCheckpoint = true);
@@ -75,6 +81,14 @@ public:
 
   /// Block until the training thread has completed the finetuning pause path.
   void waitUntilFinetuningPauseComplete();
+
+  /// Throws StatusError (InvalidArgument) when a finetune would target the NPU:
+  /// the load asked for `device: 'npu'`, even if it fell back to a GPU, or its
+  /// `devices` list names XDNA0, alone (`runtimeBackendDevice` 2) or in a
+  /// mixed split.
+  static void rejectNpuTarget(
+      const std::unordered_map<std::string, std::string>& config,
+      int64_t runtimeBackendDevice);
 
 private:
   // Unit tests reach the private checkpoint-state publication through this

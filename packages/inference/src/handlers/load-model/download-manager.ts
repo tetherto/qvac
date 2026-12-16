@@ -1,10 +1,16 @@
 import type { ModelProgressUpdate } from '@/schemas/index'
 import { AbortController, type AbortSignal } from 'bare-abort-controller'
-import { DownloadCancelledError, InferenceCancelledError } from '@/errors/index'
+import {
+  DeleteCacheFailedError,
+  DownloadCancelledError,
+  InferenceCancelledError,
+  ModelLoadFailedError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { getRequestRegistry } from '@/runtime/index'
 import type { DisposableScope } from '@/runtime/disposable-scope'
 import type { DownloadHooks } from '@/handlers/load-model/types'
+import { coremlBundleNameOf } from '@/utils/cache/layout'
 
 const logger = getEngineLogger()
 
@@ -29,6 +35,7 @@ export interface SubscriberRequestBinding {
   signal: AbortSignal
   scope: DisposableScope
   requestId: string
+  sessionId: string
 }
 
 export interface Subscriber {
@@ -40,6 +47,7 @@ export interface Subscriber {
   promise: Promise<string>
   /** Identity of the registry request this subscriber belongs to, if any. */
   requestId?: string | undefined
+  sessionId?: string | undefined
 }
 
 export interface Transfer {
@@ -47,7 +55,6 @@ export interface Transfer {
   abortController: AbortController
   subscribers: Map<string, Subscriber>
   lastProgress?: ModelProgressUpdate | undefined
-  downloadPromise?: Promise<string> | undefined
   clearCache: boolean
   cacheHit?: boolean
 }
@@ -66,11 +73,14 @@ export interface StartOrJoinResult {
 }
 
 const activeTransfers = new Map<string, Transfer>()
+// Every download until it settles, including a cancelled one a retry replaced.
+const runningDownloads = new Set<Promise<string>>()
+const deletingKeys = new Set<string>()
 let nextSubscriberId = 0
 
 function createSubscriber(
   onProgress?: (progress: ModelProgressUpdate) => void,
-  requestId?: string
+  request?: SubscriberRequestBinding
 ): Subscriber {
   let resolve!: (path: string) => void
   let reject!: (error: unknown) => void
@@ -86,7 +96,8 @@ function createSubscriber(
     resolve,
     reject,
     promise,
-    requestId
+    requestId: request?.requestId,
+    sessionId: request?.sessionId
   }
 }
 
@@ -205,10 +216,20 @@ export function startOrJoinDownload(
   onProgress?: (progress: ModelProgressUpdate) => void,
   request?: SubscriberRequestBinding
 ): StartOrJoinResult {
+  if (deletingKeys.has(getCacheResourceKey(downloadKey))) {
+    return {
+      promise: Promise.reject(
+        new ModelLoadFailedError(`The cache for ${downloadKey} is being deleted`)
+      ),
+      joined: false,
+      getCacheHit: () => undefined
+    }
+  }
+
   const existing = activeTransfers.get(downloadKey)
   if (existing && !existing.abortController.signal.aborted) {
     logger.info(`📥 Reusing existing download for: ${downloadKey}`)
-    const subscriber = createSubscriber(onProgress, request?.requestId)
+    const subscriber = createSubscriber(onProgress, request)
     existing.subscribers.set(subscriber.id, subscriber)
     if (request) {
       attachRequestBinding(existing, subscriber, request)
@@ -233,7 +254,7 @@ export function startOrJoinDownload(
     clearCache: false
   }
 
-  const initialSubscriber = createSubscriber(onProgress, request?.requestId)
+  const initialSubscriber = createSubscriber(onProgress, request)
   transfer.subscribers.set(initialSubscriber.id, initialSubscriber)
   activeTransfers.set(downloadKey, transfer)
   if (request) {
@@ -250,26 +271,26 @@ export function startOrJoinDownload(
       transfer.cacheHit = cacheHit
     }
   })
-  transfer.downloadPromise = downloadPromise
+  runningDownloads.add(downloadPromise)
+
+  // A finished transfer leaves the table before its subscribers hear the result, so a
+  // caller that starts again on that result never joins a transfer that is over.
+  const finish = (result: string | Error) => {
+    if (activeTransfers.get(downloadKey) === transfer) {
+      activeTransfers.delete(downloadKey)
+    }
+    for (const sub of transfer.subscribers.values()) {
+      settleSubscriber(sub, result)
+    }
+  }
 
   downloadPromise
     .then(
-      (path) => {
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, path)
-        }
-      },
-      (error) => {
-        const rejection = error instanceof Error ? error : new Error(String(error))
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, rejection)
-        }
-      }
+      (path) => finish(path),
+      (error) => finish(error instanceof Error ? error : new Error(String(error)))
     )
     .finally(() => {
-      if (activeTransfers.get(downloadKey) === transfer) {
-        activeTransfers.delete(downloadKey)
-      }
+      runningDownloads.delete(downloadPromise)
     })
 
   return {
@@ -309,16 +330,66 @@ export function startOrJoinDownload(
  * asks for clearCache, the partial file is deleted when the last
  * subscriber leaves.
  */
-export function markClearCacheForRequest(requestId: string): boolean {
+export function markClearCacheForRequest(requestId: string, sessionId: string): boolean {
   for (const transfer of activeTransfers.values()) {
     for (const sub of transfer.subscribers.values()) {
-      if (sub.requestId === requestId) {
+      if (sub.requestId === requestId && sub.sessionId === sessionId) {
         transfer.clearCache = true
         return true
       }
     }
   }
   return false
+}
+
+/**
+ * Runs `fn` while new downloads and loads writing `resourceKey` are refused, so
+ * a cache deletion cannot remove files another call is writing or loading.
+ */
+export async function withDownloadBlocked<T>(
+  resourceKeys: string[],
+  fn: () => Promise<T>
+): Promise<T> {
+  const busy = resourceKeys.find((key) => deletingKeys.has(key))
+  if (busy) {
+    throw new DeleteCacheFailedError(`The cache for ${busy} is already being deleted`)
+  }
+  for (const key of resourceKeys) deletingKeys.add(key)
+  try {
+    return await fn()
+  } finally {
+    for (const key of resourceKeys) deletingKeys.delete(key)
+  }
+}
+
+export function hasActiveTransfer(resourceKey: string): boolean {
+  for (const [downloadKey, transfer] of activeTransfers) {
+    if (getCacheResourceKey(downloadKey) !== resourceKey) continue
+    if (!transfer.abortController.signal.aborted) return true
+  }
+  return false
+}
+
+// The registry cache is laid out by path alone, so every source of a path
+// writes the same files.
+export function createRegistryCacheKey(registryPath: string): string {
+  return `registry-cache:${keyedRegistryPath(registryPath)}`
+}
+
+// A `.mlmodelc` bundle stages to the same files with or without a trailing
+// slash, so both spellings share one download, lock and deletion. On any other
+// path the slash is meaningful: `…/klein4b_512/` is a folder of Core ML chunk
+// bundles and `…/klein4b_512` a file of that name (see `coremlDirectoryOf`), so
+// the key keeps it, collapsed to one slash.
+function keyedRegistryPath(registryPath: string): string {
+  return coremlBundleNameOf(registryPath) !== undefined
+    ? registryPath.replace(/\/+$/, '')
+    : registryPath.replace(/\/+$/, '/')
+}
+
+function getCacheResourceKey(downloadKey: string): string {
+  const registry = /^registry:[^:]*:(.*)$/.exec(downloadKey)
+  return registry ? createRegistryCacheKey(registry[1]!) : downloadKey
 }
 
 export function cancelTransfer(downloadKey: string, clearCache = false): void {
@@ -333,6 +404,7 @@ export function cancelTransfer(downloadKey: string, clearCache = false): void {
     if (sub.requestId !== undefined) {
       registry.cancel({
         requestId: sub.requestId,
+        sessionId: sub.sessionId,
         reason: 'download-transfer-cancel'
       })
     } else {
@@ -355,6 +427,23 @@ export function cancelTransfer(downloadKey: string, clearCache = false): void {
   }
 }
 
+/**
+ * Detaches one request from the transfer of `downloadKey`. Other callers keep
+ * their share of it; the transfer stops once no subscriber is left.
+ */
+export function leaveTransfer(
+  downloadKey: string,
+  request: Pick<SubscriberRequestBinding, 'requestId' | 'sessionId'>
+): void {
+  const transfer = activeTransfers.get(downloadKey)
+  if (!transfer) return
+  for (const sub of Array.from(transfer.subscribers.values())) {
+    if (sub.requestId !== request.requestId || sub.sessionId !== request.sessionId) continue
+    settleSubscriber(sub, new InferenceCancelledError(request.requestId))
+    removeSubscriber(transfer, sub.id)
+  }
+}
+
 export function createHyperdriveDownloadKey(hyperdriveKey: string, modelFileName: string): string {
   return `${hyperdriveKey}:${modelFileName}`
 }
@@ -364,7 +453,7 @@ export function createHttpDownloadKey(url: string): string {
 }
 
 export function createRegistryDownloadKey(registrySource: string, registryPath: string): string {
-  return `registry:${registrySource}:${registryPath}`
+  return `registry:${registrySource}:${keyedRegistryPath(registryPath)}`
 }
 
 export function applyJoinedDownloadStats(
@@ -372,6 +461,7 @@ export function applyJoinedDownloadStats(
   hooks?: DownloadHooks
 ): Promise<string> {
   if (!result.joined) return result.promise
+  hooks?.onJoinedDownload?.()
 
   return result.promise.then((path) => {
     const cacheHit = result.getCacheHit()
@@ -404,9 +494,7 @@ export async function cleanupDownloads(): Promise<void> {
   isCleaningUp = true
 
   try {
-    const downloadPromises = Array.from(activeTransfers.values())
-      .filter((t) => t.downloadPromise !== undefined)
-      .map((t) => t.downloadPromise!.catch(() => {}))
+    const downloadPromises = Array.from(runningDownloads, (download) => download.catch(() => {}))
 
     cancelAllDownloads()
 
@@ -415,5 +503,7 @@ export async function cleanupDownloads(): Promise<void> {
     }
   } catch (error) {
     logger.error('❌ Error during download cleanup:', error)
+  } finally {
+    isCleaningUp = false
   }
 }

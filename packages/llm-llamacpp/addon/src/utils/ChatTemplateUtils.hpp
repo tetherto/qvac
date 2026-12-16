@@ -2,9 +2,12 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <inference-addon-cpp/Errors.hpp>
 
 #include "ReasoningUtils.hpp"
 #include "common/chat.h"
@@ -130,6 +133,25 @@ bool isMedPsyBasename(std::string_view basename);
 bool isGemma4Basename(std::string_view basename);
 
 /**
+ * @brief Whether the template is Inkling 1 or 2, so a per-request
+ * `json_schema` is handed to the render.
+ *
+ * Inkling writes every answer as `<|message_model|><|content_text|>` ...
+ * `<|end_message|>`. A bare JSON grammar active from the first generated
+ * token forces `{` before that opener, and the string fields fill with junk.
+ * fabric's Inkling handler builds the response-format grammar inside the text
+ * block, so the addon takes that grammar instead. With thinking off it admits
+ * no thinking block, since the templates ask for thinking whatever
+ * `enable_thinking` says.
+ *
+ * Matches the way fabric's `is_inkling_template` selects that handler. Every
+ * other template keeps the bare OUTPUT_FORMAT grammar: several of fabric's
+ * other response-format handlers change the reply's shape (a fenced block,
+ * a reasoning prefix), which would change what callers receive.
+ */
+[[nodiscard]] bool isInklingTemplate(const struct common_chat_templates* tmpls);
+
+/**
  * @brief Everything a chat-template render produces besides the prompt text.
  *
  * Filled in one place for every render path (Jinja success, tools-stripped
@@ -175,7 +197,54 @@ struct PromptRenderResult {
   /// reports no drop. Closing that residual needs the renderer to report what
   /// it consumed, which fabric does not currently expose.
   bool toolDefinitionsDropped = false;
+
+  /// True when the Jinja render was given the request's `json_schema`, so
+  /// `grammar` is the template's response-format grammar rather than a tool
+  /// grammar. `configureTemplateDerivedSampling` then installs it in place of
+  /// the bare OUTPUT_FORMAT grammar.
+  bool responseFormatRendered = false;
 };
+
+struct ReasoningEffortLevels {
+  std::vector<std::string> defaultLevels;
+  std::optional<std::vector<std::string>> toolUseLevels;
+};
+
+ReasoningEffortLevels loadReasoningEffortLevels(
+    const common_chat_templates* tmpls, const llama_model* model);
+
+void applyReasoningEffort(
+    const ReasoningEffortLevels& levels, common_chat_templates_inputs& inputs,
+    const std::optional<std::string>& effort);
+
+/// A `continue_final_message` refusal raised while rendering, before the KV
+/// state or the cache is touched, so a caller may keep that state.
+class ContinuationRefusal : public qvac_errors::StatusError {
+public:
+  using qvac_errors::StatusError::StatusError;
+};
+
+/// Refuses a `continue_final_message` request whose trailing message cannot be
+/// continued: not an assistant message, with `tool_calls`, with no text, on
+/// the legacy renderer, or, given the template's @p reasoningTags, with a
+/// reasoning block it opens and does not close.
+void requireContinuableMessage(
+    const std::vector<common_chat_msg>& messages, bool useJinja,
+    const std::optional<ReasoningTags>& reasoningTags = std::nullopt);
+
+/// Refuses a continuation under a grammar the model was loaded with: that
+/// grammar is never given the kept text, so it would restart at the first
+/// generated token.
+void requireNoLoadedOutputGrammar(const common_grammar& loaded);
+
+/// Has the render leave the trailing assistant message open after its
+/// content, as llama-server's assistant prefill does.
+void continueFinalMessage(common_chat_templates_inputs& inputs);
+
+/// Refuses a render made by `continueFinalMessage` that ends inside a
+/// reasoning block: the kept text would be replayed as the reply's start. The
+/// render-time backstop for `requireContinuableMessage`'s reasoning check.
+void requireClosedReasoning(const PromptRenderResult& rendered);
 
 /**
  * @brief Applies chat templates to generate a prompt, with fallback handling
@@ -204,7 +273,10 @@ PromptRenderResult getPrompt(
  * surrounding whitespace. Falls back to `selectReasoningTagsForModel` when the
  * template reports none, the order the reasoning detector uses. A template
  * that cannot render the probe falls back too. Harmony (gpt-oss) returns
- * `std::nullopt`: its answers are channels, which this split cannot cut.
+ * `std::nullopt`: its answers are channels, which this split cannot cut. So
+ * does a template whose close tag also ends the probe's user message, found
+ * after the user text and before the generation prompt (Inkling's
+ * `<|end_message|>`), since cutting at it would cut an answer.
  */
 std::optional<ReasoningTags> historyReasoningTags(
     const struct common_chat_templates* tmpls, const ::llama_model* model,
@@ -283,6 +355,27 @@ bool configureTemplateDerivedSampling(
     common_params& params, const Tokenizer& tokenize,
     const PromptRenderResult& rendered, bool toolsRequested,
     const std::optional<ReasoningTags>& fallbackReasoningTags);
+
+/**
+ * @brief The ids of a render's `preservedTokens`, keeping only strings that
+ * tokenize to a single id, as fabric's `common_sampling_add_preserved_tokens`
+ * does. Empty when @p tokenize is empty.
+ */
+[[nodiscard]] std::set<llama_token> preservedTokenIds(
+    const Tokenizer& tokenize, const std::vector<std::string>& texts);
+
+/**
+ * @brief Whether a generated token is rendered with its special-token text.
+ *
+ * As llama-server's `accept_special_token`: under @p special, or when the
+ * request's chat format preserves the token (@p preserved, from every render
+ * with or without tools), so the format's markers reach the caller. Unlike
+ * llama-server, a preserved end-of-generation token stays hidden: the addon
+ * has no chat parser to strip it from the text.
+ */
+[[nodiscard]] bool rendersTokenAsText(
+    bool special, const std::set<llama_token>& preserved,
+    const llama_vocab* vocab, llama_token token);
 
 /**
  * @brief The template-side view of a request's `tool_choice`.

@@ -51,6 +51,7 @@ public:
   using Output = std::vector<Transcript>;
   struct AnyInput {
     Input input;
+    bool includeSpeakerProbabilities = false;
   };
 
   explicit ParakeetModel(const ParakeetConfig& config);
@@ -85,6 +86,25 @@ public:
   std::string getName() const override;
   void cancel() const override;
   void warmup();
+
+#ifdef QVAC_ASR_GGML_TESTING
+  // Runs inside cancel() while it holds the open streaming session, just
+  // before cancelling it. Tests hold cancel() there to check that another
+  // thread cannot close and destroy the session meanwhile.
+  void setSessionCancelHookForTesting(std::function<void()> hook) {
+    sessionCancelHookForTesting_ = std::move(hook);
+  }
+  // Runs where process() calls the engine; a hook that throws stands in for
+  // an engine failure.
+  void setInferenceHookForTesting(std::function<void()> hook) {
+    inferenceHookForTesting_ = std::move(hook);
+  }
+  // Runs just before a framework-path streaming run finalizes its session;
+  // a hook that throws stands in for a failed tail-window decode.
+  void setStreamingFinalizeHookForTesting(std::function<void()> hook) {
+    streamingFinalizeHookForTesting_ = std::move(hook);
+  }
+#endif
 
   // ── Processing ─────────────────────────────────────────────────────────
   void process(const Input& input);
@@ -127,7 +147,11 @@ public:
   // getBackendInfo().
   const std::string& getEncoderBackend() const { return encoder_backend_; }
   int getEncoderOnCoreml() const { return encoder_on_coreml_; }
+  bool supportsCacheAwareStreaming() const {
+    return supports_cache_aware_streaming_;
+  }
   void recordTranscriptionResult(const pkt::EngineResult& result);
+  void recordDiarizationResult(const pkt::DiarizationResult& result);
   int getStreamingChunkMs() const {
     return resolveStreamingChunkMs(cfg_.modelType, cfg_.streamingChunkMs);
   }
@@ -382,6 +406,7 @@ private:
   // the 0/1 form for stats.
   std::string encoder_backend_ = "CPU";
   int encoder_on_coreml_ = 0;
+  bool supports_cache_aware_streaming_ = false;
 
   // ── Token / sentinel constants ─────────────────────────────────────────
   // The engine itself uses different vocab IDs internally; we surface only
@@ -391,14 +416,13 @@ private:
   static constexpr const char* ERR_AUDIO_SHORT = "[Audio too short]";
   static constexpr const char* ERR_MODEL_NOT_READY = "[Model not ready]";
   static constexpr const char* ERR_MODEL_NOT_LOADED = "[Model not loaded]";
-  static constexpr const char* ERR_INFERENCE = "[Inference error]";
   static constexpr const char* ERR_NO_SPEAKERS = "[No speakers detected]";
   static constexpr const char* ERR_JOB_CANCELLED = "Job cancelled";
 
   static bool isSentinel(const std::string& text) {
     return text == ERR_NO_SPEECH || text == ERR_AUDIO_SHORT ||
            text == ERR_MODEL_NOT_READY || text == ERR_MODEL_NOT_LOADED ||
-           text == ERR_INFERENCE || text == ERR_NO_SPEAKERS;
+           text == ERR_NO_SPEAKERS;
   }
 
   // ── Audio constants ────────────────────────────────────────────────────
@@ -408,14 +432,17 @@ private:
   static constexpr int HOP_LENGTH = 160;
   static constexpr float SAMPLE_RATE = 16000.0f;
 
+  void processInput(const Input& input, bool includeSpeakerProbabilities);
+
   // ── Sortformer head dispatch ───────────────────────────────────────────
   // Returns the "Speaker N: ..." text and fills segmentsOut with the same
   // segments in structured form.
   std::string runSortformerProcess(
-      const Input& input, std::vector<SpeakerSegment>& segmentsOut);
+      const Input& input, std::vector<SpeakerSegment>& segmentsOut,
+      std::optional<SpeakerProbabilities>* probabilities = nullptr);
 
   // ── ASR head dispatch ──────────────────────────────────────────────────
-  std::string runAsrProcess(const Input& input);
+  std::string runAsrProcess(const Input& input, Transcript* details = nullptr);
 
   // ── Streaming session helpers ──────────────────────────────────────────
   // LEGACY framework path (cfg_.streaming): opened in load(), driven by
@@ -431,6 +458,7 @@ private:
   void emitStreamingSegments(const std::vector<Transcript>& segments);
   void emitStreamingTranscript(const Transcript& segment);
   int64_t feedStreamingChunk(const Input& input);
+  void runStreamingFinalizeHookForTesting();
   void reopenStreamingSession();
 
   // Streaming-session callbacks fire mid-feed (and from a different thread
@@ -438,6 +466,8 @@ private:
   // flushed into output_ at the end of each process() call.
   std::mutex streaming_mutex_;
   std::vector<Transcript> pending_streaming_segments_;
+  // Guarded by streaming_mutex_.
+  size_t nextStreamingSegmentId_ = 0;
 
   VadEventCallback onVadEvent_;
   EndOfTurnCallback onEndOfTurn_;
@@ -466,9 +496,14 @@ private:
   int64_t melSpecMs_ = 0;
   int64_t encoderMs_ = 0;
   int64_t decoderMs_ = 0;
+  double segmentPlanMs_ = 0;
+  double assembleMs_ = 0;
   int64_t totalEncodedFrames_ = 0;
   int64_t jobEncoderCalls_ = 0;
   int64_t jobCoremlEncoderCalls_ = 0;
+  // Offline transcriptions only: diarization has no TDT decoder.
+  int64_t jobTranscriptionCalls_ = 0;
+  int64_t jobCoremlDecoderCalls_ = 0;
   // Sortformer streaming: 1 once the v2.1 AOSC speaker cache drove a
   // session, 0 for the v1 sliding window.
   int64_t aoscActive_ = 0;
@@ -478,6 +513,11 @@ private:
   mutable std::atomic_uint64_t nextGeneration_ = 1;
   mutable std::atomic_uint64_t activeGeneration_ = 0;
   mutable std::atomic_uint64_t cancelGeneration_ = 0;
+#ifdef QVAC_ASR_GGML_TESTING
+  std::function<void()> sessionCancelHookForTesting_;
+  std::function<void()> inferenceHookForTesting_;
+  std::function<void()> streamingFinalizeHookForTesting_;
+#endif
 };
 
 } // namespace qvac::asrggml::parakeet

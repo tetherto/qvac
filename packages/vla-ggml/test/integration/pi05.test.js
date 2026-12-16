@@ -22,7 +22,7 @@ const fs = require('bare-fs')
 const os = require('bare-os')
 const path = require('bare-path')
 const process = require('bare-process')
-const { VlaModel, preprocessImage, padState } = require('../..')
+const { VlaModel, preprocessImage, padState, ERR_CODES } = require('../..')
 
 // ── Performance reporter ────────────────────────────────────────────────
 // Same shape as addon.test.js (smolvla) — a per-process singleton that
@@ -691,6 +691,7 @@ async function _runPi05EndToEnd(t, ggufPath, inputs, backend, quant) {
   try {
     await model.load({ backend })
     t.ok(model.hparams, `[${tag}] hparams populated`)
+    t.is(model.hparams.architecture, 'pi05', `[${tag}] architecture`)
     t.is(model.hparams.chunkSize, 50, `[${tag}] chunk_size`)
     t.is(model.hparams.actionDim, 32, `[${tag}] action_dim`)
     t.is(model.hparams.tokenizerMaxLength, 200, `[${tag}] tokenizer_max_length`)
@@ -777,17 +778,20 @@ async function _runPi05EndToEnd(t, ggufPath, inputs, backend, quant) {
     // addon.test.js (which uses absolute max-abs < 0.6 on Vulkan).
     const isCpu = model.backendName.toLowerCase() === 'cpu'
     const cosBar = isCpu ? 0.999 : 0.99
-    // The most-aggressive quant on the CPU path lands ~0.053 rel_max on
-    // linux-x64 under GGML_BACKEND_DL (GGML_CPU_ALL_VARIANTS + repack kernels),
-    // but a single element of the 50×32 action chunk rounds differently across
-    // CPU ISAs — ~0.063 on arm64 (NEON) and ~0.067 on win32 (x86 repack) — so
-    // the tight bar only held on the architecture it was calibrated on. This is
-    // the same per-backend rounding spread the GPU bar already absorbs at 0.20;
-    // CPU is not pi05's primary route (GPU is) and cos still clears > 0.999
-    // everywhere, so the aggressive quant gets a cross-arch rel_max of 0.08 with
-    // cos as the real correctness gate. Every other quant keeps the 0.05 CPU bar.
+    // A single element of the 50×32 action chunk of the most-aggressive quant
+    // rounds differently across CPU ISAs, so rel_max on the CPU path gets a
+    // cross-arch bar with cos as the real correctness gate. CPU is not pi05's
+    // primary route (GPU is). Every other quant keeps the 0.05 CPU bar.
+    // Measured with qvac-fabric 12429.0.0: rel_max 0.095 / cos 0.99906 on
+    // linux-x64, 0.097 / 0.99908 on win32-x64 and 0.038 / 0.99960 on
+    // linux-arm64 (12032.2.0: 0.057 / 0.99940 on linux-x64, 0.063 on arm64).
+    // The x86 shift comes with upstream ggml 12ab597986 (#31854), which
+    // keeps F16 x F32 matmuls in F32 on CPU (new AVX/F16C dot and llamafile
+    // sgemm F16 x F32 kernels; arm64 takes a different path), plus
+    // 7f24aacde3 (#29810), F32 flash-attention V accumulation. 0.12 leaves
+    // headroom over the x86 values; the x86 cos margin is now ~0.00006.
     const isAggressive = /aggressive/i.test(quant)
-    const relBar = isCpu ? (isAggressive ? 0.08 : 0.05) : 0.2
+    const relBar = isCpu ? (isAggressive ? 0.12 : 0.05) : 0.2
     t.ok(cos > cosBar, `[${tag}] cos sim ${cos} > ${cosBar} (${isCpu ? 'CPU' : 'GPU-class'} bar)`)
     t.ok(rel < relBar, `[${tag}] rel max diff ${rel} < ${relBar}`)
 
@@ -1035,6 +1039,109 @@ test(
         hp.chunkSize * hp.actionDim,
         'follow-up run actions length matches chunk_size*action_dim'
       )
+    } finally {
+      await model.unload().catch(() => {})
+    }
+  }
+)
+
+// pi05 takes 1..numCameras images. A LIBERO fine-tune such as
+// lerobot/pi05_libero_finetuned_v044 has two real views plus an
+// `empty_camera_0` slot that openpi masks out of attention, so a caller
+// runs it by passing only the two real views. The 3-camera pi05_base fixture
+// stands in for that here: the first two cameras must run, 0 and
+// numCameras+1 must be rejected before any native call. When
+// PI05_TEST_ACTIONS_2CAM points at a safetensors file holding
+// `ode.actions_final` from the float32 PyTorch oracle with the third camera
+// masked (README-oracle.md), the two-camera actions are also checked for
+// parity. The two-camera ODE amplifies weight rounding, so the bar depends on
+// the GGUF: measured f16 0.9998, q_aggressive 0.991. 0.98 still catches a
+// wrong camera layout: two-camera vs three-camera actions are at 0.934.
+test(
+  'pi05 integration: accepts fewer images than numCameras (needs GGUF)',
+  { timeout: 1200000, skip: _skipMobilePi05 },
+  async (t) => {
+    if (_assetsState.state === 'SKIP') {
+      t.comment('skipping: ' + SKIP_REASON)
+      return
+    }
+    if (_assetsState.state === 'FAIL') {
+      t.fail(_assetsState.reason)
+      return
+    }
+
+    const inputs = await _loadTestInputs()
+    if (!inputs) {
+      t.fail('_loadTestInputs returned null despite asset state ' + _assetsState.state)
+      return
+    }
+
+    const model = new VlaModel({
+      files: { model: [path.resolve(inputs.ggufPath)] },
+      config: { verbosity: 1 }
+    })
+    try {
+      await model.load({ backend: 'cpu' })
+      const hp = model.hparams
+      t.is(hp.numCameras, 3, 'fixture GGUF has three cameras')
+
+      const mkInput = (images) => ({
+        images,
+        imgWidth: 224,
+        imgHeight: 224,
+        state: new Float32Array(0),
+        tokens: inputs.tokens,
+        mask: inputs.mask,
+        noise: inputs.noise
+      })
+
+      for (const [images, label] of [
+        [[], 'zero images'],
+        [[...inputs.images, inputs.images[0]], 'numCameras + 1 images']
+      ]) {
+        let rejectErr = null
+        try {
+          await model.run(mkInput(images))
+        } catch (e) {
+          rejectErr = e
+        }
+        t.is(
+          rejectErr && rejectErr.code,
+          ERR_CODES.INVALID_INPUT,
+          `run() rejects ${label} as INVALID_INPUT`
+        )
+      }
+
+      const twoCam = inputs.images.slice(0, 2)
+      const response = await model.run(mkInput(twoCam))
+      const { actions } = await response.await()
+      t.ok(actions instanceof Float32Array, 'two-camera run produced actions')
+      t.is(actions.length, hp.chunkSize * hp.actionDim, 'two-camera actions length')
+      let finite = true
+      for (let i = 0; i < actions.length; i++) {
+        if (!Number.isFinite(actions[i])) {
+          finite = false
+          break
+        }
+      }
+      t.ok(finite, 'two-camera actions are all finite')
+
+      const refPath = process.env.PI05_TEST_ACTIONS_2CAM
+      if (_assetsState.state === 'HAVE_DESKTOP' && refPath) {
+        const expected = loadSafetensors(refPath).get('ode.actions_final')
+        t.is(expected.length, actions.length, 'two-camera oracle length')
+        const cos = cosineSim(actions, expected)
+        t.comment(`two-camera cos vs PyTorch (third camera masked): ${cos.toFixed(6)}`)
+        const quant = _quantFromGgufPath(inputs.ggufPath)
+        const bar = quant === 'f16' || quant === 'f32' ? 0.999 : 0.98
+        t.ok(cos > bar, `two-camera cos ${cos.toFixed(6)} > ${bar} (${quant})`)
+      } else {
+        t.comment('PI05_TEST_ACTIONS_2CAM not set, two-camera parity not checked')
+      }
+
+      // The full three-camera input must still run after the shorter ones.
+      const full = await (await model.run(mkInput(inputs.images))).await()
+      t.is(full.actions.length, hp.chunkSize * hp.actionDim, 'three-camera run still works')
     } finally {
       await model.unload().catch(() => {})
     }

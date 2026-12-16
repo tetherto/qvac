@@ -1,6 +1,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -12,6 +13,7 @@
 
 #include "addon/StreamingSessionRegistry.hpp"
 #include "inference-addon-cpp/queue/OutputQueue.hpp"
+#include "model-interface/WhisperTypes.hpp"
 
 namespace qvac::asrggml::whisper {
 
@@ -48,6 +50,14 @@ public:
         static_cast<int>(K_VAD_RUN_INTERVAL_S * K_DEFAULT_SAMPLE_RATE);
     bool emitVadEvents = false;
     int endOfTurnSilenceMs = 0;
+
+    // Sample cap for a speech limit given in seconds. Multiplies before
+    // converting, so a fractional limit keeps its samples (0.5 s at 16 kHz
+    // is 8000 samples, not 0, which would drop every appended chunk).
+    // Throws std::invalid_argument for a limit that is not a finite positive
+    // number, is shorter than one sample, or exceeds what the sample
+    // counters hold.
+    static int maxSpeechSamples(double seconds, int sampleRate);
   };
 
   StreamingProcessor(
@@ -75,6 +85,57 @@ public:
            static_cast<double>(config_.sampleRate);
   }
   int sampleRate() const override { return config_.sampleRate; }
+
+  // Audio the session received but dropped under backpressure, as seen from
+  // one VAD slice: `atSample` samples into the slice, `lengthSamples` samples
+  // of audio are missing. Kept in samples so a gap on a timestamp boundary
+  // compares exactly; whisper's centisecond times are matched to it by
+  // rounding to the nearest sample.
+  struct SliceGap {
+    std::int64_t atSample;
+    std::int64_t lengthSamples;
+    int sampleRate;
+  };
+
+  // Where the samples of the processing buffer sit on the session clock.
+  // Backpressure drops the oldest pending audio, so audio drained after a
+  // drop follows a gap: buffer index i holds session sample
+  // `start + i + every gap recorded at or before i`.
+  struct BufferTimeline {
+    struct Gap {
+      std::int64_t index;
+      std::int64_t samples;
+    };
+
+    std::int64_t start = 0;
+    std::vector<Gap> gaps;
+
+    // The buffer was emptied; its next sample is `sessionSample`.
+    void restart(std::int64_t sessionSample);
+    // `samples` dropped samples precede buffer index `index`.
+    void addGap(std::int64_t index, std::int64_t samples);
+    // The session sample held at buffer index `index`.
+    std::int64_t sessionSample(std::int64_t index) const;
+    // The first `count` buffer samples were erased.
+    void trim(std::int64_t count);
+    // Gaps strictly inside buffer range (begin, end), relative to `begin`.
+    std::vector<SliceGap>
+    gapsWithin(std::int64_t begin, std::int64_t end, int sampleRate) const;
+  };
+
+  // Whisper times each VAD slice from the slice's own start and numbers its
+  // segments from 0. Moves one slice's transcripts onto the session
+  // timeline: adds `sliceOffsetS` (seconds from the session start to the
+  // slice) to segment and token times, plus the length of every gap in
+  // `gaps` that the time falls after, and renumbers segments from `nextId`,
+  // which it advances. Unknown (negative) times stay unknown. With
+  // `formatCaptions`, each segment's text then gets caption-mode timestamp
+  // tags from its session-clock times, so the embedded and structured
+  // timestamps agree.
+  static void rebaseSliceTranscripts(
+      std::vector<Transcript>& transcripts, double sliceOffsetS,
+      std::size_t& nextId, const std::vector<SliceGap>& gaps = {},
+      bool formatCaptions = false);
 
 private:
   void processLoop();
@@ -114,13 +175,18 @@ private:
 
   whisper_vad_context* vadCtx_ = nullptr;
   int bufferSizeAtLastVadRun_ = 0;
+  // Session samples received, including any dropped under backpressure.
   std::int64_t totalSamplesReceived_ = 0;
-  std::int64_t processBufferStartSample_ = 0;
+  // Samples dropped from pendingAudio_ since it was last drained.
+  std::int64_t pendingDroppedSamples_ = 0;
+  BufferTimeline timeline_;
   std::int64_t lastSpeechEndSample_ = 0;
   bool hasSeenSpeech_ = false;
   bool wasSpeaking_ = false;
   std::int64_t silenceStartSample_ = 0;
   bool endOfTurnEmitted_ = false;
+  // Next session-wide segment id; see rebaseSliceTranscripts().
+  std::size_t nextSegmentId_ = 0;
 
   std::thread thread_;
 };

@@ -13,6 +13,7 @@
 #include <parakeet/moss_transcribe.h>
 
 #include "inference-addon-cpp/Errors.hpp"
+#include "model-interface/ModuleBackendsDir.hpp"
 #include "model-interface/moss/MossTranscribeConfig.hpp"
 #include "model-interface/moss/MossTranscribeModel.hpp"
 
@@ -176,11 +177,12 @@ TEST(MossTranscribeEngineOptions, ZeroThreadsKeepsEngineDefault) {
       parakeet::moss::TranscribeOptions{}.n_threads);
 }
 
-TEST(MossTranscribeEngineOptions, BackendsDirIsResolved) {
+TEST(MossTranscribeEngineOptions, LegacyBackendsDirIsIgnored) {
   auto cfg = stubConfig();
   cfg.backendsDir = BACKENDS_ROOT;
   const auto options = MossTranscribeModel::toEngineOptions(cfg);
-  EXPECT_EQ(options.backends_dir.rfind(BACKENDS_ROOT, 0), 0u);
+  EXPECT_EQ(
+      options.backends_dir, qvac::asrggml::resolveBackendsDir("").string());
 }
 
 TEST(MossTranscribeRequestMapping, PromptHotwordsAndLimitAreForwarded) {
@@ -298,4 +300,19 @@ TEST(MossTranscribeRealGguf, TranscribesSpeechIntoLabelledSegments) {
   EXPECT_FALSE(transcripts.front().text.empty());
   EXPECT_GE(transcripts.front().speakerId, 0);
   EXPECT_LE(transcripts.front().start, transcripts.front().end);
+}
+
+TEST(
+    MossTranscribeDetailedOutput,
+    RetainsActualEncoderRouteIncludingMixedFallback) {
+  auto native = twoSpeakerResult();
+  for (const std::string backend : {"ggml", "coreml", "coreml-ane", "mixed"}) {
+    native.encoder_backend = backend;
+    const auto result = MossTranscribeModel::toTranscripts(native);
+    ASSERT_EQ(result.size(), native.segments.size());
+    for (const auto& segment : result) {
+      ASSERT_TRUE(segment.encoderBackend);
+      EXPECT_EQ(*segment.encoderBackend, backend);
+    }
+  }
 }

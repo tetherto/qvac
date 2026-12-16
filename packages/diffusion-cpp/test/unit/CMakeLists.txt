@@ -1,6 +1,7 @@
 # This file is included as a subdirectory from the main CMakeLists.txt
 # GTest is already found in the parent, but we can find it here too for clarity
 find_package(GTest CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 # ENABLE_COVERAGE option should be set in parent CMakeLists.txt
 # If not set, default to OFF
@@ -11,6 +12,7 @@ endif()
 add_executable(
   addon-test
   test_backend_selection.cpp
+  test_performance_profiles.cpp
   test_sd_ctx_handlers.cpp
   test_sd_model.cpp
   test_model_loading.cpp
@@ -30,6 +32,7 @@ add_executable(
   test_world_session.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/BackendLoader.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/BackendSelection.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/utils/PerformanceProfiles.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/EsrganUpscaler.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/ImageCodec.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/ImageUtils.cpp
@@ -73,9 +76,6 @@ target_compile_features(addon-test PRIVATE cxx_std_20)
 
 # Define test binary directory path for runtime use
 get_filename_component(TEST_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}" ABSOLUTE)
-# BackendLoader.cpp includes ModuleBackendsDir.hpp whenever ggml exports
-# GGML_BACKEND_DL (Linux and Android). That header requires the same module
-# name the addon target is built with; darwin and win32 leave the header out.
 target_compile_definitions(addon-test PRIVATE
   TEST_BINARY_DIR="${TEST_BINARY_DIR}"
   PROJECT_ROOT="${CMAKE_SOURCE_DIR}"
@@ -98,7 +98,8 @@ target_link_libraries(
   addon-test
   PRIVATE
     stable-diffusion::stable-diffusion
-    ggml::ggml
+    qvac-fabric::headers
+    ${qvac_fabric_target}_module
     GTest::gtest
     GTest::gtest_main
     GTest::gmock_main
@@ -111,17 +112,7 @@ if(NOT WIN32 AND NOT APPLE)
       -fsanitize=address
   )
 endif()
-# Copy ggml backend libraries next to the test executable
-if((ANDROID OR UNIX) AND NOT APPLE)
-  foreach(_backend ${GGML_AVAILABLE_BACKENDS})
-    add_custom_command(TARGET addon-test POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:ggml::${_backend}>
-        ${CMAKE_CURRENT_BINARY_DIR}
-      COMMENT "Copying ggml backend ${_backend} to test directory"
-    )
-  endforeach()
-endif()
+qvac_addon_stage_fabric_for_test(addon-test ${qvac_fabric_target})
 
 add_test(NAME SdModelTests COMMAND addon-test)
 set_tests_properties(SdModelTests PROPERTIES
@@ -131,3 +122,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_tests_properties(SdModelTests PROPERTIES
     ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_SOURCE_DIR}/test/unit/lsan-libdbus.supp")
 endif()
+
+add_executable(test-fabric-backend-loader
+  test_fabric_backend_loader.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/utils/BackendLoader.cpp)
+target_include_directories(test-fabric-backend-loader PRIVATE
+  ${CMAKE_SOURCE_DIR}/addon/src ${CMAKE_BINARY_DIR})
+target_link_libraries(test-fabric-backend-loader PRIVATE qvac-fabric::headers Threads::Threads)
+target_compile_features(test-fabric-backend-loader PRIVATE cxx_std_20)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(test-fabric-backend-loader PRIVATE -stdlib=libc++ -static-libstdc++)
+endif()
+target_compile_definitions(test-fabric-backend-loader PRIVATE QVAC_FABRIC_BUILD)
+add_test(NAME FabricBackendLoader COMMAND test-fabric-backend-loader)
+
+add_dependencies(addon-test test-fabric-backend-loader)

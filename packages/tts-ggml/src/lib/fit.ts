@@ -1,14 +1,18 @@
+import { validateBackendOption } from './fabricOptions'
+
 /**
  * Settings every voice takes, spelled as `createInstance` takes them. A fit
  * request is a load config plus the workload below, so the projection reads
  * the same keys and applies the same defaults as the load it describes.
  */
 interface TtsFitCommon {
+  backend?: string
   /** Layers to offload. Unset defers to `useGPU`. */
   nGpuLayers?: number
   /** All layers or none, when `nGpuLayers` is unset. */
   useGPU?: boolean
   vulkanDevice?: number
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   /** Free memory that must remain for the projection to count as fitting. Defaults to 256 MiB. */
   marginBytes?: number
@@ -30,6 +34,8 @@ export interface SupertonicFitRequest extends TtsFitCommon {
 export interface ParlerFitRequest extends TtsFitCommon {
   engineType: 'parler'
   parlerModelPath: string
+  /** Match the Parler decoder-sidecar load policy. */
+  coremlDecoder?: boolean
   descriptionTokens?: number
   promptTokens?: number
   /** 0 takes the checkpoint's default generation length. */
@@ -69,6 +75,8 @@ export interface CosyvoiceFitRequest extends TtsFitCommon {
 }
 
 export interface MossFitRequest extends TtsFitCommon {
+  nCtx?: number
+  maxNewTokens?: number
   engineType: 'moss'
   mossBackbonePath: string
   mossCodecDecoderPath: string
@@ -96,7 +104,24 @@ export interface MossSoundEffectFitRequest extends TtsFitCommon {
   threads?: number
 }
 
+export interface PocketFitRequest extends TtsFitCommon {
+  engineType: 'pocket'
+  pocketFlowModelPath: string
+  pocketMimiModelPath: string
+  pocketFrontendPath: string
+  pocketVoicePath?: string
+  referenceAudio?: string
+  text: string
+  threads?: number
+  nCtx?: number
+  maxTokens?: number
+  steps?: number
+  framesAfterEos?: number
+  memoryBudgetBytes?: number
+}
+
 export type TtsFitRequest =
+  | PocketFitRequest
   | SupertonicFitRequest
   | ParlerFitRequest
   | ChatterboxFitRequest
@@ -129,6 +154,16 @@ export interface TtsFitDevice {
 
 export type TtsFitStats = Record<string, never>
 
+/**
+ * Why a load is `unknown`: a compute path the engine's fitter does not model
+ * (Supertonic's CPU kernels), a Core ML stage with no memory estimate, or a
+ * failed measurement.
+ */
+export type TtsFitUnknownReason =
+  | 'compute-path-not-supported'
+  | 'coreml-memory-estimate-unavailable'
+  | 'measurement-failed'
+
 export interface TtsFitResult {
   status: TtsFitStatus
   /**
@@ -137,6 +172,8 @@ export interface TtsFitResult {
    */
   devices: TtsFitDevice[]
   stats: TtsFitStats
+  /** Set when `unknown`. */
+  reason?: TtsFitUnknownReason
 }
 
 interface FitBinding {
@@ -159,6 +196,7 @@ interface FitBinding {
  * addon.
  */
 export async function assessFit(request: TtsFitRequest): Promise<TtsFitResult> {
+  validateBackendOption(request.engineType, request.backend)
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- the native binding loads on first use.
   const binding = require('../binding.js') as FitBinding
 

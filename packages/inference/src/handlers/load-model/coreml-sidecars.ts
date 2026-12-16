@@ -1,128 +1,32 @@
 import type { QVACModelEntry, QVACRegistryClient } from '@qvac/registry-client'
 import type { RegistryItem } from '@/models/registry/models'
-import { models } from '@/models/registry/models'
 import { generateShortHash } from '@/utils/formatting'
-import { getModelsCacheDir } from '@/utils/cache/paths'
+import {
+  COREML_COMPONENTS,
+  coremlBundleComponents,
+  coremlOsSelection,
+  getCatalogCoremlSidecars,
+  getCoremlSetKeySource,
+  getCoremlSidecarSpec,
+  getSingleFileCacheName,
+  selectCoremlBundles,
+  type CoremlSidecarSpec
+} from '@/utils/cache/layout'
+import { getDarwinMajor } from '@/utils/darwin-version'
+import { getModelsCacheDir, hasFileOfSize } from '@/utils/cache/paths'
+import { SHA256_HEX } from '@/utils/checksum'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { modelInputToSrcSchema, registryUrlSchema } from '@/schemas/index'
 import { promises as fsPromises } from 'bare-fs'
 import { z } from 'zod'
 
-// Apple Core ML sidecars for registry GGUFs. A native addon runs a stage on a
-// compiled `.mlmodelc` bundle when one sits next to the GGUF and falls back to
-// ggml otherwise, so on macOS and iOS the bundle is downloaded with its GGUF
-// into one companion-set directory. The registry publishes a bundle as its
-// individual component files, none of which is a model constant of its own.
-// TranscribePsy's Core ML distribution goes further: its GGUF carries no
-// encoder weights, so that GGUF only loads with its bundles beside it.
-
-const COREML_COMPONENTS = [
-  'analytics/coremldata.bin',
-  'coremldata.bin',
-  'metadata.json',
-  'model.mil',
-  'weights/weight.bin'
-] as const
-
-type BundleSpec = { sourceName: string; targetSuffix: string }
-
-/**
- * A model family whose GGUFs the native addon pairs with compiled Core ML
- * bundles staged beside them. The addon finds a bundle by name next to the
- * GGUF, as `<modelStem><targetSuffix>.mlmodelc`.
- */
-type SidecarFamily = {
-  /** Registry source that publishes the family's GGUFs and bundles. */
-  source: 's3' | 'hf'
-  /**
-   * Registry directory holding the family's published `.mlmodelc` bundles.
-   * Omitted when the bundles sit in the GGUF's own directory, as the files of
-   * one Hugging Face repository revision do.
-   */
-  root?: string
-  /** Selects the family from a GGUF's registry path. */
-  pathPattern: RegExp
-  /** Captures the model stem (the filename without its quantization tier). */
-  stemPattern: RegExp
-  /** Bundles the pinned addon actually uses, keyed by model stem. */
-  bundlesByStem: Record<string, readonly BundleSpec[]>
-  /**
-   * Set when the family's GGUF carries no encoder and loads only with its
-   * bundles beside it: the model constant to load where the bundles cannot be
-   * staged, which is every platform but macOS and iOS.
-   */
-  withoutBundlesUse?: string
-}
-
-export type CoremlSidecarSpec = {
-  source: string
-  root: string
-  modelStem: string
-  bundles: readonly BundleSpec[]
-  withoutBundlesUse?: string
-}
-
-const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
-  {
-    // The pinned ASR addon supports these encoder sidecars. The other bundles
-    // in the registry (CTC, Indic CTC, Nemotron, and TDT 1.1B) must not be
-    // downloaded until the addon can actually use them.
-    source: 's3',
-    root: 'qvac_models_compiled/ggml/parakeet/2026-09-28/',
-    pathPattern: /\/ggml\/parakeet\//,
-    stemPattern: /^(.+)\.(?:f16|q4_0|q8_0)\.gguf$/,
-    bundlesByStem: {
-      'parakeet-tdt-0.6b-v3': [
-        { sourceName: 'parakeet-tdt-0.6b-v3-encoder', targetSuffix: '-encoder' }
-      ],
-      'parakeet-unified-en-0.6b': [
-        { sourceName: 'parakeet-unified-en-0.6b-encoder', targetSuffix: '-encoder' }
-      ],
-      'parakeet-eou-120m-v1': [
-        { sourceName: 'parakeet_realtime_eou_120m-v1-encoder', targetSuffix: '-encoder' }
-      ],
-      'diar_streaming_sortformer_4spk-v2.1': [
-        { sourceName: 'diar_streaming_sortformer_4spk-v2.1-encoder', targetSuffix: '-encoder' },
-        {
-          sourceName: 'diar_streaming_sortformer_4spk-v2.1-encoder-bypass-pre-encode',
-          targetSuffix: '-encoder-bypass-pre-encode'
-        }
-      ]
-    }
-  },
-  {
-    // TranscribePsy's Core ML distribution is published on Hugging Face as an
-    // encoder-less GGUF with its encoder and decoder bundles beside it; the ASR
-    // addon runs both stages on the Neural Engine. The full GGUF
-    // (`transcribepsy-250m-eu-sub.gguf`) has no sidecar and runs on ggml.
-    source: 'hf',
-    pathPattern: /^qvac\/TranscribePsy-250M-EU-sub-coreml\/resolve\//,
-    stemPattern: /^(transcribepsy-250m-eu-sub-coreml)\.gguf$/,
-    bundlesByStem: {
-      'transcribepsy-250m-eu-sub-coreml': [
-        { sourceName: 'transcribepsy-250m-eu-sub-coreml-encoder', targetSuffix: '-encoder' },
-        { sourceName: 'transcribepsy-250m-eu-sub-coreml-decoder', targetSuffix: '-decoder' }
-      ]
-    },
-    withoutBundlesUse: 'PARAKEET_TRANSCRIBEPSY_250M_Q8_0'
-  },
-  {
-    // The TTS addon runs the Audio8 codec's synthesis stack on this bundle when
-    // it sits beside the codec decoder GGUF. Every quantization tier shares the
-    // one bundle, which is why its name drops the tier.
-    source: 's3',
-    root: 'qvac_models_compiled/ggml/audio8/2026-09-30/',
-    pathPattern: /\/ggml\/audio-?8\//,
-    stemPattern: /^(.+)-(?:f16|f32|q8_0)\.gguf$/,
-    bundlesByStem: {
-      'audio8-codec-decoder': [{ sourceName: 'audio8-codec-decoder', targetSuffix: '' }]
-    }
-  }
-]
+// Family table and catalog lookups: utils/cache/layout.ts.
+export { getCoremlSidecarSpec, type CoremlSidecarSpec }
 
 type CompanionSet = NonNullable<RegistryItem['companionSet']>
+type BundleSpec = CoremlSidecarSpec['bundles'][number]
 const CACHE_METADATA_NAME = '.coreml-companions.json'
-const checksumSchema = z.string().regex(/^[a-f0-9]{64}$/i)
+const checksumSchema = z.string().regex(SHA256_HEX)
 const cachedFileSchema = z.object({
   key: z.string(),
   registryPath: z.string(),
@@ -139,35 +43,10 @@ const cachedFileSchema = z.object({
 const cachedSetSchema = z.object({
   setKey: z.string(),
   primaryKey: z.literal('modelPath'),
-  files: z.array(cachedFileSchema)
+  files: z.array(cachedFileSchema),
+  // The OS-dependent bundle choice the set was staged under; absent for ''.
+  osSelection: z.string().optional()
 })
-
-export function getCoremlSidecarSpec(
-  registryPath: string,
-  registrySource: string,
-  platform: string | undefined
-): CoremlSidecarSpec | undefined {
-  if (platform !== 'darwin' && platform !== 'ios') return undefined
-
-  const filename = registryPath.split('/').pop() || ''
-  for (const family of SIDECAR_FAMILIES) {
-    if (family.source !== registrySource || !family.pathPattern.test(registryPath)) continue
-    const modelStem = filename.match(family.stemPattern)?.[1]
-    const bundles = modelStem ? family.bundlesByStem[modelStem] : undefined
-    if (modelStem && bundles) {
-      return {
-        source: family.source,
-        root: family.root ?? registryPath.slice(0, registryPath.length - filename.length),
-        modelStem,
-        bundles,
-        ...(family.withoutBundlesUse !== undefined && {
-          withoutBundlesUse: family.withoutBundlesUse
-        })
-      }
-    }
-  }
-  return undefined
-}
 
 /**
  * For the encoder-less GGUF of a Core ML distribution, the model constant to
@@ -210,7 +89,7 @@ export function getRegistryModelPlatformRefusal(
 }
 
 export function getCoremlSetKey(model: RegistryItem, spec: CoremlSidecarSpec): string {
-  return generateShortHash(`${model.registrySource}:${model.registryPath}:coreml:${spec.root}`)
+  return generateShortHash(getCoremlSetKeySource(model, spec))
 }
 
 function getCachedSetMetadataPath(
@@ -274,16 +153,29 @@ function isValidCachedSet(
 
   for (const bundle of spec.bundles) {
     const prefix = `${spec.modelStem}${bundle.targetSuffix}.mlmodelc/`
-    const count = actual.filter((file) => file.targetName.startsWith(prefix)).length
-    if (count !== 0 && count !== COREML_COMPONENTS.length) return false
+    const components = new Set(
+      actual
+        .filter((file) => file.targetName.startsWith(prefix))
+        .map((file) => file.targetName.slice(prefix.length))
+    )
+    const complete = coremlBundleComponents((component) =>
+      components.has(component) ? component : undefined
+    )
+    if (components.size !== 0 && complete === undefined) return false
   }
   return true
 }
 
+/**
+ * The set saved when the model's bundles were last staged from live registry
+ * metadata. A set staged under another OS-dependent choice is not reused: a
+ * device that staged the fixed encoders on macOS 14 looks again on macOS 15.
+ */
 export async function readCachedCoremlCompanionSet(
   model: RegistryItem,
   platform: string | undefined,
-  cacheDir = getModelsCacheDir()
+  cacheDir = getModelsCacheDir(),
+  darwinMajor = getDarwinMajor(platform)
 ): Promise<CompanionSet | undefined> {
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
   if (!spec) return undefined
@@ -291,67 +183,72 @@ export async function readCachedCoremlCompanionSet(
   try {
     const raw = await fsPromises.readFile(getCachedSetMetadataPath(model, spec, cacheDir), 'utf8')
     const parsed = cachedSetSchema.safeParse(JSON.parse(raw))
-    if (!parsed.success || !isValidCachedSet(parsed.data, model, spec)) return undefined
-    return parsed.data
+    if (!parsed.success) return undefined
+    const { osSelection = '', ...set } = parsed.data
+    if (osSelection !== coremlOsSelection(spec.bundles, darwinMajor)) return undefined
+    return isValidCachedSet(set, model, spec) ? set : undefined
   } catch {
     return undefined
   }
 }
 
+/** The OS-dependent bundle choice for `model` on this device, saved with its staged set. */
+export function getCoremlOsSelection(
+  model: RegistryItem,
+  platform: string | undefined,
+  darwinMajor = getDarwinMajor(platform)
+): string {
+  const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
+  return spec ? coremlOsSelection(spec.bundles, darwinMajor) : ''
+}
+
 export async function writeCachedCoremlCompanionSet(
   set: CompanionSet,
-  cacheDir = getModelsCacheDir()
+  cacheDir = getModelsCacheDir(),
+  osSelection = ''
 ): Promise<void> {
   const setDir = validateAndJoinPath(cacheDir, 'sets', set.setKey)
   await fsPromises.mkdir(setDir, { recursive: true })
-  await fsPromises.writeFile(validateAndJoinPath(setDir, CACHE_METADATA_NAME), JSON.stringify(set))
+  await fsPromises.writeFile(
+    validateAndJoinPath(setDir, CACHE_METADATA_NAME),
+    JSON.stringify(osSelection === '' ? set : { ...set, osSelection })
+  )
 }
 
 export function findCatalogCoremlCompanionSet(
   model: RegistryItem,
-  platform: string | undefined
+  platform: string | undefined,
+  darwinMajor = getDarwinMajor(platform)
 ): CompanionSet | undefined {
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
   if (!spec) return undefined
 
-  const sidecarFiles: CompanionSet['files'][number][] = []
-  for (const bundle of spec.bundles) {
-    const targetPrefix = `${spec.modelStem}${bundle.targetSuffix}.mlmodelc/`
-    const registryPrefix = `${spec.root}${bundle.sourceName}.mlmodelc/`
-    const entries = COREML_COMPONENTS.map((component) =>
-      models.find(
-        (entry) =>
-          entry.registrySource === spec.source && entry.registryPath === registryPrefix + component
-      )
-    )
-    if (entries.some((entry) => !entry)) continue
-    for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index]!
-      sidecarFiles.push({
-        key: `${bundle.sourceName}/${COREML_COMPONENTS[index]}`,
-        registryPath: entry.registryPath,
-        registrySource: entry.registrySource,
-        targetName: targetPrefix + COREML_COMPONENTS[index],
-        expectedSize: entry.expectedSize,
-        sha256Checksum: entry.sha256Checksum,
-        blobCoreKey: entry.blobCoreKey,
-        blobBlockOffset: entry.blobBlockOffset,
-        blobBlockLength: entry.blobBlockLength,
-        blobByteOffset: entry.blobByteOffset
-      })
-    }
-  }
+  const sidecarFiles = getCatalogCoremlSidecars(spec, darwinMajor).map(
+    ({ key, targetName, entry }) => ({
+      key,
+      registryPath: entry.registryPath,
+      registrySource: entry.registrySource,
+      targetName,
+      expectedSize: entry.expectedSize,
+      sha256Checksum: entry.sha256Checksum,
+      blobCoreKey: entry.blobCoreKey,
+      blobBlockOffset: entry.blobBlockOffset,
+      blobBlockLength: entry.blobBlockLength,
+      blobByteOffset: entry.blobByteOffset
+    })
+  )
   return createCompanionSet(model, spec, sidecarFiles)
 }
 
 export async function findLocallyCachedCoremlCompanionSet(
   model: RegistryItem,
   platform: string | undefined,
-  cacheDir = getModelsCacheDir()
+  cacheDir = getModelsCacheDir(),
+  darwinMajor = getDarwinMajor(platform)
 ): Promise<CompanionSet | undefined> {
   const set =
-    (await readCachedCoremlCompanionSet(model, platform, cacheDir)) ??
-    findCatalogCoremlCompanionSet(model, platform)
+    (await readCachedCoremlCompanionSet(model, platform, cacheDir, darwinMajor)) ??
+    findCatalogCoremlCompanionSet(model, platform, darwinMajor)
   if (!set) return undefined
 
   for (const file of set.files) {
@@ -364,6 +261,33 @@ export async function findLocallyCachedCoremlCompanionSet(
     }
   }
   return set
+}
+
+/**
+ * Where the loader keeps a Core ML family's model when the catalog does not
+ * list its bundles: the set it staged from live registry metadata, or the GGUF
+ * alone when the registry had no bundles for it then. `undefined` when neither
+ * is fully on disk, and for every other model.
+ */
+export async function findCachedLiveCoremlModelPath(
+  model: RegistryItem,
+  platform: string | undefined,
+  cacheDir = getModelsCacheDir(),
+  darwinMajor = getDarwinMajor(platform)
+): Promise<string | undefined> {
+  if (!getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)) return undefined
+
+  const set = await findLocallyCachedCoremlCompanionSet(model, platform, cacheDir, darwinMajor)
+  const primary = set?.files.find((file) => file.key === set.primaryKey)
+  if (set && primary) {
+    return validateAndJoinPath(cacheDir, 'sets', set.setKey, primary.targetName)
+  }
+
+  const single = validateAndJoinPath(
+    cacheDir,
+    getSingleFileCacheName(model.registryPath, generateShortHash)
+  )
+  return (await hasFileOfSize(single, model.expectedSize)) ? single : undefined
 }
 
 function createCompanionSet(
@@ -403,33 +327,42 @@ function createCompanionSet(
 export async function findCoremlCompanionSet(
   client: Pick<QVACRegistryClient, 'findModels'>,
   model: RegistryItem,
-  platform: string | undefined
+  platform: string | undefined,
+  darwinMajor = getDarwinMajor(platform)
 ): Promise<CompanionSet | undefined> {
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
   if (!spec) return undefined
 
-  const sidecarFiles: CompanionSet['files'][number][] = []
-  for (const bundle of spec.bundles) {
-    const sourcePrefix = `${spec.root}${bundle.sourceName}.mlmodelc/`
-    const registryEntries = await client.findModels({
-      gte: { path: sourcePrefix },
-      lte: { path: `${sourcePrefix}￿` }
-    })
-    const byPath = new Map<string, QVACModelEntry>()
-    for (const entry of registryEntries) {
-      if (entry.source === spec.source && entry.path.startsWith(sourcePrefix)) {
-        byPath.set(entry.path, entry)
-      }
+  // One range query covers every bundle of the model: they share the family
+  // root and the longest common prefix of their names.
+  const queryPrefix = spec.root + commonPrefix(spec.bundles.map((bundle) => bundle.sourceName))
+  const registryEntries = await client.findModels({
+    gte: { path: queryPrefix },
+    lte: { path: `${queryPrefix}\uffff` }
+  })
+  const byPath = new Map<string, QVACModelEntry>()
+  for (const entry of registryEntries) {
+    if (entry.source === spec.source && entry.path.startsWith(queryPrefix)) {
+      byPath.set(entry.path, entry)
     }
+  }
 
-    // A partially ingested .mlmodelc is not a usable bundle. Other complete
-    // bundles (notably Sortformer's batch/AOSC pair) may still be staged.
-    const entries = COREML_COMPONENTS.map((component) => byPath.get(sourcePrefix + component))
-    if (entries.some((entry) => !entry?.blobBinding?.sha256)) continue
+  // A partially ingested .mlmodelc is not a usable bundle. Other complete
+  // bundles (notably Sortformer's batch/AOSC pair) may still be staged.
+  const componentsOf = (bundle: BundleSpec) =>
+    coremlBundleComponents((component) => {
+      const entry = byPath.get(`${spec.root}${bundle.sourceName}.mlmodelc/${component}`)
+      return entry?.blobBinding?.sha256 ? entry : undefined
+    })
+  const staged = selectCoremlBundles(
+    spec.bundles,
+    (bundle) => componentsOf(bundle) !== undefined,
+    darwinMajor
+  )
 
-    for (let i = 0; i < COREML_COMPONENTS.length; i++) {
-      const component = COREML_COMPONENTS[i]!
-      const entry = entries[i]!
+  const sidecarFiles: CompanionSet['files'][number][] = []
+  for (const bundle of staged) {
+    for (const { component, entry } of componentsOf(bundle)!) {
       const binding = entry.blobBinding
       sidecarFiles.push({
         key: `${bundle.sourceName}/${component}`,
@@ -448,4 +381,12 @@ export async function findCoremlCompanionSet(
   }
 
   return createCompanionSet(model, spec, sidecarFiles)
+}
+
+function commonPrefix(names: readonly string[]): string {
+  let prefix = names[0] ?? ''
+  for (const name of names) {
+    while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  }
+  return prefix
 }

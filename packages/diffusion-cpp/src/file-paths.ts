@@ -1,5 +1,6 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- bare-path exposes a CommonJS export shape. */
+/* eslint-disable @typescript-eslint/no-require-imports -- Bare modules expose CommonJS export shapes. */
 import path = require('bare-path')
+import os = require('bare-os')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 import type { DiffusionFiles } from './index'
@@ -17,7 +18,13 @@ const COMPANION_FILE_KEYS = [
   't5Xxl',
   'llm',
   'llmVision',
+  'tokenizer',
   'vae',
+  'taesd',
+  'coremlDiffusion',
+  'coremlTextEncoder',
+  'coremlUnet',
+  'coremlTaeDecoder',
   'esrgan',
   'highNoiseDiffusionModel',
   'uncondModel',
@@ -39,12 +46,30 @@ export function assertAbsolute(key: string, value: unknown): asserts value is st
  * Rejects a file set the engine could only report as an opaque error. Shared
  * so a fit refuses the same paths a load refuses.
  */
-export function assertFilePaths(files: DiffusionFiles & DiffusionVideoFiles): void {
+export function assertFilePaths(
+  files: DiffusionFiles & DiffusionVideoFiles,
+  hostPlatform: string = os.platform()
+): void {
   assertAbsolute('model', files.model)
   for (const key of COMPANION_FILE_KEYS) {
     if (files[key] !== undefined) {
       assertAbsolute(key, files[key])
     }
+  }
+  if (hostPlatform !== 'darwin' && hostPlatform !== 'ios') {
+    for (const key of [
+      'coremlDiffusion',
+      'coremlTextEncoder',
+      'coremlUnet',
+      'coremlTaeDecoder'
+    ] as const) {
+      if (files[key] !== undefined) {
+        throw new TypeError(`files.${key} is supported only on macOS and iOS`)
+      }
+    }
+  }
+  if (files.coremlDiffusion && files.coremlUnet) {
+    throw new TypeError('files.coremlDiffusion and files.coremlUnet are aliases; provide only one')
   }
 }
 
@@ -59,6 +84,12 @@ export interface DiffusionFilePaths {
   t5XxlPath: string
   llmPath: string
   llmVisionPath: string
+  tokenizerPath: string
+  taesdPath: string
+  coremlDiffusionPath: string
+  coremlTextEncoderPath: string
+  coremlUnetPath: string
+  coremlTaeDecoderPath: string
   vaePath: string
   clipVisionPath: string
   esrganPath: string
@@ -88,7 +119,13 @@ export function toFilePaths(files: DiffusionFiles & DiffusionVideoFiles): Diffus
     t5XxlPath: files.t5Xxl || '',
     llmPath: files.llm || '',
     llmVisionPath: files.llmVision || '',
+    tokenizerPath: files.tokenizer || '',
     vaePath: files.vae || '',
+    taesdPath: files.taesd || '',
+    coremlDiffusionPath: files.coremlDiffusion || '',
+    coremlTextEncoderPath: files.coremlTextEncoder || '',
+    coremlUnetPath: files.coremlUnet || '',
+    coremlTaeDecoderPath: files.coremlTaeDecoder || '',
     clipVisionPath: files.clipVision || '',
     esrganPath: files.esrgan || '',
     audioVaePath: files.audioVae || '',

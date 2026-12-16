@@ -12,10 +12,11 @@ CMake-template adoption. Bounded Linux CI coverage exists for
 `classification-ggml`, the `tts-ggml` and `audiogen-ggml` config-parse
 fronts, the `asr-ggml` s16le PCM decoder, the `bci-whispercpp`
 neural-signal parser, the `embed-llamacpp` main-gpu config parsers, the
-`diffusion-cpp` GGUF video-capability inspector, and the `llm-llamacpp`
-stop-string and log sanitizers. Fleet
-corpus/dictionary scale-up, scheduled continuous fuzzing, and optional
-OSS-Fuzz onboarding remain future phases. Chosen framework: **Google FuzzTest** (backed by
+`diffusion-cpp` GGUF video-capability inspector, the `llm-llamacpp`
+stop-string and log sanitizers, the `vla-ggml` safetensors header parser,
+the `translation-nmtcpp` weight-header parsers, and the `ocr-ggml` image
+decoder. Fleet corpus/dictionary scale-up, scheduled continuous fuzzing, and
+optional OSS-Fuzz onboarding remain future phases. Chosen framework: **Google FuzzTest** (backed by
 libFuzzer).
 
 > **The entire fuzz dependency stack comes from vcpkg — FuzzTest included.**
@@ -136,18 +137,20 @@ Two consequences for fuzzing, both important:
   avoids the boundary entirely.
 - **Targets that genuinely need the runtime** (e.g. a GGUF loader that calls
   into ggml/gguf through fabric) pay the same limited-ASan cost as `addon-test`,
-  run with the same relaxed `ASAN_OPTIONS`, and give up leak findings — unless a
-  dedicated fuzz job builds an ASan-instrumented fabric
-  (`QVAC_FABRIC_ASAN=1` → shared libc++), which the npm prebuild does not ship.
+  run with the same relaxed `ASAN_OPTIONS`, and give up leak findings.
+  Fully ASan-instrumented Fabric/shared-core builds are currently unsupported;
+  `QVAC_FABRIC_ASAN=1` fails configuration. Use standalone targets for full
+  ASan + LSan coverage. Instrumenting the shared core and its runtime together
+  requires separate build and packaging support.
 
 ### 4. Toolchain and CI already favor clang + libFuzzer
 
 - The monorepo pins **clang-22 / libc++** centrally in
   `.github/actions/setup-llvm` (the single source of truth for the LLVM major).
   libFuzzer ships with that clang, so no new compiler is required.
-- C++ tests run through per-package reusable workflows (e.g.
-  `cpp-tests-classification.yml`, invoked from `on-pr-classification-ggml.yml`)
-  on self-hosted `qvac-*` runners, gated by the SHA-bound fork-CI trust policy.
+- C++ tests run on self-hosted `qvac-*` runners, gated by the SHA-bound fork-CI
+  trust policy, through each package's `cpp:build`/`cpp:tests` targets in
+  `_cpp-tests.yml` (e.g. `classification-ggml`).
 - Builds are CMake + vcpkg with existing `BUILD_TESTING` and `ENABLE_COVERAGE`
   options — a `BUILD_FUZZING` option added to `qvac_addon_preproject` follows the
   same established pattern, mapping a `fuzz` vcpkg manifest feature the way
@@ -406,6 +409,16 @@ validated at `20260526.0`) is that `onnxruntime` constrains Abseil with
 `version>= "onnxruntime#1"`: a non-comparable scheme, so resolving it *together*
 with the dated version is a hard error rather than an implicit bump.
 
+Addons whose production graph still needs the onnxruntime pin — today
+`translation-nmtcpp` via sentencepiece / marian-dev / Bergamot — cannot put
+`abseil[asan] 20260526.0` on the package-root manifest, even as a `fuzz`
+feature: vcpkg features only add dependencies, and a global `overrides` pin
+would starve FuzzTest of `absl::random_mocking_access`. Those addons give fuzz
+its own `test/fuzz/vcpkg.json` + slim `vcpkg-configuration.json` and configure
+a separate `build-fuzz/` tree (`VCPKG_MANIFEST_DIR`, `npm run fuzz:build`).
+Production `build/` keeps resolving `abseil@onnxruntime#1`. Combined
+`BUILD_TESTING` + `BUILD_FUZZING` in one tree is a configure error there.
+
 ### The `re2` registry port
 
 `ports/re2/` in `qvac-registry-vcpkg`, at version-date `2025-11-05`. Same source
@@ -433,9 +446,11 @@ headers carry no stability promise. A FuzzTest bump should re-check the closure
 above (`rg '#include "(re2|util)/' fuzztest-src/fuzztest/`) before bumping the
 port.
 
-Nothing else resolves `re2` from this registry: `packages/translation-nmtcpp`
-routes it to the Microsoft registry through its `vcpkg-configuration.json`
-allowlist.
+Nothing else resolves `re2` from this registry for production NMT:
+`packages/translation-nmtcpp/vcpkg-configuration.json` still routes it to the
+Microsoft registry. The fuzz tree uses `test/fuzz/vcpkg-configuration.json`,
+which does **not** allowlist `re2`, so FuzzTest gets the QVAC port (internal
+headers + `asan`).
 
 ### The `fuzztest` registry port
 
@@ -591,6 +606,21 @@ families that protect several addons at once.
   reserve `LINK_FABRIC` for header loaders that actually call ggml/gguf. Factor
   shared parsing helpers so one target covers multiple consumers where the code
   is genuinely shared.
+  **`vla-ggml` safetensors_lite: done.** Header-only parser, no `LINK_FABRIC`
+  (full ASan + LSan). `openFromMemory` rejects `headerLen > 16 MiB` before
+  allocating. Linux C++ CI runs `npm run fuzz` after unit tests.
+  **`translation-nmtcpp` weight-header parsers: done.** `nmtReadTensorDims` /
+  `nmtReadBoundedString` / `nmtReadCount` / `nmtIsValidTensorType` are compiled
+  without `LINK_FABRIC` (full ASan + LSan) and without sentencepiece. Seeds
+  include the `n_dims=8` stack smash from #4590 so bounded CI actually reaches
+  the reject path. Linux C++ CI builds the fuzz target through `coverage:cpp:build` and runs
+  it before model tests through `coverage:cpp:run`, against a separate
+  `build-fuzz/` tree (`test/fuzz/vcpkg.json`) so FuzzTest's
+  ASan Abseil never shares a prefix with production `abseil@onnxruntime#1` and
+  the coverage artefacts in `build/` are left alone.
+  **`ocr-ggml` decodeOrWrapImage: done.** OpenCV only, no `LINK_FABRIC`
+  (full ASan + LSan). The shared `cpp-tests-nx.yml` job runs the bounded fuzz scripts after
+  the existing C++ tests.
 - **Phase 2 — text + audio + config families.** Add targets for the llama.cpp /
   NMT text parsers, the whisper/parakeet/tts audio buffer math, and the config
   JSON parsers. Code behind engine state lands with (or after) that addon's
@@ -612,7 +642,7 @@ families that protect several addons at once.
 - **Phase 5 — CI wiring.** Run fuzz targets *bounded* inside the existing
   `cpp-tests-*` workflows (free per-PR regression coverage). **Landed for
   `classification-ggml`:** on **Linux** (matching the `if(NOT WIN32)` ASan gate)
-  `cpp-tests-classification.yml` runs a **single** configure of the `build/`
+  its `linux-x64` `cpp:build` configuration runs a **single** configure of the `build/`
   tree (`test:cpp:fuzz:configure`) so the CMake cost is paid once for both
   `addon-test` and the bounded fuzz target (sharing the vcpkg GoogleTest)
   instead of configuring two trees. Build and run are then **split per target
@@ -628,7 +658,12 @@ families that protect several addons at once.
   one configure over two. Neither run step sets `ASAN_OPTIONS`: the unit-test
   runner self-applies the relaxed fabric-boundary options while the fuzz runner
   keeps full ASan + LSan (its target doesn't link fabric). darwin/win32 keep the
-  `test:cpp` path (no fuzzing). It reuses the caller's existing
+  `test:cpp` path (no fuzzing). **`translation-nmtcpp` cannot use that combined
+  configure:** its production graph pins `abseil@onnxruntime#1`, so Linux C++ CI
+  keeps model tests and coverage on `build/`; `coverage:cpp:build` also builds
+  the isolated `build-fuzz/` tree (`test/fuzz/vcpkg.json`), and
+  `coverage:cpp:run` runs fuzz before the model tests. This package-owned
+  wiring exercises fuzz on PRs even when the workflow is read from main. It reuses the caller's existing
   SHA-bound fork gate (no new trust wiring). The whole fuzz stack is vcpkg-served
   (see "Dependency sourcing"), so a job that wipes `build/` still pays only the
   vcpkg restore. Then add a separate scheduled
@@ -737,6 +772,11 @@ families that protect several addons at once.
   feature (`abseil[asan]`, `re2[asan]`, and `fuzztest[asan]` with version
   floors, plus `antlr4` and `gtest`) and the `microsoft/vcpkg` allowlist entries
   for `antlr4`, `gtest`, and transitive `libuuid`.
+- `packages/translation-nmtcpp/test/fuzz/vcpkg.json` /
+  `packages/translation-nmtcpp/test/fuzz/vcpkg-configuration.json` — the same
+  fuzz stack, isolated from the package-root manifest so production NMT keeps
+  `abseil@onnxruntime#1`. `re2` is **not** on the Microsoft allowlist here.
+  Configured as `build-fuzz/` (`bare-make generate -b build-fuzz`).
 - `packages/classification-ggml/scripts/run-cpp-fuzz.js` — bounded /
   `--continuous` fuzz runner (pins `ASAN_OPTIONS=detect_leaks=1:abort_on_error=1`
   and warns when it inherits a different value);
@@ -765,8 +805,8 @@ families that protect several addons at once.
   needed).
 - `packages/ocr-ggml/addon/src/model-interface/easyocr/gguf_loader.cpp` —
   reference model-file-header target (the kind that may need `LINK_FABRIC`).
-- `.github/workflows/cpp-tests-classification.yml` — reusable per-package C++
-  test workflow; on Linux does one configure then builds and runs each target in
+- `packages/classification-ggml/project.json` — `cpp:build`/`cpp:tests`
+  configurations; on Linux one configure, then builds and runs each target in
   turn, unit tests before fuzz, while darwin/win32 keep the `test:cpp` unit-only
   path.
 - `.github/AGENTS.md` — CI trust policy for fork PRs

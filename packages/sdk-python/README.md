@@ -12,9 +12,8 @@ a given python-sdk release makes clear exactly which SDK it targets.
 
 The fastest path is a **self-contained** install — one command, no separate
 worker, no Node.js. It pulls a per-platform wheel that bundles the QVAC worker
-(the `@qvac/sdk` runtime) and the Bare runtime, from the matching GitHub
-release (these wheels are far too large for PyPI, so they live as release
-assets):
+with every built-in plugin, from the matching GitHub release (these wheels are
+far too large for PyPI, so they live as release assets):
 
 ```bash
 # Replace <version> with the release you want, e.g. sdk-v0.17.0:
@@ -22,16 +21,23 @@ pip install tetherto-qvac-sdk \
   -f https://github.com/tetherto/qvac/releases/expanded_assets/sdk-v<version>
 ```
 
-pip selects the bundled wheel for your platform and pulls the pure-Python deps
-(`pydantic`, `bare-rpc`, `compact-encoding`) from PyPI. Then
+pip selects the bundled wheel for your platform and pulls its dependencies from
+PyPI: `pydantic`, Holepunch's `bare-rpc` and `bare-stow-host`, and
+`bare-sidecar`, whose wheel ships the Bare runtime. Then
 `async with Client() as client: ...` just works — the bundled worker is found
 automatically, zero configuration. Optional extras: `vla` (numpy),
 `notebook` (numpy + pandas).
 
 > Bundled wheels ship for **darwin-arm64, linux-x64, linux-arm64, win32-x64**.
-> On any other platform pip falls back to the thin wheel below.
+> On any other platform pip installs the thin wheel below.
 
-### Thin install (any platform)
+> Either way, the Bare runtime comes from the `bare-sidecar` wheel, which ships
+> for macOS 13 or newer (arm64, x86_64), Linux with glibc 2.34 or newer
+> (aarch64, x86_64), and Windows (arm64, x64). On any other platform
+> `bare-sidecar` installs without Bare, and `Client()` fails with "No Bare
+> prebuild".
+
+### Thin install
 
 If there's no bundled wheel for your platform, or you'd rather run a shared
 system worker, install the thin client from PyPI and provide the worker
@@ -131,9 +137,15 @@ live in `tetherto.qvac_sdk.models`.
   `ContextOverflowError`, …) for `except`/`isinstance`.
 - **Logging**: `logging_stream`, `subscribe_server_logs`, `SDK_LOG_ID`,
   `SDK_ALL_LOG_ID`. **VLA**: `vla`, `vla_hparams`, `vla_preprocess_image`,
-  `vla_pad_state`.
+  `vla_preprocess_molmoact2_image`, `VlaRgbImage`, `VlaDepthCache`, `vla_pad_state`.
 - **Notebook facade**: `tetherto.qvac_sdk.notebook.SyncClient` — synchronous, numpy/pandas
   returns, live in-cell streaming.
+- **Sessions in another process**: `mint_session_token(client.transport, grant=[...])`
+  in the process that owns the worker returns a `descriptor`;
+  `connect_session(descriptor)` in another process of the same user returns a
+  session on that runtime, limited to the grant, without starting a worker. The
+  descriptor works once, within 60 seconds; pass it on the other process's
+  standard input.
 
 The raw generated method stubs are also in `tetherto.qvac_sdk.methods`, and the pydantic
 models in `tetherto.qvac_sdk.schemas`, if you prefer the explicit modules.
@@ -200,13 +212,31 @@ for a shared/mounted cache. As a shortcut, the `QVAC_CACHE_DIR` env var sets
 
 ## Worker resolution
 
-`Client()` locates a worker by trying, in order: explicit `worker_path` /
-`bare_path` (or `QVAC_WORKER_PATH` / `QVAC_BARE_PATH`); a self-contained
-**bundled wheel** (`tetherto/qvac_sdk/_bundle/`, zero config); `sdk_dir` / `QVAC_SDK_DIR`
-pointing at an installed `@qvac/sdk`; a worker fetched by **`python -m tetherto.qvac_sdk
-install-worker`** (into `~/.cache/qvac/worker/<version>`, overridable with
-`QVAC_WORKER_HOME`); then a global `npm install -g @qvac/sdk`. The fetched
-worker is version-locked to this package.
+`Client()` starts the worker on the Bare runtime of the `bare-sidecar` wheel and
+talks to it over bare-stow's IPC (`bare-stow-host`), which also carries the
+worker's readiness, errors and exit code, and its termination. The worker is,
+in order:
+
+1. `worker_path` (or `QVAC_WORKER_PATH`): a folder written by
+   `qvac bundle sdk --language python`, started through the bare-stow harness
+   in it, for your own plugin set; or a worker entry file, such as
+   `qvac/worker.entry.mjs`, run without a bundle.
+2. The self-contained **bundled wheel** (`tetherto/qvac_sdk/_worker/`, zero
+   config).
+3. The default worker of an installed `@qvac/sdk`, run without a bundle.
+
+A worker run without a bundle uses the SDK's
+`dist/src/worker/unbundled-shim.js`. For a worker entry file, that is the
+`@qvac/sdk` of `sdk_dir` / `QVAC_SDK_DIR`, else the one the entry's project
+installed; an entry outside a project with `@qvac/sdk` needs `sdk_dir`. For the
+default worker, it is, in order: `sdk_dir` / `QVAC_SDK_DIR`; a worker fetched by
+**`python -m tetherto.qvac_sdk install-worker`** (into
+`~/.cache/qvac/worker/<version>`, overridable with `QVAC_WORKER_HOME`), which is
+version-locked to this package; then a global `npm install -g @qvac/sdk`.
+
+`bare_path` (or `QVAC_BARE_PATH`) replaces the Bare runtime with another build
+of `bare-sidecar`'s Bare, which passes the worker its IPC channel; the stock
+`bare` command does not, so the worker fails before it is ready.
 
 ## Staying in sync with `@qvac/sdk` (drift avoidance)
 
@@ -217,43 +247,48 @@ worker; hand-write per language only what is irreducibly client-side, and never
 - **Generated from the one contract.** The pydantic models + typed method stubs,
   the model-type resolution maps (`_generated/model_type_maps.py`), the
   error-code registries (`_generated/error_codes.py`), and the pinned SDK
-  version (`_generated/sdk_version.py`) are all generated from
-  `../sdk/contract/**`. `generate.py --check` (and the SDK's `contract:check`)
-  fail CI if either side drifts.
+  version (`_generated/sdk_version.py`) are generated from the SDK's contract
+  every time the package is built or tested, so they cannot drift from it.
+  `_generated/` is gitignored; the wheel and source package carry it.
 - **Behaviour lives in the worker.** `translate` source-language detection and
   the completion tool-loop (`completionOrchestrate`) run in the worker, so
   Python and JS share one implementation instead of two that diverge (they did:
   Python once used `lingua`, JS `@qvac/langdetect-text`).
 - **Version lock-step.** This package's version *is* the `@qvac/sdk` version it
   was generated against.
-- **Conformance corpus.** `../sdk-e2e/catalog/conformance/cases.json` is run by both a
-  JS runner and `tests/test_conformance.py`, so the two clients are diffed
-  against the same cases.
+- **One e2e catalog.** The shared catalog in [`../sdk-e2e`](../sdk-e2e) is this
+  client's e2e suite, and the JS, Kotlin and Swift clients run the same definitions,
+  so every client is checked against the same cases.
 
 The irreducibly-client-side code (typed error classes, numpy marshaling, stream
 assembly, the notebook facade) is the only hand-written surface mirroring the JS
-client, and it's covered by the conformance corpus + real-worker tests rather
-than trusted to match.
+client. Unit tests cover it against a fake transport, and the shared catalog
+covers it against a real worker.
 
 ## Development
+
+`scripts/generate.py` exports the SDK contract and writes the client into
+`src/tetherto/qvac_sdk/_generated/`, so it needs `packages/sdk` installed and
+`@qvac/inference` built. Run it after cloning and after any SDK change:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[gen,dev]"
-.venv/bin/python3 scripts/generate.py          # regenerate from ../sdk/contract
-.venv/bin/python3 -m pytest                     # unit + (with a built worker) real-model e2e
+.venv/bin/python3 scripts/generate.py           # export the contract, write _generated/
+.venv/bin/python3 -m pytest                     # unit tests
 ```
 
-Format, lint, typecheck, and the generation check (all run in CI):
+Format, lint and typecheck (all run in CI):
 
 ```bash
-.venv/bin/python3 scripts/generate.py --check
 .venv/bin/python3 -m black --check src/tetherto/qvac_sdk scripts/ tests/
 .venv/bin/python3 -m ruff check src/tetherto/qvac_sdk scripts/ tests/
 .venv/bin/python3 -m mypy -p tetherto.qvac_sdk && .venv/bin/python3 -m mypy scripts tests
 ```
 
-Real-model tests spawn a worker (`packages/sdk` built via `npm run build`, or
-`QVAC_POC_SDK_DIR`) and otherwise skip. `generate.py` runs `black` + `ruff --fix
---select I` (with the package config) on its own output, so a fresh
-regeneration already passes the checks above.
+black and ruff skip the gitignored `_generated/`; mypy follows the package's
+imports into it. Building the wheel or source package fails without it, and
+also when it was generated from a contract other than the SDK's current one.
+
+The real-worker e2e for this client is the shared catalog; see
+[`../sdk-e2e/README.md`](../sdk-e2e/README.md) for running it on Python.

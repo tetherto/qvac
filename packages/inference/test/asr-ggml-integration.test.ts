@@ -4,6 +4,7 @@ import {
   parakeetStreamingRunConfigSchema,
   transcribeStreamResponseSchema
 } from '@/schemas/transcription'
+import { whisperConfigSchema } from '@/schemas/transcription-config'
 import {
   buildParakeetEngineConfig,
   buildParakeetReloadConfig,
@@ -24,53 +25,211 @@ test('ASR addon constants preserve legacy engine mappings', (t) => {
   t.is(LEGACY_ENGINE_TO_CANONICAL[ADDON_PARAKEET], ModelType.parakeetTranscription)
 })
 
-test('buildWhisperEngineConfig creates strict unified addon config', (t) => {
+test('buildWhisperEngineConfig sends every key under its native name', (t) => {
   const config = buildWhisperEngineConfig({
+    strategy: 'beam_search',
+    threads: 4,
+    nMaxTextCtx: 16,
+    offsetMs: 100,
+    durationMs: 2000,
+    audioCtx: 0,
+    translate: false,
+    noContext: true,
+    noTimestamps: false,
+    singleSegment: true,
+    printSpecial: false,
+    printProgress: false,
+    printRealtime: false,
+    printTimestamps: false,
+    tokenTimestamps: true,
+    tholdPt: 0.01,
+    tholdPtsum: 0.02,
+    maxLen: 40,
+    splitOnWord: true,
+    maxTokens: 32,
+    debugMode: false,
+    tdrzEnable: false,
+    suppressRegex: '^\\[',
+    initialPrompt: 'QVAC',
+    carryInitialPrompt: true,
     language: 'en',
-    audio_format: 's16le',
-    vadModelSrc: '/models/vad.bin',
-    contextParams: {
-      use_gpu: true,
-      gpu_device: undefined
+    suppressBlank: true,
+    suppressNst: true,
+    temperature: 0,
+    lengthPenalty: 1,
+    temperatureInc: 0.2,
+    entropyThold: 2.4,
+    logprobThold: -1,
+    greedyBestOf: 5,
+    beamSize: 4,
+    maxInitialTs: 1,
+    noSpeechThold: 0.6,
+    seed: 7,
+    vadParams: {
+      threshold: 0.5,
+      minSpeechDurationMs: 250,
+      minSilenceDurationMs: 100,
+      maxSpeechDurationS: 30,
+      speechPadMs: 30,
+      samplesOverlap: 0.1
     },
-    miscConfig: {
-      caption_enabled: true
-    }
+    audioFormat: 's16le',
+    vadModelSrc: '/models/vad.bin',
+    contextParams: { useGpu: true, flashAttention: true, gpuDevice: 1 },
+    miscConfig: { captionEnabled: true, seed: 3 }
   })
 
   t.alike(config, {
     engine: 'whisper',
     whisperConfig: {
+      strategy: 'beam_search',
+      n_threads: 4,
+      n_max_text_ctx: 16,
+      offset_ms: 100,
+      duration_ms: 2000,
+      audio_ctx: 0,
+      translate: false,
+      no_context: true,
+      no_timestamps: false,
+      single_segment: true,
+      print_special: false,
+      print_progress: false,
+      print_realtime: false,
+      print_timestamps: false,
+      token_timestamps: true,
+      thold_pt: 0.01,
+      thold_ptsum: 0.02,
+      max_len: 40,
+      split_on_word: true,
+      max_tokens: 32,
+      debug_mode: false,
+      tdrz_enable: false,
+      suppress_regex: '^\\[',
+      initial_prompt: 'QVAC',
+      carry_initial_prompt: true,
       language: 'en',
+      suppress_blank: true,
+      suppress_nst: true,
+      temperature: 0,
+      length_penalty: 1,
+      temperature_inc: 0.2,
+      entropy_thold: 2.4,
+      logprob_thold: -1,
+      greedy_best_of: 5,
+      beam_search_beam_size: 4,
+      max_initial_ts: 1,
+      no_speech_thold: 0.6,
+      seed: 7,
+      vad_params: {
+        threshold: 0.5,
+        min_speech_duration_ms: 250,
+        min_silence_duration_ms: 100,
+        max_speech_duration_s: 30,
+        speech_pad_ms: 30,
+        samples_overlap: 0.1
+      },
       audio_format: 's16le'
     },
-    contextParams: {
-      use_gpu: true
-    },
-    miscConfig: {
-      caption_enabled: true
-    }
+    contextParams: { use_gpu: true, flash_attn: true, gpu_device: 1 },
+    miscConfig: { caption_enabled: true, seed: 3 }
   })
 })
 
-test('Whisper config maps detect_language to the unified auto language mode', (t) => {
-  t.alike(buildWhisperEngineConfig({ language: 'fr', detect_language: true }), {
+test('buildWhisperEngineConfig drops undefined addon fields', (t) => {
+  t.alike(
+    buildWhisperEngineConfig({
+      language: 'en',
+      contextParams: { useGpu: true, gpuDevice: undefined }
+    }),
+    { engine: 'whisper', whisperConfig: { language: 'en' }, contextParams: { use_gpu: true } }
+  )
+})
+
+test('Whisper config maps detectLanguage to the unified auto language mode', (t) => {
+  t.alike(buildWhisperEngineConfig({ language: 'fr', detectLanguage: true }), {
     engine: 'whisper',
     whisperConfig: {
       language: 'auto'
     }
   })
-  t.alike(buildWhisperReloadConfig({ language: 'fr', detect_language: false }), {
+  t.alike(buildWhisperReloadConfig({ language: 'fr', detectLanguage: false }), {
     whisperConfig: {
       language: 'fr'
     }
   })
 })
 
+test('Whisper config forwards carryInitialPrompt and the mainGpu selector', (t) => {
+  t.alike(
+    buildWhisperEngineConfig({
+      initialPrompt: 'QVAC',
+      carryInitialPrompt: true,
+      contextParams: { useGpu: true, mainGpu: 'dedicated' }
+    }),
+    {
+      engine: 'whisper',
+      whisperConfig: {
+        initial_prompt: 'QVAC',
+        carry_initial_prompt: true
+      },
+      contextParams: {
+        use_gpu: true,
+        'main-gpu': 'dedicated'
+      }
+    }
+  )
+  t.alike(
+    buildWhisperReloadConfig({ carryInitialPrompt: false }),
+    { whisperConfig: { carry_initial_prompt: false } },
+    'carryInitialPrompt is a reloadable whisperConfig key'
+  )
+})
+
+test('whisperConfigSchema accepts mainGpu and rejects conflicting selectors', (t) => {
+  t.ok(whisperConfigSchema.safeParse({ carryInitialPrompt: true }).success)
+  t.ok(whisperConfigSchema.safeParse({ contextParams: { mainGpu: 0 } }).success)
+  t.ok(whisperConfigSchema.safeParse({ contextParams: { mainGpu: '1' } }).success)
+  t.ok(whisperConfigSchema.safeParse({ contextParams: { mainGpu: 'integrated' } }).success)
+  t.ok(whisperConfigSchema.safeParse({ contextParams: { gpuDevice: 1 } }).success)
+  // The addon's validateMainGpu() vocabulary: a non-negative 32-bit registry
+  // index (number or digit string), 'dedicated', or 'integrated'.
+  for (const selector of [
+    1.5,
+    -1,
+    2147483648,
+    'auto',
+    '1.5',
+    '-1',
+    '2147483648',
+    'Dedicated',
+    ''
+  ]) {
+    t.absent(
+      whisperConfigSchema.safeParse({ contextParams: { mainGpu: selector } }).success,
+      `mainGpu rejects ${JSON.stringify(selector)} before model load`
+    )
+  }
+  t.ok(whisperConfigSchema.safeParse({ contextParams: { mainGpu: 2147483647 } }).success)
+  const withGpuDevice = whisperConfigSchema.safeParse({
+    contextParams: { mainGpu: 'dedicated', gpuDevice: 0 }
+  })
+  t.absent(withGpuDevice.success, 'mainGpu combined with gpuDevice is rejected')
+  if (!withGpuDevice.success) {
+    t.ok(
+      withGpuDevice.error.issues.some((issue) => issue.message.includes('gpuDevice')),
+      'the error names gpuDevice'
+    )
+  }
+  t.absent(
+    whisperConfigSchema.partial().strict().safeParse({ mainGpu: 0 }).success,
+    'mainGpu belongs under contextParams, not at the top level'
+  )
+})
+
 test('buildParakeetEngineConfig removes undefined addon fields', (t) => {
   const config = buildParakeetEngineConfig({
-    useGPU: true,
-    maxThreads: undefined
+    useGpu: true,
+    threads: undefined
   })
 
   t.alike(config, {
@@ -84,7 +243,7 @@ test('buildParakeetEngineConfig removes undefined addon fields', (t) => {
 test('buildParakeetEngineConfig forwards Indic Conformer language', (t) => {
   const config = buildParakeetEngineConfig({
     language: 'hi',
-    useGPU: true
+    useGpu: true
   })
 
   t.alike(config, {
@@ -100,7 +259,7 @@ test('ASR reload config builders keep engine-specific wrappers', (t) => {
   t.alike(
     buildWhisperReloadConfig({
       language: 'fr',
-      contextParams: { use_gpu: true },
+      contextParams: { useGpu: true },
       vadModelSrc: '/models/vad.bin'
     }),
     {
@@ -120,15 +279,15 @@ test('ASR reload config builders keep engine-specific wrappers', (t) => {
 test('Whisper prompt reload strips engine-only keys for asr-ggml', (t) => {
   const originalConfig = {
     language: 'en',
-    detect_language: true,
+    detectLanguage: true,
     vadModelSrc: '/models/vad.bin',
-    initial_prompt: 'old prompt',
+    initialPrompt: 'old prompt',
     miscConfig: {
-      caption_enabled: true
+      captionEnabled: true
     }
   }
 
-  t.alike(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: 'new prompt' }), {
+  t.alike(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: 'new prompt' }), {
     whisperConfig: {
       language: 'auto',
       initial_prompt: 'new prompt'
@@ -137,7 +296,7 @@ test('Whisper prompt reload strips engine-only keys for asr-ggml', (t) => {
       caption_enabled: true
     }
   })
-  t.alike(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: '' }), {
+  t.alike(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: '' }), {
     whisperConfig: {
       language: 'auto',
       initial_prompt: ''
@@ -220,6 +379,30 @@ test('ASR event adapters preserve the public engine event contract', (t) => {
       source: 'silero'
     }
   )
+  // Parakeet stamps its events with the session time and the native chunk
+  // index; both reach the wire so a caller can line events up with segments.
+  const nativeVad = {
+    type: 'vad',
+    speaking: false,
+    score: 0.1,
+    source: 'energy',
+    timestamp: 2.5,
+    chunkIndex: 3
+  } as const
+  const stamped = toVadStateEvent(nativeVad)
+  t.alike(stamped, {
+    speaking: false,
+    probability: 0.1,
+    source: 'energy',
+    timestamp: 2.5,
+    chunkIndex: 3
+  })
+  const wireVad = transcribeStreamResponseSchema.parse({
+    type: 'transcribeStream',
+    vad: stamped
+  }).vad
+  t.is(wireVad?.timestamp, 2.5)
+  t.is(wireVad?.chunkIndex, 3)
   t.alike(
     toEndOfTurnEvent({
       type: 'endOfTurn',
@@ -247,6 +430,35 @@ test('ASR event adapters preserve the public engine event contract', (t) => {
     }),
     null
   )
+})
+
+test('Parakeet energy-VAD tuning and prewarm reach the addon at load, on reload and per stream', (t) => {
+  const config = {
+    streaming: true,
+    streamingEnergyVad: true,
+    streamingEnergyVadThresholdDb: -40,
+    streamingEnergyVadWindowMs: 50,
+    streamingEnergyVadHangoverMs: 300,
+    prewarm: true,
+    prewarmAudioSeconds: 2
+  }
+  t.alike(buildParakeetEngineConfig(config), { engine: 'parakeet', parakeetConfig: config })
+  t.alike(buildParakeetReloadConfig(config), { parakeetConfig: config })
+
+  const runConfig = {
+    emitEnergyVad: true,
+    energyVadThresholdDb: -40,
+    energyVadWindowMs: 50,
+    energyVadHangoverMs: 300
+  }
+  t.alike(parakeetStreamingRunConfigSchema.parse(runConfig), runConfig)
+  for (const invalid of [
+    { energyVadWindowMs: 0 },
+    { energyVadWindowMs: 12.5 },
+    { energyVadHangoverMs: -1 }
+  ]) {
+    t.absent(parakeetStreamingRunConfigSchema.safeParse(invalid).success, JSON.stringify(invalid))
+  }
 })
 
 test('Nemotron diarization streaming forwards controls and dominant speaker ids', (t) => {

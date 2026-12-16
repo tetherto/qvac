@@ -486,6 +486,11 @@ async function runImageMmprojGpuTest (options = {}) { // eslint-disable-line no-
   return runIntegrationModule('../integration/image-mmproj-gpu.test.js', options)
 }
 
+async function runImageMultiPromptTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runImageMultiPromptTest')) return __FILTERED
+  return runIntegrationModule('../integration/image-multi-prompt.test.js', options)
+}
+
 async function runKvCacheExtendedTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runKvCacheExtendedTest')) return __FILTERED
   return runIntegrationModule('../integration/kv-cache-extended.test.js', options)
@@ -516,14 +521,14 @@ async function runOcrLightonTest (options = {}) { // eslint-disable-line no-unus
   return runIntegrationModule('../integration/ocr-lighton.test.js', options)
 }
 
-async function runOcrPaddleTest (options = {}) { // eslint-disable-line no-unused-vars
-  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runOcrPaddleTest')) return __FILTERED
-  return runIntegrationModule('../integration/ocr-paddle.test.js', options)
-}
-
 async function runOcrUnlimitedTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runOcrUnlimitedTest')) return __FILTERED
   return runIntegrationModule('../integration/ocr-unlimited.test.js', options)
+}
+
+async function runOrderedMediaPartsTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runOrderedMediaPartsTest')) return __FILTERED
+  return runIntegrationModule('../integration/ordered-media-parts.test.js', options)
 }
 
 async function runPrimeSystemToolsTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -609,4 +614,9 @@ async function runUtf8OutputTest (options = {}) { // eslint-disable-line no-unus
 async function runVisionpsyImageNoUpscaleTokensTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runVisionpsyImageNoUpscaleTokensTest')) return __FILTERED
   return runIntegrationModule('../integration/visionpsy-image-no-upscale-tokens.test.js', options)
+}
+
+async function runXdnaTest (options = {}) { // eslint-disable-line no-unused-vars
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runXdnaTest')) return __FILTERED
+  return runIntegrationModule('../integration/xdna.test.js', options)
 }

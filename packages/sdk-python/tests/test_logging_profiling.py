@@ -10,7 +10,9 @@ from typing import Any
 from tetherto.qvac_sdk import _api as api
 from tetherto.qvac_sdk.logging_streams import (
     SDK_ALL_LOG_ID,
+    SDK_LOG_ID,
     has_active_stream_for_model,
+    logging_stream,
     start_logging_stream_for_model,
     stop_logging_stream_for_model,
     subscribe_server_logs,
@@ -61,10 +63,17 @@ class FakeTransport:
     blocks forever (a live log stream never ends on its own), so tests can
     assert the pump keeps running until explicitly stopped."""
 
-    def __init__(self, response=None, stream_items=None, hang: bool = True):
+    def __init__(
+        self,
+        response=None,
+        stream_items=None,
+        hang: bool = True,
+        session_id: str | None = None,
+    ):
         self.response = response
         self.stream_items = stream_items or []
         self.hang = hang
+        self.session_id = session_id
         self.sent: Any = None
         self.stream_sent: Any = None
 
@@ -135,6 +144,23 @@ async def test_duplicate_start_is_a_noop():
     await _drain()
 
 
+async def test_callers_sharing_a_model_keep_separate_log_streams():
+    a = FakeTransport(stream_items=[], session_id="A")
+    b = FakeTransport(stream_items=[], session_id="B")
+    start_logging_stream_for_model(a, "m-5", RecordingLogger())
+    start_logging_stream_for_model(b, "m-5", RecordingLogger())
+    await _drain()
+    assert b.stream_sent is not None, "B's logger gets its own stream"
+
+    # B releases its lease; A still holds the model and keeps its logs.
+    b.response = {"type": "unloadModel", "success": True, "released": True}
+    await api.unload_model(b, "m-5")
+    assert not has_active_stream_for_model("m-5", b)
+    assert has_active_stream_for_model("m-5", a)
+    stop_logging_stream_for_model("m-5", a)
+    await _drain()
+
+
 async def test_subscribe_server_logs_uses_all_stream_and_unsubscribes():
     logs = [_log(SDK_ALL_LOG_ID, "info", "one"), _log("m-3", "info", "two")]
     transport = FakeTransport(stream_items=logs)
@@ -145,6 +171,16 @@ async def test_subscribe_server_logs_uses_all_stream_and_unsubscribes():
     assert transport.stream_sent == {"type": "loggingStream", "id": SDK_ALL_LOG_ID}
     unsubscribe()
     await _drain()
+
+
+async def test_sdk_log_id_subscribes_to_the_worker_log_id():
+    # The worker publishes its own logs under LOG_ID in inference/src/logging/namespaces.ts.
+    transport = FakeTransport(
+        stream_items=[_log("__engine__", "info", "ready")], hang=False
+    )
+    seen = [log.message async for log in logging_stream(transport, SDK_LOG_ID)]
+    assert seen == ["ready"]
+    assert transport.stream_sent == {"type": "loggingStream", "id": "__engine__"}
 
 
 async def test_load_model_logger_side_effect_and_unload_cleanup():

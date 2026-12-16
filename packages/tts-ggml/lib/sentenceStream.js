@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SentenceStreamer = void 0;
+exports.SentenceStreamer = exports.EVERY_CHUNK_STREAM_STATS = exports.LAST_REPORTED_STREAM_STATS = void 0;
+exports.abortError = abortError;
 exports.normalizeError = normalizeError;
 exports.ttsOutputDebugString = ttsOutputDebugString;
 exports.isAudioOutputEvent = isAudioOutputEvent;
@@ -14,6 +15,45 @@ exports.splitSentenceChunks = splitSentenceChunks;
 const error_1 = require("./error");
 const textChunker_1 = require("./textChunker");
 const textStreamAccumulator_1 = require("./textStreamAccumulator");
+/**
+ * Stats a stream keeps from the last chunk that reported them instead of
+ * summing: where the synthesis ran, whether the Audio8 codec used its Core ML
+ * sidecar, and which Parler sidecars were still loaded.
+ */
+exports.LAST_REPORTED_STREAM_STATS = [
+    "backendDevice",
+    "backendId",
+    "gpuUnsupported",
+    "enhancerBackendDevice",
+    "enhancerBackendId",
+    "denoiserBackendDevice",
+    "denoiserBackendId",
+    "codecSidecarLoaded",
+    "codecOnCoreml",
+    "decoderSidecarLoaded",
+    "dacSidecarLoaded",
+];
+/**
+ * Stats a stream keeps at the lowest value any chunk reported. Complete
+ * Core ML execution requires every sentence to have used it: a capacity
+ * fallback can leave the sidecar attached for the next sentence.
+ */
+exports.EVERY_CHUNK_STREAM_STATS = [
+    "decoderOnCoreml",
+    "dacOnCoreml",
+];
+/** The error an aborted request fails with, as QvacResponse builds it. */
+function abortError(signal) {
+    const reason = signal.reason;
+    if (reason instanceof Error)
+        return reason;
+    if (reason !== undefined && reason !== null) {
+        // String() as QvacResponse uses it, so both paths word the error alike.
+        // eslint-disable-next-line @typescript-eslint/no-base-to-string
+        return new Error(`Aborted: ${String(reason)}`);
+    }
+    return new Error("Aborted");
+}
 function normalizeError(error) {
     return typeof error === "string"
         ? error
@@ -209,12 +249,26 @@ function mergeSentenceStreamStats(accumulator, data) {
         typeof data.totalSamples === "number" ? data.totalSamples : 0;
     accumulator.generatedFrames +=
         typeof data.generatedFrames === "number" ? data.generatedFrames : 0;
-    if (typeof data.codecSidecarLoaded === "number") {
-        accumulator.codecSidecarLoaded = data.codecSidecarLoaded;
+    retainLastReportedStats(accumulator, data);
+    retainLowestReportedStats(accumulator, data);
+}
+function retainLastReportedStats(accumulator, data) {
+    for (const field of exports.LAST_REPORTED_STREAM_STATS) {
+        const value = data[field];
+        if (typeof value === "number")
+            accumulator[field] = value;
     }
-    if (typeof data.codecOnCoreml === "number") {
-        accumulator.codecOnCoreml = data.codecOnCoreml;
+}
+function retainLowestReportedStats(accumulator, data) {
+    for (const field of exports.EVERY_CHUNK_STREAM_STATS) {
+        const value = data[field];
+        if (typeof value === "number") {
+            accumulator[field] = lowestReported(accumulator[field], value);
+        }
     }
+}
+function lowestReported(previous, value) {
+    return previous === undefined ? value : Math.min(previous, value);
 }
 /**
  * Drives one sentence stream at a time. The wrapper routes native output and
@@ -229,8 +283,11 @@ class SentenceStreamer {
     constructor(host) {
         this.host = host;
     }
-    streamChunks(chunks, jobFields) {
-        const response = this.host.startJob();
+    streamChunks(chunks, jobFields, signal) {
+        const response = this.host.startJob(signal);
+        // An already-aborted request fails its response without native dispatch.
+        if (signal?.aborted)
+            return response;
         const context = {
             chunks,
             chunkIdx: 0,
@@ -239,11 +296,14 @@ class SentenceStreamer {
             jobFields,
         };
         this.ctx = context;
+        this.stopOnAbort(context, response, signal);
         void this.driveChunks(context).catch((error) => this.abort(context, error));
         return response;
     }
-    streamText(source, jobFields) {
-        const response = this.host.startJob();
+    streamText(source, jobFields, signal) {
+        const response = this.host.startJob(signal);
+        if (signal?.aborted)
+            return response;
         const context = {
             textStreamMode: true,
             asyncTextSource: source,
@@ -254,6 +314,7 @@ class SentenceStreamer {
             jobFields,
         };
         this.ctx = context;
+        this.stopOnAbort(context, response, signal);
         void this.driveText(context, source).catch((error) => this.abort(context, error));
         return response;
     }
@@ -283,6 +344,9 @@ class SentenceStreamer {
         if (data.sampleRate != null) {
             enriched.sampleRate = data.sampleRate;
         }
+        if (data.speechTokenIds !== undefined) {
+            enriched.speechTokenIds = data.speechTokenIds;
+        }
         if (!context.textStreamMode) {
             enriched.isLast = index >= context.chunks.length - 1 && data.isLast !== false;
         }
@@ -308,6 +372,27 @@ class SentenceStreamer {
         }
         return true;
     }
+    /**
+     * An abort ends the stream where it is: the chunk in flight is released and
+     * no further chunk is dispatched. The response fails with the abort reason
+     * on its own, and the host stops the native work.
+     */
+    stopOnAbort(context, response, signal) {
+        if (!signal)
+            return;
+        const onAbort = () => {
+            if (context !== this.ctx)
+                return;
+            this.rejectActiveChunk(abortError(signal));
+            this.ctx = null;
+            context.closeSource?.();
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void response
+            .await()
+            .catch(() => { })
+            .finally(() => signal.removeEventListener("abort", onAbort));
+    }
     abort(context, error) {
         if (context !== this.ctx)
             return;
@@ -327,19 +412,48 @@ class SentenceStreamer {
         this.ctx = null;
     }
     async driveText(context, source) {
+        const iterator = source[Symbol.asyncIterator]();
+        let closed = false;
+        const closeSource = () => {
+            if (closed)
+                return;
+            closed = true;
+            try {
+                void Promise.resolve(iterator.return?.()).catch(() => { });
+            }
+            catch {
+                // A source whose return() throws is closed as far as we can close it.
+            }
+        };
+        context.closeSource = closeSource;
+        // Iterated by hand rather than with for-await: an abort closes the source
+        // while next() is still pending, and the loop then stops without waiting
+        // for another fragment.
         try {
-            for await (const piece of source) {
-                if (context !== this.ctx)
+            while (true) {
+                const result = await iterator.next();
+                if (context !== this.ctx) {
+                    closeSource();
                     return;
-                const text = String(piece).trim();
+                }
+                if (result.done)
+                    break;
+                const text = String(result.value).trim();
                 if (text.length === 0)
                     continue;
                 context.chunks.push(text);
                 context.chunkIdx = context.chunks.length - 1;
                 await this.synthesizeChunk(context, text);
+                if (context !== this.ctx) {
+                    closeSource();
+                    return;
+                }
             }
         }
         catch (error) {
+            // A failed chunk (native error, refused dispatch, unload) ends the
+            // stream; release the source as for-await would have.
+            closeSource();
             this.abort(context, error);
             return;
         }
@@ -356,11 +470,14 @@ class SentenceStreamer {
         });
         // Dispatch may fail before the completion promise is awaited.
         void done.catch(() => { });
-        await this.host.dispatchJob({
+        const started = await this.host.dispatchJob({
             type: "text",
             input: text,
             ...(context.jobFields ?? {}),
-        });
+        }, () => context !== this.ctx);
+        // A stream stopped while the chunk waited dispatches nothing more.
+        if (!started)
+            return;
         await done;
     }
 }

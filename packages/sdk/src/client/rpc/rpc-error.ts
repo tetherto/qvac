@@ -5,11 +5,30 @@ import {
   type InferenceCancelledPartial,
   ContextOverflowError,
   ModelRegistryModelNotFoundError,
+  ModelRegistryBusyError,
   RequestIdConflictError,
   RequestNotFoundError,
   RequestRejectedByPolicyError,
-  TranslationFailedError
+  DeadlineExceededError,
+  type DeadlineBoundary,
+  TranslationFailedError,
+  AudioEncodeFailedError,
+  InvalidSeedFromParamsError,
+  KvCacheSeedSourceNotFoundError,
+  KvCacheSeedSharingDisabledError,
+  SessionIdConflictError,
+  SessionNotOpenError,
+  ModelLeasedError,
+  ModelReconfiguredError,
+  OwnerOnlyError,
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError,
+  EndpointProtocolIncompatibleError,
+  SessionTokenRejectedError,
+  SessionEndpointUnavailableError,
+  SessionLimitExceededError
 } from '@/utils/errors-server'
+import { RequestValidationFailedError } from '@/utils/errors-client'
 
 export class RPCError extends Error {
   public readonly timestamp?: string
@@ -102,6 +121,8 @@ function readOptionalStringField(
 
 type ErrorReconstructor = (response: ErrorResponse) => Error
 
+const DEADLINE_BOUNDARIES: ReadonlySet<string> = new Set(['queue', 'load', 'run', 'idle'])
+
 /**
  * Map of server-thrown `QvacErrorBase` subclasses that need to survive
  * the RPC boundary as their original class — `err instanceof
@@ -129,6 +150,18 @@ type ErrorReconstructor = (response: ErrorResponse) => Error
  * errors support both paths.
  */
 const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
+  INVALID_SEED_FROM_PARAMS: (response) => new InvalidSeedFromParamsError(response.cause),
+  KV_CACHE_SEED_SOURCE_NOT_FOUND: (response) =>
+    new KvCacheSeedSourceNotFoundError(
+      readStringField(response.typedFields, 'seedFrom', ''),
+      readStringField(response.typedFields, 'modelId', ''),
+      response.cause
+    ),
+  KV_CACHE_SEED_SHARING_DISABLED: (response) =>
+    new KvCacheSeedSharingDisabledError(
+      readStringField(response.typedFields, 'modelId', ''),
+      response.cause
+    ),
   INFERENCE_CANCELLED: (response) => {
     const partial = response.typedFields?.['partial']
     return new InferenceCancelledError(
@@ -158,6 +191,15 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       response.cause
     )
   },
+  QVAC_MODEL_REGISTRY_BUSY: (response) => {
+    return new ModelRegistryBusyError(
+      readStringField(response.typedFields, 'holder', 'current') === 'legacy'
+        ? 'legacy'
+        : 'current',
+      readOptionalNumberField(response.typedFields, 'waitedMs') ?? 0,
+      response.cause
+    )
+  },
   REQUEST_NOT_FOUND: (response) => {
     return new RequestNotFoundError(
       readStringField(response.typedFields, 'requestId', ''),
@@ -170,6 +212,17 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
       readStringField(response.typedFields, 'kind', ''),
       readStringField(response.typedFields, 'modelId', ''),
       readStringField(response.typedFields, 'reason', response.message),
+      response.cause
+    )
+  },
+  DEADLINE_EXCEEDED: (response) => {
+    const boundary = readStringField(response.typedFields, 'boundary', 'run')
+    return new DeadlineExceededError(
+      readStringField(response.typedFields, 'requestId', ''),
+      DEADLINE_BOUNDARIES.has(boundary) ? (boundary as DeadlineBoundary) : 'run',
+      readOptionalNumberField(response.typedFields, 'timeoutMs') ?? 0,
+      readOptionalStringField(response.typedFields, 'capability'),
+      readOptionalStringField(response.typedFields, 'modelId'),
       response.cause
     )
   },
@@ -190,7 +243,83 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
   // class -- matching the Python client's reconstructor.
   TRANSLATION_FAILED: (response) => {
     return new TranslationFailedError(response.message, response.cause)
-  }
+  },
+  // An encoder the inference host lacks fails an `outputFormat` request in the
+  // worker; the format and the encoder's own message come back as fields.
+  AUDIO_ENCODE_FAILED: (response) => {
+    return new AudioEncodeFailedError(
+      readStringField(response.typedFields, 'format', ''),
+      readOptionalStringField(response.typedFields, 'details'),
+      response.cause
+    )
+  },
+  SESSION_ID_CONFLICT: (response) =>
+    new SessionIdConflictError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      response.cause
+    ),
+  SESSION_NOT_OPEN: (response) =>
+    new SessionNotOpenError(readStringField(response.typedFields, 'sessionId', ''), response.cause),
+  MODEL_LEASED: (response) =>
+    new ModelLeasedError(
+      readStringField(response.typedFields, 'modelId', ''),
+      readOptionalNumberField(response.typedFields, 'leaseCount') ?? 0,
+      response.cause
+    ),
+  OWNER_ONLY: (response) =>
+    new OwnerOnlyError(
+      readStringField(response.typedFields, 'operation', ''),
+      readStringField(response.typedFields, 'sessionId', ''),
+      response.cause
+    ),
+  MODEL_RECONFIGURED: (response) =>
+    new ModelReconfiguredError(
+      readStringField(response.typedFields, 'modelId', ''),
+      response.cause
+    ),
+  CAPABILITY_NOT_GRANTED: (response) =>
+    new CapabilityNotGrantedError(
+      readStringField(response.typedFields, 'operation', ''),
+      readStringField(response.typedFields, 'sessionId', ''),
+      readOptionalStringField(response.typedFields, 'required') ?? null,
+      response.cause
+    ),
+  // The engine's message carries the SDK's own prefix, so it is not repeated.
+  REQUEST_VALIDATION_FAILED: (response) =>
+    new RequestValidationFailedError(
+      response.message.replace(/^Invalid request:\n/, ''),
+      response.cause
+    ),
+  SESSION_GRANT_INVALID: (response) =>
+    new SessionGrantInvalidError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      readStringField(response.typedFields, 'permission', ''),
+      readStringField(response.typedFields, 'details', ''),
+      response.cause
+    ),
+  ENDPOINT_PROTOCOL_INCOMPATIBLE: (response) => {
+    const supported = response.typedFields?.['supported']
+    return new EndpointProtocolIncompatibleError(
+      readStringField(response.typedFields, 'offered', 'unknown'),
+      Array.isArray(supported) ? supported.filter((v): v is number => typeof v === 'number') : [],
+      response.cause
+    )
+  },
+  SESSION_TOKEN_REJECTED: (response) => new SessionTokenRejectedError(response.cause),
+  SESSION_ENDPOINT_UNAVAILABLE: (response) =>
+    new SessionEndpointUnavailableError(
+      readStringField(response.typedFields, 'details', response.message),
+      response.cause
+    ),
+  SESSION_LIMIT_EXCEEDED: (response) =>
+    new SessionLimitExceededError(
+      readStringField(response.typedFields, 'sessionId', ''),
+      readStringField(response.typedFields, 'limit', '') === 'maxActiveRequests'
+        ? 'maxActiveRequests'
+        : 'maxQueuedRequests',
+      readOptionalNumberField(response.typedFields, 'value') ?? 0,
+      response.cause
+    )
 }
 
 /**

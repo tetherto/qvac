@@ -38,9 +38,12 @@
 #include <js.h>
 
 #include "addon/AppMemoryBudget.hpp"
+#include "addon/FitResult.hpp"
 #include "js-interface/JSAdapter.hpp"
+#include "js-interface/RuntimeOptions.hpp"
 #include "model-interface/AudioGenProgress.hpp"
 #include "model-interface/BackendUtils.hpp"
+#include "model-interface/acestep/AcestepDuration.hpp"
 #include "model-interface/acestep/AcestepModel.hpp"
 #ifdef AUDIOGEN_HAS_MINIMAX
 #include "model-interface/minimax/MinimaxModel.hpp"
@@ -109,6 +112,15 @@ inline float checkedFloat32(double value, const char* name) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
         std::string(name) + " must be a finite float32 number");
+  }
+  return static_cast<float>(value);
+}
+
+inline float checkedAcestepDuration(double value) {
+  if (!isValidAcestepDuration(value)) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "duration must be 0 (the LM decides) or between 0 and 600 seconds");
   }
   return static_cast<float>(value);
 }
@@ -204,6 +216,20 @@ readOptionalBoolean(js::Object object, js_env_t* env, const char* name) {
   return js::Boolean{env, raw}.as<bool>(env);
 }
 
+// Hands an admitted job to the scheduler. A refused job gives its cancel
+// ticket back, so the job already in the slot keeps receiving cancels.
+template <typename Model>
+js_value_t* submitAdmittedJob(
+    js_env_t* env, qvac_lib_inference_addon_cpp::AddonJs& instance,
+    const Model& model, EngineCancellation::Ticket ticket, std::any input) {
+  js_value_t* accepted = instance.runJob(std::move(input));
+  if (js::is<js::Boolean>(env, accepted) &&
+      !js::Boolean{env, accepted}.as<bool>(env)) {
+    model.refuseJob(ticket);
+  }
+  return accepted;
+}
+
 #ifdef AUDIOGEN_HAS_MINIMAX
 inline MinimaxModel::AnyInput
 buildMinimaxInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
@@ -242,7 +268,8 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
     modelInput.timesignature = *value;
   // The keys shared by generation and edit runs are range-checked before the
   // cast; the remaining generation-only keys keep the lenient
-  // readOptionalAcestepNumber + cast (a non-number is ignored).
+  // readOptionalAcestepNumber (a non-number is ignored), and a number is still
+  // range-checked: a double outside the target type is an undefined cast.
   if (auto value = readOptionalAcestepNumber(jobObject, env, "seed"))
     modelInput.seed = checkedSafeInteger(*value, "seed");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "bpm"))
@@ -251,15 +278,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
           readOptionalBoolean(jobObject, env, "augmentCaptionWithMetadata"))
     modelInput.augmentCaptionWithMetadata = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "duration"))
-    modelInput.duration = static_cast<float>(*value);
+    modelInput.duration = checkedAcestepDuration(*value);
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTemperature"))
-    modelInput.lmTemperature = static_cast<float>(*value);
+    modelInput.lmTemperature = checkedFloat32(*value, "lmTemperature");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopP"))
-    modelInput.lmTopP = static_cast<float>(*value);
+    modelInput.lmTopP = checkedFloat32(*value, "lmTopP");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmTopK"))
-    modelInput.lmTopK = static_cast<int>(*value);
+    modelInput.lmTopK = checkedInt32(*value, "lmTopK");
   if (auto value = readOptionalAcestepNumber(jobObject, env, "lmCfgScale"))
-    modelInput.lmCfgScale = static_cast<float>(*value);
+    modelInput.lmCfgScale = checkedFloat32(*value, "lmCfgScale");
   if (auto value = readOptionalBoolean(jobObject, env, "lmPhase1"))
     modelInput.lmPhase1 = *value;
   if (auto value = readOptionalBoolean(jobObject, env, "simpleMode"))
@@ -296,13 +323,15 @@ buildAcestepInput(js_env_t* env, js::Object jobObject, js_value_t* input) {
   if (auto value = readOptionalString(jobObject, env, "track"))
     modelInput.track = *value;
   if (auto value = readOptionalAcestepNumber(jobObject, env, "guidanceScale"))
-    modelInput.guidanceScale = static_cast<float>(*value);
+    modelInput.guidanceScale = checkedFloat32(*value, "guidanceScale");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "audioCoverStrength"))
-    modelInput.audioCoverStrength = static_cast<float>(*value);
+    modelInput.audioCoverStrength =
+        checkedFloat32(*value, "audioCoverStrength");
   if (auto value =
           readOptionalAcestepNumber(jobObject, env, "coverNoiseStrength"))
-    modelInput.coverNoiseStrength = static_cast<float>(*value);
+    modelInput.coverNoiseStrength =
+        checkedFloat32(*value, "coverNoiseStrength");
   if (auto value = readOptionalNumber(jobObject, env, "inferenceSteps"))
     modelInput.inferenceSteps = checkedInferenceSteps(*value);
   if (auto value = readOptionalNumber(jobObject, env, "shift"))
@@ -634,7 +663,8 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   auto jobObject = args.getJsObject(1, "inputObj");
 
 #ifdef AUDIOGEN_HAS_MINIMAX
-  if (dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
+  if (auto* minimax =
+          dynamic_cast<MinimaxModel*>(&instance.addonCpp->model.get())) {
     if (type != "text") {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
@@ -642,8 +672,12 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
               ? "MiniMax-Music3 does not support audio understanding"
               : "MiniMax-Music3 does not support audio editing");
     }
-    return instance.runJob(
-        std::any(buildMinimaxInput(env, jobObject, jsInput)));
+    MinimaxModel::AnyInput minimaxInput =
+        buildMinimaxInput(env, jobObject, jsInput);
+    const auto ticket = minimax->admitJob();
+    minimaxInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *minimax, ticket, std::any(std::move(minimaxInput)));
   }
 #endif
 
@@ -671,6 +705,13 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
           "Audio edit requires at least one edit operation");
     }
     modelInput.editOperations = parseEditOperations(env, *operations);
+  }
+  if (auto* acestep =
+          dynamic_cast<AcestepModel*>(&instance.addonCpp->model.get())) {
+    const auto ticket = acestep->admitJob();
+    modelInput.cancelTicket = ticket;
+    return submitAdmittedJob(
+        env, instance, *acestep, ticket, std::any(std::move(modelInput)));
   }
   return instance.runJob(std::any(std::move(modelInput)));
 }
@@ -709,6 +750,10 @@ public:
     return value.has_value() ? value->as<std::string>(env_) : std::string();
   }
 
+  std::string runtimeText(const char* name) {
+    return readRuntimeString(request_, env_, name);
+  }
+
   std::optional<double> count(const char* name) {
     auto value = request_.getOptionalProperty<js::Number>(env_, name);
     if (!value.has_value()) {
@@ -726,7 +771,7 @@ public:
 
   void readInt(const char* name, int& out) {
     if (auto value = count(name)) {
-      out = static_cast<int>(*value);
+      out = checkedInt32(*value, qualified(name).c_str());
     }
   }
 
@@ -738,13 +783,14 @@ public:
 
   void readFloat(const char* name, float& out) {
     if (auto value = count(name)) {
-      out = static_cast<float>(*value);
+      out = checkedFloat32(*value, qualified(name).c_str());
     }
   }
 
   void readBytes(const char* name, uint64_t& out) {
     if (auto value = count(name)) {
-      out = static_cast<uint64_t>(*value);
+      out = static_cast<uint64_t>(
+          checkedSafeInteger(*value, qualified(name).c_str()));
     }
   }
 
@@ -755,143 +801,13 @@ public:
   }
 
 private:
+  static std::string qualified(const char* name) {
+    return std::string("assessFit: ") + name;
+  }
+
   js_env_t* env_;
   js::Object request_;
 };
-
-struct FitDevice {
-  std::string id;
-  std::string name;
-  bool unified;
-  double usedBytes;
-  double freeBytes;
-  double totalBytes;
-};
-
-struct FitResult {
-  std::string status;
-  std::vector<FitDevice> devices;
-};
-
-// The PCI bus ID when the backend reports one, so the same GPU matches across
-// addons built on different backends; the device name otherwise.
-//
-// Unified marks memory the host owns: the CPU, an integrated GPU, a GPU that
-// shares host memory, Android's OpenCL GPU, and a device that reports no
-// memory of its own. A unified device that reports none takes the CPU's
-// figures.
-inline FitDevice fitDevice(
-    ggml_backend_dev_t device, const std::string& name, bool sharesHostMemory,
-    uint64_t usedBytes, uint64_t freeBytes, uint64_t totalBytes) {
-  std::string id = name;
-  std::string deviceName = name;
-  const bool reportsNoMemory = totalBytes == 0;
-  bool unified = sharesHostMemory || reportsNoMemory;
-  if (device != nullptr) {
-    ggml_backend_dev_props props{};
-    ggml_backend_dev_get_props(device, &props);
-    id = props.device_id != nullptr ? props.device_id : props.name;
-    deviceName = props.name;
-    unified = unified || props.memory_unified ||
-              props.type == GGML_BACKEND_DEVICE_TYPE_IGPU ||
-              props.type == GGML_BACKEND_DEVICE_TYPE_CPU;
-#if defined(__ANDROID__)
-    const char* registry =
-        ggml_backend_reg_name(ggml_backend_dev_backend_reg(device));
-    unified = unified ||
-              (registry != nullptr && std::strcmp(registry, "OpenCL") == 0);
-#endif
-  }
-  if (unified && reportsNoMemory) {
-    if (ggml_backend_dev_t host =
-            ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
-      size_t hostFree = 0;
-      size_t hostTotal = 0;
-      ggml_backend_dev_memory(host, &hostFree, &hostTotal);
-      freeBytes = static_cast<uint64_t>(hostFree);
-      totalBytes = static_cast<uint64_t>(hostTotal);
-    }
-  }
-  return {
-      id,
-      deviceName,
-      unified,
-      static_cast<double>(usedBytes),
-      static_cast<double>(freeBytes),
-      static_cast<double>(totalBytes)};
-}
-
-// A load the fitter could not measure would still start, so it is unknown:
-// MiniMax with Core ML stages, which have no memory estimate, and a failed
-// measurement. A request or model file the fitter refuses rejects as an
-// invalid argument, and any other failure as an internal one.
-inline FitResult unsizedOrThrow(const std::string& reason) {
-  if (reason == "coreml-memory-estimate-unavailable" ||
-      reason == "measurement-failed") {
-    return FitResult{"unknown", {}};
-  }
-  const bool invalid = reason == "invalid-arguments" ||
-                       reason == "workload-too-large" ||
-                       reason == "model-unreadable";
-  throw qvac_errors::StatusError(
-      invalid ? qvac_errors::general_error::InvalidArgument
-              : qvac_errors::general_error::InternalError,
-      "assessFit: " + reason);
-}
-
-// One row per device pool the pipeline peaks on, then the host CPU, which holds
-// the CPU-placed stages, the mapped weights and the host-side buffers. Each
-// figure is that pool's peak across the pipeline's phases. On the CPU the
-// device pool is the host pool and both peaks measure it, so a load there is
-// one row carrying that peak once.
-inline FitResult toFitResult(const tts_cpp::acestep::FitResult& fit) {
-  if (fit.status == tts_cpp::acestep::FitStatus::Error) {
-    return unsizedOrThrow(fit.reason);
-  }
-
-  FitResult result;
-  result.status = fit.status == tts_cpp::acestep::FitStatus::Success
-                      ? "fits"
-                      : "does-not-fit";
-
-  ggml_backend_dev_t host =
-      ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
-  if (fit.device_is_cpu) {
-    result.devices.push_back(fitDevice(
-        host,
-        fit.device_name,
-        true,
-        std::max(fit.peak_device_bytes, fit.peak_host_bytes),
-        fit.host_free_bytes,
-        fit.host_total_bytes));
-    return result;
-  }
-
-  result.devices.push_back(fitDevice(
-      ggml_backend_dev_by_name(fit.device_name.c_str()),
-      fit.device_name,
-      fit.device_shares_host_memory,
-      fit.peak_device_bytes,
-      fit.device_free_bytes,
-      fit.device_total_bytes));
-  for (const auto& pool : fit.extra_devices) {
-    result.devices.push_back(fitDevice(
-        ggml_backend_dev_by_name(pool.name.c_str()),
-        pool.name,
-        pool.shares_host_memory,
-        pool.peak_bytes,
-        pool.free_bytes,
-        pool.total_bytes));
-  }
-  result.devices.push_back(fitDevice(
-      host,
-      "CPU",
-      true,
-      fit.peak_host_bytes,
-      fit.host_free_bytes,
-      fit.host_total_bytes));
-  return result;
-}
 
 inline js_value_t* fitResultObject(js_env_t* env, const FitResult& fit) {
   auto result = js::Object::create(env);
@@ -921,6 +837,12 @@ inline tts_cpp::acestep::FitOptions acestepFitOptions(FitRequest& request) {
   options.lm_model_path = request.text("lmPath");
   options.dit_model_path = request.text("ditPath");
   options.vae_model_path = request.text("vaePath");
+  const auto backend = request.runtimeText("backend");
+  const auto lmBackend = request.runtimeText("lmBackend");
+  if (!backend.empty())
+    options.backend = backend;
+  if (!lmBackend.empty())
+    options.lm_backend = lmBackend;
   options.backends_dir =
       resolveBackendsDir(request.text("backendsDir")).string();
   request.readInt("gpuLayers", options.n_gpu_layers);
@@ -954,6 +876,8 @@ inline tts_cpp::minimax::EngineOptions minimaxFitOptions(FitRequest& request) {
   options.model_dir = request.text("modelsDir");
   options.lm_model_path = request.text("lmPath");
   options.synth_model_path = request.text("synthPath");
+  options.coreml_conditioner_path =
+      request.runtimeText("coremlConditionerPath");
   options.coreml_profile_dir = request.text("coremlProfileDir");
   options.coreml_compute_units = request.text("coremlComputeUnits");
   options.device = minimaxFitDevice(request);

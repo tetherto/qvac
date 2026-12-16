@@ -117,7 +117,7 @@ async def main() -> int:
             model_id = await load_model(
                 t,
                 model_src=QWEN3_1_7B_INST_Q4,
-                model_config={"ctx_size": 4096, "tools": True},
+                model_config={"ctxSize": 4096, "tools": True},
                 on_progress=print_progress,
             )
             print(f"▸ Model loaded: {model_id}")
@@ -134,6 +134,9 @@ async def main() -> int:
                     {"role": "user", "content": "What's my horoscope for Aquarius?"},
                 ],
                 tools=TOOLS,
+                # One search loads at most two definitions, one unless the
+                # model asks for more.
+                tool_search={"default_limit": 1, "max_limit": 2},
                 max_tool_turns=4,
             )
 

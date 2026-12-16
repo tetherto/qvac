@@ -11,11 +11,14 @@
 #include <common/log.h>
 #include <gguf.h>
 #include <inference-addon-cpp/Errors.hpp>
+#include <llama-coreml-ffn.h>
 #include <llama/mtmd/mtmd-helper.h>
 #include <llama/mtmd/mtmd.h>
 
 #include "CacheCheckpointFile.hpp"
+#include "CacheFileIndex.hpp"
 #include "CacheManager.hpp"
+#include "ContinuousBatchScheduler.hpp"
 #include "GenerationParamsApply.hpp"
 #include "ImagePixelLimit.hpp"
 #include "ImageTokenBudget.hpp"
@@ -24,6 +27,7 @@
 #include "addon/LlmErrors.hpp"
 #include "inference-addon-cpp/Logger.hpp"
 #include "utils/ChatTemplateUtils.hpp"
+#include "utils/LlamaBatch.hpp"
 #include "utils/LogSafeString.hpp"
 #include "utils/LoggingMacros.hpp"
 #include "utils/ModelMemoryPolicy.hpp"
@@ -76,7 +80,10 @@ MtmdLlmContext::MtmdLlmContext(
         qvac_lib_inference_addon_llama::speculative::SpeculativeRuntime>
         speculative)
     : llamaInit_(std::move(llamaInit)), speculative_(std::move(speculative)),
-      params_(commonParams), maxImagePixels_(maxImagePixels) {
+      params_(commonParams),
+      // See TextLlmContext.
+      samplesOnBackend_(commonParams.sampling.backend_sampling),
+      maxImagePixels_(maxImagePixels) {
   modelCtx_.model = llamaInit_->model();
   modelCtx_.lctx = llamaInit_->context();
   modelCtx_.speculative = speculative_.get();
@@ -99,6 +106,13 @@ MtmdLlmContext::MtmdLlmContext(
   initializeCommonState();
 }
 
+MtmdLlmContext::~MtmdLlmContext() {
+  // See ~TextLlmContext.
+  if (llamaInit_ && modelCtx_.lctx != nullptr) {
+    llama_synchronize(modelCtx_.lctx);
+  }
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void MtmdLlmContext::initializeCommonState() {
   if (modelCtx_.model == nullptr) {
@@ -118,6 +132,10 @@ void MtmdLlmContext::initializeCommonState() {
 
   // An empty `chat_template` uses the template embedded in the GGUF.
   tmpls_ = common_chat_templates_init(modelCtx_.model, params_.chat_template);
+  if (params_.use_jinja) {
+    reasoningEffortLevels_ =
+        loadReasoningEffortLevels(tmpls_.get(), modelCtx_.model);
+  }
   historyReasoningTags_ =
       qvac_lib_inference_addon_llama::utils::historyReasoningTags(
           tmpls_.get(), modelCtx_.model, params_.use_jinja);
@@ -224,7 +242,9 @@ void MtmdLlmContext::initializeCommonState() {
       qvac_lib_inference_addon_llama::utils::takesSlidingWindowCheckpoints(
           llama_model_n_swa(model),
           params_.swa_full,
-          llama_n_ctx_seq(modelCtx_.lctx));
+          std::min(
+              llama_n_ctx_seq(modelCtx_.lctx),
+              static_cast<uint32_t>(ctxCeiling())));
   snapshotScope_ =
       qvac_lib_inference_addon_llama::utils::untrimmableSnapshotScope();
   requestRollback_.setScope(snapshotScope_);
@@ -285,6 +305,22 @@ void MtmdLlmContext::initVisionContext() {
       gguf_free(gc);
     }
   }
+  // coreml-ffn-vision, as fabric's mtmd tools pass it: the cache directory
+  // turns the sidecar on, and mtmd keeps its own copy. Resolving the default
+  // directory can throw, so only builds with the sidecar do it.
+  std::string coremlFfnCache;
+  if (params_.coreml_ffn_vision) {
+    if (llama_supports_coreml_ffn()) {
+      coremlFfnCache = common_coreml_ffn_cache(params_);
+    } else {
+      QLOG_IF(
+          Priority::WARNING,
+          "Core ML FFN is unavailable in this build; the vision encoder uses "
+          "the normal FFN\n");
+    }
+  }
+  mparams.coreml_ffn_cache =
+      coremlFfnCache.empty() ? nullptr : coremlFfnCache.c_str();
   ctxVision_.reset(mtmd_init_from_file(clipPath, modelCtx_.model, mparams));
   if (ctxVision_.get() == nullptr) {
     std::string errorMsg = string_format(
@@ -386,6 +422,7 @@ void MtmdLlmContext::tokenizeChat(
   if (cacheReconciliationEnabled_) {
     const auto& lastRole = chatMsgs.back().role;
     isLastMessageFromUser = lastRole == "user" || lastRole == "tool";
+    historyEndsAtUserTurn_ = lastRole == "user";
     addSpecial = true;
   } else if (current_.pos == 0 && !isCacheLoaded) {
     const auto& lastRole = chatMsgs.back().role;
@@ -414,6 +451,16 @@ void MtmdLlmContext::tokenizeChat(
       inputs.parallel_tool_calls = *renderOverrides_.parallelToolCalls;
     }
   }
+  applyReasoningEffort(
+      reasoningEffortLevels_, inputs, renderOverrides_.reasoningEffort);
+  // See TextLlmContext::tokenizeChat.
+  if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
+    inputs.json_schema = *renderOverrides_.jsonSchema;
+  }
+  if (renderOverrides_.continueFinalMessage) {
+    continueFinalMessage(inputs);
+  }
+
   const Tokenizer tokenize = [this](const std::string& text) {
     return ::common_tokenize(modelCtx_.lctx, text, false, true);
   };
@@ -427,10 +474,15 @@ void MtmdLlmContext::tokenizeChat(
   // move out instead of being copied per request.
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    requireClosedReasoning(rendered);
+  }
   formattedChat = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
   }
+  // See TextLlmContext::tokenizeChat.
+  preservedTokens_ = preservedTokenIds(tokenize, rendered.preservedTokens);
   thinkingForcedOpen_ = rendered.thinkingForcedOpen;
   thinkingForcedOpenText_ = thinkingForcedOpen_ ? getThinkingForcedOpenText(
                                                       rendered.generationPrompt,
@@ -559,14 +611,15 @@ size_t MtmdLlmContext::countChatTokens(
 
 LlmContext::EvalMessageResult MtmdLlmContext::evalMessage(
     const std::vector<common_chat_msg>& chatMsgs, bool isCacheLoaded,
-    bool prefill) {
-  return evalMessageWithTools(chatMsgs, {}, isCacheLoaded, prefill);
+    bool prefill, const CancelRequested& cancelRequested) {
+  return evalMessageWithTools(
+      chatMsgs, {}, isCacheLoaded, prefill, cancelRequested);
 }
 
 LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
     const std::vector<common_chat_msg>& chatMsgs,
     const std::vector<common_chat_tool>& tools, bool isCacheLoaded,
-    bool prefill) {
+    bool prefill, const CancelRequested& cancelRequested) {
   // Clear per-inference rollback state before capturing this request's generic
   // prefill-entry checkpoint.
   requestRollback_.clear();
@@ -644,7 +697,8 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
     const cache::Ledger fullLedger = ledgerFromChunks(chunks);
     // Reconciliation trims or replaces the cached conversation, so a prompt
     // that cannot fit is refused before it, against the prefix it shares
-    // with the cache.
+    // with the cache, and before another conversation's state is copied in
+    // (see TextLlmContext::preparePrefill).
     const size_t shared = cache::commonPrefix(residentLedger_, fullLedger);
     const llama_pos sharedPositions = fullLedger.positions(shared);
     const llama_pos sharedTokens = fullLedger.cacheTokens(shared);
@@ -653,6 +707,9 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
         sharedTokens,
         fullLedger.positions() - sharedPositions,
         fullLedger.cacheTokens() - sharedTokens);
+    if (cacheSourceProvider_ && sharesCacheAcrossKeys()) {
+      adoptBestCacheSource(fullLedger, prefill);
+    }
     beginCacheRequest();
     reconciledPlan = reconcilePrompt(std::move(fullPlan), fullLedger, prefill);
   }
@@ -702,7 +759,10 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
   const auto prefillStart = std::chrono::steady_clock::now();
 
   size_t ledgerEntryIndex = 0;
-  for (size_t i = 0; i < nChunks; i++) {
+  for (size_t i = 0; i < nChunks || stopGeneration_.load(); i++) {
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
+    }
     // Checked before every chunk, reused or not, so a cancel lands before
     // anything in it is decoded, the reconciled suffix decoded by hand below
     // included.
@@ -821,9 +881,16 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
                 "[MtmdLlm] failed to decode reconciled text suffix");
           }
           processSpeculativeBatch(*textBatch);
+          if (cancelRequested && cancelRequested()) {
+            stopGeneration_.store(true);
+            break;
+          }
           if (checkpointOffset.has_value() && offset == *checkpointOffset) {
             captureHistoryCheckpoint(nPastLocal);
           }
+        }
+        if (stopGeneration_.load()) {
+          continue;
         }
         continue;
       }
@@ -897,6 +964,9 @@ LlmContext::EvalMessageResult MtmdLlmContext::evalMessageWithTools(
           "[MtmdLlm] failed to eval chunk " + std::to_string(i);
       throw qvac_errors::StatusError(
           ADDON_ID, toString(EncoderFailed), errorMsg);
+    }
+    if (cancelRequested && cancelRequested()) {
+      stopGeneration_.store(true);
     }
   }
   current_.pos = nPastLocal;
@@ -1103,10 +1173,15 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
     const llama_token tokenId =
         common_sampler_sample(smpl_.get(), modelCtx_.lctx, -1);
     common_sampler_accept(smpl_.get(), tokenId, true);
+    reportTokenLogprobs(
+        modelCtx_.lctx, -1, tokenId, topLogprobs_, logprobsCallback_);
     --nRemain;
 
-    std::string tokenStr =
-        common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+    std::string tokenStr = common_token_to_piece(
+        modelCtx_.lctx,
+        tokenId,
+        rendersTokenAsText(
+            params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
     if (outputCallback) {
       std::string completeChars = utf8Buffer_.addToken(tokenStr);
       if (!completeChars.empty()) {
@@ -1148,16 +1223,10 @@ LlmContext::GenerateResponseResult MtmdLlmContext::generateResponse(
       break;
     }
 
-    common_batch_clear(*batch);
-    if (stopGeneration_.load()) {
-      // Route through the post-loop `cancelGenerationCleanup` instead
-      // of injecting EOT — EOT would advance the cursor past rollback.
-      // The token was already streamed, so count it (see the same branch in
-      // `TextLlmContext::generateResponse`).
-      ++lastGeneratedTokenCount_;
-      break;
-    }
-    common_batch_add(*batch, tokenId, current_.pos, {seqId_}, true);
+    // The token was already streamed, so it is decoded even when a cancel
+    // landed meanwhile (see `TextLlmContext::generateResponse`).
+    llamaBatchClear(*batch);
+    llamaBatchAdd(*batch, tokenId, current_.pos, {seqId_}, true);
 
     // eval the token
     if (llama_decode(modelCtx_.lctx, *batch) != 0) {
@@ -1300,19 +1369,36 @@ void MtmdLlmContext::loadMedia(const std::vector<uint8_t>& media) {
         ADDON_ID, toString(UnableToLoadModel), errorMsg);
   }
 
+  // Rejects an image stb_image cannot size (WebP, a video), so mtmd never
+  // hands it to ffmpeg. mtmd then bounds the decode itself.
   try {
     image_pixel_limit::checkBuffer(media.data(), media.size(), maxImagePixels_);
   } catch (const qvac_errors::StatusError&) {
     resetMedia();
     throw;
   }
-  mtmd::bitmap bmp(mtmd_helper_bitmap_init_from_buf(
-                       visionContext(),
-                       media.data(),
-                       media.size(),
-                       /*placeholder=*/false,
-                       mtmd_helper_init_opt_default())
-                       .bitmap);
+  mtmd_helper_init_opt decodeOptions = mtmd_helper_init_opt_default();
+  decodeOptions.max_image_pixels = maxImagePixels_;
+  const mtmd_helper_bitmap_wrapper decoded = mtmd_helper_bitmap_init_from_buf(
+      visionContext(),
+      media.data(),
+      media.size(),
+      /*placeholder=*/false,
+      decodeOptions);
+  mtmd::bitmap bmp(decoded.bitmap);
+  if (decoded.status == MTMD_HELPER_BITMAP_IMAGE_TOO_LARGE) {
+    resetMedia();
+    const std::string errorMsg =
+        "[MtmdLlm] Image exceeds the " +
+        std::to_string(maxImagePixels_ / 1'000'000) +
+        " MP limit. Increase image-max-megapixels to allow larger images.";
+    QLOG_IF(qvac_lib_inference_addon_cpp::logger::Priority::WARNING, errorMsg);
+    throw qvac_errors::StatusError(
+        ADDON_ID,
+        qvac_errors::general_error::toString(
+            qvac_errors::general_error::InvalidArgument),
+        errorMsg);
+  }
   if (!bmp.ptr) {
     resetMedia();
     const char* errorMsg =
@@ -1323,9 +1409,9 @@ void MtmdLlmContext::loadMedia(const std::vector<uint8_t>& media) {
             qvac_errors::general_error::InvalidArgument),
         errorMsg);
   }
-  const std::string mediaId =
-      std::to_string(cache::hashBytes(bmp.data(), bmp.n_bytes()));
-  bmp.set_id(mediaId.c_str());
+  // The helper names the bitmap by the SHA-256 of its bytes. The ledger keeps
+  // a 64-bit hash of that name (`ledgerFromChunks`), which the cache compares
+  // across keys; llama-server compares the name itself.
   bitmaps_.entries.push_back(std::move(bmp));
 }
 
@@ -1369,9 +1455,26 @@ void MtmdLlmContext::loadMedia(const std::string& fname) {
 }
 
 void MtmdLlmContext::resetState(bool resetStats) {
-
+  // Also finishes queued backend work before the memory is cleared.
+  resetStateKeepingMemory(resetStats);
   current_ = {};
   clearCacheReconciliationState();
+  clearSequenceMemory(modelCtx_.lctx);
+}
+
+void MtmdLlmContext::resetStateKeepingMemory(bool resetStats) {
+  // Between requests the memory, `current_`, the ledger and the checkpoints
+  // agree; only what a request leaves behind is dropped. What stays is no
+  // longer any key's until a request reconciles it.
+  residentStateBorrowed_ = current_.pos > 0;
+  discardPendingResidentToken();
+  pendingPromptLedger_.entries.clear();
+  preRequestLedger_.entries.clear();
+  preRequestCacheSnapshot_.clear();
+  pendingHistoryCheckpoint_.reset();
+  historyCheckpointEntries_ = 0;
+  cacheRequestActive_ = false;
+  cacheRequestRolledBack_ = false;
 
   // On partial reset (resetStats=false), preserve vision-encode accumulators
   // so `runtimeStats()` can read the per-inference values.
@@ -1381,22 +1484,15 @@ void MtmdLlmContext::resetState(bool resetStats) {
   }
 
   requestRollback_.clear();
-
-  // Clear UTF-8 buffer when resetting state
   utf8Buffer_.clear();
   thinkingForcedOpen_ = false;
   thinkingForcedOpenText_.clear();
-
-  // Finish queued backend work before mutating KV/recurrent memory.
+  thinkingOpenerPending_ = false;
+  preservedTokens_.clear();
   llama_synchronize(modelCtx_.lctx);
-  clearSequenceMemory(modelCtx_.lctx);
-
-  // Reset the performance metrics
   if (resetStats) {
     llama_perf_context_reset(modelCtx_.lctx);
   }
-
-  // Reset sampler if available
   common_sampler_reset(smpl_.get());
 }
 
@@ -1437,9 +1533,11 @@ llama_pos MtmdLlmContext::removeLastNTokens(llama_pos count) {
 }
 
 llama_pos MtmdLlmContext::ctxCeiling() const {
-  return perSeqCtxCeiling_ > 0
-             ? perSeqCtxCeiling_
-             : static_cast<llama_pos>(llama_n_ctx(modelCtx_.lctx));
+  // The slot's even share of the pool, so slots cannot overbook it.
+  return perSeqCtxCeiling_ > 0 ? perSeqCtxCeiling_
+                               : static_cast<llama_pos>(batching::perSeqCeiling(
+                                     llama_n_ctx(modelCtx_.lctx),
+                                     llama_n_seq_max(modelCtx_.lctx)));
 }
 
 cache::Ledger
@@ -1515,6 +1613,146 @@ void MtmdLlmContext::rebuildSamplerFromLedger(const cache::Ledger& ledger) {
           smpl_.get(), static_cast<llama_token>(entry.identity), false);
     }
   }
+}
+
+void MtmdLlmContext::adoptBestCacheSource(
+    const cache::Ledger& fullPrompt, bool isPrefillOnlyRequest) {
+  // See TextLlmContext::adoptBestCacheSource.
+  const cache::Ledger prompt =
+      needsFullStateSnapshot_
+          ? cache::servablePrompt(fullPrompt, isPrefillOnlyRequest)
+          : fullPrompt;
+  const size_t shared = cache::commonPrefix(residentLedger_, prompt);
+  const bool trimmable =
+      !needsFullStateSnapshot_ &&
+      canTrimSequenceTo(modelCtx_.lctx, residentLedger_.positions(shared));
+  const size_t own = cache::reusablePrefix(
+      residentLedger_, &cacheCheckpoints_, prompt, trimmable);
+  const bool donorTrimmable =
+      !needsFullStateSnapshot_ && !slidingWindowCheckpoints_;
+  (void)cacheSourceProvider_(
+      prompt,
+      std::max(fullPrompt.positions(), fullPrompt.cacheTokens()),
+      donorTrimmable,
+      own,
+      [this, &prompt, own](const cache::DonorState& donor) {
+        return adoptDonorState(donor, prompt, own > 0);
+      });
+}
+
+bool MtmdLlmContext::adoptDonorState(
+    const cache::DonorState& donor, const cache::Ledger& prompt,
+    bool keepOwnOnFailure) {
+  // See TextLlmContext::adoptDonorState.
+  llama_synchronize(modelCtx_.lctx);
+  SequenceStateSnapshot own;
+  if (keepOwnOnFailure) {
+    bool kept = false;
+    try {
+      kept = snapshotSequenceState(
+          modelCtx_.lctx,
+          seqId_,
+          current_.pos,
+          own,
+          cacheCheckpointPolicy_.storage,
+          SnapshotScope::Full,
+          cacheCheckpointPolicy_.directory);
+    } catch (const std::exception& ex) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format("[MtmdLlm] own state snapshot threw: %s\n", ex.what()));
+    }
+    if (!kept) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format(
+              "[MtmdLlm] not starting from %s: the sequence's own state could "
+              "not be kept aside\n",
+              donor.source.c_str()));
+      return false;
+    }
+  }
+  cache::Ledger ownLedger = residentLedger_;
+  const ContextUsage ownUsage = current_;
+  const bool ownBorrowed = residentStateBorrowed_;
+  cache::Checkpoints ownCheckpoints = std::exchange(cacheCheckpoints_, {});
+  ScopeGuard fallbackGuard([&]() noexcept {
+    try {
+      clearSequenceMemory(modelCtx_.lctx);
+      current_ = {};
+      clearCacheReconciliationState();
+      if (own.empty()) {
+        return;
+      }
+      if (restoreSequenceState(modelCtx_.lctx, seqId_, own)) {
+        residentLedger_ = std::move(ownLedger);
+        current_ = ownUsage;
+        residentStateBorrowed_ = ownBorrowed;
+        cacheCheckpoints_ = std::move(ownCheckpoints);
+      } else {
+        clearSequenceMemory(modelCtx_.lctx);
+      }
+    } catch (...) {
+      QLOG_IF(
+          Priority::ERROR,
+          "[MtmdLlm] failed to put the sequence back after rejecting a donor "
+          "state\n");
+      try {
+        clearSequenceMemory(modelCtx_.lctx);
+      } catch (...) {
+      }
+      current_ = {};
+      clearCacheReconciliationState();
+    }
+  });
+  clearSequenceMemory(modelCtx_.lctx);
+  current_ = {};
+  clearCacheReconciliationState();
+  try {
+    if (!donor.copyInto(modelCtx_.lctx, seqId_)) {
+      QLOG_IF(
+          Priority::WARNING,
+          string_format(
+              "[MtmdLlm] could not copy the state of %s\n",
+              donor.source.c_str()));
+      return false;
+    }
+    acceptRestoredState(*donor.ledgerWords, donor.source);
+  } catch (const std::exception& ex) {
+    QLOG_IF(
+        Priority::WARNING,
+        string_format(
+            "[MtmdLlm] rejected the state of %s: %s\n",
+            donor.source.c_str(),
+            ex.what()));
+    return false;
+  }
+  const size_t shared = cache::commonPrefix(residentLedger_, prompt);
+  if (shared < residentLedger_.entries.size() &&
+      (needsFullStateSnapshot_ ||
+       !canTrimSequenceTo(modelCtx_.lctx, residentLedger_.positions(shared)))) {
+    const CacheCheckpoint* best =
+        cache::longestCheckpointWithin(donor.checkpoints, prompt, shared);
+    if (best == nullptr ||
+        !restoreSequenceState(modelCtx_.lctx, seqId_, best->state)) {
+      return false;
+    }
+    residentLedger_ = best->ledger;
+    current_ = {
+        .pos = residentLedger_.positions(), .cacheTokens = best->cacheTokens};
+  }
+  residentStateBorrowed_ = true;
+  fallbackGuard.dismiss();
+  ++donorAdoptions_;
+  QLOG_IF(
+      Priority::DEBUG,
+      string_format(
+          "[MtmdLlm] starting from %s: %zu of %zu servable prompt entries "
+          "resident\n",
+          donor.source.c_str(),
+          cache::commonPrefix(residentLedger_, prompt),
+          prompt.entries.size()));
+  return true;
 }
 
 PrefillPlan MtmdLlmContext::reconcilePrompt(
@@ -1616,15 +1854,31 @@ PrefillPlan MtmdLlmContext::reconcilePrompt(
   }
 
   pendingReuseEntries_ = reuse;
-  // Only the generation prompt follows the history; a history end inside the
-  // reused prefix has nothing left to capture, and with `cache_checkpoints:
-  // 0` nothing would keep it.
+  // Only the generation prompt follows the history; a history end strictly
+  // inside the reused prefix has nothing left to capture, and with
+  // `cache_checkpoints: 0` nothing would keep it.
   if (generationPromptTokens_ > 0 && cacheCheckpointPolicy_.maxCount > 0 &&
-      fullLedger.entries.size() > generationPromptTokens_ &&
-      fullLedger.entries.size() - generationPromptTokens_ > reuse) {
-    historyCheckpointEntries_ =
+      fullLedger.entries.size() > generationPromptTokens_) {
+    const size_t historyEnd =
         fullLedger.entries.size() - generationPromptTokens_;
+    if (historyEnd > reuse) {
+      historyCheckpointEntries_ = historyEnd;
+    } else if (
+        residentLedger_.entries.size() == historyEnd &&
+        std::ranges::none_of(
+            cacheCheckpoints_, [historyEnd](const CacheCheckpoint& kept) {
+              return kept.ledger.entries.size() == historyEnd;
+            })) {
+      // See TextLlmContext::preparePrefill: the memory reused ends at the
+      // history end without a checkpoint there, so it is taken now.
+      historyCheckpointEntries_ = historyEnd;
+      captureHistoryCheckpoint(current_.pos);
+      // Taken: the decode has nothing left to capture.
+      historyCheckpointEntries_ = 0;
+    }
   }
+  // What is left is a prefix of this request's own prompt.
+  residentStateBorrowed_ = false;
   rebuildSamplerFromLedger(residentLedger_);
 
   PrefillPlan suffix;
@@ -1676,7 +1930,8 @@ void MtmdLlmContext::commitCacheRequest() {
         cacheCheckpoints_,
         std::move(*pendingHistoryCheckpoint_),
         cacheCheckpointPolicy_,
-        [](const CacheCheckpoint& entry) { return entry.state.bytes(); });
+        [](const CacheCheckpoint& entry) { return entry.state.bytes(); },
+        [](const CacheCheckpoint& entry) { return entry.endsAtUserTurn; });
     pendingHistoryCheckpoint_.reset();
   }
   cacheRequestActive_ = false;
@@ -1704,7 +1959,8 @@ void MtmdLlmContext::captureHistoryCheckpoint(llama_pos pos) {
   CacheCheckpoint checkpoint{
       .ledger = std::move(ledger),
       .cacheTokens =
-          pendingPromptLedger_.cacheTokens(historyCheckpointEntries_)};
+          pendingPromptLedger_.cacheTokens(historyCheckpointEntries_),
+      .endsAtUserTurn = historyEndsAtUserTurn_};
   if (!snapshotSequenceState(
           modelCtx_.lctx,
           seqId_,
@@ -1863,8 +2119,12 @@ PrefillPlan MtmdLlmContext::preparePrefill(
   if (cacheReconciliationEnabled_) {
     const cache::Ledger fullLedger = ledgerFromChunks(chunks);
     // Reconciliation trims or replaces the cached conversation, so a prompt
-    // that cannot fit even with its shared prefix reused is refused before it.
+    // that cannot fit even with its shared prefix reused is refused before it,
+    // and before another conversation's state is copied in.
     throwIfOverflows(fullLedger.positions(), fullLedger.cacheTokens());
+    if (cacheSourceProvider_ && sharesCacheAcrossKeys()) {
+      adoptBestCacheSource(fullLedger, isPrefillOnlyRequest);
+    }
     beginCacheRequest();
     plan = reconcilePrompt(std::move(plan), fullLedger, isPrefillOnlyRequest);
     if (historyCheckpointEntries_ > 0) {
@@ -1979,7 +2239,7 @@ llama_pos MtmdLlmContext::evalMediaSegment(size_t mediaIndex, llama_pos pos) {
 }
 
 void MtmdLlmContext::onPrefillComplete(
-    llama_pos currentPos, size_t prefillTokenCount) {
+    llama_pos currentPos, size_t prefillKvCells) {
   // Trailing text advances positions and KV cells 1:1; media cells were
   // already accounted by evalMediaSegment.
   advanceTextSpan(currentPos);
@@ -2002,6 +2262,7 @@ void MtmdLlmContext::onPrefillComplete(
   if (thinkingForcedOpen_ && reasoningEnabled_) {
     reasoningState_.inside_reasoning = true;
   }
+  thinkingOpenerPending_ = thinkingForcedOpen_;
 }
 
 int32_t MtmdLlmContext::evalAudioChunkSpeculative(
@@ -2094,14 +2355,11 @@ void MtmdLlmContext::generateSpeculative(
   llama_token sampled = step.token;
 
   while (true) {
-    if (stopGeneration_.load()) {
-      ++lastGeneratedTokenCount_;
-      return;
-    }
-    if (nRemain == 0) {
-      // The plain loop decodes the token it stops on for the budget.
-      common_batch_clear(*batch);
-      common_batch_add(*batch, sampled, current_.pos, {seqId_}, false);
+    if (stopGeneration_.load() || nRemain == 0) {
+      // See TextLlmContext::generateSpeculative: `sampled` was streamed, so
+      // it is decoded before stopping.
+      llamaBatchClear(*batch);
+      llamaBatchAdd(*batch, sampled, current_.pos, {seqId_}, false);
       decodeOrThrow();
       advanceDecodedTextToken(sampled);
       return;
@@ -2115,12 +2373,12 @@ void MtmdLlmContext::generateSpeculative(
       spec_.afterDraft();
     }
 
-    common_batch_clear(*batch);
+    llamaBatchClear(*batch);
     const bool verifying = spec_.hasDraft();
     if (verifying) {
       spec_.addToBatch(*batch, sampled, current_.pos);
     } else {
-      common_batch_add(*batch, sampled, current_.pos, {seqId_}, true);
+      llamaBatchAdd(*batch, sampled, current_.pos, {seqId_}, true);
     }
     decodeOrThrow();
 
@@ -2260,6 +2518,13 @@ SequenceStepResult MtmdLlmContext::onLogitsReady(
     int logitIdx, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch) {
+  // See TextLlmContext::onLogitsReady.
+  if (thinkingOpenerPending_) {
+    thinkingOpenerPending_ = false;
+    if (outputCallback && !thinkingForcedOpenText_.empty()) {
+      outputCallback(thinkingForcedOpenText_);
+    }
+  }
   const SequenceStepResult result = sampleFromLogits(
       logitIdx, generatedAfterAccept, outputCallback, inlineDecodeBatch);
   // See TextLlmContext::onLogitsReady: the scheduler decodes the sample later.
@@ -2304,6 +2569,8 @@ SequenceStepResult MtmdLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }
@@ -2312,8 +2579,11 @@ SequenceStepResult MtmdLlmContext::emitSampledToken(
     llama_token tokenId, unsigned generatedAfterAccept,
     const std::function<void(const std::string&)>& outputCallback,
     LlamaBatch* inlineDecodeBatch, size_t unemittedTail) {
-  std::string tokenStr =
-      common_token_to_piece(modelCtx_.lctx, tokenId, params_.special);
+  std::string tokenStr = common_token_to_piece(
+      modelCtx_.lctx,
+      tokenId,
+      rendersTokenAsText(
+          params_.special, preservedTokens_, modelCtx_.vocab, tokenId));
   const std::string completeChars = utf8Buffer_.addToken(tokenStr);
   if (!completeChars.empty() && outputCallback) {
     outputCallback(completeChars);
@@ -2419,12 +2689,14 @@ void MtmdLlmContext::restoreCacheStateTokens(
       decoded.ledger, llama_vocab_n_tokens(modelCtx_.vocab));
   residentLedger_ = decoded.ledger;
   current_ = {.pos = decoded.nPast, .cacheTokens = decoded.cacheTokens};
+  residentStateBorrowed_ = false;
   cacheCheckpoints_.clear();
   pendingHistoryCheckpoint_.reset();
 }
 
 void MtmdLlmContext::clearCacheReconciliationState() {
   residentLedger_.entries.clear();
+  residentStateBorrowed_ = false;
   pendingPromptLedger_.entries.clear();
   preRequestLedger_.entries.clear();
   preRequestCacheSnapshot_.clear();
@@ -2452,12 +2724,14 @@ void MtmdLlmContext::acceptRestoredState(
             "': " + ex.what());
   }
 
-  if (getNPast() > llama_n_ctx(modelCtx_.lctx)) {
+  // Positions and KV cells diverge for M-RoPE images; both must fit the slot.
+  if (getNPast() > ctxCeiling() || getCacheTokens() > ctxCeiling()) {
     throw qvac_errors::StatusError(
         ADDON_ID,
         toString(ContextLengthExeeded),
         "MtmdLlmContext::loadCache: cache '" + cacheKey +
-            "' exceeds current context size");
+            "' exceeds the context limit of " + std::to_string(ctxCeiling()) +
+            " tokens");
   }
 
   auto* mem = llama_get_memory(modelCtx_.lctx);
@@ -2554,6 +2828,16 @@ bool MtmdLlmContext::loadCache(
       stateTokens.size(),
       &tokenCount);
   if (loadedBytes == 0) {
+    // A file over the slot limit fails to load when the other slots leave too
+    // few free cells; report it as the check after a load does.
+    if (cache::CacheFileIndex::ledgerExceeds(cacheKey, ctxCeiling())) {
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          toString(ContextLengthExeeded),
+          "MtmdLlmContext::loadCache: cache '" + cacheKey +
+              "' exceeds the context limit of " + std::to_string(ctxCeiling()) +
+              " tokens");
+    }
     throw qvac_errors::StatusError(
         ADDON_ID,
         toString(UnableToLoadSessionFile),

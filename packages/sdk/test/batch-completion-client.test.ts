@@ -221,23 +221,16 @@ test('batchCompletion client: stream errors reject existing and late byId finals
   }
 })
 
-test('batchCompletion client: preserves multimodal attachments in stream request', async (t) => {
+test('batchCompletion client: preserves media content parts in stream request', async (t) => {
   let capturedRequest: BatchCompletionStreamRequest | undefined
+  const content = [
+    { type: 'media' as const, path: '/tmp/elephant.jpg' },
+    { type: 'text' as const, text: 'What animal is in this image?' }
+  ]
   const run = createBatchCompletionRun(
     {
       modelId: 'vision',
-      prompts: [
-        {
-          id: 'image',
-          history: [
-            {
-              role: 'user',
-              content: 'What animal is in this image?',
-              attachments: [{ path: '/tmp/elephant.jpg' }]
-            }
-          ]
-        }
-      ]
+      prompts: [{ id: 'image', history: [{ role: 'user', content }] }]
     },
     function streamFactory(request) {
       capturedRequest = request
@@ -260,7 +253,7 @@ test('batchCompletion client: preserves multimodal attachments in stream request
   await collect(run.events)
   t.ok(capturedRequest, 'request was sent')
   if (!capturedRequest) return
-  t.alike(capturedRequest.prompts[0]?.history[0]?.attachments, [{ path: '/tmp/elephant.jpg' }])
+  t.alike(capturedRequest.prompts[0]?.history[0]?.content, content)
 })
 
 test('batchCompletion client: resolves per-prompt tools and routes handlers by id', async (t) => {
@@ -496,4 +489,47 @@ test('batchCompletion client: routes handlers by position when ids are omitted',
 
   await toolPromptFinal.toolCalls[0]?.invoke?.()
   t.alike(calls, ['inline:Tokyo'])
+})
+
+test('batchCompletion client: forwards each prompt toolSearch limits', async (t) => {
+  let capturedRequest: BatchCompletionStreamRequest | undefined
+  const deferred = {
+    type: 'function' as const,
+    name: 'create_issue',
+    description: 'Open an issue',
+    deferLoading: true,
+    parameters: { type: 'object' as const, properties: {} }
+  }
+  const run = createBatchCompletionRun(
+    {
+      modelId: 'llama',
+      prompts: [
+        {
+          id: 'limited',
+          history: [{ role: 'user', content: 'open an issue' }],
+          tools: [deferred],
+          toolSearch: { defaultLimit: 1, maxLimit: 2 }
+        },
+        { id: 'default', history: [{ role: 'user', content: 'open an issue' }], tools: [deferred] }
+      ]
+    },
+    function streamFactory(request) {
+      capturedRequest = request
+      return mockResponses([
+        {
+          type: 'batchCompletionStream',
+          done: true,
+          ids: ['limited', 'default'],
+          events: [
+            { id: 'limited', event: { type: 'completionDone', seq: 0 } },
+            { id: 'default', event: { type: 'completionDone', seq: 0 } }
+          ]
+        }
+      ])
+    }
+  )
+
+  await collect(run.events)
+  t.alike(capturedRequest?.prompts[0]?.toolSearch, { defaultLimit: 1, maxLimit: 2 })
+  t.is(capturedRequest?.prompts[1]?.toolSearch, undefined)
 })

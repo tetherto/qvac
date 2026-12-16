@@ -24,6 +24,7 @@ This repository uses a **main-first GitFlow** for **public SDK/model packages**.
 - [Branch retention & deletion](#branch-retention--deletion)
 - [Release flow](#release-flow-new-version-xyz)
 - [Patch flow](#patch-flow-xyz--xyzz1)
+- [Documentation of a released version](#documentation-of-a-released-version)
 - [Feature & temp flows](#feature--temp-branches-non-release-publishing)
 - [Release PR enforcement](#release-pr-enforcement-ci-policy)
 - [CI/CD routing requirements](#cicd-routing-requirements-high-level)
@@ -104,17 +105,13 @@ labels and fork trust, and [TEAMS.md](ci/TEAMS.md) for approval ownership.
    - Merge to `release-*` can publish to **NPM** for that package/version.
    - Merge to `main` can publish **dev** builds (GitHub Packages) when package paths changed.
    - `feature-*` / `tmp-*` publish **feature/temp** builds (GitHub Packages).
-   - **Native addons publish on `release-*` pushes only.** Their
-     `on-merge-nx.yml` pipeline (and `on-merge-model-fit.yml`,
-     `on-merge-ggml-rpc-server.yml`) does not push-trigger on `main`, `feature-*` or
-     `tmp-*`, because a push to a `feature-*`/`tmp-*` branch would start a 9-platform
-     matrix off an open PR's branch. Every non-release addon build is started with
-     `workflow_dispatch` on the branch.
-   - **An addon release branch cut from `main` also needs a dispatch.** When the version
-     bump already merged to `main` and `release-<package>-<x.y.z>` is created from that
-     commit, the push carries no new commits, so the `paths` filter never matches and
-     nothing publishes. Start it with
-     `gh workflow run on-merge-nx.yml --ref release-<package>-<x.y.z> -f package=<package>`.
+   - **Native addons publish on `release-*` pushes only.** `publish-npm.yml`
+     does not push-trigger on `main`, `feature-*` or `tmp-*`, because a push to a `feature-*`/`tmp-*` branch would start a 9-platform
+     matrix off an open PR's branch. Every non-release addon build is a
+     `publish-gpr.yml` dispatch on the branch.
+   - **A native addon version bump merged to `main` starts its own release.**
+     `addon-auto-release.yml` cuts the release branch and starts `publish-npm.yml`;
+     see [Native addon releases](#native-addon-releases-from-main).
 
 ### Daily dev loop (preferred: org branch → org main)
 
@@ -160,11 +157,11 @@ gh pr create --repo tetherto/qvac --base main --head <you>:feat/<package>-<short
 | Feature | `feature-<package>-*` | Optional (maintainers) | Share a dev build for a large/isolated effort | GitHub Packages (**feature**) | Never publish to NPM. Addons: dispatch only |
 | Temp | `tmp-<package>-*` | Optional (maintainers) | Experiments / QA previews | GitHub Packages (**temp**) | Never publish to NPM. Addons: dispatch only |
 
-For native addons, any non-`release-*` build — `main` included — is started by
-running `on-merge-nx.yml` with `workflow_dispatch` on that branch; pushing to the
-branch does not start one. The dist-tag follows the branch (`feature`/`temp`)
-unless the dispatch `tag` input overrides it, and `on-merge-model-fit.yml`
-defaults that input to `dev`, so pin the exact version rather than the tag. See
+For native addons, any non-`release-*` build, `main` included, is a
+`publish-gpr.yml` dispatch on that branch with `-f packages=<package>`; pushing to
+the branch does not start one. The dist-tag follows the branch (`dev`, `feature`
+or `temp`) unless the dispatch `tag` input overrides it, so pin the exact version
+rather than the tag. See
 [MOBILE-ON-DEMAND.md](ci/MOBILE-ON-DEMAND.md#testing-unmerged--unpublished-native-code).
 
 **Release branch names use the package directory name**
@@ -174,10 +171,11 @@ Use `release-llm-llamacpp-0.53.1`, not the short `release-llm-0.53.1` some older
 branches used. Same for `vla-ggml`, `ocr-ggml`, `embed-llamacpp`, `diffusion-cpp`,
 `classification-ggml` and `translation-nmtcpp`.
 
-The 14 native addons publish from one workflow rather than one file each, so the
-branch name is what selects which package reaches NPM. `on-merge-nx.yml` checks it
-twice, both against the directory name: `packages/<package>/project.json` must
-exist, and the package the run selected must be exactly that one. A name it cannot
+The native addons publish from one workflow rather than one file each, so the
+branch name is what selects which package reaches NPM. `publish-npm.yml` checks it
+twice, both against the directory name: the push selects exactly the package
+`release-<package>-<x.y.z>` names, and `release-check-branch` checks that package
+is the one the run publishes, at the branch's version. A name it cannot
 resolve fails the run rather than guessing, since a wrong guess would publish the
 wrong package. Nothing is published either way, but the release is blocked until
 the branch is recut under the right name.
@@ -212,15 +210,51 @@ documented in [branch-retention.md](branch-retention.md):
   is preserved permanently by the release tag + npm artifact.
 - `feature-*` / `tmp-*` are deleted after 2 months of inactivity; ad-hoc branches after
   1 month.
-- A weekly GitHub Action flags candidates, waits a ~7-day grace period via a tracking
-  issue, then deletes — applied across all qvac repos.
+- A weekly central bot flags candidates on a ledger issue, waits a 7-day grace period,
+  then deletes, across all qvac repos.
 
-See [branch-retention.md](branch-retention.md) for the full rules, the safelist, and
-how to adopt the automation in another repo.
+See [branch-retention.md](branch-retention.md) for the full rules, the safelist and how
+enforcement works.
 
 ---
 
 ## Release flow (new version x.y.z)
+
+### Native addon releases from `main`
+
+A native addon (a `ci:addons` package that `publish-npm.yml` publishes) releases from `main`:
+
+1. Open a PR into `main` that bumps `packages/<package>/package.json` to `x.y.z` and adds the
+   `## [x.y.z]` section to its `CHANGELOG.md`. One PR may bump several addons.
+2. Merge it. `addon-auto-release.yml` cuts `release-<package>-<x.y.z>` from the merge commit for
+   each bumped addon and starts `publish-npm.yml` on it. Its run summary lists what it started
+   and why it skipped anything.
+3. A `qvac-internal-release` member approves the `npm` environment on each publish run. That
+   approval is the release decision: reject it, or cancel the run, to hold a bump back. A
+   cancelled or failed publish is restarted from its own run page.
+
+Do not cut these branches or dispatch `publish-npm.yml` by hand for them. The workflow skips:
+
+- a version already on npm, not `x.y.z`, or lower than the one it replaces;
+- a version `main` has since moved past;
+- a release branch that points at another commit;
+- a branch at the merge commit that already has a publish run. The summary links that run, and
+  flags it for a re-run from its page if it ended without success.
+
+An addon whose `@qvac/*` dependency range has no version on npm yet, such as a consumer moved
+to a new Fabric minor in the same merge, gets its branch at merge time but no publish run. A
+range the published version already satisfies does not wait. The workflow starts it within an
+hour of that dependency publishing: it re-checks every hour, and
+`gh workflow run addon-auto-release.yml` with no inputs runs that check now. That check only starts a branch this workflow cut, still at the commit it cut it
+from, on `main`'s first-parent line. It leaves a branch cut in the last 15 minutes to the run
+that cut it, and its summary says so.
+
+To release a bump that merged before this workflow existed, or whose run failed, run it with
+`-f sha=<merge commit>`; add `-f dry_run=true` to see the plan first.
+
+No backmerge is needed: the version and changelog are already on `main`. Patch releases of
+an older addon line follow [Patch flow](#patch-flow-xyz--xyz1). The SDK pod and the other
+packages follow the steps below.
 
 ![Release flow](../.github/docs/gitflow/images/release-flow.png)
 
@@ -238,7 +272,7 @@ git push -u upstream release-<package>-<x.y.z>
 
 > Maintainers create release targets. Contributors open PRs from separate working branches in the org repo or a personal fork.
 
-**Cut the documentation line at the same time**, for a package the documentation site versions — `@qvac/sdk` and `@qvac/cli` today. Run `qv-docs-cutoff` with the version being released, that one collection, and the release branch — the branch is what gives it the release base, since the cutoff publishes the tree the release was cut from and not `main`'s tip. It opens one PR into `main` that publishes the line written for this release and leaves the next one open; the documentation engineer reviews and merges it. Do not approve or merge it yourself, and do not promote it to production yet — that waits for step 3. The release train runs this same step for every collection it moves ([`docs/ci/RELEASE-TRAIN.md`](ci/RELEASE-TRAIN.md) step 6).
+**The documentation line is pinned when the release PR merges** (step 3), for a package the documentation site versions — one with a versions file under [`docs/website/versions/`](website/versions/). The merge brings the version bump onto the release branch and starts `docs-pin-update.yml`, which opens one PR into `main` that edits that file. A minor release declares its line first in `lines`, pinned to the merge commit: `{ "version": "v<x.y>", "ref": "release-<package>-<x.y.z>", "sha": "<merge commit>" }`. A patch release moves its minor's existing line to the new branch, and declares no line. No documentation folder is copied, moved, or renamed: the site reads the line's pages from the pinned commit at build. A release PR that is never merged opens no pin PR. If the workflow did not run, dispatch it with the branch name. A version other than the `x.y.z` the branch name gives never moves another branch's pin. The workflow builds the site with the new pins before it opens the PR, and tags the pinned commit so it outlives the release branch. Opened by the docs pin GitHub App, the PR starts its own checks; without the App configured it is opened with `GITHUB_TOKEN` and starts none, so close and reopen it to start them. Merge it once approved. The documentation engineer reviews and approves the PR. Do not approve or merge it yourself, and do not promote it to production until the version is on npm (step 3). The release train runs this same step for every package it moves ([`docs/ci/RELEASE-TRAIN.md`](ci/RELEASE-TRAIN.md) step 6).
 
 ### 2) Contributor opens a release PR into the upstream release branch
 
@@ -249,6 +283,7 @@ as `chore/<package>-<x.y.z>-changelog`; an org head must not start with `release
 The PR **must** include:
 - **Version bump** in `packages/<package>/package.json` → `x.y.z`
 - **Changelog update** in `packages/<package>/CHANGELOG.md`
+- For a new minor of `@qvac/sdk`: the **API summary** regenerated into `packages/sdk/docs/users/reference/api.mdx` (`docs/ci/RELEASE-TRAIN.md`, step 5). Its merge moves the documentation pin to the release commit.
 
 PR naming suggestion:
 - `release(<package>): v<x.y.z>`
@@ -264,7 +299,7 @@ On merge to the upstream `release-*` branch, CI should:
 - `<package>-v<x.y.z>`  
   Example: `sdk-v1.0.0`
 
-Once NPM serves the version, promote the documentation: verify that tree on staging, then run `promote-docs-production.yml` on the merge commit of step 1's documentation PR. Name that commit, never `main`'s tip — earlier would publish documentation for a version nobody can install, and later would publish whatever else merged meanwhile. The procedure is in [`docs/website/docs-workflow.md`](website/docs-workflow.md), "Production (manual promotion)".
+Once NPM serves the version, promote the documentation: verify that tree on staging, then run `promote-docs-production.yml` on the merge commit of step 1's pin PR. Name that commit, never `main`'s tip — earlier would publish documentation for a version nobody can install, and later would publish whatever else merged meanwhile. The procedure is in [`docs/website/docs-workflow.md`](website/docs-workflow.md), "Production (manual promotion)".
 
 ### 4) Keep `main` aligned with what shipped (separate backmerge PR)
 
@@ -285,11 +320,12 @@ when the SDK is built for release, so the engine is published first.
 
 Moving both to a new major.minor is therefore two releases, in order:
 
-1. `release-inference-<x.y.z>` → `publish-inference.yml` publishes `@qvac/inference`
+1. `release-inference-<x.y.z>` → `publish-npm.yml` publishes `@qvac/inference`
    and tags `inference-v<x.y.z>`.
 2. `release-sdk-<x.y.z>` → the release PR sets `packages/sdk` `version` and its
    `@qvac/inference` range to that version (`/qv-sdk-inference-version`), then
-   `publish-sdk.yml` publishes `@qvac/sdk` and `tetherto-qvac-sdk`.
+   `publish-npm.yml` publishes `@qvac/sdk` and `publish-pypi.yml` publishes
+   `tetherto-qvac-sdk`.
 
 Each gets its own changelog and its own backmerge PR to `main`. Patch releases are
 independent: an SDK patch leaves its range alone, and an engine patch is picked up by
@@ -302,7 +338,7 @@ differ in major or minor, so the two cannot drift unnoticed.
 
 The flow above is one release branch per package, each waiting for the one
 below it to reach NPM. A **release train** releases `@qvac/inference`,
-`@qvac/sdk`, `@qvac/cli`, `@qvac/ai-sdk-provider` and the two plugins from one
+`@qvac/sdk`, `@qvac/sdk-tools`, `@qvac/ai-sdk-provider` and the two plugins from one
 `release-train-<train>-<x.y.z>` branch: one release PR, one backmerge, one npm
 approval. See `docs/ci/RELEASE-TRAIN.md`.
 
@@ -376,6 +412,19 @@ Only the release-line version/changelog metadata may require a follow-up PR back
 
 ---
 
+## Documentation of a released version
+
+A released minor's documentation is corrected on the release branch of the highest patch in that minor, in the package's documentation root, `packages/<package>/docs/users/`. It needs no patch release.
+
+1. Open a PR from a working branch into `release-<package>-<x.y.z>`, the highest patch of the minor, touching only `packages/<package>/docs/users/`.
+2. Such a PR is **documentation-only** (`.github/scripts/lib/docs-only.mjs`): the release guard requires no version bump and no changelog section. A PR that also touches any other path is not, and follows the patch flow.
+3. Merging it publishes no package: the publish workflows ignore `packages/*/docs/users/**`. It starts `docs-pin-update.yml`, which opens a PR on `main` moving the line's pin to the merged commit.
+4. The documentation engineer reviews, approves, and merges that PR, and promotes it to production.
+
+If the correction also applies to the coming version, make it on `main` too.
+
+---
+
 ## Feature & temp branches (non-release publishing)
 
 ![Feature/temp flow](../.github/docs/gitflow/images/feature-temp-flow.png)
@@ -425,6 +474,8 @@ For **all** `release-*` branches:
 - Version is unchanged / not incremented
 - Changelog is missing or unchanged
 
+A documentation-only PR — every path under `packages/*/docs/users/` — is exempt: it moves no version ([Documentation of a released version](#documentation-of-a-released-version)).
+
 ---
 
 ## CI/CD routing requirements (high level)
@@ -455,6 +506,7 @@ To reflect branch intent correctly and keep fork PRs safe:
 
 - All package workflows trigger on:
   - `paths: packages/<package>/**`
+- Publish workflows exclude `!packages/*/docs/users/**`: a documentation-only change publishes no package, and reaches the site by moving a pin.
 - Reusable workflows accept a `workdir` input pointing at the package directory.
 
 ---
@@ -470,11 +522,13 @@ To reflect branch intent correctly and keep fork PRs safe:
 
 ### New release (x.y.z)
 
-- Maintainer: create upstream `release-<package>-<x.y.z>` from `main`
-- Contributor: PR from a separate org working branch or personal fork into upstream `release-<package>-<x.y.z>` with:
-  - `package.json` bumped to `x.y.z`
-  - changelog updated
-- Merge → CI publishes to NPM and tags `<package>-v<x.y.z>`
+- Native addon: PR into `main` with `package.json` bumped and changelog updated → merge → `addon-auto-release.yml` starts the publish → a release team member approves npm
+- Other packages:
+  - Maintainer: create upstream `release-<package>-<x.y.z>` from `main`
+  - Contributor: PR from a separate org working branch or personal fork into upstream `release-<package>-<x.y.z>` with:
+    - `package.json` bumped to `x.y.z`
+    - changelog updated
+  - Merge → CI publishes to NPM and tags `<package>-v<x.y.z>`
 
 ### Patch release (x.y.z → x.y.(z+1))
 

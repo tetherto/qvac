@@ -12,6 +12,7 @@ of where preprocessing runs.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,12 @@ import pytest
 from tetherto.qvac_sdk.vla import (
     VlaEmbodimentSelector,
     VlaHparams,
+    VlaRgbImage,
     vla,
     vla_hparams,
     vla_pad_state,
     vla_preprocess_image,
+    vla_preprocess_molmoact2_image,
     vla_set_embodiment,
 )
 
@@ -73,6 +76,30 @@ def test_preprocess_chw_uint8_matches_js_bytes():
         _u8(REFERENCE["case2_input"]), 5, 7, size=12, layout="chw"
     )
     assert out.tobytes() == _f32(REFERENCE["case2_out"]).tobytes()
+
+
+# SHA-256 of the SDK's vlaPreprocessMolmoAct2Image output for each RGB ramp.
+@pytest.mark.parametrize(
+    "width,height,expected",
+    [
+        (37, 23, "d49c0cc928069a3bc8fbbaca069ad96237e0da4c71025e644e474ce12688ead8"),
+        (640, 480, "9c301aa7f8cd06208ad0048a3ebb1d2c2a20732eb1077e1ca41e9f74e4f075e4"),
+        (378, 378, "e3a4e5f929c621905cea601add584cbe9371e03fb8e84b1a3a6ca7bcb1bf3874"),
+    ],
+)
+def test_molmo_patches_match_js_bytes(width, height, expected):
+    pixels = (np.arange(width * height * 3) * 37 + 11).astype(np.uint8)
+    patches = vla_preprocess_molmoact2_image(pixels, width, height)
+    assert patches.shape == (729 * 588,)
+    assert patches.dtype == np.float32
+    assert hashlib.sha256(patches.astype("<f4").tobytes()).hexdigest() == expected
+
+
+def test_molmo_requires_rgb_bytes():
+    with pytest.raises(TypeError, match="uint8"):
+        vla_preprocess_molmoact2_image(np.zeros(3), 1, 1)
+    with pytest.raises(ValueError, match="3 RGB bytes"):
+        vla_preprocess_molmoact2_image(b"ab", 1, 1)
 
 
 def test_pad_state_matches_js_bytes():
@@ -128,7 +155,7 @@ async def test_vla_encodes_tensors_and_decodes_actions():
                 "actions": base64.b64encode(actions.tobytes()).decode(),
                 "actionDim": 2,
                 "chunkSize": 2,
-                "stats": {"total_ms": 12.5},
+                "stats": {"totalTime": 12.5},
             },
         }
     )
@@ -146,7 +173,7 @@ async def test_vla_encodes_tensors_and_decodes_actions():
     )
     assert np.array_equal(result.actions, actions)
     assert (result.action_dim, result.chunk_size) == (2, 2)
-    assert result.stats == {"total_ms": 12.5}
+    assert result.stats == {"totalTime": 12.5}
 
     sent = transport.sent
     assert sent["handler"] == "vlaRun"
@@ -169,6 +196,52 @@ async def test_vla_encodes_tensors_and_decodes_actions():
         np.array([1, 1, 0], dtype="u1"),
     )
     assert "noise" in wire
+    assert "depthImage" not in wire and "adaptiveDepth" not in wire
+    assert result.depth_bins is None and result.depth_cache is None
+
+
+async def test_molmo_depth_cache_keeps_original_frame_and_codes():
+    response = {
+        "actions": "AACAPw==",
+        "actionDim": 1,
+        "chunkSize": 1,
+        "depthBins": "AQAAAAIBAAA=",
+        "depthCacheReady": True,
+        "stats": {"depthMs": 3},
+    }
+    transport = FakeTransport({"type": "pluginInvoke", "result": response})
+    pixels = np.array([1, 2, 3], dtype=np.uint8)
+    inputs: dict[str, Any] = dict(
+        model_id="robot",
+        images=[[1]],
+        img_width=378,
+        img_height=378,
+        state=[],
+        tokens=[1],
+        mask=[1],
+        noise=[0],
+        depth_image=VlaRgbImage(pixels, 1, 1),
+    )
+    first = await vla(transport, **inputs)
+    assert np.array_equal(first.depth_bins, [1, 258])
+    assert first.stats == {"depthMs": 3}
+    cache = first.depth_cache
+    assert cache is not None
+    assert not np.shares_memory(first.depth_bins, cache.depth_bins)
+    pixels.fill(0)
+    response["depthCacheReady"] = False
+    second = await vla(transport, **inputs, depth_cache=cache)
+    assert second.depth_cache is None
+    assert np.array_equal(second.depth_bins, [1, 258])
+    wire = transport.sent["params"]
+    assert wire["depthImage"]["pixels"] == "AAAA"
+    assert wire["depthCache"] == {
+        "image": {"pixels": "AQID", "width": 1, "height": 1},
+        "depthBins": "AQAAAAIBAAA=",
+    }
+    await vla(transport, **inputs, depth_cache=cache, adaptive_depth=False)
+    assert transport.sent["params"]["adaptiveDepth"] is False
+    assert "depthCache" not in transport.sent["params"]
 
 
 async def test_vla_hparams_parses_response():
@@ -184,7 +257,9 @@ async def test_vla_hparams_parses_response():
                     "tokenizerMaxLength": 48,
                     "visionImageSize": 512,
                     "numCameras": 2,
-                    "stateInputMode": "continuous",
+                    "stateInputMode": "discrete",
+                    "depthReasoning": True,
+                    "depthCodes": 100,
                 },
                 "backendName": "Metal",
             },
@@ -193,6 +268,8 @@ async def test_vla_hparams_parses_response():
     hparams, backend = await vla_hparams(transport, model_id="m-1")
     assert isinstance(hparams, VlaHparams)
     assert hparams.chunk_size == 50
+    assert hparams.depth_reasoning is True
+    assert hparams.depth_codes == 100
     assert hparams.num_cameras == 2
     assert backend == "Metal"
     assert transport.sent["handler"] == "vlaHparams"

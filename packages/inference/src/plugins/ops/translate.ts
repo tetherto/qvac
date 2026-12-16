@@ -1,3 +1,4 @@
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import { getModelEntry } from '@/runtime/model-registry'
 import {
   translateServerParamsSchema,
@@ -9,7 +10,6 @@ import {
 } from '@/schemas/index'
 import type TranslationNmtcpp from '@qvac/translation-nmtcpp'
 import type { GenerationParams } from '@qvac/llm-llamacpp'
-import { getLangName, detectOne } from '@qvac/langdetect-text'
 import { nowMs } from '@/profiling/index'
 import { buildStreamResult } from '@/profiling/model-execution'
 import type { NmtResponse, LlmResponse } from '@/utils/addon-responses'
@@ -25,6 +25,10 @@ import {
   buildTranslatePsyMessages,
   TRANSLATEPSY_GENERATION_PARAMS
 } from '@/plugins/ops/translatepsy-utils'
+import {
+  translatePsyNanoTargetTag,
+  withTargetTag
+} from '@/plugins/builtin/nmtcpp-translation/translatepsy-nano'
 
 const AFRICAN_LANGUAGE_ALIASES = new Map([
   ['af', 'afr_Latn'],
@@ -59,7 +63,27 @@ const ADDITIONAL_LANGUAGE_NAMES = new Map([
   ['wol', 'Wolof']
 ])
 
-export function getLanguage(code: string | undefined): string {
+type Langdetect = typeof import('@qvac/langdetect-text')
+
+let loadedLangdetect: Langdetect | undefined
+
+async function loadLangdetect(): Promise<Langdetect> {
+  if (loadedLangdetect) return loadedLangdetect
+  try {
+    loadedLangdetect = await import('@qvac/langdetect-text')
+    return loadedLangdetect
+  } catch (err) {
+    throw new Error(
+      'LLM translation requires the optional peer dependency @qvac/langdetect-text; install it to translate with an LLM',
+      { cause: err }
+    )
+  }
+}
+
+export function getLanguage(
+  code: string | undefined,
+  getLangName?: (code: string) => string | null
+): string {
   if (!code) return ''
   const languageCode = AFRICAN_LANGUAGE_ALIASES.get(code) ?? code
   if (AFRICAN_LANGUAGES_MAP.has(languageCode)) return AFRICAN_LANGUAGES_MAP.get(languageCode)!
@@ -67,7 +91,7 @@ export function getLanguage(code: string | undefined): string {
     if (scriptCode.split('_')[0] === languageCode) return name
   }
   const baseCode = languageCode.split('_')[0]!
-  const fullName = ADDITIONAL_LANGUAGE_NAMES.get(baseCode) ?? getLangName(baseCode)
+  const fullName = ADDITIONAL_LANGUAGE_NAMES.get(baseCode) ?? getLangName?.(baseCode)
   return fullName ?? code.toUpperCase()
 }
 
@@ -77,12 +101,12 @@ export function isAfrican(code: string | undefined) {
 
 // Per-call sampling overrides applied to LLM translate. Greedy + fixed seed
 // makes output reproducible across calls; bounded predict prevents a runaway
-// from accumulating into the KV cache and overflowing ctx_size on a later
+// from accumulating into the KV cache and overflowing ctxSize on a later
 // call; repeat_penalty > 1 breaks single-token echo loops (e.g. greedy
 // continuation of "bank" → "bank\nbank\n…").
 //
-// Skipped for AfriqueGemma: that model relies on load-time `stop_sequences`
-// and a `repeat_penalty` of 1 — applying these per-call values causes "\n"
+// Skipped for AfriqueGemma: that model relies on load-time `stopSequences`
+// and a `repeatPenalty` of 1 — applying these per-call values causes "\n"
 // to be penalised, defeats the stop, and lets the model run to `predict`.
 // AfriqueGemma callers must set decoding via `modelConfig` at load time.
 type LlmTranslateGenerationParams = Required<
@@ -104,7 +128,9 @@ function shouldSkipPerCallSampling(modelName: string | undefined): boolean {
 
 export async function* translate(
   params: TranslateParams,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  invoke?: PluginHandlerContext
 ): AsyncGenerator<string, { modelExecutionMs: number; stats?: TranslationStats }, unknown> {
   const { modelId, text, modelType: inputModelType } = params
 
@@ -129,14 +155,18 @@ export async function* translate(
 
   translateServerParamsSchema.parse(params)
 
+  const langdetect = isLlm ? await loadLangdetect() : undefined
+  const unloadedDuringImport = langdetect && getModelEntry(modelId) !== entry
+  if (unloadedDuringImport) throw new ModelNotFoundError(modelId)
+
   // Auto-detect the source language when the caller didn't pass `from` (LLM
   // only). This used to run in each client; moving it here gives every
   // language binding one detector instead of each shipping its own (lingua in
   // Python vs langdetect-text in JS drifted on the same input). Store the
   // detected code — not the language name — so the explicit-`from` and
   // detected paths feed getLanguage() identically.
-  if (isLlm && !from) {
-    const detected = detectOne(text as string)
+  if (langdetect && !from) {
+    const detected = langdetect.detectOne(text as string)
     if (detected.code === 'und' || detected.language === 'Undetermined') {
       throw new TranslationFailedError(
         "Could not detect the source language. Please specify the 'from' parameter explicitly."
@@ -146,10 +176,17 @@ export async function* translate(
   }
 
   const afriquePrompt = isLlm && (isAfrican(from) || isAfrican(to))
-  const translatePsy = isLlm && isTranslatePsyModel(entry.local)
+  const fromLanguage = getLanguage(from, langdetect?.getLangName)
+  const toLanguage = getLanguage(to, langdetect?.getLangName)
 
-  const fromLanguage = getLanguage(from)
-  const toLanguage = getLanguage(to)
+  const translatePsy = isLlm && isTranslatePsyModel(entry.local)
+  // A TranslatePsy Nano en-xx pack selects its output language from a `##<TO>`
+  // tag on each input (resolved to `targetTag: true` at load).
+  const nmtTargetTag =
+    canonicalModelType === ModelType.nmtcppTranslation
+      ? translatePsyNanoTargetTag(entry.local.config)
+      : undefined
+  const nmtInput = (input: string) => (nmtTargetTag ? withTargetTag(input, nmtTargetTag) : input)
 
   // Open a request-scoped lifecycle for both engine branches. The LLM
   // path cancels only its own run response (wired below), so a peer
@@ -159,6 +196,8 @@ export async function* translate(
   // fine because the result is dropped either way.
   await using ctx = await getRequestRegistry().begin({
     requestId: requestId ?? generateRandomRequestId(),
+    sessionId,
+    ...requestParent(invoke),
     kind: 'translate',
     modelId,
     // LLM translate joins the completion lane (its cap = the model's own
@@ -199,7 +238,7 @@ export async function* translate(
     const modelStart = nowMs()
     let translations: string[]
     try {
-      translations = await (model as unknown as TranslationNmtcpp).runBatch(text)
+      translations = await (model as unknown as TranslationNmtcpp).runBatch(text.map(nmtInput))
     } finally {
       // The batch advanced the addon's counters and reported no stats, so the
       // next single request has no baseline to difference against.
@@ -228,7 +267,7 @@ export async function* translate(
   // Prepare input based on model type
   const input =
     canonicalModelType === ModelType.nmtcppTranslation
-      ? singleText
+      ? nmtInput(singleText!)
       : translatePsy
         ? buildTranslatePsyMessages(fromLanguage, toLanguage, singleText!)
         : [

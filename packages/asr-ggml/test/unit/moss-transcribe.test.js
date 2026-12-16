@@ -5,7 +5,7 @@ const ASRGgml = require('../../index.js')
 const ParakeetMockedBinding = require('../mocks/ParakeetMockedBinding.js')
 const { MODEL_PATH, getDriver, getAddon } = require('../mocks/createModel.js')
 const { ParakeetInterface } = require('../../engines/parakeet/parakeet.js')
-const { transitionCb } = require('../mocks/utils.js')
+const { transitionCb, wait } = require('../mocks/utils.js')
 
 const process = require('bare-process')
 global.process = process
@@ -47,10 +47,34 @@ class MossBinding extends ParakeetMockedBinding {
   }
 }
 
-function createMossModel({ binding = new MossBinding(), mossTranscribeConfig = {} } = {}) {
+class ProgressBinding extends MossBinding {
+  runJob(handle, data) {
+    if (data.emitProgress) {
+      process.nextTick(() =>
+        this._callCallbacks(
+          'NativeProgress',
+          {
+            type: 'progress',
+            generatedTokens: 1,
+            maxNewTokens: 32
+          },
+          null
+        )
+      )
+    }
+    return super.runJob(handle, data)
+  }
+}
+
+function createMossModel({
+  binding = new MossBinding(),
+  mossTranscribeConfig = {},
+  options = {}
+} = {}) {
   const model = new ASRGgml({
     files: { model: MODEL_PATH },
-    config: { engine: 'moss-transcribe', mossTranscribeConfig }
+    config: { engine: 'moss-transcribe', mossTranscribeConfig },
+    ...options
   })
   const driver = getDriver(model)
   driver._createAddon = (configurationParams) =>
@@ -235,5 +259,88 @@ test('MOSS-Transcribe: run options on the parakeet engine are rejected', async (
     /run options are moss-transcribe only \(engine is parakeet\)/
   )
   t.ok(getAddon(model), 'the parakeet instance stays usable')
+  await model.destroy()
+})
+
+test('MOSS progress is per-call and separate from transcript output', async (t) => {
+  const { model, binding } = createMossModel({ binding: new ProgressBinding() })
+  await model.load()
+  const updates = []
+  const first = await transcribe(model, { onProgress: (p) => updates.push(p), maxNewTokens: 32 })
+  t.alike(first, SEGMENTS)
+  t.alike(updates, [{ type: 'progress', generatedTokens: 1, maxNewTokens: 32 }])
+  t.is(binding.jobs[0].emitProgress, true)
+  t.absent(binding.jobs[0].onProgress)
+  await transcribe(model)
+  t.is(updates.length, 1)
+  t.absent(binding.jobs[1].emitProgress)
+  await model.destroy()
+})
+
+test('MOSS rejects an invalid progress callback before queueing', async (t) => {
+  const { model, binding } = createMossModel()
+  await model.load()
+  await t.exception(model.run(speech(), { onProgress: true }), /onProgress must be a function/)
+  t.is(binding.jobs.length, 0)
+  await model.destroy()
+})
+
+test('MOSS progress callback errors fail the job and allow a later request', async (t) => {
+  const { model } = createMossModel({ binding: new ProgressBinding() })
+  await model.load()
+  const response = await model.run(speech(), {
+    onProgress() {
+      throw new Error('consumer callback failed')
+    }
+  })
+  await t.exception(response.await(), /consumer callback failed/)
+  const next = await transcribe(model)
+  t.alike(next, SEGMENTS)
+  await model.destroy()
+})
+
+test('MOSS: a run started while a progress-callback cancel is pending completes after it', async (t) => {
+  const binding = new ProgressBinding()
+  const { model } = createMossModel({ binding, options: { exclusiveRun: false } })
+  await model.load()
+
+  // Hold the native cancel the throwing callback starts.
+  let releaseCancel
+  const cancelGate = new Promise((resolve) => {
+    releaseCancel = resolve
+  })
+  let cancels = 0
+  const cancel = binding.cancel.bind(binding)
+  binding.cancel = async (handle) => {
+    cancels++
+    await cancelGate
+    return cancel(handle)
+  }
+
+  const first = await model.run(speech(), {
+    onProgress() {
+      throw new Error('consumer callback failed')
+    }
+  })
+  const firstSettled = first.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(5)
+  t.is(cancels, 1, 'the callback error started a native cancel')
+
+  const replacement = transcribe(model)
+  await wait(5)
+  t.is(binding.jobs.length, 1, 'the replacement waits for the pending cancel')
+
+  releaseCancel()
+  t.is(
+    await firstSettled,
+    'consumer callback failed',
+    'the first request fails with its callback error'
+  )
+  t.alike(await replacement, SEGMENTS, 'the replacement completes')
+  t.is(binding.jobs.length, 2, 'the replacement reached native after the cancel')
+
   await model.destroy()
 })

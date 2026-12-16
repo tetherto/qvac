@@ -1,5 +1,6 @@
 .vs/
 build/
+build-fuzz/
 node_modules/
 config.cmake
 .idea/
@@ -10,6 +11,7 @@ model/
 
 # Unit test models
 models/unit-test/*.bin
+models/unit-test/berg-en-it/
 
 .cache
 test/unit/all.js

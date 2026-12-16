@@ -1,6 +1,12 @@
 import test from 'brittle'
-import { encodeTextToSpeechFragment, textToSpeechStream } from '@/client/api/text-to-speech'
-import { RequestValidationFailedError } from '@/utils/errors-client'
+import {
+  encodeTextToSpeechFragment,
+  parseTextToSpeechStreamLines,
+  textToSpeechStream
+} from '@/client/api/text-to-speech'
+import { RequestValidationFailedError, TextToSpeechStreamFailedError } from '@/utils/errors-client'
+import { RequestRejectedByPolicyError } from '@/utils/errors-server'
+import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
 
 async function captureValidationError(params: Parameters<typeof textToSpeechStream>[0]) {
   try {
@@ -43,4 +49,53 @@ test('textToSpeechStream preserves Uint8Array fragments', (t) => {
   const fragment = new Uint8Array([80, 97, 114, 108, 101, 114])
 
   t.is(encodeTextToSpeechFragment(fragment), fragment)
+})
+
+test('textToSpeechStream validates the per-request voice rules before opening the RPC', async (t) => {
+  // A per-request recording must bring its own transcript.
+  const missingTranscript = await captureValidationError({
+    modelId: 'audio8',
+    referenceAudioSrc: '/voices/someone-else.wav'
+  })
+  t.ok(missingTranscript instanceof RequestValidationFailedError)
+  t.ok((missingTranscript as Error).message.includes('referenceText'))
+
+  // `instruct` is a CosyVoice3 control, and CosyVoice3 takes one control per synthesis.
+  const twoControls = await captureValidationError({
+    modelId: 'cosyvoice3',
+    instruct: { dialect: 'cantonese' },
+    emotion: 'happy'
+  })
+  t.ok(twoControls instanceof RequestValidationFailedError)
+  t.ok((twoControls as Error).message.includes('emotion'))
+})
+
+test('textToSpeechStream error frame keeps a queue rejection as cause', async (t) => {
+  const frame = JSON.stringify({
+    type: 'error',
+    name: 'REQUEST_REJECTED_BY_POLICY',
+    code: SDK_SERVER_ERROR_CODES.REQUEST_REJECTED_BY_POLICY,
+    message: 'rejected',
+    typedFields: { requestId: 'r1', kind: 'textToSpeech', modelId: 'tts', reason: 'queue full' }
+  })
+  const responseStream = {
+    destroy() {},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(`${frame}\n`)
+    }
+  }
+  try {
+    for await (const _ of parseTextToSpeechStreamLines(responseStream)) {
+      // drain
+    }
+    t.fail('expected the stream to throw')
+  } catch (err) {
+    t.ok(err instanceof TextToSpeechStreamFailedError)
+    const cause = (err as TextToSpeechStreamFailedError).cause
+    t.ok(cause instanceof RequestRejectedByPolicyError)
+    t.is(
+      (cause as RequestRejectedByPolicyError).code,
+      SDK_SERVER_ERROR_CODES.REQUEST_REJECTED_BY_POLICY
+    )
+  }
 })

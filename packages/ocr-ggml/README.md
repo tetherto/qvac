@@ -43,8 +43,8 @@ vcpkg, bare-make) match the rest of the QVAC monorepo — see the
 
 ### Supported platforms
 
-Prebuilds are produced by CI for the following targets (see
-[`reusable-prebuilds.yml`](../../.github/workflows/reusable-prebuilds.yml)):
+Prebuilds are produced by CI for the following targets (see the `build`
+configurations in [`project.json`](project.json)):
 
 | Platform | Architectures |
 |---|---|
@@ -200,7 +200,7 @@ bare examples/backend-device.js --backend metal
 | `params.lowConfidenceThreshold` | `number` | | `0.4` | retry threshold (`easyocr` only) |
 | `params.recognizerBatchSize` | `number` | | `32` | recognizer batch size (`easyocr` only) |
 | `params.nThreads` | `number` | | `0` (auto) | CPU thread count for GGML; `<0` leaves the GGML default |
-| `params.backendsDir` | `string` | | fabric's backends | directory holding `libqvac-ggml-*.so` backend shared libs. When omitted, the backends `@qvac/fabric` ships are loaded; fabric locates them next to its runtime on every platform |
+| `params.backendsDir` | `string` | | fabric's backends | Deprecated and ignored; `@qvac/fabric` discovers its backend modules automatically. |
 | `params.backendDevice` | `'cpu'` \| `'vulkan'` \| `'metal'` \| `'opencl'` | | `'cpu'` | ggml backend device. `'vulkan'` (Linux/Windows/Android), `'metal'` (Apple) and `'opencl'` (Android/Adreno) opt in to GPU inference with transparent CPU fallback — see [Backend device](#backend-device-cpu--vulkan--metal--opencl) |
 | `params.main-gpu` / `params.main_gpu` | `number` \| `string` | | _prefer dedicated_ | Raw ggml registry index or strict GPU class; requires GPU `backendDevice`. See below. |
 | `params.gpuDevice` | `number` | | _prefer discrete_ | 0-based index into the matching GPU/iGPU devices for `'vulkan'`/`'metal'`/`'opencl'`; out-of-range → CPU fallback — see [Selecting a specific GPU](#selecting-a-specific-gpu-gpudevice) |
@@ -283,11 +283,9 @@ Behaviour and expectations:
   requested but no matching GPU device is registered, the pipeline falls back
   to CPU and records a non-empty `fallbackReason` (also reflected by the numeric
   `backendIsGpu` stat). It never silently does the wrong thing.
-- **Required backend libs.** Vulkan execution needs the `libggml-vulkan`
-  backend shared library (`libggml-vulkan.so` / `.dll` / `.dylib`) present in
-  `backendsDir` (by default, the directory `@qvac/fabric` ships its backends in), plus a working
-  Vulkan driver/ICD and a Vulkan-capable GPU on the host. **OpenCL** likewise
-  needs the `libggml-opencl` backend shared library plus a working OpenCL
+- **Required backend libs.** Vulkan execution needs the Vulkan backend
+  shipped by `@qvac/fabric`, a working Vulkan driver/ICD, and a Vulkan-capable
+  GPU on the host. **OpenCL** likewise needs Fabric's OpenCL backend and a working OpenCL
   runtime (`libOpenCL.so`); it is built primarily for **Android** (the `opencl`
   vcpkg dependency is Android-only). **Metal** is compiled into the addon (no
   extra shared library), and is available whenever ggml was built with the
@@ -637,8 +635,8 @@ The QVAC model registry hosts ready-made GGUFs for both pipelines, and the
 |---|---|---|
 | `OCR_CRAFT` | `craft_mlt_25k.gguf` | EasyOCR CRAFT detector |
 | `OCR_LATIN` | `latin_g2.gguf` | EasyOCR Latin recognizer (gen-2) |
-| `OCR_DOCTR_1` | `db_mobilenet_v3_large.gguf` | Doctr DBNet detector |
-| `OCR_DOCTR` | `crnn_mobilenet_v3_small.gguf` | Doctr CRNN recognizer |
+| `OCR_DOCTR_DETECTOR` | `db_mobilenet_v3_large.gguf` | Doctr DBNet detector |
+| `OCR_DOCTR_RECOGNIZER` | `crnn_mobilenet_v3_small.gguf` | Doctr CRNN recognizer |
 
 ```js
 import { registerPlugin, loadModel, ocr, unloadModel, OCR_LATIN } from '@qvac/inference'
@@ -753,6 +751,32 @@ OCR_GGML_DETECTOR=$PWD/models/craft_mlt_25k.gguf \
 OCR_GGML_RECOGNIZER=$PWD/models/latin_g2.gguf \
 npm run test:integration
 ```
+
+### Image decoder fuzzing (Linux)
+
+The encoded-image and raw-bitmap fuzz properties run without OCR models or
+linking the Fabric runtime, with full ASan and LeakSanitizer enabled.
+
+```bash
+npm run fuzz             # Build and run bounded properties and regression seeds
+npm run fuzz:build       # Build bounded mode only
+npm run fuzz:run         # Test the runner and run an existing bounded build
+npm run fuzz:continuous -- --fuzz_for 30m
+npm run fuzz:continuous -- OcrDecodeImageFuzz.RawNeverCrashes --fuzz_for=30m
+```
+
+Use the repository's locked Bare toolchain and vcpkg setup, as for C++ tests.
+Fuzz-only builds configure `BUILD_FUZZING=ON` and `BUILD_TESTING=OFF` in `build/`.
+`fuzz:build:continuous` builds coverage-guided mode without running it; continuous
+runs continue until interrupted unless `--fuzz_for` sets a duration. Put a custom
+property selector before binary flags. Both `--flag=value` and `--flag value`
+are forwarded; a second `--` after npm's separator passes all remaining arguments
+unchanged to the binary.
+
+Shared Linux C++ CI runs the existing unit tests first, then builds and runs the
+bounded fuzz target. Re-run `test:cpp:build` to switch the tree back to unit-test
+mode after fuzzing, or `build:native` to rebuild and install the native addon. Both
+commands explicitly reset `BUILD_FUZZING=OFF`. See [Native Addon Fuzz Testing](../../docs/architecture/ADDON-FUZZING.md).
 
 ### Running the suite on Vulkan (GPU)
 

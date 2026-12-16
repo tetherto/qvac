@@ -1,7 +1,6 @@
-import BCIWhispercpp, {
-  type BCIWhispercppConfig,
-  assessFit as bciAssessFit
-} from '@qvac/bci-whispercpp'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import BCIWhispercpp, { assessFit as bciAssessFit } from '@qvac/bci-whispercpp'
+import { buildBciWhispercppConfig } from '@/plugins/builtin/bci-whispercpp-transcription/config'
 import {
   definePlugin,
   defineHandler,
@@ -24,6 +23,7 @@ import { attachModelExecutionMs } from '@/profiling/model-execution'
 import { attachBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import { buildBciWhispercppArgs } from '@/plugins/builtin/bci-whispercpp-transcription/args'
 import { resolveBciConfig } from '@/plugins/builtin/bci-whispercpp-transcription/resolve-config'
+import { bciFitRequest } from '@/plugins/builtin/bci-whispercpp-transcription/fit'
 
 function createBciModel(
   modelId: string,
@@ -36,7 +36,7 @@ function createBciModel(
 
   const args = buildBciWhispercppArgs(modelPath, embedderPath, logger)
 
-  const model = new BCIWhispercpp(args, bciConfig as unknown as BCIWhispercppConfig)
+  const model = new BCIWhispercpp(args, buildBciWhispercppConfig(bciConfig))
 
   return { model }
 }
@@ -46,6 +46,7 @@ export const bciPlugin = definePlugin({
   displayName: 'BCI (whisper.cpp)',
   addonPackage: ADDON_BCI,
   loadConfigSchema: bciConfigSchema,
+  fitRequest: bciFitRequest,
   assessFit: bciAssessFit,
 
   resolveConfig: resolveBciConfig,
@@ -63,6 +64,7 @@ export const bciPlugin = definePlugin({
     return { model }
   },
 
+  provides: [CAPABILITY_CONTRACTS.bciTranscription],
   handlers: {
     bciTranscribe: defineHandler({
       requestSchema: bciTranscribeRequestSchema,
@@ -72,7 +74,7 @@ export const bciPlugin = definePlugin({
       // neural-signal job is interrupted on `cancel()`.
       cancel: { scope: 'model', hard: true },
 
-      handler: async function* (request) {
+      handler: async function* (request, _inputStream, context) {
         const metadata = request.metadata === true
         const stream = metadata
           ? bciTranscribe(
@@ -81,14 +83,18 @@ export const bciPlugin = definePlugin({
                 neuralData: request.neuralData,
                 metadata: true
               },
-              request.requestId
+              request.requestId,
+              request.sessionId,
+              context
             )
           : bciTranscribe(
               {
                 modelId: request.modelId,
                 neuralData: request.neuralData
               },
-              request.requestId
+              request.requestId,
+              request.sessionId,
+              context
             )
 
         try {
@@ -136,7 +142,7 @@ export const bciPlugin = definePlugin({
       // running window job.
       cancel: { scope: 'model', hard: true },
 
-      handler: async function* (request, inputStream) {
+      handler: async function* (request, inputStream, context) {
         const metadata = request.metadata === true
         const iterator = metadata
           ? bciTranscribeStream(
@@ -144,14 +150,18 @@ export const bciPlugin = definePlugin({
               inputStream,
               true,
               request.streamOpts,
-              request.requestId
+              request.requestId,
+              request.sessionId,
+              context
             )
           : bciTranscribeStream(
               request.modelId,
               inputStream,
               false,
               request.streamOpts,
-              request.requestId
+              request.requestId,
+              request.sessionId,
+              context
             )
 
         // Iterated by hand rather than with `for await` so the generator's

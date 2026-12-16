@@ -2,6 +2,7 @@ import { stream as streamRpc } from '@/dispatch'
 import { getAppLogger } from '@/logging/index'
 import {
   batchCompletionStreamResponseSchema,
+  withWireToolCalls,
   type BatchCompletionClientParams,
   type BatchCompletionEvent,
   type BatchCompletionResult,
@@ -109,12 +110,16 @@ async function resolveBatchPrompts(prompts: BatchPromptParams[]): Promise<Resolv
 
     resolvedPrompts.push({
       ...(prompt.id !== undefined && { id: prompt.id }),
-      history: prompt.history.map((message) => ({ ...message, content: message.content ?? '' })),
+      history: prompt.history.map((message) => ({
+        ...withWireToolCalls(message),
+        content: message.content ?? ''
+      })),
       ...(prompt.generationParams && {
         generationParams: prompt.generationParams
       }),
       ...(prompt.responseFormat && { responseFormat: prompt.responseFormat }),
-      ...(allTools.length > 0 && { tools: allTools })
+      ...(allTools.length > 0 && { tools: allTools }),
+      ...(prompt.toolSearch && { toolSearch: prompt.toolSearch })
     })
   }
 

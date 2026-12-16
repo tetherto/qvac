@@ -1,7 +1,16 @@
-import { AudioGen, audiogenBackendName, audiogenGpuFallbackReason } from '@qvac/audiogen-ggml'
-import { z } from 'zod'
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
+import {
+  AudioGen,
+  audiogenBackendName,
+  audiogenGpuFallbackReason,
+  type AudiogenGenerationMetadata,
+  type AudiogenUnderstandResult
+} from '@qvac/audiogen-ggml'
 import {
   audioGenStatsSchema,
+  type AudioGenGenerationMetadata,
+  type AudioGenOutputFormat,
+  type AudioGenStats,
   type AudioGenStreamResponse,
   type AudioGenUnderstandResult,
   type AudioUnderstandResponse
@@ -16,7 +25,12 @@ import { attachBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import { getModel } from '@/runtime/model-registry'
 import { getRequestRegistry, withRequestContext, type RequestContext } from '@/runtime/index'
 import { generateRequestId } from '@/runtime/request-id'
-import { ModelOperationNotSupportedError } from '@/errors/index'
+import { AudioEncodeFailedError, ModelOperationNotSupportedError } from '@/errors/index'
+import {
+  assertOutputFormatAvailable,
+  encodeRunAudio,
+  type PcmLayout
+} from '@/plugins/builtin/audiogen-ggml/ops/audio-gen-encode'
 
 /**
  * Wire types that stream an AudioGen run: generation, source-driven editing,
@@ -42,7 +56,15 @@ export type AudioGenRunResponse = Awaited<ReturnType<AudioGen['run']>>
 
 export interface AudioGenRunOptions<TType extends AudioGenRunType> {
   type: TType
-  request: { modelId: string; requestId?: string | undefined }
+  request: {
+    modelId: string
+    requestId?: string | undefined
+    sessionId?: string | undefined
+    /** Generation and editing only: also deliver the run in this container. */
+    outputFormat?: AudioGenOutputFormat | undefined
+  }
+  /** The invoke this run belongs to, when reached through `pluginInvoke`. */
+  context?: PluginHandlerContext | undefined
   /**
    * Prepares the inputs and admits the native job once the request holds the
    * model slot. Preparation (decoding audio) can take real time, so the
@@ -60,16 +82,23 @@ export interface AudioGenRunOptions<TType extends AudioGenRunType> {
 
 /**
  * Runs one AudioGen job under the request registry and streams it as
- * `TType` frames: progress ticks, PCM chunks, then the terminal frame with
- * stats and backend diagnostics. Owns admission (`kind: 'audiogen'`, one
+ * `TType` frames: progress ticks, PCM chunks, the encoded file (or the reason
+ * it could not be encoded) when the request named an `outputFormat`, then the
+ * terminal frame with stats and
+ * backend diagnostics. Owns admission (`kind: 'audiogen'`, one
  * active job per model), abort-to-cancel wiring, and the cancelled terminal.
  */
 export async function* streamAudioGenRun<TType extends AudioGenRunType>(
   options: AudioGenRunOptions<TType>
 ): AsyncGenerator<AudioGenRunFrame<TType>> {
-  const { type, request } = options
+  const { type, request, context } = options
+  // Checked before the request queues for the model: an encoder the host lacks
+  // must not cost a whole generation to find out about.
+  if (request.outputFormat !== undefined) assertOutputFormatAvailable(request.outputFormat)
   await using ctx = await getRequestRegistry().begin({
     requestId: request.requestId ?? generateRequestId(),
+    sessionId: request.sessionId,
+    ...requestParent(context),
     kind: 'audiogen',
     modelId: request.modelId
   })
@@ -108,6 +137,9 @@ export async function* streamAudioGenRun<TType extends AudioGenRunType>(
 
   let response: AudioGenRunResponse | undefined
   let streamedUnderstand: AudioGenUnderstandResult | undefined
+  // Kept only when the run is also to be encoded.
+  const encodeChunks: Uint8Array[] = []
+  let encodeLayout: PcmLayout | undefined
   try {
     response = await options.start(model, ctx, logger)
     if (response !== undefined) {
@@ -140,6 +172,12 @@ export async function* streamAudioGenRun<TType extends AudioGenRunType>(
           chunk.outputArray.byteOffset,
           chunk.outputArray.byteLength
         )
+        if (request.outputFormat !== undefined) {
+          // Copied: the view is over the addon's buffer, which is held here
+          // until the run ends and must not change under a later chunk.
+          encodeChunks.push(pcm.slice())
+          encodeLayout = { sampleRate: chunk.sampleRate, channels: chunk.channels }
+        }
         yield {
           type,
           data: Buffer.from(pcm).toString('base64'),
@@ -159,16 +197,30 @@ export async function* streamAudioGenRun<TType extends AudioGenRunType>(
     return
   }
 
+  if (request.outputFormat !== undefined && encodeLayout !== undefined) {
+    // The PCM is already with the caller. A failure here costs only the file:
+    // it is reported on its own frame and the run still ends as completed.
+    yield {
+      type,
+      ...encodeOutcome(encodeChunks, request.outputFormat, encodeLayout, logger),
+      done: false
+    } as AudioGenRunFrame<TType>
+  }
+
   const raw = await response.await()
   // `understand.audioCodes` arrives as an Int32Array, which the wire schema —
   // and anything downstream of JSON — needs as a plain array of integers.
   // Both parses below read the normalized object: handing the raw one to
   // either schema fails its `z.array` check on the typed array.
-  const normalized = raw.understand
-    ? { ...raw, understand: streamedUnderstand ?? toUnderstandResult(raw.understand) }
-    : raw
+  const normalized = {
+    ...raw,
+    ...(raw.understand && {
+      understand: streamedUnderstand ?? toUnderstandResult(raw.understand)
+    }),
+    ...(raw.metadata && { metadata: toGenerationMetadata(raw.metadata) })
+  }
   const stats = audioGenStatsSchema.parse(normalized)
-  const diagnostics = buildBackendDiagnostics(audiogenStats.parse(normalized))
+  const diagnostics = buildBackendDiagnostics(stats)
   const terminal = {
     type,
     done: true,
@@ -179,33 +231,53 @@ export async function* streamAudioGenRun<TType extends AudioGenRunType>(
   yield diagnostics ? attachBackendDiagnostics(terminal, diagnostics) : terminal
 }
 
-// The addon reports gpuFallbackReason, which the wire shape deliberately does
-// not carry: it reaches callers named, on diagnostics.fallback.reason.
-const audiogenStats = audioGenStatsSchema.extend({
-  gpuFallbackReason: z.number().optional()
-})
+type EncodeOutcome =
+  | { encoded: ReturnType<typeof encodeRunAudio> }
+  | { encodeError: { format: AudioGenOutputFormat; details?: string } }
 
-type AudiogenStats = z.infer<typeof audiogenStats>
+function encodeOutcome(
+  chunks: readonly Uint8Array[],
+  format: AudioGenOutputFormat,
+  layout: PcmLayout,
+  logger: Logger
+): EncodeOutcome {
+  try {
+    return { encoded: encodeRunAudio(chunks, format, layout) }
+  } catch (error) {
+    const details =
+      error instanceof AudioEncodeFailedError
+        ? error.details
+        : error instanceof Error
+          ? error.message
+          : String(error)
+    logger.warn(
+      `[audiogen] encoding the finished run as ${format} failed; delivering PCM only: ${details ?? 'no detail'}`
+    )
+    return { encodeError: { format, ...(details !== undefined && { details }) } }
+  }
+}
 
 /**
  * Normalizes the addon's understand result for the wire: `audioCodes` arrives
  * as an `Int32Array`, which neither the schema nor a JSON transport accepts.
  */
-function toUnderstandResult(result: {
-  caption: string
-  bpm: number
-  duration: number
-  keyscale: string
-  timesignature: string
-  vocalLanguage: string
-  audioCodes: Int32Array | number[]
-  seed: number
-}): AudioGenUnderstandResult {
-  return { ...result, audioCodes: Array.from(result.audioCodes) }
+function toUnderstandResult(result: AudiogenUnderstandResult): AudioGenUnderstandResult {
+  const { keyscale, timesignature, audioCodes, ...rest } = result
+  return {
+    ...rest,
+    keyScale: keyscale,
+    timeSignature: timesignature,
+    audioCodes: Array.from(audioCodes)
+  }
+}
+
+function toGenerationMetadata(metadata: AudiogenGenerationMetadata): AudioGenGenerationMetadata {
+  const { keyscale, ...rest } = metadata
+  return { ...rest, keyScale: keyscale }
 }
 
 /** An unrecognized GPU id yields no diagnostics rather than a guessed backend name. */
-function buildBackendDiagnostics(stats: AudiogenStats): InferenceBackendDiagnostics | undefined {
+function buildBackendDiagnostics(stats: AudioGenStats): InferenceBackendDiagnostics | undefined {
   if (stats.backendDevice === undefined) return undefined
   if (stats.backendDevice !== 1) {
     const fallback = gpuFallbackDetail(stats)
@@ -226,7 +298,7 @@ function buildBackendDiagnostics(stats: AudiogenStats): InferenceBackendDiagnost
 
 // `none` and `not-requested` describe a run that never lost a GPU, and an
 // unmapped code must not become a guessed reason.
-function gpuFallbackDetail(stats: AudiogenStats): BackendFallback | undefined {
+function gpuFallbackDetail(stats: AudioGenStats): BackendFallback | undefined {
   const reason = audiogenGpuFallbackReason(stats.gpuFallbackReason)
   if (reason === undefined || reason === 'none' || reason === 'not-requested') return undefined
   return { requestedDevice: 'gpu', reason }

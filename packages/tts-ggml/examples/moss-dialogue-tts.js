@@ -18,8 +18,8 @@
  * Expects the MOSS-TTSD backbone (moss-ttsd-f16.gguf) and both codec halves
  * (moss-codec-decoder-f16.gguf, moss-codec-encoder-f16.gguf) under:
  *   models/
- * Produce them with the converters in qvac-fabric-speech.cpp
- * (engines/tts/scripts/convert-moss-delay-to-gguf.py and
+ * Produce them with the converters in qvac-fabric-llm.cpp
+ * (engines/speech/tts/scripts/convert-moss-delay-to-gguf.py and
  * convert-moss-codec-to-gguf.py) until they are published to the model
  * registry.
  */

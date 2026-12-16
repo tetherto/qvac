@@ -98,7 +98,8 @@ const EVERY_SETTING = {
   'n-cpu-ffn': '1',
   'override-tensor': 'ffn_.*=CPU',
   'prefetch-weights': 'auto',
-  'fit-ctx': '2048'
+  'fit-ctx': '2048',
+  'image-max-megapixels': '8'
 }
 
 const MOBILE_REFUSED = ['main-gpu', 'split-mode', 'tensor-split']
@@ -132,12 +133,29 @@ test('a load the engine cannot parse rejects', { timeout: 600_000 }, async (t) =
   await t.exception(assess(await modelPath(), { 'ctx-size': 'not-a-number' }))
 })
 
+test('an image limit a load would refuse rejects', { timeout: 600_000 }, async (t) => {
+  const file = await modelPath()
+
+  await t.exception(assess(file, { 'image-max-megapixels': '0' }))
+  await t.exception(assess(file, { 'image-max-megapixels': 'many' }))
+})
+
 test('a cpu load is unknown', { timeout: 600_000 }, async (t) => {
   const fit = await assess(await modelPath(), { device: 'cpu' })
 
   t.is(fit.status, 'unknown')
+  t.is(fit.reason, 'cpu-load')
   t.alike(fit.devices, [])
   t.alike(fit.stats, {})
+})
+
+// The fitter answers these without reading the second file, so any path names it.
+test('an unknown load names why', { timeout: 600_000 }, async (t) => {
+  const file = await modelPath()
+
+  t.is((await assess(file, { lora: file })).reason, 'lora-adapter')
+  t.is((await assess(file, { fit: 'off' })).reason, 'fit-disabled')
+  t.absent((await assess(file)).reason, 'a verdict carries no reason')
 })
 
 // ggml-org's quant keeps the MTP layers; unsloth's strips them, so the
@@ -150,11 +168,15 @@ const NO_MTP_MODEL = 'Qwen3.5-0.8B-Q8_0.gguf'
 // Speculative decoding caps the outputs a batch holds logits for, so at the
 // default batch a plain load reserves a far larger output buffer than the
 // draft context adds; a small batch reserves about the same either way.
+// Reading the weights into memory keeps them in the host row, so a head's
+// weights and weights counted twice show in the figures; mapped host weights
+// count as evictable and are left out.
 const PINNED = {
   'ctx-size': '4096',
   'gpu-layers': '0',
   'batch-size': '16',
-  'ubatch-size': '16'
+  'ubatch-size': '16',
+  'load-mode': 'none'
 }
 
 async function localModel(modelName) {
@@ -197,9 +219,47 @@ test(
     })
 
     t.ok(isVerdict(mtp), 'a verdict')
+    // The head is the whole model with its MTP layers, so its weights are at
+    // least the target's; the draft context alone adds a few percent.
     t.ok(
-      totalUsed(mtp) > totalUsed(plain),
-      `the head is in the figures (${totalUsed(mtp)} > ${totalUsed(plain)})`
+      totalUsed(mtp) > 1.5 * totalUsed(plain),
+      `the head's weights are in the figures (${totalUsed(mtp)} > 1.5 × ${totalUsed(plain)})`
+    )
+  }
+)
+
+test(
+  'spec-type auto projects like the type it detects',
+  { timeout: 600_000, skip: isMobile },
+  async (t) => {
+    const file = await localModel(NO_MTP_MODEL)
+    const head = await localModel(MTP_MODEL)
+    const explicit = await assess(file, {
+      ...PINNED,
+      'spec-type': 'draft-mtp',
+      'spec-draft-model': head
+    })
+    const detected = await assess(file, {
+      ...PINNED,
+      'spec-type': 'auto',
+      'spec-draft-model': head
+    })
+    t.is(detected.status, explicit.status, 'same verdict')
+    t.is(totalUsed(detected), totalUsed(explicit), 'same figures')
+  }
+)
+
+test(
+  'spec-type auto with a drafter of no type rejects',
+  { timeout: 600_000, skip: isMobile },
+  async (t) => {
+    await t.exception(
+      assess(await localModel(MTP_MODEL), {
+        'spec-type': 'auto',
+        'spec-draft-model': await localModel(NO_MTP_MODEL)
+      }),
+      /detected no speculative type/,
+      'the load fails the same way'
     )
   }
 )
@@ -259,6 +319,25 @@ test('a draft model that is not a file rejects', { timeout: 600_000 }, async (t)
   )
 })
 
+// Auto-detection opens the draft model to read its type, and opening a FIFO
+// with no writer never returns, so the file check must come first.
+test(
+  'spec-type auto with a draft model that is a FIFO rejects',
+  { timeout: 600_000, skip: isMobile || platform === 'win32' },
+  async (t) => {
+    const { spawnSync } = require('bare-subprocess')
+    const fs = require('bare-fs')
+    const fifo = path.join(os.tmpdir(), `qvac-fit-draft-${Date.now()}.gguf`)
+    t.is(spawnSync('mkfifo', [fifo]).status, 0, 'made the FIFO')
+    t.teardown(() => fs.rmSync(fifo, { force: true }))
+    await t.exception(
+      assess(await modelPath(), { 'spec-type': 'auto', 'spec-draft-model': fifo }),
+      /not a regular file/,
+      'rejected before auto-detection opens it'
+    )
+  }
+)
+
 // A margin is free memory the projection may not place into, so one as large
 // as the device leaves no room to offload, and the placement matches a load
 // that pins no layers. Each projection reads free memory again, and another
@@ -266,7 +345,18 @@ test('a draft model that is not a file rejects', { timeout: 600_000 }, async (t)
 // device's total, which free never exceeds. The fitter shrinks an unpinned
 // context before it drops layers, and a device's compute buffer can grow with
 // the context, so every projection pins it.
+//
+// Devices that share the host's memory draw on one pool with it, and moving
+// layers to the host frees none of that pool. There the margin is the host's
+// total, which the pool never has free, so the load does not fit wherever the
+// layers go.
 const MARGIN_CTX = { 'ctx-size': '4096' }
+
+// Every row but the trailing host row shares the host's memory as the fitter
+// counts it. Android's OpenCL GPU reports as unified, but the fitter budgets
+// it as a device of its own.
+const sharesHost = (fit) =>
+  fit.devices.slice(0, -1).every((device) => device.unified && device.name !== 'GPUOpenCL')
 
 test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) => {
   const file = await modelPath()
@@ -279,23 +369,24 @@ test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) =>
   }
 
   // A margin applies to every device, so the largest one sets it.
-  const all = Math.max(...base.devices.slice(0, -1).map((device) => device.totalBytes))
+  const unified = sharesHost(base)
+  const rows = unified ? base.devices : base.devices.slice(0, -1)
+  const all = Math.max(...rows.map((device) => device.totalBytes))
   const allMib = `${Math.ceil(all / (1024 * 1024))}`
   const placed = deviceUsed(noOffload)
 
-  t.is(
-    deviceUsed(await assess(file, MARGIN_CTX, { marginBytes: all })),
-    placed,
-    'the caller margin binds'
-  )
-  t.is(
-    deviceUsed(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib })),
-    placed,
-    'the load target binds'
-  )
-  t.is(
-    deviceUsed(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }, { marginBytes: 0 })),
-    placed,
+  const binds = (fit, message) => {
+    if (unified) {
+      t.is(fit.status, 'does-not-fit', message)
+    } else {
+      t.is(deviceUsed(fit), placed, message)
+    }
+  }
+
+  binds(await assess(file, MARGIN_CTX, { marginBytes: all }), 'the caller margin binds')
+  binds(await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }), 'the load target binds')
+  binds(
+    await assess(file, { ...MARGIN_CTX, 'fit-target': allMib }, { marginBytes: 0 }),
     'a slack caller margin does not loosen the load target'
   )
 })

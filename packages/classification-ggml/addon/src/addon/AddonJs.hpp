@@ -1,10 +1,14 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,8 +25,14 @@
 #include <js.h>
 
 #include "model-interface/ImagePreprocessor.hpp"
+#include "model-interface/ModelFit.hpp"
+#include "model-interface/ModelFootprint.hpp"
+#include "model-interface/bridgedepth/BridgeDepthModel.hpp"
+#include "model-interface/cleanpose/CleanPoseModel.hpp"
+#include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
+#include "model-interface/rtmdet/RtmDetModel.hpp"
 
 namespace classification_ggml::bindings {
 
@@ -31,6 +41,16 @@ namespace jsu = qvac_lib_inference_addon_cpp::js;
 
 using qvac_errors::StatusError;
 using qvac_errors::general_error::InvalidArgument;
+
+// The bounds createInstance and assessFit enforce on `threads`.
+constexpr double MIN_THREADS = 1;
+constexpr double MAX_THREADS = 1024;
+
+inline std::string threadsRangeMessage() {
+  return "threads must be an integer between " +
+         std::to_string(static_cast<int>(MIN_THREADS)) + " and " +
+         std::to_string(static_cast<int>(MAX_THREADS));
+}
 
 /// `QVAC_CLASSIFICATION_TRACE=1` dumps each marshalled entry to stderr.
 struct JsClassifyOutputHandler
@@ -75,6 +95,104 @@ struct JsClassifyOutputHandler
             }) {}
 };
 
+/// Emits `[{ width, height, disparity }]`. The one-element array keeps the
+/// event an `Output` for `mapAddonEvent`, which treats plain objects as stats.
+struct JsDisparityOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<bridgedepth::DisparityOutput> {
+  JsDisparityOutputHandler()
+      : JsBaseOutputHandler<bridgedepth::DisparityOutput>(
+            [this](const bridgedepth::DisparityOutput& out) -> js_value_t* {
+              auto entry = jsu::Object::create(this->env_);
+              entry.setProperty(
+                  this->env_,
+                  "width",
+                  jsu::Number::create(this->env_, out.width));
+              entry.setProperty(
+                  this->env_,
+                  "height",
+                  jsu::Number::create(this->env_, out.height));
+              std::span<const float> disparity(
+                  out.disparity.data(), out.disparity.size());
+              entry.setProperty(
+                  this->env_,
+                  "disparity",
+                  jsu::TypedArray<float>::create(this->env_, disparity));
+              auto array = jsu::Array::create(this->env_);
+              array.set(this->env_, 0, entry);
+              return array;
+            }) {}
+};
+
+struct JsPoseOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<cleanpose::PoseOutput> {
+  JsPoseOutputHandler()
+      : JsBaseOutputHandler<cleanpose::PoseOutput>(
+            [this](const cleanpose::PoseOutput& out) -> js_value_t* {
+              auto result = jsu::Object::create(this->env_);
+              auto add = [&](const char* name,
+                             const std::vector<float>& values) {
+                std::span<const float> data(values);
+                result.setProperty(
+                    this->env_,
+                    name,
+                    jsu::TypedArray<float>::create(this->env_, data));
+              };
+              add("rotation", out.rotation);
+              add("translation", out.translation);
+              add("size", out.size);
+              add("keypoints", out.keypoints);
+              add("nocs", out.nocs);
+              auto array = jsu::Array::create(this->env_);
+              array.set(this->env_, 0, result);
+              return array;
+            }) {}
+};
+
+struct JsSegmentationOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<rtmdet::SegmentationOutput> {
+  JsSegmentationOutputHandler()
+      : JsBaseOutputHandler<rtmdet::SegmentationOutput>(
+            [this](const rtmdet::SegmentationOutput& out) -> js_value_t* {
+              auto result = jsu::Object::create(this->env_);
+              result.setProperty(
+                  this->env_,
+                  "width",
+                  jsu::Number::create(this->env_, out.width));
+              result.setProperty(
+                  this->env_,
+                  "height",
+                  jsu::Number::create(this->env_, out.height));
+              auto instances = jsu::Array::create(this->env_);
+              for (size_t i = 0; i < out.instances.size(); ++i) {
+                const auto& instance = out.instances[i];
+                std::span<const float> box(instance.box);
+                std::span<const uint8_t> mask(instance.mask);
+                auto entry = jsu::Object::create(this->env_);
+                entry.setProperty(
+                    this->env_,
+                    "classId",
+                    jsu::Number::create(this->env_, instance.classId));
+                entry.setProperty(
+                    this->env_,
+                    "score",
+                    jsu::Number::create(this->env_, instance.score));
+                entry.setProperty(
+                    this->env_,
+                    "box",
+                    jsu::TypedArray<float>::create(this->env_, box));
+                entry.setProperty(
+                    this->env_,
+                    "mask",
+                    jsu::TypedArray<uint8_t>::create(this->env_, mask));
+                instances.set(this->env_, static_cast<uint32_t>(i), entry);
+              }
+              result.setProperty(this->env_, "instances", instances);
+              auto array = jsu::Array::create(this->env_);
+              array.set(this->env_, 0, result);
+              return array;
+            }) {}
+};
+
 inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
 
@@ -108,10 +226,9 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     if (auto threads =
             innerConfig->getOptionalProperty<jsu::Number>(env, "threads")) {
       const double value = threads->as<double>(env);
-      if (!std::isfinite(value) || value < 1 || value > 1024 ||
+      if (!std::isfinite(value) || value < MIN_THREADS || value > MAX_THREADS ||
           std::floor(value) != value)
-        throw StatusError(
-            InvalidArgument, "threads must be an integer between 1 and 1024");
+        throw StatusError(InvalidArgument, threadsRangeMessage());
       megaConfig.threads = static_cast<int>(value);
     }
   }
@@ -126,6 +243,15 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     auto embedding =
         std::make_unique<megaloc::MegaLocModel>(std::move(megaConfig));
     model = std::move(embedding);
+  } else if (modelType == "bridgedepth") {
+    model = std::make_unique<bridgedepth::BridgeDepthModel>(bridgedepth::Config{
+        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+  } else if (modelType == "cleanpose") {
+    model = std::make_unique<cleanpose::CleanPoseModel>(cleanpose::Config{
+        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+  } else if (modelType == "rtmdet-ins") {
+    model = std::make_unique<rtmdet::RtmDetModel>(rtmdet::Config{
+        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else {
     throw StatusError(
         InvalidArgument, "Unsupported vision modelType: " + modelType);
@@ -138,6 +264,9 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   outHandlers.add(
       std::make_shared<
           addon_cpp::out_handl::JsTypedArrayOutputHandler<float>>());
+  outHandlers.add(std::make_shared<JsDisparityOutputHandler>());
+  outHandlers.add(std::make_shared<JsPoseOutputHandler>());
+  outHandlers.add(std::make_shared<JsSegmentationOutputHandler>());
 
   auto callback = std::make_unique<addon_cpp::OutputCallBackJs>(
       env,
@@ -164,9 +293,111 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
       dynamic_cast<megaloc::MegaLocModel&>(addon->model.get()).load();
     });
   }
+  if (dynamic_cast<bridgedepth::BridgeDepthModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<bridgedepth::BridgeDepthModel&>(addon->model.get()).load();
+    });
+  }
+  if (dynamic_cast<cleanpose::CleanPoseModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<cleanpose::CleanPoseModel&>(addon->model.get()).load();
+    });
+  }
+  if (dynamic_cast<rtmdet::RtmDetModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<rtmdet::RtmDetModel&>(addon->model.get()).load();
+    });
+  }
   return addon_cpp::JsInterface::activate(env, info);
 }
 JSCATCH
+
+/// The raw RGB trio `{width, height, channels}` on an input object. None
+/// present means encoded JPEG/PNG and returns nullopt; all three means raw RGB.
+/// `label` starts each message ("Image", "Stereo"), `maxSide` bounds width and
+/// height, and `truncate` keeps MobileNet's truncation of fractional values.
+inline std::optional<RawRgbDims> parseRawRgbDims(
+    js_env_t* env, jsu::Object& inputObj, const std::string& label,
+    double maxSide, bool truncate) {
+  auto widthOpt = inputObj.getOptionalProperty<jsu::Number>(env, "width");
+  auto heightOpt = inputObj.getOptionalProperty<jsu::Number>(env, "height");
+  auto channelsOpt = inputObj.getOptionalProperty<jsu::Number>(env, "channels");
+  const int provided = (widthOpt.has_value() ? 1 : 0) +
+                       (heightOpt.has_value() ? 1 : 0) +
+                       (channelsOpt.has_value() ? 1 : 0);
+  if (provided == 0)
+    return std::nullopt;
+  if (provided != 3) {
+    throw StatusError(
+        InvalidArgument,
+        "Raw RGB input requires all of 'width', 'height', and 'channels' "
+        "to be provided together; received " +
+            std::to_string(provided) + " of 3");
+  }
+  const auto number = [env, truncate](jsu::Number value) {
+    const double raw = value.as<double>(env);
+    return truncate ? std::trunc(raw) : raw;
+  };
+  const double w = number(*widthOpt);
+  const double h = number(*heightOpt);
+  const double c = number(*channelsOpt);
+  for (const auto& [name, value] :
+       {std::pair{"width", w}, std::pair{"height", h}}) {
+    if (!std::isfinite(value) || value <= 0 || std::floor(value) != value ||
+        value > maxSide) {
+      throw StatusError(
+          InvalidArgument,
+          label + " '" + name + "' must be a positive integer up to " +
+              std::to_string(static_cast<int64_t>(maxSide)) +
+              " when passing raw RGB bytes; got " + std::to_string(value));
+    }
+  }
+  if (c != 3) {
+    throw StatusError(
+        InvalidArgument,
+        label +
+            " 'channels' must be exactly 3 (RGB) when passing raw RGB bytes; "
+            "got " +
+            std::to_string(c));
+  }
+  return RawRgbDims{static_cast<uint32_t>(w), static_cast<uint32_t>(h), 3};
+}
+
+/// `{ type: 'stereo', left, right, width?, height?, channels? }`: two encoded
+/// JPEG/PNG views, or two raw RGB views sharing one set of dimensions.
+inline bridgedepth::StereoInput
+parseStereoInput(js_env_t* env, jsu::Object& inputObj) {
+  auto view = [&](const char* key) {
+    auto value = inputObj.getProperty(env, key);
+    if (!jsu::is<jsu::TypedArray<uint8_t>>(env, value)) {
+      throw StatusError(
+          InvalidArgument,
+          std::string("Stereo '") + key +
+              "' is required and must be a Uint8Array / Buffer of encoded "
+              "JPEG/PNG bytes or raw RGB bytes");
+    }
+    auto span =
+        jsu::TypedArray<uint8_t>(env, value).as<std::span<const uint8_t>>(env);
+    if (span.empty()) {
+      throw StatusError(
+          InvalidArgument, std::string("Stereo '") + key + "' buffer is empty");
+    }
+    ImageInput image;
+    image.data.assign(span.begin(), span.end());
+    return image;
+  };
+  bridgedepth::StereoInput pair{view("left"), view("right")};
+  if (auto dims = parseRawRgbDims(
+          env, inputObj, "Stereo", bridgedepth::MAX_SIDE, false)) {
+    pair.left.rawRgb = *dims;
+    pair.right.rawRgb = *dims;
+  }
+  if (inputObj.getOptionalProperty<jsu::Number>(env, "topK")) {
+    throw StatusError(
+        InvalidArgument, "topK is not supported for stereo depth");
+  }
+  return pair;
+}
 
 inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
@@ -176,11 +407,88 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   auto inputObj = args.getJsObject(1, "inputObj");
   auto type =
       inputObj.getProperty<jsu::String>(env, "type").as<std::string>(env);
+  if (type == "stereo") {
+    return instance.runJob(std::any(parseStereoInput(env, inputObj)));
+  }
+  if (type == "segment") {
+    rtmdet::SegmentationInput job;
+    job.image.rawRgb =
+        parseRawRgbDims(env, inputObj, "RTMDet-Ins-m", rtmdet::MAX_SIDE, false);
+    const auto data =
+        inputObj
+            .getPropertyAs<jsu::TypedArray<uint8_t>, std::span<const uint8_t>>(
+                env, "content");
+    if (data.empty() || data.size() > rtmdet::MAX_ENCODED_BYTES)
+      throw StatusError(
+          InvalidArgument,
+          "RTMDet-Ins-m image buffer exceeds the supported limits");
+    if (job.image.rawRgb) {
+      const auto& dims = *job.image.rawRgb;
+      rtmdet::inputGeometry(dims.width, dims.height);
+      preprocess::validateRawRgb(data, dims.width, dims.height, dims.channels);
+    }
+    if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
+            env, "scoreThreshold")) {
+      job.scoreThreshold = static_cast<float>(*option);
+      if (!(job.scoreThreshold > 0.F && job.scoreThreshold < 1.F))
+        throw StatusError(
+            InvalidArgument,
+            "RTMDet-Ins-m scoreThreshold must be between 0 and 1, exclusive");
+    }
+    if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
+            env, "maxInstances")) {
+      const auto value = *option;
+      if (!(value >= 1 && value <= rtmdet::MAX_INSTANCES &&
+            std::floor(value) == value))
+        throw StatusError(
+            InvalidArgument,
+            "RTMDet-Ins-m maxInstances must be an integer from 1 to 100");
+      job.maxInstances = static_cast<uint32_t>(value);
+    }
+    job.image.data.assign(data.begin(), data.end());
+    return instance.runJob(std::any(std::move(job)));
+  }
+  if (type == "pose") {
+    auto read = [&]<typename T>(const char* name, size_t count) {
+      const auto values =
+          inputObj.getPropertyAs<jsu::TypedArray<T>, std::span<const T>>(
+              env, name);
+      if (values.size() != count)
+        throw StatusError(
+            InvalidArgument,
+            std::string("CleanPose: invalid length for ") + name);
+      return std::vector<T>(values.begin(), values.end());
+    };
+    const double category =
+        inputObj.getProperty<jsu::Number>(env, "category").as<double>(env);
+    if (!std::isfinite(category) || category < 0 || category >= 10 ||
+        std::floor(category) != category)
+      throw StatusError(
+          InvalidArgument,
+          "CleanPose: category must be an integer between 0 and 9");
+    cleanpose::PoseInput pose{
+        read.operator()<float>(
+            "rgb", 3 * cleanpose::IMAGE_SIDE * cleanpose::IMAGE_SIDE),
+        read.operator()<float>("points", 3 * cleanpose::POINT_COUNT),
+        read.operator()<int32_t>("pixels", cleanpose::POINT_COUNT),
+        {},
+        static_cast<int>(category)};
+    if (auto bank = inputObj.getOptionalProperty<jsu::TypedArray<int32_t>>(
+            env, "bankIndices")) {
+      const auto values = bank->as<std::span<const int32_t>>(env);
+      if (values.size() != 12)
+        throw StatusError(
+            InvalidArgument, "CleanPose: expected 12 feature-bank indices");
+      pose.bankIndices.assign(values.begin(), values.end());
+    }
+    return instance.runJob(std::any(std::move(pose)));
+  }
   if (type != "image" && type != "embedding") {
     throw StatusError(
         InvalidArgument,
-        "Classification addon accepts only 'image' or 'embedding' input types, "
-        "got '" +
+        "Classification addon accepts 'image', 'embedding', 'stereo', "
+        "'pose', or 'segment' "
+        "input types, got '" +
             type + "'");
   }
 
@@ -203,59 +511,16 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   }
   cppInput.data.assign(span.begin(), span.end());
 
-  // {width, height, channels} are an all-or-nothing trio: zero present
-  // means encoded JPEG/PNG, three present means raw RGB.
-  auto widthOpt = inputObj.getOptionalProperty<jsu::Number>(env, "width");
-  auto heightOpt = inputObj.getOptionalProperty<jsu::Number>(env, "height");
-  auto channelsOpt = inputObj.getOptionalProperty<jsu::Number>(env, "channels");
-  const int provided = (widthOpt.has_value() ? 1 : 0) +
-                       (heightOpt.has_value() ? 1 : 0) +
-                       (channelsOpt.has_value() ? 1 : 0);
-  if (provided != 0 && provided != 3) {
-    throw StatusError(
-        InvalidArgument,
-        "Raw RGB input requires all of 'width', 'height', and 'channels' "
-        "to be provided together; received " +
-            std::to_string(provided) + " of 3");
-  }
-  if (provided == 3) {
-    // Preserve MobileNet's truncation; embedding dimensions are strict.
-    const bool embedding = type == "embedding";
-    const auto number = [embedding, env](jsu::Number value) {
-      const double raw = value.as<double>(env);
-      return embedding ? raw : std::trunc(raw);
-    };
-    const double w = number(*widthOpt);
-    const double h = number(*heightOpt);
-    const double c = number(*channelsOpt);
-    const double maximum = embedding ? preprocess::MAX_IMAGE_DIMENSION
-                                     : std::numeric_limits<int32_t>::max();
-    if (!std::isfinite(w) || w <= 0 || std::floor(w) != w || w > maximum) {
-      throw StatusError(
-          InvalidArgument,
-          "Image 'width' must be a positive integer when passing raw RGB "
-          "bytes; got " +
-              std::to_string(w));
-    }
-    if (!std::isfinite(h) || h <= 0 || std::floor(h) != h || h > maximum) {
-      throw StatusError(
-          InvalidArgument,
-          "Image 'height' must be a positive integer when passing raw RGB "
-          "bytes; got " +
-              std::to_string(h));
-    }
-    if (c != 3) {
-      throw StatusError(
-          InvalidArgument,
-          "Image 'channels' must be exactly 3 (RGB) when passing raw RGB "
-          "bytes; got " +
-              std::to_string(c));
-    }
-    cppInput.rawRgb = RawRgbDims{
-        static_cast<uint32_t>(w),
-        static_cast<uint32_t>(h),
-        static_cast<uint32_t>(c)};
-  }
+  // MobileNet keeps its truncation of fractional sizes; embedding dimensions
+  // are strict and bounded by the preprocessor's limit.
+  const bool embedding = type == "embedding";
+  cppInput.rawRgb = parseRawRgbDims(
+      env,
+      inputObj,
+      "Image",
+      embedding ? preprocess::MAX_IMAGE_DIMENSION
+                : std::numeric_limits<int32_t>::max(),
+      !embedding);
 
   auto topKOpt = inputObj.getOptionalProperty<jsu::Number>(env, "topK");
   if (type == "embedding" && topKOpt)
@@ -281,6 +546,140 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   }
 
   return instance.runJob(std::any(std::move(cppInput)));
+}
+JSCATCH
+
+namespace fit_binding {
+
+// measureFootprint takes the input sides as int; it rejects sizes
+// inference would not run.
+constexpr double MIN_SIDE = 1;
+constexpr auto MAX_SIDE = static_cast<double>(std::numeric_limits<int>::max());
+
+struct FitRequest {
+  std::string modelPath;
+  std::string backend;
+  std::string backendsDir;
+  int threads = DEFAULT_THREADS;
+  int width = fit::DEFAULT_FIT_WIDTH;
+  int height = fit::DEFAULT_FIT_HEIGHT;
+  uint64_t marginBytes = fit::DEFAULT_MARGIN_BYTES;
+  std::optional<uint32_t> maxInstances;
+};
+
+// A whole number in [min, max]; the JS layer validates first, this guards
+// direct binding callers.
+inline double wholeNumber(
+    js_env_t* env, jsu::Number value, double min, double max,
+    const std::string& message) {
+  const double number = value.as<double>(env);
+  if (!std::isfinite(number) || number < min || number > max ||
+      std::trunc(number) != number)
+    throw StatusError(InvalidArgument, message);
+  return number;
+}
+
+inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
+  addon_cpp::JsArgsParser args(env, info);
+  auto request = args.getJsObject(0, "request");
+  FitRequest parsed;
+  parsed.modelPath =
+      request.getProperty<jsu::String>(env, "modelPath").as<std::string>(env);
+  if (auto backend = request.getOptionalProperty<jsu::String>(env, "backend"))
+    parsed.backend = backend->as<std::string>(env);
+  if (auto dir = request.getOptionalProperty<jsu::String>(env, "backendsDir"))
+    parsed.backendsDir = dir->as<std::string>(env);
+  if (auto threads = request.getOptionalProperty<jsu::Number>(env, "threads"))
+    parsed.threads = static_cast<int>(wholeNumber(
+        env, *threads, MIN_THREADS, MAX_THREADS, threadsRangeMessage()));
+  if (auto margin =
+          request.getOptionalProperty<jsu::Number>(env, "marginBytes"))
+    parsed.marginBytes = static_cast<uint64_t>(wholeNumber(
+        env,
+        *margin,
+        0,
+        static_cast<double>(fit::MAX_JS_SAFE_INTEGER),
+        "marginBytes must be a non-negative safe integer"));
+  if (auto workload =
+          request.getOptionalProperty<jsu::Object>(env, "workload")) {
+    if (auto width = workload->getOptionalProperty<jsu::Number>(env, "width"))
+      parsed.width = static_cast<int>(wholeNumber(
+          env,
+          *width,
+          MIN_SIDE,
+          MAX_SIDE,
+          "workload.width must be a positive integer"));
+    if (auto height = workload->getOptionalProperty<jsu::Number>(env, "height"))
+      parsed.height = static_cast<int>(wholeNumber(
+          env,
+          *height,
+          MIN_SIDE,
+          MAX_SIDE,
+          "workload.height must be a positive integer"));
+    if (auto maxInstances =
+            workload->getOptionalProperty<jsu::Number>(env, "maxInstances"))
+      parsed.maxInstances = static_cast<uint32_t>(wholeNumber(
+          env,
+          *maxInstances,
+          1,
+          rtmdet::MAX_INSTANCES,
+          "workload.maxInstances must be an integer from 1 to 100"));
+  }
+  return parsed;
+}
+
+// Runs on the worker thread with owned values only. Backend registration
+// and device lookup take backendRegistryMutex, which model loads take too; fits
+// are also serialised so two do not measure at once.
+inline fit::FitResult runFit(const FitRequest& request) {
+  static std::mutex fitMutex;
+  const std::lock_guard<std::mutex> lock(fitMutex);
+  return fit::assessModelFit(
+      request.modelPath,
+      request.backend,
+      request.backendsDir,
+      request.width,
+      request.height,
+      request.threads,
+      request.marginBytes,
+      request.maxInstances);
+}
+
+inline js_value_t*
+fitResultObject(js_env_t* env, const fit::FitResult& result) {
+  auto bytes = [env](uint64_t value) {
+    return jsu::Number::create(env, static_cast<double>(value));
+  };
+  auto out = jsu::Object::create(env);
+  out.setProperty(env, "status", jsu::String::create(env, result.status));
+  auto devices = jsu::Array::create(env);
+  for (size_t i = 0; i < result.devices.size(); ++i) {
+    const auto& row = result.devices[i];
+    auto entry = jsu::Object::create(env);
+    entry.setProperty(env, "id", jsu::String::create(env, row.id));
+    entry.setProperty(env, "name", jsu::String::create(env, row.name));
+    entry.setProperty(env, "unified", jsu::Boolean::create(env, row.unified));
+    entry.setProperty(env, "usedBytes", bytes(row.usedBytes));
+    entry.setProperty(env, "freeBytes", bytes(row.freeBytes));
+    entry.setProperty(env, "totalBytes", bytes(row.totalBytes));
+    devices.set(env, i, entry);
+  }
+  out.setProperty(env, "devices", devices);
+  out.setProperty(env, "stats", jsu::Object::create(env));
+  return out;
+}
+
+} // namespace fit_binding
+
+// Resolves the fit on a worker thread. The request is parsed and the result
+// marshalled on the JS thread; the worker makes no js_* calls.
+inline js_value_t* assessFit(js_env_t* env, js_callback_info_t* info) try {
+  return jsu::JsAsyncTask::run(
+      env,
+      [request = fit_binding::parseFitRequest(env, info)]() {
+        return fit_binding::runFit(request);
+      },
+      fit_binding::fitResultObject);
 }
 JSCATCH
 

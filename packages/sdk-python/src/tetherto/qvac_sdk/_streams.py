@@ -3,8 +3,10 @@ generated stub. Private until the public shape settles."""
 
 from __future__ import annotations
 
+import array
 import asyncio
 import base64
+import sys
 from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
@@ -168,6 +170,31 @@ def _data(chunk: Any) -> Iterable[bytes]:
     return [base64.b64decode(data)] if data else []
 
 
+def tts_samples(chunk: Any) -> list[int] | list[float]:
+    """The PCM of a TTS frame: the worker sends it as base64 little-endian
+    int16 bytes in `pcm` (with `buffer` empty); older frames carry `buffer`."""
+    pcm = getattr(chunk, "pcm", None)
+    if pcm:
+        samples = array.array("h")
+        samples.frombytes(base64.b64decode(pcm))
+        if sys.byteorder != "little":
+            samples.byteswap()
+        return samples.tolist()
+    return list(chunk.buffer or ())
+
+
+_Frame = TypeVar("_Frame", bound=Any)
+
+
+def tts_frame_with_samples(frame: _Frame) -> _Frame:
+    """The frame with its samples in `buffer` whatever the wire carried: a
+    `pcm` frame gets the decoded samples and loses the field, any other frame
+    is returned as is. The one decode every public TTS path shares."""
+    if frame.pcm:
+        return frame.model_copy(update={"buffer": tts_samples(frame), "pcm": None})
+    return frame
+
+
 def _tick(chunk: Any) -> Iterable[dict[str, Any]]:
     """JS's progress shape: `{ step, totalSteps, elapsedMs }`."""
     step = getattr(chunk, "step", None)
@@ -284,10 +311,14 @@ def diffusion(
     transport: Transport, *, model_id: str, request_id: str | None = None, **params: Any
 ) -> StreamRun[bytes, list[bytes]]:
     params = dict(params)
-    if "init_image" in params:
-        params["init_image"] = to_wire_base64(params["init_image"])
-    if isinstance(params.get("init_images"), (list, tuple)):
-        params["init_images"] = [to_wire_base64(item) for item in params["init_images"]]
+    # The request model takes each field by its Python name or its wire alias, so
+    # encode the image bytes under whichever spelling the caller used.
+    for key in ("init_image", "initImage"):
+        if params.get(key) is not None:
+            params[key] = to_wire_base64(params[key])
+    for key in ("init_images", "initImages"):
+        if isinstance(params.get(key), (list, tuple)):
+            params[key] = [to_wire_base64(item) for item in params[key]]
     resolved, request = _start(
         DiffusionStreamRequest,
         "diffusionStream",
@@ -398,7 +429,7 @@ def text_to_speech(
         transport,
         request,
         _methods.text_to_speech,
-        items_of=lambda chunk: chunk.buffer or (),
+        items_of=tts_samples,
         side_of=rate,
         fold=lambda samples, side: TtsAudio(samples, side.get("sample_rate")),
     )

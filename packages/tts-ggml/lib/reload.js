@@ -1,16 +1,20 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyReloadableConfig = applyReloadableConfig;
+exports.prepareReload = prepareReload;
 const conditioning_1 = require("./conditioning");
 const engineParams_1 = require("./engineParams");
 const audio8_1 = require("./engines/audio8");
 const moss_1 = require("./engines/moss");
+const fabricOptions_1 = require("./fabricOptions");
+const engineIds_1 = require("./engineIds");
 const parler_1 = require("./engines/parler");
 const setup_1 = require("./setup");
 function captureReloadableState(setup) {
     return {
         language: setup.config.language,
         useGPU: setup.config.useGPU,
+        backend: setup.config.backend,
         outputSampleRate: setup.outputSampleRate,
         settings: { ...setup.settings },
     };
@@ -18,6 +22,7 @@ function captureReloadableState(setup) {
 function restoreReloadableState(setup, state) {
     setup.config.language = state.language;
     setup.config.useGPU = state.useGPU;
+    setup.config.backend = state.backend;
     setup.outputSampleRate = state.outputSampleRate;
     const live = setup.settings;
     const snapshot = state.settings;
@@ -28,6 +33,18 @@ function restoreReloadableState(setup, state) {
 function applyReloadableRuntimeConfig(setup, newConfig) {
     (0, moss_1.assertMossReloadKeepsVoice)(setup, newConfig);
     const runtimeConfig = newConfig;
+    (0, fabricOptions_1.validateBackendOption)(setup.engineType, runtimeConfig.backend);
+    if (runtimeConfig.backend !== undefined)
+        setup.config.backend = runtimeConfig.backend;
+    Object.assign(setup.settings, (0, fabricOptions_1.resolveFabricOptions)(setup.engineType, { ...setup.settings, ...newConfig }));
+    if (setup.engineType === engineIds_1.ENGINE_MOSS && newConfig.nCtx !== undefined) {
+        setup.settings.nCtx = newConfig.nCtx;
+    }
+    if (setup.engineType === engineIds_1.ENGINE_COSYVOICE3 && newConfig.greedy !== undefined) {
+        if (typeof newConfig.greedy !== "boolean")
+            throw new Error("greedy must be a boolean");
+        setup.settings.greedy = newConfig.greedy;
+    }
     if (runtimeConfig.language !== undefined) {
         setup.config.language = runtimeConfig.language;
     }
@@ -39,6 +56,9 @@ function applyReloadableRuntimeConfig(setup, newConfig) {
     }
     (0, audio8_1.applyAudio8Reload)(setup, newConfig);
     (0, moss_1.applyMossReload)(setup, newConfig);
+    if (setup.engineType === engineIds_1.ENGINE_MOSS) {
+        (0, moss_1.assertMossDurationTokens)(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
+    }
 }
 // Cross-engine conditioning is reloadable on every engine that supports it,
 // so both families change emotion the same way.
@@ -73,4 +93,16 @@ function applyReloadableConfig(setup, newConfig) {
         restoreReloadableState(setup, snapshot);
         throw error;
     }
+}
+/**
+ * `applyReloadableConfig` that can be undone after it succeeded: a reload
+ * whose native activation fails keeps the last configuration that loaded.
+ */
+function prepareReload(setup, newConfig) {
+    const snapshot = captureReloadableState(setup);
+    const parameters = applyReloadableConfig(setup, newConfig);
+    return {
+        parameters,
+        restore: () => restoreReloadableState(setup, snapshot),
+    };
 }

@@ -13,8 +13,7 @@ class NmtLazyInitializeBackend {
 public:
   /**
    * Initialize the backend lazily.
-   * @param backendsDir - path to the backends directory (optional).
-   *                      If empty, uses default backend loading.
+   * @param backendsDir - legacy argument, ignored; Fabric discovers modules.
    * @param openclCacheDir - writable directory for OpenCL kernel cache
    * (optional).
    * @return true if initialization was successful, false if already
@@ -59,7 +58,6 @@ private:
 
   static std::mutex g_initMutex;
   static bool g_initialized;
-  static std::string g_recordedBackendsDir;
   static std::string g_recordedOpenclCacheDir;
   static std::string g_recordedOpenclCacheDirInput;
   static int g_refCount;
@@ -80,7 +78,7 @@ public:
 
   /**
    * Construct a handle and increment the reference count.
-   * @param backendsDir - optional path to the backends directory.
+   * @param backendsDir - legacy argument, ignored; Fabric discovers modules.
    * @param openclCacheDir - writable directory for OpenCL kernel cache
    * (optional).
    */

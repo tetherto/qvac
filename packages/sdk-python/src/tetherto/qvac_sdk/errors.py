@@ -26,8 +26,8 @@ from ._generated.error_codes import (
 )
 
 # Numeric codes come from the generated registries (contract/error-codes.json,
-# the SDK's schemas/sdk-errors-*.ts), so they can't drift from the TS side --
-# generate.py --check fails if a code moves. Only the codes Python references
+# the SDK's schemas/sdk-errors-*.ts), so they can't drift from the TS side.
+# Only the codes Python references
 # are aliased here; the class `name` strings below are the wire identities the
 # reconstructor matches on.
 _CODES = {**SERVER_ERROR_CODES, **CLIENT_ERROR_CODES, **REGISTRY_ERROR_CODES}
@@ -45,15 +45,36 @@ _CODE_MODEL_UNLOAD_FAILED = _CODES["MODEL_UNLOAD_FAILED"]
 _CODE_REQUEST_ID_CONFLICT = _CODES["REQUEST_ID_CONFLICT"]
 _CODE_REQUEST_NOT_FOUND = _CODES["REQUEST_NOT_FOUND"]
 _CODE_REQUEST_REJECTED_BY_POLICY = _CODES["REQUEST_REJECTED_BY_POLICY"]
+_CODE_DEADLINE_EXCEEDED = _CODES["DEADLINE_EXCEEDED"]
 _CODE_CONTEXT_OVERFLOW = _CODES["CONTEXT_OVERFLOW"]
 _CODE_DELETE_CACHE_FAILED = _CODES["DELETE_CACHE_FAILED"]
 _CODE_INVALID_DELETE_CACHE_PARAMS = _CODES["INVALID_DELETE_CACHE_PARAMS"]
 _CODE_MODEL_REGISTRY_QUERY_FAILED = _CODES["QVAC_MODEL_REGISTRY_QUERY_FAILED"]
 _CODE_MODEL_REGISTRY_MODEL_NOT_FOUND = _CODES["QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND"]
+_CODE_MODEL_REGISTRY_BUSY = _CODES["QVAC_MODEL_REGISTRY_BUSY"]
 _CODE_INVALID_RESPONSE_TYPE = _CODES["INVALID_RESPONSE_TYPE"]
 _CODE_STREAM_ENDED_WITHOUT_RESPONSE = _CODES["STREAM_ENDED_WITHOUT_RESPONSE"]
 _CODE_MODEL_TYPE_REQUIRED = _CODES["MODEL_TYPE_REQUIRED"]
+_CODE_SESSION_ID_CONFLICT = _CODES["SESSION_ID_CONFLICT"]
+_CODE_SESSION_NOT_OPEN = _CODES["SESSION_NOT_OPEN"]
+_CODE_MODEL_LEASED = _CODES["MODEL_LEASED"]
+_CODE_OWNER_ONLY = _CODES["OWNER_ONLY"]
+_CODE_MODEL_RECONFIGURED = _CODES["MODEL_RECONFIGURED"]
+_CODE_CAPABILITY_NOT_GRANTED = _CODES["CAPABILITY_NOT_GRANTED"]
+_CODE_SESSION_GRANT_INVALID = _CODES["SESSION_GRANT_INVALID"]
+_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE = _CODES["ENDPOINT_PROTOCOL_INCOMPATIBLE"]
+_CODE_SESSION_TOKEN_REJECTED = _CODES["SESSION_TOKEN_REJECTED"]
+_CODE_SESSION_ENDPOINT_UNAVAILABLE = _CODES["SESSION_ENDPOINT_UNAVAILABLE"]
+_CODE_ENDPOINT_CONNECTION_LOST = _CODES["ENDPOINT_CONNECTION_LOST"]
+_CODE_ENDPOINT_CONNECT_FAILED = _CODES["ENDPOINT_CONNECT_FAILED"]
+_CODE_SESSION_LIMIT_EXCEEDED = _CODES["SESSION_LIMIT_EXCEEDED"]
+_CODE_SESSION_INVALIDATED = _CODES["SESSION_INVALIDATED"]
+_CODE_MODEL_HANDLE_INVALIDATED = _CODES["MODEL_HANDLE_INVALIDATED"]
 _CODE_MODEL_SRC_TYPE_MISMATCH = _CODES["MODEL_SRC_TYPE_MISMATCH"]
+_CODE_SET_CONFIG_FAILED = _CODES["SET_CONFIG_FAILED"]
+_CODE_WORKER_CRASHED = _CODES["WORKER_CRASHED"]
+_CODE_WORKER_SHUTDOWN = _CODES["WORKER_SHUTDOWN"]
+_CODE_WORKER_STARTUP_FAILED = _CODES["WORKER_STARTUP_FAILED"]
 
 
 class QvacError(Exception):
@@ -165,6 +186,39 @@ class RequestRejectedByPolicyError(QvacError):
             message or reason or "Request rejected by policy",
             name="REQUEST_REJECTED_BY_POLICY",
             code=_CODE_REQUEST_REJECTED_BY_POLICY,
+            cause=cause,
+        )
+
+
+class DeadlineExceededError(QvacError):
+    """A deadline the runtime enforces passed. `boundary` names it: "queue"
+    (waiting for an admission slot), "load" (loading a model), "run" (from
+    admission to the end) or "idle" (time since the last progress).
+    `capability` is the capability contract the limit was configured under;
+    it is None for `load_model` and for a plugin handler outside every
+    contract."""
+
+    def __init__(
+        self,
+        request_id: str,
+        boundary: str,
+        timeout_ms: int,
+        capability: str | None = None,
+        model_id: str | None = None,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.request_id = request_id
+        self.boundary = boundary
+        self.timeout_ms = timeout_ms
+        self.capability = capability
+        self.model_id = model_id
+        super().__init__(
+            message
+            or f'Request "{request_id}" exceeded its {boundary} deadline of {timeout_ms}ms',
+            name="DEADLINE_EXCEEDED",
+            code=_CODE_DEADLINE_EXCEEDED,
             cause=cause,
         )
 
@@ -405,10 +459,39 @@ class ModelRegistryModelNotFoundError(QvacError):
         )
 
 
+class ModelRegistryBusyError(QvacError):
+    """Deprecated: no longer raised, since each app has its own registry
+    store. Kept so code that catches it still runs.
+
+    Another QVAC process kept the model registry longer than the call waits.
+
+    ``holder`` is ``"legacy"`` when that process runs an older SDK, which keeps
+    the registry until it exits, and ``"current"`` when it will hand the
+    registry over once its own registry work ends.
+    """
+
+    def __init__(
+        self,
+        holder: str,
+        waited_ms: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.holder = holder
+        self.waited_ms = waited_ms
+        super().__init__(
+            message or "another QVAC process is using the model registry",
+            name="QVAC_MODEL_REGISTRY_BUSY",
+            code=_CODE_MODEL_REGISTRY_BUSY,
+            cause=cause,
+        )
+
+
 class InvalidDeleteCacheParamsError(QvacError):
     def __init__(self, *, cause: Any = None) -> None:
         super().__init__(
-            "deleteCache needs either all=True or kv_cache_key",
+            "deleteCache needs all=True, auto=True, kv_cache_key or model_src",
             name="INVALID_DELETE_CACHE_PARAMS",
             code=_CODE_INVALID_DELETE_CACHE_PARAMS,
             cause=cause,
@@ -425,6 +508,337 @@ class DeleteCacheFailedError(QvacError):
         )
 
 
+class SessionIdConflictError(QvacError):
+    """The worker already has a session with the id the client minted."""
+
+    def __init__(
+        self, session_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.session_id = session_id
+        super().__init__(
+            message or f'Session id "{session_id}" is already open',
+            name="SESSION_ID_CONFLICT",
+            code=_CODE_SESSION_ID_CONFLICT,
+            cause=cause,
+        )
+
+
+class SessionNotOpenError(QvacError):
+    """A request named a session the worker does not have open."""
+
+    def __init__(
+        self, session_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.session_id = session_id
+        super().__init__(
+            message or f'Session "{session_id}" is not open',
+            name="SESSION_NOT_OPEN",
+            code=_CODE_SESSION_NOT_OPEN,
+            cause=cause,
+        )
+
+
+class ModelLeasedError(QvacError):
+    """A config reload on a model another session holds a lease on."""
+
+    def __init__(
+        self,
+        model_id: str,
+        lease_count: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.lease_count = lease_count
+        super().__init__(
+            message
+            or (
+                f'Model "{model_id}" is held by {lease_count} other session(s); '
+                "it cannot be reconfigured while another session uses it"
+            ),
+            name="MODEL_LEASED",
+            code=_CODE_MODEL_LEASED,
+            cause=cause,
+        )
+
+
+class OwnerOnlyError(QvacError):
+    """An operation reserved for the runtime owner was called through a session."""
+
+    def __init__(
+        self,
+        operation: str,
+        session_id: str,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.operation = operation
+        self.session_id = session_id
+        super().__init__(
+            message
+            or (
+                f'Operation "{operation}" is reserved for the runtime owner; '
+                f'session "{session_id}" cannot call it'
+            ),
+            name="OWNER_ONLY",
+            code=_CODE_OWNER_ONLY,
+            cause=cause,
+        )
+
+
+class CapabilityNotGrantedError(QvacError):
+    """A session with a grant called an operation the grant does not cover.
+
+    `required` is the permission the call needs, or None for a plugin handler
+    that no capability contract of its plugin lists, which no grant can cover.
+    """
+
+    def __init__(
+        self,
+        operation: str,
+        session_id: str,
+        required: str | None,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.operation = operation
+        self.session_id = session_id
+        self.required = required
+        reason = (
+            "no capability contract lists it, so no grant covers it"
+            if required is None
+            else f'it needs the permission "{required}"'
+        )
+        super().__init__(
+            message or f'Session "{session_id}" may not call "{operation}": {reason}',
+            name="CAPABILITY_NOT_GRANTED",
+            code=_CODE_CAPABILITY_NOT_GRANTED,
+            cause=cause,
+        )
+
+
+class SessionGrantInvalidError(QvacError):
+    """An open_session whose grant names a permission the worker does not have."""
+
+    def __init__(
+        self,
+        session_id: str,
+        permission: str,
+        details: str,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.permission = permission
+        self.details = details
+        super().__init__(
+            message
+            or f'Session "{session_id}" was not opened: its grant is invalid: {details}',
+            name="SESSION_GRANT_INVALID",
+            code=_CODE_SESSION_GRANT_INVALID,
+            cause=cause,
+        )
+
+
+# ---- Runtime endpoint ----
+#
+# `recoverable` tells a caller whether trying again can succeed without a new
+# session token. It says nothing about whether an interrupted request is safe
+# to send again.
+
+
+class EndpointProtocolIncompatibleError(QvacError):
+    """A descriptor or a runtime that uses a protocol version this SDK does
+    not speak. `offered` is what the other side named."""
+
+    recoverable = False
+
+    def __init__(
+        self,
+        offered: str,
+        supported: list[int],
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.offered = offered
+        self.supported = supported
+        super().__init__(
+            message
+            or (
+                f"Runtime endpoint protocol {offered} is not supported; "
+                f"this side supports {', '.join(str(v) for v in supported)}"
+            ),
+            name="ENDPOINT_PROTOCOL_INCOMPATIBLE",
+            code=_CODE_ENDPOINT_PROTOCOL_INCOMPATIBLE,
+            cause=cause,
+        )
+
+
+class SessionTokenRejectedError(QvacError):
+    """The runtime does not accept the token: unknown, expired, already used,
+    or a proof made without it. The cases are not told apart."""
+
+    recoverable = False
+
+    def __init__(self, *, cause: Any = None, message: str | None = None) -> None:
+        super().__init__(
+            message or "The session token is unknown, expired or already used",
+            name="SESSION_TOKEN_REJECTED",
+            code=_CODE_SESSION_TOKEN_REJECTED,
+            cause=cause,
+        )
+
+
+class SessionEndpointUnavailableError(QvacError):
+    """The runtime could not open the listener that accepts session connections."""
+
+    def __init__(
+        self, details: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.details = details
+        super().__init__(
+            message or f"The runtime cannot accept session connections: {details}",
+            name="SESSION_ENDPOINT_UNAVAILABLE",
+            code=_CODE_SESSION_ENDPOINT_UNAVAILABLE,
+            cause=cause,
+        )
+
+
+class EndpointConnectionLostError(QvacError):
+    """The connection of a session to a runtime in another process ended; the
+    runtime dropped the session with it."""
+
+    recoverable = False
+
+    def __init__(self, session_id: str, *, cause: Any = None) -> None:
+        self.session_id = session_id
+        super().__init__(
+            f'The connection of session "{session_id}" to the runtime ended; '
+            "the session is gone",
+            name="ENDPOINT_CONNECTION_LOST",
+            code=_CODE_ENDPOINT_CONNECTION_LOST,
+            cause=cause,
+        )
+
+
+class EndpointConnectFailedError(QvacError):
+    """Connecting failed. `reason` is "timeout" (the handshake did not finish
+    in time; recoverable), "capacity" (the runtime holds its maximum number
+    of caller connections; recoverable), "unreachable" (nothing listens at
+    the address, or the connection closed during the handshake) or
+    "wrong-runtime" (the process at the address did not prove that it holds
+    the token)."""
+
+    def __init__(self, reason: str, details: str, *, cause: Any = None) -> None:
+        self.reason = reason
+        self.recoverable = reason in ("timeout", "capacity")
+        super().__init__(
+            f"Could not connect to the runtime ({reason}): {details}",
+            name="ENDPOINT_CONNECT_FAILED",
+            code=_CODE_ENDPOINT_CONNECT_FAILED,
+            cause=cause,
+        )
+
+
+class SessionLimitExceededError(QvacError):
+    """A session's request would have to wait and the session may not queue
+    another one. A request waits when the session has "maxActiveRequests"
+    active or when the model it needs is busy with other requests. `limit` is
+    "maxActiveRequests" or "maxQueuedRequests" and `value` its setting. The
+    request was refused before it started; trying again can succeed once one of
+    the session's requests has ended or the model has a free slot."""
+
+    recoverable = True
+
+    def __init__(
+        self,
+        session_id: str,
+        limit: str,
+        value: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.limit = limit
+        self.value = value
+        super().__init__(
+            message
+            or f'Session "{session_id}" cannot start another request now: {limit} is {value}',
+            name="SESSION_LIMIT_EXCEEDED",
+            code=_CODE_SESSION_LIMIT_EXCEEDED,
+            cause=cause,
+        )
+
+
+class ModelReconfiguredError(QvacError):
+    """A load whose configuration names a model that a reload has since
+    reconfigured, from a session that holds no lease on it."""
+
+    def __init__(
+        self, model_id: str, *, cause: Any = None, message: str | None = None
+    ) -> None:
+        self.model_id = model_id
+        super().__init__(
+            message
+            or (
+                f'Model "{model_id}" was reconfigured after it was loaded and no '
+                "longer has the configuration this load asks for; load it again "
+                "once it is unloaded"
+            ),
+            name="MODEL_RECONFIGURED",
+            code=_CODE_MODEL_RECONFIGURED,
+            cause=cause,
+        )
+
+
+class SessionInvalidatedError(QvacError):
+    """A call on a `Session` after it was closed or its runtime was shut down.
+    Raised locally, before any wire traffic."""
+
+    def __init__(self, session_id: str, reason: str, *, cause: Any = None) -> None:
+        self.session_id = session_id
+        self.reason = reason
+        super().__init__(
+            f'Session "{session_id}" is no longer usable ({reason}); open a new session',
+            name="SESSION_INVALIDATED",
+            code=_CODE_SESSION_INVALIDATED,
+            cause=cause,
+        )
+
+
+OWNER_HANDLE_ID = "owner"
+"""The owner's `session_id` in `ModelHandleInvalidatedError`. It never goes on
+the wire."""
+
+
+class ModelHandleInvalidatedError(QvacError):
+    """A model id that a now-invalid `Session` loaded, or that the owner loaded
+    on a runtime that has since stopped (`session_id` is `OWNER_HANDLE_ID`);
+    the model went with it."""
+
+    def __init__(self, model_id: str, session_id: str, *, cause: Any = None) -> None:
+        self.model_id = model_id
+        self.session_id = session_id
+        super().__init__(
+            (
+                f'Model "{model_id}" was loaded on a runtime that has stopped; '
+                "load it again"
+                if session_id == OWNER_HANDLE_ID
+                else f'Model "{model_id}" was held by session "{session_id}", '
+                "which is no longer usable; load it again through a new session"
+            ),
+            name="MODEL_HANDLE_INVALIDATED",
+            code=_CODE_MODEL_HANDLE_INVALIDATED,
+            cause=cause,
+        )
+
+
 class InvalidCancelParamsError(QvacError):
     """cancel() was called with neither request_id nor model_id. JS forbids
     this at compile time via its CancelClientInput union; Python guards it at
@@ -435,6 +849,78 @@ class InvalidCancelParamsError(QvacError):
         super().__init__(
             "cancel needs either request_id or model_id",
             name="INVALID_CANCEL_PARAMS",
+            cause=cause,
+        )
+
+
+# ---- Worker lifecycle errors (raised by the transport) -------------------
+
+
+class SetConfigFailedError(QvacError):
+    """The worker rejected the home folder or config sent when it started."""
+
+    def __init__(self, details: str | None = None, *, cause: Any = None) -> None:
+        super().__init__(
+            f"Failed to set config: {details}" if details else "Failed to set config",
+            name="SET_CONFIG_FAILED",
+            code=_CODE_SET_CONFIG_FAILED,
+            cause=cause,
+        )
+
+
+class WorkerStartupError(QvacError):
+    """The worker failed to start, or did not finish starting within the
+    timeout. `exit_code` and `signal` are set when it exited without a reason."""
+
+    def __init__(
+        self,
+        details: str,
+        *,
+        timed_out: bool = False,
+        exit_code: int | None = None,
+        signal: str | None = None,
+        cause: Any = None,
+    ) -> None:
+        self.timed_out = timed_out
+        self.exit_code = exit_code
+        self.signal = signal
+        super().__init__(
+            details,
+            name="WORKER_STARTUP_FAILED",
+            code=_CODE_WORKER_STARTUP_FAILED,
+            cause=cause,
+        )
+
+
+class WorkerCrashedError(QvacError):
+    """The worker exited while calls were in flight."""
+
+    def __init__(
+        self,
+        exit_code: int | None = None,
+        signal: str | None = None,
+        *,
+        cause: Any = None,
+    ) -> None:
+        self.exit_code = exit_code
+        self.signal = signal
+        super().__init__(
+            f"Bare worker exited mid-request (code={exit_code}, signal={signal})"
+            " — in-flight calls were aborted",
+            name="WORKER_CRASHED",
+            code=_CODE_WORKER_CRASHED,
+            cause=cause,
+        )
+
+
+class WorkerShutdownError(QvacError):
+    """The client was closed while a call was in flight."""
+
+    def __init__(self, *, cause: Any = None) -> None:
+        super().__init__(
+            "SDK is shutting down — in-flight RPC call aborted",
+            name="WORKER_SHUTDOWN",
+            code=_CODE_WORKER_SHUTDOWN,
             cause=cause,
         )
 
@@ -487,6 +973,16 @@ def _reconstruct_request_not_found(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_registry_busy(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return ModelRegistryBusyError(
+        "legacy" if _str_field(fields, "holder") == "legacy" else "current",
+        _opt_num_field(fields, "waitedMs") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 def _reconstruct_registry_model_not_found(response: dict[str, Any]) -> QvacError:
     fields = _typed_fields(response)
     return ModelRegistryModelNotFoundError(
@@ -504,6 +1000,19 @@ def _reconstruct_request_rejected(response: dict[str, Any]) -> QvacError:
         _str_field(fields, "kind"),
         _str_field(fields, "modelId"),
         _str_field(fields, "reason", str(response.get("message", ""))),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_deadline_exceeded(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return DeadlineExceededError(
+        _str_field(fields, "requestId"),
+        _str_field(fields, "boundary", "run"),
+        _opt_num_field(fields, "timeoutMs") or 0,
+        _opt_str_field(fields, "capability"),
+        _opt_str_field(fields, "modelId"),
         cause=response.get("cause"),
         message=_opt_str(response, "message"),
     )
@@ -546,13 +1055,146 @@ def _reconstruct_inference_cancelled(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_session_id_conflict(response: dict[str, Any]) -> QvacError:
+    return SessionIdConflictError(
+        _str_field(_typed_fields(response), "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_not_open(response: dict[str, Any]) -> QvacError:
+    return SessionNotOpenError(
+        _str_field(_typed_fields(response), "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_model_leased(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return ModelLeasedError(
+        _str_field(fields, "modelId"),
+        _opt_num_field(fields, "leaseCount") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_owner_only(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return OwnerOnlyError(
+        _str_field(fields, "operation"),
+        _str_field(fields, "sessionId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_capability_not_granted(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return CapabilityNotGrantedError(
+        _str_field(fields, "operation"),
+        _str_field(fields, "sessionId"),
+        _opt_str_field(fields, "required"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_grant_invalid(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return SessionGrantInvalidError(
+        _str_field(fields, "sessionId"),
+        _str_field(fields, "permission"),
+        _str_field(fields, "details"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_endpoint_protocol_incompatible(
+    response: dict[str, Any],
+) -> QvacError:
+    fields = _typed_fields(response)
+    supported = fields.get("supported")
+    return EndpointProtocolIncompatibleError(
+        _str_field(fields, "offered") or "unknown",
+        (
+            [v for v in supported if isinstance(v, int)]
+            if isinstance(supported, list)
+            else []
+        ),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_token_rejected(response: dict[str, Any]) -> QvacError:
+    return SessionTokenRejectedError(
+        cause=response.get("cause"), message=_opt_str(response, "message")
+    )
+
+
+def _reconstruct_endpoint_connect_failed(response: dict[str, Any]) -> QvacError:
+    reason = _typed_fields(response).get("reason")
+    return EndpointConnectFailedError(
+        reason if isinstance(reason, str) else "unreachable",
+        "the runtime refused the connection",
+        cause=response.get("cause"),
+    )
+
+
+def _reconstruct_session_endpoint_unavailable(
+    response: dict[str, Any],
+) -> QvacError:
+    return SessionEndpointUnavailableError(
+        _str_field(_typed_fields(response), "details"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_session_limit_exceeded(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return SessionLimitExceededError(
+        _str_field(fields, "sessionId"),
+        _str_field(fields, "limit"),
+        _opt_num_field(fields, "value") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
+    return ModelReconfiguredError(
+        _str_field(_typed_fields(response), "modelId"),
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
+    "SESSION_ID_CONFLICT": _reconstruct_session_id_conflict,
+    "SESSION_NOT_OPEN": _reconstruct_session_not_open,
+    "MODEL_LEASED": _reconstruct_model_leased,
+    "OWNER_ONLY": _reconstruct_owner_only,
+    "CAPABILITY_NOT_GRANTED": _reconstruct_capability_not_granted,
+    "SESSION_GRANT_INVALID": _reconstruct_session_grant_invalid,
+    "ENDPOINT_PROTOCOL_INCOMPATIBLE": _reconstruct_endpoint_protocol_incompatible,
+    "SESSION_TOKEN_REJECTED": _reconstruct_session_token_rejected,
+    "ENDPOINT_CONNECT_FAILED": _reconstruct_endpoint_connect_failed,
+    "SESSION_ENDPOINT_UNAVAILABLE": _reconstruct_session_endpoint_unavailable,
+    "SESSION_LIMIT_EXCEEDED": _reconstruct_session_limit_exceeded,
+    "MODEL_RECONFIGURED": _reconstruct_model_reconfigured,
     "INFERENCE_CANCELLED": _reconstruct_inference_cancelled,
     "REQUEST_ID_CONFLICT": _reconstruct_request_id_conflict,
     "REQUEST_NOT_FOUND": _reconstruct_request_not_found,
     "REQUEST_REJECTED_BY_POLICY": _reconstruct_request_rejected,
+    "DEADLINE_EXCEEDED": _reconstruct_deadline_exceeded,
     "CONTEXT_OVERFLOW": _reconstruct_context_overflow,
     "QVAC_MODEL_REGISTRY_MODEL_NOT_FOUND": _reconstruct_registry_model_not_found,
+    "QVAC_MODEL_REGISTRY_BUSY": _reconstruct_registry_busy,
     "TRANSLATION_FAILED": _reconstruct_translation_failed,
 }
 
@@ -591,6 +1233,7 @@ __all__ = [
     "RequestIdConflictError",
     "RequestNotFoundError",
     "RequestRejectedByPolicyError",
+    "DeadlineExceededError",
     "ContextOverflowError",
     "CancelFailedError",
     "ModelLoadFailedError",
@@ -608,8 +1251,28 @@ __all__ = [
     "ModelUnloadFailedError",
     "ModelRegistryQueryFailedError",
     "ModelRegistryModelNotFoundError",
+    "ModelRegistryBusyError",
     "InvalidDeleteCacheParamsError",
     "InvalidCancelParamsError",
     "DeleteCacheFailedError",
+    "SetConfigFailedError",
+    "WorkerStartupError",
+    "WorkerCrashedError",
+    "WorkerShutdownError",
+    "SessionIdConflictError",
+    "SessionNotOpenError",
+    "ModelLeasedError",
+    "ModelReconfiguredError",
+    "OwnerOnlyError",
+    "CapabilityNotGrantedError",
+    "SessionGrantInvalidError",
+    "EndpointProtocolIncompatibleError",
+    "SessionTokenRejectedError",
+    "SessionEndpointUnavailableError",
+    "EndpointConnectionLostError",
+    "EndpointConnectFailedError",
+    "SessionLimitExceededError",
+    "SessionInvalidatedError",
+    "ModelHandleInvalidatedError",
     "reconstruct_error",
 ]

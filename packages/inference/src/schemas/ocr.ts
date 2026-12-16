@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import type Buffer from 'bare-buffer'
 import { modelSrcInputSchema } from '@/schemas/model-src-utils'
+import { trackedRequestSchema } from '@/schemas/request-base'
 
 // Model config — maps to @qvac/ocr-ggml `OcrGgmlParams`. Legacy ONNX-only knobs
 // (useGPU, timeout, pipelineMode, decodingMethod, straightenPages) are dropped;
 // zod's default (non-strict) object strips them silently if still passed.
-export const ocrConfigSchema = z.object({
+export const ocrConfigSchema = z.strictObject({
   langList: z
     .array(z.string())
     .optional()
@@ -48,7 +49,7 @@ export const ocrConfigSchema = z.object({
     .number()
     .optional()
     .describe('Recognizer batch size (easyocr only). Default 32.'),
-  nThreads: z
+  threads: z
     .number()
     .optional()
     .describe(
@@ -127,30 +128,32 @@ export const ocrLoadConfigSchema = ocrConfigSchema.superRefine(refineOcrMainGpu)
 
 // Image input types
 export const imageInputSchema = z.discriminatedUnion('type', [
-  z.object({
+  z.strictObject({
     type: z.literal('base64'),
     value: z.string()
   }),
-  z.object({
+  z.strictObject({
     type: z.literal('filePath'),
     value: z.string()
   })
 ])
 
 // OCR options
-export const ocrOptionsSchema = z.object({
+export const ocrOptionsSchema = z.strictObject({
   paragraph: z.boolean().optional()
 })
 
-export const ocrParamsSchema = z.object({
+export const ocrParamsSchema = z.strictObject({
   modelId: z.string(),
   image: imageInputSchema,
   options: ocrOptionsSchema.optional()
 })
 
-export const ocrStreamRequestSchema = ocrParamsSchema.extend({
-  type: z.literal('ocrStream')
-})
+export const ocrStreamRequestSchema = ocrParamsSchema
+  .extend({
+    type: z.literal('ocrStream')
+  })
+  .extend(trackedRequestSchema.shape)
 
 export const ocrTextBlockSchema = z.object({
   text: z.string(),
@@ -166,6 +169,7 @@ export const ocrStatsSchema = z.object({
 
 export const ocrStreamResponseSchema = z.object({
   type: z.literal('ocrStream'),
+  requestId: z.string().optional().describe('Identity of the request, on the terminal frame.'),
   blocks: z.array(ocrTextBlockSchema).optional(),
   done: z.boolean().optional(),
   error: z.string().optional(),

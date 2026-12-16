@@ -10,6 +10,11 @@
 
 </div>
 
+Diffusion uses the shared `@qvac/fabric` runtime for tensor operations and CPU/GPU
+backends. Legacy per-model `backendsDir` settings are ignored; Fabric owns backend
+discovery. See [diffusion build requirements](packages/diffusion-cpp/README.md).
+
+
 <p align="center">
   <a href="https://qvac.tether.io">Website</a> &nbsp;•&nbsp;
   <a href="https://docs.qvac.tether.io">Docs</a>
@@ -228,14 +233,14 @@ cd qvac-server
       "my-llm": {
         "model": "QWEN3_600M_INST_Q4",
         "default": true,
-        "config": { "ctx_size": 8192 }
+        "config": { "ctxSize": 8192 }
       }
     }
   }
 }
 ```
 
-4. Start the server (bound to `127.0.0.1:11434` by default):
+4. Start the server (bound to `127.0.0.1:11435` by default):
 
 ```bash
 qvac serve openai
@@ -246,7 +251,7 @@ The model downloads on first start and is preloaded into memory. You'll see prog
 5. From another terminal, hit it with any OpenAI-compatible client. A minimal `curl`:
 
 ```bash
-curl http://localhost:11434/v1/chat/completions \
+curl http://localhost:11435/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
     "model": "my-llm",
@@ -256,7 +261,7 @@ curl http://localhost:11434/v1/chat/completions \
 
 The response comes back as a single JSON payload with the model's answer. Add `"stream": true` to the body to get an SSE stream instead.
 
-6. Point your AI tool at the server: open its model provider settings and add a new OpenAI-compatible provider with base URL `http://localhost:11434/v1`, any string as the API key, and `my-llm` as the model name.
+6. Point your AI tool at the server: open its model provider settings and add a new OpenAI-compatible provider with base URL `http://localhost:11435/v1`, any string as the API key, and `my-llm` as the model name.
 
 > [!IMPORTANT]
 > Setup varies by tool, and we ship dedicated plugins for some of them (like OpenCode and OpenClaw) that run the server for you. See [Connect AI tools to QVAC](https://docs.qvac.tether.io/cli/http-server/connection) for details.
@@ -269,31 +274,31 @@ The response comes back as a single JSON payload with the model's answer. Add `"
 
 ## AI capabilities
 
-| Task | Description |
-| --- | --- |
-| **Text generation** | LLM inference for text generation and chat via [Fabric LLM](https://github.com/tetherto/qvac-fabric-llm.cpp). |
-| **Text embeddings** | Vector embedding generation for semantic search, clustering, and retrieval. |
-| **RAG** | Out-of-the-box retrieval-augmented generation workflow. |
-| **Fine-tuning** | Adapting LLMs to domain-specific tasks via LoRA. |
-| **Multimodal** | LLM inference over text, images, and other media in one context. |
-| **Image generation** | Text-to-image and image-to-image generation via a Diffusion backend. |
-| **Video generation** | Text-to-video and image-to-video generation via a Diffusion backend. |
-| **Music generation** | Generate music from text, lyrics, and musical controls via [ACE-Step](https://github.com/ace-step/ACE-Step-1.5) or [MiniMax-Music3](https://huggingface.co/MiniMaxAI/MiniMax-Music3) (desktop). Native dependency versions are declared in the [AudioGen manifest](packages/audiogen-ggml/vcpkg.json). |
-| **Transcription** | Speech-to-text via a [Whisper backend](https://github.com/tetherto/qvac/tree/main/packages/asr-ggml), [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [TranscribePsy](https://huggingface.co/qvac/TranscribePsy-250M-EU-sub-gguf), or [MOSS-Transcribe-Diarize](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize) (speaker-labelled transcripts with hotwords, fused CPU encoder attention and metadata-only memory fit via `assessFit`). |
-| **Speaker diarization** | Whisper tinydiarize speaker turns, four-speaker Sortformer, up to eight-speaker [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization), [Parakeet text per speaker turn](packages/asr-ggml/README.md#parakeet--text-per-speaker-turn) with a separate diarizer, and speaker-labelled MOSS-Transcribe-Diarize transcripts through [`@qvac/asr-ggml`](packages/asr-ggml/README.md). The addon exposes native Parakeet backend selection and streaming token IDs, finality and event timing, delivering transcript chunks before their end-of-turn boundary. |
-| **Audio decoding** | [FFmpeg audio decoder](packages/decoder-audio/README.md) with streaming PCM output and a default 64 MiB decoded-output limit. |
-| **Text-to-Speech** | Speech synthesis with [selective MOSS Delay text projection on Metal and single-reference MOSS-TTSD preparation](packages/tts-ggml/README.md#moss), [incremental Audio8 PCM streaming](packages/tts-ggml/README.md#audio8), speech-to-speech replies and text-to-sound-effects generation via a GGML backend, with [memory preflight for MOSS-SoundEffect](packages/tts-ggml/README.md#moss-soundeffect-fit), [LavaSR denoising on Android Mali GPUs](packages/tts-ggml/README.md#denoiser) with [explicit Core ML denoiser/enhancer options on Apple](packages/tts-ggml/README.md#lavasr-core-ml), and [Pocket TTS](packages/tts-ggml/README.md#pocket-tts) (CPU through the addon; Metal, CUDA, Vulkan and OpenCL support in the native library). Exact native dependency versions are declared in the [package manifest](packages/tts-ggml/vcpkg.json). [CosyVoice3 Core ML sidecars](packages/tts-ggml/README.md#cosyvoice3-core-ml-sidecars) are optional on Apple platforms. Re-export existing CosyVoice3 LM sidecars after upgrading. |
-| **Translation** | Neural machine translation, via Fabric LLM and [Bergamot](https://browser.mt). |
-| **BCI** | Brain–computer interface transcription via [a Whisper backend](https://github.com/tetherto/qvac/tree/main/packages/bci-whispercpp). |
-| **VLA** | Vision-language-action for robot control via [a GGML backend](https://github.com/tetherto/qvac/tree/main/packages/vla-ggml). |
-| **OCR** | Extract text from images via ONNX Runtime or GGML backends. See [OCR GPU selection (`main-gpu`)](packages/ocr-ggml/README.md#shared-gpu-selection-main-gpu) to select a GGML GPU by registry index or device class. |
-| **Image classification and embeddings** | Classify images with MobileNet or generate MegaLoc descriptors for image retrieval via [a GGML/Fabric backend](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml). |
+| Task | Description | Package |
+| --- | --- | --- |
+| **Text generation** | LLM inference for text generation and chat via [Fabric LLM](https://github.com/tetherto/qvac-fabric-llm.cpp). | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
+| **Text embeddings** | Vector embedding generation for semantic search, clustering, and retrieval. | [`@qvac/embed-llamacpp`](packages/embed-llamacpp) |
+| **RAG** | Out-of-the-box retrieval-augmented generation workflow. | [`@qvac/rag`](packages/rag) |
+| **Fine-tuning** | Adapting LLMs to domain-specific tasks via LoRA. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
+| **Multimodal** | LLM inference over text, images, and other media in one context. | [`@qvac/llm-llamacpp`](packages/llm-llamacpp) |
+| **Image generation** | Text-to-image and image-to-image generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
+| **Video generation** | Text-to-video and image-to-video generation via a Diffusion backend. | [`@qvac/diffusion-cpp`](packages/diffusion-cpp) |
+| **Music generation** | Music generation from text, lyrics, and musical controls via ACE-Step or MiniMax-Music3, with a reproducible [RTF benchmark](packages/audiogen-ggml/benchmarks/RTF-BENCHMARKS.md#result-validation). | [`@qvac/audiogen-ggml`](packages/audiogen-ggml) |
+| **Transcription** | Speech-to-text via Whisper, NVIDIA Parakeet, or MOSS-Transcribe-Diarize, batch or live; streaming timestamps count from the session start ([Whisper streaming](packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids)). | [`@qvac/asr-ggml`](packages/asr-ggml) |
+| **Speaker diarization** | Speaker turns and speaker-labelled transcripts. | [`@qvac/asr-ggml`](packages/asr-ggml) |
+| **Audio decoding** | Audio decoding to streaming PCM via FFmpeg. | [`@qvac/decoder-audio`](packages/decoder-audio) |
+| **Text-to-Speech** | Batch and streaming speech synthesis that an `AbortSignal` can cancel, voice cloning, speech-to-speech replies, and sound-effect generation. | [`@qvac/tts-ggml`](packages/tts-ggml) |
+| **Translation** | Neural machine translation via Fabric LLM and [Bergamot](https://browser.mt). | [`@qvac/translation-nmtcpp`](packages/translation-nmtcpp) |
+| **BCI** | Brain–computer interface transcription of neural signals to text via a Whisper backend. | [`@qvac/bci-whispercpp`](packages/bci-whispercpp) |
+| **VLA** | Vision-language-action for robot control. | [`@qvac/vla-ggml`](packages/vla-ggml) |
+| **OCR** | Text extraction from images via a GGML backend. | [`@qvac/ocr-ggml`](packages/ocr-ggml) |
+| **Image classification and embeddings** | Image classification and image embeddings for retrieval. | [`@qvac/classification-ggml`](packages/classification-ggml) |
 
 ## Peer-to-peer
 
 QVAC's built-in P2P capabilities let you build unstoppable internet systems without depending on centralized infrastructure:
 
-- **Fetch models:** download AI models directly from peers through a distributed model registry, removing the need for centralized model hosting and distribution. The registry also serves weightless descriptions of models, their settings and tensor list without the weights, so whether a model fits in memory can be assessed before it is downloaded.
+- **Fetch models:** download AI models directly from peers through a distributed model registry, removing the need for centralized model hosting and distribution.
 - **Blind relays:** route traffic through relay peers when devices cannot connect directly across NATs and firewalls, keeping the network connected without centralized infrastructure.
 
 ## Resources
@@ -317,6 +322,10 @@ Explore and use QVAC:
 We welcome contributions! Feel free to open a pull request, report bugs, or share ideas through issues.
 
 See [CONTRIBUTING](./CONTRIBUTING.md) for details.
+
+To talk to Fabric's speech-to-speech pipeline through JavaScript, see the
+[experimental ASR microphone demo](packages/asr-ggml/README.md#talk-through-the-javascript-binding),
+which documents the matching Fabric build, desktop event stream, and recording options.
 
 ## Banners and badges
 

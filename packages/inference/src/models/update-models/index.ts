@@ -1,12 +1,18 @@
 import fs from 'bare-fs'
 import path from 'bare-path'
 import os from 'bare-os'
-import { generateModelsFileContent, generateResourceProfilesFileContent } from './codegen'
 import {
+  generateModelsFileContent,
+  MODEL_EXPORT_COMPATIBILITY_ALIASES,
+  nameCatalogModels
+} from './codegen'
+import {
+  assertNamesKeepTheirFiles,
   assignNames,
   compareModels,
   createHistoryFile,
   loadCurrentModels,
+  loadPublishedNames,
   separateUpdates
 } from './history'
 import { collectModels } from './registry'
@@ -17,7 +23,6 @@ import { formatSize } from './utils'
 // against the package root (cwd for `npm run`) so the location the
 // build ran from does not matter.
 const OUTPUT_FILE = path.join(os.cwd(), 'src', 'models', 'registry', 'models.ts')
-const PROFILES_FILE = path.join(os.cwd(), 'src', 'models', 'registry', 'resource-profiles.ts')
 const HISTORY_DIR = path.join(os.cwd(), 'src', 'models', 'history')
 
 async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<void> {
@@ -53,6 +58,13 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
     }
 
     const { remoteModels, currentModels } = result
+    const named = nameCatalogModels(remoteModels)
+    assertNamesKeepTheirFiles(
+      named,
+      currentModels,
+      loadPublishedNames(OUTPUT_FILE),
+      MODEL_EXPORT_COMPATIBILITY_ALIASES
+    )
     const { added: rawAdded, removed: rawRemoved } = compareModels(remoteModels, currentModels)
 
     if (rawAdded.length === 0 && rawRemoved.length === 0) {
@@ -60,7 +72,7 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
       Bare.exit(0)
     }
 
-    const addedWithNames = assignNames(rawAdded)
+    const addedWithNames = assignNames(named, rawAdded)
     const { added, updated, removed } = separateUpdates(addedWithNames, rawRemoved)
 
     console.log('')
@@ -124,17 +136,18 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
     (a, b) => a.addon.localeCompare(b.addon) || a.registryPath.localeCompare(b.registryPath)
   )
 
+  const named = nameCatalogModels(models)
+  assertNamesKeepTheirFiles(
+    named,
+    currentModels,
+    loadPublishedNames(OUTPUT_FILE),
+    MODEL_EXPORT_COMPATIBILITY_ALIASES
+  )
   fs.writeFileSync(OUTPUT_FILE, generateModelsFileContent(models))
 
   console.log(`✅ Generated ${models.length} models → ${OUTPUT_FILE}`)
 
-  const profilesContent = generateResourceProfilesFileContent(models)
-  fs.writeFileSync(PROFILES_FILE, profilesContent)
-
-  const withFacts = models.filter((m) => m.ggufFacts).length
-  console.log(`✅ Generated resource profiles (${withFacts} with GGUF facts) → ${PROFILES_FILE}`)
-
-  const addedWithNames = assignNames(added)
+  const addedWithNames = assignNames(named, added)
 
   if (added.length > 0 || removed.length > 0) {
     const historyFile = createHistoryFile(addedWithNames, removed, currentModels, HISTORY_DIR)
@@ -165,4 +178,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(console.error)
+main().catch((error) => {
+  console.error(error)
+  Bare.exit(1)
+})

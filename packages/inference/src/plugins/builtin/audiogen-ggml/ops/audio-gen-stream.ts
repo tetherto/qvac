@@ -1,13 +1,18 @@
+import type Buffer from 'bare-buffer'
+import type { PluginHandlerContext } from '@/schemas/plugin'
 import type { AudioGenStreamRequest, AudioGenStreamResponse } from '@/schemas/audio-gen'
 import { resolveAudioGenInputs } from '@/plugins/builtin/audiogen-ggml/ops/audio-gen-input'
 import { streamAudioGenRun } from '@/plugins/builtin/audiogen-ggml/ops/audio-gen-run'
 
 export function audioGenStream(
-  request: AudioGenStreamRequest
+  request: AudioGenStreamRequest,
+  _inputStream?: AsyncIterable<Buffer>,
+  context?: PluginHandlerContext
 ): AsyncGenerator<AudioGenStreamResponse> {
   return streamAudioGenRun({
     type: 'audioGenStream',
     request,
+    context,
     async start(model, ctx, logger) {
       // Reference/source audio is decoded before the run is admitted so the
       // model slot is never held by a request that fails on input decoding.
@@ -21,8 +26,8 @@ export function audioGenStream(
         ...(request.seed !== undefined && { seed: request.seed }),
         ...(request.vocalLanguage !== undefined && { vocalLanguage: request.vocalLanguage }),
         ...(request.bpm !== undefined && { bpm: request.bpm }),
-        ...(request.keyscale !== undefined && { keyscale: request.keyscale }),
-        ...(request.timesignature !== undefined && { timesignature: request.timesignature }),
+        ...(request.keyScale !== undefined && { keyscale: request.keyScale }),
+        ...(request.timeSignature !== undefined && { timesignature: request.timeSignature }),
         ...(request.augmentCaptionWithMetadata !== undefined && {
           augmentCaptionWithMetadata: request.augmentCaptionWithMetadata
         }),

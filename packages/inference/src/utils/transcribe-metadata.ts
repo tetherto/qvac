@@ -1,12 +1,23 @@
-import { ModelType, type TranscribeSegment } from '@/schemas/index'
+import { ModelType, type TranscribeSegment, type TranscribeToken } from '@/schemas/index'
 import { TranscriptionFailedError } from '@/errors/index'
 
 /**
  * A native transcript segment, as emitted by the engines of
  * `@qvac/asr-ggml` and by `@qvac/bci-whispercpp`. `text` plus the timing
- * fields are shared; `isEndOfTurn` and `startsWord` are parakeet-only, and
- * `windowStartTimestep` is BCI delta-streaming-only.
+ * fields are shared; `isEndOfTurn` and `startsWord` are parakeet-only,
+ * `tokenIds`, `isFinal`, `chunkIndex` and `eotConfidence` are parakeet
+ * streaming-only, `language`, `noSpeechProb`, `speakerTurnNext` and `tokens`
+ * are whisper-only, and `windowStartTimestep` is BCI delta-streaming-only.
  */
+export interface AsrAddonToken {
+  text: string
+  /** Token start time in seconds. */
+  start: number
+  /** Token end time in seconds. */
+  end: number
+  probability: number
+}
+
 export interface AsrAddonSegment {
   text: string
   speakerId?: number
@@ -20,8 +31,33 @@ export interface AsrAddonSegment {
   isEndOfTurn?: boolean
   /** Parakeet: the segment begins a new SentencePiece word. */
   startsWord?: boolean
+  /** Parakeet streaming: native token ids of the segment. */
+  tokenIds?: number[]
+  /** Parakeet streaming: explicit native finality, including empty final markers. */
+  isFinal?: boolean
+  /** Parakeet streaming: native chunk index; -1 when unknown. */
+  chunkIndex?: number
+  /** Parakeet EOU streaming: native end-of-turn confidence. */
+  eotConfidence?: number
+  /** Whisper: language the window was decoded in (e.g. `"en"`). */
+  language?: string
+  /** Whisper: probability that the segment's window holds no speech. */
+  noSpeechProb?: number
+  /** Whisper with `tdrzEnable`: a speaker turn follows this segment. */
+  speakerTurnNext?: boolean
+  /** Whisper with `tokenTimestamps`: per-token text, timing and probability. */
+  tokens?: AsrAddonToken[]
   /** BCI delta streaming: absolute timestep at which the owning window began. */
   windowStartTimestep?: number
+}
+
+function toTranscribeToken(token: AsrAddonToken): TranscribeToken {
+  return {
+    text: token.text,
+    startMs: token.start * 1000,
+    endMs: token.end * 1000,
+    probability: token.probability
+  }
 }
 
 /**
@@ -51,6 +87,14 @@ export function toTranscribeSegment(
     id: chunk.id ?? 0,
     ...(chunk.isEndOfTurn !== undefined && { isEndOfTurn: chunk.isEndOfTurn }),
     ...(chunk.startsWord !== undefined && { startsWord: chunk.startsWord }),
+    ...(chunk.tokenIds !== undefined && { tokenIds: [...chunk.tokenIds] }),
+    ...(chunk.isFinal !== undefined && { isFinal: chunk.isFinal }),
+    ...(chunk.chunkIndex !== undefined && { chunkIndex: chunk.chunkIndex }),
+    ...(chunk.eotConfidence !== undefined && { eotConfidence: chunk.eotConfidence }),
+    ...(chunk.language !== undefined && { language: chunk.language }),
+    ...(chunk.noSpeechProb !== undefined && { noSpeechProb: chunk.noSpeechProb }),
+    ...(chunk.speakerTurnNext !== undefined && { speakerTurnNext: chunk.speakerTurnNext }),
+    ...(chunk.tokens !== undefined && { tokens: chunk.tokens.map(toTranscribeToken) }),
     ...(chunk.windowStartTimestep !== undefined && {
       windowStartTimestep: chunk.windowStartTimestep
     })

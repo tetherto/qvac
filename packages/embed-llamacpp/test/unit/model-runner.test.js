@@ -3,7 +3,7 @@
 const test = require('brittle')
 const { ModelInterface, ModelRunner } = require('../../modelRunner.js')
 
-// The lifecycle LayaDecisions and Reranker share, driven through a fake
+// The Reranker lifecycle (ModelRunner), driven through a fake
 // binding: no model and no native addon.
 
 const MODEL = '/models/test.gguf'
@@ -22,10 +22,6 @@ function fakeBinding({ accept = true, activateError = null } = {}) {
     activate() {
       binding.calls.push('activate')
       return activateError ? Promise.reject(activateError) : Promise.resolve()
-    },
-    loadWeights() {
-      binding.calls.push('loadWeights')
-      return Promise.resolve()
     },
     cancel() {
       binding.calls.push('cancel')
@@ -105,11 +101,14 @@ async function loaded(opts = {}, bindingOpts = {}) {
   return { runner, binding }
 }
 
-test('constructor rejects missing or relative model paths', function (t) {
-  t.exception.all(() => new TestRunner({ files: { model: [] }, config: {} }), /non-empty array/)
-  t.exception.all(
+test('constructor rejects missing or relative model paths', async function (t) {
+  await t.exception.all(
+    () => new TestRunner({ files: { model: [] }, config: {} }),
+    /one absolute disk path/
+  )
+  await t.exception.all(
     () => new TestRunner({ files: { model: ['model.gguf'] }, config: {} }),
-    /must be an absolute path/
+    /must be an absolute disk path/
   )
 })
 

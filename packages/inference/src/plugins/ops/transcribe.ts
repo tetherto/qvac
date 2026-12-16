@@ -1,3 +1,4 @@
+import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import { type AnyModel, getModel, getModelConfig, getModelEntry } from '@/runtime/model-registry'
 import {
   ModelType,
@@ -12,8 +13,9 @@ import {
 import type ASRGgml from '@qvac/asr-ggml'
 import type Buffer from 'bare-buffer'
 import { createAudioStream } from '@/utils/audio-input'
+import { untilAborted } from '@/utils/until-aborted'
 import { getEngineLogger } from '@/logging/index'
-import { TranscriptionFailedError } from '@/errors/index'
+import { InferenceCancelledError, TranscriptionFailedError } from '@/errors/index'
 import type { TranscribeResponse } from '@/utils/addon-responses'
 import { nowMs } from '@/profiling/index'
 import { buildStreamResult } from '@/profiling/model-execution'
@@ -24,6 +26,7 @@ import {
   toTranscribeSegment,
   type AsrAddonSegment
 } from '@/utils/transcribe-metadata'
+import { joinSegmentText } from '@/utils/transcript-text'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { isEndOfTurnEvent, isVadEvent, toEndOfTurnEvent, toVadStateEvent } from '@/utils/asr-events'
@@ -57,6 +60,10 @@ interface StreamableModel {
   ): Promise<StreamingModelResponse>
 }
 
+async function* iterateAll<T>(source: AsyncIterable<T>): AsyncGenerator<T> {
+  yield* source
+}
+
 function hasRunStreaming(model: AnyModel): model is AnyModel & StreamableModel {
   return 'runStreaming' in model && typeof model.runStreaming === 'function'
 }
@@ -65,6 +72,18 @@ const SILENCE_MARKERS: Record<string, string> = {
   [ModelType.whispercppTranscription]: '[BLANK_AUDIO]',
   [ModelType.parakeetTranscription]: '[No speech detected]'
 }
+
+/**
+ * Engines whose native segment text can arrive trimmed (MOSS segments, Parakeet
+ * speaker turns), so plain text joins the segments with `joinSegmentText`.
+ * whisper.cpp segments carry their own leading
+ * space and, with `maxLen`, can split mid-word or before punctuation, so
+ * whisper keeps the verbatim join.
+ */
+const TRIMMED_SEGMENT_ENGINES: readonly string[] = [
+  ModelType.parakeetTranscription,
+  ModelType.mossTranscribe
+]
 
 function getEngineModelType(modelId: string): string {
   const entry = getModelEntry(modelId)
@@ -75,7 +94,7 @@ function getEngineModelType(modelId: string): string {
 function getAudioFormat(modelId: string, engineType: string): AudioFormat {
   if (engineType === ModelType.whispercppTranscription) {
     const config = getModelConfig(modelId) as WhisperConfig
-    return (config.audio_format as AudioFormat) || 's16le'
+    return (config.audioFormat as AudioFormat) || 's16le'
   }
   return 's16le'
 }
@@ -93,7 +112,7 @@ async function applyPrompt(
   if (typeof model.reload !== 'function') return null
 
   const originalConfig = getModelConfig(modelId) as WhisperConfig
-  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: prompt }))
+  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: prompt }))
 
   return originalConfig
 }
@@ -102,7 +121,7 @@ async function restorePrompt(modelId: string, originalConfig: WhisperConfig): Pr
   const model = getModel(modelId)
   if (typeof model.reload !== 'function') return
 
-  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initial_prompt: '' }))
+  await model.reload(buildWhisperReloadConfig({ ...originalConfig, initialPrompt: '' }))
 }
 
 type TranscribeReturn = {
@@ -183,21 +202,43 @@ function mapTranscribeStats(stats: TranscribeResponse['stats']): TranscribeStats
     }),
     ...(stats?.encoderUsedCoreml !== undefined && {
       encoderUsedCoreml: stats.encoderUsedCoreml
+    }),
+    ...(stats?.decoderUsedCoreml !== undefined && {
+      decoderUsedCoreml: stats.decoderUsedCoreml
+    }),
+    ...(stats?.aoscActive !== undefined && { aoscActive: stats.aoscActive }),
+    // MOSS-Transcribe-Diarize reports its counters under its own names. Its
+    // stage timings land on the shared encoder/decoder fields and its segment
+    // count on `totalSegments`; the token counts and prefill are MOSS-only.
+    ...(stats?.segments !== undefined && { totalSegments: stats.segments }),
+    ...(stats?.encodeMs !== undefined && { encoderTime: stats.encodeMs }),
+    ...(stats?.decodeMs !== undefined && { decoderTime: stats.decodeMs }),
+    ...(stats?.prefillMs !== undefined && { prefillTime: stats.prefillMs }),
+    ...(stats?.audioTokens !== undefined && { audioTokens: stats.audioTokens }),
+    ...(stats?.promptTokens !== undefined && { promptTokens: stats.promptTokens }),
+    ...(stats?.generatedTokens !== undefined && {
+      generatedTokens: stats.generatedTokens
     })
   }
 }
 
 export function transcribe(
   params: TranscribeParams & { metadata: true },
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<TranscribeSegment, TranscribeReturn, void>
 export function transcribe(
   params: TranscribeParams,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<string, TranscribeReturn, void>
 export async function* transcribe(
   params: TranscribeParams,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<string | TranscribeSegment, TranscribeReturn, void> {
   const { modelId, metadata } = params
 
@@ -207,9 +248,14 @@ export async function* transcribe(
   // caller didn't send one.
   await using ctx = await getRequestRegistry().begin({
     requestId: requestId ?? generateRandomRequestId(),
+    sessionId,
+    ...requestParent(context),
     kind: 'transcribe',
     modelId
   })
+  // A request cancelled while it queued holds no slot; the model-wide
+  // `addon.cancel()` below would stop the job that does.
+  if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
   const requestLogger = withRequestContext(getEngineLogger(), ctx)
 
   const engineType = getEngineModelType(modelId)
@@ -228,6 +274,7 @@ export async function* transcribe(
   }
   assertMetadataSupported(modelId, engineType, metadata)
   const silenceMarker = SILENCE_MARKERS[engineType] ?? ''
+  const segmentsAreTrimmed = TRIMMED_SEGMENT_ENGINES.includes(engineType)
   const audioFormat = getAudioFormat(modelId, engineType)
 
   const originalConfig = await applyPrompt(modelId, params.prompt, engineType)
@@ -277,23 +324,24 @@ export async function* transcribe(
 
   for await (const output of response.iterate()) {
     if (ctx.signal.aborted) break
+    // Counted before filtering: an update that carries only silence yields nothing.
+    ctx.touch()
     requestLogger.debug('Streaming Transcription Update:', output)
 
     const chunks = (Array.isArray(output) ? output : [output]) as AsrAddonSegment[]
 
     if (metadata) {
       for (const chunk of chunks) {
-        if (!chunk.text) continue
-        if (silenceMarker && chunk.text.includes(silenceMarker)) continue
+        if (!carriesSegment(chunk, silenceMarker)) continue
         yield toTranscribeSegment(chunk)
       }
       continue
     }
 
-    const text = chunks
-      .filter((chunk) => !silenceMarker || !chunk.text.includes(silenceMarker))
-      .map((chunk) => chunk.text)
-      .join('')
+    const spoken = chunks.filter((chunk) => !silenceMarker || !chunk.text.includes(silenceMarker))
+    const text = segmentsAreTrimmed
+      ? joinSegmentText(spoken)
+      : spoken.map((chunk) => chunk.text).join('')
 
     if (text.trim()) {
       yield text
@@ -340,7 +388,9 @@ export function transcribeStream(
   prompt: string | undefined,
   metadata: true,
   opts?: TranscribeStreamOpts,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<TranscribeSegment | TranscribeStreamEvent, TranscribeReturn, void>
 export function transcribeStream(
   modelId: string,
@@ -348,7 +398,9 @@ export function transcribeStream(
   prompt?: string,
   metadata?: boolean,
   opts?: TranscribeStreamOpts,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<string | TranscribeStreamEvent, TranscribeReturn, void>
 export async function* transcribeStream(
   modelId: string,
@@ -356,7 +408,9 @@ export async function* transcribeStream(
   prompt?: string,
   metadata?: boolean,
   opts?: TranscribeStreamOpts,
-  requestId?: string
+  requestId?: string,
+  sessionId?: string,
+  context?: PluginHandlerContext
 ): AsyncGenerator<string | TranscribeSegment | TranscribeStreamEvent, TranscribeReturn, void> {
   // Same `kind: "transcribe"` as the unary variant — the registry
   // doesn't distinguish streaming vs non-streaming variants of the same
@@ -364,9 +418,12 @@ export async function* transcribeStream(
   // either shape.
   await using ctx = await getRequestRegistry().begin({
     requestId: requestId ?? generateRandomRequestId(),
+    sessionId,
+    ...requestParent(context),
     kind: 'transcribe',
     modelId
   })
+  if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
   const requestLogger = withRequestContext(getEngineLogger(), ctx)
 
   const engineType = getEngineModelType(modelId)
@@ -384,28 +441,22 @@ export async function* transcribeStream(
     throw new TranscriptionFailedError(`Model ${modelId} does not support streaming transcription`)
   }
 
-  const onAbort = () => {
-    const addon = model.addon
-    if (addon?.cancel) {
-      addon.cancel.call(addon).catch((err: unknown) => {
-        requestLogger.warn(
-          `[cancel] addon.cancel() rejected during abort for modelId=${modelId}: ${err instanceof Error ? err.message : String(err)}`
-        )
-      })
-    }
-  }
-  ctx.signal.addEventListener('abort', onAbort, { once: true })
-  if (ctx.signal.aborted) onAbort()
-  ctx.scope.defer(() => {
-    ctx.signal.removeEventListener('abort', onAbort)
-  })
+  // A streaming session ends when its input ends, so an abort ends the input
+  // and the session drains the audio it already has, yielding nothing more.
+  // The model-wide `addon.cancel()` the unary path uses is not safe here: a
+  // parakeet stream cancelled that way leaves its stream state to the next
+  // session, whose output starts with the cancelled session's audio and never
+  // ends.
+  const input = untilAborted(iterateAll(audioInputStream), ctx.signal)
 
   const runOpts = buildRunStreamingOpts(engineType, opts)
   const modelStart = nowMs()
-  const response = await model.runStreaming(audioInputStream, runOpts)
+  const response = await model.runStreaming(input, runOpts)
 
   for await (const output of response.iterate()) {
-    if (ctx.signal.aborted) break
+    if (ctx.signal.aborted) continue
+    // Counted before filtering: an update that carries only silence yields nothing.
+    ctx.touch()
     requestLogger.debug('Live Transcription Update:', output)
 
     if (!Array.isArray(output)) {
@@ -445,20 +496,36 @@ export async function* transcribeStream(
   }
 }
 
+/**
+ * Whether a native segment becomes a metadata segment. Text-less segments are
+ * dropped, except an explicit final marker: parakeet streaming closes a chunk
+ * with `isFinal: true` and no text, and that marker is the only finality signal
+ * the caller gets for the chunk.
+ */
+function carriesSegment(
+  segment: { text: string; isFinal?: boolean },
+  silenceMarker: string
+): boolean {
+  if (!segment.text) return segment.isFinal === true
+  return !silenceMarker || !segment.text.includes(silenceMarker)
+}
+
 function* emitSegment(
   segment: StreamingSegment,
   metadata: boolean | undefined,
   silenceMarker: string
 ): Generator<string | TranscribeSegment | TranscribeStreamEvent> {
+  if (metadata) {
+    if (carriesSegment(segment, silenceMarker)) yield toTranscribeSegment(segment)
+    return
+  }
   if (!segment.text) {
     return
   }
   if (silenceMarker && segment.text.includes(silenceMarker)) {
     return
   }
-  if (metadata) {
-    yield toTranscribeSegment(segment)
-  } else if (segment.text.trim()) {
+  if (segment.text.trim()) {
     yield segment.text
   }
 }

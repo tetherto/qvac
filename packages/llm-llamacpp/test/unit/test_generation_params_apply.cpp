@@ -1,16 +1,21 @@
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#include "handlers/GenerationParamHandlers.hpp"
 #include "model-interface/GenerationParamsApply.hpp"
+#include "model-interface/TokenLogprobs.hpp"
 #include "utils/ChatTemplateUtils.hpp"
 
 using qvac_lib_inference_addon_llama::utils::configureTemplateDerivedSampling;
+using qvac_lib_inference_addon_llama::utils::preservedTokenIds;
 using qvac_lib_inference_addon_llama::utils::PromptRenderResult;
 using qvac_lib_inference_addon_llama::utils::reasoningBudgetSamplerBuilt;
 using qvac_lib_inference_addon_llama::utils::ReasoningTags;
@@ -58,6 +63,69 @@ common_params paramsWithoutReasoningBudget() {
 
 } // namespace
 
+TEST(GenerationParamsApplyTest, EmptyNativeReasoningEffortIsUnset) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  std::string effort;
+  const GenerationParamSource source{
+      .number = [](const char*) { return std::nullopt; },
+      .string = [&effort](std::string_view key) -> std::optional<std::string> {
+        if (key == "reasoning_effort") {
+          return effort;
+        }
+        return std::nullopt;
+      },
+      .boolean = [](const char*) { return std::nullopt; }};
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_FALSE(params.reasoning_effort.has_value());
+
+  effort = "low";
+  applyGenerationParamHandlers(source, params);
+  EXPECT_EQ(params.reasoning_effort, "low");
+}
+
+TEST(
+    GenerationParamsApplyTest,
+    ContinueFinalMessageRefusesAnOutputGrammarOrDemandedCall) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  std::string constraint;
+  bool continueFinal = true;
+  const GenerationParamSource source{
+      .number = [](const char*) { return std::nullopt; },
+      .string =
+          [&constraint](std::string_view key) -> std::optional<std::string> {
+        if (key != constraint) {
+          return std::nullopt;
+        }
+        if (key == "tool_choice") {
+          return "required";
+        }
+        return key == "grammar" ? R"(root ::= "a")" : R"({"type":"object"})";
+      },
+      .boolean = [&continueFinal](std::string_view key) -> std::optional<bool> {
+        if (key == "continue_final_message") {
+          return continueFinal;
+        }
+        return std::nullopt;
+      }};
+  for (const char* key : {"grammar", "json_schema", "tool_choice"}) {
+    constraint = key;
+    GenerationParams params;
+    EXPECT_THROW(
+        applyGenerationParamHandlers(source, params), qvac_errors::StatusError)
+        << key;
+  }
+  continueFinal = false;
+  constraint = "json_schema";
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_TRUE(params.json_schema.has_value());
+}
+
 TEST(TemplateDerivedSamplingTest, ToolGrammarTaggedAsToolCalls) {
   common_params params = paramsWithoutReasoningBudget();
   EXPECT_TRUE(configureTemplateDerivedSampling(
@@ -91,6 +159,92 @@ TEST(TemplateDerivedSamplingTest, EagerToolGrammarCarriesGenerationPrompt) {
   EXPECT_FALSE(params.sampling.grammar_lazy);
   ASSERT_TRUE(common_grammar_needs_prefill(params.sampling.grammar));
   EXPECT_EQ(params.sampling.generation_prompt, "<|im_start|>assistant\n");
+}
+
+namespace {
+
+// A json_schema request after `applyGenerationOverridesToSampling`: the bare
+// OUTPUT_FORMAT grammar is installed and its companions cleared.
+common_params paramsWithBareJsonGrammar() {
+  common_params params = paramsWithoutReasoningBudget();
+  params.sampling.grammar =
+      common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, "root ::= \"{}\"");
+  return params;
+}
+
+PromptRenderResult responseFormatRender() {
+  PromptRenderResult rendered;
+  rendered.prompt = "<|message_user|><|content_text|>hi<|end_message|>";
+  rendered.grammar = "root ::= \"<tool_call>\" \"{}\" \"</tool_call>\"";
+  rendered.preservedTokens = {"<tool_call>", "</tool_call>", "multi"};
+  rendered.renderedByJinja = true;
+  rendered.responseFormatRendered = true;
+  return rendered;
+}
+
+} // namespace
+
+TEST(
+    TemplateDerivedSamplingTest, ResponseFormatGrammarReplacesBareJsonGrammar) {
+  common_params params = paramsWithBareJsonGrammar();
+  EXPECT_TRUE(configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      responseFormatRender(),
+      /* toolsRequested = */ false,
+      std::nullopt));
+  EXPECT_EQ(params.sampling.grammar.type, COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT);
+  EXPECT_EQ(params.sampling.grammar.grammar, responseFormatRender().grammar);
+  EXPECT_FALSE(params.sampling.grammar_lazy);
+  EXPECT_EQ(
+      params.sampling.preserved_tokens,
+      preservedTokenIds(
+          stubTokenizer(), responseFormatRender().preservedTokens));
+}
+
+// Not every template builds an eager response-format grammar; a lazy one
+// would leave the schema unenforced until a trigger that may never come.
+TEST(
+    TemplateDerivedSamplingTest,
+    LazyResponseFormatGrammarKeepsBareJsonGrammar) {
+  common_params params = paramsWithBareJsonGrammar();
+  PromptRenderResult rendered = responseFormatRender();
+  rendered.grammarLazy = true;
+  configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      rendered,
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(params.sampling.grammar.grammar, "root ::= \"{}\"");
+}
+
+// Every template but Inkling's renders without the schema, and a USER grammar
+// is the caller's own: neither is replaced.
+TEST(
+    TemplateDerivedSamplingTest,
+    BareJsonGrammarKeptWithoutResponseFormatRender) {
+  common_params params = paramsWithBareJsonGrammar();
+  PromptRenderResult rendered = responseFormatRender();
+  rendered.responseFormatRendered = false;
+  configureTemplateDerivedSampling(
+      params,
+      stubTokenizer(),
+      rendered,
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(params.sampling.grammar.grammar, "root ::= \"{}\"");
+
+  common_params user = paramsWithoutReasoningBudget();
+  user.sampling.grammar =
+      common_grammar(COMMON_GRAMMAR_TYPE_USER, "root ::= \"x\"");
+  configureTemplateDerivedSampling(
+      user,
+      stubTokenizer(),
+      responseFormatRender(),
+      /* toolsRequested = */ false,
+      std::nullopt);
+  EXPECT_EQ(user.sampling.grammar.grammar, "root ::= \"x\"");
 }
 
 TEST(TemplateDerivedSamplingTest, LegacyRenderedGrammarNeverTaggedToolCalls) {
@@ -336,6 +490,12 @@ TEST(
       params, stubTokenizer(), toolRender(), true, std::nullopt));
   EXPECT_EQ(params.sampling.preserved_tokens, (std::set<llama_token>{101, 102}))
       << "\"multi\" tokenizes to two ids and must be dropped";
+  // The shared conversion the contexts use for the tokens they render.
+  EXPECT_EQ(
+      preservedTokenIds(
+          stubTokenizer(), {"<tool_call>", "</tool_call>", "multi", "unknown"}),
+      (std::set<llama_token>{101, 102}));
+  EXPECT_TRUE(preservedTokenIds(Tokenizer{}, {"<tool_call>"}).empty());
 }
 
 TEST(TemplateDerivedSamplingTest, WordTriggerPromotedToTokenWhenSingleId) {
@@ -775,4 +935,100 @@ TEST(
         << "grammar type " << static_cast<int>(type)
         << " admits the thinking prefix and must keep it";
   }
+}
+
+TEST(GenerationParamsApplyTest, TopLogprobsAcceptsOneToFiftyOnly) {
+  using qvac_lib_inference_addon_llama::applyGenerationParamHandlers;
+  using qvac_lib_inference_addon_llama::GenerationParamSource;
+
+  double value = 0;
+  const GenerationParamSource source{
+      .number = [&value](std::string_view key) -> std::optional<double> {
+        if (key == "top_logprobs") {
+          return value;
+        }
+        return std::nullopt;
+      },
+      .string = [](const char*) { return std::nullopt; },
+      .boolean = [](const char*) { return std::nullopt; }};
+  for (const double bad : {0.0, 51.0, 2.5, -1.0}) {
+    value = bad;
+    GenerationParams params;
+    EXPECT_THROW(
+        applyGenerationParamHandlers(source, params), qvac_errors::StatusError)
+        << bad;
+  }
+  value = 50;
+  GenerationParams params;
+  applyGenerationParamHandlers(source, params);
+  EXPECT_EQ(params.top_logprobs, 50);
+  EXPECT_FALSE(params.hasOverrides());
+}
+
+TEST(TokenLogprobsTest, LogSoftmaxOverWholeVocabSortedBestFirst) {
+  const std::vector<float> logits = {1.0F, 3.0F, 2.0F, 3.0F, -1.0F};
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 2, 3, [](int32_t id) {
+        return "t" + std::to_string(id);
+      });
+
+  double norm = 0;
+  for (const float logit : logits) {
+    norm += std::exp(logit);
+  }
+  const double logNorm = std::log(norm);
+  ASSERT_EQ(out.top.size(), 3U);
+  EXPECT_EQ(out.top[0].id, 1);
+  EXPECT_EQ(out.top[1].id, 3);
+  EXPECT_EQ(out.top[2].id, 2);
+  EXPECT_EQ(out.top[2].text, "t2");
+  EXPECT_NEAR(out.top[0].logprob, 3.0 - logNorm, 1e-6);
+  EXPECT_NEAR(out.top[2].logprob, 2.0 - logNorm, 1e-6);
+  EXPECT_EQ(out.token.id, 2);
+  EXPECT_NEAR(out.token.logprob, 2.0 - logNorm, 1e-6);
+
+  const TokenLogprobs all = computeTokenLogprobs(
+      logits.data(),
+      static_cast<int32_t>(logits.size()),
+      0,
+      static_cast<int>(logits.size()),
+      [](int32_t) { return std::string{}; });
+  double total = 0;
+  for (const TokenLogprob& entry : all.top) {
+    total += std::exp(entry.logprob);
+  }
+  EXPECT_NEAR(total, 1.0, 1e-6);
+}
+
+TEST(TokenLogprobsTest, TheSampledTokenIsRenderedOnce) {
+  const std::vector<float> logits = {1.0F, 3.0F, 2.0F, 3.0F, -1.0F};
+  int conversions = 0;
+  const auto counted = [&conversions](int32_t id) {
+    ++conversions;
+    return "t" + std::to_string(id);
+  };
+
+  // Token 2 is among the top 3: k conversions, and its entry matches `token`.
+  const TokenLogprobs in = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 2, 3, counted);
+  EXPECT_EQ(conversions, 3);
+  ASSERT_EQ(in.top.size(), 3U);
+  EXPECT_EQ(in.top[2].id, 2);
+  EXPECT_EQ(in.top[2].text, in.token.text);
+  EXPECT_EQ(in.top[2].logprob, in.token.logprob);
+
+  // Token 4 is not: k + 1 conversions.
+  conversions = 0;
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), static_cast<int32_t>(logits.size()), 4, 3, counted);
+  EXPECT_EQ(conversions, 4);
+  EXPECT_EQ(out.token.text, "t4");
+}
+
+TEST(TokenLogprobsTest, TopKIsCappedAtTheVocabSize) {
+  const std::vector<float> logits = {0.0F, 0.0F};
+  const TokenLogprobs out = computeTokenLogprobs(
+      logits.data(), 2, 0, 50, [](int32_t) { return std::string{}; });
+  ASSERT_EQ(out.top.size(), 2U);
+  EXPECT_NEAR(out.top[0].logprob, std::log(0.5), 1e-6);
 }

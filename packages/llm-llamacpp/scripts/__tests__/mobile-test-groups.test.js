@@ -64,15 +64,22 @@ test('an unassigned runner is reported once per platform family', () => {
   assert.ok(problems.every((problem) => problem.includes('runBrandNewTest')))
 })
 
-test('benchmark shards and desktop-only finetuning are exempt from coverage', () => {
+test('benchmark shards and desktop-only tests are exempt from coverage', () => {
   assert.equal(isOverrideOnly('runBenchmarkPerf4bQ80F16Test'), true)
   assert.equal(isOverrideOnly('runFinetuningMoeTest'), true)
+  assert.equal(isOverrideOnly('runXdnaTest'), true)
+  assert.equal(isOverrideOnly('runKvCacheExtendedTest'), true)
+  assert.equal(isOverrideOnly('runQwen35MultimodalCacheStressTest'), true)
+  assert.equal(isOverrideOnly('runOcrLightonTest'), true)
+  assert.equal(isOverrideOnly('runGemma4ImageHighResAuroraPerfTest', 'android'), true)
+  assert.equal(isOverrideOnly('runGemma4ImageHighResAuroraPerfTest', 'ios'), false)
   assert.equal(isOverrideOnly('runBrandNewTest'), false)
   assert.deepEqual(
     validateTestGroups(groups, [
       ...committedRunners(),
       'runBenchmarkPerf4bQ80F16Test',
-      'runFinetuningMoeTest'
+      'runFinetuningMoeTest',
+      'runXdnaTest'
     ]),
     []
   )

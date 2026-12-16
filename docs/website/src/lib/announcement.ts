@@ -29,12 +29,12 @@ export type Announcement = {
 };
 
 export const announcement: Announcement | null = {
-  id: 'translatepsy-afrislm',
-  label: 'New:',
-  title: 'TranslatePsy-AfriSLM',
-  description: 'translates directly between 19 African languages, offline.',
+  id: 'rag-package',
+  label: 'Migration:',
+  title: 'RAG moved from the SDK to @qvac/rag.',
+  description: 'A standalone package for ingestion and retrieval.',
   cta: {
-    text: 'Download Model',
-    href: 'https://huggingface.co/collections/qvac/translatepsy-afrislm',
+    text: 'Migration guide',
+    href: 'https://docs.qvac.tether.io/rag/migration',
   },
 };

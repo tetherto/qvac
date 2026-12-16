@@ -764,17 +764,13 @@ function getTestPaths(modelsDir = null) {
 }
 
 /**
- * Absolute path to the host's ggml backends in a source build:
- * prebuilds/<host>/qvac__asr-ggml-<suffix>/, the directory the addon finds on
- * its own when backendsDir is unset. Tests that pass it exercise an explicit
- * backendsDir, which the addon scans as given.
+ * Absolute path to the backends @qvac/fabric discovers for this host.
+ * Tests may retain this legacy field, but per-model backendsDir is ignored.
  *
  * @returns {string} Absolute path to the host's backends directory
  */
 function getBackendsDir() {
-  const host = require.addon.host
-  const suffix = host.startsWith('ios-') ? 'ios' : host
-  return path.resolve(__dirname, '../../prebuilds', host, 'qvac__asr-ggml-' + suffix)
+  return require('@qvac/fabric').backendsDir()
 }
 
 /**

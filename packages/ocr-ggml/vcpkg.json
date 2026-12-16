@@ -4,6 +4,7 @@
   "dependencies": [
     {
       "name": "opencv4",
+      "version>=": "4.12.0",
       "default-features": false,
       "features": [
         "jpeg",
@@ -19,7 +20,7 @@
     },
     {
       "name": "qvac-lib-inference-addon-cpp",
-      "version>=": "1.5.0"
+      "version>=": "1.7.0"
     },
     {
       "name": "qvac-lint-cpp",
@@ -31,6 +32,34 @@
       "description": "Build tests",
       "dependencies": [
         "gtest"
+      ]
+    },
+    "fuzz": {
+      "description": "Build fuzz targets (Google FuzzTest dependencies)",
+      "dependencies": [
+        {
+          "name": "abseil",
+          "version>=": "20260526.0",
+          "features": [
+            "asan"
+          ]
+        },
+        "antlr4",
+        {
+          "name": "fuzztest",
+          "version>=": "2026-06-29",
+          "features": [
+            "asan"
+          ]
+        },
+        "gtest",
+        {
+          "name": "re2",
+          "version>=": "2025-11-05",
+          "features": [
+            "asan"
+          ]
+        }
       ]
     }
   }

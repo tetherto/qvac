@@ -1,5 +1,157 @@
 # Changelog
 
+## [0.5.3]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.5.3
+
+This release lets the local model read image attachments, answers the first prompt of a session much sooner, and adds ten more friendly model ids. It also moves the plugin to `@qvac/cli` 0.23 and `@qvac/ai-sdk-provider` 0.15.
+
+## Features
+
+### Image attachments
+
+The plugin used to report its model as text-only, so OpenCode refused image attachments. For models that have a projection model, such as the Qwen3.5, Qwen3.6 and Gemma4 families, the plugin now loads it next to the chat model and reports image input. The server reads PNG and JPEG images sent inline on user messages. Any other image, such as another format or a remote URL, is replaced with a short text note so it does not fail the rest of the session.
+
+Existing installs download the projection model on their next start, about 0.9 GB for `qwen3.5-9b`, and the model is not ready until that finishes. A new `images` option, on by default, controls this. Set `images: false` (or `QVAC_IMAGES=0`) to skip the download and keep the model text-only. On a machine with no network, set it, or the start waits for the whole `readyTimeoutMs`. If the server cannot start or load the model with its projection model, the plugin starts it again text-only.
+
+```json
+{ "model": "qwen3.5-9b", "images": false }
+```
+
+### A faster first answer
+
+The first answer of a session used to wait behind OpenCode's session-title request, which ran with reasoning on. The model now has a `no-reasoning` variant, `qvac/<model>#no-reasoning`, and with `setDefaultModel` on the plugin points OpenCode's `title` agent at it unless that agent already has a model. In testing with `qwen3.5-9b`, the first answer of a new session went from 25 to 36 seconds down to about 3 seconds.
+
+### Ten more friendly model ids
+
+The `model` option accepts ten more friendly ids from the shared catalog: `qwen3.8-27b`, `qwen3.8-flash-next`, `qwen4-35b-a3b`, `gpt-oss-120b`, `kat-coder-v2.5-dev`, `inkling-2-mini`, `ternary-bonsai-2.5-27b`, `glm-5.3-flash`, `deepseek-v4-flash` and `deepseek-v4.1-flash`. The README's model table gives each one's download size and the hardware it needs. The largest ones need server-class hardware.
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.15.0` and `@qvac/cli@^0.23.0`. `@qvac/cli` 0.23 deprecates its SDK commands and forwards `qvac serve` to the new `@qvac/sdk-tools` package. The plugin still starts the server the same way, and the server it runs is now `@qvac/sdk-tools` 0.23 on `@qvac/sdk` 0.27. The deprecation warning `qvac` prints goes to the server's stderr and does not affect requests.
+
+## [0.5.2]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.5.2
+
+This patch aligns the plugin's dependency ranges with `@qvac/cli` 0.22 and `@qvac/ai-sdk-provider` 0.14. Plugin code is unchanged.
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.14.0` and `@qvac/cli@^0.22.0`. A 0.x caret range does not cross a minor, so the 0.5.1 ranges would not install CLI 0.22 or provider 0.14.
+
+## [0.5.1]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.5.1
+
+This patch aligns the plugin's dependency ranges with `@qvac/cli` 0.21 and `@qvac/ai-sdk-provider` 0.13. Plugin behavior is unchanged.
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.13.0` and `@qvac/cli@^0.21.0`. A 0.x caret range does not cross a minor, so the 0.5.0 ranges would not install CLI 0.21 or provider 0.13.
+
+## [0.5.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.5.0
+
+This release lets an OpenCode session keep its KV cache across tool calls, and moves the plugin onto `@qvac/cli` 0.20 and `@qvac/ai-sdk-provider` 0.12.1.
+
+## Features
+
+### Each session keeps its cache across tool calls
+
+The plugin now marks the models it registers as supporting `prompt_cache_key`. An OpenCode version that reads that flag sends its session id with every chat request, and `qvac serve` 0.20 uses it to name the session's KV cache. Before, the cache was found by hashing the message history, which stops matching once the history ends in a tool call, so every step of an agent loop re-read the whole prompt. Now a step after a tool result only evaluates the new messages.
+
+Nothing needs configuring. Requests without the key keep the automatic cache.
+
+## Dependency Alignment
+
+Installs now resolve `@qvac/ai-sdk-provider@^0.12.1` and `@qvac/cli@^0.20.0`. A 0.x caret range does not cross a minor, so `@qvac/cli@^0.19.0` would not install 0.20, which is the first CLI that accepts the key on `/v1/chat/completions`.
+
+## [0.4.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.4.0
+
+This release moves the plugin to the OpenCode 2.x plugin API. OpenCode 2.x does not run V1 plugins, so 0.3.x does nothing there; 0.4.0 restores the managed `qvac serve`, the `qvac` provider and the default model on OpenCode 2.x. It also adds `serveBinPath`, for running the serve through your own `qvac` executable, and moves the plugin onto `@qvac/cli` 0.19 and `@qvac/ai-sdk-provider` 0.12.
+
+## Breaking Changes
+
+### OpenCode 2.x Only, With the New Plugin Config Shape
+
+0.4.0 requires OpenCode 2.x. OpenCode 1.x skips it with a version message, so stay on the 0.3 line there by pinning `@qvac/opencode-plugin@0.3`.
+
+Plugins are now listed under `plugins`, and each entry is an object with `package` and `options` instead of a `[name, options]` tuple.
+
+**Before:**
+
+```json
+{ "plugin": [["@qvac/opencode-plugin", { "model": "qwen3.5-2b" }]] }
+```
+
+**After:**
+
+```json
+{
+  "plugins": [{ "package": "@qvac/opencode-plugin", "options": { "model": "qwen3.5-2b" } }]
+}
+```
+
+`setDefaultModel` now sets only the default model. OpenCode 2.x has no small-model setting for plugins.
+
+### The Managed Serve Stops With the Project
+
+The plugin no longer installs its own `SIGINT`, `SIGTERM` and exit handlers. OpenCode stops the managed `qvac serve` when it unloads the project: after 60 minutes without session activity (`experimental.location_idle_timeout`), or when the OpenCode service stops.
+
+### Dependency Alignment
+
+Installs now resolve `@qvac/cli@^0.19.0` and `@qvac/ai-sdk-provider@^0.12.0`, so the managed serve runs CLI 0.19. A 0.x caret range does not cross a minor, so a project pinned to CLI 0.18 has to move with the plugin.
+
+## New APIs
+
+### Run the Serve Through Your Own Executable
+
+The `serveBinPath` option, or the `QVAC_SERVE_BIN_PATH` environment variable, points the managed serve at an absolute path to a `qvac` executable instead of the bundled `@qvac/cli`. Use it to wrap the serve, for example to capture its output.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "@qvac/opencode-plugin",
+      "options": { "serveBinPath": "/abs/path/qvac-serve-wrapper.sh" }
+    }
+  ]
+}
+```
+
+```bash
+QVAC_SERVE_BIN_PATH=/abs/path/qvac-serve-wrapper.sh opencode
+```
+
+The path must be absolute, and an empty value keeps the bundled CLI. With `serveBinPath` set, the serve key is passed on the command line as `--api-key`, since a custom executable may not support `--api-key-file`. Other local users can read it there, so use this only on single-user machines such as CI runners.
+
+## Features
+
+The models the plugin registers with OpenCode now declare text input and output with tool support, a context limit equal to the configured context size, and an output limit of 32,000 tokens or the context size when that is smaller.
+
+## Documentation
+
+The README's shutdown description and the model catalog's default port (11435, the `qvac serve` default since CLI 0.19) are corrected.
+
+## [0.3.6]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.3.6
+
+This patch moves the OpenCode plugin onto `@qvac/cli` 0.18 and `@qvac/ai-sdk-provider` 0.11.0. Plugin behavior is unchanged.
+
+## Dependency Alignment
+
+Installs now resolve:
+
+- `@qvac/ai-sdk-provider@^0.11.0` for managed mode, whose optional CLI peer is `^0.18.0`
+- `@qvac/cli@^0.18.0` for the managed serve, which runs on `@qvac/sdk` 0.23
+
+The two move together. A 0.x caret range does not cross a minor, so `@qvac/cli@^0.17.0` would not install 0.18.
+
 ## [0.3.5]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/opencode-plugin/v/0.3.5

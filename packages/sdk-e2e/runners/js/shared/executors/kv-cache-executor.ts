@@ -4,6 +4,7 @@ import { AbstractModelExecutor } from './abstract-model-executor.js'
 import { kvCacheTests } from '../../../../catalog/kv-cache-tests.js'
 import { callWhenAddonIdle } from '../utils/addon-idle.js'
 import { runPrefill } from './prefill.js'
+import { runSeedFromBase, runSeedRefusal } from './seed.js'
 
 interface ChatMessage {
   role: string
@@ -74,6 +75,10 @@ export class KvCacheExecutor extends AbstractModelExecutor<typeof kvCacheTests> 
     kvCacheTests.map((test) => {
       if (test.testId.startsWith('kv-cache-prefill-'))
         return [test.testId, runPrefill.bind(null, this.resources)]
+      if (test.testId === 'kv-cache-seed-from-base')
+        return [test.testId, runSeedFromBase.bind(null, this.resources)]
+      if (test.testId === 'kv-cache-seed-without-sharing')
+        return [test.testId, runSeedRefusal.bind(null, this.resources)]
       if (test.testId === 'kv-cache-delete-and-reuse')
         return [test.testId, this.deleteAndReuse.bind(this)]
       if (test.testId === 'kv-cache-session-switch')
@@ -981,9 +986,8 @@ export class KvCacheExecutor extends AbstractModelExecutor<typeof kvCacheTests> 
     }
   }
 
-  // `tool_choice: 'required'` on a warm turn forces a call: the grammar is armed
-  // from the tool block every turn carries, so a prompt that would otherwise be
-  // answered in prose calls the tool, and the turn still reuses the cache.
+  // `toolChoice: 'required'` on a warm turn arms the tool grammar from the tool
+  // block every turn carries, so the turn calls the tool and still reuses the cache.
   async warmToolChoiceRequired(
     params: {
       cacheKey: string
@@ -1026,22 +1030,22 @@ export class KvCacheExecutor extends AbstractModelExecutor<typeof kvCacheTests> 
         history,
         tools,
         params.requiredGenerationParams,
-        'Turn 2 (tool_choice required)'
+        'Turn 2 (toolChoice required)'
       )
       if (!second.ok) return { passed: false, output: second.output }
       if (second.cacheTokens < 1) {
         return {
           passed: false,
-          output: `The warm turn under tool_choice 'required' reused no cached tokens`
+          output: `The warm turn under toolChoice 'required' reused no cached tokens`
         }
       }
       return ValidationHelpers.validate(
-        `Warm tool_choice required: call=${second.toolName} cacheTokens=${second.cacheTokens}`,
+        `Warm toolChoice required: call=${second.toolName} cacheTokens=${second.cacheTokens}`,
         expectation
       )
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
-      return { passed: false, output: `Warm tool_choice required failed: ${errorMsg}` }
+      return { passed: false, output: `Warm toolChoice required failed: ${errorMsg}` }
     }
   }
 }

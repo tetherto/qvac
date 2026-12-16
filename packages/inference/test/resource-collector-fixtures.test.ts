@@ -31,10 +31,13 @@ function createFixture(options?: {
   gpuMemory?: number
   gpuUnifiedMemory?: boolean
   gpuSampleMemoryTotal?: number
+  gpuDedicatedMemory?: number
+  gpuDedicatedMemoryUsed?: number
   emptyGPUInventory?: boolean
   platform?: string
   processAvailableBytes?: number
-  failProcessMemorySample?: boolean
+  failProcessUsedSample?: boolean
+  failProcessAvailableSample?: boolean
 }) {
   const calls = {
     createCPU: 0,
@@ -96,7 +99,8 @@ function createFixture(options?: {
           subsystemId: 789,
           revision: 3,
           unifiedMemory: options?.gpuUnifiedMemory ?? true,
-          memory: options?.gpuMemory ?? 8_000
+          memory: options?.gpuMemory ?? 8_000,
+          dedicatedMemory: options?.gpuDedicatedMemory
         }
       ]
     },
@@ -109,6 +113,7 @@ function createFixture(options?: {
         decode: undefined,
         memoryUsed: 0,
         memoryTotal: options?.gpuSampleMemoryTotal ?? 8_000,
+        dedicatedMemoryUsed: options?.gpuDedicatedMemoryUsed,
         power: undefined,
         temperature: 42
       }
@@ -141,9 +146,13 @@ function createFixture(options?: {
       calls.gpuIds++
       return `opaque-${calls.gpuIds}`
     },
-    sampleProcessMemory() {
-      if (options?.failProcessMemorySample) throw new Error('process memory sample failed')
-      return { usedBytes: 2048, availableBytes: options?.processAvailableBytes }
+    sampleProcessUsedBytes() {
+      if (options?.failProcessUsedSample) throw new Error('process usage sample failed')
+      return 2048
+    },
+    sampleProcessAvailableBytes() {
+      if (options?.failProcessAvailableSample) throw new Error('process allowance sample failed')
+      return options?.processAvailableBytes
     }
   }
 
@@ -193,9 +202,6 @@ test('grades the per-process memory sample under the process scope', (t) => {
   const withAllowance = createSystemResourceCollector(
     createFixture({ processAvailableBytes: 512 }).dependencies
   ).sample()
-  const failed = createSystemResourceCollector(
-    createFixture({ failProcessMemorySample: true }).dependencies
-  ).sample()
 
   t.alike(withAllowance.memory.processUsedBytes, {
     status: 'supported',
@@ -210,9 +216,26 @@ test('grades the per-process memory sample under the process scope', (t) => {
 
   t.is(withoutAllowance.memory.processUsedBytes.status, 'supported')
   t.is(withoutAllowance.memory.processAvailableBytes.status, 'unavailable')
+})
 
-  t.is(failed.memory.processUsedBytes.status, 'failed')
-  t.is(failed.memory.processAvailableBytes.status, 'failed')
+test('a failed process memory reading leaves the other one standing', (t) => {
+  // JavaScriptCore: `os.memoryUsage()` throws, `os.availableMemory()` does not.
+  const usageFailed = createSystemResourceCollector(
+    createFixture({ failProcessUsedSample: true, processAvailableBytes: 512 }).dependencies
+  ).sample()
+  const allowanceFailed = createSystemResourceCollector(
+    createFixture({ failProcessAvailableSample: true }).dependencies
+  ).sample()
+
+  t.is(usageFailed.memory.processUsedBytes.status, 'failed')
+  t.alike(usageFailed.memory.processAvailableBytes, {
+    status: 'supported',
+    value: 512,
+    provenance: { source: 'bare-os', scope: 'process' }
+  })
+
+  t.is(allowanceFailed.memory.processUsedBytes.status, 'supported')
+  t.is(allowanceFailed.memory.processAvailableBytes.status, 'failed')
 })
 
 test('contains CPU and GPU initialization failures independently', (t) => {
@@ -395,6 +418,73 @@ test('keeps windows unified-memory GPUs unverified', (t) => {
   t.is(gpus.status, 'supported')
   if (gpus.status === 'supported') {
     t.is(gpus.value[0]?.memoryTotalBytes.status, 'unverified')
+  }
+})
+
+test('trusts the carve-out of a unified-memory GPU and its usage', (t) => {
+  const collector = createSystemResourceCollector(
+    createFixture({
+      gpuMemory: 116_736,
+      gpuSampleMemoryTotal: 116_736,
+      gpuDedicatedMemory: 2_048,
+      gpuDedicatedMemoryUsed: 148
+    }).dependencies
+  )
+  const capabilities = collector.getCapabilities()
+  const { gpus } = collector.sample()
+  const device = { source: 'bare-gpu-info', scope: 'device' }
+
+  t.is(capabilities.gpus.status, 'supported')
+  if (capabilities.gpus.status === 'supported') {
+    t.is(capabilities.gpus.value[0]?.memoryTotalBytes.status, 'unverified')
+    t.alike(capabilities.gpus.value[0]?.dedicatedMemoryTotalBytes, {
+      status: 'supported',
+      value: 2_048,
+      provenance: device
+    })
+  }
+  t.is(gpus.status, 'supported')
+  if (gpus.status === 'supported') {
+    t.is(gpus.value[0]?.memoryUsedBytes.status, 'unverified')
+    t.alike(gpus.value[0]?.dedicatedMemoryUsedBytes, {
+      status: 'supported',
+      value: 148,
+      provenance: device
+    })
+  }
+})
+
+test('scopes the dedicated memory usage of a discrete GPU like its memory usage', (t) => {
+  const collector = createSystemResourceCollector(
+    createFixture({
+      platform: 'win32',
+      gpuUnifiedMemory: false,
+      gpuDedicatedMemory: 8_000,
+      gpuDedicatedMemoryUsed: 512
+    }).dependencies
+  )
+  const { gpus } = collector.sample()
+
+  t.is(gpus.status, 'supported')
+  if (gpus.status === 'supported') {
+    t.alike(gpus.value[0]?.dedicatedMemoryUsedBytes, {
+      status: 'supported',
+      value: 512,
+      provenance: { source: 'bare-gpu-info', scope: 'budget' }
+    })
+  }
+})
+
+test('reports an unknown carve-out as unavailable', (t) => {
+  const collector = createSystemResourceCollector(createFixture().dependencies)
+  const capabilities = collector.getCapabilities()
+  const { gpus } = collector.sample()
+
+  if (capabilities.gpus.status === 'supported' && gpus.status === 'supported') {
+    t.is(capabilities.gpus.value[0]?.dedicatedMemoryTotalBytes.status, 'unavailable')
+    t.is(gpus.value[0]?.dedicatedMemoryUsedBytes.status, 'unavailable')
+  } else {
+    t.fail('GPU inventory and sample should be supported')
   }
 })
 

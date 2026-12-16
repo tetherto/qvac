@@ -4,11 +4,13 @@
  * the same keys and applies the same defaults as the load it describes.
  */
 interface TtsFitCommon {
+    backend?: string;
     /** Layers to offload. Unset defers to `useGPU`. */
     nGpuLayers?: number;
     /** All layers or none, when `nGpuLayers` is unset. */
     useGPU?: boolean;
     vulkanDevice?: number;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /** Free memory that must remain for the projection to count as fitting. Defaults to 256 MiB. */
     marginBytes?: number;
@@ -28,6 +30,8 @@ export interface SupertonicFitRequest extends TtsFitCommon {
 export interface ParlerFitRequest extends TtsFitCommon {
     engineType: 'parler';
     parlerModelPath: string;
+    /** Match the Parler decoder-sidecar load policy. */
+    coremlDecoder?: boolean;
     descriptionTokens?: number;
     promptTokens?: number;
     /** 0 takes the checkpoint's default generation length. */
@@ -63,6 +67,8 @@ export interface CosyvoiceFitRequest extends TtsFitCommon {
     speechTokens?: number;
 }
 export interface MossFitRequest extends TtsFitCommon {
+    nCtx?: number;
+    maxNewTokens?: number;
     engineType: 'moss';
     mossBackbonePath: string;
     mossCodecDecoderPath: string;
@@ -88,7 +94,22 @@ export interface MossSoundEffectFitRequest extends TtsFitCommon {
     shift?: number;
     threads?: number;
 }
-export type TtsFitRequest = SupertonicFitRequest | ParlerFitRequest | ChatterboxFitRequest | Audio8FitRequest | CosyvoiceFitRequest | MossFitRequest | MossSoundEffectFitRequest;
+export interface PocketFitRequest extends TtsFitCommon {
+    engineType: 'pocket';
+    pocketFlowModelPath: string;
+    pocketMimiModelPath: string;
+    pocketFrontendPath: string;
+    pocketVoicePath?: string;
+    referenceAudio?: string;
+    text: string;
+    threads?: number;
+    nCtx?: number;
+    maxTokens?: number;
+    steps?: number;
+    framesAfterEos?: number;
+    memoryBudgetBytes?: number;
+}
+export type TtsFitRequest = PocketFitRequest | SupertonicFitRequest | ParlerFitRequest | ChatterboxFitRequest | Audio8FitRequest | CosyvoiceFitRequest | MossFitRequest | MossSoundEffectFitRequest;
 /** The voice engines a fit can be asked for, read off the request union. */
 export type TtsFitEngine = TtsFitRequest['engineType'];
 /**
@@ -109,6 +130,12 @@ export interface TtsFitDevice {
     totalBytes: number;
 }
 export type TtsFitStats = Record<string, never>;
+/**
+ * Why a load is `unknown`: a compute path the engine's fitter does not model
+ * (Supertonic's CPU kernels), a Core ML stage with no memory estimate, or a
+ * failed measurement.
+ */
+export type TtsFitUnknownReason = 'compute-path-not-supported' | 'coreml-memory-estimate-unavailable' | 'measurement-failed';
 export interface TtsFitResult {
     status: TtsFitStatus;
     /**
@@ -117,6 +144,8 @@ export interface TtsFitResult {
      */
     devices: TtsFitDevice[];
     stats: TtsFitStats;
+    /** Set when `unknown`. */
+    reason?: TtsFitUnknownReason;
 }
 /**
  * Projects one voice against the memory free right now, reading GGUF metadata

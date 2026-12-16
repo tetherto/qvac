@@ -1,26 +1,59 @@
 {
   "name": "@qvac/cli",
   "root": "packages/cli",
+  "tags": ["ci:sdk"],
   "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/cli",
+        "parallel": false,
+        "commands": ["pnpm run format", "pnpm run lint"]
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/cli",
+        "command": "pnpm run typecheck"
+      }
+    },
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm run build",
-        "cwd": "packages/cli"
+        "cwd": "packages/cli",
+        "command": "pnpm run build"
       }
     },
     "test:unit": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm run test:unit",
-        "cwd": "packages/cli"
+        "cwd": "packages/cli",
+        "command": "pnpm run test:unit"
+      },
+      "metadata": {
+        "sources": ["workspace"]
       }
     },
-    "lint": {
+    "publish:pre": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm run lint",
-        "cwd": "packages/cli"
+        "cwd": "packages/cli",
+        "parallel": false,
+        "commands": ["npm run format", "npm run lint", "npm run typecheck", "npm run test:unit"]
+      }
+    },
+    "publish": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/cli",
+        "command": "node ci/prepare-publish.mjs"
+      },
+      "metadata": {
+        "publish": {
+          "tagPrefix": "cli",
+          "releaseGuard": true
+        }
       }
     }
   }

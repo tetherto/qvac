@@ -4,18 +4,25 @@ import type {
   CompletionParams,
   CompletionStats,
   GenerationParams,
+  HistoryContent,
   ResponseFormat,
   Tool,
   ToolCall,
-  ToolDialect
+  ToolDialect,
+  ToolSearchOptions
 } from '@/schemas/index'
 import {
   logCacheDisabled,
   logCacheSave,
   logMessagesToAddon
 } from '@/plugins/builtin/llamacpp-completion/ops/cache-logger'
-import { extractSystemPrompt, getCurrentCacheInfo } from '@/plugins/ops/kv-cache-utils'
+import {
+  extractSystemPrompt,
+  getCurrentCacheInfo,
+  resolveCacheFilePath
+} from '@/plugins/ops/kv-cache-utils'
 import { getModel, getModelConfig, type AnyModel } from '@/runtime/model-registry'
+import { resolveMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 import { shouldCommitCachedTurn } from '@/plugins/builtin/llamacpp-completion/ops/kv-cache-state'
 import {
   createKvCacheSession,
@@ -26,11 +33,20 @@ import type { DisposableScope } from '@/runtime/disposable-scope'
 import { detectToolDialect, prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool } from '@/utils/tools/defer'
 import { parseToolCalls } from '@/utils/tools/index'
-import { getResponseFormatJsonSchema } from '@/utils/response-format'
+import {
+  toNativeGenerationParams,
+  type NativeGenerationParams
+} from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { buildAutoCacheSaveHistory, normalizeCacheMessage, type CacheMessage } from '@/utils/index'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
-import { AttachmentNotFoundError } from '@/errors/index'
+import {
+  AttachmentNotFoundError,
+  InvalidSeedFromParamsError,
+  KvCacheSeedSharingDisabledError,
+  KvCacheSeedSourceNotFoundError,
+  RequestValidationFailedError
+} from '@/errors/index'
 import { nowMs } from '@/profiling/index'
 import { buildStreamResult } from '@/profiling/model-execution'
 import type { LlmStats } from '@/utils/addon-responses'
@@ -51,6 +67,7 @@ interface CompletionResult {
   stats?: CompletionStats
   toolCalls: ToolCall[]
   stoppedAtContextBoundary: boolean
+  stopReason?: 'eos' | 'stopSequence'
 }
 
 interface ProcessModelResponseResult extends CompletionResult {
@@ -63,9 +80,17 @@ interface ProcessModelResponseResult extends CompletionResult {
   producedTokens: boolean
 }
 
+/**
+ * One ordered content part as the addon receives it. The addon's media part
+ * carries its path in `content`, so a caller's `{ type: 'media', path }` is
+ * translated here.
+ */
+export type ChatHistoryContentPart =
+  { type: 'text'; text: string } | { type: 'media'; content: string }
+
 interface ChatHistory {
   role?: string
-  content?: string
+  content?: string | ChatHistoryContentPart[]
   type?: string
   name?: string
   description?: string
@@ -74,28 +99,8 @@ interface ChatHistory {
   tool_call_id?: string
 }
 
-// Internal generation-params shape forwarded to the addon. Extends the
-// public `GenerationParams` with `json_schema` (a JSON-Schema string the
-// addon will convert to GBNF) so structured-output requests can constrain
-// sampling per request without mutating the shared `modelConfig`. The
-// addon types in `@qvac/llm-llamacpp@0.17.1`+ already include this field;
-// the explicit `&` here keeps typing correct against `^0.16.0` until the
-// dep bump propagates and is harmless once it has.
-export type CompletionGenerationParams = GenerationParams & {
-  json_schema?: string
-}
-
-export function withParallelToolCalls(
-  generationParams: CompletionGenerationParams | undefined
-): CompletionGenerationParams {
-  return {
-    ...generationParams,
-    parallel_tool_calls: generationParams?.parallel_tool_calls ?? true
-  }
-}
-
-type CompletionRunOptions = Pick<RunOptions, 'cacheKey' | 'prefill'> & {
-  generationParams?: CompletionGenerationParams
+type CompletionRunOptions = Pick<RunOptions, 'cacheKey' | 'prefill' | 'baseCacheKey'> & {
+  generationParams?: NativeGenerationParams
 }
 
 function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
@@ -114,18 +119,18 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
 
   const msg = message as HistoryMsg
 
-  if (msg.attachments && msg.attachments.length > 0) {
-    for (const attachment of msg.attachments) {
-      if (!fs.existsSync(attachment.path)) {
-        throw new AttachmentNotFoundError(attachment.path)
+  // Ordered parts reach the addon as ONE message, so text and each image share
+  // a turn.
+  if (Array.isArray(msg.content)) {
+    const parts = msg.content.map((part) => {
+      if (part.type === 'text') return { type: 'text' as const, text: part.text }
+      if (!fs.existsSync(part.path)) {
+        throw new AttachmentNotFoundError(part.path)
       }
-
-      transformed.push({
-        role: msg.role,
-        content: attachment.path,
-        type: 'media'
-      })
-    }
+      return { type: 'media' as const, content: part.path }
+    })
+    transformed.push({ role: msg.role, content: parts })
+    return transformed
   }
 
   transformed.push({
@@ -145,8 +150,16 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   return transformed
 }
 
-function runModel(model: AnyModel, prompt: ChatHistory[], opts?: CompletionRunOptions) {
-  return model.run(prompt, opts)
+async function runModel(
+  model: AnyModel,
+  prompt: ChatHistory[],
+  signal: AbortSignal,
+  opts?: CompletionRunOptions
+) {
+  const resolved = await resolveMediaContent(prompt)
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return model.run(resolved, opts)
 }
 
 export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHistory[] {
@@ -165,7 +178,6 @@ function toCacheMessage(msg: HistoryMsg): CacheMessage {
   return {
     role: msg.role,
     content: msg.content,
-    attachments: msg.attachments ?? undefined,
     ...(msg.toolCalls && { toolCalls: msg.toolCalls }),
     ...(msg.toolCallId !== undefined && { toolCallId: msg.toolCallId }),
     ...(msg.toolName !== undefined && { toolName: msg.toolName })
@@ -174,20 +186,20 @@ function toCacheMessage(msg: HistoryMsg): CacheMessage {
 
 /**
  * Put the model's configured system prompt in front of a history that carries
- * none. `transform.ts` strips `system_prompt` from the config handed to the
+ * none. `transform.ts` strips `systemPrompt` from the config handed to the
  * addon, so the conversation is the only way it reaches the model.
  */
-export function seedConfiguredSystemPrompt<T extends { role: string; content: string }>(
+export function seedConfiguredSystemPrompt<T extends { role: string; content: HistoryContent }>(
   history: T[],
   modelConfig: unknown
 ): T[] {
-  const configured = (modelConfig as { system_prompt?: string }).system_prompt
+  const configured = (modelConfig as { systemPrompt?: string }).systemPrompt
   if (!configured || extractSystemPrompt(history) !== null) return history
   // Every caller's message type makes everything past role and content optional.
   return [{ role: 'system', content: configured } as T, ...history]
 }
 
-type CacheRunOptions = Pick<RunOptions, 'cacheKey' | 'prefill'>
+type CacheRunOptions = Pick<RunOptions, 'cacheKey' | 'prefill' | 'baseCacheKey'>
 
 type CacheOwningModel = AnyModel & {
   saveCache?(cacheKey: string): Promise<void>
@@ -205,6 +217,26 @@ function isNothingCachedRejection(error: unknown): boolean {
   }
   const message = (error as { message?: unknown }).message
   return typeof message === 'string' && /no conversation is cached/.test(message)
+}
+
+// The addon refuses a cache file it cannot restore with
+// `UnableToLoadSessionFile`, and one longer than the slot limit with
+// `ContextLengthExeeded`. Both name the file, so a seed source that fails to
+// load is not taken for the turn's own.
+function isCacheLoadFailure(error: unknown, cachePath: string): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const message = (error as { message?: unknown }).message
+  if (typeof message !== 'string' || !message.includes(`'${cachePath}'`)) return false
+  const code = (error as { code?: unknown }).code
+  if (code !== undefined) {
+    return (
+      typeof code === 'string' &&
+      /^\[\s*[\w.-]+\s*::\s*(?:UnableToLoadSessionFile|ContextLengthExeeded)\s*\]$/.test(code)
+    )
+  }
+  return /^(?:TextLlmContext::|MtmdLlmContext::)?(?:loadCache|acceptLoadedState):/.test(
+    message.trim()
+  )
 }
 
 /**
@@ -238,15 +270,16 @@ async function saveCacheFile(model: AnyModel, cachePath: string, log: Logger): P
 
 async function* processModelResponse(
   model: AnyModel,
+  signal: AbortSignal,
   messagesToSend: ChatHistory[],
   tools?: Tool[],
-  generationParams?: CompletionGenerationParams,
+  generationParams?: NativeGenerationParams,
   cacheOptions?: CacheRunOptions,
   dialect?: ToolDialect,
   onResponse?: (response: { cancel(): Promise<void> }) => void
 ): AsyncGenerator<{ token: string }, ProcessModelResponseResult, unknown> {
   const runOptions: CacheRunOptions & {
-    generationParams?: CompletionGenerationParams
+    generationParams?: NativeGenerationParams
   } = {
     ...(generationParams && { generationParams }),
     ...(cacheOptions?.cacheKey !== undefined && {
@@ -254,12 +287,20 @@ async function* processModelResponse(
     }),
     ...(cacheOptions?.prefill !== undefined && {
       prefill: cacheOptions.prefill
+    }),
+    ...(cacheOptions?.baseCacheKey !== undefined && {
+      baseCacheKey: cacheOptions.baseCacheKey
     })
   }
   const hasRunOptions = Object.keys(runOptions).length > 0
 
   const modelStart = nowMs()
-  const response = await runModel(model, messagesToSend, hasRunOptions ? runOptions : undefined)
+  const response = await runModel(
+    model,
+    messagesToSend,
+    signal,
+    hasRunOptions ? runOptions : undefined
+  )
   // Hand the admitted response back so the caller can cancel just this job.
   onResponse?.(response)
 
@@ -293,6 +334,8 @@ async function* processModelResponse(
     toolCalls: toolCallsResult,
     responseText: accumulatedText,
     producedTokens,
+    ...(stopReason === 'eos' && { stopReason: 'eos' as const }),
+    ...(stopReason === 'antiprompt' && { stopReason: 'stopSequence' as const }),
     stoppedAtContextBoundary: stopReason === 'contextOverflow'
   }
 }
@@ -300,6 +343,7 @@ async function* processModelResponse(
 export async function* completion(
   params: CompletionParams & {
     tools?: Tool[]
+    toolSearch?: ToolSearchOptions | undefined
     generationParams?: GenerationParams
     toolDialect?: ToolDialect
     responseFormat?: ResponseFormat
@@ -320,20 +364,34 @@ export async function* completion(
     modelId,
     kvCache,
     prefill,
+    seedFrom,
     tools,
+    toolSearch,
     generationParams,
     responseFormat
   } = params
   const { signal, scope } = opts
   const requestLogger = opts.logger ?? logger
 
+  // seedFrom needs a named kvCache key other than itself: the auto key is
+  // never returned to the caller, so it cannot be named on either side.
+  if (seedFrom !== undefined && (typeof kvCache !== 'string' || seedFrom === kvCache)) {
+    throw new InvalidSeedFromParamsError()
+  }
+
   const modelConfig = getModelConfig(modelId)
   const history = seedConfiguredSystemPrompt(requestHistory, modelConfig)
+  // The addon cannot render a prompt without messages; tools alone are not enough.
+  if (prefill && history.length === 0) {
+    throw new RequestValidationFailedError(
+      'prefill needs at least one message: add a system message to history or set modelConfig.systemPrompt'
+    )
+  }
   const toolsEnabled = (modelConfig as { tools?: boolean }).tools === true
   // With deferred tools the prompt carries the always-loaded ones, `tool_search`
   // and its catalog, and whatever earlier searches loaded. `null` when nothing
   // defers, which leaves the existing path alone.
-  const deferred = resolveDeferredTools(tools, history)
+  const deferred = resolveDeferredTools(tools, history, toolSearch)
   const toolsToRender = deferred?.toolsToRender ?? tools?.map(toWireTool)
   const toolsActive = !!toolsToRender?.length && toolsEnabled
   const dialect =
@@ -346,17 +404,10 @@ export async function* completion(
   // completions on the same model. `tools` still constrain output through
   // their parameter schema and the dialect-specific parser chain (mutually
   // exclusive with a non-text `responseFormat` at the schema layer).
-  let mergedGenerationParams: CompletionGenerationParams | undefined = generationParams
-  if (responseFormat && !(tools && tools.length > 0)) {
-    const jsonSchema = getResponseFormatJsonSchema(responseFormat)
-    if (jsonSchema !== undefined) {
-      mergedGenerationParams = {
-        ...(generationParams ?? {}),
-        json_schema: jsonSchema
-      }
-    }
-  }
-  mergedGenerationParams = withParallelToolCalls(mergedGenerationParams)
+  const mergedGenerationParams = toNativeGenerationParams(
+    generationParams,
+    tools && tools.length > 0 ? undefined : responseFormat
+  )
 
   const model = getModel(modelId)
 
@@ -403,6 +454,7 @@ export async function* completion(
     logMessagesToAddon(prompt, 'NO_CACHE')
     return yield* processModelResponse(
       model,
+      signal,
       prompt,
       toolsToRender,
       mergedGenerationParams,
@@ -416,9 +468,9 @@ export async function* completion(
   // registers one deferred unwind that `commitTurn` short-circuits. The addon
   // leaves the file consistent whatever the outcome — it commits or rolls back
   // the request itself — so the unwind keeps it (`releaseTurn`) except where
-  // the file has no key to live under. A rollback also drops the addon's copy
-  // of the conversation, which a later key switch or unload would otherwise
-  // write back to the deleted path. ----
+  // the file has no key to live under or cannot be loaded. A rollback also
+  // drops the addon's copy of the conversation, which a later key switch or
+  // unload would otherwise write back to the deleted path. ----
 
   const discardCache = (model as CacheOwningModel).discardCache
   const session = createKvCacheSession(modelId, {
@@ -453,17 +505,56 @@ export async function* completion(
   let rollbackOnUnwind = false
   scope.defer(() => (rollbackOnUnwind ? session.rollback(turn) : session.releaseTurn(turn)))
 
+  // A seed starts a chat that has no cache yet; a chat that has one keeps it.
+  // The addon ignores `baseCacheKey` on a model loaded with sharing off and
+  // skips a missing source silently, so both are checked here first.
+  let baseCacheKey: string | undefined
+  if (seedFrom !== undefined && turn.createdCache) {
+    if ((modelConfig as { cacheShareAcrossKeys?: boolean }).cacheShareAcrossKeys !== true) {
+      throw new KvCacheSeedSharingDisabledError(modelId)
+    }
+    const sourcePath = resolveCacheFilePath(modelId, configHash, seedFrom)
+    try {
+      await fs.promises.access(sourcePath)
+    } catch (error) {
+      // Only a missing file is "not found"; a permission or I/O error keeps its cause.
+      if ((error as { code?: string }).code !== 'ENOENT') throw error
+      throw new KvCacheSeedSourceNotFoundError(seedFrom, modelId)
+    }
+    baseCacheKey = sourcePath
+  } else if (seedFrom !== undefined) {
+    requestLogger.debug(`[kv-cache] seedFrom ignored: "${kvCache}" already has a cache`)
+  }
+
   logMessagesToAddon(prompt, 'PROMPT_SEND')
 
-  const result = yield* processModelResponse(
-    model,
-    prompt,
-    toolsToRender,
-    mergedGenerationParams,
-    { cacheKey: turn.cachePath, ...(prefill !== undefined && { prefill }) },
-    dialect,
-    setActiveResponse
-  )
+  let result: ProcessModelResponseResult
+  try {
+    result = yield* processModelResponse(
+      model,
+      signal,
+      prompt,
+      toolsToRender,
+      mergedGenerationParams,
+      {
+        cacheKey: turn.cachePath,
+        ...(prefill !== undefined && { prefill }),
+        ...(baseCacheKey !== undefined && { baseCacheKey })
+      },
+      dialect,
+      setActiveResponse
+    )
+  } catch (error) {
+    // A file the addon cannot load would fail every later request on its key
+    // the same way, so the turn drops it and the next one starts cold.
+    if (isCacheLoadFailure(error, turn.cachePath)) {
+      requestLogger.warn(
+        `[kv-cache] Cache file failed to load; removing it. path=${turn.cachePath}`
+      )
+      rollbackOnUnwind = true
+    }
+    throw error
+  }
 
   if (typeof kvCache === 'string') {
     // Custom-key path: the file holds whatever the addon kept, cancelled and

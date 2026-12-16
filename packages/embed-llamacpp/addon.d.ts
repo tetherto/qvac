@@ -21,7 +21,7 @@ export interface GGMLConfig {
     verbosity?: NumericLike;
     /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
     openclCacheDir?: string;
-    /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Alias: `image_max_tokens`. */
+    /** With `files.projectionModel`: largest per-image token budget of a dynamic-resolution vision encoder. Unset keeps the projector's default (1120 for EmbeddingGemma 2). Either is capped to half of `batch_size` at load, leaving the other half for text. Alias: `image_max_tokens`. */
     "image-max-tokens"?: NumericLike;
     /** With `files.projectionModel`: smallest per-image token budget. Unset keeps the projector's default. Alias: `image_min_tokens`. */
     "image-min-tokens"?: NumericLike;
@@ -31,18 +31,14 @@ export interface GGMLConfig {
     "mmproj-use-gpu"?: "true" | "false" | "on" | "off" | "1" | "0";
     /** With `files.projectionModel`: largest image accepted, in megapixels, checked before decoding. Defaults to 50. Alias: `image_max_megapixels`. */
     "image-max-megapixels"?: NumericLike;
-    /** With `files.projectionModel`: longest audio accepted, in seconds, read from its headers before decoding. Defaults to 600. Alias: `audio_max_seconds`. */
+    /** With `files.projectionModel`: longest audio accepted, in seconds, checked against the decoder's length before the samples are allocated. Defaults to 600. Alias: `audio_max_seconds`. */
     "audio-max-seconds"?: NumericLike;
     [key: string]: string | number | boolean | string[] | undefined;
 }
 export interface AddonConfigurationParams {
     path: string;
     config: GGMLConfig;
-    /**
-     * Directory holding the ggml compute backend modules, overriding the ones
-     * @qvac/fabric ships. Empty (the default) lets fabric load its own, which
-     * it locates next to its runtime on every platform.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
      * Projection model (mmproj) that lets the model embed images and audio.
@@ -91,11 +87,6 @@ export interface BertJobInput {
  * the text path (`text` / `sequences`), so they need no projection model.
  */
 export declare function toBertJobInput(input: EmbedRunInput): BertJobInput;
-export interface LoadWeightsData {
-    filename: string;
-    chunk: Uint8Array | null;
-    completed: boolean;
-}
 export interface RuntimeStats {
     total_tokens: number;
     total_time_ms: number;
@@ -110,12 +101,10 @@ export interface BertBinding {
     createInstance(owner: BertInterface, configurationParams: AddonConfigurationParams, outputCallback: AddonOutputCallback): object;
     activate(handle: unknown): Promise<void> | void;
     runJob(handle: unknown, input: BertJobInput): Promise<boolean>;
-    loadWeights(handle: unknown, data: LoadWeightsData): Promise<void>;
     cancel(handle: unknown): Promise<void>;
     destroyInstance(handle: unknown): void;
 }
 export interface Addon {
-    loadWeights(data: LoadWeightsData): Promise<void>;
     activate(): Promise<void>;
     runJob(input: BertJobInput): Promise<boolean>;
     cancel(): Promise<void>;
@@ -141,11 +130,10 @@ export type MappedAddonEvent = {
  */
 export declare function mapAddonEvent(rawEvent: unknown, rawData: unknown, rawError: unknown): MappedAddonEvent | null;
 /**
- * Returns the first shard (matching `-NNNNN-of-MMMMM.gguf`) or the sole
- * entry for single-file models. Matches the C++ shard-expansion contract
- * in `GGUFShards::expandGGUFIntoShards`.
+ * Validates the single disk path. For a sharded GGUF, pass only the first
+ * shard; Fabric discovers the remaining shards. Weight streaming is unsupported.
  */
-export declare function pickPrimaryGgufPath(files: string[]): string;
+export declare function validateModelPath(files: string[]): string;
 /** An interface between the Bare C++ addon and the JS runtime. */
 export declare class BertInterface implements Addon {
     private readonly _binding;
@@ -161,7 +149,6 @@ export declare class BertInterface implements Addon {
      * Resolves `true` if the job was accepted, `false` if busy.
      */
     runJob(data: BertJobInput): Promise<boolean>;
-    loadWeights(data: LoadWeightsData): Promise<void>;
     /** Activates the model to start processing the queue. */
     activate(): Promise<void>;
     /** Stops the addon process and clears resources (including memory). */

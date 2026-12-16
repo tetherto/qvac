@@ -1422,6 +1422,11 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
   m->backend_name = cpuName != nullptr ? cpuName : "CPU";
   m->has_gpu = false;
 
+  // Same rule as pi05LoadModel: a named backend never lands on CPU silently.
+  using vla_backend_selection::StrictGpuFailure;
+  using vla_backend_selection::strictGpuRefusal;
+  const bool strictGpu =
+      vla_backend_selection::backendOverrideIsStrict(backendOverride);
   if (!forceCpu) {
     ggml_backend_dev_t gpu =
         vla_backend_selection::pickBestGpuDevice(backendOverride);
@@ -1438,7 +1443,16 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
             std::string("grootLoadModel: using GPU backend: ") +
                 (bname != nullptr ? bname : "?") + " (" +
                 (ddesc != nullptr ? ddesc : "?") + ")");
+      } else if (strictGpu) {
+        throw std::runtime_error(
+            "grootLoadModel: " +
+            strictGpuRefusal(
+                StrictGpuFailure::DeviceInitFailed, backendOverride));
       }
+    } else if (strictGpu) {
+      throw std::runtime_error(
+          "grootLoadModel: " +
+          strictGpuRefusal(StrictGpuFailure::NoDevice, backendOverride));
     }
   }
 
@@ -1644,6 +1658,14 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
     const int64_t nTensorsInGguf = gguf_get_n_tensors(m->gguf);
     if (!grootLoadWeightsAllocCopy(
             *m, ggufPath.c_str(), m->gguf, buft, dataOffset, nTensorsInGguf)) {
+      if (strictGpu) {
+        // ~GrootModelInternal frees bufs_w, the GPU backend, gguf and ctx_w.
+        throw std::runtime_error(
+            "grootLoadModel: " + strictGpuRefusal(
+                                     StrictGpuFailure::WeightLoadFailed,
+                                     backendOverride,
+                                     m->backend_name));
+      }
       QLOG_IF(
           Priority::WARNING,
           "grootLoadModel: GPU weight alloc failed — falling back to CPU");
@@ -1937,7 +1959,7 @@ static struct ggml_tensor* grootBuildVlfusionBlock(
       1.0f / std::sqrt(static_cast<float>(headDim)),
       /*max_bias=*/0.0f,
       /*logit_softcap=*/0.0f);
-  ggml_flash_attn_ext_set_prec(attnOut, GGML_PREC_F32);
+  ggml_prec_set_acc(attnOut, GGML_PREC_F32);
   attnOut = ggml_reshape_2d(ctx, attnOut, dim, nTokens);
 
   struct ggml_tensor* proj =
@@ -2758,6 +2780,7 @@ GrootModel::GrootModel(
     const std::vector<std::string>& backendOverride)
     : impl_(grootLoadModel(
           ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {
+  hparams_.architecture = "groot";
   hparams_.chunk_size = impl_->action_horizon;
   hparams_.action_dim = impl_->max_action_dim;
   hparams_.max_action_dim = impl_->max_action_dim;

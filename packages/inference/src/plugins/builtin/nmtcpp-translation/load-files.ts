@@ -1,7 +1,22 @@
 import path from 'bare-path'
-import type { TranslationNmtcppConfig, TranslationNmtcppFiles } from '@qvac/translation-nmtcpp'
+import type {
+  TranslationNmtcppConfig,
+  TranslationNmtcppFiles,
+  TranslationNmtcppParams
+} from '@qvac/translation-nmtcpp'
 
 import { BERGAMOT_CJK_LANG_PAIRS, type NmtConfig } from '@/schemas/index'
+import { withNativeKeys } from '@/utils/native-keys'
+
+const NMT_GENERATION_NATIVE_KEYS = {
+  beamSize: 'beamsize',
+  lengthPenalty: 'lengthpenalty',
+  maxLength: 'maxlength',
+  repeatPenalty: 'repetitionpenalty',
+  noRepeatNgramSize: 'norepeatngramsize',
+  topK: 'topk',
+  topP: 'topp'
+}
 
 /**
  * Derive absolute vocab paths from a resolved Bergamot model path.
@@ -12,6 +27,11 @@ import { BERGAMOT_CJK_LANG_PAIRS, type NmtConfig } from '@/schemas/index'
 function deriveColocatedBergamotVocabPaths(modelPath: string) {
   const dirPath = path.dirname(modelPath)
   const basePath = path.basename(modelPath)
+  // A multilingual pack (TranslatePsy Nano) has one shared, pair-less vocab.
+  if (basePath === 'model.intgemm.alphas.bin') {
+    const sharedPath = path.join(dirPath, 'vocab.spm')
+    return { srcVocabPath: sharedPath, dstVocabPath: sharedPath }
+  }
   const match = basePath.match(/^model\.([a-z]+)\.intgemm\.alphas\.bin$/)
   if (!match?.[1]) return null
 
@@ -51,6 +71,20 @@ export function nmtFilesFor(
   }
 }
 
+/**
+ * The language pair the addon is constructed with. Bergamot uses it only to
+ * prepend pair-specific Opus-MT tokens (`en:pt` → `>>por<<`). A tagged
+ * TranslatePsy Nano pack takes its target from the `##<TO>` tag the translate
+ * op adds, and an Opus-MT token in front of that tag derails the decode, so
+ * the pack is passed as its direction (`en` → `xx`), which no addon rule keys on.
+ */
+export function nmtParamsFor(nmtConfig: NmtConfig): TranslationNmtcppParams {
+  if (nmtConfig.engine === 'Bergamot' && nmtConfig.targetTag === true) {
+    return { srcLang: nmtConfig.from, dstLang: 'xx' }
+  }
+  return { srcLang: nmtConfig.from, dstLang: nmtConfig.to }
+}
+
 /** The addon config for one translation load, shared with its fit request. */
 export function nmtConfigFor(
   nmtConfig: NmtConfig,
@@ -58,26 +92,26 @@ export function nmtConfigFor(
 ): TranslationNmtcppConfig {
   const {
     engine,
-    beamsize,
-    lengthpenalty,
-    maxlength,
-    repetitionpenalty,
-    norepeatngramsize,
+    beamSize,
+    lengthPenalty,
+    maxLength,
+    repeatPenalty,
+    noRepeatNgramSize,
     temperature,
-    topk,
-    topp
+    topK,
+    topP
   } = nmtConfig
 
   return {
     modelType: engine,
-    beamsize,
-    lengthpenalty,
-    maxlength,
-    repetitionpenalty,
-    norepeatngramsize,
+    beamsize: beamSize,
+    lengthpenalty: lengthPenalty,
+    maxlength: maxLength,
+    repetitionpenalty: repeatPenalty,
+    norepeatngramsize: noRepeatNgramSize,
     temperature,
-    topk,
-    topp,
+    topk: topK,
+    topp: topP,
     ...(nmtConfig.engine === 'Bergamot' && {
       ...(nmtConfig.normalize !== undefined && {
         normalize: nmtConfig.normalize
@@ -87,7 +121,7 @@ export function nmtConfigFor(
           pivotConfig: (() => {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { modelSrc, dstVocabSrc, srcVocabSrc, ...pivotGenConfig } = nmtConfig.pivotModel
-            return pivotGenConfig
+            return withNativeKeys(pivotGenConfig, NMT_GENERATION_NATIVE_KEYS)
           })()
         })
     })

@@ -33,7 +33,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # 6.3.0
+    - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
         node-version: lts/*
         registry-url: https://npm.pkg.github.com/
@@ -42,12 +42,15 @@ runs:
     - name: Resolve publish directory
       id: resolve_dir
       shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_WORKDIR: ${{ inputs.workdir }}
       run: |
         set -euo pipefail
 
-        dir="${{ inputs.path }}"
+        dir="${INPUT_PATH}"
         if [[ -z "$dir" ]]; then
-          dir="${{ inputs.workdir }}"
+          dir="${INPUT_WORKDIR}"
         fi
 
         dir="${dir%/}"
@@ -69,9 +72,14 @@ runs:
       id: determine_tag
       working-directory: ${{ steps.resolve_dir.outputs.dir }}
       shell: bash
+      env:
+        INPUT_TAG: ${{ inputs.tag }}
+        INPUT_RELEASE: ${{ inputs.release }}
+        GIT_REF: ${{ github.ref }}
+        GIT_REF_NAME: ${{ github.ref_name }}
       run: |
-        TAG="${{ inputs.tag }}"
-        RELEASE="${{ inputs.release }}"
+        TAG="${INPUT_TAG}"
+        RELEASE="${INPUT_RELEASE}"
 
         if [ -z "$RELEASE" ]; then
           RELEASE="tmp"
@@ -80,11 +88,11 @@ runs:
           TAG=$RELEASE
         fi
 
-        echo "Base branch: ${{ github.ref }}"
+        echo "Base branch: ${GIT_REF}"
         echo "Event name: ${{ github.event_name }}"
 
         if [[ "${{ github.event_name }}" == "push" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-          if [[ "${{ github.ref_name }}" == release-* ]]; then
+          if [[ "${GIT_REF_NAME}" == release-* ]]; then
             TAG="latest"
           fi
         fi
@@ -100,7 +108,7 @@ runs:
         PACKAGE_VERSION=$(node -p "require('./package.json').version")
         TAG="${{ steps.determine_tag.outputs.tag }}"
         PR_NUM=""
-        if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "pull_request_target" ]; then
+        if [ "${{ github.event_name }}" = "pull_request" ]; then
           PR_NUM="${{ github.event.pull_request.number }}"
         fi
 
@@ -147,6 +155,7 @@ runs:
         REF: ${{ github.ref }}
         REF_NAME: ${{ github.ref_name }}
         HEAD_REF: ${{ github.head_ref }}
+        LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
       run: |
         SHOULD_PUBLISH=false
 
@@ -154,7 +163,7 @@ runs:
 
         # normalize branch name across events
         BRANCH_NAME="$REF_NAME"
-        if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "pull_request_target" ]]; then
+        if [[ "$EVENT_NAME" == "pull_request" ]]; then
           BRANCH_NAME="$HEAD_REF"
         fi
 
@@ -184,8 +193,8 @@ runs:
         fi
 
         # PR label "publish"
-        if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "pull_request_target" ]]; then
-          if [[ "${{ toJSON(github.event.pull_request.labels.*.name) }}" =~ "publish" ]]; then
+        if [[ "$EVENT_NAME" == "pull_request" ]]; then
+          if jq -e 'index("publish")' <<<"$LABELS" > /dev/null; then
             echo "✅ Publishing: PR has publish label"
             SHOULD_PUBLISH=true
           fi
@@ -222,10 +231,12 @@ runs:
       id: normalize_name
       shell: bash
       working-directory: ${{ steps.resolve_dir.outputs.dir }}
+      env:
+        INPUT_NAME_SUFFIX: ${{ inputs.name-suffix }}
       run: |
         set -euo pipefail
         PACKAGE_NAME=$(node -p "require('./package.json').name")
-        SUFFIX="${{ inputs.name-suffix }}"
+        SUFFIX="${INPUT_NAME_SUFFIX}"
 
         echo "Detected package name: $PACKAGE_NAME"
 

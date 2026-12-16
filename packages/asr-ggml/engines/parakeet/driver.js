@@ -98,8 +98,7 @@ function lastSegmentOf(data) {
  * against Float32Array views whose backing buffer is larger than the view.
  */
 function chunkBuffer(chunk) {
-    if (chunk.byteOffset === 0 &&
-        chunk.byteLength === chunk.buffer.byteLength) {
+    if (chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength) {
         return chunk.buffer;
     }
     return chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
@@ -190,12 +189,46 @@ class ParakeetDriver {
         return this.addon?.getBackendInfo?.() ?? null;
     }
     run(audio, options = {}) {
-        assertNoRunOptions(options, "parakeet");
+        const { includeSpeakerProbabilities, ...other } = options ?? {};
+        assertNoRunOptions(other, "parakeet");
+        if (includeSpeakerProbabilities !== undefined &&
+            typeof includeSpeakerProbabilities !== "boolean") {
+            throw new error_1.QvacErrorAddonASRGgml({
+                code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
+                adds: "includeSpeakerProbabilities must be a boolean",
+            });
+        }
+        // A replaced request (`exclusiveRun: false`) may have buffered audio
+        // that never reached native; it must not ride along with this one.
+        if (this.ctx.job.active)
+            this.addon?.discardBufferedAudio();
         const response = this.ctx.job.start();
-        void this._pumpBatchAudio(audio).catch((error) => {
-            this.ctx.job.fail(asError(error));
+        void this._pumpBatchAudio(audio, response, includeSpeakerProbabilities).catch((error) => {
+            this._abandonBatch(response, error);
         });
         return Promise.resolve(response);
+    }
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    _owns(response) {
+        return this.ctx.job.active === response;
+    }
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    _abandonBatch(response, error) {
+        if (!this._owns(response))
+            return;
+        this.addon?.discardBufferedAudio();
+        this.ctx.job.fail(asError(error));
     }
     async createStreamingSession(audio, opts = {}) {
         if (this.params.speakerAttribution) {
@@ -206,6 +239,7 @@ class ParakeetDriver {
         }
         const streamingOpts = this._validateStreamingOptions(opts);
         const addon = this._requireAddon();
+        this._assertNemotronChunkMs(this._effectiveStreamingChunkMs(streamingOpts.chunkMs));
         const response = this.ctx.job.start();
         let closing = false;
         const markClosing = () => {
@@ -218,7 +252,11 @@ class ParakeetDriver {
             this.ctx.job.fail(asError(error));
             throw error;
         }
-        const pumpDone = this._pumpStreamingAudio(audio, markClosing).catch(async (error) => {
+        const pumpDone = this._pumpStreamingAudio(audio, response, markClosing).catch(async (error) => {
+            // A source that fails after its session was cancelled must not tear
+            // down, or fail, a session opened since.
+            if (!this._owns(response))
+                return;
             markClosing();
             const teardown = this.addon?.endStreaming().catch(() => { });
             this.ctx.job.fail(asError(error));
@@ -234,6 +272,39 @@ class ParakeetDriver {
             },
         };
     }
+    /**
+     * The cadence the native session will run at, following its own fallback
+     * rules: a run-level `chunkMs` of 0 is ignored (`applyStreamingOverrides`),
+     * a load-time `streamingChunkMs` of 0 means the model default
+     * (`resolveStreamingChunkMs`). `undefined` = the model default, which is
+     * always a trained cadence.
+     */
+    _effectiveStreamingChunkMs(runChunkMs) {
+        if (runChunkMs !== undefined && runChunkMs > 0)
+            return runChunkMs;
+        const loadChunkMs = this.params.streamingChunkMs;
+        if (loadChunkMs !== undefined && loadChunkMs > 0)
+            return loadChunkMs;
+        return undefined;
+    }
+    /**
+     * Nemotron's cache-aware encoder only runs at its trained chunk cadences;
+     * the engine rejects any other `chunkMs` when the session opens. Reject it
+     * here first, before a response is started, so the run settles with a
+     * configuration error instead of a failed session start.
+     */
+    _assertNemotronChunkMs(chunkMs) {
+        if (chunkMs === undefined)
+            return;
+        if (this.getBackendInfo()?.modelType !== "nemotron")
+            return;
+        if (constants_1.NEMOTRON_STREAMING_CHUNK_MS.includes(chunkMs))
+            return;
+        throw new error_1.QvacErrorAddonASRGgml({
+            code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
+            adds: `chunkMs ${chunkMs} is not supported by Nemotron streaming; use one of ${constants_1.NEMOTRON_STREAMING_CHUNK_MS.join(", ")} ms`,
+        });
+    }
     _validateStreamingOptions(opts) {
         for (const key of Object.keys(opts)) {
             if (!PARAKEET_STREAMING_OPT_KEYS.includes(key)) {
@@ -245,14 +316,16 @@ class ParakeetDriver {
         }
         return opts;
     }
-    async _pumpBatchAudio(audio) {
+    async _pumpBatchAudio(audio, response, includeSpeakerProbabilities) {
         const addon = this._requireAddon();
         this.ctx.logger.debug("Start handling audio stream");
         for await (const chunk of audio) {
             // Teardown (cancel/unload/destroy/reload) runs on its own queue and can
-            // pre-empt an in-flight run: once the job is gone there is nothing to
-            // append to, and appending would hit a destroyed native instance.
-            if (!this.ctx.job.active) {
+            // pre-empt an in-flight run, and a newer run can start before this
+            // source yields again. Either way the chunk is no longer this
+            // request's to deliver: appending would feed another job's buffer, or
+            // a destroyed native instance.
+            if (!this._owns(response)) {
                 this.ctx.logger.debug("Job is no longer active; stopping audio pump");
                 return;
             }
@@ -261,21 +334,31 @@ class ParakeetDriver {
             });
             await addon.append({ type: "audio", data: chunkBuffer(chunk) });
         }
-        if (!this.ctx.job.active)
+        if (!this._owns(response))
             return;
         this.ctx.logger.debug("Sending end-of-input signal");
-        await addon.append({ type: constants_1.END_OF_INPUT });
+        await addon.append({
+            type: constants_1.END_OF_INPUT,
+            job: includeSpeakerProbabilities === undefined
+                ? {}
+                : { includeSpeakerProbabilities },
+        });
     }
-    async _pumpStreamingAudio(audio, markClosing) {
+    async _pumpStreamingAudio(audio, response, markClosing) {
         const addon = this._requireAddon();
         this.ctx.logger.debug("Start pumping audio into duplex streaming session");
         for await (const chunk of audio) {
+            // A cancelled session's source must not feed, or end, the next one.
+            if (!this._owns(response))
+                return;
             if (chunk.length === 0)
                 continue;
             await addon.appendStreamingAudio(chunk);
         }
-        this.ctx.logger.debug("Audio stream completed; closing duplex streaming session");
         markClosing();
+        if (!this._owns(response))
+            return;
+        this.ctx.logger.debug("Audio stream completed; closing duplex streaming session");
         await addon.endStreaming();
     }
     _buildConfigurationParams() {
@@ -338,7 +421,8 @@ class ParakeetDriver {
             // the model's end-of-utterance flag (double-signal).
             this.ctx.job.output(data);
             const segment = lastSegmentOf(data);
-            if (segment?.isEndOfTurn === true && segment.eotConfidence === undefined) {
+            if (segment?.isEndOfTurn === true &&
+                segment.eotConfidence === undefined) {
                 this.ctx.job.output({ type: "endOfTurn", source: "model-eou" });
             }
             return;

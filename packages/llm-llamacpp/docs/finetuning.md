@@ -148,7 +148,7 @@ await model.cancel()
 | `checkpointSaveSteps` | number | No | 0 | Save checkpoint every N steps (0 = only pause) |
 | `chatTemplatePath` | string | No | `""` | Path to chat template (for SFT) |
 | `lrScheduler` | string | No | `"cosine"` | `"constant"`, `"cosine"`, or `"linear"` |
-| `lrMin` | number | No | 0 | Minimum learning rate (for cosine/linear) |
+| `lrMin` | number | No | 0 | Floor the cosine/linear decay approaches; the last step stays just above it |
 | `warmupRatio` | number | No | 0.1 | Warmup ratio (0–1). Requires `warmupRatioSet: true` to take effect. |
 | `warmupRatioSet` | boolean | No | false | When true, warmup steps = `warmupRatio × totalSteps`. |
 | `warmupStepsSet` | boolean | No | false | When true, use `warmupSteps` directly instead of ratio. |

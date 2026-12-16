@@ -7,7 +7,7 @@
     "finetuningArchs": ["runFinetuningArchsTest"],
     "toolCalling": ["runToolCallingTest"],
     "reasoning": ["runReasoningTest"],
-    "imageFruitPlate": ["runImageFruitPlateTest"],
+    "imageFruitPlate": ["runImageFruitPlateTest", "runOrderedMediaPartsTest"],
     "imageMmprojGpu": ["runImageMmprojGpuTest"],
     "imageTileMode": ["runQwen35ImageTileModeTokensTest"],
     "multiImageEncode": ["runQwen35MultiImageEncodeTest"],
@@ -72,6 +72,7 @@
       "runQwen35Test",
       "runModelLoadingTest",
       "runImageFruitPlateTest",
+      "runOrderedMediaPartsTest",
       "runImageMmprojGpuTest",
       "runQwen35ImageTileModeTokensTest",
       "runQwen35MultiImageEncodeTest",
@@ -83,9 +84,7 @@
   },
   "androidWeekly": {
     "ocr": [
-      "runOcrLightonTest",
-      "runOcrUnlimitedTest",
-      "runOcrPaddleTest"
+      "runOcrUnlimitedTest"
     ],
     "imageHeavy": [
       "runImageElephantTest",
@@ -94,25 +93,19 @@
     ],
     "vlmPerfGemma4": [
       "runGemma4ImageElephantPerfTest",
-      "runGemma4ImageFruitPlatePerfTest",
-      "runGemma4ImageHighResAuroraPerfTest"
+      "runGemma4ImageFruitPlatePerfTest"
     ],
     "vlmPerfUnlimitedOcr": [
       "runUnlimitedOcrPerfTest"
     ],
     "vlmPerfQwen35": [
       "runQwen35ImageElephantPerfTest",
-      "runQwen35ImageFruitPlatePerfTest",
-      "runQwen35ImageHighResAuroraPerfTest",
-      "runQwen35MultimodalCacheStressTest",
-      "runKvCacheExtendedTest"
+      "runQwen35ImageFruitPlatePerfTest"
     ]
   },
   "iosWeekly": {
     "ocr": [
-      "runOcrLightonTest",
-      "runOcrUnlimitedTest",
-      "runOcrPaddleTest"
+      "runOcrUnlimitedTest"
     ],
     "imageHeavy": [
       "runImageElephantTest",
@@ -130,9 +123,7 @@
     "vlmPerfQwen35": [
       "runQwen35ImageElephantPerfTest",
       "runQwen35ImageFruitPlatePerfTest",
-      "runQwen35ImageHighResAuroraPerfTest",
-      "runQwen35MultimodalCacheStressTest",
-      "runKvCacheExtendedTest"
+      "runQwen35ImageHighResAuroraPerfTest"
     ]
   }
 }

@@ -1,5 +1,12 @@
 /// <reference types="bare" />
 
+import { socketSessionEndpoint } from '@/endpoint/listener'
+import { registerSessionEndpoint } from '@/runtime/session-endpoint'
+
+// The listener serves requests through request dispatch, so dispatch cannot
+// import it; an entry module registers it once every module has loaded.
+registerSessionEndpoint(socketSessionEndpoint)
+
 export { registerRpcServerProvider } from '@/rpc/provider'
 
 // Public API: the operations, engine lifecycle and explicit plugin assembly, and
@@ -9,6 +16,8 @@ export {
   batchCompletion,
   completion,
   deleteCache,
+  cleanupStorage,
+  calcTokens,
   loadModel,
   downloadAsset,
   heartbeat,
@@ -18,18 +27,10 @@ export {
   bciTranscribe,
   bciTranscribeStream,
   embed,
+  embedBatch,
   finetune,
   translate,
   cancel,
-  ragChunk,
-  ragIngest,
-  ragSaveEmbeddings,
-  ragSearch,
-  ragDeleteEmbeddings,
-  ragReindex,
-  ragListWorkspaces,
-  ragCloseWorkspace,
-  ragDeleteWorkspace,
   createVectorIndex,
   loadVectorIndex,
   type VectorIndex,
@@ -41,6 +42,9 @@ export {
   stopRpcServer,
   discoverRpcServers,
   getSystemResources,
+  getRuntimeCapabilities,
+  getReadiness,
+  watchReadiness,
   assessModelFit,
   loggingStream,
   subscribeServerLogs,
@@ -54,6 +58,8 @@ export {
   audioEdit,
   audioUnderstand,
   classify,
+  estimateDisparity,
+  estimateObjectPose,
   decide,
   rerank,
   video,
@@ -72,14 +78,31 @@ export {
   suspend,
   resume,
   state,
+  mintSessionToken,
+  type SessionTokenOptions,
+  type SessionAccess,
+  getSessionUsage,
+  type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaPadState,
   VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE,
   type FinetuneHandle
 } from '@/api/index'
+
+// A session on a runtime that another process owns.
+export {
+  connectSession,
+  type ConnectSessionOptions,
+  type EndpointSession,
+  type EndpointDuplex,
+  type EndpointRequestOptions
+} from '@/endpoint/client'
 
 // Engine lifecycle and explicit plugin assembly. No plugins are registered by
 // default: an app assembles the engines it needs via `plugins([...])` or the

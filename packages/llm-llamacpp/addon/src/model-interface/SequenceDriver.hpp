@@ -13,9 +13,11 @@
 #include <llama.h>
 
 #include "CacheLedger.hpp"
+#include "CacheSourceSelection.hpp"
 #include "MediaLoadOrder.hpp"
 #include "RenderOverrides.hpp"
 #include "SpeculativeSequence.hpp"
+#include "TokenLogprobs.hpp"
 #include "addon/LlmErrors.hpp"
 
 class LlamaBatch;
@@ -225,7 +227,36 @@ public:
     (void)overrides;
   }
 
+  /// Per-request `top_logprobs` sink, set like `setRenderOverrides`.
+  virtual void setTokenLogprobs(int topK, TokenLogprobsCallback callback) {
+    (void)topK;
+    (void)callback;
+  }
+
   virtual void setCacheReconciliationEnabled(bool enabled) { (void)enabled; }
+
+  /// Whether this driver reconciles every request against its sequence and
+  /// may start one from another conversation's state (`cache::DonorState`),
+  /// with or without a `cacheKey`. Every decoder-only driver does unless the
+  /// load turned it off; encoder-decoder models encode each prompt afresh.
+  [[nodiscard]] virtual bool sharesCacheAcrossKeys() const { return false; }
+
+  /// `cache_share_across_keys` from the load config: false keeps every
+  /// request to its own key's state, on drivers that would share. Set once
+  /// at creation.
+  virtual void setSharesCacheAcrossKeys(bool shares) { (void)shares; }
+
+  /// See `LlmContext::holdsBorrowedState`.
+  [[nodiscard]] virtual bool holdsBorrowedState() const { return false; }
+
+  /// Where `preparePrefill` looks, after tokenizing the prompt, for a state
+  /// kept outside this sequence that serves more of it than the sequence
+  /// does. None (the default) keeps to the sequence's own state.
+  virtual void setCacheSourceProvider(
+      qvac_lib_inference_addon_llama::cache::CacheSourceProvider provider) {
+    (void)provider;
+  }
+
   /// See `LlmContext::setCacheCheckpointPolicy`; the scheduler applies the
   /// model-wide policy to every driver it creates.
   virtual void setCacheCheckpointPolicy(
@@ -279,9 +310,9 @@ public:
     return {};
   }
 
-  /// Appends the driver's newest checkpoint to the cacheKey file being
-  /// written at `path`, after its sequence state
-  /// (`cache::appendCheckpointSection`), so a later process can restore it.
+  /// Appends the driver's checkpoints for the next turn to the cacheKey file
+  /// being written at `path`, after its sequence state
+  /// (`cache::appendCheckpointSection`), so a later process can restore them.
   /// Best effort: a failure leaves the file with the state only. Drivers
   /// without checkpoints write nothing.
   virtual void appendCheckpointsToCacheFile(const std::string& path) const {
@@ -303,10 +334,11 @@ public:
   /// checkpoints ignore it.
   virtual void captureHistoryCheckpoint(llama_pos pos) { (void)pos; }
 
-  /// Notify the driver that the scheduler has finished prefill-decoding
-  /// `prefillTokenCount` tokens up to absolute position `currentPos`.
+  /// Notify the driver that the scheduler has finished prefill-decoding the
+  /// prompt up to absolute position `currentPos`, filling `prefillKvCells`
+  /// KV cells; on M-RoPE media that exceeds the positions it advanced.
   virtual void
-  onPrefillComplete(llama_pos currentPos, size_t prefillTokenCount) = 0;
+  onPrefillComplete(llama_pos currentPos, size_t prefillKvCells) = 0;
 
   /// Reconcile the driver's KV position with the batcher's authoritative
   /// per-request position. Called by the scheduler before every

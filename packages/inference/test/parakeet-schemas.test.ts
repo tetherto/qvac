@@ -3,6 +3,7 @@ import {
   parakeetRuntimeConfigSchema,
   parakeetConfigSchema,
   parakeetLoadConfigSchema,
+  parakeetSpeakerAttributionConfigSchema,
   LEGACY_PARAKEET_ONNX_MODEL_CONFIG_FIELDS
 } from '@/schemas/transcription-config'
 
@@ -13,20 +14,20 @@ test('parakeetRuntimeConfigSchema: accepts empty config', (t) => {
 
 test('parakeetRuntimeConfigSchema: accepts streaming + GPU options', (t) => {
   const result = parakeetRuntimeConfigSchema.parse({
-    useGPU: true,
+    useGpu: true,
     streaming: true,
     streamingChunkMs: 1000,
     streamingHistoryMs: 30000,
     streamingEmitPartials: false,
-    maxThreads: 4,
+    threads: 4,
     seed: 42
   })
-  t.is(result.useGPU, true)
+  t.is(result.useGpu, true)
   t.is(result.streaming, true)
   t.is(result.streamingChunkMs, 1000)
   t.is(result.streamingHistoryMs, 30000)
   t.is(result.streamingEmitPartials, false)
-  t.is(result.maxThreads, 4)
+  t.is(result.threads, 4)
   t.is(result.seed, 42)
 })
 
@@ -64,6 +65,12 @@ test('parakeetLoadConfigSchema: allow-lists every legacy ONNX field', (t) => {
   }
 })
 
+test('parakeetLoadConfigSchema: omission selects the native streaming window', (t) => {
+  t.alike(parakeetLoadConfigSchema.parse({ streaming: true }), { streaming: true })
+  t.is(parakeetLoadConfigSchema.parse({ streamingChunkMs: 30000 }).streamingChunkMs, 30000)
+  t.exception(() => parakeetLoadConfigSchema.parse({ streamingChunkMs: 0 }))
+})
+
 test('parakeetLoadConfigSchema: still rejects truly unknown fields under .strict()', (t) => {
   const result = parakeetLoadConfigSchema.safeParse({
     notAParakeetField: 'anything'
@@ -86,24 +93,22 @@ test('parakeetRuntimeConfigSchema: accepts streaming + AOSC knobs', (t) => {
   t.is(result.streamingSpkCacheLen, 188)
 })
 
-test('parakeetRuntimeConfigSchema: accepts backend loader directories', (t) => {
-  const result = parakeetRuntimeConfigSchema.parse({
-    backendsDir: '/tmp/qvac-backends',
-    openclCacheDir: '/tmp/qvac-opencl-cache'
-  })
-  t.is(result.backendsDir, '/tmp/qvac-backends')
+test('parakeetRuntimeConfigSchema: accepts the OpenCL cache directory', (t) => {
+  const result = parakeetRuntimeConfigSchema.parse({ openclCacheDir: '/tmp/qvac-opencl-cache' })
   t.is(result.openclCacheDir, '/tmp/qvac-opencl-cache')
 })
 
-test('parakeetRuntimeConfigSchema: accepts Indic ids and Nemotron locale aliases', (t) => {
-  for (const language of ['hi', 'ta', 'en-US', 'hi-IN', 'auto', ''] as const) {
+test('parakeetRuntimeConfigSchema: accepts Indic ids, Nemotron locale aliases and the TranscribePsy EU route', (t) => {
+  // `other` selects TranscribePsy-250M-EU's non-English adapters; `en` its
+  // English trunk and `auto` the model's own routing.
+  for (const language of ['hi', 'ta', 'en-US', 'hi-IN', 'auto', 'other', ''] as const) {
     const result = parakeetRuntimeConfigSchema.parse({ language })
     t.is(result.language, language)
   }
 })
 
 test('parakeetRuntimeConfigSchema: rejects invalid language values', (t) => {
-  for (const language of ['english', 'en_US', 'en-US-extra', 'auto-US']) {
+  for (const language of ['english', 'en_US', 'en-US-extra', 'auto-US', 'others', 'other-EU']) {
     t.exception(() => parakeetRuntimeConfigSchema.parse({ language }), language)
   }
 })
@@ -154,4 +159,111 @@ test('parakeetRuntimeConfigSchema: accepts the long-form window and context fram
     'frames are whole encoder frames'
   )
   t.ok(parakeetLoadConfigSchema.safeParse({ longFormWindowFrames: 375 }).success)
+})
+
+test('parakeetRuntimeConfigSchema: accepts the energy-VAD tuning controls', (t) => {
+  const config = {
+    streaming: true,
+    streamingEnergyVad: true,
+    streamingEnergyVadThresholdDb: -40,
+    streamingEnergyVadWindowMs: 50,
+    streamingEnergyVadHangoverMs: 300
+  }
+  t.alike(parakeetRuntimeConfigSchema.parse(config), config)
+  t.ok(parakeetLoadConfigSchema.safeParse(config).success)
+
+  // The threshold is a dBFS level, so it takes fractions; the window is a
+  // positive whole number of ms and the hangover a non-negative one.
+  t.is(
+    parakeetRuntimeConfigSchema.parse({ streamingEnergyVadThresholdDb: -27.5 })
+      .streamingEnergyVadThresholdDb,
+    -27.5
+  )
+  t.is(
+    parakeetRuntimeConfigSchema.parse({ streamingEnergyVadHangoverMs: 0 })
+      .streamingEnergyVadHangoverMs,
+    0
+  )
+  for (const invalid of [
+    { streamingEnergyVadWindowMs: 0 },
+    { streamingEnergyVadWindowMs: 12.5 },
+    { streamingEnergyVadHangoverMs: -1 },
+    { streamingEnergyVadHangoverMs: 0.5 }
+  ]) {
+    t.exception(() => parakeetRuntimeConfigSchema.parse(invalid), JSON.stringify(invalid))
+  }
+})
+
+test('parakeetRuntimeConfigSchema: accepts prewarm and the length of its pass', (t) => {
+  const config = { prewarm: true, prewarmAudioSeconds: 2.5 }
+  t.alike(parakeetRuntimeConfigSchema.parse(config), config)
+  t.ok(parakeetLoadConfigSchema.safeParse(config).success)
+  // The addon refuses a prewarm pass of no audio, so the schema does too.
+  for (const seconds of [0, -1]) {
+    t.exception(
+      () => parakeetRuntimeConfigSchema.parse({ prewarmAudioSeconds: seconds }),
+      `prewarmAudioSeconds ${seconds}`
+    )
+  }
+})
+
+test('parakeetRuntimeConfigSchema: accepts the native backend selector', (t) => {
+  for (const backend of ['auto', 'cpu', 'cuda', 'vulkan', 'opencl', 'metal', 'CUDA0', 'MTL0']) {
+    t.is(parakeetRuntimeConfigSchema.parse({ backend }).backend, backend)
+  }
+  t.exception(() => parakeetRuntimeConfigSchema.parse({ backend: 1 }), 'a non-string selector')
+  t.ok(
+    parakeetLoadConfigSchema.safeParse({ useGpu: false, backend: 'cuda' }).success,
+    'the strict load schema accepts the selector'
+  )
+})
+
+test('parakeetSpeakerAttributionConfigSchema: mirrors the addon vocabulary', (t) => {
+  const full = {
+    modelSrc: 'sortformer-4spk-v1.q8_0.gguf',
+    mergeSameSpeaker: false,
+    minSegmentMs: 0,
+    padSegmentMs: 250
+  }
+  t.alike(parakeetSpeakerAttributionConfigSchema.parse(full), full)
+  t.alike(
+    parakeetSpeakerAttributionConfigSchema.parse({ modelSrc: { src: 'pear://x/nemotron.gguf' } }),
+    { modelSrc: { src: 'pear://x/nemotron.gguf' } },
+    'a structured model source is accepted'
+  )
+  t.exception(() => parakeetSpeakerAttributionConfigSchema.parse({}), 'modelSrc is required')
+  t.exception(
+    () => parakeetSpeakerAttributionConfigSchema.parse({ modelSrc: 'd.gguf', minSegmentMs: -1 }),
+    'durations are non-negative'
+  )
+  t.exception(
+    () => parakeetSpeakerAttributionConfigSchema.parse({ modelSrc: 'd.gguf', padSegmentMs: 1.5 }),
+    'durations are integers'
+  )
+  t.exception(
+    () =>
+      parakeetSpeakerAttributionConfigSchema.parse({ modelSrc: 'd.gguf', padSegmentMs: 2 ** 31 }),
+    'durations fit the native integer'
+  )
+  t.exception(
+    () => parakeetSpeakerAttributionConfigSchema.parse({ modelPath: '/d.gguf' }),
+    'the addon-side modelPath is not the SDK vocabulary'
+  )
+})
+
+test('parakeetLoadConfigSchema: speakerAttribution is a batch-only load', (t) => {
+  const speakerAttribution = { modelSrc: 'nemotron-3-diarization.q8_0.gguf' }
+  const accepted = parakeetLoadConfigSchema.safeParse({ backend: 'cpu', speakerAttribution })
+  t.ok(accepted.success, 'an attributed batch load parses')
+  if (accepted.success) t.alike(accepted.data.speakerAttribution, speakerAttribution)
+
+  const rejected = parakeetLoadConfigSchema.safeParse({ streaming: true, speakerAttribution })
+  t.absent(rejected.success, 'streaming and speakerAttribution are refused together')
+  if (!rejected.success) {
+    t.alike(rejected.error.issues[0]?.path, ['speakerAttribution'])
+  }
+  t.ok(
+    parakeetConfigSchema.partial().safeParse({ streaming: true, speakerAttribution }).success,
+    'the public schema stays refinement-free so device defaults can still take .partial()'
+  )
 })

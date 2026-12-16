@@ -6,6 +6,7 @@ const fs = require('bare-fs')
 const { loadDecoder, runDecoder } = require('../helpers/ffmpeg-decoder-helper')
 const { isMobile, getAssetPath } = require('./utils')
 const { FFmpegDecoder } = require('../..')
+const { ERR_CODES } = require('../../utils/error.js')
 
 function sampleMp3() {
   return isMobile
@@ -226,6 +227,128 @@ test('FFmpegDecoder - streaming response does not retain PCM chunks', async (t) 
   }
 })
 
+// bare-ffmpeg handles have no GC finalizer, so every handle a run creates must be destroyed.
+async function trackFFmpegHandles(fn) {
+  const ffmpeg = require('bare-ffmpeg')
+  const counts = {
+    framesCreated: 0,
+    Frame: 0,
+    IOContext: 0,
+    InputFormatContext: 0,
+    Resampler: 0,
+    Packet: 0,
+    CodecContext: 0
+  }
+  const restore = []
+  for (const name of Object.keys(counts).filter((key) => key !== 'framesCreated')) {
+    const original = ffmpeg[name].prototype.destroy
+    ffmpeg[name].prototype.destroy = function (...args) {
+      counts[name]++
+      return original.apply(this, args)
+    }
+    restore.push(() => {
+      ffmpeg[name].prototype.destroy = original
+    })
+  }
+  const OriginalFrame = ffmpeg.Frame
+  ffmpeg.Frame = class extends OriginalFrame {
+    constructor(...args) {
+      super(...args)
+      counts.framesCreated++
+    }
+  }
+  restore.push(() => {
+    ffmpeg.Frame = OriginalFrame
+  })
+
+  try {
+    await fn()
+  } finally {
+    for (const undo of restore) undo()
+  }
+  return counts
+}
+
+function assertDecodeHandlesReleased(t, counts, label) {
+  t.is(counts.InputFormatContext, 1, `${label}: format context destroyed`)
+  t.ok(counts.IOContext >= 1, `${label}: IO context (which pins the input buffer) destroyed`)
+  t.is(counts.CodecContext, 1, `${label}: codec context destroyed`)
+  t.is(counts.Resampler, 1, `${label}: resampler destroyed`)
+  t.is(counts.Packet, 1, `${label}: packet destroyed`)
+  t.ok(counts.framesCreated > 1, `${label}: decoding created frames`)
+  t.is(counts.Frame, counts.framesCreated, `${label}: every created frame destroyed`)
+}
+
+test('FFmpegDecoder - destroys native FFmpeg objects after a completed run', async (t) => {
+  const counts = await trackFFmpegHandles(async () => {
+    const decoder = await loadDecoder()
+    try {
+      await decoder.run(fs.createReadStream(sampleMp3())).await()
+    } finally {
+      await decoder.unload()
+    }
+  })
+  assertDecodeHandlesReleased(t, counts, 'completed run')
+})
+
+test('FFmpegDecoder - destroys native FFmpeg objects when decoding fails midway', async (t) => {
+  const counts = await trackFFmpegHandles(async () => {
+    const decoder = await loadDecoder({ maxDecodedBytes: 1024 })
+    try {
+      const response = decoder.run(fs.createReadStream(sampleMp3()), { retainOutput: false })
+      response.onError(() => {})
+      await t.exception(() => response.await(), /Decoded audio exceeds the configured byte limit/)
+    } finally {
+      await decoder.unload()
+    }
+  })
+  assertDecodeHandlesReleased(t, counts, 'failed run')
+})
+
+test(
+  'FFmpegDecoder - destroys native FFmpeg objects when cancelled while waiting for a consumer',
+  { timeout: 10000 },
+  async (t) => {
+    const counts = await trackFFmpegHandles(async () => {
+      const decoder = await loadDecoder()
+      let firstChunk
+      const firstChunkReceived = new Promise((resolve) => {
+        firstChunk = resolve
+      })
+      try {
+        const response = decoder.run(fs.createReadStream(sampleMp3()), {
+          retainOutput: false,
+          waitForConsumer: () => new Promise(() => {})
+        })
+        response.onError(() => {})
+        response.onUpdate(firstChunk)
+        await firstChunkReceived
+        await response.cancel()
+        await t.exception(() => response.await(), /JOB_CANCELLED/)
+      } finally {
+        await decoder.unload()
+      }
+    })
+    assertDecodeHandlesReleased(t, counts, 'cancelled run')
+  }
+)
+
+test('FFmpegDecoder - destroys format and IO contexts when stream setup fails', async (t) => {
+  const counts = await trackFFmpegHandles(async () => {
+    const decoder = await loadDecoder({ streamIndex: 99 })
+    try {
+      const response = decoder.run(fs.createReadStream(sampleMp3()))
+      response.onError(() => {})
+      await t.exception(() => response.await(), /STREAM_INDEX_OUT_OF_BOUNDS|stream index/i)
+    } finally {
+      await decoder.unload()
+    }
+  })
+  t.is(counts.InputFormatContext, 1, 'format context destroyed')
+  t.ok(counts.IOContext >= 1, 'IO context destroyed')
+  t.is(counts.framesCreated, 0, 'no frames were created')
+})
+
 test('FFmpegDecoder - releases a completed retained response', async (t) => {
   const decoder = await loadDecoder()
   try {
@@ -318,6 +441,98 @@ test('FFmpegDecoder - decodes multiple audio formats', async (t) => {
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 })
+
+function fixture(name) {
+  return path.join(__dirname, '../fixtures', name)
+}
+
+async function decodeFile(filePath, config = {}) {
+  const decoder = new FFmpegDecoder({
+    config: { audioFormat: 's16le', sampleRate: 16000, ...config }
+  })
+  await decoder.load()
+  try {
+    const response = decoder.run(fs.createReadStream(filePath), { retainOutput: false })
+    let bytes = 0
+    response.onUpdate(({ outputArray }) => {
+      bytes += outputArray.length
+    })
+    await response.await()
+    return { bytes, codecName: response.stats.codecName }
+  } finally {
+    await decoder.unload()
+  }
+}
+
+// Each fixture is 2 s of example/sample.mp3 in a container with a second stream.
+const TWO_SECONDS_S16LE = 2 * 16000 * 2
+
+test('FFmpegDecoder - decodes the audio of files with cover art', { skip: isMobile }, async (t) => {
+  for (const [name, codec] of [
+    ['cover-art.mp3', 'mp3'],
+    ['cover-art.m4a', 'aac']
+  ]) {
+    const { bytes, codecName } = await decodeFile(fixture(name))
+    t.is(codecName, codec, `${name} decodes its ${codec} stream`)
+    t.ok(bytes > TWO_SECONDS_S16LE * 0.75, `${name} yields its audio (${bytes} bytes)`)
+  }
+})
+
+test('FFmpegDecoder - decodes the audio track of a video', { skip: isMobile }, async (t) => {
+  for (const [name, codec] of [
+    ['video.mp4', 'aac'],
+    ['video.webm', 'opus']
+  ]) {
+    const { bytes, codecName } = await decodeFile(fixture(name))
+    t.is(codecName, codec, `${name} decodes its audio track, not stream 0`)
+    t.ok(bytes > TWO_SECONDS_S16LE * 0.75, `${name} yields its audio (${bytes} bytes)`)
+  }
+})
+
+test(
+  'FFmpegDecoder - an explicit streamIndex is decoded as given',
+  { skip: isMobile },
+  async (t) => {
+    // Stream 0 of video.mp4 is the video track. Unset, the audio track is chosen;
+    // set, stream 0 is decoded and fails instead of being swapped for the audio.
+    await t.exception(
+      decodeFile(fixture('video.mp4'), { streamIndex: 0 }),
+      'streamIndex 0 decodes the video track'
+    )
+  }
+)
+
+test('FFmpegDecoder - config.streamIndex wins over the top-level fallback, including 0', (t) => {
+  t.is(new FFmpegDecoder({ config: { streamIndex: 0 }, streamIndex: 1 }).config.streamIndex, 0)
+  t.is(new FFmpegDecoder({ config: {}, streamIndex: 1 }).config.streamIndex, 1)
+  t.is(new FFmpegDecoder().config.streamIndex, undefined, 'unset picks the best audio stream')
+})
+
+test('FFmpegDecoder - rejects input without an audio stream', { skip: isMobile }, async (t) => {
+  try {
+    await decodeFile(fixture('video-only.webm'))
+    t.fail('a video without audio should not decode')
+  } catch (error) {
+    t.is(error.code, ERR_CODES.NO_AUDIO_STREAM, 'fails with NO_AUDIO_STREAM')
+  }
+})
+
+test(
+  'FFmpegDecoder - a negative explicit streamIndex is out of bounds, not a missing stream',
+  { skip: isMobile },
+  async (t) => {
+    try {
+      await decodeFile(path.join(__dirname, '../../example/sample.wav'), { streamIndex: -1 })
+      t.fail('streamIndex -1 should not decode')
+    } catch (error) {
+      t.is(
+        error.code,
+        ERR_CODES.STREAM_INDEX_OUT_OF_BOUNDS,
+        'fails with STREAM_INDEX_OUT_OF_BOUNDS'
+      )
+    }
+  }
+)
 
 // Skip this test on mobile as it creates temp files in __dirname which may not be writable
 test('FFmpegDecoder - handles corrupted file', { skip: isMobile }, async (t) => {

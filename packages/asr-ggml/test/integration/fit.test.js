@@ -3,15 +3,24 @@
 const fs = require('bare-fs')
 const path = require('bare-path')
 const process = require('bare-process')
+const os = require('bare-os')
 const test = require('brittle')
 
 const ASRGgml = require('../../index.js')
-const { ensureWhisperModel, ensureVADModel, getTestPaths, getBackendsDir } = require('./helpers.js')
+const {
+  ensureWhisperModel,
+  ensureVADModel,
+  getTestPaths,
+  getBackendsDir,
+  isMobile
+} = require('./helpers.js')
 
 const TEST_TIMEOUT_MS = 900000
 const { modelPath, vadModelPath } = getTestPaths()
 const backendsDir = getBackendsDir()
 
+// The description fixtures ship with the repository, not in the mobile test
+// bundle, so the cases that read them run on desktop only.
 const FIXTURES_DIR = path.join(__dirname, '..', 'fixtures')
 const MODEL_DESCRIPTION_PATH = path.join(FIXTURES_DIR, 'ggml-tiny.fit.gguf')
 const VAD_DESCRIPTION_PATH = path.join(FIXTURES_DIR, 'ggml-silero-v5.1.2.fit.gguf')
@@ -20,6 +29,31 @@ const isVerdict = (fit) => fit.status === 'fits' || fit.status === 'does-not-fit
 const totalUsed = (fit) => fit.devices.reduce((sum, row) => sum + row.usedBytes, 0)
 
 const APPLE_PLATFORMS = ['darwin', 'ios']
+
+test(
+  'a Whisper Core ML encoder sidecar returns an unsized fit result',
+  { skip: isMobile || !APPLE_PLATFORMS.includes(process.platform), timeout: TEST_TIMEOUT_MS },
+  async (t) => {
+    const directory = fs.mkdtempSync(path.join(global.testDir || os.tmpdir(), 'asr-fit-coreml-'))
+    const stagedModel = path.join(directory, 'tiny.fit.gguf')
+    try {
+      fs.copyFileSync(MODEL_DESCRIPTION_PATH, stagedModel)
+      const request = { engine: 'whisper', modelPath: stagedModel, backendsDir }
+      const plain = await ASRGgml.assessFit(request)
+      t.ok(isVerdict(plain), 'the ggml model can be projected without a sidecar')
+
+      fs.mkdirSync(path.join(directory, 'tiny-encoder.mlmodelc'))
+      const coreml = await ASRGgml.assessFit(request)
+      t.is(coreml.status, 'unknown')
+      t.is(coreml.reason, 'coreml-memory-estimate-unavailable')
+      t.alike(coreml.devices, [])
+      t.alike(coreml.stats, {})
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  }
+)
+
 const QUANTIZATION_SUFFIX = /[.-](?:f16|f32|bf16|q[0-9]_[0-9k]|mxfp4|nvfp4)$/
 // The smallest diarizer capacity's weights; a charged bundle costs more.
 const SMALLEST_DIARIZER_BYTES = 190 * 1024 * 1024
@@ -99,7 +133,7 @@ test('a VAD model is added to the projection', { timeout: TEST_TIMEOUT_MS }, asy
 
 test(
   'the registry descriptions project like the model and VAD model they describe',
-  { timeout: TEST_TIMEOUT_MS },
+  { skip: isMobile, timeout: TEST_TIMEOUT_MS },
   async (t) => {
     await ensureWhisperModel(modelPath)
     const vad = await ensureVADModel(vadModelPath)

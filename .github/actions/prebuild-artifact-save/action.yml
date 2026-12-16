@@ -5,7 +5,7 @@ description: >
   prebuilds-cache-pr-<num>-<hash>. A later no-native-change push
   (prebuild-artifact-reuse) finds the marker and reuses THIS run's `prebuilds`
   artifact instead of rebuilding. Replaces actions/cache/save (which can't write
-  on pull_request_target). Single source of truth — do NOT inline per workflow.
+  from a base-branch PR build). Single source of truth — do NOT inline per workflow.
 
 inputs:
   native-hash:
@@ -31,7 +31,8 @@ runs:
     # so inherit the same repo/org default here — the two then always expire in
     # lockstep and can never drift.
     - name: Upload reuse marker (named with PR number + native hash)
-      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # 7.0.0
+      uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
       with:
+        if-no-files-found: warn
         name: prebuilds-cache-pr-${{ inputs.pr-number }}-${{ inputs.native-hash }}
         path: reuse-marker
