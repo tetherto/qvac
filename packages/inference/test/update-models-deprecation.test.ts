@@ -160,6 +160,33 @@ test('a same-named file in another directory does not take over a tagged name', 
   t.alike(names, [baseName, instName], 'both published names survive the deprecation')
 })
 
+test('a new revision takes over its name while its deprecated sibling stays', (t) => {
+  const pair = [variant('inst'), variant('base')]
+  const [instName, baseName] = nameCatalogModels(pair).map((m) => m.name)
+  const deprecatedInst = variant('inst', { deprecated: true })
+  const deprecatedBase = variant('base', { deprecated: true })
+  const newInst = variant('inst', { registryPath: 'org/sd/resolve/rev2/sd-inst-Q4_0.gguf' })
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedInst, deprecatedBase, newInst],
+    [newInst],
+    [
+      { name: instName!, registryPath: deprecatedInst.registryPath },
+      { name: baseName!, registryPath: deprecatedBase.registryPath }
+    ]
+  )
+  const named = nameCatalogModels([newInst, ...kept]).map((m) => [m.name, m.registryPath])
+
+  t.alike(
+    named,
+    [
+      [instName, newInst.registryPath],
+      [baseName, deprecatedBase.registryPath]
+    ],
+    'the new revision takes the tagged name and the sibling keeps its own'
+  )
+})
+
 test('each revision of a deprecated sharded model groups its own shards', (t) => {
   const rows = [
     deprecatedShard('rev1', 1),

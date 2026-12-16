@@ -106,6 +106,16 @@ function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } 
   })
 }
 
+export function shareCatalogName(a: ProcessedModel, b: ProcessedModel): boolean {
+  const { name } = baseNameOf(a)
+  return (
+    a.modelId === b.modelId &&
+    baseNameOf(b).name === name &&
+    addDistinguishingTags(name, a.quantization, a.tags, [b.tags]) === name &&
+    addDistinguishingTags(name, b.quantization, b.tags, [a.tags]) === name
+  )
+}
+
 function groupSharers(
   bases: readonly { model: ProcessedModel; name: string }[]
 ): Map<string, ProcessedModel[]> {
