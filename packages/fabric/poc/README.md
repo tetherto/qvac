@@ -12,9 +12,9 @@ and the browser compatibility gates.
 QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
-based on `temp-12429` at `a122d9fec512c194f119d9220daa8c9c1d7d20fb`.
+based on `temp-12429` at `09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `a29c101e38a0e6277eb7df556c59e360500aec4e` and archive SHA512.
+commit `13f68e22284e001494751a4f7ab0e47ca4e4f7f4` and archive SHA512.
 The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
