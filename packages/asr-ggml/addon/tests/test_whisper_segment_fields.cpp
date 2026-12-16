@@ -4,6 +4,7 @@
 // need ggml-tiny.bin (see test_whisper_lifecycle.cpp) and jfk.wav.
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -131,4 +132,31 @@ TEST_F(WhisperSegmentFieldsTest, TdrzReportsSpeakerTurnPerSegment) {
   for (const auto& segment : segments) {
     EXPECT_TRUE(segment.speakerTurnNext.has_value());
   }
+}
+
+TEST_F(WhisperSegmentFieldsTest, TranscribesJfkThroughSegmentCallback) {
+  WhisperModel model(config_);
+  model.load();
+  std::vector<std::string> streamed;
+  model.setOnSegmentCallback([&streamed](const Transcript& segment) {
+    streamed.push_back(segment.text);
+  });
+  model.addTranscription(Transcript("added before run"));
+
+  model.process(audio_);
+  const auto output = model.takeOutput();
+
+  ASSERT_FALSE(streamed.empty()) << "segment callback never fired";
+  ASSERT_EQ(output.size(), streamed.size() + 1);
+  EXPECT_EQ(output.front().text, "added before run");
+  std::string text;
+  for (size_t i = 1; i < output.size(); ++i) {
+    EXPECT_EQ(output[i].text, streamed[i - 1]);
+    text += output[i].text;
+  }
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  EXPECT_NE(text.find("ask not"), std::string::npos) << text;
+  EXPECT_NE(text.find("country"), std::string::npos) << text;
 }

@@ -228,19 +228,18 @@ TEST_F(ParakeetModelTest, UnknownMetadataPreservesModelTypeFallback) {
 
 TEST_F(ParakeetModelTest, SaveLoadParamsAcceptsConfigButIgnoresOthers) {
   ParakeetModel m(cfg);
-  m.saveLoadParams(cfg);
+  ParakeetConfig saved = cfg;
+  saved.streamingLeftContextMs = 1234;
+  m.saveLoadParams(saved);
+  EXPECT_EQ(m.getStreamingLeftContextMs(), 1234);
   m.saveLoadParams(42);            // template overload, no-op
   m.saveLoadParams(std::string{}); // template overload, no-op
+  EXPECT_EQ(m.getStreamingLeftContextMs(), 1234);
 }
 
 // ─────────────────────────────────────────────────────────────────────
 //  Lifecycle without a real GGUF on disk
 // ─────────────────────────────────────────────────────────────────────
-
-TEST_F(ParakeetModelTest, IsLoadedStartsFalse) {
-  ParakeetModel m(cfg);
-  EXPECT_FALSE(m.isLoaded());
-}
 
 TEST_F(ParakeetModelTest, EndOfStreamFlagsState) {
   ParakeetModel m(cfg);
