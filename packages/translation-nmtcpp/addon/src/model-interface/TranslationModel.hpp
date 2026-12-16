@@ -99,13 +99,31 @@ public:
 
   void cancel() const override;
 
+  /// Sentence boundaries that splitIntoSentences uses, from the most to the
+  /// least certain. Each level also uses the boundaries of the levels before.
+  enum class SentenceBoundaries {
+    /// A terminator followed by whitespace and a word that does not start in
+    /// lower case.
+    kStrong,
+    /// Also a terminator before a word that starts in lower case.
+    kBeforeLowercase,
+    /// Also a period separated by a space from an abbreviation: the
+    /// preprocessing turns both "Mt. Everest" and "etc. Then" into "Mt ."
+    /// and "etc .".
+    kAll,
+  };
+
   /**
-   * Splits text into sentences after '.', '!', '?' or the danda (U+0964)
-   * when followed by whitespace. Closing quotes and brackets after the
-   * sentence end stay with the sentence. Each sentence keeps its punctuation
-   * and has surrounding whitespace trimmed; empty pieces are dropped.
+   * Splits text into sentences after '.', '!', '?', the danda (U+0964) or
+   * another sentence terminator, when followed by whitespace. Consecutive
+   * terminators and the closing quotes and brackets after them stay with the
+   * sentence. A '.' attached to an abbreviation or an initial is never a
+   * boundary. Each sentence keeps its punctuation and has surrounding
+   * whitespace trimmed; empty pieces are dropped.
    */
-  static std::vector<std::string> splitIntoSentences(const std::string& text);
+  static std::vector<std::string> splitIntoSentences(
+      const std::string& text,
+      SentenceBoundaries boundaries = SentenceBoundaries::kStrong);
 
 #ifdef QVAC_TRANSLATION_NMTCPP_TESTING
   [[nodiscard]] const NmtMainGpu& mainGpuForTesting() const { return mainGpu_; }

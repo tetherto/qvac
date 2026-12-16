@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are joined. Before, greedy decoding returned an empty string and beam search
   returned a translation with sentences dropped, both reported as success.
   Inputs that fit in one pass are translated exactly as before.
+  Consecutive terminators (`? !`) and closing quotes, including straight
+  single quotes, stay with their sentence. A `.`, `!` or `?` before a word
+  that starts in lower case, and then a period separated by a space from an
+  abbreviation (the IndicTrans2 preprocessing writes `Mt. Everest` as
+  `Mt . Everest`), are used as boundaries only when a piece is too long
+  without them.
 - Inputs longer than the encoder context are no longer cut into token chunks
   that skipped one token at each boundary and lost the language tags.
 - A failed translation pass now throws instead of returning an empty string,

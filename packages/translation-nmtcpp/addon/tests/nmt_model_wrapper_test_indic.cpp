@@ -518,6 +518,12 @@ std::string joinSentences(size_t count) {
   return text;
 }
 
+std::string startInLowerCase(std::string sentence) {
+  sentence[0] =
+      static_cast<char>(std::tolower(static_cast<unsigned char>(sentence[0])));
+  return sentence;
+}
+
 std::string translate(TranslationModel& wrapper, const std::string& text) {
   return std::any_cast<std::string>(
       wrapper.process(std::string("eng_Latn hin_Deva ") + text));
@@ -628,6 +634,121 @@ TEST(NmtIndicLongInput, SplitIntoSentencesKeepsClosingQuotes) {
   EXPECT_EQ(
       TranslationModel::splitIntoSentences("He ran . \" Stop ! \" She left ."),
       (Sentences{"He ran .", "\" Stop ! \"", "She left ."}));
+  // The preprocessed form of: She said 'Stop.' He ran.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("She said ' Stop . ' He ran ."),
+      (Sentences{"She said ' Stop . '", "He ran ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("She said 'Stop.' He ran."),
+      (Sentences{"She said 'Stop.'", "He ran."}));
+  // The preprocessing pads every single quote but one that starts the text:
+  // 'Hello,' she said. 'Go.' He ran.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "'Hello , ' she said . ' Go . ' He ran ."),
+      (Sentences{"'Hello , ' she said .", "' Go . '", "He ran ."}));
+  // A plural possessive is not a quote, but a closing quote before a
+  // lower-case word is: The boys' dog barked. 'Quiet!' I said. / He said
+  // 'yes' and left. 'Go!' she said.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "The boys ' dog barked . ' Quiet ! ' I said ."),
+      (Sentences{"The boys ' dog barked .", "' Quiet ! '", "I said ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "He said ' yes ' and left . ' Go ! ' she said ."),
+      (Sentences{"He said ' yes ' and left .", "' Go ! ' she said ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "The boys' dog barked. 'Quiet!' I said."),
+      (Sentences{"The boys' dog barked.", "'Quiet!'", "I said."}));
+  // Apostrophes, preprocessed as in: I don't know. It's fine. 'Go!' she said.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "I don 't know . It 's fine . ' Go ! ' she said ."),
+      (Sentences{"I don 't know .", "It 's fine .", "' Go ! ' she said ."}));
+}
+
+// The preprocessing pads each terminator, so consecutive ones are separate
+// tokens. They end one sentence together.
+TEST(NmtIndicLongInput, SplitIntoSentencesKeepsTerminatorsTogether) {
+  using Sentences = std::vector<std::string>;
+  // The preprocessed forms of: What?! Then he left. / Wait... Then he left.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("What ? ! Then he left ."),
+      (Sentences{"What ? !", "Then he left ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("Wait ... Then he left ."),
+      (Sentences{"Wait ...", "Then he left ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("Really ? ! \" Yes . \" He left ."),
+      (Sentences{"Really ? !", "\" Yes . \"", "He left ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("She asked \" Why ? ! \" He left ."),
+      (Sentences{"She asked \" Why ? ! \"", "He left ."}));
+}
+
+// The preprocessing keeps some abbreviations whole ("Dr. Rao") and pads the
+// period of others, both before a name ("Mt . Everest") and at a sentence
+// end ("etc . Then"). A spaced period after an abbreviation is the least
+// certain boundary: the text is split there only when a piece is too long
+// without it.
+TEST(NmtIndicLongInput, SplitIntoSentencesSpacedAbbreviation) {
+  using Sentences = std::vector<std::string>;
+  using Boundaries = TranslationModel::SentenceBoundaries;
+  // The preprocessed form of: Mt. Everest is tall. We bought apples, etc.
+  // Then we left.
+  const std::string text = "Mt . Everest is tall . We bought apples , etc . "
+                           "Then we left .";
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text),
+      (Sentences{
+          "Mt . Everest is tall .",
+          "We bought apples , etc . Then we left ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kBeforeLowercase),
+      (Sentences{
+          "Mt . Everest is tall .",
+          "We bought apples , etc . Then we left ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kAll),
+      (Sentences{
+          "Mt .",
+          "Everest is tall .",
+          "We bought apples , etc .",
+          "Then we left ."}));
+  // An abbreviation attached to its period is never a boundary.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Dr. Rao met Mr. Singh .", Boundaries::kAll),
+      (Sentences{"Dr. Rao met Mr. Singh ."}));
+  // A spaced single letter is a word, not an initial: the period ends it.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences("I chose plan B . Then I left ."),
+      (Sentences{"I chose plan B .", "Then I left ."}));
+}
+
+// A terminator before a lower-case word is a boundary only when a piece is
+// too long without it. The preprocessing leaves such a period attached to its
+// word.
+TEST(NmtIndicLongInput, SplitIntoSentencesBeforeLowercase) {
+  using Sentences = std::vector<std::string>;
+  // The preprocessed form of: first sentence ends here. another sentence
+  // follows! e.g. this one
+  const std::string text =
+      "first sentence ends here. another sentence follows ! e.g. this one";
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text),
+      (Sentences{
+          "first sentence ends here. another sentence follows ! e.g. this "
+          "one"}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          text, TranslationModel::SentenceBoundaries::kBeforeLowercase),
+      (Sentences{
+          "first sentence ends here.",
+          "another sentence follows !",
+          "e.g. this one"}));
 }
 
 class NmtIndicLongInputDecoding : public ::testing::TestWithParam<int64_t> {};
@@ -644,6 +765,48 @@ TEST_P(NmtIndicLongInputDecoding, InputOverEncoderContextKeepsEverySentence) {
   auto wrapper = loadModel(GetParam());
   const std::string output = translate(*wrapper, joinSentences(12));
   EXPECT_EQ(countDanda(output), 12) << output;
+}
+
+// Sentences that start in lower case: the first split finds no boundary, so
+// the wrapper splits again before lower-case words. The sentence that starts
+// with "Dr." is left out: "dr." would be a boundary.
+TEST_P(NmtIndicLongInputDecoding, LowercaseSentencesKeepEverySentence) {
+  auto wrapper = loadModel(GetParam());
+  std::string text = kSentences[0];
+  for (size_t i = 2; i < kSentences.size(); ++i) {
+    text += " " + startInLowerCase(kSentences[i]);
+  }
+  ASSERT_EQ(TranslationModel::splitIntoSentences(text).size(), 1U);
+  const std::string output = translate(*wrapper, text);
+  EXPECT_EQ(countDanda(output), static_cast<int>(kSentences.size()) - 1)
+      << output;
+}
+
+// The first split finds a boundary, but the piece after it is still longer
+// than the encoder context: that piece is split again before its lower-case
+// words.
+TEST_P(
+    NmtIndicLongInputDecoding, LowercaseSentencesInOnePieceKeepEverySentence) {
+  auto wrapper = loadModel(GetParam());
+  nmt_context* ctx = wrapper->nmtContextForTesting();
+  // Twenty sentences, all but the first in lower case.
+  std::string piece = kSentences[2];
+  for (int round = 0; round < 2; ++round) {
+    for (size_t i = round == 0 ? 3 : 2; i < kSentences.size(); ++i) {
+      piece += " " + startInLowerCase(kSentences[i]);
+    }
+  }
+  const std::string text = kSentences[0] + " " + piece;
+  ASSERT_EQ(
+      TranslationModel::splitIntoSentences(text),
+      (std::vector<std::string>{kSentences[0], piece}));
+  nmtResetState(ctx);
+  ASSERT_EQ(
+      nmt_full(ctx, ("eng_Latn hin_Deva " + piece).c_str()),
+      kNmtErrInputTooLong);
+
+  const std::string output = translate(*wrapper, text);
+  EXPECT_EQ(countDanda(output), 21) << output;
 }
 
 // Input that fits the encoder context but whose translation does not fit the

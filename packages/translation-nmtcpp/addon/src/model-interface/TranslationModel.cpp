@@ -1,12 +1,14 @@
 #include "TranslationModel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <climits>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -533,30 +535,48 @@ std::string TranslationModel::processString(const std::string& text) {
     }
   }
 
-  const std::vector<std::string> sentences = splitIntoSentences(body);
-  if (sentences.size() <= 1) {
-    throw std::runtime_error(
-        "Input is too long to translate in one pass and has no sentence "
-        "boundary to split at");
-  }
-
-  QLOG(
-      qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-      "[PROCESS] Input too long for one pass, translating " +
-          std::to_string(sentences.size()) + " sentences separately");
-
   std::string joined;
-  for (const std::string& sentence : sentences) {
-    std::string piece;
-    if (!translateOnce(prefix + sentence, piece)) {
-      throw std::runtime_error(
-          "A sentence is too long to translate in one pass");
-    }
+  auto append = [&joined](const std::string& piece) {
     if (!joined.empty() && !piece.empty()) {
       joined += ' ';
     }
     joined += piece;
-  }
+  };
+  // Splits text that is too long for one pass at the most certain boundaries
+  // that give more than one piece, from level `first` on. A piece still too
+  // long is split again at the less certain boundaries.
+  static constexpr std::array kLevels = {
+      SentenceBoundaries::kStrong,
+      SentenceBoundaries::kBeforeLowercase,
+      SentenceBoundaries::kAll};
+  std::function<void(const std::string&, size_t)> translateInPieces =
+      [&](const std::string& text, size_t first) {
+        for (size_t level = first; level < kLevels.size(); ++level) {
+          const std::vector<std::string> pieces =
+              splitIntoSentences(text, kLevels[level]);
+          if (pieces.size() <= 1) {
+            continue;
+          }
+          QLOG(
+              qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+              "[PROCESS] Too long for one pass, translating " +
+                  std::to_string(pieces.size()) + " pieces separately");
+          for (const std::string& piece : pieces) {
+            std::string output;
+            if (translateOnce(prefix + piece, output)) {
+              append(output);
+            } else {
+              translateInPieces(piece, level + 1);
+            }
+          }
+          return;
+        }
+        throw std::runtime_error(
+            first == 0 ? "Input is too long to translate in one pass and has "
+                         "no sentence boundary to split at"
+                       : "A sentence is too long to translate in one pass");
+      };
+  translateInPieces(body, 0);
   return joined;
 }
 
@@ -579,8 +599,8 @@ bool TranslationModel::translateOnce(
   return true;
 }
 
-std::vector<std::string>
-TranslationModel::splitIntoSentences(const std::string& text) {
+std::vector<std::string> TranslationModel::splitIntoSentences(
+    const std::string& text, SentenceBoundaries boundaries) {
   // Sentence ends that the IndicTrans2 preprocessing passes through: danda
   // and double danda (every Brahmic script is transliterated to Devanagari),
   // the Arabic full stop and question mark (Urdu, Kashmiri and Sindhi in
@@ -617,40 +637,125 @@ TranslationModel::splitIntoSentences(const std::string& text) {
     }
   };
 
-  // A '.' ends a sentence unless the word before it is an abbreviation or a
-  // single letter (an initial), or the next word starts in lower case.
-  auto periodEndsSentence = [&](size_t dot, size_t next) {
-    size_t wordBegin = dot;
-    while (wordBegin > 0 && !isSpace(text[wordBegin - 1])) {
-      --wordBegin;
+  // Whether the terminator at `terminator`, followed by whitespace and then
+  // `next`, ends a sentence at the given boundaries. A '.' attached to an
+  // abbreviation or to a single letter (an initial) never does.
+  auto endsSentence = [&](size_t terminator, size_t next) {
+    if (text[terminator] == '.') {
+      size_t wordEnd = terminator;
+      while (wordEnd > 0 && isSpace(text[wordEnd - 1])) {
+        --wordEnd;
+      }
+      size_t wordBegin = wordEnd;
+      while (wordBegin > 0 && !isSpace(text[wordBegin - 1])) {
+        --wordBegin;
+      }
+      const std::string word = text.substr(wordBegin, wordEnd - wordBegin);
+      if (wordEnd == terminator && word.size() == 1 &&
+          std::isalpha(static_cast<unsigned char>(word[0]))) {
+        return false;
+      }
+      if (std::find(kAbbreviations.begin(), kAbbreviations.end(), word) !=
+          kAbbreviations.end()) {
+        return wordEnd != terminator && boundaries == SentenceBoundaries::kAll;
+      }
+    } else if (text[terminator] != '!' && text[terminator] != '?') {
+      return true;
     }
-    const std::string word = text.substr(wordBegin, dot - wordBegin);
-    if (word.size() == 1 && std::isalpha(static_cast<unsigned char>(word[0]))) {
-      return false;
-    }
-    if (std::find(kAbbreviations.begin(), kAbbreviations.end(), word) !=
-        kAbbreviations.end()) {
-      return false;
-    }
-    return next >= text.size() ||
+    return boundaries != SentenceBoundaries::kStrong || next >= text.size() ||
            !std::islower(static_cast<unsigned char>(text[next]));
   };
 
-  // If a closing quote or bracket follows pos, possibly after spaces, returns
-  // the position just past it, else 0. A straight double quote closes only
-  // when the sentence that begins at sentenceBegin has an open one.
-  auto closingPunctuationEnd = [&](size_t sentenceBegin, size_t pos) -> size_t {
+  auto isAlnumAt = [&](size_t pos) {
+    return pos < text.size() &&
+           std::isalnum(static_cast<unsigned char>(text[pos])) != 0;
+  };
+  auto isSpaceOrEdge = [&](size_t pos) {
+    return pos >= text.size() || isSpace(text[pos]);
+  };
+
+  // If a sentence terminator starts at pos, returns the position just past
+  // it, else 0.
+  auto terminatorEndAt = [&](size_t pos) -> size_t {
+    if (text[pos] == '.' || text[pos] == '!' || text[pos] == '?') {
+      return pos + 1;
+    }
+    for (const std::string& terminator : kMultiByteTerminators) {
+      if (text.compare(pos, terminator.size(), terminator) == 0) {
+        return pos + terminator.size();
+      }
+    }
+    return 0;
+  };
+
+  // Quotes counted from the start of the current sentence, up to countedTo.
+  // A straight double quote always counts. Apostrophes are not quotes:
+  // padded text (' Stop . ') has single quotes as separate tokens, except
+  // one that starts the text ('Hello , '), and apostrophes attached to a
+  // word (don 't); in unpadded text ('Stop.') an apostrophe sits between
+  // letters (don't). A plural possessive (boys ' dog, boys' dog) looks like a
+  // quote; a quote after a word that ends in 's' and before a lower-case word
+  // is taken as one only when it closes an open quote (' yes ' and).
+  struct QuoteCounts {
+    size_t from = 0;
+    size_t countedTo = 0;
+    size_t doubleQuotes = 0;
+    size_t paddedSingleQuotes = 0;
+    size_t unpaddedSingleQuotes = 0;
+  } counts;
+  auto countQuotes = [&](size_t sentenceBegin, size_t pos) {
+    if (counts.from != sentenceBegin || counts.countedTo > pos) {
+      counts = QuoteCounts{sentenceBegin, sentenceBegin};
+    }
+    for (; counts.countedTo < pos; ++counts.countedTo) {
+      const size_t q = counts.countedTo;
+      if (text[q] == '"') {
+        ++counts.doubleQuotes;
+      } else if (text[q] == '\'') {
+        // s' or s ' followed by a space and a lower-case word.
+        const size_t wordEnd = q > 0 && isSpace(text[q - 1]) ? q - 1 : q;
+        const bool possessiveShape =
+            wordEnd > 0 &&
+            (text[wordEnd - 1] == 's' || text[wordEnd - 1] == 'S') &&
+            q + 2 < text.size() && isSpace(text[q + 1]) &&
+            std::islower(static_cast<unsigned char>(text[q + 2])) != 0;
+        if (q == 0 || (isSpace(text[q - 1]) && isSpaceOrEdge(q + 1))) {
+          if (!possessiveShape || counts.paddedSingleQuotes % 2 == 1) {
+            ++counts.paddedSingleQuotes;
+          }
+        }
+        if (!(q > 0 && isAlnumAt(q - 1) && isAlnumAt(q + 1))) {
+          if (!possessiveShape || counts.unpaddedSingleQuotes % 2 == 1) {
+            ++counts.unpaddedSingleQuotes;
+          }
+        }
+      }
+    }
+  };
+
+  // If another terminator, or a closing quote or bracket, follows pos,
+  // possibly after spaces, returns the position just past it, else 0. A
+  // straight quote closes only when the sentence that begins at
+  // sentenceBegin has an open one.
+  auto sentenceEndContinues = [&](size_t sentenceBegin, size_t pos) -> size_t {
+    const size_t afterEnd = pos;
     while (pos < text.size() && isSpace(text[pos])) {
       ++pos;
     }
     if (pos >= text.size()) {
       return 0;
     }
+    if (const size_t end = terminatorEndAt(pos); end != 0) {
+      return end;
+    }
     if (text[pos] == '"') {
-      const auto quotes = std::count(
-          text.begin() + static_cast<std::ptrdiff_t>(sentenceBegin),
-          text.begin() + static_cast<std::ptrdiff_t>(pos),
-          '"');
+      countQuotes(sentenceBegin, pos);
+      return counts.doubleQuotes % 2 == 1 ? pos + 1 : 0;
+    }
+    if (text[pos] == '\'' && isSpaceOrEdge(pos + 1)) {
+      countQuotes(sentenceBegin, pos);
+      const size_t quotes = pos > afterEnd ? counts.paddedSingleQuotes
+                                           : counts.unpaddedSingleQuotes;
       return quotes % 2 == 1 ? pos + 1 : 0;
     }
     if (text[pos] == ')' || text[pos] == ']' || text[pos] == '}') {
@@ -666,28 +771,18 @@ TranslationModel::splitIntoSentences(const std::string& text) {
 
   size_t start = 0;
   for (size_t i = 0; i < text.size(); ++i) {
-    size_t terminatorEnd = 0;
-    if (text[i] == '.' || text[i] == '!' || text[i] == '?') {
-      terminatorEnd = i + 1;
-    } else {
-      for (const std::string& terminator : kMultiByteTerminators) {
-        if (text.compare(i, terminator.size(), terminator) == 0) {
-          terminatorEnd = i + terminator.size();
-          break;
-        }
-      }
-    }
+    const size_t terminatorEnd = terminatorEndAt(i);
     if (terminatorEnd == 0) {
       continue;
     }
-    // Closing quotes and brackets after the sentence end belong to the
-    // sentence. The preprocessing pads punctuation with spaces, so they can
-    // follow it after a space: She said " Stop . " He ran .
+    // Further terminators and closing quotes and brackets after the sentence
+    // end belong to the sentence. The preprocessing pads punctuation with
+    // spaces, so they can follow it after a space: What ? ! and
+    // She said " Stop . " He ran .
     size_t sentenceEnd = terminatorEnd;
-    for (size_t closerEnd = closingPunctuationEnd(start, sentenceEnd);
-         closerEnd != 0;
-         closerEnd = closingPunctuationEnd(start, sentenceEnd)) {
-      sentenceEnd = closerEnd;
+    for (size_t end = sentenceEndContinues(start, sentenceEnd); end != 0;
+         end = sentenceEndContinues(start, sentenceEnd)) {
+      sentenceEnd = end;
     }
     if (sentenceEnd >= text.size() || !isSpace(text[sentenceEnd])) {
       continue;
@@ -696,7 +791,7 @@ TranslationModel::splitIntoSentences(const std::string& text) {
     while (next < text.size() && isSpace(text[next])) {
       ++next;
     }
-    if (text[i] == '.' && !periodEndsSentence(i, next)) {
+    if (!endsSentence(i, next)) {
       continue;
     }
     push(start, sentenceEnd);
