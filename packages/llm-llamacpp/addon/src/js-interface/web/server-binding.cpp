@@ -388,9 +388,13 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_discard_cache(int, const char*) {
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_flush_caches(int handle) {
   return guarded([&] {
+    auto* active = instances.at(handle).server.get();
+    // A failed activation leaves a handle to destroy without any cache state.
+    if (!active)
+      return 0;
     char error[2048]{};
     return qvac_fabric_server_flush_caches_cooperative(
-               server(handle), error, sizeof(error)) == 0
+               active, error, sizeof(error)) == 0
                ? 0
                : fail(error);
   });
