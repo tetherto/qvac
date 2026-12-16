@@ -229,7 +229,9 @@ async function runImageCache(device, cachePhase) {
   async function fileInfo(name) {
     const handle = await root.getFileHandle(state(name))
     const file = await handle.getFile()
-    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+    const bytes = new Uint8Array(
+      await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+    )
     return {
       size: file.size,
       sha256: Array.from(bytes, (c) => c.toString(16).padStart(2, '0')).join('')
@@ -809,6 +811,117 @@ async function runFitChecks(device, suite, budgetMib, vision) {
   return { budgetMib, reserveMiB, calibration, loads }
 }
 
+async function runTraining(device, phase) {
+  const modelPath = '/browser-poc.gguf'
+  const adapterName = 'trained-lora-adapter.gguf'
+  const adapterPath = `/training-output/${adapterName}`
+  const datasetPath = '/training.txt'
+  const checkpointName = 'training-checkpoints'
+  const pausing = phase === 'pause'
+  const resuming = phase === 'resume'
+  const reading = phase === 'read'
+  const root = await navigator.storage.getDirectory()
+
+  if (phase === 'complete' || pausing) {
+    await stageModel('/model.gguf', modelPath.slice(1))
+    const dataset = await root.getFileHandle(datasetPath.slice(1), { create: true })
+    const writer = await dataset.createWritable()
+    const line =
+      'Once upon a time a little child learned to read and write. The child liked books and stories.\n'
+    await writer.write(line.repeat(pausing ? 7 : 3))
+    await writer.close()
+  }
+
+  const model = new Llm({
+    files: { model: [modelPath] },
+    config: {
+      device,
+      'ctx-size': '256',
+      threads: '1',
+      ...(device === 'cpu' ? { 'cache-type-k': 'f32', 'cache-type-v': 'f32' } : {}),
+      ...(reading ? { lora: adapterPath } : {})
+    },
+    opts: { stats: true }
+  })
+
+  async function savedAdapter() {
+    const directory = await root.getDirectoryHandle('training-output')
+    const file = await (await directory.getFileHandle(adapterName)).getFile()
+    assert(
+      file.size > 4 && (await file.slice(0, 4).text()) === 'GGUF',
+      'Missing persisted GGUF adapter'
+    )
+    const hash = await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+    const sha256 = Array.from(new Uint8Array(hash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('')
+    return { bytes: file.size, sha256 }
+  }
+
+  async function pauseStep() {
+    const checkpoints = await root.getDirectoryHandle(checkpointName)
+    for await (const [name, entry] of checkpoints.entries()) {
+      const match = /^pause_checkpoint_step_(\d+)$/.exec(name)
+      if (!match || entry.kind !== 'directory') continue
+      const marker = await entry.getFileHandle('.qvac-complete')
+      assert((await marker.getFile()).size > 5, 'Pause checkpoint lacks a completion marker')
+      return Number(match[1])
+    }
+    throw new Error('Training did not persist a pause checkpoint')
+  }
+
+  try {
+    await model.load()
+    if (reading) {
+      const inference = verify(await (await start(model, 8)).done, 8, device)
+      return { savedAdapter: await savedAdapter(), inference }
+    }
+
+    const resumedFrom = resuming ? await pauseStep() : undefined
+    const handle = await model.finetune({
+      trainDatasetDir: datasetPath,
+      outputParametersDir: '/training-output',
+      checkpointSaveDir: `/${checkpointName}`,
+      numberOfEpochs: pausing || resuming ? 2 : 1,
+      contextLength: 32,
+      batchSize: 32,
+      microBatchSize: 16,
+      loraRank: 2,
+      loraAlpha: 4,
+      loraSeed: 42,
+      validation: { type: 'none' }
+    })
+    const steps = []
+    let paused
+    handle.on('stats', ({ global_steps: step }) => {
+      steps.push(step)
+      if (pausing && step === 2 && !paused) paused = model.pause()
+    })
+    const result = await handle.await()
+    const inference = verify(await (await start(model, 8)).done, 8, device)
+    assert(
+      steps.length > 0 && steps.every((step, i) => !i || step >= steps[i - 1]),
+      'Invalid training progress'
+    )
+    if (pausing) {
+      assert(paused && result.status === 'PAUSED', 'Expected training to pause at the second step')
+      await paused
+      const step = await pauseStep()
+      assert(step === 2, `Expected pause checkpoint step 2, got ${step}`)
+      return { result, step, steps, inference }
+    }
+    assert(result.status === 'COMPLETED', 'Training did not complete')
+    assert(
+      Number.isFinite(result.stats.train_loss) && result.stats.train_loss > 0,
+      'Invalid training loss'
+    )
+    if (resuming) assert(steps[0] > resumedFrom, 'Training restarted before the saved step')
+    return { result, resumedFrom, steps, inference, savedAdapter: await savedAdapter() }
+  } finally {
+    await model.unload()
+  }
+}
+
 async function run({
   device,
   batch,
@@ -816,7 +929,8 @@ async function run({
   nvidia,
   vision,
   engineUrl,
-  cachePhase,
+  phase,
+  trainingSuite,
   fitSuite,
   fitBudgetMib
 }) {
@@ -824,12 +938,18 @@ async function run({
   const getGpu = device === 'gpu' ? observeGpuDevice() : () => undefined
   const { default: createEngine } = await import(engineUrl)
   binding._setEngineFactoryForTest(createEngine)
-  if (cachePhase) {
-    if (cachePhase === 'write') {
+  if (trainingSuite) {
+    const training = await runTraining(device, phase)
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { ...training, adapter }
+  }
+  if (phase) {
+    if (phase === 'write') {
       await stageModel('/model.gguf', 'browser-poc.gguf')
       await stageModel('/projector.gguf', 'browser-projector.gguf')
     }
-    const cache = await runImageCache(device, cachePhase)
+    const cache = await runImageCache(device, phase)
     const adapter = getGpu()
     if (device === 'gpu') verifyGpu(adapter, nvidia)
     return { ...cache, adapter }

@@ -19,6 +19,7 @@ const { positionals, values } = parseArgs({
     worker: { type: 'string' },
     fit: { type: 'string' },
     'fit-budget-mib': { type: 'string', default: '840' },
+    training: { type: 'string' },
     'image-cache': { type: 'boolean', default: false },
     'read-engine': { type: 'string' },
     'read-worker': { type: 'string' }
@@ -34,6 +35,7 @@ const projector = values.projector
 const fitSuite = values.fit
 const fitBudgetMib = Number(values['fit-budget-mib'])
 const imageCache = values['image-cache']
+const trainingSuite = values.training
 
 async function bundleWorker() {
   const { build } = await import('esbuild')
@@ -79,6 +81,13 @@ if (
       batch ||
       imageCache ||
       largeHeap)) ||
+  (trainingSuite &&
+    (!['complete', 'pause-resume'].includes(trainingSuite) ||
+      batch ||
+      imageCache ||
+      largeHeap ||
+      projector ||
+      fitSuite)) ||
   (fitSuite === 'load' &&
     (!Number.isSafeInteger(fitBudgetMib) || fitBudgetMib <= 0 || projector)) ||
   (nvidia && device !== 'gpu') ||
@@ -88,6 +97,7 @@ if (
     'Usage: node test/poc/browser-server.mjs WASM_PREBUILDS MODEL_GGUF [cpu|gpu] ' +
       '[--variant wasm32|memory64] [--large-heap] [--nvidia-f16] [--adapter-luid HIGH,LOW] ' +
       '[--projector GGUF] [--batch] [--worker BUNDLE] [--fit assess|load] [--fit-budget-mib MIB] ' +
+      '[--training complete|pause-resume] ' +
       '[--image-cache [--read-engine WASM_PREBUILDS] [--read-worker BUNDLE]]'
   )
 }
@@ -162,10 +172,10 @@ try {
   await page.goto(`http://127.0.0.1:${http.address().port}/`)
   const result = await page.evaluate(
     async (options) => {
-      const run = (workerPath, engineUrl, cachePhase) =>
+      const run = (workerPath, engineUrl, phase) =>
         new Promise((resolve, reject) => {
           const worker = new globalThis.Worker(workerPath, { type: 'module' })
-          const timeout = options.vision ? 360_000 : 240_000
+          const timeout = options.vision || options.trainingSuite ? 360_000 : 240_000
           const timer = setTimeout(() => finish('Browser Worker proof timed out'), timeout)
           function finish(error, result) {
             clearTimeout(timer)
@@ -175,8 +185,22 @@ try {
           }
           worker.onerror = (event) => finish(event.message)
           worker.onmessage = ({ data }) => finish(data.error, data.result)
-          worker.postMessage({ ...options, engineUrl, cachePhase })
+          worker.postMessage({ ...options, engineUrl, phase })
         })
+      if (options.trainingSuite) {
+        const engineUrl = options.engineUrl
+        const worker = (phase) => run('/worker.mjs', engineUrl, phase)
+        const pause = options.trainingSuite === 'pause-resume' ? await worker('pause') : undefined
+        const training = await worker(pause ? 'resume' : 'complete')
+        const read = await worker('read')
+        if (
+          read.savedAdapter.bytes !== training.savedAdapter.bytes ||
+          read.savedAdapter.sha256 !== training.savedAdapter.sha256
+        ) {
+          throw new Error('Fresh Worker adapter differs from the saved adapter')
+        }
+        return { pause, training, read }
+      }
       if (!options.imageCache) return run('/worker.mjs', options.engineUrl)
       // A fresh reader Worker sees only the writer's persisted files on the shared origin.
       const write = await run('/worker.mjs', options.engineUrl, 'write')
@@ -190,6 +214,7 @@ try {
       nvidia,
       vision: !!projector,
       imageCache,
+      trainingSuite,
       fitSuite,
       fitBudgetMib,
       engineUrl: `/engine/${basename}.mjs`,

@@ -297,4 +297,16 @@ when training finishes. The browser host publishes completed adapters and
 checkpoints to OPFS. A new Worker can resume a paused run using the same
 dataset and checkpoint directory.
 
+Use `--training complete` for a two-step training run or `--training pause-resume`
+to pause at step two and continue from OPFS in a fresh Worker. Both checks run
+inference after training and load the saved adapter in another Worker on the
+same origin. The loader compares the saved adapter's size and SHA-256 digest.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu \
+  --nvidia-f16 --training pause-resume --variant memory64
+```
+
+For Wasm CPU training this fixture selects F32 for the K and V caches.
+
 [Architecture and validation](../../fabric/poc/browser-architecture.md)

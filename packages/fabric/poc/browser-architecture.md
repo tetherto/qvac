@@ -38,7 +38,7 @@ The native PoC starts a context thread in `qvac_fabric_server_create_ex()`. `ser
 
 Keep WORKERFS mounts for OPFS and SDK-mounted `File` objects so sharded GGUF, projector, LoRA, and draft files can be read without copying whole files into linear memory. Preserve browser read-based loading with memory mapping disabled. Keep bounded media staging and verify ownership and copies across scheduler steps. Keep named cache and training output publication in the browser host, including retryable writes, reload recovery, and its current Web Locks behavior. The existing web contract keeps sequence snapshots in worker memory even when `cache_checkpoint_storage` is set to `disk`. Test saved-cache round trips both ways between the old and new browser builds before cutover. [File mounts](../../llm-llamacpp/browser/model-files.js) · [Browser storage and cache contract](../../llm-llamacpp/docs/browser.md)
 
-Keep the existing fit reasons and load-time validation. Validate wasm32 and Memory64 independently. The current limits are 4 GiB and a configured 16 GiB of linear memory, respectively. WebGPU buffer and binding limits are separate. Measure Wasm heap high-water mark, model and projector load, device loss and reload, and cancellation latency in addition to tokens per second. Training is a later compatibility gate. It needs cooperative progress, cancellation, and checkpoint callbacks because the native service takes an exclusive engine gate and reloads its context after training.
+Keep the existing fit reasons and load-time validation. Validate wasm32 and Memory64 independently. The current limits are 4 GiB and a configured 16 GiB of linear memory, respectively. WebGPU buffer and binding limits are separate. Measure Wasm heap high-water mark, model and projector load, device loss and reload, and cancellation latency in addition to tokens per second. Training uses the shared finetuner with cooperative progress, cancellation, and checkpoint callbacks. Fabric holds exclusive access to the model and restores the normalized load configuration before reopening inference. The Worker publishes completed checkpoint and adapter files through OPFS.
 
 ### Align release source and test the shipped artifacts
 
@@ -111,3 +111,18 @@ Chromium 145 on the RTX 5090 matched legacy validation on wasm32 and Memory64. I
 | Fixed 6144 context with fitting off | 6144 | 29/29 | 29/29 |
 
 [Browser fit harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+
+
+### Browser LoRA training
+
+On wasm32 and Memory64, Qwen3-0.6B Q8_0 completed two optimizer steps with the same 16 non-time metrics as legacy, on both NVIDIA WebGPU and Wasm CPU with F32 K and V caches. A fresh Worker loaded the 2,309,216-byte adapter from OPFS and generated matching output. The original model also accepted inference immediately after training.
+
+The WebGPU lifecycle probe published a regular checkpoint at step one, paused at step two, and resumed in a fresh Worker from step three through step 24. The two engines matched all 123 recorded non-time metrics on each Wasm width. The live cancel returned `PAUSED` and left no pause checkpoint. Wasm32 also matched legacy when storage rejected a checkpoint marker or final adapter write and the Worker retried publication. [Browser training harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+
+### Browser speculation
+
+Qwen3.5-0.8B MTP used both inline and external draft heads on wasm32 and Memory64. On the paired CPU runs, both engines returned the same seeded text, with 27 drafted and 21 accepted tokens in the 32-token completion. A one-token completion reported zero in both counters, an explicit group reported 48 drafted and 45 accepted tokens, and the plain model omitted both counters.
+
+### Installed SDK model loading
+
+A clean Vite consumer installed the staged SDK and inference packages at 0.27.0 and separate legacy and Fabric builds of the addon at 0.80.2. Both emitted matching seeded output from a single-file Qwen3-0.6B Q8_0 and from the same model split into three GGUF files. Omitting a sibling yielded `MODEL_LOAD_FAILED` before the engine loaded. Production builds emitted both Wasm assets with the same digests as their package manifests. Chromium selected Memory64 normally. For the installed wasm32 run, the smoke simulated a failed Memory64 capability probe inside the Worker.
