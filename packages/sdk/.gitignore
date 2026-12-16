@@ -5,6 +5,8 @@ node_modules
 .rag-*
 .npmrc
 package-lock.json
+# The browser smoke installs its build and browser tools from this lockfile.
+!ci/browser-smoke/package-lock.json
 .env
 .secrets
 .artifacts

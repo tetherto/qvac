@@ -5,15 +5,22 @@
 // closes and restarts; no model runs. Run by the sdk's test:unit after its build, in temporary directories only.
 // CHROME_PATH names the browser when it is not at a standard path. Without one it fails in CI and is skipped elsewhere.
 
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const VITE = '7.3.8'
-const PLAYWRIGHT = '1.63.0'
 const DEADLINE_MS = 60_000
 const CHROME = [
   process.env.CHROME_PATH,
@@ -66,34 +73,27 @@ process.on('unhandledRejection', (error) => fail(`browser smoke: ${error?.stack 
 const inferenceTgz = pack(inference, work)
 const sdkTgz = pack(sdk, work)
 
-// The consumer app. Its engine package resolves from the SDK's own dependency on it, so the engine's JavaScript and
-// WebAssembly are the published pair the SDK declares.
+// The consumer app. Vite and Playwright, which run code during the smoke, install from the lockfile committed in
+// ci/browser-smoke. The SDK is then added as a consumer adds it, its dependencies resolved from its own ranges. Its
+// engine package resolves from the SDK's own dependency on it, so the engine's JavaScript and WebAssembly are the
+// published pair the SDK declares.
 const app = join(work, 'app')
 mkdirSync(app)
-writeFileSync(
-  join(app, 'package.json'),
-  `${JSON.stringify(
-    {
-      name: 'sdk-browser-smoke',
-      private: true,
-      type: 'module',
-      overrides: { '@qvac/inference': `file:${inferenceTgz}` }
-    },
-    null,
-    2
-  )}\n`
-)
+for (const file of ['package.json', 'package-lock.json']) {
+  copyFileSync(join(sdk, 'ci', 'browser-smoke', file), join(app, file))
+}
+const tools = spawnSync('npm', ['ci', '--no-fund', '--no-audit', '--ignore-scripts'], {
+  cwd: app,
+  stdio: 'inherit',
+  shell
+})
+if (tools.status !== 0) fail('browser smoke: npm ci failed')
+const manifest = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
+manifest.overrides = { '@qvac/inference': `file:${inferenceTgz}` }
+writeFileSync(join(app, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 const install = spawnSync(
   'npm',
-  [
-    'install',
-    '--no-fund',
-    '--no-audit',
-    '--ignore-scripts',
-    sdkTgz,
-    `vite@${VITE}`,
-    `playwright-core@${PLAYWRIGHT}`
-  ],
+  ['install', '--no-save', '--no-fund', '--no-audit', '--ignore-scripts', sdkTgz],
   { cwd: app, stdio: 'inherit', shell }
 )
 if (install.status !== 0) fail('browser smoke: npm install failed')
@@ -161,10 +161,18 @@ const TYPES = {
   '.wasm': 'application/wasm',
   '.json': 'application/json'
 }
+function builtFile(path) {
+  try {
+    const file = normalize(join(dist, path === '/' ? 'index.html' : decodeURIComponent(path)))
+    return file.startsWith(dist + sep) && statSync(file).isFile() ? file : null
+  } catch {
+    return null
+  }
+}
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname
-  const file = normalize(join(dist, path === '/' ? 'index.html' : decodeURIComponent(path)))
-  if (!file.startsWith(dist + sep) || !existsSync(file)) {
+  const file = builtFile(path)
+  if (!file) {
     // Every file the page asks for must be in the build: a missing one is a delivery failure.
     problems.push(`the build has no ${path}`)
     res.writeHead(404)
@@ -185,8 +193,9 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--disable-gpu']
 })
+let page
 try {
-  const page = await browser.newPage()
+  page = await browser.newPage()
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
   // The SDK handles a worker's error events and prevents their default, so they never
   // reach pageerror: record every one the page's workers fire, as they are constructed.
@@ -212,7 +221,6 @@ try {
     timeout: DEADLINE_MS
   })
   const outcome = await page.evaluate(() => globalThis.smokeResult)
-  problems.push(...(await page.evaluate(() => globalThis.smokeWorkerErrors)))
   if (!outcome.ok) {
     problems.push(`smoke failed: ${outcome.error}`)
   } else {
@@ -222,7 +230,7 @@ try {
       problems.push(`runtime before close is ${before.state}, not active`)
     }
     if (after.state !== 'active') problems.push(`runtime after close is ${after.state}, not active`)
-    if (!before.runtimeId || before.runtimeId === after.runtimeId) {
+    if (!before.runtimeId || !after.runtimeId || before.runtimeId === after.runtimeId) {
       problems.push('the runtime after close has the same runtimeId: no new worker started')
     }
     if (!mounted.startsWith('/.qvac/mounted/')) {
@@ -238,6 +246,12 @@ try {
 } catch (error) {
   problems.push(`browser smoke did not finish: ${error.message}`)
 } finally {
+  // Read on every path: a worker that fails to start is the likeliest reason the wait above times out.
+  try {
+    problems.push(...((await page?.evaluate(() => globalThis.smokeWorkerErrors)) ?? []))
+  } catch (error) {
+    problems.push(`could not read the worker errors: ${error.message}`)
+  }
   await browser.close()
   server.close()
 }
