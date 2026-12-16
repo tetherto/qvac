@@ -171,14 +171,16 @@ Supported:
   from it, cancellation, and final adapter output persisted in OPFS. Operations
   the WebGPU backend does not implement run on the CPU, single-threaded, so
   browser training is much slower than native GPU training.
-- `assessFit()` returns `unknown`. The request is checked first. A CPU load
-  then returns `cpu-load` without reading the model, as natively. Any other
-  load also validates the complete GGUF metadata and normalized load
-  configuration; the reason is then the native one for a LoRA adapter (not
-  opened, as natively, so it need not be downloaded yet), a projector or `fit`
-  turned off, and `measurement-failed` for any other load:
-  WebGPU does not expose current free or total device memory, so the browser
-  cannot break the load down per device or produce a native-style verdict.
+- `assessFit()` validates the request and returns `unknown` with no device
+  breakdown. A CPU request checks that the model file exists and returns
+  `cpu-load`. GPU requests validate the GGUF metadata and load options. A named
+  LoRA adapter yields `lora-adapter` before budget validation and can be assessed
+  before it is downloaded. Turning fitting off yields `fit-disabled` after
+  validation. A regular WebGPU request yields `measurement-failed` because
+  WebGPU exposes allocation limits rather than current memory availability.
+- Model loading uses the shared auto-fit settings. An unset context can reduce
+  to the `fit-ctx` floor. An explicit context size takes precedence over the
+  floor, and `fit: 'off'` skips fitting.
 - Single-file and sharded GGUF models
 - Mounting and forwarding projection, LoRA and external speculative model files
 - Load and unload
@@ -273,5 +275,20 @@ Swap the two prebuild directories to test Fabric writes and legacy reads. Add
 `--read-worker` flags select bundles for the writer and reader, respectively.
 The projector and model must match across both Workers.
 
-Fit assessment and training remain migration work.
+Use `--fit assess` to exercise validation and reason codes on a WebGPU Worker.
+Use `--fit load` with Qwen3-0.6B Q8_0 to test auto-fit under a controlled
+allocation budget. The load check reads the final context and offloaded layer
+count and runs seeded inference on the loaded model.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --fit assess
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --fit load --fit-budget-mib 840
+```
+
+Run both commands with `--variant memory64` for the 64-bit artifacts. The load
+probe calculates a `fit-target` reserve from the adapter's reported limit and
+the specified budget. The 840 MiB value was calibrated for the local RTX 5090
+and this model.
+
+Training remains migration work.
 [Architecture and validation](../../fabric/poc/browser-architecture.md)

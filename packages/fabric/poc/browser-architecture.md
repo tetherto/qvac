@@ -94,3 +94,20 @@ Fresh Workers exchanged Qwen3.5 image caches in both directions on wasm32 and Me
 Sequential named prefill reports `generatedTokens`, `promptTokens`, and `TTFT` as zero and still reports the prefill rate and resident cache count. An identical warm prefill also reports zero prefill rate and keeps the full cache. Concurrent requests omit the serial vision counters. After cancelling an eight-step concurrent prefill before its first output, both engines reported 288 evaluated prompt tokens and zero generated tokens. An explicit save of a RAM-only key completed while two unrelated slots were generating and reopened with 32 evaluated prompt tokens versus 141 cold.
 
 Both engines kept a reusable Qwen3.5 checkpoint when a divergent turn on the same key was cancelled during prefill. Fabric retained 102 cache tokens and legacy retained 91. The extra 11 cover the complete preceding assistant turn and are shared by both branches of the prompt. Their saved caches evaluated 22 and 33 prompt tokens on reload, respectively, versus 124 cold. Both produced the same output. When a speculative file donor's prefill was cancelled, Fabric retained the previous receiver cache and evaluated 32 prompt tokens on retry. Legacy evaluated 151. Cancellation after generation begins keeps the completed partial turn.
+
+### Browser fit assessment and loading
+
+Browser `assessFit()` uses Fabric's shared load normalization with the legacy browser option set. The Worker keeps the CPU file-existence shortcut and passes budgets as numbers with presence flags so Fabric can validate absent and non-finite values correctly. A valid GPU request still returns `unknown` with an empty device list.
+
+The separate model load path runs the shared fitter. Plain browser text loads preserve the legacy total output reservation. Applying the server's one-row total to those loads reduced the WebGPU compute estimate by about 19 MiB relative to the legacy reservation on wasm32 for Qwen3-0.6B Q8_0, which moved one more layer to the GPU at the test budget. A legacy build from the same rebased Fabric reproduced the earlier estimate and placement. The browser path retains the per-sequence cap and the existing reservation for projected and speculative loads.
+
+Chromium 145 on the RTX 5090 matched legacy validation on wasm32 and Memory64. In the load comparison, the harness reserved enough of the adapter's reported limit to leave an effective 840 MiB budget. It verified the final context and GPU layers from the loaded model and generated eight seeded tokens in each case.
+
+| Load configuration | Context | wasm32 WebGPU layers | Memory64 WebGPU layers |
+| --- | ---: | ---: | ---: |
+| Unset context and default floor | 4096 | 27/29 | 28/29 |
+| Unset context and explicit 8192 floor, in either option order | 8192 | 20/29 | 21/29 |
+| Fixed 6144 context and a higher 8192 floor | 6144 | 23/29 | 24/29 |
+| Fixed 6144 context with fitting off | 6144 | 29/29 | 29/29 |
+
+[Browser fit harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
