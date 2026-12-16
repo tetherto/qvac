@@ -9,5 +9,6 @@
   "runGemma4ImageHighResAuroraPerfTest",
   "runQwen35ImageElephantPerfTest",
   "runQwen35ImageFruitPlatePerfTest",
-  "runQwen35ImageHighResAuroraPerfTest"
+  "runQwen35ImageHighResAuroraPerfTest",
+  "runOcrUnlimitedTest"
 ]

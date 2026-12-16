@@ -25,6 +25,7 @@ const {
   TEST_CONSTANTS,
   checkKeywordsInText,
   describeImage,
+  platform,
   setupMultimodalInference
 } = require('./_image-common.js')
 const { getMediaPath } = require('./utils')
@@ -34,13 +35,28 @@ const IMAGE_FILE = 'elephant.jpg'
 const KEYWORDS = ['elephant', 'elephants']
 const gpuAvailable = DEVICE_CONFIGS.some((c) => c.id === 'gpu')
 
+// The addon logs the placement it hands to mtmd on every GPU load (LoadFitNormalization.cpp).
+const PROJECTOR_RE = /multimodal projector backend: (?:GPU (\S+)|CPU) \(([^)]*)\)/
+const NO_GPU_WARNING = 'mmproj-use-gpu ignored: no GPU backend available'
+
 // Build a VLM inference with an explicit `mmproj-use-gpu` override via the
 // shared multimodal setup helper (threading the new key through extraConfig).
 async function loadVlm(t, device, mmprojUseGpu) {
+  const spec = attachSpecLogger({ forwardToConsole: false })
+  t.teardown(() => spec.release())
   const { inference } = await setupMultimodalInference(t, device, undefined, {
     'mmproj-use-gpu': mmprojUseGpu
   })
-  return inference
+  return { inference, logs: spec.logs }
+}
+
+function projectorDecision(t, logs) {
+  const line = logs.find((l) => PROJECTOR_RE.test(l))
+  t.ok(line, 'the projector placement should be logged on a GPU load')
+  if (!line) return null
+  const [, gpuDevice, reason] = line.match(PROJECTOR_RE)
+  t.comment(`projector: ${gpuDevice ? 'GPU ' + gpuDevice : 'CPU'} (${reason})`)
+  return { onGpu: Boolean(gpuDevice), reason }
 }
 
 async function assertDescribesImage(t, inference, label) {
@@ -64,7 +80,10 @@ test(
   'device:gpu + mmproj-use-gpu:true runs the projector on GPU',
   { timeout: TEST_CONSTANTS.timeout, skip: !gpuAvailable },
   async (t) => {
-    const inference = await loadVlm(t, 'gpu', 'true')
+    const { inference, logs } = await loadVlm(t, 'gpu', 'true')
+    const decision = projectorDecision(t, logs)
+    t.is(decision?.onGpu, true, 'projector should be placed on the GPU')
+    t.is(decision?.reason, 'mmproj-use-gpu override', 'placement should come from the override')
     await assertDescribesImage(t, inference, '[GPU][mmproj=gpu]')
   }
 )
@@ -73,7 +92,10 @@ test(
   'device:gpu + mmproj-use-gpu:false keeps the projector on CPU',
   { timeout: TEST_CONSTANTS.timeout, skip: !gpuAvailable },
   async (t) => {
-    const inference = await loadVlm(t, 'gpu', 'false')
+    const { inference, logs } = await loadVlm(t, 'gpu', 'false')
+    const decision = projectorDecision(t, logs)
+    t.is(decision?.onGpu, false, 'projector should be placed on the CPU')
+    t.is(decision?.reason, 'mmproj-use-gpu override', 'placement should come from the override')
     await assertDescribesImage(t, inference, '[GPU][mmproj=cpu]')
   }
 )
@@ -81,31 +103,28 @@ test(
 // Requesting the projector on the GPU while the model itself runs on the CPU
 // backend has no GPU to offload to. The addon must fall back cleanly (warn +
 // keep the projector on CPU) rather than erroring — the projector still runs
-// and vision still works. The fallback warning is emitted on the native log
-// stream; here we assert the observable contract: load succeeds and the image
-// is still described correctly.
+// and vision still works.
 test(
   'device:cpu + mmproj-use-gpu:true loads without error and runs the projector on CPU',
   { timeout: TEST_CONSTANTS.timeout },
   async (t) => {
-    const inference = await loadVlm(t, 'cpu', 'true')
+    const { inference, logs } = await loadVlm(t, 'cpu', 'true')
+    t.ok(
+      logs.some((l) => l.includes(NO_GPU_WARNING)),
+      'addon should warn that mmproj-use-gpu was ignored and the projector stays on CPU'
+    )
+    t.absent(
+      logs.some((l) => PROJECTOR_RE.test(l) && l.includes('backend: GPU')),
+      'projector should not be placed on a GPU'
+    )
     await assertDescribesImage(t, inference, '[CPU][mmproj=cpu]')
   }
 )
 
 // QVAC-21867: with the key unset the projector backend is auto-selected per
-// device class (desktop/iOS + non-Mali Android GPUs -> GPU; Android Mali ->
-// CPU). This is the PR's headline behavior, so assert the auto-default branch
-// actually ran (not an override) via the native decision log, and that the
-// image is still described correctly whichever backend was chosen.
-//
-// The decision line is emitted only when a GPU compute backend is actually
-// selected (LlamaModel.cpp GPU branch). A host may advertise `device: 'gpu'`
-// (so this test is not skipped) yet have no usable GPU at runtime, in which
-// case the addon falls back to the CPU backend — which is silent for the
-// no-override case — and the line is absent. Tolerate that fallback: only
-// assert the auto-default semantics when the GPU branch ran; otherwise the
-// projector still described the image on CPU, which is all we can verify here.
+// device class: desktop/iOS -> GPU; Android Adreno 800+ -> GPU, other Android
+// GPUs -> CPU. Every lane that runs this has a real GPU, so a missing decision
+// log means the GPU backend was not selected and is a failure.
 test(
   'device:gpu + mmproj-use-gpu unset auto-defaults the projector by device class',
   { timeout: TEST_CONSTANTS.timeout, skip: !gpuAvailable },
@@ -114,21 +133,15 @@ test(
     t.teardown(() => spec.release())
 
     const { inference } = await setupMultimodalInference(t, 'gpu')
-    await assertDescribesImage(t, inference, '[GPU][mmproj=auto]')
-
-    const decisionLog = spec.logs.find((l) => l.includes('multimodal projector backend:'))
-    if (!decisionLog) {
-      t.comment(
-        'no GPU backend selected at runtime (CPU fallback) — projector ' +
-          'auto-default path not exercised on this host; skipping the decision-log ' +
-          'assertion'
+    const decision = projectorDecision(t, spec.logs)
+    if (decision) {
+      t.ok(
+        decision.reason.startsWith('auto-default'),
+        `projector backend should be auto-defaulted with no override (${decision.reason})`
       )
-      t.pass('projector ran and described the image on the CPU-fallback backend')
-      return
+      const expectGpu = platform !== 'android' || decision.reason === 'auto-default, Adreno 800+'
+      t.is(decision.onGpu, expectGpu, `projector placement should match ${decision.reason}`)
     }
-    t.ok(
-      decisionLog.includes('auto-default'),
-      'projector backend should be auto-defaulted with no override. ' + `Log: ${decisionLog}`
-    )
+    await assertDescribesImage(t, inference, '[GPU][mmproj=auto]')
   }
 )
