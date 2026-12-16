@@ -233,6 +233,20 @@ test('nonexistent whisper VAD model throws VAD_MODEL_NOT_FOUND', (t) => {
   }
 })
 
+test('nonexistent whisperConfig.vad_model_path throws VAD_MODEL_NOT_FOUND', (t) => {
+  try {
+    // eslint-disable-next-line no-new
+    new ASRGgml({
+      files: { model: MODEL_PATH },
+      config: { engine: 'whisper', whisperConfig: { vad_model_path: '/not/a/real/silero.bin' } }
+    })
+    t.fail('Nonexistent whisperConfig VAD model should throw')
+  } catch (error) {
+    t.is(error.code, ASRGgml.ERR_CODES.VAD_MODEL_NOT_FOUND, 'throws VAD_MODEL_NOT_FOUND (6018)')
+    t.ok(error.message.includes('/not/a/real/silero.bin'), 'message names the missing path')
+  }
+})
+
 test('drivers stamp engineType onto the native createInstance params', async (t) => {
   const whisper = createWhisperModel()
   await whisper.model.load()

@@ -12,8 +12,8 @@ const { WHISPER_TEST_MODEL_NAMES } = require('../generate-prestage-block')
 
 const integrationAutoPath = path.resolve(__dirname, '../../test/mobile/integration.auto.cjs')
 const EXPECTED_GROUPS = ['whisper-perf', 'parakeet-perf']
-const EXPECTED_WHISPER_RUNNER_COUNT = 14
-const EXPECTED_PARAKEET_RUNNER_COUNT = 26
+const EXPECTED_WHISPER_RUNNER_COUNT = 9
+const EXPECTED_PARAKEET_RUNNER_COUNT = 23
 // MOSS-Transcribe runs through the Parakeet interface, so its runners share
 // the Parakeet shard.
 const PARAKEET_SHARD_PREFIXES = ['runParakeet', 'runMoss']

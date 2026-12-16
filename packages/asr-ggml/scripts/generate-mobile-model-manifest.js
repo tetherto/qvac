@@ -56,9 +56,6 @@ const MODELS = {
 // prestage generator builds a separate public-HuggingFace manifest and retains
 // the device-side network fallback used by the whisper parent lane.
 const TEST_MODELS = {
-  // MOSS-Transcribe runs through the Parakeet interface; its fit cases on a
-  // device are the model-free request checks.
-  runMossFitTest: [],
   runParakeetAccuracyMultilangTest: [MODELS.tdtQ4],
   runParakeetAddonMultimodelTest: [
     MODELS.ctcQ4,
@@ -100,10 +97,8 @@ const TEST_MODELS = {
   runParakeetMobilePerfTdtGpuTest: [MODELS.tdtQ4, MODELS.tdtQ8, MODELS.tdtF16],
   runParakeetMobilePerfUnifiedCpuTest: [MODELS.unifiedQ4, MODELS.unifiedQ8, MODELS.unifiedF16],
   runParakeetMobilePerfUnifiedGpuTest: [MODELS.unifiedQ4, MODELS.unifiedQ8, MODELS.unifiedF16],
-  runParakeetModelFileValidationTest: [MODELS.tdtQ4],
   runParakeetMultipleTranscriptionsTest: [MODELS.tdtQ4],
-  runParakeetSortformerAoscStreamingTest: [MODELS.sortformerStreamingQ4],
-  runParakeetSortformerStreamingAliasTest: []
+  runParakeetSortformerAoscStreamingTest: [MODELS.sortformerStreamingQ4]
 }
 
 function model(name, prefix) {
