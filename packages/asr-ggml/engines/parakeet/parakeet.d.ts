@@ -132,6 +132,7 @@ export declare class ParakeetInterface {
     private _onStreamEndComplete;
     private _endStreamingInFlight;
     private _bufferedAudio;
+    private _destroying;
     private _bufferedBytes;
     private _config;
     constructor(binding: ParakeetBinding, configurationParams: ParakeetConfigurationParams, outputCallback: ParakeetOutputCallback, stateCallback?: ParakeetStateCallback | null);
@@ -165,7 +166,12 @@ export declare class ParakeetInterface {
     unloadWeights(): Promise<never>;
     load(configurationParams: ParakeetConfigurationParams): Promise<void>;
     unload(): Promise<void>;
+    /**
+     * Overlapping calls share one destroy: the binding's may finish
+     * asynchronously, and the handle must reach it once.
+     */
     destroyInstance(): Promise<void>;
+    private _destroyInstance;
     runJob(data: Record<string, unknown>): Promise<boolean>;
     startStreaming(config?: StreamingConfig): Promise<number>;
     appendStreamingAudio(data: AudioInput): Promise<boolean>;

@@ -56,6 +56,11 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
           engine.staged.push(Uint8Array.from(args[2]))
           return 0
         }
+        if (name === 'qvac_web_fit') {
+          // A fitter that sizes the load.
+          engine.result = JSON.stringify({ sized: true, reason: 'fits' })
+          return 0
+        }
         if (name === 'qvac_web_run' || name === 'qvac_web_run_parakeet') {
           return run(options, args, engine)
         }

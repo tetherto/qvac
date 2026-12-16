@@ -65,6 +65,7 @@ export declare class WhisperInterface {
     _sourceByteFormat: ByteFormat;
     _handle: NativeHandle | null;
     _pendingStreamTeardown: StreamingTeardown | null;
+    private _destroying;
     constructor(binding: WhisperBinding, configurationParams: WhisperConfigurationParams, outputCb: WhisperOutputCallback | null, transitionCb?: TransitionCallback | null);
     /**
      * Declares how the *caller* supplies audio bytes, which is what
@@ -101,7 +102,12 @@ export declare class WhisperInterface {
     discardBufferedAudio(): void;
     append(data: AudioData): Promise<number>;
     status(): Promise<string>;
+    /**
+     * Overlapping calls share one destroy: the browser binding's finishes
+     * asynchronously, and the handle must reach it once.
+     */
     destroyInstance(): Promise<void>;
+    private _destroyInstance;
     runJob(data: AudioData): Promise<boolean>;
     startStreaming(config?: StreamingConfig): void;
     appendStreamingAudio(data: AudioData): boolean;

@@ -746,10 +746,12 @@ TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
   EXPECT_GT(cancels.load(), 0);
 }
 
-// A cancel the hook reports while the engine decodes fails the job once the
-// engine returns, and the next job runs.
+// A cancel the hook reports after the job started (here just before the
+// engine call) fails the job at the check after the engine returns, and the
+// next job runs.
 TEST_F(
-    ParakeetModelTest, GgufCancelRequestedDuringDecodeFailsTheJobIfAvailable) {
+    ParakeetModelTest,
+    GgufCancelRequestedDuringAJobFailsItAfterTheDecodeIfAvailable) {
   const auto path = gguf_test_path();
   if (path.empty() || !std::filesystem::exists(path)) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
@@ -763,7 +765,7 @@ TEST_F(
   m.setCancelRequestedHook([&cancelled] { return cancelled; });
   try {
     m.process(std::any(input));
-    FAIL() << "a cancel requested during the decode must fail the job";
+    FAIL() << "a cancel requested during the job must fail it";
   } catch (const qvac_errors::StatusError& e) {
     EXPECT_STREQ(e.what(), "Job cancelled");
   }

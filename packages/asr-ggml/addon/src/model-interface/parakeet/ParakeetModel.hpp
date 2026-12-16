@@ -233,7 +233,8 @@ public:
   }
   // For a host that cannot call cancel() while a job runs (the single-threaded
   // browser build): polled wherever the job checks for cancellation, a true
-  // return cancels the job as cancel() does.
+  // return fails the job there as cancel() does. Unlike cancel(), it cannot
+  // stop the engine inside a call.
   void setCancelRequestedHook(std::function<bool()> hook) {
     cancelRequestedHook_ = std::move(hook);
   }

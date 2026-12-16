@@ -76,8 +76,9 @@ mount or the engine rejects them, neither stays mounted.
 
 Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
 `Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`;
-Whisper only). The addon does not decode or resample. In a page, decode a file with Web Audio and
-resample it to 16 kHz mono before sending it to the worker:
+Whisper only). The addon does not decode or resample. In a page, decode a
+file with Web Audio and resample it to 16 kHz mono before sending it to the
+worker:
 
 ```js
 const encoded = await file.arrayBuffer()
@@ -149,10 +150,14 @@ Supported, with the same behaviour as native:
   `parakeetConfig.speakerAttribution`. Speaker segments match native; the
   probabilities differ from native in the fourth decimal place, as native CPU
   and GPU backends differ from each other.
-- `assessFit()` for `engine: 'whisper'` and `engine: 'parakeet'` (the default)
-  returns `unknown` with reason `backend-memory-unavailable`. WebGPU does not
-  expose current device memory, so the browser cannot produce a native-style
-  verdict.
+- `assessFit()` for `engine: 'whisper'` and `engine: 'parakeet'` (the
+  default). The request is validated as natively, and the engine's own fitter
+  reads the model's metadata, so an invalid request or a model it cannot read
+  rejects as natively. WebGPU does not expose current device memory, so a
+  projection the fitter sizes resolves to `unknown` with reason
+  `backend-memory-unavailable` instead of a native-style verdict. Like every
+  engine call in the worker, a fit waits for a running job to return first;
+  natively it runs alongside inference.
 
 Chunked runs (`streaming: true`) and diarization probabilities depend on GPU
 arithmetic, so they can differ from native by a word or a punctuation mark,
@@ -163,8 +168,12 @@ a decode runs, because the browser build cannot call into the engine while it
 is suspended on the GPU. A cancelled job fails with `Job cancelled` once the
 current engine call returns (a whole-recording decode, or one slice of a
 speaker-attributed run), so `cancel()` can take as long as the decode itself;
-natively the engine stops between the windows of a long recording. On the CPU the worker
-does not handle messages until the decode returns.
+natively the engine stops between the windows of a long recording. On the
+CPU the worker does not handle messages until the decode returns.
+
+A Parakeet configuration the engine rejects fails `load()` with
+`FAILED_TO_ACTIVATE`; natively the same configuration fails creating the
+instance, also inside `load()`.
 
 | Outside the current binding scope                        | Behaviour                                   |
 | -------------------------------------------------------- | ------------------------------------------- |

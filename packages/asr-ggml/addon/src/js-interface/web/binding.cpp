@@ -25,13 +25,14 @@
 #include <emscripten.h>
 #include <inference-addon-cpp/Errors.hpp>
 #include <nlohmann/json.hpp>
+#include <parakeet/fit.h>
 #include <parakeet/log.h>
 #include <qvac-fabric.h>
 
-#include "addon/AsrErrors.hpp"
 #include "addon/GgmlLogForwarding.hpp"
 #include "inference-addon-cpp/queue/OutputQueue.hpp"
 #include "model-interface/BackendIdentity.hpp"
+#include "model-interface/ModuleBackendsDir.hpp"
 #include "model-interface/ParakeetTypes.hpp"
 #include "model-interface/StreamingProcessor.hpp"
 #include "model-interface/WhisperTypes.hpp"
@@ -233,8 +234,9 @@ const json* property(const json& object, const char* key, json::value_t type) {
   const bool matches =
       type == json::value_t::number_float
           ? it->is_number() || (it->is_object() && it->contains("$number"))
-      : type == json::value_t::object ? it->is_object() || it->is_array()
-                                      : it->type() == type;
+      : type == json::value_t::object
+          ? (it->is_object() && !it->contains("$number")) || it->is_array()
+          : it->type() == type;
   if (!matches) {
     const char* name = type == json::value_t::boolean  ? "boolean"
                        : type == json::value_t::string ? "string"
@@ -734,6 +736,16 @@ struct ParakeetRunHooks {
   ParakeetRunHooks& operator=(const ParakeetRunHooks&) = delete;
 };
 
+// Routes the engines' logs through qvac's log levels, once.
+void installLogForwarding() {
+  static const bool installed = [] {
+    parakeet_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
+    whisper_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
+    return true;
+  }();
+  (void)installed;
+}
+
 } // namespace
 
 extern "C" {
@@ -747,12 +759,7 @@ EMSCRIPTEN_KEEPALIVE const char* qvac_web_result() {
 // (binding.browser.js accepts only those two).
 EMSCRIPTEN_KEEPALIVE int qvac_web_create(const char* config) {
   try {
-    static const bool logForwarding = [] {
-      parakeet_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
-      whisper_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
-      return true;
-    }();
-    (void)logForwarding;
+    installLogForwarding();
     Instance model;
     const json params = json::parse(config);
     if (const auto it = params.find("engineType");
@@ -789,15 +796,9 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
 // setConfig stores the new config before it reloads the model, so a failure
 // there returns -2: the engine then holds the new file paths. Any other failure
 // (-1) leaves the previous config in place (barring allocation failure).
-// Parakeet does not reload, as natively.
+// binding.browser.js rejects a Parakeet reload itself, as natively.
 EMSCRIPTEN_KEEPALIVE int qvac_web_reload(int handle, const char* text) {
   try {
-    if (instance(handle).parakeet != nullptr) {
-      throw qvac::asrggml::errors::parakeet::makeStatus(
-          qvac::asrggml::errors::parakeet::Code::ReloadNotSupported,
-          "reload is not supported for the parakeet engine; destroy and "
-          "recreate the instance");
-    }
     WhisperModel& model = whisperModel(handle);
     const WhisperConfig config = parseConfig(text);
     try {
@@ -1006,6 +1007,90 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_backend_info(int handle) {
             {"modelType", "whisper"},
             {"gpuMemTotalMb", model.getGpuMemTotalMb()},
             {"gpuMemFreeMb", model.getGpuMemFreeMb()}});
+    return 0;
+  } catch (const std::exception& error) {
+    return fail(error);
+  }
+}
+
+// Runs the engine's own fitter on a mounted model, as the Bare assessFit
+// does: it reads only model metadata. binding.browser.js validated the
+// request as parseFitRequest does and passes it with the counts as numbers.
+// Puts {"sized", "reason"} in qvac_web_result(): whether the fitter produced
+// a verdict, and its reason.
+EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
+  try {
+    installLogForwarding();
+    const json request = json::parse(text);
+    // A count is cast as natively; clamped so an out-of-range one cannot trap.
+    const auto count = [&request](const char* key, double limit) {
+      return std::min(request.at(key).get<double>(), limit);
+    };
+    const auto has = [&request](const char* key) {
+      return request.contains(key);
+    };
+    bool sized = false;
+    std::string reason;
+    if (request.at("engine") == "whisper") {
+      const std::string model = request.at("modelPath").get<std::string>();
+      const std::string vad = request.value("vadModelPath", std::string());
+      whisper_fit_options options = whisper_fit_default_options();
+      options.model_path = model.c_str();
+      options.vad_model_path = vad.empty() ? nullptr : vad.c_str();
+      constexpr double intMax = std::numeric_limits<int>::max();
+      if (has("flashAttn"))
+        options.flash_attn = request.at("flashAttn").get<bool>();
+      if (has("gpuDevice"))
+        options.gpu_device = static_cast<int>(count("gpuDevice", intMax));
+      if (has("decoders"))
+        options.n_decoders = static_cast<int>(count("decoders", intMax));
+      if (has("audioSeconds"))
+        options.audio_seconds =
+            static_cast<float>(request.at("audioSeconds").get<double>());
+      if (has("marginBytes"))
+        options.margin_bytes =
+            static_cast<uint64_t>(count("marginBytes", 1.8e19));
+      // The browser has no device memory to project against, and measuring
+      // on the WebGPU device aborts in ggml-webgpu (GGML_ASSERT(aligned >=
+      // alignment)), so the projection reads the model on the CPU device.
+      options.use_gpu = false;
+      whisper_fit_result fit{};
+      whisper_fit_params(&options, &fit);
+      sized = fit.status == WHISPER_FIT_SUCCESS ||
+              fit.status == WHISPER_FIT_FAILURE;
+      reason = fit.reason;
+    } else {
+      ::parakeet::FitOptions options;
+      options.model_gguf_path = request.at("modelPath").get<std::string>();
+      constexpr double intMax = std::numeric_limits<int>::max();
+      if (has("backend"))
+        options.backend = request.at("backend").get<std::string>();
+      if (has("audioSeconds"))
+        options.audio_seconds =
+            static_cast<float>(request.at("audioSeconds").get<double>());
+      if (has("gpuLayers"))
+        options.n_gpu_layers = static_cast<int>(count("gpuLayers", intMax));
+      if (has("threads"))
+        options.n_threads = static_cast<int>(count("threads", intMax));
+      if (has("longFormWindowFrames"))
+        options.long_form_window_frames =
+            static_cast<int>(count("longFormWindowFrames", intMax));
+      if (has("longFormContextFrames"))
+        options.long_form_context_frames =
+            static_cast<int>(count("longFormContextFrames", intMax));
+      if (has("nemotronChunkMs"))
+        options.nemotron_chunk_ms =
+            static_cast<int>(count("nemotronChunkMs", intMax));
+      if (has("marginBytes"))
+        options.margin_bytes =
+            static_cast<uint64_t>(count("marginBytes", 1.8e19));
+      options.backends_dir = qvac::asrggml::resolveBackendsDir("").string();
+      const ::parakeet::FitResult fit = ::parakeet::fit_params(options);
+      sized = fit.status == ::parakeet::FitStatus::Success ||
+              fit.status == ::parakeet::FitStatus::Failure;
+      reason = fit.reason;
+    }
+    lastResult = toJson(json{{"sized", sized}, {"reason", reason}});
     return 0;
   } catch (const std::exception& error) {
     return fail(error);

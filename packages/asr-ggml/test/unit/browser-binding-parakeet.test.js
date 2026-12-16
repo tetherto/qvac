@@ -335,35 +335,57 @@ test('an engine error fails the job with its message', async (t) => {
   await model.destroy()
 })
 
-test("reload of a Parakeet handle is the engine's typed rejection and mounts nothing", async (t) => {
-  const engines = createFakeEngines(binding, {
-    run: defaultRun,
-    backendInfo: WEBGPU_INFO,
-    answer: (name, _args, engine) =>
-      name === 'qvac_web_reload'
-        ? fail(
-            engine,
-            'reload is not supported for the parakeet engine; destroy and recreate the instance',
-            '[ Parakeet :: ReloadNotSupported ]'
-          )
-        : undefined
-  })
+test('reload of a Parakeet handle is rejected at once, as natively', async (t) => {
+  const engines = fakeEngines()
   mountModels()
   const handle = binding.createInstance(
     {},
     { engineType: 'parakeet', modelPath: MODEL_PATH },
     () => {}
   )
-  await binding.activate(handle)
+  const reload = () => binding.reload(handle, { engineType: 'parakeet', modelPath: DIARIZER_PATH })
+  for (const state of ['before load', 'after load']) {
+    let error = null
+    try {
+      reload()
+    } catch (thrown) {
+      error = thrown
+    }
+    t.is(error?.code, '[ Parakeet :: ReloadNotSupported ]', state)
+    t.is(
+      error?.message,
+      'reload is not supported for the parakeet engine; destroy and recreate the instance'
+    )
+    if (state === 'before load') await binding.activate(handle)
+  }
   const [engine] = engines
-  const mounts = calls(engine, 'mount').length
-  const error = await binding
-    .reload(handle, { engineType: 'parakeet', modelPath: DIARIZER_PATH })
-    .catch((error) => error)
-  t.is(error.code, '[ Parakeet :: ReloadNotSupported ]')
-  t.alike(calls(engine, 'qvac_web_reload'), [['qvac_web_reload', 7, '{}']])
-  t.is(calls(engine, 'mount').length, mounts, 'nothing new mounted')
+  t.is(calls(engine, 'qvac_web_reload').length, 0, 'the engine is not entered')
+  t.is(calls(engine, 'mount').length, 1, 'nothing new mounted')
   await binding.destroyInstance(handle)
+})
+
+test('engine and model path keys are read as native reads them', (t) => {
+  fakeEngines()
+  mountModels()
+  const create = (params) => binding.createInstance({}, params, () => {})
+  t.is(create({ engineType: null, modelPath: MODEL_PATH }).engineType, 'parakeet', 'null is unset')
+  t.is(create({ engineType: '', contextParams: { model: MODEL_PATH } }).engineType, 'whisper')
+  const rejects = [
+    [{ engineType: 5, modelPath: MODEL_PATH }, 'engineType'],
+    [{ engineType: 'parakeet', modelPath: MODEL_PATH, path: 5 }, 'path'],
+    [{ engineType: 'parakeet', modelPath: 5, path: MODEL_PATH }, 'modelPath'],
+    [{ modelPath: 5, contextParams: { model: MODEL_PATH } }, 'modelPath']
+  ]
+  for (const [params, name] of rejects) {
+    let error = null
+    try {
+      create(params)
+    } catch (thrown) {
+      error = thrown
+    }
+    t.is(error?.message, `Expected property ${name} to be of type string`, JSON.stringify(params))
+    t.is(error?.code, '[ General :: InvalidArgument ]')
+  }
 })
 
 test('ASRGgml reload of a Parakeet model loads the new configuration', async (t) => {
@@ -422,23 +444,157 @@ test('getBackendInfo before load reports the native Parakeet defaults', (t) => {
   })
 })
 
-test('assessFit takes Parakeet as the default engine and reports unknown', async (t) => {
-  const unknown = {
-    status: 'unknown',
-    devices: [],
-    stats: {},
-    reason: 'backend-memory-unavailable'
-  }
-  t.alike(await binding.assessFit({ modelPath: MODEL_PATH }), unknown)
+const UNKNOWN = {
+  status: 'unknown',
+  devices: [],
+  stats: {},
+  reason: 'backend-memory-unavailable'
+}
+
+function fitRequests(engine) {
+  return calls(engine, 'qvac_web_fit').map(([, request]) => JSON.parse(request))
+}
+
+test('assessFit runs the Parakeet fitter on the mounted model and reports unknown', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  t.alike(await binding.assessFit({ modelPath: MODEL_PATH }), UNKNOWN, 'Parakeet is the default')
   t.alike(
-    await binding.assessFit({ engine: 'parakeet', modelPath: MODEL_PATH, gpuLayers: 99 }),
-    unknown
+    await binding.assessFit({
+      engine: 'parakeet',
+      modelPath: MODEL_PATH,
+      gpuLayers: 99,
+      audioSeconds: 60,
+      backend: 'webgpu',
+      backendsDir: '/ignored',
+      speakerCount: 'ignored'
+    }),
+    UNKNOWN
   )
-  await t.exception.all(
-    () => binding.assessFit({ engine: 'parakeet', modelPath: 'tdt.gguf' }),
-    /absolute OPFS path/
+  const [first, second] = engines.flatMap(fitRequests)
+  t.is(first.engine, 'parakeet')
+  t.ok(first.modelPath.endsWith('/parakeet-tdt.gguf'), 'the mounted model')
+  t.alike(
+    { ...second, modelPath: undefined },
+    { engine: 'parakeet', backend: 'webgpu', audioSeconds: 60, gpuLayers: 99, modelPath: undefined }
+  )
+  t.ok(
+    engines.every((engine) => engine.mounts.size === 0),
+    'the fits leave nothing mounted'
   )
 })
+
+test('assessFit rejects what the native request parser rejects', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  const rejects = [
+    [
+      { modelPath: MODEL_PATH, audioSeconds: -1 },
+      /assessFit: audioSeconds must be a non-negative count/
+    ],
+    [
+      { modelPath: MODEL_PATH, gpuLayers: NaN },
+      /assessFit: gpuLayers must be a non-negative count/
+    ],
+    [
+      { modelPath: MODEL_PATH, marginBytes: Infinity },
+      /assessFit: marginBytes must be a non-negative count/
+    ],
+    [{ modelPath: MODEL_PATH, threads: '4' }, /Expected property threads to be of type number/],
+    [{ modelPath: MODEL_PATH, backend: 5 }, /Expected property backend to be of type string/],
+    [{ modelPath: 7 }, /Expected property modelPath to be of type string/],
+    [{ engine: 'canary', modelPath: MODEL_PATH }, /Unknown fit engine: canary/],
+    [
+      { engine: 'whisper', modelPath: MODEL_PATH, flashAttn: 1 },
+      /Expected property flashAttn to be of type boolean/
+    ],
+    [
+      { engine: 'whisper', modelPath: MODEL_PATH, decoders: -2 },
+      /assessFit: decoders must be a non-negative count/
+    ]
+  ]
+  for (const [request, message] of rejects) {
+    const error = await binding.assessFit(request).catch((error) => error)
+    t.ok(message.test(error.message), error.message)
+    t.is(error.code, '[ General :: InvalidArgument ]')
+  }
+  await t.exception.all(() => binding.assessFit({ modelPath: 'tdt.gguf' }), /absolute OPFS path/)
+  t.is(engines.length, 0, 'a refused request never reaches the engine')
+})
+
+test('assessFit rejects a model the fitter cannot read, as natively', async (t) => {
+  const reasons = [
+    ['model-unreadable', '[ General :: InvalidArgument ]'],
+    ['invalid-arguments', '[ General :: InvalidArgument ]'],
+    ['no-backend-device', '[ General :: InternalError ]']
+  ]
+  for (const [reason, code] of reasons) {
+    createFakeEngines(binding, {
+      run: defaultRun,
+      backendInfo: WEBGPU_INFO,
+      answer: (name, _args, engine) => {
+        if (name !== 'qvac_web_fit') return undefined
+        engine.result = JSON.stringify({ sized: false, reason })
+        return 0
+      }
+    })
+    mountModels()
+    const error = await binding.assessFit({ modelPath: MODEL_PATH }).catch((error) => error)
+    t.is(error.message, `assessFit: ${reason}`)
+    t.is(error.code, code)
+  }
+  createFakeEngines(binding, {
+    run: defaultRun,
+    backendInfo: WEBGPU_INFO,
+    answer: (name, _args, engine) => {
+      if (name !== 'qvac_web_fit') return undefined
+      engine.result = JSON.stringify({ sized: false, reason: 'measurement-failed' })
+      return 0
+    }
+  })
+  t.alike(await binding.assessFit({ modelPath: MODEL_PATH }), {
+    ...UNKNOWN,
+    reason: 'measurement-failed'
+  })
+})
+
+test('assessFit rejects a model file that is not there', async (t) => {
+  const engines = fakeEngines()
+  const error = await binding
+    .assessFit({ modelPath: '/models/missing.gguf' })
+    .catch((error) => error)
+  t.is(error.message, 'assessFit: model-unreadable')
+  t.is(error.code, '[ General :: InvalidArgument ]')
+  t.is(calls(engines[0], 'qvac_web_fit').length, 0)
+  t.is(engines[0].mounts.size, 0)
+})
+
+test('assessFit shares the engine with a loaded model and releases one it started', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  await binding.assessFit({ modelPath: MODEL_PATH })
+  await binding.assessFit({ modelPath: MODEL_PATH })
+  t.is(engines.length, 2, 'with no model loaded, each fit starts and releases an engine')
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  await binding.activate(handle)
+  await binding.assessFit({ modelPath: MODEL_PATH })
+  t.is(engines.length, 3, 'a fit while a model is loaded uses its engine')
+  t.is(calls(engines[2], 'qvac_web_fit').length, 1)
+  t.alike((await collectJob(handle)).events, ['Output', 'JobEnded'], 'the model still runs')
+  await binding.destroyInstance(handle)
+})
+
+async function collectJob(handle) {
+  const events = []
+  handle.outputCb = (_owner, event) => events.push(event)
+  binding.runJob(handle, { type: 'audio', input: new Float32Array(4) })
+  await handle.job.done
+  return { events }
+}
 
 test('the engine is inferred from a top-level model path, as natively', async (t) => {
   const engines = fakeEngines()
@@ -478,4 +634,39 @@ test('the config keeps what JSON would lose and path wins over modelPath', async
   t.alike(config.diarizationThreshold, { $number: 'NaN' })
   t.alike(config.prewarmAudioSeconds, { $number: 'Infinity' })
   await binding.destroyInstance(handle)
+})
+
+test('overlapping destroyInstance calls release the handle once', async (t) => {
+  const { ParakeetInterface } = require('../../engines/parakeet/parakeet.js')
+  const { WhisperInterface } = require('../../engines/whisper/whisper.js')
+  for (const [Interface, config] of [
+    [ParakeetInterface, {}],
+    [WhisperInterface, { whisperConfig: {}, contextParams: {}, miscConfig: {} }]
+  ]) {
+    const released = []
+    const live = new Set()
+    const fake = {
+      createInstance: () => {
+        const handle = {}
+        live.add(handle)
+        return handle
+      },
+      async destroyInstance(handle) {
+        await wait(2)
+        // Native throws for a handle it already released.
+        if (!live.delete(handle)) throw new Error('Invalid handle')
+        released.push(handle)
+      }
+    }
+    const addon = new Interface(fake, config, () => {}, null)
+    const results = await Promise.allSettled([addon.destroyInstance(), addon.destroyInstance()])
+    t.alike(
+      results.map((result) => result.status),
+      ['fulfilled', 'fulfilled'],
+      Interface.name
+    )
+    t.is(released.length, 1)
+    await addon.destroyInstance()
+    t.is(released.length, 1, 'a later call has nothing left to release')
+  }
 })

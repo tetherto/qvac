@@ -187,34 +187,56 @@ function callSync(handle, name, types, args) {
   }
 }
 
+const INVALID_ARGUMENT = '[ General :: InvalidArgument ]'
+const INTERNAL_ERROR = '[ General :: InternalError ]'
+
+// An error with the code the Bare binding's StatusError carries.
+function invalidArgument(message, code = INVALID_ARGUMENT) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
 function unsupported(feature) {
   return new Error(`${feature} is not supported in the browser build`)
+}
+
+// Reads one optional string as the Bare binding does: absent or null is
+// unset, any other non-string is rejected.
+function optionalString(object, name) {
+  const value = object?.[name]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') {
+    throw invalidArgument(`Expected property ${name} to be of type string`)
+  }
+  return value
 }
 
 // The engine a configuration selects, resolved as JSAdapter::readEngineType
 // does. MOSS-Transcribe is not part of the browser build.
 function engineOf(params) {
-  const explicit = params?.engineType
+  const explicit = optionalString(params, 'engineType') ?? ''
   if (explicit === 'whisper' || explicit === 'parakeet') return explicit
   if (explicit === 'moss-transcribe') throw unsupported('The moss-transcribe engine')
-  if (explicit !== undefined && explicit !== '') {
-    throw new Error(
+  if (explicit !== '') {
+    throw invalidArgument(
       `engineType must be 'whisper', 'parakeet' or 'moss-transcribe' (got '${explicit}')`
     )
   }
-  const named = (path) => typeof path === 'string' && path !== ''
-  return named(params?.modelPath) || named(params?.path) ? 'parakeet' : 'whisper'
+  if (optionalString(params, 'modelPath')) return 'parakeet'
+  return optionalString(params, 'path') ? 'parakeet' : 'whisper'
 }
 
 // The files a configuration has the engine open, by role. Parakeet reads
-// `path` over `modelPath` when it is a string, as the Bare binding does.
+// `path` over `modelPath`, as the Bare binding does; both must be strings.
 function fileSources(params, engine) {
   if (engine === 'whisper') {
     return { model: params?.contextParams?.model, vad: params?.whisperConfig?.vad_model_path }
   }
+  const modelPath = optionalString(params, 'modelPath')
   const attribution = params.speakerAttribution
   return {
-    model: typeof params.path === 'string' ? params.path : params.modelPath,
+    model: optionalString(params, 'path') ?? modelPath,
     attribution: typeof attribution?.modelPath === 'string' ? attribution.modelPath : undefined
   }
 }
@@ -419,9 +441,10 @@ function activate(handle) {
 
 function reload(handle, configurationParams) {
   if (handle.engineType === 'parakeet') {
-    // The engine rejects it with the Bare binding's typed error.
-    return enqueue(() =>
-      call(handle, 'qvac_web_reload', ['number', 'string'], [handle.native, '{}'])
+    // As the Bare binding: at once, whatever the handle's state.
+    throw invalidArgument(
+      'reload is not supported for the parakeet engine; destroy and recreate the instance',
+      '[ Parakeet :: ReloadNotSupported ]'
     )
   }
   // As natively, a Whisper reload reads the config as Whisper's.
@@ -562,19 +585,150 @@ async function destroyInstance(handle) {
   return enqueue(() => release(handle))
 }
 
-// WebGPU reports no device memory, so the projection is unknown. The engine
-// defaults to Parakeet, as natively; engines the browser build does not ship
-// are rejected.
+// Reads one optional request field as JsUtils' getOptionalProperty does.
+function fitField(request, name, type) {
+  const value = request[name]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== type) {
+    throw invalidArgument(`Expected property ${name} to be of type ${type}`)
+  }
+  return value
+}
+
+// Mirrors readFitCount in addon/src/addon/AddonJs.hpp.
+function fitCount(request, name) {
+  const value = fitField(request, name, 'number')
+  if (value !== undefined && !(Number.isFinite(value) && value >= 0)) {
+    throw invalidArgument(`assessFit: ${name} must be a non-negative count`)
+  }
+  return value
+}
+
+// Mirrors parseFitRequest, parseParakeetFit and parseWhisperFit: the fields
+// the engine's fitter takes, validated in the same order.
+function parseFitRequest(request) {
+  if (request === null || typeof request !== 'object') {
+    throw invalidArgument('Expected request to be of type object')
+  }
+  if (typeof request.modelPath !== 'string') {
+    throw invalidArgument('Expected property modelPath to be of type string')
+  }
+  const engine = fitField(request, 'engine', 'string') ?? 'parakeet'
+  if (engine === 'moss-transcribe') throw unsupported('The moss-transcribe engine')
+  if (engine !== 'whisper' && engine !== 'parakeet') {
+    throw invalidArgument(`Unknown fit engine: ${engine}`)
+  }
+  const fit = { engine }
+  const set = (name, value) => {
+    if (value !== undefined) fit[name] = value
+  }
+  if (engine === 'whisper') {
+    fitField(request, 'backendsDir', 'string')
+    set('vadModelPath', fitField(request, 'vadModelPath', 'string'))
+    set('gpuLayers', fitCount(request, 'gpuLayers'))
+    set('flashAttn', fitField(request, 'flashAttn', 'boolean'))
+    for (const name of ['gpuDevice', 'decoders', 'audioSeconds', 'marginBytes']) {
+      set(name, fitCount(request, name))
+    }
+  } else {
+    set('backend', fitField(request, 'backend', 'string'))
+    for (const name of [
+      'audioSeconds',
+      'gpuLayers',
+      'threads',
+      'longFormWindowFrames',
+      'longFormContextFrames',
+      'nemotronChunkMs',
+      'marginBytes'
+    ]) {
+      set(name, fitCount(request, name))
+    }
+    fitField(request, 'backendsDir', 'string')
+  }
+  parseModelPath(request.modelPath)
+  // An empty VAD path means no VAD model, as in the native assessFit.
+  if (fit.vadModelPath === '') delete fit.vadModelPath
+  if (fit.vadModelPath !== undefined) parseModelPath(fit.vadModelPath)
+  return { fit, modelPath: request.modelPath }
+}
+
+// The fitter's reasons for a load it cannot size, as in unsizedOrThrow.
+const UNSIZED_REASONS = new Set([
+  'coreml-memory-estimate-unavailable',
+  'measurement-failed',
+  'memory-capacity-unavailable',
+  'backend-memory-unavailable'
+])
+const INVALID_REASONS = new Set([
+  'invalid-arguments',
+  'workload-too-large',
+  'model-unreadable',
+  'vad-model-unreadable'
+])
+
+// Runs the engine's own fitter, which reads only model metadata, on the
+// mounted files. WebGPU reports no device memory, so a projection the fitter
+// sizes is still unknown here; a request or model file it refuses rejects as
+// natively. Engines the browser build does not ship are rejected.
 function assessFit(request) {
   return Promise.resolve().then(() => {
-    const engine = request?.engine ?? 'parakeet'
-    if (engine !== 'whisper' && engine !== 'parakeet') throw unsupported(`The ${engine} engine`)
-    parseModelPath(request.modelPath)
-    // An empty VAD path means no VAD model, as in the native assessFit.
-    if (engine === 'whisper' && request.vadModelPath !== undefined && request.vadModelPath !== '') {
-      parseModelPath(request.vadModelPath)
-    }
-    return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
+    const { fit, modelPath } = parseFitRequest(request)
+    return enqueue(async () => {
+      const engine = await loadEngine()
+      const { module } = engine
+      const mounts = []
+      try {
+        const mount = async (path, reason) => {
+          try {
+            return await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
+          } catch (error) {
+            if (isFatalWasmError(error)) throw error
+            throw Object.assign(invalidArgument(`assessFit: ${reason}`), { cause: error })
+          }
+        }
+        fit.modelPath = await mount(modelPath, 'model-unreadable')
+        if (fit.vadModelPath !== undefined) {
+          fit.vadModelPath = await mount(fit.vadModelPath, 'vad-model-unreadable')
+        }
+        const status = await module.ccall(
+          'qvac_web_fit',
+          'number',
+          ['string'],
+          [JSON.stringify(fit)],
+          {
+            async: true
+          }
+        )
+        if (engine.failure) throw engine.failure
+        check(module, status)
+        const { sized, reason } = JSON.parse(module.ccall('qvac_web_result', 'string'))
+        if (sized || UNSIZED_REASONS.has(reason)) {
+          return {
+            status: 'unknown',
+            devices: [],
+            stats: {},
+            reason: sized ? 'backend-memory-unavailable' : reason
+          }
+        }
+        throw invalidArgument(
+          `assessFit: ${reason}`,
+          INVALID_REASONS.has(reason) ? INVALID_ARGUMENT : INTERNAL_ERROR
+        )
+      } catch (error) {
+        if (isFatalWasmError(error)) poison(engine, error)
+        throw error
+      } finally {
+        if (!engine.failure && mounts.length > 0) {
+          try {
+            unmountModelFiles(module, mounts)
+          } catch (error) {
+            if (isFatalWasmError(error)) poison(engine, error)
+          }
+        }
+        // A fit leaves no model behind: an engine no model uses is released.
+        if (engine.handles.size === 0) retire(engine)
+      }
+    })
   })
 }
 

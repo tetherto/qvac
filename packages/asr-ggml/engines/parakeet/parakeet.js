@@ -48,6 +48,7 @@ class ParakeetInterface {
     _onStreamEndComplete;
     _endStreamingInFlight;
     _bufferedAudio;
+    _destroying = null;
     _bufferedBytes;
     _config;
     constructor(binding, configurationParams, outputCallback, stateCallback = null) {
@@ -360,7 +361,17 @@ class ParakeetInterface {
     async unload() {
         await this.destroyInstance();
     }
-    async destroyInstance() {
+    /**
+     * Overlapping calls share one destroy: the binding's may finish
+     * asynchronously, and the handle must reach it once.
+     */
+    destroyInstance() {
+        this._destroying ??= this._destroyInstance().finally(() => {
+            this._destroying = null;
+        });
+        return this._destroying;
+    }
+    async _destroyInstance() {
         try {
             if (this._handle === null)
                 return;

@@ -288,6 +288,8 @@ test('features outside the browser build are rejected', async (t) => {
     () => binding.assessFit({ engine: 'moss-transcribe', modelPath: MODEL_PATH }),
     /moss-transcribe engine/
   )
+  fakeEngines()
+  mountModelFile()
   t.alike(await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH }), {
     status: 'unknown',
     devices: [],
@@ -714,10 +716,19 @@ test('a failed reload to another model keeps mounted the model the engine holds'
 })
 
 test('assessFit accepts a VAD model path', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
   const fit = { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
   t.alike(
     await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: VAD_PATH }),
     fit
+  )
+  const [, request] = engines[0].calls.find(([name]) => name === 'qvac_web_fit')
+  t.alike(
+    Object.keys(JSON.parse(request)),
+    ['engine', 'vadModelPath', 'modelPath'],
+    'both files mounted'
   )
   t.alike(
     await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: '' }),

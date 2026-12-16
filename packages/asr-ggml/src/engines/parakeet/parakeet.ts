@@ -207,6 +207,7 @@ export class ParakeetInterface {
   private _onStreamEndComplete: (() => void) | null;
   private _endStreamingInFlight: Promise<void> | null;
   private _bufferedAudio: Float32Array[];
+  private _destroying: Promise<void> | null = null;
   private _bufferedBytes: number;
   private _config: ParakeetConfigurationParams;
 
@@ -628,7 +629,18 @@ export class ParakeetInterface {
     await this.destroyInstance();
   }
 
-  async destroyInstance(): Promise<void> {
+  /**
+   * Overlapping calls share one destroy: the binding's may finish
+   * asynchronously, and the handle must reach it once.
+   */
+  destroyInstance(): Promise<void> {
+    this._destroying ??= this._destroyInstance().finally(() => {
+      this._destroying = null;
+    });
+    return this._destroying;
+  }
+
+  private async _destroyInstance(): Promise<void> {
     try {
       if (this._handle === null) return;
       if (this._activeJobId !== null) {
