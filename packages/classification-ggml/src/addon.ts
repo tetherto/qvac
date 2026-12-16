@@ -15,7 +15,8 @@ export interface ClassificationBinding {
     outputCallback: ClassificationOutputCallback,
   ): object;
   activate(handle: unknown): void | Promise<void>;
-  runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean>;
+  /** False when rejected; true, or the job id under a job scheduler (WorldGround3D), when accepted. */
+  runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean | number>;
   cancel(handle: unknown): Promise<void>;
   destroyInstance(handle: unknown): void;
 }
@@ -253,7 +254,7 @@ export class ClassificationInterface {
 
   async runJob(input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean> {
     if (!this.handle) throw new Error("Classification addon is not initialized");
-    return this.binding.runJob(this.handle, input);
+    return Boolean(await this.binding.runJob(this.handle, input));
   }
 
   async cancel(): Promise<void> {

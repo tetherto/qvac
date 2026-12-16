@@ -334,15 +334,34 @@ TEST(WorldGround3DCancel, ReachesAJobAdmittedButNotYetProcessing) {
   EXPECT_TRUE(notLoaded(outcome(5)));
   EXPECT_TRUE(notLoaded(outcome(6)));
 
-  // process(input) numbers its own jobs apart from the scheduler's.
+  // A direct call would share the admitted job's cancellation state, so it
+  // is refused, and a cancel after it still reaches that job.
   model.jobStarting(7);
+  try {
+    (void)model.process(std::any(wg3d::DetectInput{}));
+    ADD_FAILURE() << "expected the direct call to be refused";
+  } catch (const std::exception& e) {
+    EXPECT_NE(std::string(e.what()).find("job scheduler"), std::string::npos)
+        << e.what();
+  }
   model.cancelById(7);
+  EXPECT_EQ(outcome(7), "Job cancelled");
+}
+
+// An instance driven by process(input) refuses the scheduler's calls.
+TEST(WorldGround3DCancel, RefusesASchedulerAfterDirectCalls) {
+  wg3d::WorldGround3DModel model(wg3d::Config{});
   try {
     (void)model.process(std::any(wg3d::DetectInput{}));
     ADD_FAILURE() << "expected not loaded";
   } catch (const std::exception& e) {
-    EXPECT_TRUE(notLoaded(e.what())) << e.what();
+    EXPECT_NE(std::string(e.what()).find("not loaded"), std::string::npos)
+        << e.what();
   }
+  EXPECT_THROW(model.jobStarting(1), qvac_errors::StatusError);
+  EXPECT_THROW(
+      (void)model.process(std::any(wg3d::DetectInput{}), 1),
+      qvac_errors::StatusError);
 }
 
 TEST(WorldGround3DReference, RejectsInvalidJobs) {

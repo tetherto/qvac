@@ -289,16 +289,35 @@ HeadConfig WorldGround3DModel::headConfig() const {
 
 std::string WorldGround3DModel::getName() const { return "worldground3d-2b"; }
 
+void WorldGround3DModel::claim(Mode mode) {
+  Mode current = Mode::Unset;
+  if (mode_.compare_exchange_strong(current, mode) || current == mode)
+    return;
+  throw StatusError(
+      InternalError,
+      std::string(MODEL_NAME) +
+          (current == Mode::Scheduled
+               ? " is run by a job scheduler: call process(input, id)"
+               : " is run by process(input) calls, not by a job scheduler"));
+}
+
 std::any WorldGround3DModel::process(const std::any& input) {
-  return process(input, ++directJobs_);
+  claim(Mode::Direct);
+  return run(input, ++directJobs_);
 }
 
 void WorldGround3DModel::jobStarting(qvac_lib_inference_addon_cpp::JobId id) {
+  claim(Mode::Scheduled);
   running_.store(id);
 }
 
 std::any WorldGround3DModel::process(
     const std::any& input, qvac_lib_inference_addon_cpp::JobId id) {
+  claim(Mode::Scheduled);
+  return run(input, id);
+}
+
+std::any WorldGround3DModel::run(const std::any& input, uint64_t id) {
   std::scoped_lock lock(mutex_);
   // jobStarting(id) already stored it for a scheduler job; process(input)
   // stores it here. Cleared on every exit, before the lock is released.

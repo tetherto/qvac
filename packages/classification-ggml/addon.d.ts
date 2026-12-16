@@ -9,7 +9,8 @@ export interface ClassificationBinding {
     setLogger(callback: NativeLoggerCallback): void;
     createInstance(owner: ClassificationInterface, configurationParams: ClassificationConfigurationParams, outputCallback: ClassificationOutputCallback): object;
     activate(handle: unknown): void | Promise<void>;
-    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean>;
+    /** False when rejected; true, or the job id under a job scheduler (WorldGround3D), when accepted. */
+    runJob(handle: unknown, input: ClassificationJob | ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob): Promise<boolean | number>;
     cancel(handle: unknown): Promise<void>;
     destroyInstance(handle: unknown): void;
 }

@@ -103,6 +103,11 @@ public:
   [[nodiscard]] HeadConfig headConfig() const;
   [[nodiscard]] std::string getName() const override;
   // DetectInput in, DetectOutput out. Runs one job at a time.
+  //
+  // One instance is driven either by direct process(input) calls or by a
+  // job scheduler (jobStarting(id), then process(input, id)), never both:
+  // the first call picks the mode and a call of the other one throws, as
+  // the two would share the running job's cancellation state.
   std::any process(const std::any& input) override;
   // The same, for the job the scheduler admitted as `id`; a job cancelled
   // between jobStarting(id) and this call fails with "Job cancelled" before
@@ -127,11 +132,15 @@ private:
   std::unique_ptr<Impl> impl_;
   mutable std::mutex mutex_;
   double lastInferenceMs_ = 0;
+  enum class Mode : uint8_t { Unset, Direct, Scheduled };
+  // Picks `mode` on the first call; throws when the other one was picked.
+  void claim(Mode mode);
+  std::any run(const std::any& input, uint64_t id);
+  std::atomic<Mode> mode_{Mode::Unset};
   // running_ holds the id of the job admitted or in process(), 0 when none,
-  // and a cancel pins it in cancelled_. Scheduler ids count up from 1;
-  // process(input) numbers its jobs from DIRECT_JOBS so the two never meet.
-  static constexpr uint64_t DIRECT_JOBS = uint64_t{1} << 62;
-  std::atomic<uint64_t> directJobs_{DIRECT_JOBS};
+  // and a cancel pins it in cancelled_. process(input) numbers its jobs
+  // from 1, as the scheduler does; the two never run on one instance.
+  std::atomic<uint64_t> directJobs_{0};
   std::atomic<uint64_t> running_{0};
   mutable std::atomic<uint64_t> cancelled_{0};
 };

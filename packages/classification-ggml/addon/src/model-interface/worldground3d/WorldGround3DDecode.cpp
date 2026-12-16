@@ -23,6 +23,9 @@ constexpr float ROTATION_CONDITIONED = 1e-2F;
 // rounding noise of exactly parallel inputs, about 1e-16; any larger one,
 // such as the 1e-7 of float inputs rounded off parallel, is a direction.
 constexpr double ROTATION_PARALLEL = 1e-9;
+// A rotation vector with a component above 2^60 is rescaled: the sum of its
+// squares stays far below the float limit, about 2^128.
+constexpr float ROTATION_SCALE_LIMIT = 0x1p60F;
 constexpr float REFERENCE_EPS = 1e-6F;
 constexpr float CAMERA_LOG_CLAMP = 10.0F;
 constexpr float DEPTH_LOG_CLAMP = 20.0F;
@@ -100,8 +103,6 @@ decodeCamera(const std::array<float, 4>& raw, const HeadConfig& config) {
 }
 
 std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
-  const float* first = code.data();
-  const float* second = code.data() + 3;
   std::array<float, 9> r{};
   float* a = r.data();
   float* b = r.data() + 3;
@@ -112,6 +113,23 @@ std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
     r.fill(std::numeric_limits<float>::quiet_NaN());
     return r;
   }
+  // The rotation depends only on the vectors' directions. One whose squares
+  // would overflow float is scaled down by a power of two, which is exact;
+  // others are left as they are, so the thresholds below keep their sense.
+  std::array<float, 6> scaled{};
+  std::ranges::copy(code, scaled.begin());
+  for (const size_t start : {size_t{0}, size_t{3}}) {
+    const auto vector = std::span(scaled).subspan(start, 3);
+    const float largest =
+        std::ranges::max(vector, {}, [](float v) { return std::abs(v); });
+    if (std::abs(largest) > ROTATION_SCALE_LIMIT) {
+      const int exponent = std::ilogb(largest);
+      for (float& v : vector)
+        v = std::ldexp(v, -exponent);
+    }
+  }
+  const float* first = scaled.data();
+  const float* second = scaled.data() + 3;
 
   const float firstNorm = norm3(first);
   if (firstNorm > ROTATION_EPS) {

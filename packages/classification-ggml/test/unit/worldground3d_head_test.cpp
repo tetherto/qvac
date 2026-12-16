@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -195,6 +196,38 @@ TEST(WorldGround3DHead, OrthonormalizesNearlyParallelCodes) {
       EXPECT_NEAR(det, 1.0, 1e-6);
     }
   }
+}
+
+// Finite vectors whose squares overflow float give a proper rotation, the
+// one their directions give.
+TEST(WorldGround3DHead, OrthonormalizesHugeCodes) {
+  const float big = std::numeric_limits<float>::max();
+  const std::array<std::array<float, 6>, 5> codes{{
+      {2e19F, 0, 0, 0, 1, 0},
+      {1, 0, 0, 0, 2e19F, 0},
+      {big, big, -big, -big, big, big},
+      {big, 0, 0, big, big, 0},
+      {3e38F, 1e38F, 0, -1e38F, 3e38F, 0},
+  }};
+  for (const auto& code : codes) {
+    SCOPED_TRACE(
+        ::testing::Message()
+        << "code " << code[0] << " " << code[1] << " " << code[2] << " "
+        << code[3] << " " << code[4] << " " << code[5]);
+    const auto r = wg3d::rotation6dToMatrix(code);
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        double dot = 0;
+        for (int k = 0; k < 3; ++k)
+          dot += double{r[i * 3 + k]} * r[j * 3 + k];
+        EXPECT_NEAR(dot, i == j ? 1.0 : 0.0, 1e-6) << i << " " << j;
+      }
+    }
+  }
+  // The same directions at an ordinary scale give the same rotation.
+  const float small[] = {2, 0, 0, 0, 1, 0};
+  const float huge[] = {2e19F, 0, 0, 0, 1, 0};
+  EXPECT_EQ(wg3d::rotation6dToMatrix(small), wg3d::rotation6dToMatrix(huge));
 }
 
 // A NaN norm fails the short-vector test too: a non-finite code must not
