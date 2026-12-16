@@ -160,6 +160,43 @@ TEST(WorldGround3DHead, OrthonormalizesTheRotationCode) {
     EXPECT_NEAR(z[i], zeroExpected[i], 1e-7) << i;
 }
 
+// Parallel vectors at any scale, which float rounding leaves a small
+// residual, and nearly parallel ones still give a proper rotation.
+TEST(WorldGround3DHead, OrthonormalizesNearlyParallelCodes) {
+  const std::array<std::array<float, 6>, 5> codes{{
+      {1, 2, 3, 4, 8, 12},
+      {0.1F, 0.2F, 0.3F, 0.2F, 0.4F, 0.6F},
+      {3, -1, 2, -6, 2, -4},
+      {-0.7F, 5, 0.01F, -1.4F, 10, 0.02F},
+      {1, 2, 3, 1, 2, 3.001F},
+  }};
+  for (const auto& code : codes) {
+    for (const float scale : {1e-3F, 1.0F, 7.0F, 1e3F}) {
+      std::array<float, 6> scaled{};
+      for (int i = 0; i < 6; ++i)
+        scaled[i] = code[i] * scale;
+      SCOPED_TRACE(
+          ::testing::Message()
+          << "code " << scaled[0] << " " << scaled[1] << " " << scaled[2] << " "
+          << scaled[3] << " " << scaled[4] << " " << scaled[5]);
+      const auto r = wg3d::rotation6dToMatrix(scaled);
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+          double dot = 0;
+          for (int k = 0; k < 3; ++k)
+            dot += double{r[i * 3 + k]} * r[j * 3 + k];
+          EXPECT_NEAR(dot, i == j ? 1.0 : 0.0, 1e-6) << i << " " << j;
+        }
+      }
+      const double det =
+          double{r[0]} * (double{r[4]} * r[8] - double{r[5]} * r[7]) -
+          double{r[1]} * (double{r[3]} * r[8] - double{r[5]} * r[6]) +
+          double{r[2]} * (double{r[3]} * r[7] - double{r[4]} * r[6]);
+      EXPECT_NEAR(det, 1.0, 1e-6);
+    }
+  }
+}
+
 // A NaN norm fails the short-vector test too: a non-finite code must not
 // take the fallback axes and come out as a valid rotation.
 TEST(WorldGround3DHead, LeavesANonFiniteRotationCodeInvalid) {

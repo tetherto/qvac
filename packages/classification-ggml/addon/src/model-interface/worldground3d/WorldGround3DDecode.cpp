@@ -15,6 +15,14 @@ using qvac_errors::StatusError;
 using qvac_errors::general_error::InternalError;
 
 constexpr float ROTATION_EPS = 1e-6F;
+// Below this ratio of the second rotation vector's residual to its length,
+// float cancellation costs more than 1e-5 of orthogonality, and the
+// residual is taken in double instead.
+constexpr float ROTATION_CONDITIONED = 1e-2F;
+// In double, a residual below this fraction of the vector's length is
+// rounding noise of exactly parallel inputs, about 1e-16; any larger one,
+// such as the 1e-7 of float inputs rounded off parallel, is a direction.
+constexpr double ROTATION_PARALLEL = 1e-9;
 constexpr float REFERENCE_EPS = 1e-6F;
 constexpr float CAMERA_LOG_CLAMP = 10.0F;
 constexpr float DEPTH_LOG_CLAMP = 20.0F;
@@ -46,6 +54,29 @@ float norm3(const float* v) {
 
 float dot3(const float* a, const float* b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// The component of `second` orthogonal to the unit vector `a`, normalized
+// into `b`, computed in double. False when it is double rounding noise:
+// the vectors are parallel.
+bool orthogonalInDouble(const float* a, const float* second, float* b) {
+  // `a` is unit only to float rounding, as large as the residual here.
+  const double aNorm = std::hypot(double{a[0]}, double{a[1]}, double{a[2]});
+  const std::array<double, 3> unit{a[0] / aNorm, a[1] / aNorm, a[2] / aNorm};
+  double along = 0;
+  for (int i = 0; i < 3; ++i)
+    along += unit[i] * second[i];
+  std::array<double, 3> orthogonal{};
+  for (int i = 0; i < 3; ++i)
+    orthogonal[i] = second[i] - along * unit[i];
+  const double norm = std::hypot(orthogonal[0], orthogonal[1], orthogonal[2]);
+  const double length =
+      std::hypot(double{second[0]}, double{second[1]}, double{second[2]});
+  if (norm <= ROTATION_EPS || norm <= ROTATION_PARALLEL * length)
+    return false;
+  for (int i = 0; i < 3; ++i)
+    b[i] = static_cast<float>(orthogonal[i] / norm);
+  return true;
 }
 
 bool allFinite(std::span<const float> values) {
@@ -96,10 +127,16 @@ std::array<float, 9> rotation6dToMatrix(std::span<const float, 6> code) {
   for (int i = 0; i < 3; ++i)
     orthogonal[i] = second[i] - along * a[i];
   const float secondNorm = norm3(orthogonal.data());
-  if (secondNorm > ROTATION_EPS) {
+  if (secondNorm > ROTATION_EPS &&
+      secondNorm >= ROTATION_CONDITIONED * norm3(second)) {
+    // Upstream's float Gram-Schmidt, accurate while the vectors are far
+    // from parallel.
     const float divisor = std::max(secondNorm, ROTATION_EPS);
     for (int i = 0; i < 3; ++i)
       b[i] = orthogonal[i] / divisor;
+  } else if (orthogonalInDouble(a, second, b)) {
+    // Nearly parallel: the float residual is mostly rounding noise and
+    // would normalize to an axis that is not orthogonal.
   } else {
     // Parallel vectors: the axis least aligned with the first one.
     int axis = 0;
