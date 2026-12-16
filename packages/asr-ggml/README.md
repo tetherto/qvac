@@ -224,8 +224,9 @@ Building from source needs CMake, a C++20 compiler and vcpkg; see
 Configure a separate `bare-make` build with `-D ASR_BUILD_CONVERSATION=ON` to
 include Fabric's speech-to-speech engine in the ASR prebuild. Build
 `@qvac/fabric` from the revision in
-[`conversation-source.json`](conversation-source.json) so its headers and host
-prebuild provide the matching chat ABI. The `run-cpp-addon-tests` stage builds
+[`speech-source.json`](../../cmake/qvac-addon/speech-source.json), the source
+every ASR build uses, so its headers and host prebuild provide the matching
+chat ABI. The `run-cpp-addon-tests` stage builds
 the matching Fabric runtime and runs the model-free conversation suite on ARM64 macOS.
 
 Run `npm run test:integration:conversation` from this package with

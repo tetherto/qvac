@@ -30,8 +30,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 - The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
   (was `cbba0e2e`).
-- The optional conversation build uses the updated Fabric conversation engine
-  and requires a Fabric runtime built from the same source revision.
+- The optional conversation build uses the updated Fabric conversation engine,
+  is built from the same source revision as the rest of the addon, and
+  requires a Fabric runtime built from that revision.
 
 ### Fixed
 
