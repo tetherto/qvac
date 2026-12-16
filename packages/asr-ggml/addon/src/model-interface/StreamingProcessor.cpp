@@ -106,8 +106,8 @@ StreamingProcessor::BufferTimeline::gapsWithin(
 
 void StreamingProcessor::rebaseSliceTranscripts(
     std::vector<Transcript>& transcripts, double sliceOffsetS,
-    std::size_t& nextId, const std::vector<SliceGap>& gaps,
-    bool formatCaptions) {
+    std::size_t& nextId, const std::vector<SliceGap>& gaps, bool formatCaptions,
+    bool omitSegmentTimes) {
   // A start at a gap belongs to the audio after it; an end at a gap, to the
   // audio before it. Compared in samples: whisper's times are centiseconds
   // stored as float seconds, so 0.1 s arrives as 0.099999994 and would miss
@@ -128,8 +128,10 @@ void StreamingProcessor::rebaseSliceTranscripts(
     seconds = static_cast<float>(sessionS);
   };
   for (auto& transcript : transcripts) {
-    rebase(transcript.start, false);
-    rebase(transcript.end, true);
+    if (!omitSegmentTimes) {
+      rebase(transcript.start, false);
+      rebase(transcript.end, true);
+    }
     if (transcript.tokens.has_value()) {
       for (auto& token : *transcript.tokens) {
         rebase(token.start, false);
@@ -137,7 +139,7 @@ void StreamingProcessor::rebaseSliceTranscripts(
       }
     }
     transcript.id = nextId++;
-    if (formatCaptions) {
+    if (formatCaptions && !omitSegmentTimes) {
       WhisperModel::formatCaptionOutput(transcript);
     }
   }
@@ -283,7 +285,8 @@ void StreamingProcessor::processAudioRange(int startSample, int endSample) {
           sliceOffsetS,
           nextSegmentId_,
           timeline_.gapsWithin(startSample, endSample, config_.sampleRate),
-          model_.isCaptionModeEnabled());
+          model_.isCaptionModeEnabled(),
+          model_.isNoTimestampsEnabled());
       outputQueue_->queueResult(std::any(std::move(transcripts)));
     }
   } catch (const std::exception& e) {
