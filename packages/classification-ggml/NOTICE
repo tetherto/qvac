@@ -85,3 +85,22 @@ Paper: "Searching for MobileNetV3" (arXiv:1905.02244).
 
 The fine-tuned weight file (weights/mobilenetv3_3class_v3_fp16.gguf) is
 released under the Apache-2.0 license, same as this package.
+
+--------------------------------------------------------------------------------
+WorldGround3D — open-vocabulary 3D grounding model implementation
+Copyright (c) WorldGround3D contributors
+Licensed under the Apache License, Version 2.0.
+Source: https://github.com/PolyU-VCLab/WorldGround3D (commit fea5519646def6cb839451e0ea9bffb03dfb92ca)
+Checkpoint: https://huggingface.co/VCLab-PolyU/WorldGround3D-2B
+The detection head graph, prompt layout, image preprocessing and box decoding
+follow the upstream inference code. The checkpoint and its Qwen3.5-2B backbone
+(Apache-2.0) are not included in this package.
+
+--------------------------------------------------------------------------------
+Pillow — bilinear image resampling used by WorldGround3D preprocessing
+Copyright (c) 1997-2011 by Secret Labs AB
+Copyright (c) 1995-2011 by Fredrik Lundh and contributors
+Copyright (c) 2010 by Jeffrey 'Alex' Clark and contributors
+Licensed under the MIT-CMU License; see LICENSE-Pillow.
+Source: https://github.com/python-pillow/Pillow (13.0.0, src/libImaging/Resample.c)
+The WorldGround3D canvas resize reproduces Pillow's 8-bit bilinear resampling.

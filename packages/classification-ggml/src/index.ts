@@ -9,6 +9,7 @@ export { MegaLoc, type MegaLocOptions, type ImageEmbeddingOptions, type MegaLocR
 import { BridgeDepth } from "./bridgedepth";
 import { RtmDetIns } from "./rtmdet-ins";
 import { CleanPose } from "./cleanpose";
+import { WorldGround3D } from "./worldground3d";
 export { CleanPose, type CleanPoseInput, type CleanPoseResult } from "./cleanpose";
 import { assessFit } from "./fit";
 export {
@@ -33,6 +34,16 @@ export {
   type SegmentationResult,
   type SegmentedInstance,
 } from "./rtmdet-ins";
+export {
+  WorldGround3D,
+  type WorldGround3DOptions,
+  type WorldGround3DRuntimeStats,
+  type Ground3DPrompt,
+  type Ground3DQuery,
+  type Ground3DOptions,
+  type Ground3DDetection,
+  type Ground3DResult,
+} from "./worldground3d";
 import {
   ClassificationInterface,
   mapAddonEvent,
@@ -347,6 +358,7 @@ const cjsExports = ImageClassifier as typeof ImageClassifier & {
   BridgeDepth?: typeof BridgeDepth;
   RtmDetIns?: typeof RtmDetIns;
   CleanPose?: typeof CleanPose;
+  WorldGround3D?: typeof WorldGround3D;
   assessFit?: typeof assessFit;
 };
 cjsExports.ImageClassifier = ImageClassifier;
@@ -354,6 +366,7 @@ cjsExports.MegaLoc = MegaLoc;
 cjsExports.BridgeDepth = BridgeDepth;
 cjsExports.RtmDetIns = RtmDetIns;
 cjsExports.CleanPose = CleanPose;
+cjsExports.WorldGround3D = WorldGround3D;
 cjsExports.assessFit = assessFit;
 module.exports = cjsExports;
 

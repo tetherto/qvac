@@ -10,6 +10,7 @@
 #include "megaloc/MegaLocModel.hpp"
 #include "mobilenet/ClassificationModel.hpp"
 #include "rtmdet/RtmDetModel.hpp"
+#include "worldground3d/WorldGround3DModel.hpp"
 
 namespace classification_ggml {
 namespace {
@@ -38,6 +39,8 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::CleanPose;
   if (architecture == "rtmdet-ins")
     return ModelKind::RtmDetIns;
+  if (architecture == worldground3d::ARCHITECTURE)
+    return ModelKind::WorldGround3D;
   // The MobileNet loader never reads general.architecture; it takes any file
   // that has its tensors, so the first and the last one identify it.
   if (gguf_find_tensor(gguf.get(), "features.0.0.weight") >= 0 &&
@@ -45,8 +48,8 @@ ModelKind detectKind(const std::string& path) {
     return ModelKind::MobileNet;
   throw StatusError(
       InvalidArgument,
-      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose or RTMDet-Ins-m "
-      "GGUF: " +
+      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose, RTMDet-Ins-m or "
+      "WorldGround3D head GGUF: " +
           path +
           (architecture.empty()
                ? std::string()
@@ -58,9 +61,20 @@ ModelKind detectKind(const std::string& path) {
 ModelFootprint measureFootprint(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height, int threads,
-    std::optional<uint32_t> maxInstances) {
+    std::optional<uint32_t> maxInstances, const std::string& textModelPath,
+    const std::string& mmprojPath) {
+  const ModelKind kind = detectKind(path);
+  if (kind == ModelKind::WorldGround3D) {
+    if (width <= 0 || height <= 0)
+      throw StatusError(
+          InvalidArgument, "WorldGround3D: width and height are required");
+    return worldground3d::WorldGround3DModel::measure(
+        {path, textModelPath, mmprojPath, backendsDir, backend, threads},
+        static_cast<uint32_t>(width),
+        static_cast<uint32_t>(height));
+  }
   ModelFootprint result;
-  result.kind = detectKind(path);
+  result.kind = kind;
   MeasuredBuffers measured;
   if (result.kind == ModelKind::MobileNet) {
     measured = ClassificationModel::measure(path, backendsDir);
