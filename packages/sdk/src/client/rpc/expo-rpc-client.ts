@@ -136,16 +136,16 @@ function dropWorker(reason: Error): WorkerIPC | null {
 
 /** Stops `ipc` in the background; a start that follows waits for it. */
 function stopInBackground(ipc: WorkerIPC) {
-  const stopping: Promise<void> = ipc
+  const termination: Promise<void> = ipc
     .terminate()
     .then(
       () => {},
       () => {}
     )
     .finally(() => {
-      if (closePromise === stopping) closePromise = null
+      if (closePromise === termination) closePromise = null
     })
-  closePromise = stopping
+  closePromise = termination
 }
 
 export function notifyChannelClosed(): void {
