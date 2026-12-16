@@ -147,7 +147,9 @@ automatic windows.
 carries: the text leaves out fillers, repeated words and false starts. It is
 off by default, is fixed when the model loads (changing it reloads the model),
 and the load fails on a GGUF without the adapter. Leave it off where an exact
-transcript matters. See [TranscribePsy 2](parakeet.md#transcribepsy-2).
+transcript matters. With `speakerAttribution` it applies to the transcription
+model only; the diarizer loads as usual. See
+[TranscribePsy 2](parakeet.md#transcribepsy-2).
 
 ### Diarization models
 

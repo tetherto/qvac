@@ -943,10 +943,18 @@ ParakeetModel::buildAttributionOptions(const ParakeetConfig& config) {
   return options;
 }
 
+pkt::EngineOptions ParakeetModel::buildAttributionEngineOptions(
+    const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath) {
+  pkt::EngineOptions options = buildEngineOptions(cfg, diarizerPath);
+  options.clean_mode = false;
+  return options;
+}
+
 std::unique_ptr<pkt::Engine> ParakeetModel::createAttributionEngine() const {
   if (!cfg_.speakerAttribution)
     return nullptr;
-  auto options = buildEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
+  const auto options =
+      buildAttributionEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
   auto engine = std::make_unique<pkt::Engine>(options);
   if (!engine->is_diarization_model()) {
     throwInvalidConfig(

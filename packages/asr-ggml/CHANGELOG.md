@@ -23,7 +23,8 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - `parakeetConfig.cleanMode` (and `cleanMode` in a Parakeet `assessFit`
   request) selects TranscribePsy 2 Clean Mode on a GGUF that carries the
   adapter: transcripts without fillers, repeated words and false starts. It is
-  off by default and the load fails on a GGUF without the adapter.
+  off by default and the load fails on a GGUF without the adapter. With
+  `speakerAttribution` it applies to the transcription model only.
   `examples/parakeet-clean-mode.js` shows both modes side by side.
 
 ### Changed
