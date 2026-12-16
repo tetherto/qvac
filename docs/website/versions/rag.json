@@ -12,13 +12,15 @@
     {
       "version": "v0.14",
       "ref": "release-rag-0.14.0",
-      "sha": "3ae25d35044571318a39655c030deb407c2878cb"
+      "sha": "3ae25d35044571318a39655c030deb407c2878cb",
+      "object": "9454d0cea924acb4"
     },
     {
       "version": "v0.13",
       "ref": "docs/rag-v0.13-33d983f45867",
       "sha": "33d983f458673d3f59eac4ce3074636d3dc058a3",
-      "root": "docs/website/content/docs/rag/v0.13"
+      "root": "docs/website/content/docs/rag/v0.13",
+      "object": "a896fe16280f6e0f"
     }
   ]
 }

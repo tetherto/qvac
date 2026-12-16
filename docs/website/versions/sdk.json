@@ -22,13 +22,15 @@
     {
       "version": "v0.27",
       "ref": "release-train-sdk-0.27.0",
-      "sha": "f8dba2625983d9a1856f4bd3e62c25be5033b113"
+      "sha": "f8dba2625983d9a1856f4bd3e62c25be5033b113",
+      "object": "ddf269252874a4ab"
     },
     {
       "version": "v0.26",
       "ref": "docs/sdk-v0.26-33d983f45867",
       "sha": "33d983f458673d3f59eac4ce3074636d3dc058a3",
-      "root": "docs/website/content/docs/sdk/v0.26"
+      "root": "docs/website/content/docs/sdk/v0.26",
+      "object": "586276e6ead9a4b1"
     },
     {
       "version": "v0.25",
