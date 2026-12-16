@@ -27,13 +27,19 @@ export function extractModelName(registryPath: string): string {
   )
 }
 
+interface RegistryDeprecationFields {
+  deprecated?: boolean
+  replacedBy?: string
+  deprecationReason?: string
+}
+
 function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
-  if (!model.deprecated) return {}
+  const entry = model as QVACModelEntry & RegistryDeprecationFields
+  if (!entry.deprecated) return {}
   return {
     deprecated: true,
-    deprecatedAt: model.deprecatedAt || '',
-    replacedBy: model.replacedBy || '',
-    deprecationReason: model.deprecationReason || ''
+    replacedBy: entry.replacedBy || '',
+    deprecationReason: entry.deprecationReason || ''
   }
 }
 

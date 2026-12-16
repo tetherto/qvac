@@ -11,17 +11,22 @@ import { DEFAULT_REGISTRY_CORE_KEY } from '../../surface'
 // Re-export for backward compat
 export { processRegistryModel, extractModelName, toHexString } from './processing'
 
+type FindModelsWithDeprecated = (
+  query: object,
+  opts: { includeDeprecated: boolean }
+) => Promise<QVACModelEntry[]>
+
 export async function collectModels(options: CollectOptions = {}): Promise<ProcessedModel[]> {
-  const { showDuplicates = false, noDedup = false, published = [], now = new Date() } = options
+  const { showDuplicates = false, noDedup = false, published = [] } = options
   const models = await fetchRegistryModels()
   const activeCatalog = buildActiveCatalog(
     models.filter((m) => !m.deprecated),
     showDuplicates,
     noDedup
   )
-  const retained = keepPublishedDeprecated(models, activeCatalog, published, now)
+  const retained = keepPublishedDeprecated(models, activeCatalog, published)
   if (retained.length > 0) {
-    console.log(`🕰️  Kept ${retained.length} deprecated model(s) within the deprecation window`)
+    console.log(`🕰️  Kept ${retained.length} deprecated model(s) with a published constant`)
   }
   return [...activeCatalog, ...retained]
 }
@@ -32,7 +37,8 @@ async function fetchRegistryModels(): Promise<ProcessedModel[]> {
 
   try {
     await client.ready()
-    const registryModels = await client.findModels({}, { includeDeprecated: true })
+    const findModels = client.findModels.bind(client) as FindModelsWithDeprecated
+    const registryModels = await findModels({}, { includeDeprecated: true })
     console.log(`📦 Found ${registryModels.length} entries in registry, deprecated included`)
     return processRegistryModels(registryModels)
   } finally {

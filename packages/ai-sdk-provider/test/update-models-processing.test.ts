@@ -36,14 +36,12 @@ test('deprecated registry rows keep their deprecation fields for the retention s
   const processed = processRegistryModel(
     registryEntry({
       deprecated: true,
-      deprecatedAt: '2026-12-01T00:00:00.000Z',
       replacedBy: 's3:///qvac_models_compiled/ocr/gguf/easyocr/2026-05-15/latin_g3.gguf',
       deprecationReason: 'Superseded'
     } as Partial<QVACModelEntry>)
   )
   assert.ok(processed, 'deprecated rows reach collectModels, which decides what to keep')
   assert.equal(processed.deprecated, true)
-  assert.equal(processed.deprecatedAt, '2026-12-01T00:00:00.000Z')
   assert.equal(
     processed.replacedBy,
     's3:///qvac_models_compiled/ocr/gguf/easyocr/2026-05-15/latin_g3.gguf'
@@ -271,18 +269,14 @@ for (const component of [
 
 test('a deprecated registry row with a published constant survives processing and retention', () => {
   const deprecatedRow = processRegistryModel(
-    registryEntry({
-      deprecated: true,
-      deprecatedAt: '2026-12-01T00:00:00.000Z'
-    } as Partial<QVACModelEntry>)
+    registryEntry({ deprecated: true } as Partial<QVACModelEntry>)
   )
   assert.ok(deprecatedRow)
 
   const kept = keepPublishedDeprecated(
     [deprecatedRow],
     [],
-    [{ name: 'OCR_LATIN_G2', registryPath: deprecatedRow.registryPath }],
-    new Date('2026-12-04T00:00:00.000Z')
+    [{ name: 'OCR_LATIN_G2', registryPath: deprecatedRow.registryPath }]
   )
 
   assert.equal(kept.length, 1)

@@ -86,7 +86,7 @@ export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & {
   const retained = models.filter(isRetainedDeprecated)
   const exported = models.filter((m) => !m.isCompanionOnly && !isRetainedDeprecated(m))
 
-  nameTier(exported, new Set(), named)
+  nameTier(exported, new Set(), named, retained)
   keepRetainedNames(retained, named)
   nameTier(
     models.filter((m) => m.isCompanionOnly),
@@ -111,26 +111,40 @@ function keepRetainedNames(
   }
 }
 
-function nameTier(
-  tier: ProcessedModel[],
-  taken: ReadonlySet<string>,
-  named: Map<ProcessedModel, NamedEntry>
-): void {
-  const bases = tier.map((m) => ({
-    model: m,
-    ...baseExportName({
-      path: m.registryPath,
-      engine: m.engine,
-      name: m.modelName,
-      quantization: m.quantization,
-      params: m.params,
-      tags: m.tags
-    })
-  }))
+function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } {
+  return baseExportName({
+    path: model.registryPath,
+    engine: model.engine,
+    name: model.modelName,
+    quantization: model.quantization,
+    params: model.params,
+    tags: model.tags
+  })
+}
+
+export function catalogBaseName(model: ProcessedModel): string {
+  return baseNameOf(model).name
+}
+
+function groupSharers(
+  bases: readonly { model: ProcessedModel; name: string }[]
+): Map<string, ProcessedModel[]> {
   const sharersByName = new Map<string, ProcessedModel[]>()
   for (const { model, name } of bases) {
     sharersByName.set(name, [...(sharersByName.get(name) ?? []), model])
   }
+  return sharersByName
+}
+
+function nameTier(
+  tier: ProcessedModel[],
+  taken: ReadonlySet<string>,
+  named: Map<ProcessedModel, NamedEntry>,
+  unnamedSharers: readonly ProcessedModel[] = []
+): void {
+  const bases = tier.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharerBases = unnamedSharers.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharersByName = groupSharers([...bases, ...sharerBases])
 
   for (const { model, name, fromPath } of bases) {
     const sharers = sharersByName.get(name)!

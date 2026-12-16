@@ -76,7 +76,6 @@ export interface ProcessedModel extends BlobRef {
   isCompanionOnly?: boolean
   name?: string
   deprecated?: boolean
-  deprecatedAt?: string
   replacedBy?: string
   deprecationReason?: string
   deprecation?: DeprecationNotice
@@ -96,7 +95,6 @@ export interface CollectOptions {
   showDuplicates?: boolean
   noDedup?: boolean
   published?: CurrentModel[]
-  now?: Date
 }
 
 export interface ExportNameInput {

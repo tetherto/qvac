@@ -16,16 +16,16 @@ type FindModelsWithDeprecated = (
 ) => Promise<QVACModelEntry[]>
 
 export async function collectModels(options: CollectOptions = {}): Promise<ProcessedModel[]> {
-  const { showDuplicates = false, noDedup = false, published = [], now = new Date() } = options
+  const { showDuplicates = false, noDedup = false, published = [] } = options
   const models = await fetchRegistryModels()
   const activeCatalog = buildActiveCatalog(
     models.filter((m) => !m.deprecated),
     showDuplicates,
     noDedup
   )
-  const retained = keepPublishedDeprecated(models, activeCatalog, published, now)
+  const retained = keepPublishedDeprecated(models, activeCatalog, published)
   if (retained.length > 0) {
-    console.log(`🕰️  Kept ${retained.length} deprecated model(s) within the deprecation window`)
+    console.log(`🕰️  Kept ${retained.length} deprecated model(s) with a published constant`)
   }
   return [...activeCatalog, ...retained]
 }

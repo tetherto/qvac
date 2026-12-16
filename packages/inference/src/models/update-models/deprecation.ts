@@ -1,71 +1,52 @@
 import fs from 'bare-fs'
-import { deprecationDoc, nameCatalogModels } from './codegen'
+import { catalogBaseName, deprecationDoc, nameCatalogModels } from './codegen'
 import { groupCompanionSets } from './companions'
 import { keepNewestCoremlBuilds } from './coreml-builds'
 import { groupShardedModels } from './shards'
 import type { CurrentModel, DeprecationNotice, ProcessedModel } from './types'
 
-export const DEPRECATION_WINDOW_DAYS = 90
-const MS_PER_DAY = 24 * 60 * 60 * 1000
 const DEPRECATED_EXPORT_PATTERN =
   /\/\*\* @deprecated ([\s\S]*?) \*\/\s*export const (\w+) = \{\s*name:/g
 
 type NamedModel = ProcessedModel & { name: string }
 
-interface RetentionContext {
-  publishedNameByPath: ReadonlyMap<string, string>
-  activeNames: ReadonlySet<string>
-  activeExports: readonly NamedModel[]
-  windowStart: number
-}
-
 export function keepPublishedDeprecated(
   registryRows: ProcessedModel[],
   activeCatalog: ProcessedModel[],
-  published: readonly CurrentModel[],
-  now: Date
+  published: readonly CurrentModel[]
 ): ProcessedModel[] {
-  const namedActive = nameCatalogModels(activeCatalog)
-  const context: RetentionContext = {
-    publishedNameByPath: new Map(published.map((m) => [m.registryPath, m.name])),
-    activeNames: new Set(namedActive.map((m) => m.name)),
-    activeExports: namedActive.filter((m) => !m.isCompanionOnly),
-    windowStart: now.getTime() - DEPRECATION_WINDOW_DAYS * MS_PER_DAY
-  }
+  const publishedNameByPath = new Map(published.map((m) => [m.registryPath, m.name]))
+  const activeExports = activeCatalog.filter((m) => !m.isCompanionOnly)
   const grouped = groupCompanionSets(groupShardedModels(keepNewestCoremlBuilds(registryRows)))
-  const candidates = grouped.filter((m) => m.deprecated && !m.isCompanionOnly)
-  const retained = publishedCandidates(candidates, context).flatMap((m) => retain(m, context))
-  return [...retained, ...deprecatedCompanionsOf(retained, grouped, activeCatalog)]
+  const retained = grouped
+    .filter((m) => m.deprecated && !m.isCompanionOnly)
+    .filter((m) => !isSupersededRevision(m, activeExports))
+    .flatMap((m) => withPublishedName(m, publishedNameByPath))
+  const noticed = withDeprecationNotices(retained, activeCatalog)
+  return [...noticed, ...deprecatedCompanionsOf(noticed, grouped, activeCatalog)]
 }
 
-function publishedCandidates(
-  candidates: ProcessedModel[],
-  context: RetentionContext
+function isSupersededRevision(model: ProcessedModel, activeExports: ProcessedModel[]): boolean {
+  const baseName = catalogBaseName(model)
+  return activeExports.some((m) => m.modelId === model.modelId && catalogBaseName(m) === baseName)
+}
+
+function withPublishedName(
+  model: ProcessedModel,
+  publishedNameByPath: ReadonlyMap<string, string>
 ): ProcessedModel[] {
-  const published = candidates.filter((m) => isStillPublished(m, context))
-  assertDeprecationDates(published)
-  return published
+  const name = publishedNameByPath.get(model.registryPath)
+  return name === undefined ? [] : [{ ...model, name, deprecation: {} }]
 }
 
-function isStillPublished(model: ProcessedModel, context: RetentionContext): boolean {
-  const name = context.publishedNameByPath.get(model.registryPath)
-  return name !== undefined && !context.activeNames.has(name)
-}
-
-function assertDeprecationDates(models: ProcessedModel[]): void {
-  const undated = models.filter((m) => Number.isNaN(Date.parse(m.deprecatedAt ?? '')))
-  if (undated.length === 0) return
-  throw new Error(
-    'Deprecated models with a published constant need a valid deprecatedAt to time their ' +
-      `deprecation window:\n  ${undated.map((m) => m.registryPath).join('\n  ')}\n` +
-      'Set deprecatedAt in the registry and regenerate.'
+function withDeprecationNotices(
+  retained: ProcessedModel[],
+  activeCatalog: ProcessedModel[]
+): ProcessedModel[] {
+  const activeExports = nameCatalogModels([...activeCatalog, ...retained]).filter(
+    (m) => !m.isCompanionOnly && !m.deprecated
   )
-}
-
-function retain(model: ProcessedModel, context: RetentionContext): ProcessedModel[] {
-  if (Date.parse(model.deprecatedAt!) < context.windowStart) return []
-  const name = context.publishedNameByPath.get(model.registryPath)!
-  return [{ ...model, name, deprecation: deprecationNotice(model, context.activeExports) }]
+  return retained.map((m) => ({ ...m, deprecation: deprecationNotice(m, activeExports) }))
 }
 
 function deprecationNotice(

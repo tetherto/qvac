@@ -53,13 +53,6 @@ export interface QVACModelEntry {
    * - `sha256` covers the description, not the artifact it came from.
    */
   fitBlobBinding?: QVACBlobBinding
-  /** True once the entry is deprecated; `findModels` leaves it out unless asked. */
-  deprecated?: boolean
-  /** ISO timestamp the registry sync set when the entry was deprecated. */
-  deprecatedAt?: string
-  /** Source URL of the entry that replaces this one. */
-  replacedBy?: string
-  deprecationReason?: string
 }
 
 export interface QVACDownloadedArtifactStream {
@@ -126,11 +119,6 @@ export interface QVACModelQuery {
   lt?: Record<string, any>
 }
 
-export interface FindModelsOptions {
-  /** Include deprecated models (default: false) */
-  includeDeprecated?: boolean
-}
-
 export interface FindByParams {
   /** Filter by name (partial match, case-insensitive) */
   name?: string
@@ -182,7 +170,7 @@ export class QVACRegistryClient extends ReadyResource {
   ): Promise<void>
 
   findBy(params?: FindByParams): Promise<QVACModelEntry[]>
-  findModels(query?: QVACModelQuery, opts?: FindModelsOptions): Promise<QVACModelEntry[]>
+  findModels(query?: QVACModelQuery): Promise<QVACModelEntry[]>
   findModelsByEngine(query?: QVACModelQuery): Promise<QVACModelEntry[]>
   findModelsByName(query?: QVACModelQuery): Promise<QVACModelEntry[]>
   findModelsByQuantization(query?: QVACModelQuery): Promise<QVACModelEntry[]>

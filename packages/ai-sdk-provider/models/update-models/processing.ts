@@ -30,7 +30,6 @@ export function extractModelName(registryPath: string): string {
 
 interface RegistryDeprecationFields {
   deprecated?: boolean
-  deprecatedAt?: string
   replacedBy?: string
   deprecationReason?: string
 }
@@ -64,7 +63,6 @@ function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
   if (!entry.deprecated) return {}
   return {
     deprecated: true,
-    deprecatedAt: entry.deprecatedAt || '',
     replacedBy: entry.replacedBy || '',
     deprecationReason: entry.deprecationReason || ''
   }

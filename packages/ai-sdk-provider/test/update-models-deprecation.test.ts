@@ -8,16 +8,11 @@ import {
 } from '../models/update-models/codegen.ts'
 import {
   changedDeprecationNotices,
-  DEPRECATION_WINDOW_DAYS,
   keepPublishedDeprecated,
   parseDeprecationNotices
 } from '../models/update-models/deprecation.ts'
 import type { ProcessedModel } from '../models/update-models/types.ts'
 
-const NOW = new Date('2026-12-04T00:00:00.000Z')
-const MS_PER_DAY = 24 * 60 * 60 * 1000
-const RECENT = new Date(NOW.getTime() - MS_PER_DAY).toISOString()
-const EXPIRED = new Date(NOW.getTime() - (DEPRECATION_WINDOW_DAYS + 1) * MS_PER_DAY).toISOString()
 const HF_PREFIX = 'https://huggingface.co/'
 const OLD_PATH = 'org/sd/resolve/rev1/sd-Q4_0.gguf'
 const NEW_PATH = 'org/sd/resolve/rev1/sd-Q8_0.gguf'
@@ -44,12 +39,11 @@ function makeModel(overrides: Partial<ProcessedModel> & { registryPath: string }
   }
 }
 
-function deprecatedQ4(deprecatedAt: string): ProcessedModel {
+function deprecatedQ4(): ProcessedModel {
   return makeModel({
     registryPath: OLD_PATH,
     quantization: 'Q4_0',
     deprecated: true,
-    deprecatedAt,
     replacedBy: `${HF_PREFIX}${NEW_PATH}`,
     deprecationReason: REASON
   })
@@ -60,19 +54,25 @@ function activeQ8(): ProcessedModel {
 }
 
 function keep(deprecatedRows: ProcessedModel[], active: ProcessedModel[], publishedName: string) {
-  return keepPublishedDeprecated(
-    [...deprecatedRows, ...active],
-    active,
-    [{ name: publishedName, registryPath: OLD_PATH }],
-    NOW
-  )
+  return keepPublishedDeprecated([...deprecatedRows, ...active], active, [
+    { name: publishedName, registryPath: OLD_PATH }
+  ])
+}
+
+function variant(tag: string, overrides: Partial<ProcessedModel> = {}): ProcessedModel {
+  return makeModel({
+    registryPath: `org/sd/resolve/rev1/sd-${tag}-Q4_0.gguf`,
+    quantization: 'Q4_0',
+    tags: [tag],
+    ...overrides
+  })
 }
 
 test('a published deprecated model keeps its name and points at its replacement', () => {
   const active = [activeQ8()]
   const replacement = nameCatalogModels(active)[0]!.name
 
-  const kept = keep([deprecatedQ4(RECENT)], active, PUBLISHED_NAME)
+  const kept = keep([deprecatedQ4()], active, PUBLISHED_NAME)
 
   assert.equal(kept.length, 1)
   assert.equal(kept[0]!.name, PUBLISHED_NAME)
@@ -81,33 +81,47 @@ test('a published deprecated model keeps its name and points at its replacement'
 })
 
 test('a deprecated model the catalog never published stays out', () => {
-  const kept = keepPublishedDeprecated([deprecatedQ4(RECENT), activeQ8()], [activeQ8()], [], NOW)
+  const kept = keepPublishedDeprecated([deprecatedQ4(), activeQ8()], [activeQ8()], [])
 
   assert.equal(kept.length, 0)
 })
 
-test('a deprecated model leaves when an active model takes its name', () => {
+test('a new revision of the same file takes over the name', () => {
   const successor = makeModel({
     registryPath: 'org/sd/resolve/rev2/sd-Q4_0.gguf',
     quantization: 'Q4_0'
   })
   const successorName = nameCatalogModels([successor])[0]!.name
 
-  const kept = keep([deprecatedQ4(RECENT)], [successor], successorName)
+  const kept = keep([deprecatedQ4()], [successor], successorName)
 
   assert.equal(kept.length, 0)
 })
 
-test('a deprecated model leaves once its deprecation window has passed', () => {
-  const kept = keep([deprecatedQ4(EXPIRED)], [activeQ8()], PUBLISHED_NAME)
+test('deprecating one of two models that share a base name keeps the other name', () => {
+  const pair = [variant('inst'), variant('base')]
+  const [instName, baseName] = nameCatalogModels(pair).map((m) => m.name)
+  const deprecatedInst = variant('inst', { deprecated: true })
+  const activeBase = variant('base')
 
-  assert.equal(kept.length, 0)
+  const kept = keepPublishedDeprecated(
+    [deprecatedInst, activeBase],
+    [activeBase],
+    [
+      { name: instName!, registryPath: deprecatedInst.registryPath },
+      { name: baseName!, registryPath: activeBase.registryPath }
+    ]
+  )
+  const names = nameCatalogModels([activeBase, ...kept]).map((m) => m.name)
+
+  assert.notEqual(instName, baseName, 'the pair is told apart by its tags')
+  assert.deepEqual(names, [baseName, instName], 'both published names survive the deprecation')
 })
 
 test('codegen keeps active names and marks the retained export deprecated', () => {
   const active = [activeQ8()]
   const activeName = nameCatalogModels(active)[0]!.name
-  const kept = keep([deprecatedQ4(RECENT)], active, PUBLISHED_NAME)
+  const kept = keep([deprecatedQ4()], active, PUBLISHED_NAME)
 
   const output = generateModelsFileContent([...active, ...kept])
 
@@ -132,14 +146,13 @@ test('deprecationDoc without a replacement names the registry', () => {
 test('a retained model keeps the active files of its companion set', () => {
   const onnxPath = 'org/ocr/rev1/model.onnx'
   const dataPath = `${onnxPath}_data`
-  const primary = makeModel({ registryPath: onnxPath, deprecated: true, deprecatedAt: RECENT })
+  const primary = makeModel({ registryPath: onnxPath, deprecated: true })
   const companion = makeModel({ registryPath: dataPath })
 
   const kept = keepPublishedDeprecated(
     [primary, companion],
     [companion],
-    [{ name: PUBLISHED_NAME, registryPath: onnxPath }],
-    NOW
+    [{ name: PUBLISHED_NAME, registryPath: onnxPath }]
   )
 
   assert.equal(kept.length, 1)
@@ -149,13 +162,9 @@ test('a retained model keeps the active files of its companion set', () => {
   )
 })
 
-test('a published deprecated model without a deprecation date stops the generator', () => {
-  assert.throws(() => keep([deprecatedQ4('')], [activeQ8()], PUBLISHED_NAME), /valid deprecatedAt/)
-})
-
 test('a new deprecation notice counts as a catalog change', () => {
   const active = [activeQ8()]
-  const kept = keep([deprecatedQ4(RECENT)], active, PUBLISHED_NAME)
+  const kept = keep([deprecatedQ4()], active, PUBLISHED_NAME)
   const named = nameCatalogModels([...active, ...kept])
   const regenerated = parseDeprecationNotices(generateModelsFileContent([...active, ...kept]))
 
