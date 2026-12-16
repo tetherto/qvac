@@ -754,10 +754,15 @@ async function runFitChecks(device, suite, budgetMib, vision) {
       const fitted = /fit completed in .*?n_gpu_layers\s*=\s*(-?\d+), n_ctx\s*=\s*(\d+)/.exec(logs)
       const finalContext = [...logs.matchAll(/llama_context:\s+n_ctx\s*=\s*(\d+)/g)].at(-1)
       const offloaded = [...logs.matchAll(/offloaded\s+(\d+)\/(\d+) layers to GPU/g)].at(-1)
+      const outputs = [...logs.matchAll(/llama_context:\s+n_outputs_max\s*=\s*(\d+)/g)].at(-1)
+      const outputsPerSeq = [
+        ...logs.matchAll(/llama_context:\s+n_outputs_max_per_seq\s*=\s*(\d+)/g)
+      ].at(-1)
       assert(
-        projection && fitted && finalContext && offloaded,
+        projection && fitted && finalContext && offloaded && outputs && outputsPerSeq,
         `Missing fit or loaded context/placement logs: ${logs.slice(-1800)}`
       )
+      assert(Number(outputs[1]) === 32, `Expected 32 reserved output rows, got ${outputs[1]}`)
       return {
         projectedMiB: Number(projection[1]),
         freeMiB: Number(projection[2]),
@@ -766,6 +771,8 @@ async function runFitChecks(device, suite, budgetMib, vision) {
         context: Number(finalContext[1]),
         layers: Number(offloaded[1]),
         totalLayers: Number(offloaded[2]),
+        outputs: Number(outputs[1]),
+        outputsPerSeq: Number(outputsPerSeq[1]),
         generated
       }
     } finally {
