@@ -2,8 +2,8 @@ vcpkg_from_github(
   OUT_SOURCE_PATH SOURCE_PATH
   REPO tetherto/qvac-fabric
   # Validation ref: poc/llama-server-service-temp-12429.
-  REF 4f9b2d056963453de7394e99b73505ceb7c7868f
-  SHA512 f01b9987732a7405bb65291d14ea0a36ab0ca75631d2c4126360b29b9cfb2436a8b182e706e7607c6792137c1030121196020b70629fec51f0b56c2618b9eff8
+  REF d47a2b160e1189566d2c8223ed64edaace45335f
+  SHA512 64074b4bffaf74aff3e0f7b424eed32bb6e20a172acd85e2fc8e97283fe2ef20cb5b2a2fdb3affb777d2339cafaab9c2bd4d79e3bc5b642f8c0b1beafe92ec7d
 )
 
 # Upstream CMake options only — passed through to vcpkg_cmake_configure.
@@ -235,7 +235,7 @@ if(BUILD_CUDA_BACKEND)
       OUT_SOURCE_PATH QVAC_CUTLASS_SOURCE_PATH
       REPO NVIDIA/cutlass
       REF ${QVAC_CUTLASS_REF}
-      SHA512 0725370991c997c1285e205f3ead58e2bb234974e50073a59698cb4f960aeffc2f70c15765c746826bd30d8a88ae5a2b26011878120196ba40dc65f739ab5b8f
+      SHA512 64074b4bffaf74aff3e0f7b424eed32bb6e20a172acd85e2fc8e97283fe2ef20cb5b2a2fdb3affb777d2339cafaab9c2bd4d79e3bc5b642f8c0b1beafe92ec7d
     )
     list(APPEND PLATFORM_OPTIONS
       -DGGML_CUDA_CUTLASS=ON
