@@ -76,9 +76,15 @@ struct DetectOutput {
   Decoded decoded;
 };
 
+// The addon runs it under a one-slot MultiJobScheduler: jobStarting() marks
+// the admitted job as running under the scheduler's lock, so a cancel that
+// arrives before process() starts still reaches that job.
 class WorldGround3DModel
     : public qvac_lib_inference_addon_cpp::model::IModel,
-      public qvac_lib_inference_addon_cpp::model::IModelCancel {
+      public qvac_lib_inference_addon_cpp::model::IModelCancel,
+      public qvac_lib_inference_addon_cpp::model::IModelMultiprocessor,
+      public qvac_lib_inference_addon_cpp::model::IModelJobLifecycle,
+      public qvac_lib_inference_addon_cpp::model::IModelCancelById {
 public:
   explicit WorldGround3DModel(Config config);
   ~WorldGround3DModel() override;
@@ -96,14 +102,24 @@ public:
   // The head configuration; throws when the model is not loaded.
   [[nodiscard]] HeadConfig headConfig() const;
   [[nodiscard]] std::string getName() const override;
-  // DetectInput in, DetectOutput out.
+  // DetectInput in, DetectOutput out. Runs one job at a time.
   std::any process(const std::any& input) override;
+  // The same, for the job the scheduler admitted as `id`; a job cancelled
+  // between jobStarting(id) and this call fails with "Job cancelled" before
+  // it checks its input.
+  std::any process(
+      const std::any& input, qvac_lib_inference_addon_cpp::JobId id) override;
+  // Marks `id` as the running job; the scheduler calls it under its
+  // admission lock before process(input, id).
+  void jobStarting(qvac_lib_inference_addon_cpp::JobId id) override;
   [[nodiscard]] qvac_lib_inference_addon_cpp::RuntimeStats
   runtimeStats() const override;
   // Stops the process() call running now with "Job cancelled", at the next
   // text decode step or between stages; a call that starts later is not
   // affected. A no-op when nothing runs. Never blocks.
   void cancel() const override;
+  // As cancel(), when the running job is `id`; otherwise a no-op.
+  void cancelById(qvac_lib_inference_addon_cpp::JobId id) const override;
 
 private:
   struct Impl;
@@ -111,9 +127,11 @@ private:
   std::unique_ptr<Impl> impl_;
   mutable std::mutex mutex_;
   double lastInferenceMs_ = 0;
-  // Jobs are numbered from 1 under mutex_; running_ holds the number of the
-  // job in process(), 0 when none, and cancel() pins it in cancelled_.
-  uint64_t jobs_ = 0;
+  // running_ holds the id of the job admitted or in process(), 0 when none,
+  // and a cancel pins it in cancelled_. Scheduler ids count up from 1;
+  // process(input) numbers its jobs from DIRECT_JOBS so the two never meet.
+  static constexpr uint64_t DIRECT_JOBS = uint64_t{1} << 62;
+  std::atomic<uint64_t> directJobs_{DIRECT_JOBS};
   std::atomic<uint64_t> running_{0};
   mutable std::atomic<uint64_t> cancelled_{0};
 };

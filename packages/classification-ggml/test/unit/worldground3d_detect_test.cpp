@@ -9,6 +9,7 @@
 // picks the device (default: the best one).
 
 #include <algorithm>
+#include <any>
 #include <chrono>
 #include <cstdlib>
 #include <exception>
@@ -293,6 +294,55 @@ TEST(WorldGround3DReference, CancelsTheRunningJobOnly) {
   (void)run(model, input(target));
   EXPECT_EQ(stat(model, "image_reused"), 1);
   expectIdentical(first, run(model, input(0)));
+}
+
+// The scheduler marks a job as starting under its lock before it calls
+// process(input, id). A cancel in between reaches that job, which fails
+// with "Job cancelled" before it checks anything else; it needs no bundle,
+// as an unloaded model otherwise fails with "not loaded".
+TEST(WorldGround3DCancel, ReachesAJobAdmittedButNotYetProcessing) {
+  wg3d::WorldGround3DModel model(wg3d::Config{});
+  const auto outcome = [&](uint64_t id) {
+    try {
+      (void)model.process(std::any(wg3d::DetectInput{}), id);
+      return std::string("no error");
+    } catch (const std::exception& e) {
+      return std::string(e.what());
+    }
+  };
+  const auto notLoaded = [](const std::string& text) {
+    return text.find("not loaded") != std::string::npos;
+  };
+
+  model.jobStarting(1);
+  model.cancelById(1);
+  model.cancelById(1); // the scheduler may deliver a cancel twice
+  EXPECT_EQ(outcome(1), "Job cancelled");
+
+  // The cancel without an id, as at teardown, also reaches it.
+  model.jobStarting(2);
+  model.cancel();
+  EXPECT_EQ(outcome(2), "Job cancelled");
+
+  // A cancel for another id, or after the job ended, reaches no job.
+  model.jobStarting(3);
+  model.cancelById(4);
+  EXPECT_TRUE(notLoaded(outcome(3)));
+  model.cancelById(3);
+  model.cancel();
+  model.jobStarting(5);
+  EXPECT_TRUE(notLoaded(outcome(5)));
+  EXPECT_TRUE(notLoaded(outcome(6)));
+
+  // process(input) numbers its own jobs apart from the scheduler's.
+  model.jobStarting(7);
+  model.cancelById(7);
+  try {
+    (void)model.process(std::any(wg3d::DetectInput{}));
+    ADD_FAILURE() << "expected not loaded";
+  } catch (const std::exception& e) {
+    EXPECT_TRUE(notLoaded(e.what())) << e.what();
+  }
 }
 
 TEST(WorldGround3DReference, RejectsInvalidJobs) {

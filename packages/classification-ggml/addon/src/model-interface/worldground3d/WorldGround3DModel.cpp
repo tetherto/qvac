@@ -290,7 +290,27 @@ HeadConfig WorldGround3DModel::headConfig() const {
 std::string WorldGround3DModel::getName() const { return "worldground3d-2b"; }
 
 std::any WorldGround3DModel::process(const std::any& input) {
+  return process(input, ++directJobs_);
+}
+
+void WorldGround3DModel::jobStarting(qvac_lib_inference_addon_cpp::JobId id) {
+  running_.store(id);
+}
+
+std::any WorldGround3DModel::process(
+    const std::any& input, qvac_lib_inference_addon_cpp::JobId id) {
   std::scoped_lock lock(mutex_);
+  // jobStarting(id) already stored it for a scheduler job; process(input)
+  // stores it here. Cleared on every exit, before the lock is released.
+  running_.store(id);
+  struct Finished {
+    std::atomic<uint64_t>& running;
+    ~Finished() { running.store(0); }
+  } finished{running_};
+  const CancelCheck cancelled = [this, id] { return cancelled_.load() == id; };
+  // Cancelled after jobStarting(id), before this call started.
+  if (cancelled())
+    throwCancelled();
   const auto* job = std::any_cast<DetectInput>(&input);
   if (!job)
     throw StatusError(
@@ -298,15 +318,6 @@ std::any WorldGround3DModel::process(const std::any& input) {
   if (!impl_)
     throw StatusError(
         InternalError, std::string(MODEL_NAME) + " is not loaded");
-  const uint64_t number = ++jobs_;
-  running_.store(number);
-  struct Finished {
-    std::atomic<uint64_t>& running;
-    ~Finished() { running.store(0); }
-  } finished{running_};
-  const CancelCheck cancelled = [this, number] {
-    return cancelled_.load() == number;
-  };
   const auto start = std::chrono::steady_clock::now();
   auto output = impl_->detect(*job, cancelled);
   lastInferenceMs_ = std::chrono::duration<double, std::milli>(
@@ -317,9 +328,15 @@ std::any WorldGround3DModel::process(const std::any& input) {
 
 void WorldGround3DModel::cancel() const {
   // Pinned to the job running now: if it ends before the store, the next
-  // job has another number and is not cancelled.
-  if (const uint64_t number = running_.load(); number != 0)
-    cancelled_.store(number);
+  // job has another id and is not cancelled.
+  if (const uint64_t id = running_.load(); id != 0)
+    cancelled_.store(id);
+}
+
+void WorldGround3DModel::cancelById(
+    qvac_lib_inference_addon_cpp::JobId id) const {
+  if (id != 0 && running_.load() == id)
+    cancelled_.store(id);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats

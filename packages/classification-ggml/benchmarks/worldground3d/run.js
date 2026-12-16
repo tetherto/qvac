@@ -13,9 +13,10 @@
  * <export dir> is the output of export_bench.py. Each intrinsics mode is
  * written to <out>/<mode>/queries/<id>.json, as the upstream evaluation
  * writes them. A run resumes: <out>/run.json records the dataset, the
- * checksums of the model files and of the addon and Fabric builds, the
- * platform, the device and the inference settings, and a run whose own
- * differ stops instead of mixing its predictions with the earlier ones.
+ * checksums of the model files and of the addon, Fabric and backend
+ * builds, the platform, the device and the inference settings, and a run
+ * whose own differ stops instead of mixing its predictions with the
+ * earlier ones.
  * Files that are already there are checked against their query, the
  * checksum of their image, and their intrinsics, and kept. Progress goes to
  * stderr as JSON lines; <out>/summary.json holds the counts and timings of
@@ -35,7 +36,7 @@ const TOP_K = 100
 const SCORE_THRESHOLD = 0
 const MODES = ['provided', 'predicted']
 const PREDICTION_CONVENTION = 'local_xyz_lwh_v1'
-const RUN_FORMAT = 'worldground3d-bench-run-v3'
+const RUN_FORMAT = 'worldground3d-bench-run-v4'
 // The scorer rejects rotations further than this from SO(3).
 const ROTATION_TOLERANCE = 2e-4
 
@@ -171,23 +172,47 @@ function checksumFile(file) {
   return digest(state)
 }
 
-// The native builds the predictions come from: this package's addon and
-// the Fabric runtime it links, every file of their prebuilds for this host.
-// The runtime is resolved from @qvac/fabric, which loads it: a workspace or
-// nested install can give that package another copy than this one's.
+// Every file under `dir`, folders included, by its path from `dir`.
+function filesUnder(dir, prefix) {
+  return fs
+    .readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const file = path.join(dir, name)
+      const label = `${prefix}/${name}`
+      if (fs.statSync(file).isDirectory()) return filesUnder(file, label)
+      return [{ name: label, checksum: checksumFile(file) }]
+    })
+}
+
+// The native builds the predictions come from: this package's addon, the
+// Fabric runtime it links and the backends that runtime loads, every file
+// of their prebuilds for this host. The runtime is resolved from
+// @qvac/fabric, which loads it: a workspace or nested install can give
+// that package another copy than this one's. Its backends sit beside it,
+// in a folder on Linux; Linux x64 also loads CUDA from its own package,
+// and a non-empty QVAC_FABRIC_BACKENDS_DIR replaces both (see Fabric's
+// README, Backend discovery).
 function buildFiles() {
   const host = `${os.platform()}-${os.arch()}`
   const fabric = url.pathToFileURL(require.resolve('@qvac/fabric'))
+  const runtime = require.addon.resolve(`@qvac/fabric-${host}`, fabric)
   const dirs = [
-    path.dirname(require.addon.resolve('../..')),
-    path.dirname(require.addon.resolve(`@qvac/fabric-${host}`, fabric))
+    ['addon', path.dirname(require.addon.resolve('../..'))],
+    ['fabric', path.dirname(runtime)]
   ]
-  return dirs.flatMap((dir) =>
-    fs
-      .readdirSync(dir)
-      .sort()
-      .map((name) => ({ name, checksum: checksumFile(path.join(dir, name)) }))
-  )
+  const override = process.env.QVAC_FABRIC_BACKENDS_DIR
+  if (override) {
+    dirs.push(['backends', path.resolve(override)])
+  } else if (host === 'linux-x64') {
+    const cuda = require.addon.resolve('@qvac/fabric-linux-x64-cuda', url.pathToFileURL(runtime))
+    dirs.push(['cuda', path.dirname(cuda)])
+  }
+  // A workspace build links the CUDA package to the runtime's own folder.
+  const seen = new Set()
+  return dirs
+    .filter(([, dir]) => !seen.has(dir) && seen.add(dir))
+    .flatMap(([prefix, dir]) => filesUnder(dir, prefix))
 }
 
 // What a run's predictions depend on: the dataset, the model files, the

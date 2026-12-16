@@ -23,6 +23,7 @@
 #include <inference-addon-cpp/addon/AddonJs.hpp>
 #include <inference-addon-cpp/handlers/JsOutputHandlerImplementations.hpp>
 #include <inference-addon-cpp/handlers/OutputHandler.hpp>
+#include <inference-addon-cpp/job/MultiJobScheduler.hpp>
 #include <inference-addon-cpp/queue/OutputCallbackJs.hpp>
 #include <inference-addon-cpp/queue/OutputQueue.hpp>
 #include <js.h>
@@ -296,6 +297,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     }
   }
   std::unique_ptr<addon_cpp::model::IModel> model;
+  // Null selects the default single-job scheduler.
+  std::unique_ptr<addon_cpp::IJobScheduler> scheduler;
   if (modelType == "mobilenet") {
     auto classifier = std::make_unique<ClassificationModel>(modelPath);
     classifier->setBackendsDir(backendsDir);
@@ -326,7 +329,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
                 "', a non-empty path to the bundle's GGUF");
       return path;
     };
-    model = std::make_unique<worldground3d::WorldGround3DModel>(
+    auto ground = std::make_unique<worldground3d::WorldGround3DModel>(
         worldground3d::Config{
             modelPath,
             companion("textModelPath"),
@@ -334,6 +337,13 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
             backendsDir,
             megaConfig.backend,
             megaConfig.threads});
+    // One job at a time, as the single-job scheduler runs it, but the
+    // scheduler announces each job through jobStarting(id) under its lock,
+    // so a cancel that lands before process() starts is not lost. AddonCpp
+    // owns the model for the scheduler's whole lifetime.
+    scheduler = std::make_unique<addon_cpp::MultiJobScheduler>(
+        ground.get(), 1, ground.get(), ground.get());
+    model = std::move(ground);
   } else {
     throw StatusError(
         InvalidArgument, "Unsupported vision modelType: " + modelType);
@@ -360,7 +370,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   auto addon = std::make_unique<addon_cpp::AddonJs>(
       env,
       std::move(callback),
-      std::unique_ptr<addon_cpp::model::IModel>(std::move(model)));
+      std::unique_ptr<addon_cpp::model::IModel>(std::move(model)),
+      std::move(scheduler));
 
   return addon_cpp::JsInterface::createInstance(env, std::move(addon));
 }
