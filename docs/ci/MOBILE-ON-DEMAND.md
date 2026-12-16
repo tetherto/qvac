@@ -507,9 +507,9 @@ the Device Farm project, the AWS role and the model bucket are this repository's
 - `fabric_ref` is the fabric commit to benchmark. Its code builds the bundle in jobs
   that hold no secrets; the jobs that hold the AWS credentials run only this
   repository's scripts and upload the bundle as files.
-- Each phone's families are packed into Device Farm runs by their timeouts
-  (`shard_minutes`), one run per matrix leg, scheduled `UNMETERED` first like the
-  mobile tests.
+- Each phone's families are packed into Device Farm runs by the minutes measured on
+  that phone, or by their timeouts when unmeasured (`shard_minutes`), one run per
+  matrix leg, scheduled `UNMETERED` first like the mobile tests.
 - Runs go to `AWS_DEVICE_FARM_PROJECT_ARN_SPEECH_BENCH` when that secret exists, else
   to the speech addons' project.
 

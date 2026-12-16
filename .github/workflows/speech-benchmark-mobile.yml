@@ -29,9 +29,9 @@ on:
         type: boolean
         default: false
       shard_minutes:
-        description: A Device Farm run holds families whose timeouts add up to at most this many minutes
+        description: A Device Farm run holds families whose measured minutes (their timeouts when unmeasured) add up to at most this
         type: string
-        default: "120"
+        default: "60"
       billing_method:
         description: "Device Farm billing: UNMETERED (free slots, METERED after 3 min in queue) or METERED"
         type: choice
@@ -241,10 +241,11 @@ jobs:
         env:
           MACHINE: ${{ matrix.row.machine }}
           FAMILIES: ${{ matrix.row.families }}
+          SKIP_CELLS: ${{ matrix.row.skip_cells }}
         run: |
           set -euo pipefail
-          jq -n --arg machine "$MACHINE" --arg families "$FAMILIES" --argjson budget "$BENCH_BUDGET_MINUTES" \
-            '{machine: $machine, families: $families, budget_minutes: $budget}' > "$PACKAGE/bundle/shard.json"
+          jq -n --arg machine "$MACHINE" --arg families "$FAMILIES" --arg cells "$SKIP_CELLS" --argjson budget "$BENCH_BUDGET_MINUTES" \
+            '{machine: $machine, families: $families, budget_minutes: $budget, skip_cells: $cells}' > "$PACKAGE/bundle/shard.json"
           (cd "$PACKAGE/bundle" && zip -qr "$RUNNER_TEMP/$SHARD.zip" .)
           cp "$PACKAGE/android-test-spec.yml" "$RUNNER_TEMP/$SHARD.yml"
           echo "specs=$(jq -cn --arg name "$SHARD" --arg file "$RUNNER_TEMP/$SHARD.yml" '[{name: $name, file: $file}]')" >> "$GITHUB_OUTPUT"
