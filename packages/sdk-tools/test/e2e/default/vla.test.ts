@@ -351,8 +351,10 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
       ...rest,
       images: [FRAME],
       noise: new Array(8).fill(0),
-      depthImage: FRAME,
-      depthCache: { image: FRAME, depthBins: [1, 2, 3, 4] }
+      depthCache: {
+        image: { ...FRAME, pixels: Buffer.alloc(12).toString('base64') },
+        depthBins: [1, 2, 3, 4]
+      }
     }
 
     const res = await server().inject({ method: 'POST', url: ACTIONS, payload })
@@ -367,6 +369,8 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
     assert.deepEqual([...call.tokens], [7, 8, 9])
     assert.equal(call.state.length, 0)
     assert.equal(call.depthImage!.width, 2)
+    assert.deepEqual([...call.depthImage!.pixels], new Array(12).fill(128))
+    assert.deepEqual([...call.depthCache!.image.pixels], new Array(12).fill(0))
     assert.deepEqual(call.depthCache!.depthBins, Int32Array.from([1, 2, 3, 4]))
 
     stubRun([], () =>
@@ -377,10 +381,31 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
         depthBins: Int32Array.from([5, 6, 7, 8])
       })
     )
-    const { depthImage: _i, depthCache: _c, ...noDepth } = payload
-    const plain = await server().inject({ method: 'POST', url: ACTIONS, payload: noDepth })
+    const tensor = Buffer.from(call.images[0]!.buffer).toString('base64')
+    const plain = await server().inject({
+      method: 'POST',
+      url: ACTIONS,
+      payload: { ...rest, images: [{ tensor }], noise: payload.noise }
+    })
     assert.equal(plain.statusCode, 200, plain.body)
     assert.equal((plain.json() as { depth_cache_ready: boolean }).depth_cache_ready, false)
+  })
+
+  it('rejects a stale depthImage before running MolmoAct2-Think', async () => {
+    stubHparams(THINK)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const previous = { ...FRAME, pixels: Buffer.alloc(12).toString('base64') }
+    const payload = {
+      ...BODY,
+      images: [FRAME],
+      noise: new Array(8).fill(0),
+      depthImage: previous,
+      depthCache: { image: previous, depthBins: [1, 2, 3, 4] }
+    }
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload })
+    assertStatusAndError(res, 400, 'invalid_depth')
+    assert.equal(calls.length, 0)
   })
 
   it('refuses depth inputs for a model without depth reasoning, without running it', async () => {

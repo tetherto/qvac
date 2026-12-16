@@ -87,10 +87,11 @@ MolmoAct2 (\`hparams.architecture\` is \`molmoact2\`) takes 1 to \`hparams.numCa
 one per image block in the prompt. The server stretches \`pixels\` to 378x378 and cuts them
 into patches, like the SDK's \`vlaPreprocessMolmoAct2Image()\`. \`tokens\` is the whole prompt,
 sent unpadded, \`state\` is ignored and \`noise\` is required. A MolmoAct2-Think model
-(\`hparams.depthReasoning\`) also returns \`depth_bins\`. Send the RGB frame \`images[0]\` came
-from as \`depthImage\`: when the answer has \`depth_cache_ready: true\`, send that frame and
-those \`depth_bins\` as \`depthCache\` with the next request on the same camera stream, so
-only the depth cells whose part of the frame changed are decoded again.
+(\`hparams.depthReasoning\`) also returns \`depth_bins\`. The server uses the first camera's
+\`pixels\` as \`depthImage\`. If you send both, the dimensions and RGB bytes must match. For
+a first camera sent as a \`tensor\`, supply its original RGB frame as \`depthImage\` to use
+caching. When \`depth_cache_ready\` is true, send that frame in HWC order and the returned
+\`depth_bins\` as \`depthCache\` with the next request on the same camera stream.
 
 A model runs one action request at a time: a request that arrives while another runs on
 the same model gets 429. A client disconnect cancels the run.
@@ -141,7 +142,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               invalid_noise:
                 '`noise` is missing for a model that needs it, or is not `chunkSize * maxActionDim` values',
               invalid_depth:
-                '`adaptiveDepth`, `depthImage` or `depthCache` is sent to a model without depth reasoning, a frame has the wrong size, `depthCache` comes without `depthImage`, or its `depthBins` is not `depthCodes` values',
+                'Unsupported depth fields, wrong frame size, mismatched `depthImage`, missing RGB frame for a cached tensor, or wrong bin count',
               invalid_vla_request: 'The model refused the inputs',
               invalid_request: 'The body carries an unknown field',
               invalid_model_type: 'The alias is not a `vla` model'
@@ -373,9 +374,18 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
   if (cameras !== undefined && !discrete && body.images.length !== cameras) {
     throw invalid('images', `the model takes ${cameras} camera frames, got ${body.images.length}.`)
   }
-  const images = body.images.map((image, i) => imageTensor(image, i, hparams))
+  let firstFrame: RgbFrame | undefined
+  const images = body.images.map((image, i) => {
+    if (hparams.architecture === MOLMOACT2 && 'pixels' in image) {
+      const frame = rgbImage(image, `images[${i}]`)
+      if (image.layout === 'chw') frame.pixels = chwToHwc(frame.pixels, frame.width * frame.height)
+      if (i === 0 && hparams.depthReasoning) firstFrame = frame
+      return vlaPreprocessMolmoAct2Image(frame.pixels, frame.width, frame.height)
+    }
+    return imageTensor(image, i, hparams)
+  })
   // Checked before the Diffusion Policy branch, so depth inputs sent to it are refused.
-  const depth = depthInputs(body, hparams)
+  const depth = depthInputs(body, hparams, firstFrame)
 
   if (hparams.architecture === DIFFUSION_POLICY) return diffusionRunParams(body, hparams, images)
 
@@ -437,20 +447,36 @@ export function buildRunParams(body: VlaActionsBody, hparams: VlaHparams): RunPa
   }
 }
 
-// MolmoAct2-Think's adaptive depth. The addon checks the same rules, but only once the
-// run reaches the worker, and answers with an error that does not name the field.
+interface RgbFrame {
+  pixels: Buffer
+  width: number
+  height: number
+}
+
 function depthInputs(
   body: VlaActionsBody,
-  hparams: VlaHparams
+  hparams: VlaHparams,
+  firstFrame: RgbFrame | undefined
 ): Pick<RunParams, 'adaptiveDepth' | 'depthImage' | 'depthCache'> {
-  const { adaptiveDepth, depthImage, depthCache } = body
-  const sent = (['adaptiveDepth', 'depthImage', 'depthCache'] as const).find(
-    (field) => body[field] !== undefined
-  )
-  if (sent === undefined) return {}
+  const { adaptiveDepth, depthCache } = body
   if (hparams.depthReasoning !== true) {
+    const sent = (['adaptiveDepth', 'depthImage', 'depthCache'] as const).find(
+      (field) => body[field] !== undefined
+    )
+    if (sent === undefined) return {}
     throw invalid(sent, 'only a depth reasoning model (MolmoAct2-Think) takes depth inputs.')
   }
+  const supplied = body.depthImage && rgbImage(body.depthImage, 'depthImage')
+  if (
+    firstFrame &&
+    supplied &&
+    (firstFrame.width !== supplied.width ||
+      firstFrame.height !== supplied.height ||
+      !firstFrame.pixels.equals(supplied.pixels))
+  ) {
+    throw invalid('depthImage', 'expected the dimensions and RGB pixels of images[0].')
+  }
+  const depthImage = firstFrame ?? supplied
   // `adaptiveDepth: false` decodes the whole map and never reads the cache.
   const useCache = depthCache !== undefined && adaptiveDepth !== false
   if (useCache && depthImage === undefined) {
@@ -462,7 +488,7 @@ function depthInputs(
   }
   return {
     ...(adaptiveDepth !== undefined && { adaptiveDepth }),
-    ...(depthImage !== undefined && { depthImage: rgbImage(depthImage, 'depthImage') }),
+    ...(depthImage !== undefined && { depthImage }),
     ...(useCache && {
       depthCache: {
         image: rgbImage(depthCache.image, 'depthCache.image'),
@@ -475,7 +501,7 @@ function depthInputs(
 function rgbImage(
   image: { pixels: string; width: number; height: number },
   field: string
-): VlaRgbImage {
+): RgbFrame {
   const pixels = Buffer.from(image.pixels, 'base64')
   const want = image.width * image.height * 3
   if (pixels.length !== want) {
@@ -558,22 +584,10 @@ function imageTensor(image: VlaImageInput, index: number, hparams: VlaHparams): 
     return floats
   }
 
-  const molmo = hparams.architecture === MOLMOACT2
-  if (patches && !molmo) {
+  if (patches) {
     throw invalid(field, 'the model takes pre-patchified `tensor` input, not `pixels`.')
   }
-  const pixels = Buffer.from(image.pixels, 'base64')
-  const want = image.width * image.height * 3
-  if (pixels.length !== want) {
-    throw invalid(
-      field,
-      `expected ${want} bytes for ${image.width}x${image.height} RGB, got ${pixels.length}.`
-    )
-  }
-  if (molmo) {
-    const hwc = image.layout === 'chw' ? chwToHwc(pixels, image.width * image.height) : pixels
-    return vlaPreprocessMolmoAct2Image(hwc, image.width, image.height)
-  }
+  const { pixels } = rgbImage(image, field)
   if (hparams.architecture === DIFFUSION_POLICY) {
     return unitFrame(pixels, image, field, hparams.visionImageSize)
   }
@@ -614,8 +628,8 @@ function unitFrame(
   return out
 }
 
-function chwToHwc(planar: Buffer, plane: number): Uint8Array {
-  const out = new Uint8Array(planar.length)
+function chwToHwc(planar: Buffer, plane: number): Buffer {
+  const out = Buffer.alloc(planar.length)
   for (let i = 0; i < plane; i++) {
     out[i * 3] = planar[i]!
     out[i * 3 + 1] = planar[plane + i]!

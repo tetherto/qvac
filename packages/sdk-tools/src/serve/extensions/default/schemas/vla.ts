@@ -105,12 +105,13 @@ export const vlaActionsBody = z.strictObject({
   depthImage: rgbFrame
     .optional()
     .describe(
-      'MolmoAct2-Think only: the RGB frame `images[0]` came from. Needed to use a ' +
-        '`depthCache` and to get `depth_cache_ready` back.'
+      'MolmoAct2-Think uses the first camera pixels by default. An explicit frame must ' +
+        'match their dimensions and RGB bytes in HWC order. For a first camera sent as ' +
+        'a `tensor`, supply the original RGB frame here to use caching.'
     ),
   depthCache: z
     .strictObject({
-      image: rgbFrame.describe('The `depthImage` of the earlier request.'),
+      image: rgbFrame.describe('The previous first camera frame in HWC order.'),
       depthBins: z
         .array(z.number().int().min(INT32_MIN).max(INT32_MAX))
         .min(1)
@@ -119,7 +120,8 @@ export const vlaActionsBody = z.strictObject({
     .optional()
     .describe(
       'MolmoAct2-Think only: the adaptive depth cache of the same camera stream, from ' +
-        'an earlier request that answered `depth_cache_ready: true`. Needs `depthImage`.'
+        'an earlier request that answered `depth_cache_ready: true`. Supply `depthImage` ' +
+        'when `images[0]` is a `tensor` and adaptive depth is on.'
     )
 })
 
@@ -220,9 +222,8 @@ export const vlaActions = z.object({
     .boolean()
     .optional()
     .describe(
-      'MolmoAct2-Think only: `true` when the request had a `depthImage` and the run decoded ' +
-        'a full depth grid. Send that `depthImage` and these `depth_bins` as `depthCache` ' +
-        'with the next request on the same camera stream.'
+      'MolmoAct2-Think only. When true, send the first camera RGB frame in HWC order ' +
+        'and these `depth_bins` as `depthCache` with the next request on the same stream.'
     )
 })
 

@@ -1192,8 +1192,8 @@ Predict one action chunk. JSON only.
 | `state`         | `number[]` | No                           | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅ and MolmoAct2; exactly `maxStateDim` values for Diffusion Policy |
 | `noise`         | `number[]` | No                           | `chunkSize * maxActionDim` values; required for GR00T, π₀.₅, Diffusion Policy and MolmoAct2, sampled for SmolVLA                    |
 | `adaptiveDepth` | `boolean`  | No                           | MolmoAct2-Think only; default `true`. `false` decodes the whole depth map every run and ignores `depthCache`                        |
-| `depthImage`    | `object`   | No                           | MolmoAct2-Think only: `{ "pixels", "width", "height" }`, the RGB frame `images[0]` came from                                        |
-| `depthCache`    | `object`   | No                           | MolmoAct2-Think only: `{ "image", "depthBins" }` from an earlier request on the same camera stream; needs `depthImage`              |
+| `depthImage`    | `object`   | No                           | MolmoAct2-Think uses the pixels of `images[0]` by default. For a tensor, supply its RGB frame to use caching.                       |
+| `depthCache`    | `object`   | No                           | MolmoAct2-Think takes `{ "image", "depthBins" }` from an earlier request on the same camera stream.                                 |
 
 Each `images` entry is one of:
 
@@ -1265,10 +1265,16 @@ A MolmoAct2 alias (`hparams.architecture` is `"molmoact2"`) loads from a local G
 
 A MolmoAct2-Think model (`hparams.depthReasoning` is `true`) decodes a depth map of
 `hparams.depthCodes` cells before the actions and returns it as `depth_bins`, with
-`stats.depthMs`. To reuse it, send the RGB frame `images[0]` came from as `depthImage`. When
-the answer has `depth_cache_ready: true`, send that frame and those `depth_bins` as
-`depthCache` with the next request on the same camera stream, and only the depth cells whose
-part of the frame changed are decoded again:
+`stats.depthMs`.
+
+The server uses the original pixels of `images[0]` as `depthImage` and converts CHW to HWC
+when needed. You can omit `depthImage` for pixel input. If you send both, the dimensions
+and RGB bytes must match. If `images[0]` is a `tensor`, send its original RGB frame as
+`depthImage` to use caching.
+
+When the response has `depth_cache_ready: true`, keep the first camera frame in HWC order
+and the returned `depth_bins`. Send them as `depthCache` with the next request on the same
+camera stream. The model decodes only the cells where the frame changed.
 
 ```json
 {
@@ -1276,7 +1282,6 @@ part of the frame changed are decoded again:
   "images": [{ "pixels": "...", "width": 640, "height": 480 }],
   "tokens": [151644, 8948, "..."],
   "noise": [0.12, -0.4, "..."],
-  "depthImage": { "pixels": "...", "width": 640, "height": 480 },
   "depthCache": {
     "image": { "pixels": "...", "width": 640, "height": 480 },
     "depthBins": [12, 40, "..."]
@@ -1297,7 +1302,7 @@ Depth fields sent to any other model get `invalid_depth`.
 | 400  | `invalid_attention_mask`     | No entry per token, a 0 before a 1 for π₀.₅, or sent to Diffusion Policy                                                                      |
 | 400  | `invalid_state`              | `state` is longer than `maxStateDim`, or not exactly that long for Diffusion Policy                                                           |
 | 400  | `invalid_noise`              | `noise` is missing for GR00T, π₀.₅, Diffusion Policy or MolmoAct2, or is not `chunkSize * maxActionDim` values                                |
-| 400  | `invalid_depth`              | A depth field sent to a model without depth reasoning, a frame of the wrong size, `depthCache` without `depthImage`, or not `depthCodes` bins |
+| 400  | `invalid_depth`              | Unsupported depth fields, wrong frame size, mismatched `depthImage`, missing `depthImage` for a cached tensor, or wrong number of depth bins. |
 | 400  | `invalid_vla_request`        | The model refused the inputs                                                                                                                  |
 | 400  | `invalid_embodiment`         | Malformed, not in the GGUF, a `catId` for MolmoAct2, or the model is not a multi-embodiment GR00T or MolmoAct2                                |
 | 400  | `invalid_request`            | The body carries an unknown field                                                                                                             |

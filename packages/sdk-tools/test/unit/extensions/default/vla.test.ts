@@ -390,15 +390,45 @@ describe('buildRunParams for MolmoAct2', () => {
     assert.deepEqual(params.depthCache!.depthBins, Int32Array.from([1, 2, 3, 4]))
   })
 
-  it('drops the cache when adaptive depth is off, and needs a depth frame otherwise', () => {
+  it('uses the first camera in HWC order for depth, even without a cache', () => {
+    const hwc = Buffer.from([1, 2, 3, 4, 5, 6])
+    const chw = Buffer.from([1, 4, 2, 5, 3, 6])
+    const frame = { pixels: hwc.toString('base64'), width: 2, height: 1 }
+    const images = [{ ...frame, layout: 'chw', pixels: chw.toString('base64') }, pixels()]
+    const params = buildRunParams(parse({ images }), THINK)
+    assert.equal(params.depthImage?.width, 2)
+    assert.equal(params.depthImage?.height, 1)
+    assert.deepEqual([...params.depthImage!.pixels], [...hwc])
+    const explicit = buildRunParams(parse({ images, depthImage: frame }), THINK)
+    assert.deepEqual(explicit.depthImage, params.depthImage)
+  })
+
+  it('refuses mismatched dimensions or RGB bytes even when the byte count matches', () => {
+    for (const depthImage of [
+      pixels(1, 4),
+      { ...pixels(), pixels: Buffer.alloc(12).toString('base64') }
+    ]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse({ depthImage }), THINK)),
+        'invalid_depth'
+      )
+    }
+  })
+
+  it('drops the cache when adaptive depth is off and requires depthImage for a cached tensor', () => {
     const cache = { image: pixels(), depthBins: [1, 2, 3, 4] }
     const off = buildRunParams(parse({ adaptiveDepth: false, depthCache: cache }), THINK)
     assert.equal(off.depthCache, undefined)
     assert.equal(off.adaptiveDepth, false)
+    const images = [tensor(PATCH_ELEMS), pixels()]
+    assert.equal(buildRunParams(parse({ images }), THINK).depthImage, undefined)
     assert.equal(
-      httpCode(() => buildRunParams(parse({ depthCache: cache }), THINK)),
+      httpCode(() => buildRunParams(parse({ images, depthCache: cache }), THINK)),
       'invalid_depth'
     )
+    const params = buildRunParams(parse({ images, depthImage: pixels(), depthCache: cache }), THINK)
+    assert.equal(params.depthImage?.width, 2)
+    assert.deepEqual(params.depthCache?.depthBins, Int32Array.from(cache.depthBins))
   })
 
   it('refuses a depth frame of the wrong size or a cache of the wrong length', () => {
