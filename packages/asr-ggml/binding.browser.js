@@ -1,0 +1,419 @@
+// Browser counterpart of binding.js for the Whisper engine: the WhisperBinding
+// surface src/engines/whisper/whisper.ts drives, backed by the WebAssembly
+// build in prebuilds/web. Bundlers pick it through the "browser" field in
+// package.json. It must run inside a Dedicated Worker.
+//
+// Scope: one-shot Whisper transcription. Parakeet, MOSS-Transcribe, VAD and
+// streaming sessions are not part of the browser build. The model path is an
+// absolute OPFS path or a mounted-file path; it is mounted read-only into the
+// engine without being copied into WebAssembly memory.
+'use strict'
+
+const LOG_PRIORITY = { ERROR: 0, WARNING: 1, INFO: 2, DEBUG: 3 }
+const AUDIO_STAGE_CHUNK_BYTES = 1024 * 1024
+const createEngine = require('./browser/create-engine.js')
+const { isFatalWasmError } = require('./browser/fatal-error.js')
+const { mountModelFiles, parseModelPath, unmountModelFiles } = require('./browser/model-files.js')
+const retryableModule = require('./browser/retryable-module.js')
+
+let logCallback = null
+// The engine runs one call at a time (Asyncify allows a single suspended
+// call), so every native call goes through this chain in order.
+let queue = Promise.resolve()
+let mountCount = 0
+let currentEngine = null
+
+function log(line, fallback) {
+  const match = /^\[(ERROR|WARNING|INFO|DEBUG)\]: ?([\s\S]*)$/.exec(line)
+  const priority = match ? LOG_PRIORITY[match[1]] : fallback
+  const message = match ? match[2] : line
+  if (logCallback && message.trim() !== '') logCallback(priority, message)
+}
+
+const loadEngine = retryableModule(async () => {
+  const engine = { module: null, handles: new Set(), instances: new Map(), failure: null }
+  engine.module = await createEngine({
+    print: (line) => log(line, LOG_PRIORITY.INFO),
+    printErr: (line) => log(line, LOG_PRIORITY.WARNING),
+    qvacEmit: (native, jobId, event, payload) => emit(engine, native, jobId, event, payload),
+    qvacCancelled: (native, jobId) => activeJob(engine, native, jobId)?.cancelled === true
+  })
+  currentEngine = engine
+  return engine
+})
+
+function enqueue(task) {
+  const result = queue.then(task)
+  queue = result.catch(() => {})
+  return result
+}
+
+function nextMacrotask() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function activeJob(engine, native, jobId) {
+  const job = engine.instances.get(native)?.job
+  return job && job.id === jobId ? job : null
+}
+
+function emit(engine, native, jobId, event, payload) {
+  const handle = engine.instances.get(native)
+  const job = activeJob(engine, native, jobId)
+  if (!job) return 1
+  if (event === 'Output') {
+    if (job.cancelled) return 1
+    try {
+      handle.outputCb(handle.owner, 'Output', JSON.parse(payload), undefined)
+    } catch (error) {
+      // As on the native binding, a listener that throws is logged and the job
+      // keeps running.
+      log(`Output delivery failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
+    }
+  } else if (event === 'JobEnded') {
+    job.terminal = { event, data: JSON.parse(payload), error: undefined }
+  } else if (event === 'Error') {
+    job.terminal = { event, data: undefined, error: engineError(payload).message }
+  }
+  return job.cancelled ? 1 : 0
+}
+
+function engineError(payload) {
+  let parsed
+  try {
+    parsed = JSON.parse(payload)
+  } catch {
+    return new Error(payload)
+  }
+  const error = new Error(parsed.error)
+  if (parsed.code) error.code = parsed.code
+  return error
+}
+
+function check(module, status) {
+  if (status < 0) throw engineError(module.ccall('qvac_web_result', 'string'))
+  return status
+}
+
+function poison(engine, error) {
+  if (!engine.failure) {
+    engine.failure = new Error(
+      'The WebAssembly engine terminated and this model must be loaded again'
+    )
+    engine.failure.cause = error
+    for (const handle of engine.handles) handle.failure = engine.failure
+    engine.instances.clear()
+  }
+  retire(engine)
+}
+
+function retire(engine) {
+  if (currentEngine === engine) {
+    currentEngine = null
+    loadEngine.reset()
+  }
+}
+
+function usableEngine(handle) {
+  if (handle.failure) throw handle.failure
+  if (!handle.engine || !handle.native) throw new Error('Model is not loaded')
+  return handle.engine
+}
+
+async function call(handle, name, types, args, prepare) {
+  const engine = usableEngine(handle)
+  const { module } = engine
+  try {
+    if (prepare) prepare(module)
+    const status = await module.ccall(name, 'number', types, args, { async: true })
+    // Retired while this call was suspended: its result is gone with the engine.
+    if (engine.failure) throw engine.failure
+    return check(module, status)
+  } catch (error) {
+    if (isFatalWasmError(error)) poison(engine, error)
+    throw error
+  }
+}
+
+// Only for exports that never suspend. Under Asyncify a suspended sync ccall
+// returns a Promise while the engine is still running, so treat that as fatal.
+function callSync(handle, name, types, args) {
+  const engine = usableEngine(handle)
+  const { module } = engine
+  try {
+    const status = module.ccall(name, 'number', types, args)
+    if (typeof status?.then === 'function') {
+      status.then(null, () => {})
+      const error = new Error(`${name} suspended in a synchronous engine call`)
+      poison(engine, error)
+      throw error
+    }
+    return check(module, status)
+  } catch (error) {
+    if (isFatalWasmError(error)) poison(engine, error)
+    throw error
+  }
+}
+
+function unsupported(feature) {
+  return new Error(`${feature} is not supported in the browser build`)
+}
+
+// Rejects what the browser build does not ship before the engine starts.
+function checkParams(params) {
+  if (params?.engineType !== undefined && params.engineType !== 'whisper') {
+    throw unsupported(`The ${params.engineType} engine`)
+  }
+  const whisperConfig = params?.whisperConfig ?? {}
+  if (whisperConfig.vad === true || whisperConfig.vad_model_path || whisperConfig.vadParams) {
+    throw unsupported('Voice activity detection (VAD)')
+  }
+  return parseModelPath(params?.contextParams?.model)
+}
+
+// The engine parses this like the Bare binding reads the config object. JSON
+// drops `undefined`, which the Bare binding rejects, so it is kept as a marker.
+function encodeConfig(params, modelPath) {
+  return JSON.stringify(
+    { ...params, contextParams: { ...params.contextParams, model: modelPath } },
+    (key, value) => (value === undefined && key !== '' ? { $undefined: true } : value)
+  )
+}
+
+// Mounts the model once per source path, so a reload with the same model keeps
+// the engine path the loaded context was created with.
+// A new model is mounted before the previous one is released, so a model that
+// fails to mount leaves the loaded one in place.
+async function mountModel(module, handle, path) {
+  if (handle.sourceModel === path) return handle.modelPath
+  const mounts = []
+  const modelPath = await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
+  const previous = handle.mounts
+  handle.mounts = mounts
+  handle.modelPath = modelPath
+  handle.sourceModel = path
+  unmountModelFiles(module, previous)
+  return modelPath
+}
+
+function readBackendInfo(handle) {
+  callSync(handle, 'qvac_web_backend_info', ['number'], [handle.native])
+  return JSON.parse(handle.engine.module.ccall('qvac_web_result', 'string'))
+}
+
+function stageAudio(module, handle, jobId, bytes) {
+  // ccall's `array` conversion uses the 8 MiB Wasm stack, so audio is staged
+  // in bounded chunks.
+  for (let start = 0; start < bytes.byteLength; start += AUDIO_STAGE_CHUNK_BYTES) {
+    const chunk = bytes.subarray(start, Math.min(start + AUDIO_STAGE_CHUNK_BYTES, bytes.byteLength))
+    check(
+      module,
+      module.ccall(
+        'qvac_web_stage_audio',
+        'number',
+        ['number', 'number', 'array', 'number'],
+        [handle.native, jobId, chunk, chunk.byteLength]
+      )
+    )
+  }
+}
+
+const DEFAULT_BACKEND_INFO = Object.freeze({
+  backendDevice: 'CPU',
+  backendId: 0,
+  backendName: 'CPU',
+  backendDescription: '',
+  encoderBackend: 'CPU',
+  encoderOnCoreml: false,
+  modelType: 'whisper',
+  gpuMemTotalMb: -1,
+  gpuMemFreeMb: -1
+})
+
+function createInstance(owner, configurationParams, outputCb) {
+  checkParams(configurationParams)
+  return {
+    owner,
+    outputCb,
+    params: configurationParams,
+    native: 0,
+    engine: null,
+    failure: null,
+    mounts: [],
+    sourceModel: null,
+    modelPath: null,
+    backendInfo: null,
+    job: null,
+    nextJobId: 1
+  }
+}
+
+function activate(handle) {
+  return enqueue(async () => {
+    if (handle.native) {
+      // Activation after reload(): the engine reloads only what changed.
+      await call(handle, 'qvac_web_activate', ['number'], [handle.native])
+      handle.backendInfo = readBackendInfo(handle)
+      return
+    }
+    const engine = await loadEngine()
+    handle.engine = engine
+    engine.handles.add(handle)
+    const { module } = engine
+    try {
+      const modelPath = await mountModel(module, handle, handle.params.contextParams.model)
+      handle.native = check(
+        module,
+        module.ccall(
+          'qvac_web_create',
+          'number',
+          ['string'],
+          [encodeConfig(handle.params, modelPath)]
+        )
+      )
+      engine.instances.set(handle.native, handle)
+      await call(handle, 'qvac_web_activate', ['number'], [handle.native])
+      handle.backendInfo = readBackendInfo(handle)
+    } catch (error) {
+      if (isFatalWasmError(error)) poison(engine, error)
+      throw error
+    }
+  })
+}
+
+function reload(handle, configurationParams) {
+  checkParams(configurationParams)
+  return enqueue(async () => {
+    const engine = usableEngine(handle)
+    const modelPath = await mountModel(
+      engine.module,
+      handle,
+      configurationParams.contextParams.model
+    )
+    handle.params = configurationParams
+    await call(
+      handle,
+      'qvac_web_reload',
+      ['number', 'string'],
+      [handle.native, encodeConfig(configurationParams, modelPath)]
+    )
+  })
+}
+
+// Starts one job and returns at once, like the Bare binding: its events arrive
+// later through outputCb. Returns false while another job is running.
+function runJob(handle, data) {
+  if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
+  if (handle.job) return false
+  usableEngine(handle)
+  if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
+  const bytes = data.input
+  const audioFormat = data.audio_format || 's16le'
+  const job = { id: handle.nextJobId++, cancelled: false, terminal: null, done: null }
+  handle.job = job
+  job.done = enqueue(async () => {
+    // The caller registers the job after runJob returns.
+    await nextMacrotask()
+    if (job.cancelled) return
+    try {
+      await call(
+        handle,
+        'qvac_web_run',
+        ['number', 'number', 'string'],
+        [handle.native, job.id, audioFormat],
+        (module) => stageAudio(module, handle, job.id, bytes)
+      )
+    } catch (error) {
+      // The engine reported its own Error event; any other failure is new.
+      job.terminal ??= { event: 'Error', data: undefined, error: error.message }
+    }
+  }).finally(() => {
+    handle.job = null
+    // Delivered before cancel() resolves: as on the Bare binding, a job
+    // cancelled mid-run fails with "Job cancelled" while it is still active.
+    const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
+    try {
+      handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
+    } catch {}
+  })
+  return true
+}
+
+// Stops the running job and resolves once the engine is idle.
+async function cancel(handle) {
+  const job = handle.job
+  if (!job) return
+  job.cancelled = true
+  await job.done.catch(() => {})
+}
+
+async function destroyInstance(handle) {
+  await cancel(handle)
+  return enqueue(async () => {
+    const { engine, native } = handle
+    handle.backendInfo = null
+    if (!engine) return
+    try {
+      if (native && !handle.failure) {
+        await call(handle, 'qvac_web_destroy', ['number'], [native])
+      }
+      handle.native = 0
+      engine.instances.delete(native)
+      if (!engine.failure) unmountModelFiles(engine.module, handle.mounts)
+    } catch (error) {
+      if (isFatalWasmError(error)) poison(engine, error)
+      throw error
+    } finally {
+      handle.native = 0
+      engine.handles.delete(handle)
+      // Release the engine and its memory; the next load starts a fresh one.
+      if (engine.handles.size === 0) retire(engine)
+      handle.engine = null
+      handle.sourceModel = null
+      handle.modelPath = null
+    }
+  })
+}
+
+// WebGPU reports no device memory, so the projection is unknown. Engines the
+// browser build does not ship are rejected.
+function assessFit(request) {
+  return Promise.resolve().then(() => {
+    if (request?.engine !== 'whisper') {
+      throw unsupported(`The ${request?.engine ?? 'parakeet'} engine`)
+    }
+    parseModelPath(request.modelPath)
+    if (request.vadModelPath) throw unsupported('Voice activity detection (VAD)')
+    return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
+  })
+}
+
+function streamingUnsupported() {
+  throw unsupported('Streaming transcription')
+}
+
+module.exports = {
+  createInstance,
+  activate,
+  reload,
+  runJob,
+  cancel,
+  destroyInstance,
+  loadWeights: () => {},
+  getBackendInfo: (handle) => handle.backendInfo ?? { ...DEFAULT_BACKEND_INFO },
+  startStreaming: streamingUnsupported,
+  appendStreamingAudio: streamingUnsupported,
+  endStreaming: streamingUnsupported,
+  assessFit,
+  setLogger: (callback) => {
+    logCallback = callback
+  },
+  releaseLogger: () => {
+    logCallback = null
+  },
+  _setEngineFactoryForTest: (factory) => {
+    createEngine.setFactory(factory)
+    currentEngine = null
+    loadEngine.reset()
+  }
+}

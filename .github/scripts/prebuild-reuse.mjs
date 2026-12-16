@@ -14,8 +14,11 @@ import { pathToFileURL } from 'node:url'
 export const NATIVE =
   /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|cu|cuh|m|mm|S|asm|map|def)$|(^|\/)CMakeLists\.txt$|\.cmake$|\.cmake\.in$|(^|\/)cmake\/[^/]+\.json$|(^|\/)exports\.txt$|(^|\/)vcpkg(-configuration)?\.json$|\/vcpkg\/|(^|\/)(package|project)\.json$|(^|\/)ci\/(build|verify)-[^/]+$/
 
+// The browser engine's own sources. Only the linux-x64 leg of an addon with a browser build (WEB_SLUGS) builds it.
 export const WEB =
-  /^packages\/llm-llamacpp\/(addon\/src\/js-interface\/web\/|web\/|scripts\/(build-web\.mjs|validate-web-prebuild\.mjs|npm-command\.cjs)$)/
+  /^packages\/(llm-llamacpp\/(addon\/src\/js-interface\/web\/|web\/|scripts\/(build-web\.mjs|validate-web-prebuild\.mjs|npm-command\.cjs)$)|asr-ggml\/(addon\/src\/js-interface\/web\/|web\/|scripts\/(build-web\.mjs|validate-web-prebuild\.mjs|npm-cli\.js)$))/
+
+export const WEB_SLUGS = new Set(['llm-llamacpp', 'asr-ggml'])
 
 // Build inputs, every file: shared CMake and vcpkg code, toolchain pins, lockfile and install layout, and the CI code
 // the build runs.
@@ -34,7 +37,7 @@ export const INPUTS = [
 ]
 
 export function legKey(row, tree, workflow = '') {
-  const buildsWeb = row.slug === 'llm-llamacpp' && row.config === 'linux-x64'
+  const buildsWeb = WEB_SLUGS.has(row.slug) && row.config === 'linux-x64'
   const nativeDirs = [row.dir, ...(row.providers ?? []).map((p) => `packages/${p}`)]
   // TTS desktop tests use a checkout-built ASR addon from the same artifact.
   if (row.slug === 'tts-ggml' && /^(linux|darwin|win32)-/.test(row.config))

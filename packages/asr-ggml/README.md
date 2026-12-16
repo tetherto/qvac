@@ -77,6 +77,7 @@ with the bundled scripts, from the QVAC model registry, or by hand. See
 | Linux | arm64, x64 | Vulkan, CUDA |
 | Android | arm64 | Vulkan, OpenCL (Adreno) |
 | Windows | x64 | Vulkan, CUDA |
+| Browser | wasm32 | WebGPU (Whisper only, see [Browser](docs/browser.md)) |
 
 Every engine runs on the CPU by default; set `contextParams.use_gpu`
 (Whisper), `parakeetConfig.useGPU` (Parakeet) or `mossTranscribeConfig.useGPU`
@@ -178,6 +179,7 @@ See the [API reference](docs/api.md) for every method and output payload, and
   [choosing and staging models](docs/models.md), [streaming](docs/streaming.md),
   [GPU and backends](docs/gpu-and-backends.md),
   [installation and platform packages](docs/installation.md),
+  [browser (WebAssembly + WebGPU)](docs/browser.md),
   [examples](docs/examples.md)
 - **Reference:** [API](docs/api.md), [configuration](docs/configuration.md),
   [assessing fit](docs/assessing-fit.md), [error codes](docs/error-codes.md),
