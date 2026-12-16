@@ -168,25 +168,26 @@ TEST_F(SdModelTest, CoremlFitIsUnknownWithoutReadingWeights) {
 TEST_F(SdModelTest, Flux2FitUsesGgmlBytesForUnsupportedCoremlSize) {
   const char* dir = std::getenv("SD_TEST_FLUX2_DIR");
   if (!dir || !*dir)
-    GTEST_SKIP()
-        << "Set SD_TEST_FLUX2_DIR to the engine's FLUX.2 512x512 fixtures";
+    GTEST_SKIP() << "Set SD_TEST_FLUX2_DIR to the staged FLUX.2 fit fixtures";
 
+  constexpr int coremlSize = 512;
+  constexpr int fallbackWidth = 640;
   const std::string root = std::string(dir) + "/";
   SdCtxConfig config{};
-  config.diffusionModelPath = root + "flux-2-klein-4b.safetensors";
-  config.llmPath = root + "qwen_3_4b.safetensors";
+  config.diffusionModelPath = root + "flux-2-klein-4b-Q8_0.gguf";
+  config.llmPath = root + "Qwen3-4B-Q4_K_M.gguf";
   config.vaePath = root + "flux2-vae.safetensors";
   config.taesdPath = root + "taef2.safetensors";
   SdModel ggmlModel(config);
-  config.coremlDiffusionPath = root + "flux2-denoiser-512.mlmodelc-set";
-  config.coremlTextEncoderPath = root + "flux2-text-encoder.mlmodelc-set";
+  config.coremlDiffusionPath = root + "klein4b_512";
+  config.coremlTextEncoderPath = root + "qwen3_te_512";
   config.coremlTaeDecoderPath = root + "taef2_decoder_512.mlmodelc";
   SdModel coremlModel(std::move(config));
 
   const auto projectedBytes = [](const SdModel& model, int width) {
     SdModel::FitWorkload workload;
     workload.width = width;
-    workload.height = 512;
+    workload.height = coremlSize;
     const auto fit = model.assessFit(workload);
     EXPECT_NE(fit.status, "unknown");
     uint64_t bytes = 0;
@@ -195,7 +196,11 @@ TEST_F(SdModelTest, Flux2FitUsesGgmlBytesForUnsupportedCoremlSize) {
     EXPECT_GT(bytes, 0U);
     return bytes;
   };
-  EXPECT_NE(projectedBytes(coremlModel, 512), projectedBytes(ggmlModel, 512));
-  EXPECT_EQ(projectedBytes(coremlModel, 640), projectedBytes(ggmlModel, 640));
+  EXPECT_NE(
+      projectedBytes(coremlModel, coremlSize),
+      projectedBytes(ggmlModel, coremlSize));
+  EXPECT_EQ(
+      projectedBytes(coremlModel, fallbackWidth),
+      projectedBytes(ggmlModel, fallbackWidth));
 }
 #endif
