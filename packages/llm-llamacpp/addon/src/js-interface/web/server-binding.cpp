@@ -156,7 +156,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
     if (instance.server)
       return 0;
     return fail(
-        error, status == QVAC_FABRIC_SERVER_DRAFT_MODEL_MISMATCH
+        error, status == QVAC_FABRIC_SERVER_MODEL_LOAD_FAILED
                    ? "[ LLM :: UnableToLoadModel ]"
                    : nullptr);
   });
