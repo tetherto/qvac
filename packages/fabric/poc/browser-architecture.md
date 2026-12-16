@@ -119,10 +119,20 @@ On wasm32 and Memory64, Qwen3-0.6B Q8_0 completed two optimizer steps with the s
 
 The WebGPU lifecycle probe published a regular checkpoint at step one, paused at step two, and resumed in a fresh Worker from step three through step 24. The two engines matched all 123 recorded non-time metrics on each Wasm width. The live cancel returned `PAUSED` and left no pause checkpoint. Wasm32 also matched legacy when storage rejected a checkpoint marker or final adapter write and the Worker retried publication. [Browser training harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
 
+Legacy Wasm CPU training with the default F16 cache tripped a grouped outer-product assertion in the shared CPU backend. The paired CPU comparison uses explicit F32 K and V. The backend correction has a standalone model-free regression. [Fabric PR #771](https://github.com/tetherto/qvac-fabric/pull/771)
+
 ### Browser speculation
 
 Qwen3.5-0.8B MTP used both inline and external draft heads on wasm32 and Memory64. On the paired CPU runs, both engines returned the same seeded text, with 27 drafted and 21 accepted tokens in the 32-token completion. A one-token completion reported zero in both counters, an explicit group reported 48 drafted and 45 accepted tokens, and the plain model omitted both counters.
 
+Inline and external MTP both reproduced an empty-tensor allocator assertion under WebGPU in legacy and the migration build. A standalone allocator fix passed the external wasm32 MTP reproducer on the RTX 5090 with the same model and settings. [Fabric PR #774](https://github.com/tetherto/qvac-fabric/pull/774)
+
 ### Installed SDK model loading
 
-A clean Vite consumer installed the staged SDK and inference packages at 0.27.0 and separate legacy and Fabric builds of the addon at 0.80.2. Both emitted matching seeded output from a single-file Qwen3-0.6B Q8_0 and from the same model split into three GGUF files. Omitting a sibling yielded `MODEL_LOAD_FAILED` before the engine loaded. Production builds emitted both Wasm assets with the same digests as their package manifests. Chromium selected Memory64 normally. For the installed wasm32 run, the smoke simulated a failed Memory64 capability probe inside the Worker.
+A clean Vite consumer installed the staged SDK and inference packages at 0.27.0 and separate legacy and Fabric builds of the addon at 0.80.2. The Fabric package was built from `a29c101e3` through the pinned browser build. Both emitted matching seeded output from a single-file Qwen3-0.6B Q8_0 and from the same model split into three GGUF files. Omitting a sibling yielded `MODEL_LOAD_FAILED` before the engine loaded. Production builds emitted both Wasm assets with the same digests as their package manifests. Chromium selected Memory64 normally. For the installed wasm32 run, the smoke simulated a failed Memory64 capability probe inside the Worker.
+
+### Browser request behavior and recovery
+
+Paired WebGPU runs retained loaded reasoning budgets for omitted and null request values. Explicit reasoning overrides, tool selection, schema output and `calcTokens()` matched the legacy fixtures. Invalid option types fail admission. Malformed constraints and required tools omitted by the template fail when awaiting the response. The template-omission fixture reported two dropped definitions in a batch and zero with all definitions present. A model-supplied Jinja template with supported `low` and `high` reasoning effort produced the same output and counts on both Wasm widths. Unsupported effort and effort with a zero budget return the legacy terminal validation error.
+
+A malformed LoRA file and an incompatible draft file report the legacy load error and allow unload and a fresh valid load in the same Worker. The induced Wasm trap retired its jobs and reloaded a fresh module with matching output on both Wasm widths. On the RTX 5090, destroying the actual submitted device in wasm32 caused one terminal error and allowed a fresh NVIDIA device and successful inference on both engines.
