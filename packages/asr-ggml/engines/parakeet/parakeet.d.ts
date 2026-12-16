@@ -101,14 +101,14 @@ interface StreamingTeardown {
 export interface ParakeetBinding {
     createInstance(owner: ParakeetInterface, configurationParams: ParakeetConfigurationParams, outputCallback: NativeOutputCallback, stateCallback: ParakeetStateCallback | null): object;
     loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-    activate(handle: object | null): void;
+    activate(handle: object | null): Promise<void> | void;
     getBackendInfo(handle: object): BackendInfo | null;
     runJob(handle: object | null, data: {
         type: "audio";
         input: Float32Array;
     } | Record<string, unknown>): boolean;
     cancel(handle: object | null): Promise<void>;
-    destroyInstance(handle: object): void;
+    destroyInstance(handle: object): Promise<void> | void;
     startStreaming(handle: object | null, config: StreamingConfig): void;
     appendStreamingAudio(handle: object | null, data: {
         type: "audio";

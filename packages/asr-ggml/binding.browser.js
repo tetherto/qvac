@@ -1,14 +1,15 @@
-// Browser counterpart of binding.js for the Whisper engine: the WhisperBinding
-// surface src/engines/whisper/whisper.ts drives, backed by the WebAssembly
-// build in prebuilds/web. Bundlers pick it through the "browser" field in
-// package.json. It must run inside a Dedicated Worker.
+// Browser counterpart of binding.js for the Whisper and Parakeet engines: the
+// binding surfaces src/engines/whisper/whisper.ts and
+// src/engines/parakeet/parakeet.ts drive, backed by the WebAssembly build in
+// prebuilds/web. Bundlers pick it through the "browser" field in package.json.
+// It must run inside a Dedicated Worker.
 //
 // Scope: Whisper transcription of whole recordings, with or without VAD, and
-// VAD streaming sessions. Parakeet and MOSS-Transcribe are not part of the
-// browser build.
-// The model and VAD model paths are absolute OPFS paths or mounted-file paths;
-// each is mounted read-only into the engine without being copied into
-// WebAssembly memory.
+// VAD streaming sessions; Parakeet transcription, diarization and
+// speaker-attributed transcription of whole recordings. Live Parakeet
+// streaming sessions and MOSS-Transcribe are not part of the browser build.
+// Model paths are absolute OPFS paths or mounted-file paths; each is mounted
+// read-only into the engine without being copied into WebAssembly memory.
 'use strict'
 
 const LOG_PRIORITY = { ERROR: 0, WARNING: 1, INFO: 2, DEBUG: 3 }
@@ -41,6 +42,7 @@ const loadEngine = retryableModule(async () => {
     print: (line) => log(line, LOG_PRIORITY.INFO),
     printErr: (line) => log(line, LOG_PRIORITY.WARNING),
     qvacEmit: (native, jobId, event, payload) => emit(engine, native, jobId, event, payload),
+    qvacValues: (native, jobId, values) => activeJob(engine, native, jobId)?.values.push(values),
     qvacCancelled: (native, jobId) => activeJob(engine, native, jobId)?.cancelled === true
   })
   currentEngine = engine
@@ -67,9 +69,16 @@ function emit(engine, native, jobId, event, payload) {
   const job = activeJob(engine, native, jobId)
   if (!job) return 1
   if (event === 'Output') {
+    const data = JSON.parse(payload)
+    // Speaker probabilities arrive ahead of their event, in order.
+    for (const transcript of Array.isArray(data) ? data : []) {
+      if (transcript.speakerProbabilities) {
+        transcript.speakerProbabilities.values = job.values.shift()
+      }
+    }
     if (job.cancelled) return 1
     try {
-      handle.outputCb(handle.owner, 'Output', JSON.parse(payload), undefined)
+      handle.outputCb(handle.owner, 'Output', data, undefined)
     } catch (error) {
       // As on the native binding, a listener that throws is logged and the job
       // keeps running.
@@ -182,19 +191,60 @@ function unsupported(feature) {
   return new Error(`${feature} is not supported in the browser build`)
 }
 
-// Rejects what the browser build does not ship before the engine starts.
-function checkParams(params) {
-  if (params?.engineType !== undefined && params.engineType !== 'whisper') {
-    throw unsupported(`The ${params.engineType} engine`)
+// The engine a configuration selects, resolved as JSAdapter::readEngineType
+// does. MOSS-Transcribe is not part of the browser build.
+function engineOf(params) {
+  const explicit = params?.engineType
+  if (explicit === 'whisper' || explicit === 'parakeet') return explicit
+  if (explicit === 'moss-transcribe') throw unsupported('The moss-transcribe engine')
+  if (explicit !== undefined && explicit !== '') {
+    throw new Error(
+      `engineType must be 'whisper', 'parakeet' or 'moss-transcribe' (got '${explicit}')`
+    )
   }
-  parseModelPath(params?.contextParams?.model)
-  const vadModel = params?.whisperConfig?.vad_model_path
-  if (vadModel !== undefined) parseModelPath(vadModel)
+  const named = (path) => typeof path === 'string' && path !== ''
+  return named(params?.modelPath) || named(params?.path) ? 'parakeet' : 'whisper'
+}
+
+// The files a configuration has the engine open, by role. Parakeet reads
+// `path` over `modelPath` when it is a string, as the Bare binding does.
+function fileSources(params, engine) {
+  if (engine === 'whisper') {
+    return { model: params?.contextParams?.model, vad: params?.whisperConfig?.vad_model_path }
+  }
+  const attribution = params.speakerAttribution
+  return {
+    model: typeof params.path === 'string' ? params.path : params.modelPath,
+    attribution: typeof attribution?.modelPath === 'string' ? attribution.modelPath : undefined
+  }
+}
+
+// Rejects what the browser build does not ship before the engine starts.
+function checkParams(params, engine) {
+  const { model, ...others } = fileSources(params, engine)
+  parseModelPath(model)
+  for (const path of Object.values(others)) {
+    if (path !== undefined) parseModelPath(path)
+  }
 }
 
 // The engine parses this like the Bare binding reads the config object. JSON
 // drops `undefined`, which the Bare binding rejects, so it is kept as a marker.
-function encodeConfig(params, files) {
+// Parakeet reads numbers as the Bare binding does, so a non-finite one, which
+// JSON would turn into null, is kept as a marker too.
+function encodeConfig(params, files, engine) {
+  if (engine === 'parakeet') {
+    const config = { ...params, engineType: 'parakeet', modelPath: files.model }
+    delete config.path
+    if (files.attribution) {
+      config.speakerAttribution = { ...params.speakerAttribution, modelPath: files.attribution }
+    }
+    return JSON.stringify(config, (key, value) => {
+      if (value === undefined && key !== '') return { $undefined: true }
+      if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) }
+      return value
+    })
+  }
   const config = { ...params, contextParams: { ...params.contextParams, model: files.model } }
   if (files.vad) config.whisperConfig = { ...params.whisperConfig, vad_model_path: files.vad }
   return JSON.stringify(config, (key, value) =>
@@ -202,13 +252,14 @@ function encodeConfig(params, files) {
   )
 }
 
-// Mounts each file the engine opens (the model, and the VAD model when set)
-// once per source path, so a reload with the same files keeps the engine paths
-// the loaded context was created with. Mounting is staged: commit() swaps the
-// new files in and releases the ones they replace; abort() and a mount that
-// fails release this call's new mounts, leaving the loaded files in place.
+// Mounts each file the engine opens (the model, and the VAD or speaker
+// attribution model when set) once per source path, so a reload with the same
+// files keeps the engine paths the loaded context was created with. Mounting is
+// staged: commit() swaps the new files in and releases the ones they replace;
+// abort() and a mount that fails release this call's new mounts, leaving the
+// loaded files in place.
 async function mountFiles(module, handle, params) {
-  const sources = { model: params.contextParams.model, vad: params.whisperConfig?.vad_model_path }
+  const sources = fileSources(params, handle.engineType)
   const next = {}
   const added = []
   const abort = () => releaseSlots(module, added)
@@ -232,7 +283,7 @@ async function mountFiles(module, handle, params) {
     throw error
   }
   return {
-    paths: { model: next.model?.path, vad: next.vad?.path },
+    paths: Object.fromEntries(Object.entries(next).map(([role, slot]) => [role, slot.path])),
     commit() {
       const replaced = Object.values(handle.files).filter(
         (slot) => !Object.values(next).includes(slot)
@@ -286,23 +337,38 @@ function stageAudio(module, handle, jobId, bytes) {
   }
 }
 
+// What getBackendInfo reports before load, per engine, as natively.
 const DEFAULT_BACKEND_INFO = Object.freeze({
-  backendDevice: 'CPU',
-  backendId: 0,
-  backendName: 'CPU',
-  backendDescription: '',
-  encoderBackend: 'CPU',
-  encoderOnCoreml: false,
-  modelType: 'whisper',
-  gpuMemTotalMb: -1,
-  gpuMemFreeMb: -1
+  whisper: Object.freeze({
+    backendDevice: 'CPU',
+    backendId: 0,
+    backendName: 'CPU',
+    backendDescription: '',
+    encoderBackend: 'CPU',
+    encoderOnCoreml: false,
+    modelType: 'whisper',
+    gpuMemTotalMb: -1,
+    gpuMemFreeMb: -1
+  }),
+  parakeet: Object.freeze({
+    backendDevice: 'CPU',
+    backendId: 0,
+    backendName: 'CPU',
+    backendDescription: '',
+    encoderBackend: 'CPU',
+    encoderOnCoreml: false,
+    modelType: '',
+    supportsCacheAwareStreaming: false
+  })
 })
 
 function createInstance(owner, configurationParams, outputCb) {
-  checkParams(configurationParams)
+  const engineType = engineOf(configurationParams)
+  checkParams(configurationParams, engineType)
   return {
     owner,
     outputCb,
+    engineType,
     params: configurationParams,
     native: 0,
     engine: null,
@@ -335,7 +401,7 @@ function activate(handle) {
           'qvac_web_create',
           'number',
           ['string'],
-          [encodeConfig(handle.params, files.paths)]
+          [encodeConfig(handle.params, files.paths, handle.engineType)]
         )
       )
       engine.instances.set(handle.native, handle)
@@ -352,7 +418,14 @@ function activate(handle) {
 }
 
 function reload(handle, configurationParams) {
-  checkParams(configurationParams)
+  if (handle.engineType === 'parakeet') {
+    // The engine rejects it with the Bare binding's typed error.
+    return enqueue(() =>
+      call(handle, 'qvac_web_reload', ['number', 'string'], [handle.native, '{}'])
+    )
+  }
+  // As natively, a Whisper reload reads the config as Whisper's.
+  checkParams(configurationParams, 'whisper')
   return enqueue(async () => {
     const engine = usableEngine(handle)
     const files = await mountFiles(engine.module, handle, configurationParams)
@@ -361,7 +434,7 @@ function reload(handle, configurationParams) {
         handle,
         'qvac_web_reload',
         ['number', 'string'],
-        [handle.native, encodeConfig(configurationParams, files.paths)]
+        [handle.native, encodeConfig(configurationParams, files.paths, 'whisper')]
       )
     } catch (error) {
       // Keep mounted exactly the files the engine now holds.
@@ -382,28 +455,55 @@ function reload(handle, configurationParams) {
   })
 }
 
+// The engine call that runs one job on the audio staged for it. Parakeet reads
+// a Float32Array, copied here as the Bare binding copies it.
+function jobRun(handle, data) {
+  if (handle.engineType === 'parakeet') {
+    if (!(data.input instanceof Float32Array)) {
+      throw new TypeError('Audio input must be a Float32Array')
+    }
+    const probabilities = data.includeSpeakerProbabilities
+    if (
+      probabilities !== undefined &&
+      probabilities !== null &&
+      typeof probabilities !== 'boolean'
+    ) {
+      throw new TypeError('Expected property includeSpeakerProbabilities to be of type boolean')
+    }
+    const samples = data.input.slice()
+    return {
+      name: 'qvac_web_run_parakeet',
+      types: ['number', 'number', 'number'],
+      args: (id) => [handle.native, id, probabilities === true ? 1 : 0],
+      bytes: new Uint8Array(samples.buffer)
+    }
+  }
+  if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
+  const audioFormat = data.audio_format || 's16le'
+  return {
+    name: 'qvac_web_run',
+    types: ['number', 'number', 'string'],
+    args: (id) => [handle.native, id, audioFormat],
+    bytes: data.input
+  }
+}
+
 // Starts one job and returns at once, like the Bare binding: its events arrive
 // later through outputCb. Returns false while another job is running.
 function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   if (handle.job) return false
   usableEngine(handle)
-  if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
-  const bytes = data.input
-  const audioFormat = data.audio_format || 's16le'
-  const job = { id: handle.nextJobId++, cancelled: false, terminal: null, done: null }
+  const run = jobRun(handle, data)
+  const job = { id: handle.nextJobId++, cancelled: false, terminal: null, done: null, values: [] }
   handle.job = job
   job.done = enqueue(async () => {
     // The caller registers the job after runJob returns.
     await nextMacrotask()
     if (job.cancelled) return
     try {
-      await call(
-        handle,
-        'qvac_web_run',
-        ['number', 'number', 'string'],
-        [handle.native, job.id, audioFormat],
-        (module) => stageAudio(module, handle, job.id, bytes)
+      await call(handle, run.name, run.types, run.args(job.id), (module) =>
+        stageAudio(module, handle, job.id, run.bytes)
       )
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.
@@ -462,16 +562,16 @@ async function destroyInstance(handle) {
   return enqueue(() => release(handle))
 }
 
-// WebGPU reports no device memory, so the projection is unknown. Engines the
-// browser build does not ship are rejected.
+// WebGPU reports no device memory, so the projection is unknown. The engine
+// defaults to Parakeet, as natively; engines the browser build does not ship
+// are rejected.
 function assessFit(request) {
   return Promise.resolve().then(() => {
-    if (request?.engine !== 'whisper') {
-      throw unsupported(`The ${request?.engine ?? 'parakeet'} engine`)
-    }
+    const engine = request?.engine ?? 'parakeet'
+    if (engine !== 'whisper' && engine !== 'parakeet') throw unsupported(`The ${engine} engine`)
     parseModelPath(request.modelPath)
     // An empty VAD path means no VAD model, as in the native assessFit.
-    if (request.vadModelPath !== undefined && request.vadModelPath !== '') {
+    if (engine === 'whisper' && request.vadModelPath !== undefined && request.vadModelPath !== '') {
       parseModelPath(request.vadModelPath)
     }
     return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
@@ -529,6 +629,7 @@ function streamSession(handle) {
 // its events arrive through outputCb. Appended audio waits in JavaScript,
 // capped like the engine's own backlog, until the next step takes it.
 function startStreaming(handle, config) {
+  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
   usableEngine(handle)
   const vadModelPath = config?.vadModelPath
   if (typeof vadModelPath !== 'string' || vadModelPath === '') {
@@ -682,6 +783,7 @@ function finishStream(handle, job) {
 // Returns false for an empty chunk and throws without an open session, as the
 // Bare binding does.
 function appendStreamingAudio(handle, data) {
+  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
   const job = streamSession(handle)
@@ -719,6 +821,7 @@ function appendStreamingAudio(handle, data) {
 // as the Bare binding's teardown object reports it. The engine flushes the
 // rest on its queue, then the session ends with its JobEnded or Error event.
 function endStreaming(handle) {
+  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
   const job = streamSession(handle)
   if (!job) return { cleaned: false, audioDurationMs: 0, totalSamples: 0 }
   job.ended = true
@@ -738,7 +841,7 @@ module.exports = {
   cancel,
   destroyInstance,
   loadWeights: () => {},
-  getBackendInfo: (handle) => handle.backendInfo ?? { ...DEFAULT_BACKEND_INFO },
+  getBackendInfo: (handle) => handle.backendInfo ?? { ...DEFAULT_BACKEND_INFO[handle.engineType] },
   startStreaming,
   appendStreamingAudio,
   endStreaming,

@@ -753,7 +753,8 @@ void ParakeetModel::warmup() {
 void ParakeetModel::throwIfCancelled() const {
   const auto active = activeGeneration_.load(std::memory_order_relaxed);
   const auto cancel = cancelGeneration_.load(std::memory_order_relaxed);
-  if (active != 0 && cancel >= active) {
+  if (active != 0 &&
+      (cancel >= active || (cancelRequestedHook_ && cancelRequestedHook_()))) {
     // The framework has no OperationCanceled code, so raise InternalError
     // with ERR_JOB_CANCELLED text that isCancellationError() recognises.
     throw qvac_errors::StatusError(

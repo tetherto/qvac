@@ -182,15 +182,15 @@ class ParakeetInterface {
             throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_LOAD_WEIGHTS, normalized.message, error);
         }
     }
-    activate() {
+    async activate() {
         try {
-            this._binding.activate(this._handle);
+            // The browser binding loads asynchronously.
+            await this._binding.activate(this._handle);
             this._setState(state.LISTENING);
-            return Promise.resolve();
         }
         catch (error) {
             const normalized = normalizeError(error);
-            return Promise.reject(createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_ACTIVATE, normalized.message, error));
+            throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_ACTIVATE, normalized.message, error);
         }
     }
     getBackendInfo() {
@@ -370,7 +370,7 @@ class ParakeetInterface {
                 }
                 catch { }
             }
-            this._binding.destroyInstance(this._handle);
+            await this._binding.destroyInstance(this._handle);
             this._handle = null;
             this._activeJobId = null;
             this._resolveStreamEndWaiter();

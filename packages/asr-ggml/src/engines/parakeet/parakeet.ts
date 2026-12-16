@@ -145,14 +145,14 @@ export interface ParakeetBinding {
     stateCallback: ParakeetStateCallback | null,
   ): object;
   loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-  activate(handle: object | null): void;
+  activate(handle: object | null): Promise<void> | void;
   getBackendInfo(handle: object): BackendInfo | null;
   runJob(
     handle: object | null,
     data: { type: "audio"; input: Float32Array } | Record<string, unknown>,
   ): boolean;
   cancel(handle: object | null): Promise<void>;
-  destroyInstance(handle: object): void;
+  destroyInstance(handle: object): Promise<void> | void;
   startStreaming(handle: object | null, config: StreamingConfig): void;
   appendStreamingAudio(
     handle: object | null,
@@ -391,19 +391,17 @@ export class ParakeetInterface {
     }
   }
 
-  activate(): Promise<void> {
+  async activate(): Promise<void> {
     try {
-      this._binding.activate(this._handle);
+      // The browser binding loads asynchronously.
+      await this._binding.activate(this._handle);
       this._setState(state.LISTENING);
-      return Promise.resolve();
     } catch (error) {
       const normalized = normalizeError(error);
-      return Promise.reject(
-        createParakeetError(
-          ERR_CODES.FAILED_TO_ACTIVATE,
-          normalized.message,
-          error,
-        ),
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_ACTIVATE,
+        normalized.message,
+        error,
       );
     }
   }
@@ -638,7 +636,7 @@ export class ParakeetInterface {
           await this._binding.cancel(this._handle);
         } catch {}
       }
-      this._binding.destroyInstance(this._handle);
+      await this._binding.destroyInstance(this._handle);
       this._handle = null;
       this._activeJobId = null;
       this._resolveStreamEndWaiter();

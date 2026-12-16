@@ -1,10 +1,12 @@
 # Browser (WebAssembly + WebGPU)
 
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
-Whisper transcription of whole recordings and VAD streaming. The Whisper engine
-sources the Bare addon uses are compiled with Emscripten, with Whisper from the
-same speech engine pin, and linked against Fabric's WebGPU backend. The engine
-is exposed through the same `ASRGgml` class.
+Whisper transcription of whole recordings and VAD streaming, and Parakeet
+transcription, diarization and speaker-attributed transcription of whole
+recordings. The Whisper and Parakeet engine sources the Bare addon uses are
+compiled with Emscripten, with both engines from the same speech engine pin,
+and linked against Fabric's WebGPU backend. The engines are exposed through the
+same `ASRGgml` class.
 
 ## How it is selected
 
@@ -30,13 +32,15 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
 
 - Run it in a **Dedicated Worker**. Between GPU waits the engine runs on the
   calling thread.
-- Set `contextParams.use_gpu: true` for WebGPU. As on native, Whisper runs on
-  the CPU unless the GPU is requested. WebGPU with `shader-f16` is required
-  for the GPU path; without a compatible adapter the engine runs on the CPU.
-  Check `getBackendInfo().backendName === 'WebGPU'` (`backendId` 5) after
-  `load()` when GPU execution is required.
-- The engine is single-threaded: `n_threads` is always 1. CPU transcription is
-  therefore much slower than native; use WebGPU.
+- Set `contextParams.use_gpu: true` (Whisper) or `parakeetConfig.useGPU: true`
+  (Parakeet) for WebGPU. As on native, both engines run on the CPU unless the
+  GPU is requested. WebGPU with `shader-f16` is required for the GPU path;
+  without a compatible adapter the engine runs on the CPU. Check
+  `getBackendInfo().backendId === 5` (WebGPU) after `load()` when GPU
+  execution is required.
+- The engine is single-threaded: Whisper's `n_threads` and Parakeet's
+  `maxThreads` are always 1. CPU transcription is therefore much slower than
+  native; use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
 - No cross-origin isolation is needed. The build uses no threads or
@@ -46,8 +50,8 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
 
 ## Model files
 
-Pass `engine: 'whisper'` explicitly: the browser build cannot read the model's
-magic bytes before loading it.
+Pass `engine: 'whisper'` or `engine: 'parakeet'` explicitly: the browser build
+cannot read the model's magic bytes before loading it.
 
 The model path is an absolute path in the origin private file system (OPFS).
 `/models/ggml-base.en.bin` refers to `models/ggml-base.en.bin` under
@@ -63,11 +67,16 @@ the same path rules and is mounted read-only the same way. A missing VAD model
 also fails `load()` with `FAILED_TO_ACTIVATE`; natively the constructor rejects
 it with `VAD_MODEL_NOT_FOUND`.
 
+Parakeet GGUFs, and the diarization model in
+`parakeetConfig.speakerAttribution.modelPath`, follow the same rules. Both
+files of a speaker-attributed model are mounted together: if either fails to
+mount or the engine rejects them, neither stays mounted.
+
 ## Audio input
 
 Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
-`Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`). The
-addon does not decode or resample. In a page, decode a file with Web Audio and
+`Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`;
+Whisper only). The addon does not decode or resample. In a page, decode a file with Web Audio and
 resample it to 16 kHz mono before sending it to the worker:
 
 ```js
@@ -127,14 +136,41 @@ Supported, with the same behaviour as native:
 - `reload()`, including `initial_prompt`. Only a change to a context key
   (model, GPU or flash attention) reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
-- `assessFit()` for `engine: 'whisper'` returns `unknown` with reason
-  `backend-memory-unavailable`. WebGPU does not expose current device memory,
-  so the browser cannot produce a native-style verdict.
+- The Parakeet engine with Parakeet GGUFs: TDT (including 1.1B F16), CTC,
+  Unified RNN-T, EOU, Nemotron ASR, Indic Conformer with `language`, and
+  TranscribePsy EU (`en`, `other` and `auto` routing) and EU-sub. Transcripts,
+  token ids and segment fields match native.
+- Parakeet `run()` on whole recordings, including `streaming: true` (the
+  engine decodes the recording in chunks, with `streamingEnergyVad` and
+  `streamingSpeakerVad` events and end-of-turn segments).
+- Sortformer and Nemotron 3 Diarization on whole recordings, with
+  `includeSpeakerProbabilities` returning `speakerProbabilities.values` as a
+  `Float32Array`, and speaker-attributed transcription with
+  `parakeetConfig.speakerAttribution`. Speaker segments match native; the
+  probabilities differ from native in the fourth decimal place, as native CPU
+  and GPU backends differ from each other.
+- `assessFit()` for `engine: 'whisper'` and `engine: 'parakeet'` (the default)
+  returns `unknown` with reason `backend-memory-unavailable`. WebGPU does not
+  expose current device memory, so the browser cannot produce a native-style
+  verdict.
 
-| Outside the current binding scope        | Behaviour                                   |
-| ---------------------------------------- | ------------------------------------------- |
-| Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
-| `n_threads` above 1                      | Runs with 1 thread                          |
-| `NaN` or `Infinity` config values        | Rejected at load as an invalid type         |
-| An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |
-| Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |
+Chunked runs (`streaming: true`) and diarization probabilities depend on GPU
+arithmetic, so they can differ from native by a word or a punctuation mark,
+as native CPU and Vulkan runs differ from each other.
+
+Cancelling a Parakeet job: the engine cannot be stopped from JavaScript while
+a decode runs, because the browser build cannot call into the engine while it
+is suspended on the GPU. A cancelled job fails with `Job cancelled` once the
+current engine call returns (a whole-recording decode, or one slice of a
+speaker-attributed run), so `cancel()` can take as long as the decode itself;
+natively the engine stops between the windows of a long recording. On the CPU the worker
+does not handle messages until the decode returns.
+
+| Outside the current binding scope                        | Behaviour                                   |
+| -------------------------------------------------------- | ------------------------------------------- |
+| MOSS-Transcribe-Diarize                                  | Rejected at load and by `assessFit()`       |
+| Live Parakeet streaming (`runStreaming()` with Parakeet) | Rejected when the session starts            |
+| `n_threads` or `maxThreads` above 1                      | Runs with 1 thread                          |
+| Whisper `NaN` or `Infinity` config values                | Rejected at load as an invalid type         |
+| An empty `whisperConfig.vad_model_path`                  | Rejected at load (natively every run fails) |
+| Core ML encoder sidecars                                 | Not available (no Core ML in the browser)   |

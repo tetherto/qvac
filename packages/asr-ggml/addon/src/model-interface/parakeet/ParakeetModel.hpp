@@ -231,6 +231,12 @@ public:
   void setOnEndOfTurnCallback(EndOfTurnCallback callback) {
     onEndOfTurn_ = std::move(callback);
   }
+  // For a host that cannot call cancel() while a job runs (the single-threaded
+  // browser build): polled wherever the job checks for cancellation, a true
+  // return cancels the job as cancel() does.
+  void setCancelRequestedHook(std::function<bool()> hook) {
+    cancelRequestedHook_ = std::move(hook);
+  }
   static Transcript toStreamingTranscript(const pkt::StreamingSegment& segment);
   static Transcript toStreamingDiarizationTranscript(
       const pkt::StreamingDiarizationSegment& segment);
@@ -513,6 +519,7 @@ private:
   mutable std::atomic_uint64_t nextGeneration_ = 1;
   mutable std::atomic_uint64_t activeGeneration_ = 0;
   mutable std::atomic_uint64_t cancelGeneration_ = 0;
+  std::function<bool()> cancelRequestedHook_;
 #ifdef QVAC_ASR_GGML_TESTING
   std::function<void()> sessionCancelHookForTesting_;
   std::function<void()> inferenceHookForTesting_;

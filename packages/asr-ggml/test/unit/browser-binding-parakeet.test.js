@@ -1,0 +1,481 @@
+'use strict'
+
+// binding.browser.js for the Parakeet engine over a fake engine, driven
+// through ASRGgml and ParakeetInterface as the browser build is. The
+// WebAssembly build itself is checked in Chrome (docs/browser.md).
+const test = require('brittle')
+const binding = require('../../binding.browser.js')
+const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
+const { MODEL_PATH, GGUF_FIXTURE_PATH, createParakeetModel } = require('../mocks/createModel.js')
+const { wait } = require('../mocks/utils.js')
+const { FakeFile, fakeEngines: createFakeEngines } = require('../mocks/browserEngine.js')
+
+const WEBGPU_INFO = {
+  backendDevice: 'GPU',
+  backendId: 5,
+  backendName: 'WebGPU',
+  backendDescription: 'WebGPU',
+  encoderBackend: 'WebGPU',
+  encoderOnCoreml: false,
+  modelType: 'tdt',
+  supportsCacheAwareStreaming: false
+}
+const STATS = { totalTime: 30, audioDurationMs: 1000, totalSamples: 16000, backendId: 5 }
+const TRANSCRIPT = {
+  text: 'hello',
+  toAppend: true,
+  start: 0,
+  end: 1,
+  id: 0,
+  isEndOfTurn: false,
+  startsWord: true
+}
+const DIARIZER_PATH = GGUF_FIXTURE_PATH
+
+function mountFile(path, name) {
+  const files = (globalThis[MOUNTED_FILES_KEY] ??= new Map())
+  files.set(path, new FakeFile(name, 1))
+}
+
+function mountModels() {
+  mountFile(MODEL_PATH, 'parakeet-tdt.gguf')
+  mountFile(DIARIZER_PATH, 'sortformer.gguf')
+}
+
+async function defaultRun(options, [native, jobId]) {
+  await wait(5)
+  options.qvacEmit(native, jobId, 'Output', JSON.stringify([TRANSCRIPT]))
+  options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+  return 0
+}
+
+// Polls the cancel flag as ParakeetModel does through its hook, then fails
+// the job the way it does.
+async function cancellableRun(options, [native, jobId], engine) {
+  while (!options.qvacCancelled(native, jobId)) await wait(2)
+  engine.sawCancel = true
+  const error = { error: 'Job cancelled', code: '[ Addon :: InternalError ]' }
+  options.qvacEmit(native, jobId, 'Error', JSON.stringify(error))
+  engine.result = JSON.stringify(error)
+  return -1
+}
+
+function fakeEngines(run = defaultRun, backendInfo = WEBGPU_INFO) {
+  return createFakeEngines(binding, { run, backendInfo })
+}
+
+function parakeetModel(parakeetConfig = {}) {
+  mountModels()
+  return createParakeetModel({ binding, parakeetConfig }).model
+}
+
+async function collect(response) {
+  const outputs = []
+  for await (const output of response.iterate()) outputs.push(output)
+  return outputs
+}
+
+function calls(engine, name) {
+  return engine.calls.filter(([call]) => call === name)
+}
+
+function createConfig(engine) {
+  return JSON.parse(calls(engine, 'qvac_web_create')[0][1])
+}
+
+test('a Parakeet model loads, runs and reports the engine backend', async (t) => {
+  const engines = fakeEngines()
+  const model = parakeetModel({ useGPU: true })
+  t.alike(model.getBackendInfo(), null, 'no backend before load')
+  await model.load()
+  const [engine] = engines
+  t.ok(calls(engine, 'qvac_web_activate').length === 1, 'load() waits for the engine to load')
+  t.alike(model.getBackendInfo(), WEBGPU_INFO, 'backend info comes from the loaded engine')
+
+  const config = createConfig(engine)
+  t.is(config.engineType, 'parakeet')
+  t.is(config.useGPU, true)
+  t.is(config.modelPath, `${[...engine.mounts][0]}/parakeet-tdt.gguf`, 'the mounted model')
+  t.absent('path' in config)
+
+  const response = await model.run(new Float32Array([0.25, -0.5, 1]))
+  t.alike((await collect(response)).flat(), [TRANSCRIPT])
+  const [run] = calls(engine, 'qvac_web_run_parakeet')
+  t.is(run[3], 0, 'no speaker probabilities unless asked for')
+  t.alike(
+    new Float32Array(Uint8Array.from(engine.staged.flatMap((chunk) => [...chunk])).buffer),
+    new Float32Array([0.25, -0.5, 1]),
+    'the samples reach the engine as float32'
+  )
+  await model.destroy()
+  t.is(engine.mounts.size, 0, 'destroy unmounts the model')
+})
+
+test('runJob stages exactly the Float32Array view, copied when the job starts', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  await binding.activate(handle)
+  const backing = new Float32Array([9, 1, 2, 3, 9])
+  const view = backing.subarray(1, 4)
+  const events = []
+  handle.outputCb = (_owner, event) => events.push(event)
+  t.ok(binding.runJob(handle, { type: 'audio', input: view }))
+  view[0] = 7
+  await handle.job.done
+  const [engine] = engines
+  t.alike(new Float32Array(engine.staged[0].buffer), new Float32Array([1, 2, 3]))
+  t.alike(events, ['Output', 'JobEnded'])
+  await binding.destroyInstance(handle)
+})
+
+test('runJob rejects input the Bare binding rejects', async (t) => {
+  fakeEngines()
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  await binding.activate(handle)
+  t.exception.all(
+    () => binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }),
+    /Audio input must be a Float32Array/
+  )
+  t.exception.all(
+    () =>
+      binding.runJob(handle, {
+        type: 'audio',
+        input: new Float32Array(4),
+        includeSpeakerProbabilities: 'yes'
+      }),
+    /includeSpeakerProbabilities to be of type boolean/
+  )
+  t.absent(handle.job, 'no job was started')
+  t.ok(
+    binding.runJob(handle, {
+      type: 'audio',
+      input: new Float32Array(4),
+      includeSpeakerProbabilities: null
+    })
+  )
+  await handle.job.done
+  await binding.destroyInstance(handle)
+})
+
+test('speaker probabilities reach the caller as a Float32Array', async (t) => {
+  const values = new Float32Array([0.1, 0.9, 0.8, 0.2])
+  const engines = fakeEngines(async (options, [native, jobId, includeProbabilities]) => {
+    await wait(5)
+    const transcript = {
+      ...TRANSCRIPT,
+      text: 'Speaker 0: 0.00 - 0.16',
+      speakerSegments: [{ speakerId: 0, start: 0, end: 0.16 }]
+    }
+    if (includeProbabilities) {
+      options.qvacValues(native, jobId, values)
+      transcript.speakerProbabilities = {
+        values: null,
+        frames: 2,
+        speakers: 2,
+        frameStrideSeconds: 0.08
+      }
+    }
+    options.qvacEmit(native, jobId, 'Output', JSON.stringify([transcript]))
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    return 0
+  })
+  const model = parakeetModel()
+  await model.load()
+  const [output] = (
+    await collect(await model.run(new Float32Array(4), { includeSpeakerProbabilities: true }))
+  ).flat()
+  t.is(calls(engines[0], 'qvac_web_run_parakeet')[0][3], 1, 'asked of the engine')
+  t.ok(output.speakerProbabilities.values instanceof Float32Array)
+  t.alike(output.speakerProbabilities, { values, frames: 2, speakers: 2, frameStrideSeconds: 0.08 })
+  t.alike(output.speakerSegments, [{ speakerId: 0, start: 0, end: 0.16 }])
+  const [plain] = (await collect(await model.run(new Float32Array(4)))).flat()
+  t.absent('speakerProbabilities' in plain)
+  await model.destroy()
+})
+
+test('VAD and end-of-turn events of a chunked run reach the caller', async (t) => {
+  const vad = {
+    type: 'vad',
+    speaking: true,
+    score: 0.2,
+    timestamp: 0.5,
+    chunkIndex: 0,
+    source: 'energy'
+  }
+  const turn = {
+    type: 'endOfTurn',
+    source: 'model-eou',
+    timestamp: 1,
+    chunkIndex: 1,
+    confidence: 0.9
+  }
+  fakeEngines(async (options, [native, jobId]) => {
+    await wait(5)
+    options.qvacEmit(native, jobId, 'Output', JSON.stringify(vad))
+    options.qvacEmit(native, jobId, 'Output', JSON.stringify([TRANSCRIPT]))
+    options.qvacEmit(native, jobId, 'Output', JSON.stringify(turn))
+    options.qvacEmit(native, jobId, 'Output', '[]')
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    return 0
+  })
+  const model = parakeetModel({ streaming: true, streamingEnergyVad: true })
+  await model.load()
+  const outputs = await collect(await model.run(new Float32Array(4)))
+  t.alike(outputs, [vad, [TRANSCRIPT], turn])
+  await model.destroy()
+})
+
+function fail(engine, message, code = '[ Addon :: InvalidArgument ]') {
+  engine.result = JSON.stringify({ error: message, code })
+  return -1
+}
+
+test('a failed load rejects load() and releases the model file', async (t) => {
+  const engines = createFakeEngines(binding, {
+    run: defaultRun,
+    backendInfo: WEBGPU_INFO,
+    answer: (name, _args, engine) =>
+      name === 'qvac_web_activate' ? fail(engine, 'no GGUF available') : undefined
+  })
+  const model = parakeetModel()
+  await t.exception(() => model.load(), /no GGUF available/)
+  const [engine] = engines
+  t.is(engine.mounts.size, 0, 'nothing stays mounted')
+  t.is(calls(engine, 'qvac_web_destroy').length, 1, 'the native model is released')
+})
+
+test('speaker attribution mounts both models and releases them together', async (t) => {
+  const engines = fakeEngines()
+  const model = parakeetModel({
+    speakerAttribution: { modelPath: DIARIZER_PATH, minSegmentMs: 200 }
+  })
+  await model.load()
+  const [engine] = engines
+  const config = createConfig(engine)
+  const mounted = [...engine.mounts]
+  t.is(mounted.length, 2)
+  t.is(config.modelPath, `${mounted[0]}/parakeet-tdt.gguf`)
+  t.alike(config.speakerAttribution, {
+    modelPath: `${mounted[1]}/sortformer.gguf`,
+    minSegmentMs: 200
+  })
+  await model.destroy()
+  t.is(engine.mounts.size, 0)
+})
+
+test('a speaker attribution model that fails to mount leaves nothing mounted', async (t) => {
+  const engines = fakeEngines()
+  const model = parakeetModel({ speakerAttribution: { modelPath: '/models/missing.gguf' } })
+  await t.exception.all(() => model.load())
+  const [engine] = engines
+  t.ok(calls(engine, 'mount').length === 1, 'the ASR model was mounted first')
+  t.is(engine.mounts.size, 0, 'and released')
+  t.is(calls(engine, 'qvac_web_create').length, 0, 'the engine never saw the config')
+})
+
+test('a speaker attribution load that fails releases both models', async (t) => {
+  const engines = createFakeEngines(binding, {
+    run: defaultRun,
+    backendInfo: WEBGPU_INFO,
+    answer: (name, _args, engine) =>
+      name === 'qvac_web_activate'
+        ? fail(engine, 'speakerAttribution.modelPath must identify a diarization model')
+        : undefined
+  })
+  const model = parakeetModel({ speakerAttribution: { modelPath: DIARIZER_PATH } })
+  await t.exception(() => model.load(), /must identify a diarization model/)
+  t.is(engines[0].mounts.size, 0)
+})
+
+test('cancel stops a running job and the model runs again, 20 times', async (t) => {
+  let cancelling = true
+  const engines = fakeEngines((options, args, engine) =>
+    cancelling ? cancellableRun(options, args, engine) : defaultRun(options, args)
+  )
+  const model = parakeetModel()
+  await model.load()
+  for (let i = 0; i < 20; i++) {
+    cancelling = true
+    const response = await model.run(new Float32Array(16))
+    await wait(3)
+    await model.cancel()
+    await t.exception(() => response.await(), /cancel/i)
+    t.ok(engines[0].sawCancel, 'the engine saw the cancel')
+    engines[0].sawCancel = false
+    cancelling = false
+    t.alike((await collect(await model.run(new Float32Array(16)))).flat(), [TRANSCRIPT])
+  }
+  await model.destroy()
+})
+
+test('an engine error fails the job with its message', async (t) => {
+  fakeEngines((options, [native, jobId], engine) => {
+    const error = {
+      error: 'Inference error: engine exploded',
+      code: '[ Parakeet :: InferenceFailed ]'
+    }
+    options.qvacEmit(native, jobId, 'Error', JSON.stringify(error))
+    engine.result = JSON.stringify(error)
+    return -1
+  })
+  const model = parakeetModel()
+  await model.load()
+  const response = await model.run(new Float32Array(16))
+  await t.exception(() => response.await(), /engine exploded/)
+  await model.destroy()
+})
+
+test("reload of a Parakeet handle is the engine's typed rejection and mounts nothing", async (t) => {
+  const engines = createFakeEngines(binding, {
+    run: defaultRun,
+    backendInfo: WEBGPU_INFO,
+    answer: (name, _args, engine) =>
+      name === 'qvac_web_reload'
+        ? fail(
+            engine,
+            'reload is not supported for the parakeet engine; destroy and recreate the instance',
+            '[ Parakeet :: ReloadNotSupported ]'
+          )
+        : undefined
+  })
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  const mounts = calls(engine, 'mount').length
+  const error = await binding
+    .reload(handle, { engineType: 'parakeet', modelPath: DIARIZER_PATH })
+    .catch((error) => error)
+  t.is(error.code, '[ Parakeet :: ReloadNotSupported ]')
+  t.alike(calls(engine, 'qvac_web_reload'), [['qvac_web_reload', 7, '{}']])
+  t.is(calls(engine, 'mount').length, mounts, 'nothing new mounted')
+  await binding.destroyInstance(handle)
+})
+
+test('ASRGgml reload of a Parakeet model loads the new configuration', async (t) => {
+  const engines = fakeEngines()
+  const model = parakeetModel({ language: 'en' })
+  await model.load()
+  await model.reload({ parakeetConfig: { language: 'de' } })
+  const creates = engines.flatMap((engine) => calls(engine, 'qvac_web_create'))
+  t.alike(
+    creates.map(([, config]) => JSON.parse(config).language),
+    ['en', 'de']
+  )
+  t.alike((await collect(await model.run(new Float32Array(16)))).flat(), [TRANSCRIPT])
+  await model.destroy()
+  t.ok(
+    engines.every((engine) => engine.mounts.size === 0),
+    'nothing left mounted'
+  )
+})
+
+test('live Parakeet streaming is not part of this build', async (t) => {
+  fakeEngines()
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  await binding.activate(handle)
+  for (const call of [
+    () => binding.startStreaming(handle, {}),
+    () => binding.appendStreamingAudio(handle, { type: 'audio', input: new Float32Array(4) }),
+    () => binding.endStreaming(handle)
+  ]) {
+    t.exception(call, /Live Parakeet streaming is not supported in the browser build/)
+  }
+  await binding.destroyInstance(handle)
+})
+
+test('getBackendInfo before load reports the native Parakeet defaults', (t) => {
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH },
+    () => {}
+  )
+  t.alike(binding.getBackendInfo(handle), {
+    backendDevice: 'CPU',
+    backendId: 0,
+    backendName: 'CPU',
+    backendDescription: '',
+    encoderBackend: 'CPU',
+    encoderOnCoreml: false,
+    modelType: '',
+    supportsCacheAwareStreaming: false
+  })
+})
+
+test('assessFit takes Parakeet as the default engine and reports unknown', async (t) => {
+  const unknown = {
+    status: 'unknown',
+    devices: [],
+    stats: {},
+    reason: 'backend-memory-unavailable'
+  }
+  t.alike(await binding.assessFit({ modelPath: MODEL_PATH }), unknown)
+  t.alike(
+    await binding.assessFit({ engine: 'parakeet', modelPath: MODEL_PATH, gpuLayers: 99 }),
+    unknown
+  )
+  await t.exception.all(
+    () => binding.assessFit({ engine: 'parakeet', modelPath: 'tdt.gguf' }),
+    /absolute OPFS path/
+  )
+})
+
+test('the engine is inferred from a top-level model path, as natively', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  const handle = binding.createInstance({}, { modelPath: MODEL_PATH }, () => {})
+  t.is(handle.engineType, 'parakeet')
+  await binding.activate(handle)
+  t.is(createConfig(engines[0]).engineType, 'parakeet')
+  await binding.destroyInstance(handle)
+  t.is(
+    binding.createInstance({}, { contextParams: { model: MODEL_PATH } }, () => {}).engineType,
+    'whisper'
+  )
+})
+
+test('the config keeps what JSON would lose and path wins over modelPath', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    {
+      engineType: 'parakeet',
+      modelPath: '/models/unused.gguf',
+      path: DIARIZER_PATH,
+      seed: undefined,
+      diarizationThreshold: NaN,
+      prewarmAudioSeconds: Infinity
+    },
+    () => {}
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  const config = createConfig(engine)
+  t.is(config.modelPath, `${[...engine.mounts][0]}/sortformer.gguf`)
+  t.absent('path' in config)
+  t.alike(config.seed, { $undefined: true })
+  t.alike(config.diarizationThreshold, { $number: 'NaN' })
+  t.alike(config.prewarmAudioSeconds, { $number: 'Infinity' })
+  await binding.destroyInstance(handle)
+})

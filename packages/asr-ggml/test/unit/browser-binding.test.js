@@ -8,6 +8,7 @@ const binding = require('../../binding.browser.js')
 const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
 const { GGML_FIXTURE_PATH, MODEL_PATH, createWhisperModel } = require('../mocks/createModel.js')
 const { wait } = require('../mocks/utils.js')
+const { FakeFile, fakeEngines: createFakeEngines } = require('../mocks/browserEngine.js')
 
 const WEBGPU_INFO = {
   backendDevice: 'GPU',
@@ -23,66 +24,15 @@ const WEBGPU_INFO = {
 const STATS = { totalTime: 0.3, audioDurationMs: 1000, totalSamples: 16000, backendId: 5 }
 const SEGMENT = { text: ' hello', toAppend: false, start: 0, end: 1, id: 0, noSpeechProb: 0.01 }
 
-class FakeFile {
-  constructor(name, size) {
-    this.name = name
-    this.size = size
-  }
-
-  slice() {
-    return new FakeFile(this.name, 0)
-  }
-}
-
 function mountModelFile() {
   const files = (globalThis[MOUNTED_FILES_KEY] ??= new Map())
   files.set(MODEL_PATH, new FakeFile('ggml-tiny.bin', 1))
 }
 
-// One fake engine per load. `run(options, args, engine)` answers qvac_web_run;
-// the default emits one segment and the stats, as the engine does.
+// One fake engine per load; the default run emits one segment and the stats,
+// as the engine does.
 function fakeEngines(run = defaultRun) {
-  const engines = []
-  binding._setEngineFactoryForTest((options) => {
-    const engine = {
-      options,
-      calls: [],
-      staged: [],
-      mounts: new Set(),
-      result: '{}',
-      FS: {
-        filesystems: { WORKERFS: { stream_ops: { read: () => 0 } } },
-        mkdirTree() {},
-        mount: (_fs, { files }, mountpoint) => {
-          engine.mounts.add(mountpoint)
-          engine.calls.push(['mount', mountpoint, files.map((file) => file.name)])
-        },
-        unmount: (mountpoint) => {
-          engine.mounts.delete(mountpoint)
-          engine.calls.push(['unmount', mountpoint])
-        },
-        rmdir() {}
-      },
-      ccall(name, _returnType, _types, args = []) {
-        engine.calls.push([name, ...args])
-        if (name === 'qvac_web_create') return 7
-        if (name === 'qvac_web_result') return engine.result
-        if (name === 'qvac_web_backend_info') {
-          engine.result = JSON.stringify(WEBGPU_INFO)
-          return 0
-        }
-        if (name === 'qvac_web_stage_audio') {
-          engine.staged.push(Uint8Array.from(args[2]))
-          return 0
-        }
-        if (name === 'qvac_web_run') return run(options, args, engine)
-        return 0
-      }
-    }
-    engines.push(engine)
-    return engine
-  })
-  return engines
+  return createFakeEngines(binding, { run, backendInfo: WEBGPU_INFO })
 }
 
 async function defaultRun(options, [native, jobId]) {
@@ -303,10 +253,14 @@ test('features outside the browser build are rejected', async (t) => {
     () =>
       binding.createInstance(
         {},
-        { engineType: 'parakeet', contextParams: { model: MODEL_PATH } },
+        { engineType: 'moss-transcribe', modelPath: MODEL_PATH },
         () => {}
       ),
-    /parakeet engine is not supported in the browser build/
+    /moss-transcribe engine is not supported in the browser build/
+  )
+  t.exception(
+    () => binding.createInstance({}, { engineType: 'canary', modelPath: MODEL_PATH }, () => {}),
+    /engineType must be 'whisper', 'parakeet' or 'moss-transcribe' \(got 'canary'\)/
   )
   t.exception.all(
     () =>
@@ -330,7 +284,10 @@ test('features outside the browser build are rejected', async (t) => {
       ),
     /absolute OPFS path/
   )
-  await t.exception(() => binding.assessFit({ modelPath: MODEL_PATH }), /parakeet engine/)
+  await t.exception(
+    () => binding.assessFit({ engine: 'moss-transcribe', modelPath: MODEL_PATH }),
+    /moss-transcribe engine/
+  )
   t.alike(await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH }), {
     status: 'unknown',
     devices: [],

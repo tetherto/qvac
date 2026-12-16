@@ -1,16 +1,19 @@
-// Browser (Emscripten) binding over the same WhisperModel the Bare binding
-// drives. The build has no threads: each job runs to completion inside one
-// Asyncify call, streaming events through qvac_web_emit and polling the JS-held
-// cancel flag. binding.browser.js adapts it to the WhisperBinding surface
-// src/engines/whisper/whisper.ts expects. Whisper transcription of whole
-// recordings and VAD streaming sessions, which the caller steps one append at
-// a time instead of running them on a worker thread.
+// Browser (Emscripten) binding over the same WhisperModel and ParakeetModel the
+// Bare binding drives. The build has no threads: each job runs to completion
+// inside one Asyncify call, streaming events through qvac_web_emit and polling
+// the JS-held cancel flag. binding.browser.js adapts it to the binding surfaces
+// src/engines/whisper/whisper.ts and src/engines/parakeet/parakeet.ts expect.
+// Whisper transcription of whole recordings and VAD streaming sessions, which
+// the caller steps one append at a time instead of running them on a worker
+// thread, and Parakeet transcription and diarization of whole recordings.
 #include <algorithm>
 #include <any>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -22,13 +25,18 @@
 #include <emscripten.h>
 #include <inference-addon-cpp/Errors.hpp>
 #include <nlohmann/json.hpp>
+#include <parakeet/log.h>
 #include <qvac-fabric.h>
 
+#include "addon/AsrErrors.hpp"
 #include "addon/GgmlLogForwarding.hpp"
 #include "inference-addon-cpp/queue/OutputQueue.hpp"
 #include "model-interface/BackendIdentity.hpp"
+#include "model-interface/ParakeetTypes.hpp"
 #include "model-interface/StreamingProcessor.hpp"
 #include "model-interface/WhisperTypes.hpp"
+#include "model-interface/parakeet/ParakeetConfig.hpp"
+#include "model-interface/parakeet/ParakeetModel.hpp"
 #include "model-interface/whisper/WhisperConfig.hpp"
 #include "model-interface/whisper/WhisperModel.hpp"
 
@@ -40,6 +48,7 @@ using qvac::asrggml::whisper::Transcript;
 using qvac::asrggml::whisper::VadStateUpdate;
 using qvac::asrggml::whisper::WhisperConfig;
 using qvac::asrggml::whisper::WhisperModel;
+namespace pk = qvac::asrggml::parakeet;
 
 // The ggml backends are linked statically and register themselves, so there
 // is no backends directory to load from. Bare gets these from @qvac/fabric.
@@ -62,6 +71,16 @@ EM_JS(
                  : 0;
     });
 
+// Hands binding.browser.js a copy of @p count floats at @p values for the
+// job's next Output event (speaker probabilities), which JSON would bloat.
+EM_JS(
+    void, qvac_web_values,
+    (int handle, int jobId, const float* values, int count), {
+      // Unsigned: the heap grows past 2 GiB, where pointers arrive negative.
+      const first = values >>> 2;
+      Module.qvacValues(handle, jobId, HEAPF32.slice(first, first + count));
+    });
+
 // Reads cancellation state owned by binding.browser.js without entering
 // WebAssembly again while qvac_web_run is suspended.
 EM_JS(int, qvac_web_cancelled, (int handle, int jobId), {
@@ -76,7 +95,13 @@ using Clock = std::chrono::steady_clock;
 // postMessage (cancel) is serviced even when no GPU wait yields for us.
 constexpr auto K_YIELD_INTERVAL = std::chrono::milliseconds(30);
 
-std::unordered_map<int, std::unique_ptr<WhisperModel>> instances;
+// One engine model per handle: Whisper or Parakeet.
+struct Instance {
+  std::unique_ptr<WhisperModel> whisper;
+  std::unique_ptr<pk::ParakeetModel> parakeet;
+};
+
+std::unordered_map<int, Instance> instances;
 std::unordered_map<int, std::unordered_map<int, std::vector<uint8_t>>>
     stagedAudio;
 int nextHandle = 1;
@@ -104,13 +129,33 @@ int fail(const std::exception& error) {
   return -1;
 }
 
-WhisperModel& instance(int handle) {
+Instance& instance(int handle) {
   auto it = instances.find(handle);
-  if (it == instances.end() || it->second == nullptr) {
+  if (it == instances.end()) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument, "Model is not loaded");
   }
-  return *it->second;
+  return it->second;
+}
+
+WhisperModel& whisperModel(int handle) {
+  Instance& model = instance(handle);
+  if (model.whisper == nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "Not supported by the parakeet engine");
+  }
+  return *model.whisper;
+}
+
+pk::ParakeetModel& parakeetModel(int handle) {
+  Instance& model = instance(handle);
+  if (model.parakeet == nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "Not supported by the whisper engine");
+  }
+  return *model.parakeet;
 }
 
 void invalidKey(const std::string& key) {
@@ -176,6 +221,173 @@ WhisperConfig parseConfig(const char* text) {
   return config;
 }
 
+// Reads one optional property as JsUtils' getOptionalProperty does: absent
+// or null keeps the default, any other type than @p type is rejected.
+// binding.browser.js encodes undefined as {"$undefined": true} and a
+// non-finite number as {"$number": "NaN" | "Infinity" | "-Infinity"}.
+const json* property(const json& object, const char* key, json::value_t type) {
+  const auto it = object.find(key);
+  if (it == object.end() || it->is_null() ||
+      (it->is_object() && it->contains("$undefined")))
+    return nullptr;
+  const bool matches =
+      type == json::value_t::number_float
+          ? it->is_number() || (it->is_object() && it->contains("$number"))
+      : type == json::value_t::object ? it->is_object() || it->is_array()
+                                      : it->type() == type;
+  if (!matches) {
+    const char* name = type == json::value_t::boolean  ? "boolean"
+                       : type == json::value_t::string ? "string"
+                       : type == json::value_t::object ? "object"
+                                                       : "number";
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        std::string("Expected property ") + key + " to be of type " + name);
+  }
+  return &*it;
+}
+
+double toDouble(const json& value) {
+  if (value.is_number())
+    return value.get<double>();
+  const auto text = value.at("$number").get<std::string>();
+  if (text == "Infinity")
+    return std::numeric_limits<double>::infinity();
+  if (text == "-Infinity")
+    return -std::numeric_limits<double>::infinity();
+  return std::numeric_limits<double>::quiet_NaN();
+}
+
+// ECMAScript ToInt32, as js_get_value_int32 converts.
+int32_t toInt32(double value) {
+  if (!std::isfinite(value))
+    return 0;
+  const double wrapped = std::fmod(std::trunc(value), 4294967296.0);
+  const double unsigned32 = wrapped < 0 ? wrapped + 4294967296.0 : wrapped;
+  return static_cast<int32_t>(static_cast<uint32_t>(unsigned32));
+}
+
+void readInt(const json& object, const char* key, int& target) {
+  if (const json* value = property(object, key, json::value_t::number_float)) {
+    target = toInt32(toDouble(*value));
+  }
+}
+
+void readFloat(const json& object, const char* key, float& target) {
+  if (const json* value = property(object, key, json::value_t::number_float)) {
+    target = static_cast<float>(toDouble(*value));
+  }
+}
+
+void readBool(const json& object, const char* key, bool& target) {
+  if (const json* value = property(object, key, json::value_t::boolean))
+    target = value->get<bool>();
+}
+
+void readString(const json& object, const char* key, std::string& target) {
+  if (const json* value = property(object, key, json::value_t::string))
+    target = value->get<std::string>();
+}
+
+// Mirrors readAttributionDuration in addon/src/js-interface/JSAdapter.cpp.
+std::optional<int>
+readAttributionDuration(const json& object, const char* key) {
+  const json* value = property(object, key, json::value_t::number_float);
+  if (value == nullptr)
+    return std::nullopt;
+  const double number = toDouble(*value);
+  if (!std::isfinite(number) || number < 0 || std::floor(number) != number ||
+      number > std::numeric_limits<int32_t>::max()) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        std::string("speakerAttribution.") + key +
+            " must be a non-negative native integer");
+  }
+  return static_cast<int>(number);
+}
+
+// Mirrors JSAdapter::buildParakeetConfig. The build is single-threaded, so
+// maxThreads is always 1 (0 would ask for hardware_concurrency).
+pk::ParakeetConfig parseParakeetConfig(const json& params) {
+  pk::ParakeetConfig config;
+  readString(params, "modelPath", config.modelPath);
+  readString(params, "path", config.modelPath);
+  readInt(params, "maxThreads", config.maxThreads);
+  readBool(params, "useGPU", config.useGPU);
+  readString(params, "backend", config.backend);
+  if (const json* object =
+          property(params, "speakerAttribution", json::value_t::object)) {
+    pk::SpeakerAttributionConfig attribution;
+    if (object->is_object()) {
+      readString(*object, "modelPath", attribution.modelPath);
+      if (const json* merge =
+              property(*object, "mergeSameSpeaker", json::value_t::boolean))
+        attribution.mergeSameSpeaker = merge->get<bool>();
+      attribution.minSegmentMs =
+          readAttributionDuration(*object, "minSegmentMs");
+      attribution.padSegmentMs =
+          readAttributionDuration(*object, "padSegmentMs");
+    }
+    config.speakerAttribution = std::move(attribution);
+  }
+  readInt(params, "sampleRate", config.sampleRate);
+  readInt(params, "channels", config.channels);
+  readBool(params, "captionEnabled", config.captionEnabled);
+  readBool(params, "timestampsEnabled", config.timestampsEnabled);
+  readInt(params, "seed", config.seed);
+  readString(params, "language", config.language);
+  readBool(params, "streaming", config.streaming);
+  readInt(params, "streamingChunkMs", config.streamingChunkMs);
+  readInt(params, "streamingHistoryMs", config.streamingHistoryMs);
+  readBool(params, "streamingEmitPartials", config.streamingEmitPartials);
+  readBool(params, "streamingEnergyVad", config.streamingEnergyVad);
+  readFloat(
+      params,
+      "streamingEnergyVadThresholdDb",
+      config.streamingEnergyVadThresholdDb);
+  readInt(
+      params, "streamingEnergyVadWindowMs", config.streamingEnergyVadWindowMs);
+  readInt(
+      params,
+      "streamingEnergyVadHangoverMs",
+      config.streamingEnergyVadHangoverMs);
+  readBool(params, "streamingSpeakerVad", config.streamingSpeakerVad);
+  readInt(params, "streamingLeftContextMs", config.streamingLeftContextMs);
+  readInt(
+      params, "streamingRightLookaheadMs", config.streamingRightLookaheadMs);
+  readBool(params, "streamingSpkCacheEnable", config.streamingSpkCacheEnable);
+  readInt(params, "streamingSpkCacheLen", config.streamingSpkCacheLen);
+  readInt(params, "streamingFifoLen", config.streamingFifoLen);
+  readInt(
+      params,
+      "streamingChunkLeftContextMs",
+      config.streamingChunkLeftContextMs);
+  readInt(
+      params,
+      "streamingChunkRightContextMs",
+      config.streamingChunkRightContextMs);
+  readInt(
+      params,
+      "streamingSpkCacheUpdatePeriod",
+      config.streamingSpkCacheUpdatePeriod);
+  readFloat(params, "diarizationThreshold", config.diarizationThreshold);
+  readInt(params, "diarizationMinSegmentMs", config.diarizationMinSegmentMs);
+  readBool(params, "prewarm", config.prewarm);
+  readFloat(params, "prewarmAudioSeconds", config.prewarmAudioSeconds);
+  readInt(params, "longFormWindowFrames", config.longFormWindowFrames);
+  readInt(params, "longFormContextFrames", config.longFormContextFrames);
+  readString(params, "backendsDir", config.backendsDir);
+  readString(params, "openclCacheDir", config.openclCacheDir);
+  if (const json* inner = property(params, "config", json::value_t::object)) {
+    if (inner->is_object()) {
+      readInt(*inner, "maxThreads", config.maxThreads);
+      readBool(*inner, "useGPU", config.useGPU);
+    }
+  }
+  config.maxThreads = 1;
+  return config;
+}
+
 // Same fields and presence rules as whisperTranscriptToJsObject in
 // addon/src/addon/AddonJs.hpp.
 json transcriptJson(const Transcript& transcript) {
@@ -227,6 +439,96 @@ std::function<bool()> cancelPoll(int handle, int jobId) {
     }
     return qvac_web_cancelled(handle, jobId) != 0;
   };
+}
+
+// Same fields and presence rules as transcriptToJsObject in
+// addon/src/addon/AddonJs.hpp. Speaker probabilities go ahead of the event
+// through qvac_web_values; their "values" key is filled in by
+// binding.browser.js.
+json parakeetTranscriptJson(
+    int handle, int jobId, const pk::Transcript& transcript) {
+  json out{
+      {"text", transcript.text},
+      {"toAppend", transcript.toAppend},
+      {"start", transcript.start},
+      {"end", transcript.end},
+      {"id", static_cast<uint64_t>(transcript.id)},
+      {"isEndOfTurn", transcript.isEndOfTurn},
+      {"startsWord", transcript.startsWord}};
+  if (transcript.tokenIds)
+    out["tokenIds"] = *transcript.tokenIds;
+  if (transcript.isFinal)
+    out["isFinal"] = *transcript.isFinal;
+  if (transcript.chunkIndex)
+    out["chunkIndex"] = *transcript.chunkIndex;
+  if (transcript.eotConfidence)
+    out["eotConfidence"] = *transcript.eotConfidence;
+  if (transcript.encoderMs)
+    out["encoderMs"] = *transcript.encoderMs;
+  if (transcript.decoderMs)
+    out["decoderMs"] = *transcript.decoderMs;
+  if (transcript.encoderBackend)
+    out["encoderBackend"] = *transcript.encoderBackend;
+  if (transcript.speakerProbabilities) {
+    const auto& probabilities = *transcript.speakerProbabilities;
+    qvac_web_values(
+        handle,
+        jobId,
+        probabilities.values.data(),
+        static_cast<int>(probabilities.values.size()));
+    out["speakerProbabilities"] = {
+        {"values", nullptr},
+        {"frames", probabilities.frames},
+        {"speakers", probabilities.speakers},
+        {"frameStrideSeconds", probabilities.frameStrideSeconds}};
+  }
+  if (transcript.speakerId >= 0)
+    out["speakerId"] = transcript.speakerId;
+  if (!transcript.speaker.empty())
+    out["speaker"] = transcript.speaker;
+  if (!transcript.speakerSegments.empty()) {
+    json segments = json::array();
+    for (const auto& segment : transcript.speakerSegments) {
+      segments.push_back(
+          {{"speakerId", segment.speakerId},
+           {"start", segment.start},
+           {"end", segment.end}});
+    }
+    out["speakerSegments"] = std::move(segments);
+  }
+  return out;
+}
+
+void emitParakeetOutput(
+    int handle, int jobId, const std::vector<pk::Transcript>& output) {
+  json out = json::array();
+  for (const auto& transcript : output)
+    out.push_back(parakeetTranscriptJson(handle, jobId, transcript));
+  emit(handle, jobId, "Output", toJson(out));
+}
+
+// The payloads of JsParakeetVadEventHandler and JsParakeetEndOfTurnHandler.
+json vadEventJson(const pk::VadEvent& event) {
+  json out{
+      {"type", "vad"},
+      {"speaking", event.speaking},
+      {"score", event.score},
+      {"timestamp", event.timestamp},
+      {"chunkIndex", event.chunkIndex},
+      {"source",
+       event.source == pk::VadSource::Sortformer ? "sortformer" : "energy"}};
+  if (event.speakerId >= 0)
+    out["speakerId"] = event.speakerId;
+  return out;
+}
+
+json endOfTurnJson(const pk::EndOfTurnEvent& event) {
+  return json{
+      {"type", "endOfTurn"},
+      {"source", "model-eou"},
+      {"timestamp", event.timestamp},
+      {"chunkIndex", event.chunkIndex},
+      {"confidence", event.confidence}};
 }
 
 // The session's outputs are drained after each call, so there is nothing to
@@ -376,7 +678,9 @@ void drain(int handle, StreamSession& session) {
   }
 }
 
-std::vector<float> takeStagedSamples(int handle, int jobId) {
+// Takes the bytes staged for @p jobId. One job runs at a time, so anything an
+// earlier, failed staging left is dropped with them.
+std::vector<uint8_t> takeStagedBytes(int handle, int jobId) {
   std::vector<uint8_t> bytes;
   if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
     if (auto staged = jobs->second.find(jobId); staged != jobs->second.end()) {
@@ -384,8 +688,51 @@ std::vector<float> takeStagedSamples(int handle, int jobId) {
     }
     stagedAudio.erase(jobs);
   }
-  return WhisperModel::preprocessAudioData(bytes, "f32le");
+  return bytes;
 }
+
+std::vector<float> takeStagedSamples(int handle, int jobId) {
+  return WhisperModel::preprocessAudioData(
+      takeStagedBytes(handle, jobId), "f32le");
+}
+
+// Parakeet takes the samples as they are, like the Bare binding reads its
+// Float32Array.
+std::vector<float> takeStagedFloats(int handle, int jobId) {
+  const std::vector<uint8_t> bytes = takeStagedBytes(handle, jobId);
+  std::vector<float> samples(bytes.size() / sizeof(float));
+  if (!samples.empty())
+    std::memcpy(samples.data(), bytes.data(), samples.size() * sizeof(float));
+  return samples;
+}
+
+// The run's hooks report to its job id, so none outlives the run.
+struct ParakeetRunHooks {
+  pk::ParakeetModel& model;
+  ParakeetRunHooks(pk::ParakeetModel& model, int handle, int jobId)
+      : model(model) {
+    model.setCancelRequestedHook(cancelPoll(handle, jobId));
+    model.setOnStreamingSegmentCallback(
+        [handle, jobId](const pk::Transcript& segment) {
+          emitParakeetOutput(handle, jobId, {segment});
+        });
+    model.setOnVadEventCallback([handle, jobId](const pk::VadEvent& event) {
+      emit(handle, jobId, "Output", toJson(vadEventJson(event)));
+    });
+    model.setOnEndOfTurnCallback(
+        [handle, jobId](const pk::EndOfTurnEvent& event) {
+          emit(handle, jobId, "Output", toJson(endOfTurnJson(event)));
+        });
+  }
+  ~ParakeetRunHooks() {
+    model.setCancelRequestedHook(nullptr);
+    model.setOnStreamingSegmentCallback(nullptr);
+    model.setOnVadEventCallback(nullptr);
+    model.setOnEndOfTurnCallback(nullptr);
+  }
+  ParakeetRunHooks(const ParakeetRunHooks&) = delete;
+  ParakeetRunHooks& operator=(const ParakeetRunHooks&) = delete;
+};
 
 } // namespace
 
@@ -395,15 +742,26 @@ EMSCRIPTEN_KEEPALIVE const char* qvac_web_result() {
   return lastResult.c_str();
 }
 
-// Returns a handle (> 0) or -1 with the error in qvac_web_result().
+// Returns a handle (> 0) or -1 with the error in qvac_web_result(). An
+// `engineType` of "parakeet" creates a Parakeet model, anything else Whisper
+// (binding.browser.js accepts only those two).
 EMSCRIPTEN_KEEPALIVE int qvac_web_create(const char* config) {
   try {
     static const bool logForwarding = [] {
+      parakeet_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
       whisper_log_set(&qvac::asrggml::forwardGgmlLog, nullptr);
       return true;
     }();
     (void)logForwarding;
-    auto model = std::make_unique<WhisperModel>(parseConfig(config));
+    Instance model;
+    const json params = json::parse(config);
+    if (const auto it = params.find("engineType");
+        it != params.end() && *it == "parakeet") {
+      model.parakeet =
+          std::make_unique<pk::ParakeetModel>(parseParakeetConfig(params));
+    } else {
+      model.whisper = std::make_unique<WhisperModel>(parseConfig(config));
+    }
     const int handle = nextHandle++;
     instances.emplace(handle, std::move(model));
     return handle;
@@ -415,7 +773,12 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_create(const char* config) {
 // Loads and warms the model. Idempotent once loaded.
 EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
   try {
-    instance(handle).waitForLoadInitialization();
+    Instance& model = instance(handle);
+    if (model.parakeet != nullptr) {
+      model.parakeet->waitForLoadInitialization();
+    } else {
+      model.whisper->waitForLoadInitialization();
+    }
     return 0;
   } catch (const std::exception& error) {
     return fail(error);
@@ -426,9 +789,16 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
 // setConfig stores the new config before it reloads the model, so a failure
 // there returns -2: the engine then holds the new file paths. Any other failure
 // (-1) leaves the previous config in place (barring allocation failure).
+// Parakeet does not reload, as natively.
 EMSCRIPTEN_KEEPALIVE int qvac_web_reload(int handle, const char* text) {
   try {
-    WhisperModel& model = instance(handle);
+    if (instance(handle).parakeet != nullptr) {
+      throw qvac::asrggml::errors::parakeet::makeStatus(
+          qvac::asrggml::errors::parakeet::Code::ReloadNotSupported,
+          "reload is not supported for the parakeet engine; destroy and "
+          "recreate the instance");
+    }
+    WhisperModel& model = whisperModel(handle);
     const WhisperConfig config = parseConfig(text);
     try {
       model.setConfig(config);
@@ -467,16 +837,8 @@ qvac_web_stage_audio(int handle, int jobId, const uint8_t* bytes, int size) {
 EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* audioFormat) {
   try {
-    WhisperModel& model = instance(handle);
-    std::vector<uint8_t> bytes;
-    if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
-      if (auto staged = jobs->second.find(jobId);
-          staged != jobs->second.end()) {
-        bytes = std::move(staged->second);
-      }
-      // One job runs at a time: drop anything an earlier, failed staging left.
-      stagedAudio.erase(jobs);
-    }
+    WhisperModel& model = whisperModel(handle);
+    std::vector<uint8_t> bytes = takeStagedBytes(handle, jobId);
     WhisperModel::AnyInput input;
     input.input = WhisperModel::preprocessAudioData(bytes, audioFormat);
     bytes = {};
@@ -495,13 +857,40 @@ qvac_web_run(int handle, int jobId, const char* audioFormat) {
   }
 }
 
+// Runs one Parakeet job over the float samples staged for it, as the Bare
+// job runner does: the transcripts process() returns in one `Output` event
+// (streamed segments, VAD and end-of-turn events arrive while it runs), then
+// `JobEnded` with the runtime stats, or `Error`.
+EMSCRIPTEN_KEEPALIVE int
+qvac_web_run_parakeet(int handle, int jobId, int includeSpeakerProbabilities) {
+  try {
+    pk::ParakeetModel& model = parakeetModel(handle);
+    pk::ParakeetModel::AnyInput input;
+    input.input = takeStagedFloats(handle, jobId);
+    input.includeSpeakerProbabilities = includeSpeakerProbabilities != 0;
+    std::any output;
+    {
+      const ParakeetRunHooks hooks(model, handle, jobId);
+      output = model.process(std::any(std::move(input)));
+    }
+    emitParakeetOutput(
+        handle, jobId, std::any_cast<const pk::ParakeetModel::Output&>(output));
+    emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
+    return 0;
+  } catch (const std::exception& error) {
+    stagedAudio.erase(handle);
+    emit(handle, jobId, "Error", toJson(errorJson(error)));
+    return fail(error);
+  }
+}
+
 // Opens the model's streaming session (the jobId in @p config tags its events)
 // and puts {"maxBufferSamples"} in qvac_web_result(): the backlog cap the
 // session applies, which binding.browser.js also applies before audio enters
 // WebAssembly.
 EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
   try {
-    WhisperModel& model = instance(handle);
+    WhisperModel& model = whisperModel(handle);
     if (streams.count(handle) != 0) {
       throw std::runtime_error(
           "Streaming session already active for this instance");
@@ -580,10 +969,28 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stream_cancel(int handle, int jobId) {
 }
 
 // Puts the backend resolved at load() in qvac_web_result(), with the fields
-// getBackendInfo returns for Whisper in addon/src/addon/AddonJs.hpp.
+// getBackendInfo returns in addon/src/addon/AddonJs.hpp.
 EMSCRIPTEN_KEEPALIVE int qvac_web_backend_info(int handle) {
   try {
-    const WhisperModel& model = instance(handle);
+    if (const auto* parakeetModel = instance(handle).parakeet.get()) {
+      const int deviceClass = parakeetModel->getBackendDeviceClass();
+      lastResult = toJson(
+          json{
+              {"backendDevice",
+               deviceClass == 2   ? "NPU"
+               : deviceClass == 1 ? "GPU"
+                                  : "CPU"},
+              {"backendId", parakeetModel->getBackendId()},
+              {"backendName", parakeetModel->getBackendName()},
+              {"backendDescription", parakeetModel->getBackendDescription()},
+              {"encoderBackend", parakeetModel->getEncoderBackend()},
+              {"encoderOnCoreml", parakeetModel->getEncoderOnCoreml() != 0},
+              {"modelType", parakeetModel->getModelTypeName()},
+              {"supportsCacheAwareStreaming",
+               parakeetModel->supportsCacheAwareStreaming()}});
+      return 0;
+    }
+    const WhisperModel& model = whisperModel(handle);
     lastResult = toJson(
         json{
             {"backendDevice",
