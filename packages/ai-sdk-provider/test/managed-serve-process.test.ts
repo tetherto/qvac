@@ -13,6 +13,7 @@ import { isProcessAlive } from '../src/managed/registry.js'
 import {
   MANAGED_SERVE_APP_NAME,
   resolveServeCommand,
+  serveAppName,
   serveEnv,
   serveSupportsApiKeyFile,
   spawnServe,
@@ -275,6 +276,9 @@ test('the serve keeps the @qvac/cli app name unless the caller sets one', () => 
   assert.equal(serveEnv({})['QVAC_APP_NAME'], MANAGED_SERVE_APP_NAME)
   assert.equal(serveEnv({ QVAC_APP_NAME: '  ' })['QVAC_APP_NAME'], MANAGED_SERVE_APP_NAME)
   assert.equal(serveEnv({ QVAC_APP_NAME: 'my-app' })['QVAC_APP_NAME'], 'my-app')
+  assert.equal(serveAppName({}), MANAGED_SERVE_APP_NAME)
+  assert.equal(serveAppName({ QVAC_APP_NAME: '  ' }), MANAGED_SERVE_APP_NAME)
+  assert.equal(serveAppName({ QVAC_APP_NAME: 'my-app' }), 'my-app')
 })
 
 test('spawnServe uses the pinned app name over a later QVAC_APP_NAME', { skip }, async () => {

@@ -55,9 +55,14 @@ export function serveSupportsApiKeyFile(serveBinPath?: string): boolean {
 }
 
 // A blank value counts as unset, as the serve itself reads it.
+export function serveAppName(env: NodeJS.ProcessEnv = process.env): string {
+  const name = env['QVAC_APP_NAME']
+  return name?.trim() ? name : MANAGED_SERVE_APP_NAME
+}
+
 export function serveEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  if (env['QVAC_APP_NAME']?.trim()) return env
-  return { ...env, QVAC_APP_NAME: MANAGED_SERVE_APP_NAME }
+  const name = serveAppName(env)
+  return name === env['QVAC_APP_NAME'] ? env : { ...env, QVAC_APP_NAME: name }
 }
 
 // Keeps the credential out of argv, which /proc publishes to every local account

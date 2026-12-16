@@ -31,7 +31,7 @@ import {
 } from './registry.js'
 import { runnerSpawnSpec, writeRunnerParamsFile } from './runner.js'
 import type { RunnerParams } from './runner.js'
-import { MANAGED_SERVE_APP_NAME, serveEnv } from './serve-process.js'
+import { MANAGED_SERVE_APP_NAME, serveAppName } from './serve-process.js'
 
 interface Resolved {
   readonly apiKey: string
@@ -176,7 +176,7 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
   const config = synthesizeServeConfig(options.models)
   // Read once: a recovery launch must not pick up a later QVAC_APP_NAME while
   // keeping this fleet key.
-  const appName = serveEnv()['QVAC_APP_NAME'] ?? MANAGED_SERVE_APP_NAME
+  const appName = serveAppName()
   const keyAppName = appName.trim()
   const sharedKey = computeFleetKey(
     config,
