@@ -8,7 +8,7 @@ tocMaxDepth: 3
 
 ## Overview
 
-To run the server, install the `@qvac/sdk-tools` npm package — it depends on `@qvac/sdk` directly, so the SDK is installed automatically. The server is provided by `@qvac/sdk-tools` and internally translates HTTP requests into SDK calls.
+To run the server, install the `@qvac/cli` npm package and run `qvac sdk serve`. It installs `@qvac/sdk-tools`, which provides the server and depends on `@qvac/sdk` directly, so the SDK is installed automatically. The server translates HTTP requests into SDK calls.
 
 ## Surfaces
 
@@ -70,8 +70,10 @@ The QVAC surface supports:
 Install the CLI globally (this also installs `@qvac/sdk` as a transitive dependency):
 
 ```bash
-npm install -g @qvac/sdk-tools
+npm install -g @qvac/cli
 ```
+
+To run the server without `@qvac/cli`, install `@qvac/sdk-tools` instead and replace `qvac sdk` with `qvac-sdk` in the commands below.
 
 See [Platform support](/sdk/platform-support#gpu-drivers-and-runtimes) for environment-specific instructions (e.g., Linux Vulkan runtime, Windows GPU drivers).
 </Step>

@@ -195,9 +195,9 @@ curl -X DELETE http://localhost:11435/qvac/v1/kv_cache
 { "object": "kv_cache.reclaim", "deleted": true }
 ```
 
-> **Scope is the app, not this server.** The server runs as the app `@qvac/sdk-tools` unless
-> `QVAC_APP_NAME` or its config's `appName` names another, and that app's KV cache
-> (`~/.qvac/apps/qvac+sdk-tools/kv-cache` by default) is shared by every process of the app
+> **Scope is the app, not this server.** `qvac sdk serve` runs as the app `@qvac/cli` and
+> `qvac-sdk serve` as `@qvac/sdk-tools`, unless `QVAC_APP_NAME` or the config's `appName` names
+> another, and that app's KV cache (such as `~/.qvac/apps/qvac+cli/kv-cache`) is shared by every process of the app
 > under the same home directory. This reclaims their automatic caches too, the same scope the
 > automatic sweep acts on. Other apps keep their own caches.
 

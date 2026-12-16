@@ -14,6 +14,13 @@ describe('route', () => {
     assert.deepEqual(route(['sdk', '--version']), { kind: 'sdk', args: ['--version'] })
   })
 
+  it('shows the help of qvac sdk without a deprecation', () => {
+    assert.deepEqual(route([]), { kind: 'sdk', args: [] })
+    assert.deepEqual(route(['--help']), { kind: 'sdk', args: ['--help'] })
+    assert.deepEqual(route(['-h']), { kind: 'sdk', args: ['-h'] })
+    assert.deepEqual(route(['help']), { kind: 'sdk', args: ['help'] })
+  })
+
   it('answers --version itself', () => {
     assert.deepEqual(route(['--version']), { kind: 'version' })
     assert.deepEqual(route(['-V']), { kind: 'version' })
@@ -24,7 +31,10 @@ describe('route', () => {
       kind: 'deprecated',
       args: ['serve', '--openai']
     })
-    assert.deepEqual(route([]), { kind: 'deprecated', args: [] })
+    assert.deepEqual(route(['--help', 'serve']), {
+      kind: 'deprecated',
+      args: ['--help', 'serve']
+    })
     assert.deepEqual(route(['serve', 'sdk']), { kind: 'deprecated', args: ['serve', 'sdk'] })
   })
 })
