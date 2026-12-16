@@ -14,7 +14,7 @@ const STAT_KEYS = [
     "prompt_tokens", "head_weight_bytes", "image_reused", "kept_image_bytes",
 ];
 /** Upper bound for the `threads` option. */
-const MAX_THREADS = 1024;
+const MAX_THREADS = 512;
 /**
  * Lifecycle shared by MegaLoc and BridgeDepth: option checks, lazy native load,
  * one job at a time, runtime stats, unload and destroy. A subclass names the

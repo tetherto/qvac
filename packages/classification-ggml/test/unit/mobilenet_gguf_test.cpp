@@ -15,9 +15,9 @@
 #include <ggml.h>
 #include <gguf.h>
 #include <gtest/gtest.h>
-#include <inference-addon-cpp/Errors.hpp>
 
 #include "model-interface/ModelFootprint.hpp"
+#include "model-interface/Runtime.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
 #include "model-interface/mobilenet/MobileNetGraph.hpp"
 
@@ -150,9 +150,9 @@ protected:
     try {
       call();
       FAIL() << "Malformed MobileNet GGUF was accepted";
-    } catch (const qvac_errors::StatusError& error) {
-      EXPECT_NE(error.codeString().find("InvalidArgument"), std::string::npos)
-          << error.codeString() << " " << error.what();
+    } catch (const classification_ggml::StatusError& error) {
+      EXPECT_EQ(error.code(), classification_ggml::ErrorCode::InvalidArgument)
+          << error.what();
     }
   }
 

@@ -11,6 +11,7 @@ qvac_addon_project_setup()
 find_path(QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS
   "inference-addon-cpp/JsInterface.hpp" REQUIRED)
 find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
+include(cmake/FabricVision.cmake)
 
 # Fuzz-only configure (BUILD_FUZZING without BUILD_TESTING): build just the fuzz
 # targets, which compile the addon TUs under test directly and skip the .bare
@@ -26,6 +27,19 @@ endif()
 # once per process); sets qvac_fabric_target. Needed here
 # for the production module AND to stage fabric next to the unit-test binary.
 qvac_addon_use_fabric()
+qvac_addon_vision_engine()
+
+set(VISION_ADDON_SOURCES
+  ${PROJECT_SOURCE_DIR}/addon/src/addon/VisionFit.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHead.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DModel.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp
+)
 
 # The production .bare module is skipped in the combined tests+fuzz configure
 # (BUILD_TESTING + BUILD_FUZZING): that build only wants the two test
@@ -36,31 +50,7 @@ if(NOT BUILD_FUZZING)
 
   set(ADDON_SOURCES
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/mobilenet/ClassificationModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ImagePreprocessor.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/mobilenet/MobileNetGraph.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/GgmlBackend.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ModelFootprint.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ModelFit.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseHead.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHead.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp
+    ${VISION_ADDON_SOURCES}
   )
 
   target_sources(
@@ -77,6 +67,7 @@ if(NOT BUILD_FUZZING)
       ${PROJECT_SOURCE_DIR}/addon/src
   )
 
+  target_link_libraries(${classification-ggml} PRIVATE fabric-vision)
   qvac_addon_link_fabric(${classification-ggml} ${qvac_fabric_target})
 
   qvac_addon_finalize(${classification-ggml})

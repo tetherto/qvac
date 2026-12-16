@@ -2,8 +2,8 @@
 #include <limits>
 
 #include <gtest/gtest.h>
-#include <inference-addon-cpp/Errors.hpp>
 
+#include "model-interface/Runtime.hpp"
 #include "model-interface/rtmdet/RtmDetMasks.hpp"
 
 namespace {
@@ -32,8 +32,8 @@ TEST(RtmDetMasks, FitsAndPadsWithoutStretching) {
   const auto portrait = inputGeometry(720, 1280);
   EXPECT_EQ(portrait.resizedWidth, 360U);
   EXPECT_EQ(portrait.resizedHeight, 640U);
-  EXPECT_THROW(inputGeometry(0, 1), qvac_errors::StatusError);
-  EXPECT_THROW(inputGeometry(4096, 4096), qvac_errors::StatusError);
+  EXPECT_THROW(inputGeometry(0, 1), classification_ggml::StatusError);
+  EXPECT_THROW(inputGeometry(4096, 4096), classification_ggml::StatusError);
 }
 
 TEST(RtmDetMasks, EmptyOutputAndInvalidGraph) {
@@ -45,7 +45,8 @@ TEST(RtmDetMasks, EmptyOutputAndInvalidGraph) {
   EXPECT_TRUE(result.instances.empty());
   graph.levels[1].kernels.pop_back();
   EXPECT_THROW(
-      decode(graph, size, 0.05F, MAX_INSTANCES), qvac_errors::StatusError);
+      decode(graph, size, 0.05F, MAX_INSTANCES),
+      classification_ggml::StatusError);
 }
 
 TEST(RtmDetMasks, SameClassNmsAndBitPacking) {

@@ -28,6 +28,8 @@
 #include <inference-addon-cpp/queue/OutputQueue.hpp>
 #include <js.h>
 
+#include "FabricModel.hpp"
+#include "VisionFit.hpp"
 #include "model-interface/ImagePreprocessor.hpp"
 #include "model-interface/ModelFit.hpp"
 #include "model-interface/ModelFootprint.hpp"
@@ -49,7 +51,7 @@ using qvac_errors::general_error::InvalidArgument;
 
 // The bounds createInstance and assessFit enforce on `threads`.
 constexpr double MIN_THREADS = 1;
-constexpr double MAX_THREADS = 1024;
+constexpr double MAX_THREADS = GGML_MAX_N_THREADS;
 
 inline std::string threadsRangeMessage() {
   return "threads must be an integer between " +
@@ -300,23 +302,24 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   // Null selects the default single-job scheduler.
   std::unique_ptr<addon_cpp::IJobScheduler> scheduler;
   if (modelType == "mobilenet") {
-    auto classifier = std::make_unique<ClassificationModel>(modelPath);
-    classifier->setBackendsDir(backendsDir);
+    auto classifier =
+        std::make_unique<FabricModel<ClassificationModel>>(modelPath);
     classifier->load();
     model = std::move(classifier);
   } else if (modelType == "megaloc") {
     megaConfig.backendsDir = backendsDir;
-    auto embedding =
-        std::make_unique<megaloc::MegaLocModel>(std::move(megaConfig));
-    model = std::move(embedding);
+    model = std::make_unique<FabricModel<megaloc::MegaLocModel>>(
+        std::move(megaConfig));
   } else if (modelType == "bridgedepth") {
-    model = std::make_unique<bridgedepth::BridgeDepthModel>(bridgedepth::Config{
-        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+    model = std::make_unique<FabricModel<bridgedepth::BridgeDepthModel>>(
+        bridgedepth::Config{
+            modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else if (modelType == "cleanpose") {
-    model = std::make_unique<cleanpose::CleanPoseModel>(cleanpose::Config{
-        modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+    model = std::make_unique<FabricModel<cleanpose::CleanPoseModel>>(
+        cleanpose::Config{
+            modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else if (modelType == "rtmdet-ins") {
-    model = std::make_unique<rtmdet::RtmDetModel>(rtmdet::Config{
+    model = std::make_unique<FabricModel<rtmdet::RtmDetModel>>(rtmdet::Config{
         modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
   } else if (modelType == "worldground3d") {
     const auto companion = [&](const char* name) {
@@ -382,24 +385,31 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
   auto& instance =
       addon_cpp::JsInterface::getInstance(env, args.get(0, "instance"));
   auto addon = instance.addonCpp;
-  if (dynamic_cast<megaloc::MegaLocModel*>(&addon->model.get())) {
+  if (dynamic_cast<FabricModel<megaloc::MegaLocModel>*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
-      dynamic_cast<megaloc::MegaLocModel&>(addon->model.get()).load();
+      dynamic_cast<FabricModel<megaloc::MegaLocModel>&>(addon->model.get())
+          .load();
     });
   }
-  if (dynamic_cast<bridgedepth::BridgeDepthModel*>(&addon->model.get())) {
+  if (dynamic_cast<FabricModel<bridgedepth::BridgeDepthModel>*>(
+          &addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
-      dynamic_cast<bridgedepth::BridgeDepthModel&>(addon->model.get()).load();
+      dynamic_cast<FabricModel<bridgedepth::BridgeDepthModel>&>(
+          addon->model.get())
+          .load();
     });
   }
-  if (dynamic_cast<cleanpose::CleanPoseModel*>(&addon->model.get())) {
+  if (dynamic_cast<FabricModel<cleanpose::CleanPoseModel>*>(
+          &addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
-      dynamic_cast<cleanpose::CleanPoseModel&>(addon->model.get()).load();
+      dynamic_cast<FabricModel<cleanpose::CleanPoseModel>&>(addon->model.get())
+          .load();
     });
   }
-  if (dynamic_cast<rtmdet::RtmDetModel*>(&addon->model.get())) {
+  if (dynamic_cast<FabricModel<rtmdet::RtmDetModel>*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
-      dynamic_cast<rtmdet::RtmDetModel&>(addon->model.get()).load();
+      dynamic_cast<FabricModel<rtmdet::RtmDetModel>&>(addon->model.get())
+          .load();
     });
   }
   if (dynamic_cast<worldground3d::WorldGround3DModel*>(&addon->model.get())) {
@@ -636,8 +646,11 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
           "RTMDet-Ins-m image buffer exceeds the supported limits");
     if (job.image.rawRgb) {
       const auto& dims = *job.image.rawRgb;
-      rtmdet::inputGeometry(dims.width, dims.height);
-      preprocess::validateRawRgb(data, dims.width, dims.height, dims.channels);
+      callFabric([&] {
+        rtmdet::inputGeometry(dims.width, dims.height);
+        preprocess::validateRawRgb(
+            data, dims.width, dims.height, dims.channels);
+      });
     }
     if (const auto option = inputObj.getOptionalPropertyAs<jsu::Number, double>(
             env, "scoreThreshold")) {
@@ -848,13 +861,11 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
   return parsed;
 }
 
-// Runs on the worker thread with owned values only. Backend registration
-// and device lookup take backendRegistryMutex, which model loads take too; fits
-// are also serialised so two do not measure at once.
+// Serialize fit queries on the worker with owned values only.
 inline fit::FitResult runFit(const FitRequest& request) {
   static std::mutex fitMutex;
   const std::lock_guard<std::mutex> lock(fitMutex);
-  return fit::assessModelFit(
+  return fit::assessVisionFit(
       request.modelPath,
       request.backend,
       request.backendsDir,

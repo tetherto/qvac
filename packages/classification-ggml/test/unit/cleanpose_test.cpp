@@ -5,9 +5,9 @@
 
 #include <ggml-alloc.h>
 #include <gtest/gtest.h>
-#include <inference-addon-cpp/Errors.hpp>
 
 #include "model-interface/GgmlBackend.hpp"
+#include "model-interface/Runtime.hpp"
 #include "model-interface/cleanpose/CleanPoseModel.hpp"
 #include "model-interface/cleanpose/CleanPosePoints.hpp"
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
@@ -68,7 +68,8 @@ TEST(CleanPoseTest, InterpolationUsesTheFirstThreeEquidistantPoints) {
 
 TEST(CleanPoseTest, AllocatedBuffersRequiresLoadedModel) {
   const cp::CleanPoseModel model({"", "", "CPU", 4});
-  EXPECT_THROW((void)model.allocatedBuffers(), qvac_errors::StatusError);
+  EXPECT_THROW(
+      (void)model.allocatedBuffers(), classification_ggml::StatusError);
 }
 
 TEST(CleanPoseTest, BilinearTapsMatchClampedPixelCenters) {
