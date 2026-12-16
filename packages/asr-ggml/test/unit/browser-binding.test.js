@@ -6,7 +6,7 @@
 const test = require('brittle')
 const binding = require('../../binding.browser.js')
 const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
-const { MODEL_PATH, createWhisperModel } = require('../mocks/createModel.js')
+const { GGML_FIXTURE_PATH, MODEL_PATH, createWhisperModel } = require('../mocks/createModel.js')
 const { wait } = require('../mocks/utils.js')
 
 const WEBGPU_INFO = {
@@ -308,18 +308,18 @@ test('features outside the browser build are rejected', async (t) => {
       ),
     /parakeet engine is not supported in the browser build/
   )
-  t.exception(
+  t.exception.all(
     () =>
       binding.createInstance(
         {},
         {
           engineType: 'whisper',
           contextParams: { model: MODEL_PATH },
-          whisperConfig: { vad: true }
+          whisperConfig: { vad_model_path: 'silero.bin' }
         },
         () => {}
       ),
-    /VAD/
+    /absolute OPFS path/
   )
   t.exception.all(
     () =>
@@ -484,4 +484,230 @@ test('a failed load releases its model, and a retry and destroy leave nothing be
   await anchor.destroy()
   t.is(engine.mounts.size, 0)
   t.is(live.size, 0)
+})
+
+// A real file, so ASRGgml's own existence check passes under Bare.
+const VAD_PATH = GGML_FIXTURE_PATH
+
+function mountVadFile() {
+  globalThis[MOUNTED_FILES_KEY].set(VAD_PATH, new FakeFile('ggml-silero-v5.1.2.bin', 1))
+}
+
+test('a VAD model is mounted and the engine opens its mounted path', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  const model = createWhisperModel({
+    binding,
+    files: { model: MODEL_PATH, vadModel: VAD_PATH },
+    config: { whisperConfig: { language: 'en' } }
+  }).model
+  await model.load()
+  const [engine] = engines
+  const mounts = engine.calls.filter(([name]) => name === 'mount')
+  t.alike(
+    mounts.map(([, , files]) => files[0]),
+    ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
+    'model and VAD model mounted'
+  )
+  const config = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_create')[1])
+  t.is(config.whisperConfig.vad_model_path, `${mounts[1][1]}/ggml-silero-v5.1.2.bin`)
+  t.ok(config.whisperConfig.vadParams, 'VAD params reach the engine')
+
+  await model.reload({ whisperConfig: { language: 'en', initial_prompt: 'x' } })
+  const reloads = engine.calls.filter(([name]) => name === 'qvac_web_reload')
+  const reloaded = JSON.parse(reloads[reloads.length - 1][2])
+  t.is(
+    reloaded.whisperConfig.vad_model_path,
+    config.whisperConfig.vad_model_path,
+    'same path on reload'
+  )
+  t.is(engine.calls.filter(([name]) => name === 'mount').length, 2, 'nothing remounted')
+
+  await model.destroy()
+  t.is(engine.mounts.size, 0, 'both files unmounted')
+})
+
+test('a reload without a VAD model releases it', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  const handle = binding.createInstance(
+    {},
+    {
+      engineType: 'whisper',
+      contextParams: { model: MODEL_PATH },
+      whisperConfig: { vad_model_path: VAD_PATH }
+    },
+    () => {}
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  t.is(engine.mounts.size, 2)
+  await binding.reload(handle, { engineType: 'whisper', contextParams: { model: MODEL_PATH } })
+  t.is(engine.mounts.size, 1, 'only the model stays mounted')
+  const reloads = engine.calls.filter(([name]) => name === 'qvac_web_reload')
+  t.absent(JSON.parse(reloads[0][2]).whisperConfig?.vad_model_path, 'no VAD path is sent')
+  await binding.destroyInstance(handle)
+  t.is(engine.mounts.size, 0)
+})
+
+const VAD_B_PATH = '/models/ggml-silero-b.bin'
+
+function vadInstance(vadPath) {
+  return binding.createInstance(
+    {},
+    {
+      engineType: 'whisper',
+      contextParams: { model: MODEL_PATH },
+      ...(vadPath && { whisperConfig: { vad_model_path: vadPath } })
+    },
+    () => {}
+  )
+}
+
+function lastReloadConfig(engine) {
+  const reloads = engine.calls.filter(([name]) => name === 'qvac_web_reload')
+  return JSON.parse(reloads[reloads.length - 1][2])
+}
+
+test('a reload that adds and then changes the VAD model mounts the new one and releases the old', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const handle = vadInstance()
+  await binding.activate(handle)
+  const [engine] = engines
+  t.is(engine.mounts.size, 1)
+
+  await binding.reload(handle, {
+    engineType: 'whisper',
+    contextParams: { model: MODEL_PATH },
+    whisperConfig: { vad_model_path: VAD_PATH }
+  })
+  t.is(engine.mounts.size, 2, 'VAD model added')
+  const added = lastReloadConfig(engine).whisperConfig.vad_model_path
+  t.ok(added.endsWith('/ggml-silero-v5.1.2.bin'))
+
+  await binding.reload(handle, {
+    engineType: 'whisper',
+    contextParams: { model: MODEL_PATH },
+    whisperConfig: { vad_model_path: VAD_B_PATH }
+  })
+  t.is(engine.mounts.size, 2, 'old VAD model released')
+  const changed = lastReloadConfig(engine).whisperConfig.vad_model_path
+  t.ok(changed.endsWith('/ggml-silero-b.bin'))
+  t.absent(engine.mounts.has(added.slice(0, added.lastIndexOf('/'))), 'old mountpoint is gone')
+
+  await binding.destroyInstance(handle)
+  t.is(engine.mounts.size, 0)
+  globalThis[MOUNTED_FILES_KEY].delete(VAD_B_PATH)
+})
+
+test('a VAD model that fails to mount on load releases the model and creates no engine', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  const handle = vadInstance('/models/missing-vad.bin')
+  await t.exception.all(binding.activate(handle))
+  const [engine] = engines
+  t.is(engine.mounts.size, 0, 'model mount released')
+  t.absent(
+    engine.calls.some(([name]) => name === 'qvac_web_create'),
+    'no engine created'
+  )
+
+  mountVadFile()
+  const retry = vadInstance(VAD_PATH)
+  await binding.activate(retry)
+  t.is(engines[engines.length - 1].mounts.size, 2, 'a later load mounts both')
+  await binding.destroyInstance(retry)
+})
+
+function rejectReloads(engine) {
+  const ccall = engine.ccall
+  engine.ccall = (name, ...rest) => {
+    if (name !== 'qvac_web_reload') return ccall(name, ...rest)
+    engine.calls.push([name, ...rest[2]])
+    engine.result = JSON.stringify({ error: 'invalid config', code: 'INVALID_CONFIG' })
+    return -1
+  }
+  return () => {
+    engine.ccall = ccall
+  }
+}
+
+test('a reload the engine rejects keeps the loaded and the new files mounted', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const handle = vadInstance(VAD_PATH)
+  await binding.activate(handle)
+  const [engine] = engines
+  const loaded = [...engine.mounts]
+  const restore = rejectReloads(engine)
+
+  await t.exception(
+    binding.reload(handle, { engineType: 'whisper', contextParams: { model: MODEL_PATH } })
+  )
+  t.alike([...engine.mounts], loaded, 'dropping the VAD model keeps it mounted')
+  t.is(handle.params.whisperConfig.vad_model_path, VAD_PATH, 'the loaded params stay')
+
+  await t.exception(
+    binding.reload(handle, {
+      engineType: 'whisper',
+      contextParams: { model: MODEL_PATH },
+      whisperConfig: { vad_model_path: VAD_B_PATH }
+    })
+  )
+  t.ok(
+    loaded.every((mountpoint) => engine.mounts.has(mountpoint)),
+    'the loaded files stay mounted'
+  )
+  t.is(engine.mounts.size, 3, 'the new VAD model stays mounted too: the engine may hold its path')
+
+  restore()
+  await binding.reload(handle, { engineType: 'whisper', contextParams: { model: MODEL_PATH } })
+  t.is(engine.mounts.size, 1, 'an accepted reload releases everything it does not use')
+  await binding.destroyInstance(handle)
+  t.is(engine.mounts.size, 0)
+  globalThis[MOUNTED_FILES_KEY].delete(VAD_B_PATH)
+})
+
+test('destroy releases the files of a reload the engine rejected', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  const handle = vadInstance()
+  await binding.activate(handle)
+  const [engine] = engines
+  rejectReloads(engine)
+  await t.exception(
+    binding.reload(handle, {
+      engineType: 'whisper',
+      contextParams: { model: MODEL_PATH },
+      whisperConfig: { vad_model_path: VAD_PATH }
+    })
+  )
+  t.is(engine.mounts.size, 2)
+  await binding.destroyInstance(handle)
+  t.is(engine.mounts.size, 0)
+})
+
+test('assessFit accepts a VAD model path', async (t) => {
+  const fit = { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
+  t.alike(
+    await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: VAD_PATH }),
+    fit
+  )
+  t.alike(
+    await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: '' }),
+    fit,
+    'an empty VAD path means no VAD model'
+  )
+  await t.exception.all(
+    binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: 'vad.bin' }),
+    /absolute OPFS path/
+  )
 })

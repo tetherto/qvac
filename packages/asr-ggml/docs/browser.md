@@ -57,6 +57,12 @@ path to `File`. The file is mounted read-only into the engine and read on
 demand. Whether it exists is checked at `load()`, so a missing model fails
 there with `FAILED_TO_ACTIVATE`.
 
+A VAD model (`files.vadModel`, `config.vadModelPath` or
+`whisperConfig.vad_model_path`, for example `ggml-silero-v5.1.2.bin`) follows
+the same path rules and is mounted read-only the same way. A missing VAD model
+also fails `load()` with `FAILED_TO_ACTIVATE`; natively the constructor rejects
+it with `VAD_MODEL_NOT_FOUND`.
+
 ## Audio input
 
 Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
@@ -99,6 +105,10 @@ Supported, with the same behaviour as native:
 
 - The Whisper engine with GGML `.bin` models
 - `run()` on whole recordings, with per-segment output and runtime stats
+- Voice activity detection (VAD) on whole recordings, with `vad_params`. The
+  VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
+  differs slightly from native CPUs, so segment boundaries can move by a few
+  tens of milliseconds and punctuation can differ.
 - `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
   fails with `Job cancelled` before `cancel()` resolves, as natively.
 - `reload()`, including `initial_prompt`. Only a change to a context key
@@ -112,7 +122,7 @@ Supported, with the same behaviour as native:
 | ---------------------------------------- | ------------------------------------------- |
 | Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
 | `runStreaming()` and streaming sessions  | Rejected                                    |
-| Voice activity detection (VAD)           | Rejected at load                            |
 | `n_threads` above 1                      | Runs with 1 thread                          |
 | `NaN` or `Infinity` config values        | Rejected at load as an invalid type         |
+| An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |
 | Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |
