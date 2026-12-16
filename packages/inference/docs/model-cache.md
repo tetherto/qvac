@@ -40,6 +40,9 @@ is its own:
 <home>/.qvac/apps/<app>/run/<n>/    per running process: registry and Hyperdrive stores
 ```
 
+- **Home.** `<home>` is the folder the host passes to `initialize({ homeDir })`.
+  The Node and Electron SDK passes the config's `homeDirectory`, then
+  `QVAC_HOME_DIR`, then `SNAP_USER_COMMON`, then the user's home folder.
 - **App name.** `appName` in the config names the app. The SDK defaults it to
   the package name on Node and Electron, the entry script on Python and the jar
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which

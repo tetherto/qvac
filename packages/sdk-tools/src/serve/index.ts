@@ -5,7 +5,7 @@ import closeWithGrace from 'close-with-grace'
 import { createLogger } from '@/logger'
 import type { Logger } from '@/logger'
 import { findConfigFile, loadConfig } from '@/config'
-import { workerAppName } from '@/serve/lib/worker-app-name'
+import { workerAppName, workerHomeDirectory } from '@/serve/lib/worker-app-name'
 import { parseServeConfig, unknownServeKeys } from '@/serve/core/config'
 import { resolveServeApiKey } from '@/serve/core/api-key'
 import {
@@ -85,9 +85,12 @@ async function buildServerParts(
   const configPath = findConfigFile(options.projectRoot, options.config)
   const rawConfig = configPath ? ((await loadConfig(configPath)) as Record<string, unknown>) : {}
   const typedConfig = rawConfig as Parameters<typeof parseServeConfig>[0]
-  // The SDK worker takes its config's appName first; the KV cache sweeper follows it.
+  // The SDK worker takes its config's appName and homeDirectory first; the KV
+  // cache sweeper and the default vector store folder follow them.
   const appName = await workerAppName(rawConfig)
   if (appName !== undefined) process.env['QVAC_APP_NAME'] = appName
+  const homeDirectory = await workerHomeDirectory(rawConfig)
+  if (homeDirectory !== undefined) process.env['QVAC_HOME_DIR'] = homeDirectory
   // Every registered extension validates its own `serve.<name>` block, whether
   // or not it is mounted.
   const serveConfig = parseServeConfig(typedConfig, options, EXTENSIONS)
