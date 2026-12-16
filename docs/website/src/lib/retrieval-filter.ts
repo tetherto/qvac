@@ -44,9 +44,7 @@ import {
   documentedSoftwareOfKind,
   getCurrentLine,
   getVersionForPath,
-  isCurrentLineFolder,
   isPreviewLine,
-  versionOfFolder,
 } from '@/lib/versions';
 
 /** The clauses of the filter, in the MongoDB-style shape Inkeep matches on. */
@@ -94,7 +92,7 @@ export function allowedLines(pathname: string): AllowedLine[] {
     if (!collection) return [];
 
     const current = getCurrentLine(software);
-    const currentVersion = current ? versionOfFolder(current.folder) : null;
+    const currentVersion = current ? current.version : null;
     const line =
       collection === readersCollection && readersVersion
         ? readersVersion
@@ -136,6 +134,6 @@ export function lineLabelOf(url: string): string | null {
   const path = url.replace(/^https?:\/\/[^/]+/, '').replace(/\/+$/, '');
   const versioned = getVersionForPath(path);
   if (!versioned || versioned.software.kind !== 'product') return null;
-  if (isCurrentLineFolder(versioned.version.folder)) return null;
+  if (versioned.version.current) return null;
   return versioned.version.version;
 }

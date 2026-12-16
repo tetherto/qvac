@@ -4,12 +4,19 @@ name: Docs Website PR Checks
 # the site itself, a package's documentation root, and the examples pages
 # import.
 #
-# A pull request into main builds main's site with every unreleased line
-# materialized as `preview` (`--include-dev`), so the package documentation it
-# changes renders. A pull request into a release branch corrects a released
-# line: main's site builds with that line overridden by the pull request's
-# checkout (`--override`, scripts/release-preview-flags.ts), so the
-# correction renders where it will be published once its pin moves.
+# A pull request into main builds the shell with every unreleased line as
+# `preview` (`npm run build`), so the package documentation it changes
+# renders; no published line is built, since each is an object. A pull
+# request into a release branch corrects a released line: main's site builds
+# that line's object with the line overridden by the pull request's checkout
+# (`--override`, scripts/release-preview-flags.ts), as the pin workflow will
+# once the pin moves, with the same checks.
+#
+# A published line is built with main's site code whenever its pin moves, and
+# on a new minor the line pushed down from current is rebuilt too. So a pull
+# request into main that changes the site's code also builds each collection's
+# current line from its pin, without uploading it: a change the published
+# content cannot render fails here rather than on the next pin run.
 
 on:
   pull_request:
@@ -104,9 +111,21 @@ jobs:
           echo "flags=$flags" >> "$GITHUB_OUTPUT"
 
       - name: Build and validate
+        shell: bash
         env:
           DOCS_MATERIALIZE_FLAGS: ${{ steps.flags.outputs.flags }}
-        run: bun run build
+          RELEASE: ${{ steps.target.outputs.release }}
+        run: |
+          set -euo pipefail
+          lines=$(grep -oE '[a-z0-9/-]+@v[0-9]+\.[0-9]+' <<< "$DOCS_MATERIALIZE_FLAGS" || true)
+          if [ "$RELEASE" != "true" ] || [ -z "$lines" ]; then
+            bun run build
+            exit 0
+          fi
+          # The corrected lines' objects, each from the pull request's checkout.
+          for line in $lines; do
+            bun run scripts/build.ts object "$line"
+          done
 
       - name: Run docs tests
         run: bun run vitest run --exclude '**/tsdoc-completeness*'
@@ -124,50 +143,58 @@ jobs:
           SDK_PATH: ${{ github.workspace }}/packages/sdk
         run: bun run vitest run tests/tsdoc-completeness.test.ts
 
-  in-place-lines:
-    # Lines published before their software moved its documentation into its
-    # package are still held in place under content/docs/<collection>/. Each
-    # is a released version: correcting it is legitimate, documenting a new
-    # feature there is not. Only a human can tell the two apart, so this
-    # warns and never fails. The job goes once no versions file holds a line
-    # in place.
-    name: Lines held in place
+  current-lines:
+    name: Plan the current lines' builds
+    if: github.base_ref == 'main'
     runs-on: ubuntu-latest
+    outputs:
+      lines: ${{ steps.plan.outputs.lines }}
     steps:
+      # Two commits: the pull request's merge commit and main, its first parent.
       - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          # The diff needs both ends; the default depth of 1 has neither.
-          fetch-depth: 0
+          fetch-depth: 2
 
-      - name: Report edits to lines held in place
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        working-directory: .
+      - name: List the current lines when the site's code changes
+        id: plan
+        shell: bash
         run: |
           set -euo pipefail
-
-          if [ -z "${HEAD_SHA:-}" ]; then
-            echo "Not a pull request; nothing to report."
+          # The site's code: everything under docs/website but its content,
+          # pins, plans and prose, plus this workflow.
+          code=$(git diff --name-only HEAD^1 HEAD -- . ../../.github/workflows/docs-website-pr-checks.yml \
+            | grep -vE '^docs/website/(content|versions|openspec)/|^docs/website/[^/]+\.md$' || true)
+          if [ -z "$code" ]; then
+            echo "::notice::No site code changed, so no published line is built."
+            echo "lines=[]" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          lines=$(jq -cn '[inputs | select(.lines | length > 0) | "\(.path | ltrimstr("/"))@\(.lines[0].version)"]' versions/*.json)
+          echo "lines=$lines" >> "$GITHUB_OUTPUT"
 
-          # The folders of every line still held in place, from the versions files.
-          mapfile -t paths < <(jq -r '
-            . as $file | .lines[] | select(.inPlace == true)
-            | "docs/website/content/docs\($file.path)/"' docs/website/versions/*.json | sort -u)
-          if [ "${#paths[@]}" -eq 0 ]; then
-            echo "No line is held in place."
-            exit 0
-          fi
+  current-line:
+    name: Build ${{ matrix.line }}
+    needs: current-lines
+    if: needs.current-lines.outputs.lines != '' && needs.current-lines.outputs.lines != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ${{ fromJSON(needs.current-lines.outputs.lines) }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
 
-          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          changed=$(git diff --name-only "$base" "$HEAD_SHA" -- "${paths[@]}" || true)
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          # Keep in sync with the build job and the `bun` devDep in docs/website/package.json.
+          bun-version: 1.3.11
 
-          if [ -z "$changed" ]; then
-            echo "This PR edits no line held in place."
-            exit 0
-          fi
+      - name: Install dependencies
+        run: bun install
 
-          echo "::warning::This PR edits documentation lines held in place, which are released versions. Correcting a release's pages is legitimate; documenting a new feature is not — that belongs in packages/<package>/docs/users/. If the correction also applies to the coming version, apply it there too."
-          printf '%s\n' "$changed"
+      # The line's pinned content with this pull request's site code. Nothing
+      # is uploaded: the object is only built and checked.
+      - name: Build the line's object
+        env:
+          LINE: ${{ matrix.line }}
+        run: bun run scripts/build.ts object "$LINE"

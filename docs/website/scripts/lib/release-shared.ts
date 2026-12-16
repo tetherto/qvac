@@ -84,8 +84,8 @@ export function referenceDirFor(
     throw new Error(
       `Refusing to write ${line} pages into the development line of /sdk.\n` +
         `  ${current.version} is the line last cut, so ${line} has shipped. A ` +
-        `cut line is what the site serves and is never regenerated. Edit\n` +
-        `  content/docs/sdk/${current.folder}/ directly to correct it.\n`,
+        `published line is served from its object and is never regenerated here.\n` +
+        `  Correct it with a docs-only pull request into its release branch, which republishes it.\n`,
     );
   }
 

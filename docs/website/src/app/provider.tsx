@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { currentBuildScope, leavesBuild } from "@/lib/build-scope";
 
 const SearchDialog = dynamic(() => import("@/components/inkeep-search")); // lazy load
 
@@ -16,7 +17,7 @@ function normalize(path: string): string {
 /**
  * Site-wide override for Fumadocs's `components.Link`.
  *
- * Two behaviours bundled here:
+ * Three behaviours bundled here:
  *
  * 1. Force every link to use Next's default `prefetch="auto"` by stripping
  *    any incoming `prefetch` prop before forwarding to `<NextLink>`. Fumadocs
@@ -33,15 +34,27 @@ function normalize(path: string): string {
  *    statically-emitted `__next._tree.txt` / `__next._head.txt` /
  *    `__next.<segment>.txt` payloads on hover/visible.
  *
- * 2. Suppress same-page soft navigation. Without this, clicking a sidebar
+ * 2. Render a link that leaves this build as a plain anchor (see
+ *    `src/lib/build-scope.ts`): every published line is its own build.
+ *
+ * 3. Suppress same-page soft navigation. Without this, clicking a sidebar
  *    folder whose index URL matches the current page triggers a Next.js
  *    soft navigation that refreshes the page and resets sidebar toggle state
  *    instead of simply collapsing the folder (#1220). Hash/query hrefs
  *    don't match the bare pathname, so scroll-to-anchor and parameterized
  *    links still work normally.
  */
+const BUILD_SCOPE = currentBuildScope();
+
 function DocsLink({ prefetch: _prefetch, href, onClick, ...props }: DocsLinkProps) {
   const pathname = usePathname();
+
+  // A link into another build — another line, the shell, an alias — is a
+  // document load by nature. A plain anchor makes it one on purpose, instead
+  // of a client-side navigation that fails on the other build and falls back.
+  if (href && leavesBuild(href, BUILD_SCOPE)) {
+    return <a href={href} onClick={onClick} {...props} />;
+  }
 
   function handleClick(e: React.MouseEvent<HTMLAnchorElement>) {
     onClick?.(e);

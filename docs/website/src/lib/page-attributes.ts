@@ -16,7 +16,6 @@
 import { collectionTabs } from '@/lib/custom-tree';
 import {
   getVersionForPath,
-  isCurrentLineFolder,
   isVersionedCollectionPath,
 } from '@/lib/versions';
 
@@ -55,7 +54,7 @@ export function pageAttributes(url: string): PageAttributes {
   if (versioned && versioned.software.kind === 'product') {
     attributes.package = versioned.software.package;
     attributes.line = versioned.version.version;
-    attributes.currentLine = isCurrentLineFolder(versioned.version.folder);
+    attributes.currentLine = versioned.version.current;
   }
 
   return attributes;

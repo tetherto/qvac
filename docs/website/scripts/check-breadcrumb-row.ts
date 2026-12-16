@@ -39,6 +39,8 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { cutLineFolders } from './lib/sample-lines.js';
+import { DOCUMENTED_SOFTWARE } from '../src/lib/versions.js';
+import { readBuildTarget } from '../src/lib/build-target.js';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -106,17 +108,26 @@ interface Label {
 const [SDK_LINE, SDK_OLDER_LINE] = cutLineFolders('/sdk', 2);
 const [CLI_LINE] = cutLineFolders('/cli');
 
+/** The current line of a collection, which is served under its version like any other. */
+function currentLineOf(collection: string): string {
+  const current = DOCUMENTED_SOFTWARE.find((entry) => entry.path === collection)?.versions.find((line) => line.current);
+  if (!current) throw new Error(`${collection} has no current line`);
+  return current.version;
+}
+const SDK_CURRENT = currentLineOf('/sdk');
+const CLI_CURRENT = currentLineOf('/cli');
+
 /**
  * Pages whose trail must lead to a named collection index, at several depths,
  * including a page of each cut documentation line — the line is what the
  * collection entry has to get right.
  */
 const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
-  { page: 'sdk/configuration', leadsTo: '/sdk/', depth: 2 },
-  { page: 'sdk/configuration/plugins', leadsTo: '/sdk/', depth: 3 },
+  { page: `sdk/${SDK_CURRENT}/configuration`, leadsTo: `/sdk/${SDK_CURRENT}`, depth: 2 },
+  { page: `sdk/${SDK_CURRENT}/configuration/plugins`, leadsTo: `/sdk/${SDK_CURRENT}`, depth: 3 },
   {
-    page: 'sdk/configuration/plugins/write-custom-plugin',
-    leadsTo: '/sdk/',
+    page: `sdk/${SDK_CURRENT}/configuration/plugins/write-custom-plugin`,
+    leadsTo: `/sdk/${SDK_CURRENT}`,
     depth: 4,
   },
   {
@@ -129,7 +140,7 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
     leadsTo: `/sdk/${SDK_OLDER_LINE}`,
     depth: 3,
   },
-  { page: 'cli/http-server', leadsTo: '/cli/', depth: 2 },
+  { page: `cli/${CLI_CURRENT}/http-server`, leadsTo: `/cli/${CLI_CURRENT}`, depth: 2 },
   { page: `cli/${CLI_LINE}/http-server`, leadsTo: `/cli/${CLI_LINE}`, depth: 2 },
   { page: 'ecosystem/addons/llm-llamacpp', leadsTo: '/ecosystem/', depth: 3 },
   { page: 'resources/tutorials/electron', leadsTo: '/resources/', depth: 2 },
@@ -141,8 +152,8 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
  * index of a root of its own — once a package is published.
  */
 const TRAILLESS = [
-  'sdk',
-  'cli',
+  `sdk/${SDK_CURRENT}`,
+  `cli/${CLI_CURRENT}`,
   'ecosystem',
   'resources',
   `sdk/${SDK_LINE}`,
@@ -235,6 +246,7 @@ async function builtPages(dir: string, prefix = ''): Promise<string[]> {
 
 async function main(): Promise<void> {
   const problems: string[] = [];
+  let skipped = 0;
 
   const read = async (page: string): Promise<string | null> => {
     try {
@@ -247,8 +259,10 @@ async function main(): Promise<void> {
   // The trail, at the depths and on the pages whose shape it must have.
   for (const { page, leadsTo, depth } of EXPECTED_TRAILS) {
     const html = await read(page);
+    // A build holds only part of the site: a page it did not emit is
+    // another build's to check.
     if (html === null) {
-      problems.push(`${page}: not in the build`);
+      skipped += 1;
       continue;
     }
 
@@ -291,8 +305,10 @@ async function main(): Promise<void> {
 
   for (const page of TRAILLESS) {
     const html = await read(page);
+    // A build holds only part of the site: a page it did not emit is
+    // another build's to check.
     if (html === null) {
-      problems.push(`${page}: not in the build`);
+      skipped += 1;
       continue;
     }
     const trail = readTrail(html);
@@ -398,7 +414,12 @@ async function main(): Promise<void> {
     problems.push(`${complaint} — on ${count} page(s)`);
   }
 
-  if (labelled === 0 || unlabelled === 0) {
+  // A shell holds no labelled page and an object no unlabelled one, so only
+  // a build of every line can exercise both sides; each build must exercise
+  // at least one.
+  const target = readBuildTarget();
+  const required = target.kind === 'all' ? labelled === 0 || unlabelled === 0 : labelled + unlabelled === 0;
+  if (required) {
     problems.push(
       `the sweep found ${labelled} labelled and ${unlabelled} unlabelled pages; both sides must be exercised`,
     );
@@ -412,7 +433,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `Breadcrumb row check passed: ${EXPECTED_TRAILS.length} trails lead to their own line and end unlinked, ${TRAILLESS.length} indexes carry none, ${labelled} pages labelled as their metadata declares and ${unlabelled} correctly bare`,
+    `Breadcrumb row check passed: ${EXPECTED_TRAILS.length + TRAILLESS.length - skipped} sampled pages checked (${skipped} held by other builds), ${labelled} pages labelled as their metadata declares and ${unlabelled} correctly bare`,
   );
 }
 

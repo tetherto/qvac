@@ -20,11 +20,10 @@ describe('the For AI menu', () => {
   const byText = (text: string): ForAiEntry | undefined =>
     FOR_AI_ENTRIES.find((entry) => entry.text === text);
 
-  it('offers the four entry points, in order', () => {
+  it('offers the three entry points, in order', () => {
     expect(FOR_AI_ENTRIES.map((entry) => entry.text)).toEqual([
       'Connect the MCP server',
       'Open /llms.txt',
-      'Open /llms-full.txt',
       'Use QVAC docs with AI agents',
     ]);
   });
@@ -41,12 +40,12 @@ describe('the For AI menu', () => {
     expect(new URL(MCP_SERVER_URL).protocol).toBe('https:');
   });
 
-  it('offers the site-wide artifacts, not a collection or line copy of them', () => {
+  it('offers the root index and no corpus', () => {
     // A menu naming one line's corpus would lengthen with every line cut, and
-    // would be guessing at the release the reader means. The root artifacts
-    // resolve downward, which is the whole point of the cascade.
+    // would be guessing at the release the reader means. The root index
+    // resolves downward to every corpus, which is the whole point of the cascade.
     expect(byText('Open /llms.txt')?.url).toBe('/llms.txt');
-    expect(byText('Open /llms-full.txt')?.url).toBe('/llms-full.txt');
+    expect(FOR_AI_ENTRIES.some((entry) => entry.url?.includes('llms-full'))).toBe(false);
   });
 
   it('points at the page through the constant every artifact cites', () => {
@@ -63,6 +62,6 @@ describe('the For AI menu', () => {
     }
     expect(
       FOR_AI_ENTRIES.filter((entry) => entry.url !== undefined),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
   });
 });

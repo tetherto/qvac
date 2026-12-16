@@ -6,6 +6,12 @@ afterEach(() => {
 });
 
 describe('allowDocsIndexingAtBuildTime', () => {
+  it('is true for an object build, whatever the site, since every site serves the same object', () => {
+    vi.stubEnv('DOCS_ALLOW_INDEXING', '');
+    vi.stubEnv('DOCS_BUILD_TARGET', 'object');
+    expect(allowDocsIndexingAtBuildTime()).toBe(true);
+  });
+
   it('is false when no relevant env is set', () => {
     vi.stubEnv('DOCS_ALLOW_INDEXING', '');
     expect(allowDocsIndexingAtBuildTime()).toBe(false);

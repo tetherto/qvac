@@ -49,25 +49,6 @@ A documentation line SHALL be represented by exactly one folder directly under i
 - **WHEN** a versioned collection folder is enumerated
 - **THEN** every `.mdx` file under it sits inside a line folder
 
-### Requirement: The current line is a folder group and the others are version folders
-
-The current line's folder SHALL be named as a Fumadocs folder group, `(v<major>.<minor>)`, so it is excluded from the slug and its pages keep the collection's version-less paths. Every other line's folder MUST be named `v<major>.<minor>`, without parentheses, so its pages carry the version segment. Exactly one folder group MUST exist per versioned collection, and it MUST be what identifies the current line.
-
-#### Scenario: The current line is served at version-less paths
-
-- **WHEN** the SDK's current line is `v0.19` and its folder is `(v0.19)`
-- **THEN** `content/docs/sdk/(v0.19)/js-ts-sdk.mdx` resolves at `/sdk/js-ts-sdk/`
-
-#### Scenario: An older line carries its version segment
-
-- **WHEN** the SDK also publishes `v0.18`
-- **THEN** `content/docs/sdk/v0.18/js-ts-sdk.mdx` resolves at `/sdk/v0.18/js-ts-sdk/`
-
-#### Scenario: Exactly one current line per collection
-
-- **WHEN** a versioned collection contains zero or more than one folder group
-- **THEN** the line structure check fails and names the collection
-
 ### Requirement: A version manifest declares every documented software and its lines
 
 The site SHALL carry one manifest declaring every piece of software it documents at more than one version — the versioned collections and the inventory packages alike — naming for each the package it is, where it is documented, and the versions published. An entry SHALL record its version and the folder that holds it, and nothing else: whether a versioned collection's line is current MUST be read from the folder it names, never stated separately. An inventory package declares no current version, because every one of its versions is addressed explicitly. The manifest SHALL be the single source every version-shaped surface reads.
@@ -120,34 +101,27 @@ Publishing a line SHALL require both a line folder and a manifest entry naming i
 
 ### Requirement: The newest published line is the version last released
 
-The folder group SHALL be the version most recently released, and the version being written SHALL live in a development line that the site does not publish. A reader is therefore never served a line for a version that does not exist, and a reader following a version-less path always reaches the newest released documentation.
+The latest line SHALL be the version most recently released, and the version being written SHALL live in a development line that the site does not publish. A reader is therefore never served a line for a version that does not exist, and a reader following a version-less or `latest` path always reaches the newest released documentation. Which line is the latest SHALL be declared by the versions file, not by the name of a folder.
 
-The development line SHALL be published by the cut at the release cutoff, which copies it into the collection as the new folder group and leaves it in place as the next version's. The development line itself is never moved, renamed, or reclassified, so the path a change writes to it is the same before and after a cutoff. The outgoing folder group is renamed by the cut, so a change written into the group across a cutoff is not placed by the merge alone — see "A cutoff reads the work in flight, and the checks flag what it strands" in the documentation release workflow.
-
-#### Scenario: The group is the version last released
+#### Scenario: The latest line is the version last released
 
 - **WHEN** `@qvac/sdk` `0.18` is the most recent release
-- **THEN** the folder group is `(v0.18)` and the version-less paths serve it
+- **THEN** the versions file declares `v0.18` as the latest line, and the version-less paths redirect into it
 
 #### Scenario: The coming release's edits land outside the site
 
 - **WHEN** a page is written for the version being prepared
 - **THEN** it is written in the development line, which no URL resolves to
 
-#### Scenario: The cutoff publishes the development line
-
-- **WHEN** `0.19` reaches its release cutoff
-- **THEN** `(v0.18)` becomes `v0.18`, a copy of the development line becomes `(v0.19)`, and the development line stays in place
-
-#### Scenario: The current line is the highest number
+#### Scenario: The latest line is the highest number
 
 - **WHEN** a versioned collection's lines are enumerated
-- **THEN** the folder group is the highest-numbered line
+- **THEN** the latest line is the highest-numbered one
 
-#### Scenario: A collection whose package is not released is not cut
+#### Scenario: A collection whose package is not released is not changed
 
 - **WHEN** a release moves no version of a tracked package
-- **THEN** that collection keeps the lines it has, and its group stays the version it already documents
+- **THEN** that collection keeps the lines it has, and its latest line stays the version it already documents
 
 ### Requirement: Documentation lines do not carry patch versions
 
