@@ -167,7 +167,7 @@ Supported:
 - Speculative decoding with draft and accepted token counts in runtime stats
   when the model uses a speculative decoder
 - `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
-- `calcTokens` while the engine is idle
+- `calcTokens` for raw text or chat history and tool definitions while the engine is idle
 - `top_logprobs` events and `continue_final_message`
 - `finetune()`, including progress events, pausing to a checkpoint and resuming
   from it, cancellation, and final adapter output persisted in OPFS. Operations

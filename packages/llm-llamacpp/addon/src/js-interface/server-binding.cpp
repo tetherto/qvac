@@ -41,7 +41,7 @@ js_value_t* parseJson(js_env_t* env, const std::string& value) {
 }
 
 void check(int status, const char* error) {
-  if (status == -2)
+  if (status == -2 || status == QVAC_FABRIC_SERVER_GENERATION_PARAMS_INVALID)
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument, error);
   if (status != 0)

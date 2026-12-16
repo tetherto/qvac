@@ -208,6 +208,8 @@ qvac_web_submit(int handle, int job, int batch, const char* data) {
         sizeof(error));
     if (status == 0)
       return 0;
+    if (status == QVAC_FABRIC_SERVER_GENERATION_PARAMS_INVALID)
+      return fail(error, "[ General :: InvalidArgument ]");
     return fail(
         error,
         batch && status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
@@ -249,21 +251,23 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_destroy(int handle) {
   return 0;
 }
 
-EMSCRIPTEN_KEEPALIVE int qvac_web_calc_tokens(int handle, const char* input) {
-  return guarded([&] {
+EMSCRIPTEN_KEEPALIVE double qvac_web_calc_tokens(int handle, const char* input) {
+  try {
     const std::string_view payload(input);
     int64_t count = 0;
     char error[2048]{};
-    return qvac_fabric_server_count_tokens(
-               server(handle),
-               payload.data(),
-               payload.size(),
-               &count,
-               error,
-               sizeof(error)) == 0
-               ? static_cast<int>(count)
-               : fail(error);
-  });
+    const int status = qvac_fabric_server_count_tokens(
+        server(handle), payload.data(), payload.size(), &count, error,
+        sizeof(error));
+    if (status == 0)
+      return static_cast<double>(count);
+    const std::string message = "calcTokens: " + std::string(error);
+    return fail(
+        message.c_str(),
+        status == -2 ? "[ LLM :: InvalidArgument ]" : "INTERNAL_ERROR");
+  } catch (const std::exception& error) {
+    return fail(error.what(), "INTERNAL_ERROR");
+  }
 }
 
 EMSCRIPTEN_KEEPALIVE int qvac_web_validate(int, const char*, int) {
