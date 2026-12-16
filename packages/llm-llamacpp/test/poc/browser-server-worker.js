@@ -653,7 +653,166 @@ async function runBatchSuite(device, vision) {
   }
 }
 
-async function run({ device, batch, largeHeap, nvidia, vision, engineUrl, cachePhase }) {
+async function runFitChecks(device, suite, budgetMib, vision) {
+  const modelPath = '/browser-poc.gguf'
+  const gpu = { device: 'gpu' }
+  const fitOff = { ...gpu, fit: 'off' }
+  if (suite === 'assess') {
+    const root = await navigator.storage.getDirectory()
+    const corrupt = await (
+      await root.getFileHandle('not-gguf.bin', { create: true })
+    ).createWritable()
+    await corrupt.write(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))
+    await corrupt.close()
+    const assess = (options = {}) => Llm.assessFit({ modelPath, config: gpu, ...options })
+    const expect = async (reason, options) => {
+      const result = await assess(options)
+      assert(
+        result.status === 'unknown' && result.reason === reason,
+        `Expected ${reason}, got ${JSON.stringify(result)}`
+      )
+      assert(
+        result.devices.length === 0 && Object.keys(result.stats).length === 0,
+        'An unknown fit included placement data'
+      )
+      return result
+    }
+    const rejected = async (options, matcher, type) => {
+      const error = await rejection(() => assess(options))
+      assert(matcher.test(error.message), `Unexpected assessFit error: ${error.message}`)
+      if (type) assert(error.name === type, `Expected ${type}, got ${error.name}`)
+      return error
+    }
+    const result = {
+      omitted: await expect('measurement-failed'),
+      nullBudget: await expect('measurement-failed', { minCtxSize: null, marginBytes: null }),
+      zeroBudget: await expect('measurement-failed', { minCtxSize: 0, marginBytes: 0 }),
+      enabled: await expect('measurement-failed', { minCtxSize: 8192, marginBytes: 1024 ** 2 }),
+      disabled: await expect('fit-disabled', { config: fitOff }),
+      loraPriority: await expect('lora-adapter', {
+        config: { ...fitOff, lora: '/not-downloaded.gguf' },
+        minCtxSize: NaN,
+        marginBytes: -1
+      }),
+      cpuPriority: await expect('cpu-load', {
+        modelPath: '/not-gguf.bin',
+        config: { device: 'cpu', 'ctx-size': 'invalid' },
+        marginBytes: NaN
+      }),
+      cpuShape: await rejected(
+        { config: { device: 'cpu' }, marginBytes: '1' },
+        /must be a number/,
+        'TypeError'
+      ),
+      malformed: await rejected({ modelPath: '/not-gguf.bin', config: fitOff }, /GGUF metadata/),
+      serverOption: await rejected({ config: { ...gpu, port: '8080' } }, /invalid argument: --port/)
+    }
+    if (vision) {
+      await stageModel('/projector.gguf', 'fit-projector.gguf')
+      result.projectorOption = await rejected(
+        { config: { ...gpu, mmproj: '/fit-projector.gguf' } },
+        /invalid argument: --mmproj/
+      )
+    }
+    result.invalid = {}
+    for (const key of ['minCtxSize', 'marginBytes']) {
+      for (const budget of [-1, NaN, Infinity, -Infinity]) {
+        result.invalid[`${key}:${budget}`] = await rejected(
+          { config: fitOff, [key]: budget },
+          new RegExp(`${key} must be a non-negative`)
+        )
+      }
+    }
+    return result
+  }
+
+  const common = {
+    device,
+    parallel: '1',
+    threads: '1',
+    'batch-size': '32',
+    'ubatch-size': '32',
+    verbosity: '2',
+    'log-verbosity': '4'
+  }
+  async function place(options) {
+    const messages = []
+    binding.setLogger((_priority, line) => messages.push(line))
+    const model = new Llm({
+      files: { model: [modelPath] },
+      config: { ...common, ...options },
+      opts: { stats: true }
+    })
+    try {
+      await model.load()
+      const generated = verify(await (await start(model, 8)).done, 8, device)
+      const logs = messages.join('\n')
+      const projection =
+        /projected to use\s+(\d+) MiB of device memory vs\.\s+(\d+) MiB of free device memory/.exec(
+          logs
+        )
+      const fitted = /fit completed in .*?n_gpu_layers\s*=\s*(-?\d+), n_ctx\s*=\s*(\d+)/.exec(logs)
+      const finalContext = [...logs.matchAll(/llama_context:\s+n_ctx\s*=\s*(\d+)/g)].at(-1)
+      const offloaded = [...logs.matchAll(/offloaded\s+(\d+)\/(\d+) layers to GPU/g)].at(-1)
+      assert(
+        projection && fitted && finalContext && offloaded,
+        `Missing fit or loaded context/placement logs: ${logs.slice(-1800)}`
+      )
+      return {
+        projectedMiB: Number(projection[1]),
+        freeMiB: Number(projection[2]),
+        fittedLayers: Number(fitted[1]),
+        fittedContext: Number(fitted[2]),
+        context: Number(finalContext[1]),
+        layers: Number(offloaded[1]),
+        totalLayers: Number(offloaded[2]),
+        generated
+      }
+    } finally {
+      await model.unload()
+    }
+  }
+  const calibration = await place({ 'ctx-size': '4096', 'gpu-layers': '999', 'fit-target': '0' })
+  assert(
+    calibration.freeMiB > budgetMib && calibration.projectedMiB > budgetMib,
+    `A ${budgetMib} MiB budget does not constrain this model's ${calibration.projectedMiB} MiB projection`
+  )
+  const reserveMiB = calibration.freeMiB - budgetMib
+  const cases = [
+    ['default-floor', { 'ctx-size': '0' }, 4096],
+    ['ctx-first', { 'ctx-size': '0', 'fit-ctx': '8192' }, 8192],
+    ['floor-first', { 'fit-ctx': '8192', 'ctx-size': '0' }, 8192],
+    ['pinned-context', { 'ctx-size': '6144', 'fit-ctx': '8192' }, 6144]
+  ]
+  const loads = {}
+  for (const [name, options, expected] of cases) {
+    const loaded = await place({ 'fit-target': String(reserveMiB), ...options })
+    assert(
+      loaded.fittedContext === expected && loaded.context === expected,
+      `${name}: expected ${expected}, fitted ${loaded.fittedContext} and loaded ${loaded.context}`
+    )
+    assert(
+      loaded.layers === loaded.fittedLayers &&
+        loaded.layers > 0 &&
+        loaded.layers < loaded.totalLayers,
+      `${name}: expected an actually loaded partial offload, fitted ${loaded.fittedLayers} and loaded ${loaded.layers}/${loaded.totalLayers}`
+    )
+    loads[name] = loaded
+  }
+  return { budgetMib, reserveMiB, calibration, loads }
+}
+
+async function run({
+  device,
+  batch,
+  largeHeap,
+  nvidia,
+  vision,
+  engineUrl,
+  cachePhase,
+  fitSuite,
+  fitBudgetMib
+}) {
   const getHeap = observeWasmMemory()
   const getGpu = device === 'gpu' ? observeGpuDevice() : () => undefined
   const { default: createEngine } = await import(engineUrl)
@@ -669,6 +828,12 @@ async function run({ device, batch, largeHeap, nvidia, vision, engineUrl, cacheP
     return { ...cache, adapter }
   }
   await stageModel('/model.gguf', 'browser-poc.gguf')
+  if (fitSuite) {
+    const fit = await runFitChecks(device, fitSuite, fitBudgetMib, vision)
+    const adapter = getGpu()
+    verifyGpu(adapter, nvidia)
+    return { fit, adapter }
+  }
   if (batch) {
     const batches = await runBatchSuite(device, vision)
     const adapter = getGpu()

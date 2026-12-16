@@ -17,6 +17,8 @@ const { positionals, values } = parseArgs({
     projector: { type: 'string' },
     'build-worker': { type: 'string' },
     worker: { type: 'string' },
+    fit: { type: 'string' },
+    'fit-budget-mib': { type: 'string', default: '840' },
     'image-cache': { type: 'boolean', default: false },
     'read-engine': { type: 'string' },
     'read-worker': { type: 'string' }
@@ -29,6 +31,8 @@ const largeHeap = values['large-heap']
 const nvidia = values['nvidia-f16']
 const adapterLuid = values['adapter-luid']
 const projector = values.projector
+const fitSuite = values.fit
+const fitBudgetMib = Number(values['fit-budget-mib'])
 const imageCache = values['image-cache']
 
 async function bundleWorker() {
@@ -69,13 +73,21 @@ if (
   (largeHeap && (variant !== 'memory64' || device !== 'cpu' || projector || batch)) ||
   (imageCache && (!projector || batch || largeHeap)) ||
   (!imageCache && (values['read-engine'] || values['read-worker'])) ||
+  (fitSuite &&
+    (!['assess', 'load'].includes(fitSuite) ||
+      device !== 'gpu' ||
+      batch ||
+      imageCache ||
+      largeHeap)) ||
+  (fitSuite === 'load' &&
+    (!Number.isSafeInteger(fitBudgetMib) || fitBudgetMib <= 0 || projector)) ||
   (nvidia && device !== 'gpu') ||
   (adapterLuid && (!nvidia || process.platform !== 'win32' || !/^-?\d+,\d+$/.test(adapterLuid)))
 ) {
   throw new Error(
     'Usage: node test/poc/browser-server.mjs WASM_PREBUILDS MODEL_GGUF [cpu|gpu] ' +
       '[--variant wasm32|memory64] [--large-heap] [--nvidia-f16] [--adapter-luid HIGH,LOW] ' +
-      '[--projector GGUF] [--batch] [--worker BUNDLE] ' +
+      '[--projector GGUF] [--batch] [--worker BUNDLE] [--fit assess|load] [--fit-budget-mib MIB] ' +
       '[--image-cache [--read-engine WASM_PREBUILDS] [--read-worker BUNDLE]]'
   )
 }
@@ -178,6 +190,8 @@ try {
       nvidia,
       vision: !!projector,
       imageCache,
+      fitSuite,
+      fitBudgetMib,
       engineUrl: `/engine/${basename}.mjs`,
       readEngineUrl: `/engine-read/${basename}.mjs`
     }
