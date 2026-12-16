@@ -16,24 +16,52 @@ extension Runner {
             .incomplete("an iOS runtime refuses session tokens: only the app that owns it can reach it")
         #endif
     }
+
+    /// A caller is connected when the owner's runtime ends. Its watch and its next call report the
+    /// loss. The owner then starts a replacement, which refuses a descriptor of the first runtime
+    /// and accepts one minted on itself, from the same caller process. The claims are those of
+    /// `runtimeReplaced` in runners/js/shared/executors/shared-runtime-executor.ts.
+    func sharedRuntimeReplaced(_ params: Value) async throws -> StepResult {
+        #if os(macOS)
+            try await sharedRuntimeReplacedProcess()
+        #else
+            .incomplete("an iOS runtime refuses session tokens: only the app that owns it can reach it")
+        #endif
+    }
 }
 
 /// What a caller reports for one step: a value, or the error the SDK threw.
 struct CallerReply: CustomStringConvertible, Sendable {
     /// `kind` is the contract name of a `QvacError`, such as `CAPABILITY_NOT_GRANTED`, or the
-    /// Swift type of any other error; `required` is the permission that error names.
+    /// Swift type of any other error; `required` is the permission that error names and `reason`
+    /// why a session ended.
     struct Failure: Sendable {
         let kind: String
         let message: String
         let required: String?
+        var reason: String?
     }
 
     var value: String?
     var error: Failure?
+    /// The runtime a `connected`, `watching` or `stopped` event names.
+    var runtimeId: String?
+    /// Why the runtime of a `stopped` event stopped, and whether another start can succeed.
+    var reason: String?
+    var recoverable: Bool?
 
-    init(value: String) { self.value = value }
+    init(value: String, runtimeId: String? = nil) {
+        self.value = value
+        self.runtimeId = runtimeId
+    }
 
     init(_ error: Error) {
+        if let closed = error as? QvacSessionClosedError {
+            self.error = Failure(
+                kind: String(describing: QvacSessionClosedError.self), message: closed.description, required: nil,
+                reason: closed.reason)
+            return
+        }
         guard let error = error as? QvacError else {
             self.error = Failure(kind: String(describing: type(of: error)), message: "\(error)", required: nil)
             return
@@ -45,18 +73,27 @@ struct CallerReply: CustomStringConvertible, Sendable {
 
     init(event: Value) {
         value = event["value"].string
+        runtimeId = event["runtimeId"].string
+        reason = event["reason"].string
+        recoverable = event["recoverable"].bool
         let error = event["error"]
         if let kind = error["kind"].string {
-            self.error = Failure(kind: kind, message: jsString(error["message"]), required: error["required"].string)
+            self.error = Failure(
+                kind: kind, message: jsString(error["message"]), required: error["required"].string,
+                reason: error["reason"].string)
         }
     }
 
     func event(_ name: String) -> Value {
         var fields: [String: Value] = ["event": .string(name)]
         if let value { fields["value"] = .string(value) }
+        if let runtimeId { fields["runtimeId"] = .string(runtimeId) }
+        if let reason { fields["reason"] = .string(reason) }
+        if let recoverable { fields["recoverable"] = .bool(recoverable) }
         if let error {
             var failure: [String: Value] = ["kind": .string(error.kind), "message": .string(error.message)]
             if let required = error.required { failure["required"] = .string(required) }
+            if let reason = error.reason { failure["reason"] = .string(reason) }
             fields["error"] = .object(failure)
         }
         return .object(fields)
@@ -132,6 +169,82 @@ extension Runner {
                 + "owner's model, the other was refused with CAPABILITY_NOT_GRANTED")
     }
 
+    fileprivate func sharedRuntimeReplacedProcess() async throws -> StepResult {
+        guard let callerCommand else {
+            return .incomplete("this host cannot start a caller process")
+        }
+        guard let endRuntime else {
+            return .incomplete("this host cannot end its own runtime")
+        }
+        let first = try await worker.client.mintSessionToken(MintSessionTokenRequest(name: "e2e-first-runtime", grant: []))
+        let unused = try await worker.client.mintSessionToken(
+            MintSessionTokenRequest(name: "e2e-first-runtime-unused", grant: []))
+
+        let caller = try CallerProcess(command: callerCommand, modelId: "none", descriptor: first.descriptor)
+        defer { caller.end() }
+        let connected = try await caller.next("connected")
+        if connected.runtimeId != first.runtimeId {
+            return .fail(
+                "the caller's session names runtime \(connected.runtimeId ?? "none"), the owner's token \(first.runtimeId)")
+        }
+        caller.send(command: ["watch": true])
+        _ = try await caller.next("watching")
+
+        endRuntime()
+        // Every model the owner had loaded went with the runtime.
+        resources.forgetLoaded()
+
+        let stopped = try await caller.next("stopped")
+        if stopped.reason != "runtime-disconnected" || stopped.recoverable != false
+            || stopped.runtimeId != first.runtimeId
+        {
+            return .fail(
+                "the caller's readiness watch ended with \(describe(stopped.event("stopped"))), expected a runtime "
+                    + "\(first.runtimeId) that stopped with reason runtime-disconnected and is not recoverable")
+        }
+        caller.send(command: ["heartbeat": true])
+        let lost = try await caller.next("heartbeat")
+        if lost.error?.kind != String(describing: QvacSessionClosedError.self) || lost.error?.reason != "disconnected" {
+            return .fail("a call on the lost session was not refused as disconnected: \(lost)")
+        }
+
+        // The owner starts the replacement.
+        try await worker.restart()
+        let second = try await worker.client.mintSessionToken(
+            MintSessionTokenRequest(name: "e2e-second-runtime", grant: []))
+        if second.runtimeId == first.runtimeId {
+            return .fail("the replacement kept runtime id \(first.runtimeId)")
+        }
+
+        caller.send(command: ["connect": .string(unused.descriptor)])
+        let stale = try await caller.next("connectFailed")
+        let staleKind = stale.error?.kind ?? "nothing"
+        if staleKind != "ENDPOINT_CONNECT_FAILED" && staleKind != "SESSION_TOKEN_REJECTED" {
+            return .fail("an unused descriptor of the first runtime was not refused: \(stale)")
+        }
+
+        caller.send(command: ["connect": .string(second.descriptor)])
+        let reconnected = try await caller.next("connected")
+        if reconnected.runtimeId != second.runtimeId || reconnected.value != second.sessionId {
+            return .fail("the caller did not get the session of the replacement's token: \(describe(reconnected.event("connected")))")
+        }
+        caller.send(command: ["heartbeat": true])
+        let answered = try await caller.next("heartbeat")
+        if answered.error != nil {
+            return .fail("a call on the replacement failed: \(answered)")
+        }
+
+        let closed = try await caller.close()
+        if closed.error != nil {
+            return .fail("the caller did not close its session on the replacement: \(closed)")
+        }
+
+        return .ok(
+            "the caller lost runtime \(first.runtimeId) with reason runtime-disconnected, was refused with "
+                + "\(staleKind) for a descriptor of that runtime, and connected to its replacement "
+                + "\(second.runtimeId) with a new one")
+    }
+
     private func leaseCount(_ client: QvacClient, _ modelId: String) async throws -> Double {
         let reply = try await client.raw.call(["type": "getLoadedModelInfo", "modelId": .string(modelId)])
         guard case .object(let info)? = reply["info"], let count = info["leaseCount"]?.numberValue else {
@@ -171,6 +284,11 @@ private final class CallerProcess: @unchecked Sendable {
         input.fileHandleForWriting.write(Data((line + "\n").utf8))
     }
 
+    /// Sends one of the JSON commands `SharedRuntimeCaller.run` reads.
+    func send(command: [String: Value]) {
+        if let line = try? Value.object(command).encoded() { send(String(decoding: line, as: UTF8.self)) }
+    }
+
     /// The next event the caller prints. A caller that could not connect prints `failed` in
     /// place of `connected`.
     func next(_ expected: String) async throws -> CallerReply {
@@ -184,7 +302,7 @@ private final class CallerProcess: @unchecked Sendable {
     }
 
     func complete(_ prompt: String) async throws -> CallerReply {
-        if let line = try? Value.object(["prompt": .string(prompt)]).encoded() { send(String(decoding: line, as: UTF8.self)) }
+        send(command: ["prompt": .string(prompt)])
         return try await next("completion")
     }
 
@@ -242,43 +360,85 @@ private final class Mailbox: Sendable {
     }
 }
 
-/// The caller process of `shared-runtime-two-callers`. It connects to the runtime of the process
-/// that started it and starts none itself.
+/// The caller process of the shared-runtime tests. It connects to the runtime of the process that
+/// started it and starts none itself.
 ///
 /// arguments: the model id.
 /// stdin, first line: the session descriptor.
-/// stdin, later lines: a JSON object `{ "prompt": string }` to run a completion with, or `CLOSE`.
-/// stdout: one JSON object per line, `{ event: "connected" | "completion" | "closed" | "failed" }`
-/// with the step's `value` or `error`.
+/// stdin, later lines: `CLOSE`, or a JSON object:
+///   `{ "prompt": string }`   runs a completion
+///   `{ "watch": true }`      opens a readiness watch on the session
+///   `{ "heartbeat": true }`  makes one call on the session
+///   `{ "connect": string }`  connects again with that descriptor; later lines use the new session
+/// stdout: one JSON object per line, `{ event: "connected" | "completion" | "watching" | "stopped" |
+/// "heartbeat" | "connectFailed" | "closed" | "failed" }` with the step's `value` or `error`.
 public enum SharedRuntimeCaller {
     public static func run(modelId: String) async -> Int32 {
         var lines = FileHandle.standardInput.bytes.lines.makeAsyncIterator()
         guard let descriptor = try? await lines.next() else { return 2 }
-        let session: QvacSession
+        var session: QvacSession
         do {
-            session = try await QvacSession.connect(descriptor, client: "e2e-caller-process")
+            session = try await connect(descriptor)
         } catch {
             print(CallerReply(error).event("failed"))
             return 2
         }
-        print(CallerReply(value: session.id).event("connected"))
         while let line = try? await lines.next() {
             if line == closeLine {
-                print(await reply { try await session.close(); return "" }.event("closed"))
+                print(await reply { [session] in try await session.close(); return "" }.event("closed"))
                 return 0
             }
-            let prompt = (try? Value.parse(Data(line.utf8)))?["prompt"].string ?? ""
-            print(
-                await reply {
-                    try await session.client.completion.run(
-                        modelId: modelId,
-                        history: [.system("You are a helpful assistant. Answer briefly."), .user(prompt)],
-                        options: QvacCompletionOptions(generation: QvacGenerationOptions(predict: 24))
-                    ).text()
-                }.event("completion"))
+            let command = (try? Value.parse(Data(line.utf8))) ?? .object([:])
+            if let next = command["connect"].string {
+                do {
+                    session = try await connect(next)
+                } catch {
+                    print(CallerReply(error).event("connectFailed"))
+                }
+            } else if command["watch"].isTrue {
+                Task { [session] in await watch(session) }
+            } else if command["heartbeat"].isTrue {
+                print(await reply { [session] in _ = try await session.client.heartbeat(); return "" }.event("heartbeat"))
+            } else {
+                let prompt = command["prompt"].string ?? ""
+                print(
+                    await reply { [session] in
+                        try await session.client.completion.run(
+                            modelId: modelId,
+                            history: [.system("You are a helpful assistant. Answer briefly."), .user(prompt)],
+                            options: QvacCompletionOptions(generation: QvacGenerationOptions(predict: 24))
+                        ).text()
+                    }.event("completion"))
+            }
         }
         try? await session.close()
         return 0
+    }
+
+    private static func connect(_ descriptor: String) async throws -> QvacSession {
+        let session = try await QvacSession.connect(descriptor, client: "e2e-caller-process")
+        print(CallerReply(value: session.id, runtimeId: session.runtimeId).event("connected"))
+        return session
+    }
+
+    /// Reports the first state, then the one the watch ends with.
+    private static func watch(_ session: QvacSession) async {
+        var watching = false
+        do {
+            for try await state in session.watchReadiness() {
+                if !watching {
+                    watching = true
+                    print(CallerReply(value: "", runtimeId: state.runtime.runtimeId).event("watching"))
+                } else if state.runtime.state == .stopped {
+                    var stopped = CallerReply(value: "", runtimeId: state.runtime.runtimeId)
+                    stopped.reason = state.runtime.reason?.rawValue
+                    stopped.recoverable = state.runtime.recoverable
+                    print(stopped.event("stopped"))
+                }
+            }
+        } catch {
+            print(CallerReply(error).event("stopped"))
+        }
     }
 
     private static func reply(_ step: () async throws -> String) async -> CallerReply {

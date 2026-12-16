@@ -87,6 +87,85 @@ public final class QvacSession: Sendable {
     }
 }
 
+extension QvacSession {
+    /// Yields the readiness state of the session's runtime at once and again
+    /// after each change, as `client.watchReadiness` does.
+    ///
+    /// On a session from `QvacSession.connect` whose connection ends, the watch
+    /// yields one last state with `runtime.state` `.stopped`, the reason
+    /// `.runtimeDisconnected` and `recoverable` false, with every model and
+    /// capability not ready, then ends. The runtime may still be running or its
+    /// owner may have replaced it; reaching it takes a new descriptor from the
+    /// owner. A watch on a session from `QvacClient.openSession` ends without
+    /// that state when the session closes, because the runtime is still running.
+    public func watchReadiness() -> AsyncThrowingStream<WatchReadinessResponseReadiness, Error> {
+        let states = client.watchReadiness(WatchReadinessRequest())
+        // A connection that ends before the first state still ends the watch with
+        // a stopped state for the runtime the session connected to.
+        let initial = runtimeId.map {
+            WatchReadinessResponseReadiness(
+                runtime: GetReadinessResponseReadinessRuntime(runtimeId: $0, state: .active), capabilities: [],
+                models: [])
+        }
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                var last = initial
+                do {
+                    for try await response in states {
+                        last = response.readiness
+                        continuation.yield(response.readiness)
+                    }
+                    continuation.finish()
+                } catch {
+                    guard let last, isDisconnection(error) else {
+                        continuation.finish(throwing: error)
+                        return
+                    }
+                    continuation.yield(disconnectedReadiness(last, errorCode: (error as? QvacError)?.code))
+                    continuation.finish()
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// A connection loss reports itself to the call in flight as
+/// `.serverEndpointConnectionLost`, and to a later call as a closed session.
+private func isDisconnection(_ error: Error) -> Bool {
+    if let error = error as? QvacError { return error.kind == .serverEndpointConnectionLost }
+    return (error as? QvacSessionClosedError)?.reason == "disconnected"
+}
+
+/// The last state of a runtime whose connection ended: nothing it held is
+/// ready to this caller any more, and each model and capability names the reason.
+private func disconnectedReadiness(_ last: WatchReadinessResponseReadiness, errorCode: Int?)
+    -> WatchReadinessResponseReadiness
+{
+    let changedAt = Date().timeIntervalSince1970 * 1000
+    return WatchReadinessResponseReadiness(
+        runtime: GetReadinessResponseReadinessRuntime(
+            runtimeId: last.runtime.runtimeId, state: .stopped, reason: .runtimeDisconnected, errorCode: errorCode,
+            recoverable: false),
+        capabilities: last.capabilities.map { capability in
+            var stopped = capability
+            stopped.state = .registered
+            stopped.modelIds = []
+            stopped.reason = .runtimeDisconnected
+            stopped.errorCode = errorCode
+            return stopped
+        },
+        models: last.models.map { model in
+            guard model.state == .ready || model.state == .loading || model.state == .unloading else { return model }
+            var stopped = model
+            stopped.state = .unloaded
+            stopped.reason = .runtimeDisconnected
+            stopped.errorCode = errorCode
+            stopped.changedAt = changedAt
+            return stopped
+        })
+}
+
 extension QvacClient {
     /// Opens a caller session on this client's worker.
     ///
