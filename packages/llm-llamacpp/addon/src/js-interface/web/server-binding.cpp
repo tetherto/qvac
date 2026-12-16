@@ -259,15 +259,47 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_run(int, int, const char*) {
 EMSCRIPTEN_KEEPALIVE int qvac_web_finetune(int, int, const char*) {
   return unsupported();
 }
-EMSCRIPTEN_KEEPALIVE int qvac_web_cache_request(int, int, const char*, int) {
-  return unsupported();
+EMSCRIPTEN_KEEPALIVE int qvac_web_cache_request(
+    int handle, int operation, const char* path, int discard) {
+  return guarded([&] {
+    const std::string_view key(path);
+    char error[2048]{};
+    const int status = qvac_fabric_server_request_cache_cooperative(
+        server(handle),
+        operation,
+        key.data(),
+        key.size(),
+        discard,
+        error,
+        sizeof(error));
+    if (status == 0)
+      return 0;
+    return fail(error, status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
+  });
 }
-EMSCRIPTEN_KEEPALIVE int qvac_web_cache_poll(int, int) { return unsupported(); }
+EMSCRIPTEN_KEEPALIVE int qvac_web_cache_poll(int handle, int operation) {
+  return guarded([&] {
+    char error[2048]{};
+    const int status = qvac_fabric_server_poll_cache_cooperative(
+        server(handle), operation, error, sizeof(error));
+    if (status >= 0)
+      return status;
+    return fail(error, status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
+  });
+}
 EMSCRIPTEN_KEEPALIVE int qvac_web_save_cache(int, const char*) {
   return unsupported();
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_discard_cache(int, const char*) {
   return unsupported();
 }
-EMSCRIPTEN_KEEPALIVE int qvac_web_flush_caches(int) { return 0; }
+EMSCRIPTEN_KEEPALIVE int qvac_web_flush_caches(int handle) {
+  return guarded([&] {
+    char error[2048]{};
+    return qvac_fabric_server_flush_caches_cooperative(
+               server(handle), error, sizeof(error)) == 0
+               ? 0
+               : fail(error);
+  });
+}
 } // extern "C"
