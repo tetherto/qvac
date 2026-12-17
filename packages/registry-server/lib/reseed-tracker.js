@@ -3,12 +3,18 @@
 const IdEnc = require('hypercore-id-encoding')
 
 class ReseedTracker {
-  constructor(blindPeerKeys, logger = console) {
+  constructor(
+    blindPeerKeys,
+    logger = console,
+    { progressTimeout = 30000, pollInterval = 2500 } = {}
+  ) {
     if (!Array.isArray(blindPeerKeys) || blindPeerKeys.length === 0) {
       throw new Error('ReseedTracker requires at least one blind peer key')
     }
 
     this.logger = logger
+    this.progressTimeout = progressTimeout
+    this.pollInterval = pollInterval
     // Only the configured blind peers may confirm a core is replicated.
     // Any swarm peer can open a public blob core and announce a range it
     // does not hold, so counting every peer lets one trigger an early clear.
@@ -17,7 +23,7 @@ class ReseedTracker {
     // tracker wait for a peer that does not exist.
     this.expectedPeerCount = this._blindPeerKeys.size
     this._cores = []
-    this._pollInterval = null
+    this._waits = new Set()
   }
 
   trackCore(core) {
@@ -29,104 +35,130 @@ class ReseedTracker {
     const exists = this._cores.some((c) => c.id === id)
     if (exists) return
 
-    this._cores.push({
-      id,
-      core,
-      lastRemoteContiguous: 0,
-      lastProgressAt: Date.now()
-    })
+    this._cores.push({ id, core })
   }
 
-  // lunte-disable-next-line require-await
-  async waitForComplete({ progressTimeout = 30000, pollInterval = 2500 } = {}) {
-    if (this._cores.length === 0) return
+  // Waits until every configured blind peer holds every tracked core in full.
+  waitForComplete(opts) {
+    if (this._cores.length === 0) return Promise.resolve()
+    return this._wait(
+      this._cores.map(({ id, core }) => ({ id, core, length: null })),
+      opts
+    )
+  }
 
+  // Waits for the first `length` blocks of one core, so a stalled peer on
+  // another tracked core does not hold it up.
+  waitForCore(core, length, opts) {
+    const id = core.discoveryKey.toString('hex')
+    return this._wait([{ id, core, length }], opts)
+  }
+
+  // Only contiguous lengths are visible: a peer does not announce sparse
+  // blocks that this side already holds.
+  _countHolding(core, length) {
+    const peers = core?.replicator?.peers || []
+    // Count distinct blind peer keys: one blind peer with two streams
+    // open for the core must still count once.
+    const holdingKeys = new Set()
+    let maxHeld = 0
+
+    for (const peer of peers) {
+      if (!this._isBlindPeer(peer)) continue
+      const held = Math.min(peer.remoteContiguousLength || 0, length)
+      maxHeld = Math.max(maxHeld, held)
+      if (held >= length) holdingKeys.add(peer.remotePublicKey.toString('hex'))
+    }
+
+    return { holding: holdingKeys.size, maxHeld, connectedPeers: peers.length }
+  }
+
+  _wait(
+    targets,
+    { progressTimeout = this.progressTimeout, pollInterval = this.pollInterval } = {}
+  ) {
+    const startedAt = Date.now()
+    const entries = targets.map((target) => ({
+      ...target,
+      lastHeld: 0,
+      lastProgressAt: startedAt,
+      loggedComplete: false
+    }))
     let checkCount = 0
 
     return new Promise((resolve, reject) => {
+      const wait = { interval: null, finish: null }
+
+      const finish = (err) => {
+        clearInterval(wait.interval)
+        this._waits.delete(wait)
+        if (err) reject(err)
+        else resolve()
+      }
+      wait.finish = finish
+      this._waits.add(wait)
+
       const check = () => {
         const now = Date.now()
         let allDone = true
         checkCount++
 
-        for (const entry of this._cores) {
-          const localLength = entry.core?.length || 0
+        for (const entry of entries) {
+          const length = entry.length === null ? entry.core?.length || 0 : entry.length
+          if (length === 0) continue
 
-          // Empty cores are done
-          if (localLength === 0) continue
-
-          const peers = entry.core?.replicator?.peers || []
-          // Count distinct blind peer keys: one blind peer with two streams
-          // open for the core must still count once.
-          const completeKeys = new Set()
-          let maxRemoteContiguous = 0
-
-          for (const peer of peers) {
-            if (!this._isBlindPeer(peer)) continue
-            const remoteContig = peer.remoteContiguousLength || 0
-            maxRemoteContiguous = Math.max(maxRemoteContiguous, remoteContig)
-            if (remoteContig >= localLength) completeKeys.add(peer.remotePublicKey.toString('hex'))
-          }
-          const fullyDownloadedCount = completeKeys.size
+          const { holding, maxHeld, connectedPeers } = this._countHolding(entry.core, length)
 
           // Log progress periodically (every 4th check = ~10 seconds)
           if (checkCount % 4 === 1) {
             this.logger.info('ReseedTracker: waiting for replication', {
               core: entry.id.substring(0, 16) + '...',
-              localLength,
-              connectedPeers: peers.length,
+              localLength: length,
+              connectedPeers,
               expectedPeers: this.expectedPeerCount,
-              fullyDownloaded: fullyDownloadedCount,
-              maxRemoteContiguous,
-              progress:
-                localLength > 0
-                  ? Math.round((maxRemoteContiguous / localLength) * 100) + '%'
-                  : 'N/A'
+              fullyDownloaded: holding,
+              maxRemoteContiguous: maxHeld,
+              progress: Math.round((maxHeld / length) * 100) + '%'
             })
           }
 
-          // Check if done
-          if (fullyDownloadedCount >= this.expectedPeerCount) {
-            this.logger.info('ReseedTracker: core complete', {
-              core: entry.id.substring(0, 16) + '...',
-              localLength,
-              peers: fullyDownloadedCount
-            })
+          if (holding >= this.expectedPeerCount) {
+            if (!entry.loggedComplete) {
+              entry.loggedComplete = true
+              this.logger.info('ReseedTracker: core complete', {
+                core: entry.id.substring(0, 16) + '...',
+                localLength: length,
+                peers: holding
+              })
+            }
             continue
           }
 
           allDone = false
 
-          // Track progress for timeout
-          if (maxRemoteContiguous > entry.lastRemoteContiguous) {
-            entry.lastRemoteContiguous = maxRemoteContiguous
+          if (maxHeld > entry.lastHeld) {
+            entry.lastHeld = maxHeld
             entry.lastProgressAt = now
           }
 
-          // Check stall
           if (now - entry.lastProgressAt > progressTimeout) {
-            clearInterval(this._pollInterval)
-            this._pollInterval = null
-
-            // Provide detailed error info
-            const errorDetails = {
+            this.logger.error('ReseedTracker: replication stalled', {
               core: entry.id.substring(0, 16) + '...',
-              localLength,
-              connectedPeers: peers.length,
+              localLength: length,
+              connectedPeers,
               expectedPeers: this.expectedPeerCount,
-              maxRemoteContiguous,
-              lastProgress: entry.lastRemoteContiguous
-            }
-            this.logger.error('ReseedTracker: replication stalled', errorDetails)
+              maxRemoteContiguous: maxHeld,
+              lastProgress: entry.lastHeld
+            })
 
             let hint = ''
-            if (peers.length === 0) {
+            if (connectedPeers === 0) {
               hint = ' (no peers connected - is the blind peer running and reachable?)'
-            } else if (maxRemoteContiguous === 0) {
+            } else if (maxHeld === 0) {
               hint = ' (peers connected but no download progress - check blind peer logs)'
             }
 
-            reject(
+            finish(
               new Error(
                 `ReseedTracker: stalled for ${progressTimeout}ms on core ${entry.id.substring(0, 16)}...${hint}`
               )
@@ -136,16 +168,13 @@ class ReseedTracker {
         }
 
         if (allDone) {
-          clearInterval(this._pollInterval)
-          this._pollInterval = null
           this.logger.info('ReseedTracker: all cores complete')
-          resolve()
+          finish(null)
         }
       }
 
+      wait.interval = setInterval(check, pollInterval)
       check()
-      if (this._pollInterval) return
-      this._pollInterval = setInterval(check, pollInterval)
     })
   }
 
@@ -155,9 +184,8 @@ class ReseedTracker {
   }
 
   destroy() {
-    if (this._pollInterval) {
-      clearInterval(this._pollInterval)
-      this._pollInterval = null
+    for (const wait of [...this._waits]) {
+      wait.finish(new Error('ReseedTracker destroyed'))
     }
     this._cores = []
   }

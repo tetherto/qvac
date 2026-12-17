@@ -79,3 +79,55 @@ test('ReseedTracker completes once a configured blind peer has every block', asy
   await t.execution(tracker.waitForComplete({ pollInterval: 50, progressTimeout: 2000 }))
   tracker.destroy()
 })
+
+test('ReseedTracker waitForCore is not held up by another tracked core', async (t) => {
+  const blindPeerKeyPair = crypto.keyPair()
+  const evicted = await setup(t, blindPeerKeyPair)
+  const fresh = await setup(t, blindPeerKeyPair)
+
+  await fresh.peer.download({ start: 0, end: fresh.writer.length }).done()
+
+  const tracker = new ReseedTracker([IdEnc.normalize(blindPeerKeyPair.publicKey)], quietLogger)
+  tracker.trackCore(evicted.writer)
+  tracker.trackCore(fresh.writer)
+
+  await t.exception(
+    tracker.waitForComplete({ pollInterval: 50, progressTimeout: 500 }),
+    /stalled/,
+    'all tracked cores are never complete'
+  )
+  await t.execution(
+    tracker.waitForCore(fresh.writer, fresh.writer.length, {
+      pollInterval: 50,
+      progressTimeout: 2000
+    })
+  )
+  tracker.destroy()
+})
+
+test('ReseedTracker resolves concurrent waits', async (t) => {
+  const blindPeerKeyPair = crypto.keyPair()
+  const { writer, peer } = await setup(t, blindPeerKeyPair)
+
+  const tracker = new ReseedTracker([IdEnc.normalize(blindPeerKeyPair.publicKey)], quietLogger)
+  tracker.trackCore(writer)
+
+  const first = tracker.waitForComplete({ pollInterval: 50, progressTimeout: 2000 })
+  const second = tracker.waitForCore(writer, BLOCKS, { pollInterval: 50, progressTimeout: 2000 })
+  await peer.download({ start: 0, end: writer.length }).done()
+
+  await t.execution(Promise.all([first, second]))
+  tracker.destroy()
+})
+
+test('ReseedTracker destroy rejects pending waits', async (t) => {
+  const { writer } = await setup(t, crypto.keyPair())
+
+  const tracker = new ReseedTracker([IdEnc.normalize(crypto.keyPair().publicKey)], quietLogger)
+  tracker.trackCore(writer)
+
+  const pending = tracker.waitForComplete({ pollInterval: 50, progressTimeout: 60000 })
+  tracker.destroy()
+
+  await t.exception(pending, /destroyed/)
+})
