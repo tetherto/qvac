@@ -25,13 +25,18 @@ Cancellation capability is explicit:
 - soft cancellation stops observing or yielding a result when the addon cannot be
   interrupted safely.
 
-MegaLoc's `embed` and `embedBatch` handlers use the
-`imageEmbedding` request kind. Calls wait in a bounded FIFO queue per model, with
-one active call and at most 64 waiting.
-Cancelling a queued call removes it before native inference starts. MegaLoc has
-no public cancel method, so cancelling an active call discards its result after
-native inference finishes. The model slot stays occupied until that point. Its
-plugin declares `cancel: { scope: 'none' }`.
+MegaLoc and RTMDet each run one call at a time per model. The registry queues
+waiting calls in FIFO order.
+
+- MegaLoc's `embed` and `embedBatch` share the `imageEmbedding` queue, which holds
+  up to 64 waiting calls per model.
+- RTMDet's `segmentImage` uses the `instanceSegmentation` queue, which holds up to
+  eight waiting calls per model.
+
+Both plugins declare `cancel: { scope: 'none' }`. Cancelling a queued call
+removes it before native inference starts. Cancelling an active call leaves
+its model slot occupied until native inference finishes. The handler then
+discards the result and reports cancellation.
 
 ## Caller-ended streams
 
