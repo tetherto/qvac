@@ -49,6 +49,7 @@ const GRANT_RULES = {
   ocrStream: 'capability',
   estimateDisparity: 'capability',
   estimateObjectPose: 'capability',
+  segmentImage: 'capability',
   diffusionStream: 'capability',
   upscaleStream: 'capability',
   videoStream: 'capability',
