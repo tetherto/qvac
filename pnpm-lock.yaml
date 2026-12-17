@@ -1350,8 +1350,8 @@ importers:
         specifier: ^0.3.0
         version: link:../decision-ggml
       '@qvac/decoder-audio':
-        specifier: ^0.9.0
-        version: 0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: ^0.10.0
+        version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.39.0
         version: link:../diffusion-cpp
@@ -2166,8 +2166,8 @@ importers:
         specifier: ^0.3.0
         version: link:../decision-ggml
       '@qvac/decoder-audio':
-        specifier: ^0.9.0
-        version: 0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: ^0.10.0
+        version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.39.0
         version: link:../diffusion-cpp
@@ -5822,9 +5822,6 @@ packages:
 
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
-
-  '@qvac/decoder-audio@0.9.0':
-    resolution: {integrity: sha512-xJik9P9vp/NrPXnLl7z413CYhPnuLnBfra9HLRyZBv5Qjbf7O1fiMLeU8XOa1uaNoioMx/1VZe7szUzmKOHMeQ==}
 
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
@@ -16704,20 +16701,6 @@ snapshots:
   '@protobufjs/pool@1.1.0': {}
 
   '@protobufjs/utf8@1.1.2': {}
-
-  '@qvac/decoder-audio@0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
-    dependencies:
-      '@qvac/error': 0.1.1
-      '@qvac/infer-base': 0.8.0
-      '@qvac/logging': 0.1.1
-      bare-ffmpeg: 1.5.0
-      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      bare-path: 3.1.1
-      bare-url: 2.5.4
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - react-native-b4a
 
   '@qvac/diagnostics@0.1.2':
     dependencies:
