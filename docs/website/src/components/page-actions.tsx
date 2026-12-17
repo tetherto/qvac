@@ -6,14 +6,12 @@ import {
   Copy,
   ExternalLinkIcon,
   FileText,
-  MessageSquare,
   Sparkles,
 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { buttonVariants } from './ui/button';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './ui/popover';
 import { cva } from 'class-variance-authority';
-import { useAskAI } from '@/components/ask-ai';
 
 // Cache fetched Markdown bodies in-memory so repeat clicks on the same page
 // reuse a single network round-trip across both "Copy page" and the
@@ -177,12 +175,8 @@ export function ViewOptions({
    */
   markdownUrl: string;
 }) {
-  const askAI = useAskAI();
-
   // Seeds the ChatGPT / Claude entries with the page's Markdown URL so the
-  // external assistants can read the current page directly. Our in-site
-  // assistant uses `askAI.open()` instead and already has the page index,
-  // so it does not need the URL seeded into a prompt.
+  // external assistants can read the current page directly.
   const fullMarkdownUrl =
     typeof window !== 'undefined' ? new URL(markdownUrl, window.location.origin) : 'loading';
   const q = `Read ${fullMarkdownUrl}, I want to ask questions about it.`;
@@ -228,63 +222,36 @@ export function ViewOptions({
   }, [q]);
 
   return (
-    <div className="relative inline-flex">
-      <button
-        type="button"
-        aria-label="Ask our AI assistant"
-        onClick={() => askAI.open()}
+    <Popover>
+      <PopoverTrigger
+        aria-label="Open this page in an AI assistant"
         className={cn(
           buttonVariants({
             color: 'secondary',
             size: 'sm',
-            className: 'rounded-r-none border-r-0',
+            className: 'gap-1.5 px-2',
           }),
         )}
       >
         <Sparkles className="size-3.5 text-fd-muted-foreground" />
-      </button>
-
-      <Popover>
-        <PopoverTrigger
-          aria-label="Ask AI options"
-          className={cn(
-            buttonVariants({
-              color: 'secondary',
-              size: 'sm',
-              className: 'rounded-l-none px-2',
-            }),
-          )}
-        >
-          <ChevronDown className="size-3.5 text-fd-muted-foreground" />
-        </PopoverTrigger>
-        <PopoverContent className="flex flex-col">
-          <PopoverClose asChild>
-            <button
-              type="button"
-              onClick={() => askAI.open()}
-              className={cn(optionVariants())}
-            >
-              <MessageSquare className="text-fd-muted-foreground" />
-              Ask our AI assistant
-            </button>
-          </PopoverClose>
-
-          {items.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              rel="noreferrer noopener"
-              target="_blank"
-              className={cn(optionVariants())}
-            >
-              {item.icon}
-              {item.title}
-              <ExternalLinkIcon className="text-fd-muted-foreground size-3.5 ms-auto" />
-            </a>
-          ))}
-        </PopoverContent>
-      </Popover>
-    </div>
+        <ChevronDown className="size-3.5 text-fd-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent className="flex flex-col">
+        {items.map((item) => (
+          <a
+            key={item.href}
+            href={item.href}
+            rel="noreferrer noopener"
+            target="_blank"
+            className={cn(optionVariants())}
+          >
+            {item.icon}
+            {item.title}
+            <ExternalLinkIcon className="text-fd-muted-foreground size-3.5 ms-auto" />
+          </a>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 

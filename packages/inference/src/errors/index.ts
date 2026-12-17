@@ -1153,6 +1153,28 @@ export class SessionNotOpenError extends QvacErrorBase {
   }
 }
 
+export type SessionEndReason = 'closed' | 'shutdown' | 'crashed' | 'disconnected'
+
+/**
+ * A call on a session handle after the session ended: it was closed
+ * (`closed`), the runtime shut down (`shutdown`), the worker running it
+ * crashed (`crashed`), or the connection to a runtime in another process
+ * ended (`disconnected`). Raised locally, before any request is sent.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  // A subclass sets its own code; `@qvac/sdk` keeps the code it shipped with.
+  protected static readonly errorCode: number = ERROR_CODES.SESSION_ENDED
+
+  readonly sessionId: string
+  readonly reason: SessionEndReason
+
+  constructor(sessionId: string, reason: SessionEndReason, cause?: unknown) {
+    super(createErrorOptions(new.target.errorCode, [sessionId, reason], cause))
+    this.sessionId = sessionId
+    this.reason = reason
+  }
+}
+
 /** A `reloadConfig` on a model another session holds a lease on. */
 export class ModelLeasedError extends QvacErrorBase {
   readonly modelId: string

@@ -56,6 +56,12 @@ export {
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
 export { setHuggingFaceToken } from '@/api/set-hugging-face-token'
+export {
+  openSession,
+  type OpenSessionOptions,
+  type InProcessSession,
+  type SessionCloseReport
+} from '@/api/session'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
 export {
   vlaPreprocessImage,
