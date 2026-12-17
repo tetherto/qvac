@@ -122,7 +122,13 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           `Model "${id}" is held by fine-tuning job ${training.id}. Pause or cancel it first.`
         )
       }
-      await unloadModel(id, app.qvac.registry, app.qvac.logger, app.qvac.loadManager)
+      await unloadModel(
+        id,
+        app.qvac.registry,
+        app.qvac.logger,
+        app.qvac.loadManager,
+        app.qvac.recovery
+      )
       return { id, object: 'model' as const, deleted: true }
     }
   )

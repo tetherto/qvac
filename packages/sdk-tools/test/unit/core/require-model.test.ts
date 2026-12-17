@@ -12,7 +12,7 @@ import { ensureReady, resolveAndCheckModel } from '@/serve/core/plugins/require-
 import { createLogger } from '@/logger'
 import type { QvacContext } from '@/serve/core/context'
 import { HttpError } from '@/serve/lib/http-error'
-import { WorkerStartupError } from '@qvac/sdk'
+import { SDK_CLIENT_ERROR_CODES, WorkerStartupError } from '@qvac/sdk'
 
 const logger = createLogger('silent')
 
@@ -47,7 +47,8 @@ function makeCtx(loadFn: LoadModelFn, deps: LoadManagerDeps, cancelOnDisconnect:
     models: new Map([['m', CONFIG_ENTRY]]),
     load: { lazy: true, concurrency: 4, timeoutMs: null, cancelOnDisconnect }
   }
-  return { registry, loadManager, serveConfig, logger } as unknown as QvacContext
+  const recovery = { retryAfterMs: () => 0 }
+  return { registry, loadManager, serveConfig, logger, recovery } as unknown as QvacContext
 }
 
 function fakeReply() {
@@ -143,6 +144,81 @@ describe('ensureReady worker startup diagnostics', () => {
       const message = error instanceof Error ? error.message : error
       assert.equal(result.message, `Model "m" failed to load: ${message}`)
     }
+  })
+})
+
+describe('ensureReady after a worker loss', () => {
+  function lossCtx(opts: {
+    lazy: boolean
+    lost?: boolean
+    retryAfterMs?: number
+    load?: LoadModelFn
+  }) {
+    const registry = createModelRegistry()
+    const retryAfterMs = () => opts.retryAfterMs ?? 0
+    const loadManager = createLoadManager(
+      registry,
+      logger,
+      { concurrency: 4, timeoutMs: null },
+      () => opts.load ?? (() => Promise.resolve('sdk')),
+      {
+        recovery: {
+          ensureWatch: () => Promise.resolve(),
+          generation: () => 0,
+          reportLoss: () => {},
+          retryAfterMs
+        }
+      }
+    )
+    const serveConfig = {
+      models: new Map([['m', CONFIG_ENTRY]]),
+      load: { lazy: opts.lazy, concurrency: 4, timeoutMs: null, cancelOnDisconnect: false }
+    }
+    const recovery = { isLost: () => opts.lost === true, retryAfterMs }
+    return { registry, loadManager, serveConfig, logger, recovery } as unknown as QvacContext
+  }
+
+  async function rejection(ctx: QvacContext): Promise<HttpError> {
+    try {
+      await ensureReady(ctx, 'm', CONFIG_ENTRY, 'm')
+    } catch (err) {
+      assert.ok(err instanceof HttpError)
+      return err
+    }
+    assert.fail('ensureReady must reject')
+  }
+
+  it('answers 503 worker_restarting for a lost model with lazy loading off', async () => {
+    const err = await rejection(lossCtx({ lazy: false, lost: true, retryAfterMs: 2500 }))
+    assert.equal(err.status, 503)
+    assert.equal(err.code, 'worker_restarting')
+    assert.equal(err.retryAfterSeconds, 3)
+  })
+
+  it('keeps 503 model_not_loaded without Retry-After for a model that was never lost', async () => {
+    const err = await rejection(lossCtx({ lazy: false }))
+    assert.equal(err.code, 'model_not_loaded')
+    assert.equal(err.retryAfterSeconds, undefined)
+  })
+
+  it('answers 503 worker_restarting while model loads back off', async () => {
+    const err = await rejection(lossCtx({ lazy: true, retryAfterMs: 1500 }))
+    assert.equal(err.code, 'worker_restarting')
+    assert.equal(err.retryAfterSeconds, 2)
+  })
+
+  it('adds Retry-After to a load that lost its worker, and to no other load failure', async () => {
+    const crashed = Object.assign(new Error('worker crashed'), {
+      code: SDK_CLIENT_ERROR_CODES.WORKER_CRASHED
+    })
+    const lost = await rejection(lossCtx({ lazy: true, load: () => Promise.reject(crashed) }))
+    assert.equal(lost.code, 'model_load_failed')
+    assert.equal(lost.retryAfterSeconds, 1)
+
+    const broken = new Error('bad weights')
+    const failed = await rejection(lossCtx({ lazy: true, load: () => Promise.reject(broken) }))
+    assert.equal(failed.code, 'model_load_failed')
+    assert.equal(failed.retryAfterSeconds, undefined)
   })
 })
 

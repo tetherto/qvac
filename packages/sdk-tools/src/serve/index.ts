@@ -22,6 +22,7 @@ import {
   type LoadModelFn
 } from '@/serve/core/load-manager'
 import { preloadModels, shouldRefuseStart } from '@/serve/core/lifecycle'
+import { createWorkerRecovery, idleWatch, sdkWatch } from '@/serve/core/worker-recovery'
 import { createSdkWarnings } from '@/serve/core/sdk-warnings'
 import type { QvacContext } from '@/serve/core/context'
 import { createCoreServer } from '@/serve/core/server'
@@ -115,6 +116,15 @@ async function buildServerParts(
     sdkWarnings.ensure()
     return defaultLoadFn(opts)
   }
+  const recovery = createWorkerRecovery({
+    registry,
+    logger,
+    lazy: serveConfig.load.lazy,
+    isPreload: (alias) => serveConfig.models.get(alias)?.preload === true,
+    isRuntimeActive: () => qvacContext.runtime.state === 'active',
+    load: (alias, beforeStart) => loadManager.load(alias, undefined, { beforeStart }),
+    watch: (signal) => (overrideRef.current ? idleWatch(signal) : sdkWatch(signal))
+  })
   const loadManager = createLoadManager(
     registry,
     logger,
@@ -123,13 +133,15 @@ async function buildServerParts(
       timeoutMs: serveConfig.load.timeoutMs,
       shareKvCacheAcrossKeys: shareKvCacheByDefault(options.host, apiKey)
     },
-    () => overrideRef.current ?? loadWithSdkWarnings
+    () => overrideRef.current ?? loadWithSdkWarnings,
+    { recovery }
   )
 
   const qvacContext: QvacContext = {
     registry,
     serveConfig,
     loadManager,
+    recovery,
     logger,
     files: createEphemeralFilesStore(undefined, {
       onEvict: (id, reason) => {
@@ -160,6 +172,7 @@ async function buildServerParts(
   })
   app.addHook('preClose', (done) => {
     sdkWarnings.stop()
+    recovery.stop()
     done()
   })
 
@@ -201,6 +214,7 @@ export async function startServer(options: StartServerOptions): Promise<FastifyI
   })
 
   await app.listen({ port: options.port, host: options.host })
+  app.qvac.recovery.begin()
   const { port } = app.server.address() as AddressInfo
   app.qvac.logger.info(`QVAC API server listening on http://${options.host}:${port}`)
   if (options.readyFd !== undefined) {

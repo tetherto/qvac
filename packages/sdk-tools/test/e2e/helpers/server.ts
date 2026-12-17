@@ -116,6 +116,7 @@ export function useModelServer(
         )
       }
     }
+    app.qvac.recovery.begin()
   })
   after(async () => {
     if (app !== undefined) await app.close()
