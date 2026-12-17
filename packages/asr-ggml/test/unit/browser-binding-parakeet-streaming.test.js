@@ -75,6 +75,10 @@ function streamingEngines({ failStart = false, failStep = false } = {}) {
       return -1
     }
     const staged = engine.staged.splice(session.staged)
+    if (staged.some((chunk) => !chunk.floats)) {
+      engine.result = JSON.stringify({ error: 'Parakeet audio was staged as bytes' })
+      return -1
+    }
     engine.fed = (engine.fed ?? []).concat(staged)
     const samples = staged.reduce((sum, bytes) => sum + bytes.byteLength / 4, 0)
     session.total += samples

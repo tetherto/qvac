@@ -1153,7 +1153,7 @@ async function stepParakeet(handle, job, end) {
     'qvac_web_stream_step',
     ['number', 'number', 'number', 'number'],
     [handle.native, job.id, 0, last ? 1 : 0],
-    (module) => stageAudio(module, handle, job.id, new Uint8Array(samples.buffer))
+    (module) => stageAudio(module, handle, job.id, new Uint8Array(samples.buffer), true)
   )
   // Appends waiting for room continue now that the engine has taken this.
   fillParakeet(job)
