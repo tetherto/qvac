@@ -14,6 +14,9 @@ const GGUF =
   'gguf==0.19.0 --hash=sha256:70bcd10edfe697fb2dad6e40af2234b9d8ece9a41a99761405121ebda1c3c1cd'
 const YAML =
   'PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc'
+// The WorldGround3D converter imports gguf_new_metadata, which imports tqdm.
+const TQDM =
+  'tqdm==4.67.1 --hash=sha256:26445eca388f82e72884e0d580d5464cd801a3ea01e63e5601bdff9ba6a48de2'
 
 // The WorldGround3D bundle stamper imports gguf_new_metadata, which uses tqdm.
 const TQDM =

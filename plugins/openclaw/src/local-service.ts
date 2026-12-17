@@ -122,7 +122,7 @@ export interface ResolvedQvacServe {
 }
 
 // The old default, saved bare or as the path `which qvac` gave. `@qvac/cli`
-// only forwards a deprecated `serve`, so any `qvac` means the bundled serve.
+// no longer runs `serve` at the top level, so any `qvac` means the bundled serve.
 function isLegacyQvacCommand(qvacCommand: string): boolean {
   const base = qvacCommand.split(/[\\/]/).pop() ?? ''
   return /^qvac(\.(cmd|exe|ps1))?$/i.test(base)

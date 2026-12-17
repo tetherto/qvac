@@ -1,8 +1,8 @@
 # Agent Integrations
 
-This document is the monorepo reference for QVAC's coding-agent integration stack: `@qvac/ai-sdk-provider`, `@qvac/opencode-plugin`, `@qvac/openclaw-plugin`, `qvac serve --openai`, QVAC docs, and the external `models.dev` provider metadata.
+This document is the monorepo reference for QVAC's coding-agent integration stack: `@qvac/ai-sdk-provider`, `@qvac/opencode-plugin`, `@qvac/openclaw-plugin`, `qvac-sdk serve --openai` from `@qvac/sdk-tools`, QVAC docs, and the external `models.dev` provider metadata.
 
-Use it when implementing, reviewing, or releasing work related to OpenCode, OpenClaw, Cline/Roo/Aider/Continue, Vercel AI SDK consumers, managed `qvac serve`, OpenAI-compatible HTTP behavior, model discovery, or package release choreography.
+Use it when implementing, reviewing, or releasing work related to OpenCode, OpenClaw, Cline/Roo/Aider/Continue, Vercel AI SDK consumers, the managed serve, OpenAI-compatible HTTP behavior, model discovery, or package release choreography.
 
 ## Why this stack exists
 

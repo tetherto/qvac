@@ -153,9 +153,12 @@ function resolveCosyvoiceModelPaths(files) {
 function assertCosyvoiceOptionConsistency(setup) {
     if (setup.engineType === engineIds_1.ENGINE_COSYVOICE3)
         return;
+    if (setup.engineType !== engineIds_1.ENGINE_QWEN3_TTS && setup.settings.instruct != null) {
+        throw new Error("tts-ggml: instruct is a cosyvoice3/qwen3-tts-only option " +
+            `(engine is ${setup.engineType})`);
+    }
     const cosyvoiceOnly = [];
     const cosyvoiceOnlyFields = {
-        instruct: setup.settings.instruct,
         promptText: setup.settings.promptText,
     };
     for (const [key, value] of Object.entries(cosyvoiceOnlyFields)) {
@@ -195,7 +198,7 @@ function resolveJobInstruct(setup, source, where) {
     if (source?.instruct === undefined)
         return undefined;
     if (setup.engineType !== engineIds_1.ENGINE_COSYVOICE3) {
-        throw new Error(`tts-ggml: ${where}: per-call instruct is cosyvoice3-only ` +
+        throw new Error(`tts-ggml: ${where}: per-call instruct is cosyvoice3/qwen3-tts-only ` +
             `(engine is ${setup.engineType})`);
     }
     return renderCosyvoiceInstruct(source.instruct) || undefined;

@@ -8,7 +8,7 @@
 import bareOs = require("bare-os");
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { detectEngineType, resolveModelPaths } from "./engineDetection";
-import { ENGINE_POCKET } from "./engineIds";
+import { ENGINE_POCKET, ENGINE_QWEN3_TTS } from "./engineIds";
 import type {
   BackendPaths,
   EngineSetup,
@@ -18,6 +18,7 @@ import type {
 } from "./engineSetup";
 import { renderCosyvoiceInstruct } from "./engines/cosyvoice";
 import { mossVoiceSettings } from "./engines/moss";
+import { assertQwen3TtsInstructIsText } from "./engines/qwen3tts";
 import { resolveFabricOptions, validateBackendOption } from "./fabricOptions";
 import {
   firstNonEmpty,
@@ -184,6 +185,8 @@ function settingsFromOptions(options: TTSGgmlOptions): SynthesisSettings {
     coremlDecoder: options.coremlDecoder,
     coremlComputeUnits: options.coremlComputeUnits,
     coremlStrict: options.coremlStrict,
+    interleaveText: options.interleaveText,
+    maxReferenceSeconds: options.maxReferenceSeconds,
     ...mossVoiceSettings(options),
   };
 }
@@ -249,6 +252,9 @@ export function resolveEngineSetup(options: TTSGgmlOptions): EngineSetup {
     cangjieTsvPath: options.cangjieTsvPath,
     dialogue: mossVoice.dialogueReferences !== undefined,
   });
+  if (engineType === ENGINE_QWEN3_TTS) {
+    assertQwen3TtsInstructIsText(options.instruct, "constructor");
+  }
   const settings = settingsFromOptions(options);
   Object.assign(settings, resolveFabricOptions(engineType, options));
   const backend = resolveBackendPaths(files, options, config);
