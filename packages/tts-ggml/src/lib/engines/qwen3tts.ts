@@ -145,6 +145,24 @@ export function resolveQwen3TtsModelPaths(
   };
 }
 
+/**
+ * Voice fields are strings, and `''` clears one. Anything else would be
+ * merged into the settings and then dropped by the parameter builder, so the
+ * engine would quietly synthesize with a different voice.
+ */
+function assertQwen3TtsVoiceStrings(
+  fields: Partial<Record<Qwen3TtsVoiceKey, unknown>>,
+  where: string,
+): void {
+  for (const key of QWEN3_TTS_VOICE_KEYS) {
+    const value = fields[key];
+    if (value === undefined || typeof value === "string") continue;
+    throw new Error(
+      `tts-ggml: ${where}: qwen3-tts ${key} must be a string ('' clears it)`,
+    );
+  }
+}
+
 /** A string `instruct`; CosyVoice3's structured controls are not Qwen3-TTS instructions. */
 export function assertQwen3TtsInstructIsText(value: unknown, where: string): void {
   if (value === undefined || typeof value === "string") return;
@@ -193,7 +211,20 @@ function assertRange(
   throw new Error(`tts-ggml: ${where}: ${name} must be ${rule}`);
 }
 
-const isInt = (value: number): boolean => Number.isInteger(value);
+// The native config reads these knobs as signed 32-bit integers, and the
+// parameter builder narrows them with `| 0`, which wraps anything larger.
+const INT32_MAX = 2147483647;
+
+function assertInt(
+  value: number,
+  min: number,
+  name: string,
+  where: string,
+  note = "",
+): void {
+  const ok = Number.isInteger(value) && value >= min && value <= INT32_MAX;
+  assertRange(ok, name, `an integer >= ${min} and <= ${INT32_MAX}${note}`, where);
+}
 
 /** Mirrors validateSampling / validateRuntime in Qwen3TtsModel.cpp. */
 export function assertQwen3TtsSamplingValid(
@@ -205,20 +236,20 @@ export function assertQwen3TtsSamplingValid(
   if (temperature !== undefined) {
     assertRange(Number.isFinite(temperature) && temperature >= 0, "temperature", "a finite number >= 0 (0 = greedy)", where);
   }
-  if (topK !== undefined) assertRange(isInt(topK) && topK >= 1, "topK", "an integer >= 1", where);
+  if (topK !== undefined) assertInt(topK, 1, "topK", where);
   if (topP !== undefined) assertRange(topP > 0 && topP <= 1, "topP", "in (0, 1]", where);
   if (maxFrames !== undefined) {
-    assertRange(isInt(maxFrames) && maxFrames >= 0, "maxFrames", "an integer >= 0 (0 = engine default)", where);
+    assertInt(maxFrames, 0, "maxFrames", where, " (0 = engine default)");
   }
   if (repeatPenalty !== undefined) {
     assertRange(Number.isFinite(repeatPenalty) && repeatPenalty >= 1, "repeatPenalty", "a finite number >= 1", where);
   }
   if (maxReferenceSeconds !== undefined) {
-    assertRange(isInt(maxReferenceSeconds) && maxReferenceSeconds >= 1, "maxReferenceSeconds", "an integer >= 1", where);
+    assertInt(maxReferenceSeconds, 1, "maxReferenceSeconds", where);
   }
-  if (seed !== undefined) assertRange(isInt(seed) && seed >= 0, "seed", "an integer >= 0", where);
-  if (threads !== undefined) assertRange(isInt(threads) && threads >= 1, "threads", "an integer >= 1", where);
-  if (nCtx !== undefined) assertRange(isInt(nCtx) && nCtx >= 1, "nCtx", "an integer >= 1", where);
+  if (seed !== undefined) assertInt(seed, 0, "seed", where);
+  if (threads !== undefined) assertInt(threads, 1, "threads", where);
+  if (nCtx !== undefined) assertInt(nCtx, 1, "nCtx", where);
   if (interleaveText !== undefined) {
     assertRange(typeof interleaveText === "boolean", "interleaveText", "a boolean", where);
   }
@@ -279,7 +310,9 @@ export function assertQwen3TtsOptions(setup: EngineSetup): void {
   }
   assertQwen3TtsOutput(setup);
   assertLanguage(setup.config.language, "constructor");
-  assertQwen3TtsVoiceConsistent(voiceFromSettings(setup), "constructor");
+  const voice = voiceFromSettings(setup);
+  assertQwen3TtsVoiceStrings(voice, "constructor");
+  assertQwen3TtsVoiceConsistent(voice, "constructor");
   assertQwen3TtsSamplingValid(samplingFromSettings(setup), "constructor");
   assertQwen3TtsCoremlStrict(setup, "constructor");
 }
@@ -396,6 +429,7 @@ export function applyQwen3TtsReload(
 ): void {
   if (setup.engineType !== ENGINE_QWEN3_TTS) return;
   assertQwen3TtsInstructIsText(newConfig.instruct, "reload");
+  assertQwen3TtsVoiceStrings(newConfig, "reload");
   const config = newConfig as Qwen3TtsVoiceFields & Qwen3TtsSamplingFields;
   const voice = mergeQwen3TtsReloadVoice(setup, config);
   const sampling = { ...samplingFromSettings(setup) };

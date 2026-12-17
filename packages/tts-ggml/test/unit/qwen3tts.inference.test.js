@@ -28,14 +28,41 @@ class RecordingBinding extends MockedBinding {
 }
 
 const FRAMES_PER_MOCK_JOB = 9
+const COREML_FELL_BACK = 3
+const INT32_MAX = 2147483647
 
-/** MockedBinding that reports codec frames the way the qwen3-tts engine does. */
-class FrameReportingBinding extends MockedBinding {
+/** MockedBinding that adds `extraStats` to every job's RuntimeStats. */
+class StatsReportingBinding extends MockedBinding {
+  constructor(extraStats, opts) {
+    super(opts)
+    this.extraStats = extraStats
+  }
+
   _callCallbacks(type, data, error) {
     if (type !== 'RuntimeStats') return super._callCallbacks(type, data, error)
-    return super._callCallbacks(type, { ...data, generatedFrames: FRAMES_PER_MOCK_JOB }, error)
+    return super._callCallbacks(type, { ...data, ...this.extraStats }, error)
   }
 }
+
+/** MockedBinding that reports codec frames the way the qwen3-tts engine does. */
+class FrameReportingBinding extends StatsReportingBinding {
+  constructor(opts) {
+    super({ generatedFrames: FRAMES_PER_MOCK_JOB }, opts)
+  }
+}
+
+// Integers past the native signed 32-bit range, which `| 0` would wrap.
+const OUT_OF_INT32_RANGE = [
+  [
+    { maxReferenceSeconds: 4294967326 },
+    /maxReferenceSeconds must be an integer >= 1 and <= 2147483647/
+  ],
+  [{ nCtx: INT32_MAX + 1 }, /nCtx must be an integer >= 1 and <= 2147483647/],
+  [{ topK: 2 ** 32 + 50 }, /topK must be an integer >= 1 and <= 2147483647/],
+  [{ maxFrames: 2 ** 32 }, /maxFrames must be an integer >= 0 and <= 2147483647/],
+  [{ seed: INT32_MAX + 1 }, /seed must be an integer >= 0 and <= 2147483647/],
+  [{ threads: 2 ** 32 + 4 }, /threads must be an integer >= 1 and <= 2147483647/]
+]
 
 function createMockedQwenModel({ binding, files, extra = {} } = {}) {
   const model = new TTSGgml({
@@ -205,6 +232,9 @@ test('Qwen3-TTS: constructor guards mirror the native validation', (t) => {
     [{ seed: -1 }, /seed must be an integer >= 0/],
     [{ threads: 0 }, /threads must be an integer >= 1/],
     [{ interleaveText: 'yes' }, /interleaveText must be a boolean/],
+    [{ voice: 7 }, /qwen3-tts voice must be a string/],
+    [{ referenceAudio: true }, /qwen3-tts referenceAudio must be a string/],
+    ...OUT_OF_INT32_RANGE,
     [{ coremlStrict: true }, /coremlStrict needs a Core ML code predictor/],
     [{ coremlDecoder: true }, /coremlDecoder is parler-only/],
     [{ emotion: 'happy' }, /does not support `emotion`/],
@@ -223,6 +253,17 @@ test('Qwen3-TTS: constructor guards mirror the native validation', (t) => {
       }),
     /LavaSR enhancer\/denoiser are not supported with the qwen3-tts engine/
   )
+})
+
+test('Qwen3-TTS: the integer knobs reach native unwrapped up to the 32-bit limit', (t) => {
+  const model = createMockedQwenModel({
+    extra: { maxReferenceSeconds: INT32_MAX, nCtx: INT32_MAX, seed: INT32_MAX, topK: INT32_MAX }
+  })
+  const params = model._buildTtsParams()
+  t.is(params.maxReferenceSeconds, INT32_MAX)
+  t.is(params.nCtx, INT32_MAX)
+  t.is(params.seed, INT32_MAX)
+  t.is(params.topK, INT32_MAX)
 })
 
 test('Qwen3-TTS: accepted language spellings and the Core ML predictor', (t) => {
@@ -367,6 +408,19 @@ test('Qwen3-TTS: streaming keeps tokensPerSecond on the codec frame grid', async
   await model.unload()
 })
 
+test('Qwen3-TTS: a sentence stream keeps the Core ML predictor status', async (t) => {
+  const model = createMockedQwenModel({
+    binding: new StatsReportingBinding({ coremlStatus: COREML_FELL_BACK })
+  })
+  await model.load()
+  const r = await model.runStream('First chunk sentence. Second chunk sentence.', {
+    maxChunkScalars: 20
+  })
+  await r.onUpdate(() => {}).await()
+  t.is(r.stats.coremlStatus, COREML_FELL_BACK, 'the last reported status survives the aggregation')
+  await model.unload()
+})
+
 test('Qwen3-TTS: reload merges the voice, the knobs and coremlStrict', async (t) => {
   const model = createMockedQwenModel({
     files: { qwen3TtsModel: TALKER, qwen3TtsCodec: PROJECTOR, qwen3TtsCoreml: PREDICTOR },
@@ -409,11 +463,31 @@ test('Qwen3-TTS: a refused reload leaves the instance as it was', async (t) => {
     [{ language: 'tlh', topK: 10 }, /unsupported qwen3-tts language/],
     [{ outputSampleRate: 44100 }, /must be 24000 for qwen3-tts/],
     [{ coremlStrict: true }, /coremlStrict needs a Core ML code predictor/],
-    [{ coremlDecoder: true }, /parler-only/]
+    [{ coremlDecoder: true }, /parler-only/],
+    ...OUT_OF_INT32_RANGE
   ]
   for (const [config, expected] of refused) {
     await t.exception(model.reload(config), expected, JSON.stringify(config))
     t.alike(model._buildTtsParams(), before, 'the refused reload changed nothing')
   }
+  await model.unload()
+})
+
+test('Qwen3-TTS: a malformed reload voice keeps the configured preset', async (t) => {
+  const model = createMockedQwenModel({ extra: { voice: 'ryan' } })
+  await model.load()
+  for (const voice of [false, 0, null, ['vivian'], { name: 'vivian' }]) {
+    await t.exception(
+      model.reload({ voice }),
+      /reload: qwen3-tts voice must be a string \('' clears it\)/,
+      JSON.stringify({ voice })
+    )
+    t.is(model._buildTtsParams().voice, 'ryan', 'the preset is still configured')
+  }
+  await t.exception(model.reload({ referenceText: 42 }), /referenceText must be a string/)
+  t.is(model._buildTtsParams().voice, 'ryan')
+
+  await model.reload({ voice: '' })
+  t.absent(model._buildTtsParams().voice, "'' still clears the preset")
   await model.unload()
 })

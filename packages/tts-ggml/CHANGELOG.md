@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   native 24 kHz PCM through `runStream()`, `runStreaming()` and
   `streamOutput: true`; reads `interleaveText`, `maxReferenceSeconds`,
   `repeatPenalty` and the shared sampling options; and runs its code predictor
-  on Core ML from `files.qwen3TtsCoreml`, with `coremlStrict`. See
+  on Core ML from `files.qwen3TtsCoreml`, with `coremlStrict`, on an
+  `@qvac/fabric` built with `MTMD_QWEN3TTS_COREML=ON` (the published 0.40.0
+  is not, so there the predictor runs on ggml). See
   [Qwen3-TTS](docs/qwen3-tts.md).
 - The addon now links `@qvac/fabric`'s libllama and libmtmd for Qwen3-TTS and
   needs one whose libmtmd has the Qwen3-TTS generation API (qvac-fabric
@@ -27,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)) and the Qwen3-TTS
+  generation API in libmtmd. Native code built against its headers needs the
+  0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
 - The speech engines are built from `qvac-fabric` `ae1496bb` (was `cbba0e2e`).
 - `referenceText`, `instruct`, per-call `voice`, `repeatPenalty`,
   `coremlStrict` and the sampling options are shared with `qwen3-tts`, so their

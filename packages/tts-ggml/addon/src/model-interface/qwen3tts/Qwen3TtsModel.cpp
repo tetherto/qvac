@@ -45,8 +45,18 @@ std::string lowercase(std::string value) {
   throw StatusError(general_error::InvalidArgument, message);
 }
 
+// JavaScript passes UTF-8 paths. A plain std::string path is read in the
+// Windows ANSI code page, so a name outside it would not be found.
+std::filesystem::path utf8Path(const std::string& path, const char* what) {
+  try {
+    return std::filesystem::path(std::u8string(path.begin(), path.end()));
+  } catch (const std::exception&) {
+    invalid(std::string(what) + " path is not valid UTF-8: " + path);
+  }
+}
+
 void requireFile(const std::string& path, const char* what) {
-  if (!std::filesystem::exists(path)) {
+  if (!std::filesystem::exists(utf8Path(path, what))) {
     throw createTTSError(
         TTSErrorCode::ModelFileNotFound,
         std::string(what) + " not found: " + path);
@@ -201,8 +211,12 @@ void Qwen3TtsModel::requireSupported(
   }
   if (voice.voice.empty())
     return;
+  // Fabric looks presets up case-insensitively.
   const auto& voices = capabilities.voices;
-  if (std::find(voices.begin(), voices.end(), voice.voice) != voices.end())
+  const std::string wanted = lowercase(voice.voice);
+  if (std::any_of(voices.begin(), voices.end(), [&](const std::string& name) {
+        return lowercase(name) == wanted;
+      }))
     return;
   if (voices.empty()) {
     invalid(
@@ -310,7 +324,6 @@ void Qwen3TtsModel::loadLocked() {
   const std::string backendName = engine_->backend_name();
   backendId_ = backendIdFromName(backendName);
   backendDevice_ = backendDeviceFromName(backendName);
-  gpuUnsupported_ = wantsGpu(cfg_) && backendDevice_ == kBackendDeviceCpu;
   coremlStatus_ = coremlStatusCode(engine_->coreml_status());
 }
 
@@ -320,7 +333,7 @@ void Qwen3TtsModel::unloadLocked() {
 }
 
 void Qwen3TtsModel::cancel() const {
-  cancelRequested_.store(true, std::memory_order_relaxed);
+  cancelRelay_.request();
   std::shared_ptr<tts_cpp::qwen3tts::Engine> engine;
   {
     std::lock_guard lk(engineMu_);
@@ -341,7 +354,7 @@ Qwen3TtsModel::EngineSnapshot Qwen3TtsModel::snapshot() const {
 }
 
 void Qwen3TtsModel::requireNotCancelled() const {
-  if (!cancelRequested_.load(std::memory_order_relaxed))
+  if (!cancelRelay_.requested())
     return;
   throw createTTSError(
       TTSErrorCode::SynthesisFailed, "synthesis cancelled before it started");
@@ -349,7 +362,7 @@ void Qwen3TtsModel::requireNotCancelled() const {
 
 void Qwen3TtsModel::requireCompleted(
     const tts_cpp::qwen3tts::SynthesisResult& result) const {
-  if (!result.cancelled && !cancelRequested_.load(std::memory_order_relaxed))
+  if (!result.cancelled && !cancelRelay_.requested())
     return;
   throw createTTSError(TTSErrorCode::SynthesisFailed, "synthesis cancelled");
 }
@@ -357,21 +370,23 @@ void Qwen3TtsModel::requireCompleted(
 tts_cpp::qwen3tts::SynthesisResult Qwen3TtsModel::runEngine(
     tts_cpp::qwen3tts::Engine& engine, const AnyInput& input,
     const tts_cpp::qwen3tts::SynthesisOptions& options,
-    StreamProgress& progress) const {
+    StreamProgress& progress) {
   try {
-    if (!input.chunkCallback)
-      return engine.synthesize(input.text, options);
-    return engine.synthesize_stream(
-        input.text,
-        [&](const float* pcm, size_t count, int) {
-          if (cancelRequested_.load(std::memory_order_relaxed))
-            return false;
-          progress.samples += static_cast<int64_t>(count);
-          input.chunkCallback(
-              pcmFloatToInt16(pcm, count), progress.chunks++, false);
-          return !cancelRequested_.load(std::memory_order_relaxed);
-        },
-        options);
+    return cancelRelay_.run(engine, [&] {
+      if (!input.chunkCallback)
+        return engine.synthesize(input.text, options);
+      return engine.synthesize_stream(
+          input.text,
+          [&](const float* pcm, size_t count, int) {
+            if (cancelRelay_.requested())
+              return false;
+            progress.samples += static_cast<int64_t>(count);
+            input.chunkCallback(
+                pcmFloatToInt16(pcm, count), progress.chunks++, false);
+            return !cancelRelay_.requested();
+          },
+          options);
+    });
   } catch (const std::invalid_argument& e) {
     invalid(std::string("qwen3-tts: ") + e.what());
   } catch (const std::exception& e) {
@@ -456,7 +471,7 @@ std::any Qwen3TtsModel::process(const std::any& input) {
     ~InProgressGuard() { flag.store(false, std::memory_order_release); }
   } guard{jobInProgress_};
 
-  cancelRequested_.store(false, std::memory_order_relaxed);
+  cancelRelay_.reset();
   Output output = synthesize(anyInput);
   if (anyInput.chunkCallback)
     return std::any{};
@@ -475,7 +490,8 @@ qvac_lib_inference_addon_cpp::RuntimeStats Qwen3TtsModel::runtimeStats() const {
   stats.emplace_back("firstAudioMs", firstAudioMs_);
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId", static_cast<int64_t>(backendId_));
-  stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));
+  // The engine never falls back to CPU: a GPU it cannot use fails the load.
+  stats.emplace_back("gpuUnsupported", static_cast<int64_t>(0));
   // 0 off, 1 ready, 2 active, 3 fell back to GGML.
   stats.emplace_back("coremlStatus", static_cast<int64_t>(coremlStatus_));
   return stats;

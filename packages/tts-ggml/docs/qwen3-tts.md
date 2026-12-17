@@ -70,7 +70,10 @@ including on the `runStream()` / `runStreaming()` options, where it stays
 fixed for the response. A per-call `voice` or `referenceAudio` replaces the
 configured speaker together with its transcript; a per-call `referenceText`
 alone corrects the configured transcript; a per-call `instruct` replaces the
-configured one. Conflicts are rejected before the job is queued.
+configured one. Conflicts are rejected before the job is queued. Voice fields
+are strings: on `reload()`, `''` clears a field, and any other non-string
+value is refused and leaves the configured voice in place. A preset `voice`
+matches the checkpoint's speaker names case-insensitively.
 
 ```js
 // CustomVoice, with a style instruction for one call
@@ -109,24 +112,36 @@ generates instead of prefilling it, in either output mode.
 | `interleaveText` | `false` | see [Streaming](#streaming) |
 | `maxReferenceSeconds` | 30 | see [Voices](#voices) |
 
-All of them are reloadable. `response.stats` reports `generatedFrames` and
-`firstAudioMs`, and `tokensPerSecond` counts codec frames.
+All of them are reloadable. The integer knobs go to the engine as signed
+32-bit integers, so values above 2147483647 are refused. `response.stats`
+reports `generatedFrames` and `firstAudioMs`, and `tokensPerSecond` counts
+codec frames.
 
 ## GPU and Core ML
 
 Qwen3-TTS runs on CPU by default. Set `config.useGPU: true` or `nGpuLayers`
-to run the talker and the projector graphs on the selected backend, or name a
-device with `config.backend` (for example `MTL0`, `CUDA0` or `Vulkan0`).
-Without a usable GPU the engine falls back to CPU and sets
-`response.stats.gpuUnsupported`.
+to run the talker and the projector graphs on the first GPU, or name a device
+with `config.backend` (for example `MTL0`, `CUDA0` or `Vulkan0`).
+
+The engine does not fall back to CPU. `load()` rejects with
+`InitializationFailed` when `useGPU: true` or a non-zero `nGpuLayers` finds
+no usable GPU, and when `config.backend` names a device that is not
+available. To run on CPU, leave `useGPU` unset or `false`, or set
+`config.backend: 'cpu'`. `response.stats.gpuUnsupported` is always `0` for
+Qwen3-TTS.
 
 On macOS and iOS, `files.qwen3TtsCoreml` names a compiled Core ML code
 predictor (`.mlmodelc`) exported from the exact projector GGUF with
 qvac-fabric's `tools/mtmd/export_qwen3tts_coreml.py`; it is never discovered
 from `modelDir`. The talker and the waveform decoder stay on the ggml backend.
-Without `coremlStrict` a predictor that fails falls back to ggml;
-`coremlStrict: true` makes that failure stop synthesis instead, and needs
-`files.qwen3TtsCoreml`. `response.stats.coremlStatus` reports `0` (not in
-use), `1` (loaded), `2` (running) or `3` (fell back to ggml). qvac-fabric
-compiles the Core ML path only with `MTMD_QWEN3TTS_COREML=ON`, so check
-`coremlStatus` to confirm the installed `@qvac/fabric` runs it.
+
+The predictor needs an `@qvac/fabric` built with
+`MTMD_QWEN3TTS_COREML=ON`. The published `@qvac/fabric` 0.40.0 is built
+without it, so with that package the predictor runs on ggml:
+`response.stats.coremlStatus` reports `3`, and `coremlStrict: true` makes
+`load()` reject. With a Fabric built with the predictor, one that fails falls
+back to ggml unless `coremlStrict: true`, which makes that failure stop
+synthesis instead. `coremlStrict` needs `files.qwen3TtsCoreml`.
+`coremlStatus` reports `0` (no predictor), `1` (loaded, not used yet), `2`
+(running on Core ML) or `3` (running on ggml instead); streams report the
+last chunk's value.

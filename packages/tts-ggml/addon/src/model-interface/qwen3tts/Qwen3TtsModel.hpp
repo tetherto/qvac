@@ -13,6 +13,7 @@
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
+#include "model-interface/qwen3tts/CancelRelay.hpp"
 #include "model-interface/qwen3tts/Qwen3TtsConfig.hpp"
 
 namespace qvac::ttsggml::qwen3tts {
@@ -107,7 +108,7 @@ private:
   tts_cpp::qwen3tts::SynthesisResult runEngine(
       tts_cpp::qwen3tts::Engine& engine, const AnyInput& input,
       const tts_cpp::qwen3tts::SynthesisOptions& options,
-      StreamProgress& progress) const;
+      StreamProgress& progress);
   Output synthesize(const AnyInput& input);
   void recordStats(
       const std::shared_ptr<tts_cpp::qwen3tts::Engine>& engine,
@@ -124,7 +125,7 @@ private:
   Qwen3TtsCapabilities capabilities_;
 
   std::atomic_bool jobInProgress_{false};
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable CancelRelay cancelRelay_;
 
   double totalTime_ = 0.0;
   double audioDurationMs_ = 0.0;
@@ -136,7 +137,6 @@ private:
   double firstAudioMs_ = 0.0;
   int backendDevice_ = 0;
   int backendId_ = 0;
-  bool gpuUnsupported_ = false;
   int coremlStatus_ = 0;
 };
 

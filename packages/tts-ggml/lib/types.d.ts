@@ -395,6 +395,14 @@ export interface RuntimeStats {
      * Streams report the last chunk that supplied this field, not a sum.
      */
     codecOnCoreml?: number;
+    /**
+     * Qwen3-TTS only: the Core ML code predictor's state after the last
+     * synthesis. 0 = off (no `files.qwen3TtsCoreml`), 1 = loaded but not yet
+     * used, 2 = running on Core ML, 3 = running on GGML instead, which includes
+     * a `@qvac/fabric` built without the predictor. Streams report the last
+     * chunk that supplied this field.
+     */
+    coremlStatus?: number;
     /** Parler only: 1 while the decoder sidecar is attached; 0 after fallback retires it. */
     decoderSidecarLoaded?: number;
     /** Parler only: 1 while the DAC sidecar is attached; 0 after fallback retires it. */

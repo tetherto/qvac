@@ -1,22 +1,27 @@
 #include <any>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <tts-cpp/qwen3tts/engine.h>
 
 #include "inference-addon-cpp/Errors.hpp"
+#include "model-interface/qwen3tts/CancelRelay.hpp"
 #include "model-interface/qwen3tts/Qwen3TtsConfig.hpp"
 #include "model-interface/qwen3tts/Qwen3TtsModel.hpp"
 
+using qvac::ttsggml::qwen3tts::CancelRelay;
 using qvac::ttsggml::qwen3tts::QWEN3_TTS_NATIVE_SAMPLE_RATE;
 using qvac::ttsggml::qwen3tts::Qwen3TtsCapabilities;
 using qvac::ttsggml::qwen3tts::Qwen3TtsConfig;
@@ -70,12 +75,25 @@ private:
   std::filesystem::path path_;
 };
 
-std::string stubFile(const std::string& name) {
+const StubDir& stubDir() {
   static const StubDir dir;
-  const auto path = dir.path() / name;
+  return dir;
+}
+
+std::string stubFile(const std::string& name) {
+  const auto path = stubDir().path() / name;
   std::ofstream out(path, std::ios::binary);
   out << STUB_CONTENTS;
   return path.string();
+}
+
+// A stub with a non-ASCII name, returned as the UTF-8 path JavaScript passes.
+std::string utf8StubFile(const std::u8string& name) {
+  const auto path = stubDir().path() / std::filesystem::path(name);
+  std::ofstream out(path, std::ios::binary);
+  out << STUB_CONTENTS;
+  const std::u8string utf8 = path.u8string();
+  return std::string(utf8.begin(), utf8.end());
 }
 
 std::string envOrEmpty(const char* name) {
@@ -200,6 +218,20 @@ TEST(Qwen3TtsValidate, OneSpeakerSourceAtATime) {
   expectRejected(cfg);
 }
 
+// Meant for Windows, where a narrow path is read in the ANSI code page:
+// Cyrillic and CJK together fit no single code page. Elsewhere it checks the
+// same paths stay accepted.
+TEST(Qwen3TtsValidate, Utf8PathOutsideTheCodePageIsFound) {
+  const std::string reference =
+      utf8StubFile(u8"qwen3-\u0433\u043e\u043b\u043e\u0441-\u8a9e\u97f3.wav");
+  auto cfg = stubConfig();
+  cfg.voice.referenceAudio = reference;
+  EXPECT_NO_THROW(Qwen3TtsModel::validateConfig(cfg));
+  Qwen3TtsVoice perCall;
+  perCall.referenceAudio = reference;
+  EXPECT_NO_THROW(Qwen3TtsModel::mergeVoice(stubConfig(), perCall));
+}
+
 TEST(Qwen3TtsValidate, ReferenceTextNeedsReferenceAudio) {
   auto cfg = stubConfig();
   cfg.voice.referenceText = SPOKEN_TEXT;
@@ -262,9 +294,13 @@ TEST(Qwen3TtsVoiceMerge, TranscriptWithoutAnyRecordingRejected) {
 
 TEST(Qwen3TtsCapabilityCheck, PresetVoiceMustExist) {
   Qwen3TtsVoice voice;
-  voice.voice = "vivian";
-  EXPECT_NO_THROW(
-      Qwen3TtsModel::requireSupported(customVoiceCapabilities(), voice));
+  // Fabric matches preset names case-insensitively, so the check does too.
+  for (const char* name : {"vivian", "Vivian", "RYAN"}) {
+    voice.voice = name;
+    EXPECT_NO_THROW(
+        Qwen3TtsModel::requireSupported(customVoiceCapabilities(), voice))
+        << name;
+  }
   voice.voice = "nobody";
   EXPECT_THROW(
       Qwen3TtsModel::requireSupported(customVoiceCapabilities(), voice),
@@ -429,6 +465,103 @@ TEST(Qwen3TtsModelTest, RuntimeStatsCarryTheQwenKeys) {
         "coremlStatus"}) {
     EXPECT_TRUE(statPresent(model, key)) << key;
   }
+}
+
+namespace {
+
+using std::chrono::milliseconds;
+
+constexpr milliseconds NO_SETUP{0};
+constexpr milliseconds SHORT_SETUP{20};
+constexpr milliseconds LONG_SETUP{100};
+constexpr milliseconds CANCEL_DELAY{10};
+constexpr milliseconds SHORT_CALL{20};
+// A cancelled call ends within milliseconds; one that missed its cancel runs
+// for this long, which the tests check against.
+constexpr milliseconds UNCANCELLED_CALL{10000};
+constexpr milliseconds CANCELLED_CALL_LIMIT{5000};
+
+// The request state of tts_cpp::qwen3tts::Engine: cancel() only lands while a
+// request is active, and a request turns active after its setup.
+class IdleIgnoringEngine {
+public:
+  void cancel() {
+    auto expected = State::active;
+    state_.compare_exchange_strong(expected, State::cancelled);
+  }
+
+  // True when the call was cancelled, false when it ran for `duration`.
+  bool synthesize(milliseconds setup, milliseconds duration) {
+    std::this_thread::sleep_for(setup);
+    state_.store(State::active);
+    const auto deadline = std::chrono::steady_clock::now() + duration;
+    while (state_.load() != State::cancelled &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(milliseconds(1));
+    }
+    const bool cancelled = state_.load() == State::cancelled;
+    state_.store(State::idle);
+    return cancelled;
+  }
+
+private:
+  enum class State { idle, active, cancelled };
+  std::atomic<State> state_{State::idle};
+};
+
+} // namespace
+
+TEST(Qwen3TtsCancelRelay, TheEngineDropsACancelWhileIdle) {
+  IdleIgnoringEngine engine;
+  engine.cancel();
+  EXPECT_FALSE(engine.synthesize(NO_SETUP, SHORT_CALL));
+}
+
+TEST(Qwen3TtsCancelRelay, CancelBeforeActivationEndsABatchCall) {
+  IdleIgnoringEngine engine;
+  CancelRelay relay;
+  relay.request();
+  const auto start = std::chrono::steady_clock::now();
+  const bool cancelled = relay.run(
+      engine, [&] { return engine.synthesize(SHORT_SETUP, UNCANCELLED_CALL); });
+  EXPECT_TRUE(cancelled);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, CANCELLED_CALL_LIMIT);
+}
+
+TEST(Qwen3TtsCancelRelay, CancelDuringSetupEndsTheCall) {
+  IdleIgnoringEngine engine;
+  CancelRelay relay;
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(CANCEL_DELAY);
+    relay.request();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const bool cancelled = relay.run(
+      engine, [&] { return engine.synthesize(LONG_SETUP, UNCANCELLED_CALL); });
+  canceller.join();
+  EXPECT_TRUE(cancelled);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, CANCELLED_CALL_LIMIT);
+}
+
+TEST(Qwen3TtsCancelRelay, WithoutARequestTheCallCompletes) {
+  IdleIgnoringEngine engine;
+  CancelRelay relay;
+  EXPECT_FALSE(relay.run(
+      engine, [&] { return engine.synthesize(NO_SETUP, SHORT_CALL); }));
+  relay.request();
+  relay.reset();
+  EXPECT_FALSE(relay.requested());
+  EXPECT_FALSE(relay.run(
+      engine, [&] { return engine.synthesize(NO_SETUP, SHORT_CALL); }));
+}
+
+TEST(Qwen3TtsCancelRelay, AThrowingCallStillStopsTheRelay) {
+  IdleIgnoringEngine engine;
+  CancelRelay relay;
+  relay.request();
+  EXPECT_THROW(
+      relay.run(engine, []() -> bool { throw std::runtime_error("failed"); }),
+      std::runtime_error);
 }
 
 TEST(Qwen3TtsReload, InvalidConfigKeepsThePreviousOne) {

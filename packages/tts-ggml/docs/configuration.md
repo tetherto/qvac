@@ -29,7 +29,7 @@ options of MOSS-SoundEffect and MOSS-Speech are in their guides.
 | `files.mossSpeechCodec`   | string     | —          | MOSS-Speech codec GGUF (`moss-speech-codec-*.gguf`), required with `files.mossSpeechModel` |
 | `files.qwen3TtsModel`     | string     | —          | Qwen3-TTS talker GGUF (`qwen3-tts-*.gguf`, `Qwen3-TTS-*.gguf`); routes to the `qwen3-tts` engine (overrides `modelDir`) |
 | `files.qwen3TtsCodec`     | string     | —          | Qwen3-TTS projector GGUF (`mmproj-*Qwen3-TTS*.gguf`, `qwen3-tts-codec-*.gguf`) from the same checkpoint (overrides `modelDir`) |
-| `files.qwen3TtsCoreml`    | string     | —          | Qwen3-TTS, macOS / iOS: compiled Core ML code predictor (`.mlmodelc`); never discovered from `modelDir` |
+| `files.qwen3TtsCoreml`    | string     | —          | Qwen3-TTS, macOS / iOS: compiled Core ML code predictor (`.mlmodelc`); never discovered from `modelDir`; needs an `@qvac/fabric` built with `MTMD_QWEN3TTS_COREML=ON` |
 | `files.lavasrEnhancer`    | string     | —          | LavaSR enhancer GGUF — supplying it turns on 48 kHz enhancement |
 | `files.lavasrDenoiser`    | string     | —          | LavaSR denoiser GGUF — supplying it turns on denoising (batch only) |
 | `engine`                  | string     | auto       | Force `'chatterbox'`, `'supertonic'`, `'cosyvoice3'`, `'parler'`, `'audio8'`, `'moss'`, `'moss-sfx'`, `'moss-speech'`, `'pocket'` or `'qwen3-tts'` (`TTSGgml.ENGINE_CHATTERBOX` / `ENGINE_SUPERTONIC` / `ENGINE_COSYVOICE3` / `ENGINE_PARLER` / `ENGINE_AUDIO8` / `ENGINE_MOSS` / `ENGINE_MOSS_SFX` / `ENGINE_MOSS_SPEECH` / `ENGINE_POCKET` / `ENGINE_QWEN3_TTS`); auto-detected from the GGUFs present otherwise |
