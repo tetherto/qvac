@@ -34,7 +34,7 @@ export default {
 A model source is one of:
 
 - An HTTPS URL. The file downloads into OPFS once and later loads reuse it.
-- A registry model served from Hugging Face. Models served only through the peer-to-peer registry fail to load with an error that says so.
+- A registry model served from Hugging Face. Models served only through the peer-to-peer registry, and content addresses (`registry://<source>/sha256/<hash>`), fail to load with an error that says so.
 - An absolute path in OPFS, such as a LoRA adapter that `finetune` saved.
 - Files the user picks, mounted in the worker with `mountBrowserFile` or `mountBrowserFiles`. Mounted files are read in place, never copied.
 
