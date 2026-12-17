@@ -1,6 +1,5 @@
 # Report a security issue
 
-To report a security issue, please email [security-oss@tether.io](mailto:security-oss@tether.io).
+To report a security issue, please use our [Bug Bounty program](https://tether.io/bug-bounty/).
 
-We will respond within 5 working days of your report. Coordination and disclosure
-will be handled here on GitHub (including using GitHub Security Advisory).
+Due to a high volume of automated and AI-generated submissions, we can only reply to valid reports.
