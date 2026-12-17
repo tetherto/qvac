@@ -615,7 +615,9 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
   }
 
   let variant = ''
-  if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
+  if (lower.includes('transcribepsy2') || lowerPath.includes('transcribepsy2')) {
+    variant = 'TRANSCRIBEPSY2'
+  } else if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
     variant = 'TRANSCRIBEPSY'
   } else if (lower.includes('mosaic')) {
     variant = 'MOSAIC'

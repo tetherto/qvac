@@ -205,7 +205,7 @@ const json* section(const json& params, const char* name) {
 }
 
 // Mirrors JSAdapter::buildWhisperConfig. The build is single-threaded, so
-// n_threads is always 1 (0 would ask for hardware_concurrency / 2 workers).
+// n_threads runs as 1 (0 would ask for hardware_concurrency / 2 workers).
 WhisperConfig parseConfig(const char* text) {
   const json params = json::parse(text);
   WhisperConfig config;
@@ -218,7 +218,14 @@ WhisperConfig parseConfig(const char* text) {
     loadMap(*miscConfig, config.miscConfig);
   if (const json* contextParams = section(params, "contextParams"))
     loadMap(*contextParams, config.whisperContextCfg);
-  config.whisperMainCfg["n_threads"] = 1.0;
+  // Any other value (negative, or not a number) is kept so the model rejects
+  // it at load as natively.
+  const auto threads = config.whisperMainCfg.find("n_threads");
+  if (threads == config.whisperMainCfg.end() ||
+      (std::holds_alternative<double>(threads->second) &&
+       static_cast<int>(std::get<double>(threads->second)) >= 0)) {
+    config.whisperMainCfg["n_threads"] = 1.0;
+  }
   return config;
 }
 
@@ -828,6 +835,12 @@ qvac_web_stage_audio(int handle, int jobId, const uint8_t* bytes, int size) {
     staged.insert(staged.end(), bytes, bytes + size);
     return 0;
   } catch (const std::exception& error) {
+    // The job never runs, so nothing else would free what it staged so far.
+    if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
+      jobs->second.erase(jobId);
+      if (jobs->second.empty())
+        stagedAudio.erase(jobs);
+    }
     return fail(error);
   }
 }
@@ -839,10 +852,10 @@ EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* audioFormat) {
   try {
     WhisperModel& model = whisperModel(handle);
-    std::vector<uint8_t> bytes = takeStagedBytes(handle, jobId);
     WhisperModel::AnyInput input;
-    input.input = WhisperModel::preprocessAudioData(bytes, audioFormat);
-    bytes = {};
+    // The staged bytes are a temporary, freed before inference.
+    input.input = WhisperModel::preprocessAudioData(
+        takeStagedBytes(handle, jobId), audioFormat);
     input.cancelRequested = cancelPoll(handle, jobId);
     input.outputCallback = [&model, handle, jobId](const Transcript& segment) {
       if (emit(handle, jobId, "Output", toJson(transcriptJson(segment))) != 0)

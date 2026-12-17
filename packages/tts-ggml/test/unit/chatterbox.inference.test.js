@@ -543,20 +543,20 @@ test('Chatterbox: maxFrames is still rejected (its length cap is nPredict)', (t)
         },
         maxFrames: 100
       }),
-    /maxFrames are parler\/audio8-only/
+    /maxFrames are parler\/audio8\/qwen3-tts-only/
   )
 })
 
 test('Chatterbox: chatterbox-only knobs are rejected on other engines', (t) => {
-  for (const [knob, value] of [
-    ['nPredict', 100],
-    ['maxSentenceChars', 180],
-    ['crossfadeMs', 30],
-    ['batchCfmSteps', 2],
-    ['repeatPenalty', 1.2],
-    ['exaggeration', 0.5],
-    ['cfgWeight', 0.5],
-    ['minP', 0.05]
+  for (const [knob, value, owners] of [
+    ['nPredict', 100, /chatterbox-only/],
+    ['maxSentenceChars', 180, /chatterbox-only/],
+    ['crossfadeMs', 30, /chatterbox-only/],
+    ['batchCfmSteps', 2, /chatterbox-only/],
+    ['repeatPenalty', 1.2, /chatterbox\/qwen3-tts-only/],
+    ['exaggeration', 0.5, /chatterbox-only/],
+    ['cfgWeight', 0.5, /chatterbox-only/],
+    ['minP', 0.05, /chatterbox-only/]
   ]) {
     t.exception(
       () =>
@@ -565,7 +565,7 @@ test('Chatterbox: chatterbox-only knobs are rejected on other engines', (t) => {
           files: { supertonicModel: './models/supertonic.gguf' },
           [knob]: value
         }),
-      /chatterbox-only/,
+      owners,
       `${knob} on supertonic throws`
     )
   }
@@ -576,7 +576,7 @@ test('Chatterbox: chatterbox-only knobs are rejected on other engines', (t) => {
         files: { supertonicModel: './models/supertonic.gguf' },
         temperature: 0.5
       }),
-    /parler\/audio8-only/,
+    /parler\/audio8\/qwen3-tts-only/,
     'temperature is still rejected on engines that do not sample'
   )
 })

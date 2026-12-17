@@ -27,12 +27,17 @@ qvac_addon_fuzz_only_return()
 
 qvac_addon_use_fabric()
 
-option(ASR_BUILD_CONVERSATION "Build the experimental native conversation binding" OFF)
+# Desktop prebuilds ship the conversation binding. Mobile hosts have no
+# validated audio device path yet.
+if(ANDROID OR IOS)
+  set(asr_conversation_default OFF)
+else()
+  set(asr_conversation_default ON)
+endif()
+option(ASR_BUILD_CONVERSATION "Build the native conversation binding"
+  ${asr_conversation_default})
 if(ASR_BUILD_CONVERSATION)
-  qvac_addon_speech_engines(
-    SOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/conversation-source.json"
-    whisper parakeet tts conversation
-  )
+  qvac_addon_speech_engines(whisper parakeet tts conversation)
 else()
   qvac_addon_speech_engines(whisper parakeet)
 endif()
@@ -104,6 +109,7 @@ if(ASR_BUILD_CONVERSATION)
     qvac-conversation-audio
     qvac-conversation-live-input
     qvac-conversation-speech-classifier
+    qvac-conversation-amphionlive
   )
 endif()
 qvac_addon_finalize(${asr-ggml})

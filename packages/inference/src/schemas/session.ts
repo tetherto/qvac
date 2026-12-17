@@ -90,7 +90,8 @@ export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'startRpcServer',
   'stopRpcServer',
   'mintSessionToken',
-  'getSessionUsage'
+  'getSessionUsage',
+  'setHuggingFaceToken'
 ])
 
 export type SessionLimits = z.infer<typeof sessionLimitsSchema>

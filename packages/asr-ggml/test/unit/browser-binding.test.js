@@ -30,9 +30,10 @@ function mountModelFile() {
 }
 
 // One fake engine per load; the default run emits one segment and the stats,
-// as the engine does.
-function fakeEngines(run = defaultRun) {
-  return createFakeEngines(binding, { run, backendInfo: WEBGPU_INFO })
+// as the engine does. `intercept(name, args, engine)` may answer a call first;
+// undefined passes it on.
+function fakeEngines(run = defaultRun, intercept = () => undefined) {
+  return createFakeEngines(binding, { run, backendInfo: WEBGPU_INFO, answer: intercept })
 }
 
 async function defaultRun(options, [native, jobId]) {
@@ -230,22 +231,296 @@ test('unload releases the model and the next load starts a fresh engine', async 
   await model.destroy()
 })
 
-test('a WebAssembly trap retires the engine', async (t) => {
+test('a WebAssembly trap retires the engine for every model on it', async (t) => {
   let trap = true
   const engines = fakeEngines((options, args) =>
     trap ? Promise.reject(new WebAssembly.RuntimeError('unreachable')) : defaultRun(options, args)
   )
   const model = whisperModel()
+  const other = whisperModel()
   await model.load()
+  await other.load()
+  t.is(engines.length, 1, 'both models share one engine')
   const response = await model.run(new Float32Array(16))
-  await t.exception(() => response.await(), /unreachable/)
+  await t.exception(() => response.await(), /engine terminated/)
   trap = false
+  await t.exception(
+    async () => (await other.run(new Float32Array(16))).await(),
+    /must be loaded again/,
+    'the other model on the dead engine is unusable'
+  )
+  await t.exception(
+    async () => (await model.run(new Float32Array(16))).await(),
+    /must be loaded again/,
+    'the trapped model is unusable until it is loaded again'
+  )
   await model.unload()
+  await other.unload()
   await model.load()
   t.is(engines.length, 2, 'the next load gets a fresh engine')
   const next = await model.run(new Float32Array(16))
   t.alike((await collect(next)).flat(), [SEGMENT])
   await model.destroy()
+  await other.destroy()
+})
+
+test('an engine that dies after JobEnded fails the job, not succeeds it', async (t) => {
+  fakeEngines(async (options, [native, jobId]) => {
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    throw new WebAssembly.RuntimeError('unreachable')
+  })
+  const model = whisperModel()
+  await model.load()
+  const response = await model.run(new Float32Array(16))
+  await t.exception(() => response.await(), /engine terminated/)
+  await model.destroy()
+})
+
+test('a trap while a model is created retires the engine its other models share', async (t) => {
+  let trap = false
+  const engines = fakeEngines(defaultRun, (name) => {
+    if (name === 'qvac_web_create' && trap) throw new WebAssembly.RuntimeError('oom')
+    return undefined
+  })
+  const loaded = whisperModel()
+  await loaded.load()
+  const model = whisperModel()
+  trap = true
+  await t.exception(() => model.load(), /oom/)
+  trap = false
+  await t.exception(
+    async () => (await loaded.run(new Float32Array(16))).await(),
+    /must be loaded again/,
+    'the model already on the dead engine is unusable'
+  )
+  await model.load()
+  t.is(engines.length, 2, 'the load after the trap starts a fresh engine')
+  await model.destroy()
+  await loaded.destroy()
+})
+
+test('an engine call that suspends while called synchronously retires the engine', async (t) => {
+  const engines = fakeEngines()
+  const model = whisperModel()
+  await model.load()
+  const [engine] = engines
+  const ccall = engine.ccall
+  engine.ccall = (name, ...rest) =>
+    name === 'qvac_web_backend_info' ? Promise.resolve(0) : ccall(name, ...rest)
+  await model.reload({ whisperConfig: { language: 'en' } }).catch(() => {})
+  await t.exception(
+    async () => (await model.run(new Float32Array(16))).await(),
+    /must be loaded again/
+  )
+  await model.unload()
+  await model.load()
+  t.is(engines.length, 2, 'the next load gets a fresh engine')
+  await model.destroy()
+})
+
+test('cancelling a job queued behind another model returns without waiting for it', async (t) => {
+  const engines = fakeEngines(async (options, [native, jobId]) => {
+    await wait(300)
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    return 0
+  })
+  const busy = whisperModel()
+  const queued = whisperModel()
+  await busy.load()
+  await queued.load()
+  const first = await busy.run(new Float32Array(16))
+  const second = await queued.run(new Float32Array(16))
+  const settled = second.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  const started = Date.now()
+  await queued.addon.cancel()
+  t.ok(Date.now() - started < 150, 'cancel() resolved before the other job ended')
+  t.is(await settled, 'Job cancelled')
+  await first.await()
+  await wait(50)
+  const queuedNative = queued._driver.addon._handle.native
+  t.is(
+    engines[0].calls.filter(([name, native]) => name === 'qvac_web_run' && native === queuedNative)
+      .length,
+    0,
+    'the cancelled job never reaches the engine'
+  )
+  const next = await queued.run(new Float32Array(16))
+  await next.await()
+  t.pass('the cancelled model runs again')
+  await busy.destroy()
+  await queued.destroy()
+})
+
+test('output emitted after a cancel is dropped', async (t) => {
+  fakeEngines(async (options, [native, jobId]) => {
+    while (!options.qvacCancelled(native, jobId)) await wait(2)
+    options.qvacEmit(native, jobId, 'Output', JSON.stringify(SEGMENT))
+    options.qvacEmit(native, jobId, 'Error', JSON.stringify({ error: 'Job cancelled' }))
+    return 0
+  })
+  mountModelFile()
+  const events = []
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'whisper', contextParams: { model: MODEL_PATH } },
+    (_owner, event) => events.push(event)
+  )
+  await binding.activate(handle)
+  t.ok(binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }))
+  await wait(10)
+  await binding.cancel(handle)
+  t.alike(events, ['Error'], 'only the terminal event arrives')
+  await binding.destroyInstance(handle)
+})
+
+test('a staging failure fails the job and the same model runs again', async (t) => {
+  const engines = fakeEngines()
+  const model = whisperModel()
+  await model.load()
+  const [engine] = engines
+  const ccall = engine.ccall
+  let stagedChunks = 0
+  let failSecondChunk = true
+  engine.ccall = (name, ...rest) => {
+    if (name === 'qvac_web_stage_audio' && failSecondChunk && ++stagedChunks === 2) {
+      engine.result = JSON.stringify({ error: 'std::bad_alloc', code: 'INTERNAL_ERROR' })
+      return -1
+    }
+    return ccall(name, ...rest)
+  }
+  const large = await model.run(new Float32Array(600_000))
+  await t.exception(() => large.await(), /bad_alloc/)
+  t.ok(!engine.calls.some(([name]) => name === 'qvac_web_run'), 'the engine never runs the job')
+  failSecondChunk = false
+  const next = await model.run(new Float32Array(16))
+  t.alike((await collect(next)).flat(), [SEGMENT], 'the same model transcribes again')
+  await model.destroy()
+})
+
+test('audio is checked when the job is submitted, as natively', async (t) => {
+  const engines = fakeEngines()
+  const model = whisperModel()
+  await model.load()
+  const response = await model.run(new Float32Array([0, NaN]))
+  const error = await response.await().then(
+    () => null,
+    (err) => err
+  )
+  t.is(error?.code, 6003, 'FAILED_TO_APPEND, as natively')
+  t.is(error?.cause?.code, '[ Whisper :: NonFiniteSample ]')
+  t.is(error?.cause?.message, 'Encountered non-finite f32 sample')
+
+  const handle = model._driver.addon._handle
+  const reject = (input, audioFormat, pattern, code) => {
+    const err = (() => {
+      try {
+        binding.runJob(handle, { type: 'audio', input, audio_format: audioFormat })
+      } catch (e) {
+        return e
+      }
+    })()
+    t.ok(pattern.test(err?.message), err?.message)
+    t.is(err?.code, code)
+  }
+  reject(
+    new Uint8Array(3),
+    's16le',
+    /s16le buffer length must be a multiple of 2/,
+    '[ Whisper :: MisalignedBuffer ]'
+  )
+  reject(
+    new Uint8Array(6),
+    'f32le',
+    /f32le buffer length must be a multiple of 4/,
+    '[ Whisper :: MisalignedBuffer ]'
+  )
+  reject(
+    new Uint8Array(4),
+    'mp3',
+    /Unsupported audio_format: mp3/,
+    '[ Whisper :: UnsupportedAudioFormat ]'
+  )
+  t.ok(binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }), 'a job is running')
+  reject(
+    new Uint8Array(3),
+    's16le',
+    /s16le buffer length must be a multiple of 2/,
+    '[ Whisper :: MisalignedBuffer ]'
+  )
+  await binding.cancel(handle)
+  t.ok(
+    binding.runJob(handle, { type: 'audio', input: new Uint8Array(0), audio_format: 'mp3' }),
+    'empty audio is accepted, as natively'
+  )
+  await binding.cancel(handle)
+  t.ok(
+    !engines[0].calls.some(([name, , , format]) => name === 'qvac_web_run' && format !== 'mp3'),
+    'rejected audio never reaches the engine'
+  )
+  await model.destroy()
+})
+
+test('config types are checked when the config is read, as natively', async (t) => {
+  fakeEngines()
+  const model = whisperModel({ whisperConfig: { language: 'en', initial_prompt: null } })
+  const loadError = await model.load().then(
+    () => null,
+    (err) => err
+  )
+  t.is(
+    loadError?.message,
+    'Invalid type for key: initial_prompt is not supported',
+    'load() rejects as natively'
+  )
+  t.is(
+    loadError?.code,
+    '[ General :: InvalidArgument ]',
+    'with the native error, not FAILED_TO_ACTIVATE'
+  )
+
+  const create =
+    (whisperConfig, extra = {}) =>
+    () =>
+      binding.createInstance(
+        {},
+        { engineType: 'whisper', contextParams: { model: MODEL_PATH }, whisperConfig, ...extra },
+        () => {}
+      )
+  for (const [config, key] of [
+    [{ initial_prompt: null }, 'initial_prompt'],
+    [{ language: undefined }, 'language'],
+    [{ vadParams: { threshold: null } }, 'threshold']
+  ]) {
+    const err = (() => {
+      try {
+        create(config)()
+      } catch (e) {
+        return e
+      }
+    })()
+    t.is(err?.message, `Invalid type for key: ${key} is not supported`)
+    t.is(err?.code, '[ General :: InvalidArgument ]')
+  }
+  t.exception(create({}, { miscConfig: { flag: Symbol('x') } }), /Invalid type for key: flag/)
+  t.exception(
+    create({ temperature: NaN }),
+    /temperature must be a finite number in the browser build, got NaN/
+  )
+  t.exception(create({ temperature: Infinity }), /temperature must be a finite number/)
+  t.exception(
+    create({}, { contextParams: { model: MODEL_PATH, main_gpu: NaN } }),
+    /main-gpu must be a 32-bit integer registry index/,
+    'a non-finite main-gpu gets the native main-gpu message'
+  )
+  t.exception(create({ main_gpu: true }), /main-gpu must be a 32-bit integer/)
+  t.execution(
+    create({ nested: { a: 1 }, list: [1], fn: () => {} }),
+    'objects, arrays and functions are skipped'
+  )
 })
 
 test('features outside the browser build are rejected', async (t) => {
@@ -311,24 +586,6 @@ test('getBackendInfo never calls into the engine', async (t) => {
   const before = engines[0].calls.length
   t.is(binding.getBackendInfo(handle).backendName, 'WebGPU')
   t.is(engines[0].calls.length, before, 'no engine call')
-  await binding.destroyInstance(handle)
-})
-
-test('undefined config values reach the engine as a rejectable marker', async (t) => {
-  const engines = fakeEngines()
-  mountModelFile()
-  const handle = binding.createInstance(
-    {},
-    {
-      engineType: 'whisper',
-      contextParams: { model: MODEL_PATH },
-      whisperConfig: { language: undefined }
-    },
-    () => {}
-  )
-  await binding.activate(handle)
-  const config = JSON.parse(engines[0].calls.find(([name]) => name === 'qvac_web_create')[1])
-  t.alike(config.whisperConfig.language, { $undefined: true })
   await binding.destroyInstance(handle)
 })
 
@@ -567,7 +824,11 @@ test('a VAD model that fails to mount on load releases the model and creates no 
   const engines = fakeEngines()
   mountModelFile()
   const handle = vadInstance('/models/missing-vad.bin')
-  await t.exception.all(binding.activate(handle))
+  await t.exception.all(
+    binding.activate(handle),
+    /VAD model file not found: \/models\/missing-vad\.bin/,
+    'the error names the VAD file'
+  )
   const [engine] = engines
   t.is(engine.mounts.size, 0, 'model mount released')
   t.absent(
@@ -734,6 +995,11 @@ test('assessFit accepts a VAD model path', async (t) => {
     await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: '' }),
     fit,
     'an empty VAD path means no VAD model'
+  )
+  t.alike(
+    await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: null }),
+    fit,
+    'a null VAD path means no VAD model, as natively'
   )
   await t.exception.all(
     binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: 'vad.bin' }),
@@ -1053,6 +1319,38 @@ test('runStreaming delivers partials, then ends with its stats', async (t) => {
   t.is(response.stats.totalSamples, engines[0].steps.at(-1).samples, 'from the final step')
 })
 
+test('a cancel during a step fails runStreaming with Job cancelled while its source keeps yielding', async (t) => {
+  const { model, engines } = streamingModel(t)
+  await model.load()
+  const [engine] = engines
+  streamingEngine(engine)
+  let release
+  engine.hold = new Promise((resolve) => {
+    release = resolve
+  })
+  async function* endless() {
+    for (let i = 0; ; i++) {
+      yield new Float32Array([i / 1000])
+      await wait(1)
+    }
+  }
+  const response = await model.runStreaming(endless())
+  const settled = response.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  const cancelled = model.cancel()
+  await wait(10)
+  release()
+  engine.hold = null
+  await cancelled
+  t.is(await settled, 'Job cancelled', 'an append that fails during the cancel does not replace it')
+  const next = await model.runStreaming(source([[0.1]]))
+  await next.await()
+  t.pass('the next session runs')
+})
+
 test('a failing source fails runStreaming, closes the session, and the next one runs', async (t) => {
   const { model, engines } = streamingModel(t)
   await model.load()
@@ -1190,27 +1488,68 @@ test('a final step that fails before the engine runs it closes the engine sessio
   }
 })
 
-test('the backlog cap bounds the memory held, not just the sample count', async (t) => {
+// The queued samples in order, read the way the binding reads its ring.
+function queued(job) {
+  const { ring, ringStart, pendingSamples } = job
+  return Array.from({ length: pendingSamples }, (_, i) => ring[(ringStart + i) % ring.length])
+}
+
+test('the backlog keeps the newest audio in one buffer no larger than the cap', async (t) => {
   const { handle } = await streamingHandle(t)
   binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.0005 })
-  binding.appendStreamingAudio(handle, audio(new Float32Array(262144)))
-  t.alike(
-    handle.job.pending.map((chunk) => chunk.buffer.byteLength),
-    [32],
-    'one oversized chunk keeps 8 samples in 32 bytes'
-  )
+  const ramp = Float32Array.from({ length: 262144 }, (_, i) => i)
+  binding.appendStreamingAudio(handle, audio(ramp))
+  const ring = handle.job.ring
+  t.is(ring.buffer.byteLength, 32, 'one oversized chunk keeps 8 samples in 32 bytes')
+  t.alike(queued(handle.job), Array.from(ramp.subarray(-8)), 'the newest 8 samples, in order')
+
   binding.appendStreamingAudio(handle, audio([1, 2, 3]))
-  const pending = handle.job.pending
   t.alike(
-    pending.map((chunk) => [chunk.length, chunk.buffer.byteLength]),
-    [
-      [5, 20],
-      [3, 12]
-    ],
-    'a partly dropped chunk keeps a copy of its tail'
+    queued(handle.job),
+    [...Array.from(ramp.subarray(-5)), 1, 2, 3],
+    'the oldest dropped first'
   )
   t.is(handle.job.droppedSamples, 262144 + 3 - 8)
+
+  for (let i = 0; i < 1000; i++) binding.appendStreamingAudio(handle, audio([i]))
+  t.is(handle.job.ring, ring, 'small appends past the cap reuse the same buffer')
+  t.is(ring.buffer.byteLength, 32, 'and never hold more than the cap')
+  t.alike(queued(handle.job), [992, 993, 994, 995, 996, 997, 998, 999])
   await binding.cancel(handle)
+})
+
+test('the backlog grows with the audio up to the cap, keeping its order', async (t) => {
+  const { handle } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.001 })
+  const sent = []
+  for (let i = 0; i < 40; i++) {
+    const chunk = [i * 3, i * 3 + 1, i * 3 + 2]
+    sent.push(...chunk)
+    binding.appendStreamingAudio(handle, audio(chunk))
+    t.ok(handle.job.ring.length <= 16, 'never past the cap')
+    t.alike(queued(handle.job), sent.slice(-16))
+  }
+  await binding.cancel(handle)
+})
+
+test('an engine that dies after the final step reported JobEnded fails the session', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  const ccall = engine.ccall
+  engine.ccall = (name, ...args) => {
+    if (name !== 'qvac_web_stream_step' || args[2][3] !== 1) return ccall(name, ...args)
+    // The engine emits the session's JobEnded, then traps tearing it down.
+    return ccall(name, ...args).then(() => {
+      throw new WebAssembly.RuntimeError('unreachable')
+    })
+  }
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1, 0.2]))
+  binding.endStreaming(handle)
+  await handle.job.done
+  const terminals = events.filter(([event]) => event !== 'Output')
+  t.is(terminals.length, 1, 'one terminal event')
+  t.is(terminals[0][0], 'Error', 'not JobEnded')
+  t.ok(/engine terminated/.test(terminals[0][2]), terminals[0][2])
 })
 
 // Makes the next call named `name` trap, as a dead WebAssembly engine does.
@@ -1271,4 +1610,38 @@ test('a stream whose own step kills the engine ends once', async (t) => {
   t.is(events.length, 1)
   t.is(events[0][0], 'Error')
   t.is(handle.job, null)
+})
+
+test('a reload the engine accepted survives a failure to unmount the replaced file', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const handle = vadInstance(VAD_PATH)
+  await binding.activate(handle)
+  const [engine] = engines
+  const unmount = engine.FS.unmount
+  engine.FS.unmount = () => {
+    throw new Error('busy')
+  }
+  await binding.reload(handle, reloadParams(VAD_B_PATH))
+  const reloads = engine.calls.filter(([name]) => name === 'qvac_web_reload')
+  t.ok(
+    JSON.parse(reloads[reloads.length - 1][2]).whisperConfig.vad_model_path.endsWith(
+      'ggml-silero-b.bin'
+    ),
+    'the reload resolved with the new VAD model'
+  )
+
+  engine.FS.unmount = () => {
+    throw new WebAssembly.RuntimeError('unreachable')
+  }
+  await t.exception(binding.reload(handle, reloadParams(VAD_PATH)), /unreachable/)
+  t.exception(
+    () => binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }),
+    /must be loaded again/,
+    'a fatal unmount retires the engine'
+  )
+  engine.FS.unmount = unmount
+  await binding.destroyInstance(handle)
 })

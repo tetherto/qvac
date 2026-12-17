@@ -10,6 +10,7 @@ async function runTests () {
   await import('./fit.test.js')
   await import('./map-addon-event.test.js')
   await import('./megaloc-options.test.js')
+  await import('./worldground3d-cancel.test.js')
 
   test.resume()
 }

@@ -50,6 +50,7 @@ export {
   classify,
   estimateDisparity,
   estimateObjectPose,
+  segmentImage,
   decide,
   rerank,
   video,
@@ -72,6 +73,7 @@ export {
   type SessionTokenOptions,
   type SessionAccess,
   getSessionUsage,
+  setHuggingFaceToken,
   type SessionUsageReport,
   vla,
   vlaHparams,
@@ -106,6 +108,7 @@ export {
   type CompletionFinal,
   type CompletionRun,
   type CompletionStats,
+  type TokenLogprobs,
   type CalcTokensParams,
   type BatchCompletionEvent,
   type BatchCompletionResult,
@@ -295,6 +298,11 @@ export {
   type ObjectPose,
   type ObjectPoseConfig,
   type ObjectPoseStats,
+  type InstanceSegmentationConfig,
+  type InstanceSegmentationResult,
+  type InstanceSegmentationStats,
+  type SegmentedInstance,
+  type SegmentImageClientParams,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,
@@ -397,6 +405,7 @@ export {
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
   PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -475,7 +484,9 @@ export {
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
-  type EndpointConnectFailure
+  type EndpointConnectFailure,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
