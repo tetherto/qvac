@@ -132,6 +132,7 @@ public:
   // Read from whisperConfig; gate the optional per-segment output fields.
   bool isTokenTimestampsEnabled() const;
   bool isTdrzEnabled() const;
+  bool isNoTimestampsEnabled() const;
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   // Active backend identity captured by captureActiveBackendInfo() at load();

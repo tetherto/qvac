@@ -112,7 +112,7 @@ describe('bundledSdkMismatch', () => {
     const warning = bundledSdkMismatch(dir, '0.24.0')
     assert.ok(warning?.includes('@qvac/sdk 0.23.0'))
     assert.ok(warning?.includes('@qvac/sdk 0.24.0 is installed'))
-    assert.ok(warning?.includes('qvac bundle sdk'))
+    assert.ok(warning?.includes('qvac sdk bundle'))
   })
 
   it('flags a worker that records no SDK version', (t) => {

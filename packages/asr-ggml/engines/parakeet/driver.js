@@ -41,6 +41,7 @@ const PARAKEET_CONFIG_KEYS = [
     "prewarmAudioSeconds",
     "longFormWindowFrames",
     "longFormContextFrames",
+    "cleanMode",
     "backendsDir",
     "openclCacheDir",
 ];
@@ -398,6 +399,7 @@ class ParakeetDriver {
             prewarmAudioSeconds: this.params.prewarmAudioSeconds,
             longFormWindowFrames: this.params.longFormWindowFrames,
             longFormContextFrames: this.params.longFormContextFrames,
+            cleanMode: this.params.cleanMode === true,
             backendsDir: this.params.backendsDir,
             openclCacheDir: this.params.openclCacheDir,
         };
