@@ -391,6 +391,83 @@ test('the stricter of the two margins binds', { timeout: 600_000 }, async (t) =>
   )
 })
 
+test(
+  'auto-fit preserves the context floor in assessment and loading in either option order',
+  { timeout: 600_000, skip: isMobile || os.getEnv('NO_GPU') === 'true' },
+  async (t) => {
+    const file = await modelPath()
+    const mib = 1024 * 1024
+    const config = {
+      ...GPU,
+      parallel: '1',
+      'batch-size': '32',
+      'ubatch-size': '32',
+      verbosity: '2'
+    }
+    const pinned = {
+      ...config,
+      'ctx-size': '4096',
+      'gpu-layers': '999',
+      'fit-target': '0'
+    }
+    const calibration = await assess(file, pinned)
+    const [gpu] = calibration.devices
+    if (calibration.devices.length !== 2 || gpu.unified || !gpu.usedBytes) {
+      t.pass('a single dedicated GPU is required to constrain VRAM independently of host memory')
+      return
+    }
+
+    // Leave less VRAM than the fully offloaded 4,096-token context needs.
+    // The fitter can still move layers to the host once it reaches the floor.
+    const budgetMiB = Math.floor((gpu.usedBytes / mib) * 0.85)
+    if (Math.floor(gpu.freeBytes / mib) <= budgetMiB) {
+      t.pass('the GPU has insufficient free memory to impose the test budget')
+      return
+    }
+
+    const cases = [
+      { label: 'default floor', options: { 'ctx-size': '0' }, floor: 4096 },
+      { label: 'ctx-size first', options: { 'ctx-size': '0', 'fit-ctx': '8192' }, floor: 8192 },
+      { label: 'fit-ctx first', options: { 'fit-ctx': '8192', 'ctx-size': '0' }, floor: 8192 }
+    ]
+    const { setLogger, releaseLogger } = require('../../addonLogging.js')
+    for (const { label, options, floor } of cases) {
+      const fresh = await assess(file, pinned)
+      const reserveMiB = Math.max(0, Math.floor(fresh.devices[0].freeBytes / mib) - budgetMiB)
+      const constrained = { ...config, 'fit-target': String(reserveMiB), ...options }
+      const projection = await assess(file, constrained)
+      t.is(projection.status, 'fits', `${label}: the projection can place the model`)
+      t.is(projection.stats.ctxSize, floor, `${label}: assessment stops at the context floor`)
+
+      const model = new LlmLlamacpp({
+        files: { model: [file] },
+        config: constrained,
+        opts: { stats: true }
+      })
+      let loadedContext
+      setLogger((_priority, message) => {
+        const context = /llama_context:\s+n_ctx\s+=\s+(\d+)/.exec(message)
+        if (context) loadedContext = Number(context[1])
+      })
+      try {
+        await model.load()
+        const reply = await model.run([{ role: 'user', content: 'Repeat the word green.' }], {
+          generationParams: { predict: 8, temp: 0, grammar: 'root ::= "green " root' }
+        })
+        await reply.await()
+        t.is(loadedContext, floor, `${label}: the loaded context matches the floor`)
+        t.is(reply.stats.generatedTokens, 8, `${label}: the fitted model generates`)
+      } finally {
+        try {
+          await model.unload()
+        } finally {
+          releaseLogger()
+        }
+      }
+    }
+  }
+)
+
 test('fitting keeps the event loop and logger responsive', { timeout: 600_000 }, async (t) => {
   const file = await modelPath()
   const { setLogger, releaseLogger } = require('../../addonLogging.js')
