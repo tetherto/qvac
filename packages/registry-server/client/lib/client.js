@@ -97,7 +97,7 @@ class QVACRegistryClient extends ReadyResource {
 
     this._connectionHandler = (conn, peerInfo) => {
       this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
-      if (!conn.isInitiator && !this._acceptInbound(conn)) return
+      if (!conn.isInitiator && !this._acceptInbound(conn, peerInfo)) return
       if (conn.isInitiator && !this._keepSeederConnection(conn, peerInfo)) return
       this.corestore.replicate(conn)
     }
@@ -143,14 +143,34 @@ class QVACRegistryClient extends ReadyResource {
 
   // Peers dial in only while a blob is announced; a peer acting on a stale
   // announcement after the last unseed is turned away.
-  _acceptInbound(conn) {
+  _acceptInbound(conn, peerInfo) {
     if (this._seeds.size === 0 || this._inboundConnections.size >= this._maxSeedPeers) {
       conn.destroy()
       return false
     }
     this._inboundConnections.add(conn)
-    conn.once('close', () => this._inboundConnections.delete(conn))
+    conn.once('close', () => {
+      this._inboundConnections.delete(conn)
+      this._redialSeeder(peerInfo)
+    })
     return true
+  }
+
+  // Hyperswarm redials only the connections it opened. A seeder that dialled
+  // in first carries this client's download over that connection, so when it
+  // hangs up the lookups that found it run again and dial it back.
+  _redialSeeder(peerInfo) {
+    const topics = (peerInfo && peerInfo.topics) || []
+    if (topics.length === 0 || this._activeLookups.size === 0) return
+    const found = new Set(topics.map((topic) => b4a.toString(topic, 'hex')))
+    for (const lookup of this._activeLookups) {
+      if (!lookup.topic || !found.has(b4a.toString(lookup.topic, 'hex'))) continue
+      // A lookup already running may have passed the peer while it was connected.
+      lookup
+        .flushed()
+        .then(() => lookup.refresh())
+        .catch(noop)
+    }
   }
 
   async _connectMetadataCore() {
@@ -419,6 +439,7 @@ class QVACRegistryClient extends ReadyResource {
 
     try {
       this.logger.info('Downloading model', { path, source })
+      this._assertNotClosing()
       await this._ensureMetadata()
 
       const model = await this.getModel(path, source)
@@ -550,6 +571,7 @@ class QVACRegistryClient extends ReadyResource {
       })
 
       await this.ready()
+      this._assertNotClosing()
 
       await this._awaitPendingRelease(blobBinding.coreKey, blobBinding.blockOffset)
       const blobsCore = await this._getBlobsCore(blobBinding.coreKey)
@@ -826,6 +848,7 @@ class QVACRegistryClient extends ReadyResource {
   async _clearBlobNow(blobBinding, previous) {
     if (previous) await previous.catch(() => {})
     await this.ready()
+    this._assertNotClosing()
     const key = this._decodeCoreKey(blobBinding.coreKey)
     const start = blobBinding.blockOffset
     const end = start + blobBinding.blockLength

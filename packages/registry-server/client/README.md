@@ -376,16 +376,16 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 
 ### Error Codes
 
-| Code  | Name                 | Description                      | When Thrown                                                                                                                                                                 |
-| ----- | -------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                                                                      |
-| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                                                     |
-| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                                                                 |
-| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob |
-| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                          |
-| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                        |
-| 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending or while a download was waiting to retry                 |
-| 19008 | INVALID_OPTIONS      | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                        |
+| Code  | Name                 | Description                      | When Thrown                                                                                                                                                                                          |
+| ----- | -------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                                                                                               |
+| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                                                                              |
+| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                                                                                          |
+| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob                          |
+| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                                                   |
+| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                                                 |
+| 19007 | CLIENT_CLOSED        | Client is closed or closing      | A download, `clearBlob`, `seedBlob` or `unseedBlob` called on a closed client, or `close()` ran while a seed, an unseed or `downloadBlobBlocks` was pending or while a download was waiting to retry |
+| 19008 | INVALID_OPTIONS      | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                                                 |
 
 ### Error Handling Example
 

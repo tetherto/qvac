@@ -724,6 +724,12 @@ test('close during seedBlob settles the call and later calls report a closed cli
   t.is(afterSeed && afterSeed.code, ERR_CODES.CLIENT_CLOSED)
   const afterUnseed = await rejection(client.unseedBlob(binding))
   t.is(afterUnseed && afterUnseed.code, ERR_CODES.CLIENT_CLOSED)
+  const afterDownload = await rejection(downloadAndHash(t, client, binding))
+  t.is(afterDownload && afterDownload.code, ERR_CODES.CLIENT_CLOSED)
+  const afterModel = await rejection(client.downloadModel('models/model.bin', 's3'))
+  t.is(afterModel && afterModel.code, ERR_CODES.CLIENT_CLOSED)
+  const afterClear = await rejection(client.clearBlob(binding))
+  t.is(afterClear && afterClear.code, ERR_CODES.CLIENT_CLOSED)
   t.alike(client.getSeededBlobs(), [])
 })
 
@@ -842,6 +848,42 @@ test('a client that seeds also gives its seeder slot back', async (t) => {
   t.is(seeder._inboundConnections.size, 0, 'the slot is free while the client keeps seeding')
 
   t.is(await downloadAndHash(t, seeder, own), own.sha256, 'and the client still serves its blob')
+})
+
+test('a seeder that dialled in and hung up is dialled back while a download needs it', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [wanted, own] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, wanted, { keepBlocks: true })
+  await seeder.seedBlob(wanted)
+
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, own, { keepBlocks: true })
+  await client.seedBlob(own)
+  await writer.close()
+
+  // The seeder dials the client for a download of its own and stays connected.
+  const running = {}
+  seeder._activeLookups.add(running)
+  t.is(await downloadAndHash(t, seeder, own), own.sha256)
+  t.is(client._inboundConnections.size, 1, 'the seeder dialled in')
+
+  // The client's lookup finds the seeder already connected, so it dials nothing.
+  const core = client.corestore.get({ key: IdEnc.decode(wanted.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, wanted)
+  await client.hyperswarm.flush()
+  t.is(client._seederConnections.size, 0, 'the download runs over the connection it has')
+
+  seeder._activeLookups.delete(running)
+  seeder._dropSeederConnectionsIfIdle()
+  for (let i = 0; i < 50 && client._seederConnections.size === 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(client._seederConnections.size, 1, 'the client dialled the seeder back')
+
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+  t.is(client._activeLookups.size, 0)
 })
 
 test('maxSeedPeers must be a positive integer', async (t) => {
