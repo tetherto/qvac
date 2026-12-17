@@ -10,9 +10,9 @@ const FLEET_PROTOCOL_VERSION = 2
 // fleet key is a stable hash of exactly those inputs, used to name the registry
 // record so discovery is a single keyed lookup.
 //
-// `serveBinPath` is folded in so two local builds of `qvac` (different binaries
+// `serveBinPath` is folded in so two local builds of the serve (different binaries
 // but the same models/config) don't silently share whichever serve started
-// first — surprising during local dev. The resolved-from-@qvac/cli case
+// first — surprising during local dev. The resolved-from-@qvac/sdk-tools case
 // (undefined) collapses to a single value, as expected.
 //
 // A *pinned* `servePort` is also folded in: pinning signals "this exact serve
@@ -21,6 +21,9 @@ const FLEET_PROTOCOL_VERSION = 2
 // other port. An auto-allocated port (undefined) stays out of the key so the
 // common share-by-config case still collapses.
 //
+// A non-default `QVAC_APP_NAME` is folded in, since the serve keeps its model
+// links and KV caches under it. The default stays out so existing keys hold.
+//
 // Deliberately NOT part of the key: an auto-allocated port, the generated
 // managed API key (persisted in the fleet record), client headers, and the
 // ephemeral config path (per-spawn temp dir).
@@ -28,7 +31,8 @@ export function computeFleetKey(
   config: SynthesizedServeConfig,
   host: string,
   serveBinPath?: string,
-  servePort?: number
+  servePort?: number,
+  appName?: string
 ): string {
   // Canonicalize: sort model aliases and their object keys so semantically
   // equal configs hash identically regardless of declaration order.
@@ -42,7 +46,8 @@ export function computeFleetKey(
     host,
     serveBinPath: serveBinPath ?? null,
     servePort: servePort ?? null,
-    models: canonical
+    models: canonical,
+    ...(appName === undefined ? {} : { appName })
   })
   return createHash('sha256').update(payload).digest('hex').slice(0, 16)
 }
