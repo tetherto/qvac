@@ -222,9 +222,11 @@ test('each revision of a deprecated sharded model groups its own shards', (t) =>
   ]
   const publishedPath = rows[2]!.registryPath
 
-  const kept = keepPublishedDeprecated(rows, [], [
-    { name: PUBLISHED_NAME, registryPath: publishedPath }
-  ])
+  const kept = keepPublishedDeprecated(
+    rows,
+    [],
+    [{ name: PUBLISHED_NAME, registryPath: publishedPath }]
+  )
 
   t.is(kept.length, 1)
   t.is(kept[0]!.registryPath, publishedPath)
