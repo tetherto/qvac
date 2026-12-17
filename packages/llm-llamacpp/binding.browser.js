@@ -192,6 +192,14 @@ const ENGINE_ERROR_CODES = {
   invalid_argument: '[ General :: InvalidArgument ]'
 }
 
+// The SDK classifies this addon's context overflow by the legacy engine's
+// message, so the engine's neutral detail keeps that form.
+function contextOverflowMessage(detail) {
+  const prefix = 'context overflow: '
+  const text = detail.startsWith(prefix) ? detail.slice(prefix.length) : detail
+  return `[TextLlm] context overflow at batch prefill step: ${text}\n`
+}
+
 function engineError(payload) {
   let parsed
   try {
@@ -199,7 +207,11 @@ function engineError(payload) {
   } catch {
     return new Error(payload)
   }
-  const error = new Error(parsed.error)
+  const error = new Error(
+    parsed.category === 'context_length_exceeded'
+      ? contextOverflowMessage(parsed.error)
+      : parsed.error
+  )
   const code = parsed.code || ENGINE_ERROR_CODES[parsed.category]
   if (code) error.code = code
   return error

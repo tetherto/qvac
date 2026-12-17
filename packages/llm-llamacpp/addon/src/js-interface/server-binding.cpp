@@ -4,6 +4,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <string_view>
 
 #include <bare.h>
 #include <inference-addon-cpp/JsInterface.hpp>
@@ -16,6 +17,7 @@
 #include <qvac-server.h>
 
 #include "addon/JsBatchIds.hpp"
+#include "addon/LlmErrors.hpp"
 
 namespace {
 using namespace qvac_lib_inference_addon_cpp;
@@ -40,10 +42,27 @@ js_value_t* parseJson(js_env_t* env, const std::string& value) {
   return result;
 }
 
+// Fabric reports the overflow detail without naming an addon. The SDK
+// classifies this addon's context overflow by the legacy engine's message, so
+// keep it.
+std::string contextOverflowMessage(std::string_view detail) {
+  constexpr std::string_view prefix = "context overflow: ";
+  if (detail.starts_with(prefix))
+    detail.remove_prefix(prefix.size());
+  return "[TextLlm] context overflow at batch prefill step: " +
+         std::string(detail) + "\n";
+}
+
 void check(int status, const char* error) {
   if (status == -2 || status == QVAC_FABRIC_SERVER_GENERATION_PARAMS_INVALID)
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument, error);
+  if (status == QVAC_FABRIC_SERVER_CONTEXT_OVERFLOW)
+    throw qvac_errors::StatusError(
+        qvac_lib_inference_addon_llama::errors::ADDON_ID,
+        qvac_lib_inference_addon_llama::errors::toString(
+            qvac_lib_inference_addon_llama::errors::ContextOverflow),
+        contextOverflowMessage(error));
   if (status != 0)
     throw std::runtime_error(error);
 }

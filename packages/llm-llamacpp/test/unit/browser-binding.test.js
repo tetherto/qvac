@@ -589,13 +589,21 @@ test('cooperative browser batches preserve prompt ids and terminal order', async
 // the code, so the shared engine names no addon. As on the native route, only
 // invalid arguments carry a code.
 test('cooperative engine error categories become addon error codes', async (t) => {
+  // A context overflow keeps the legacy guard message, which the SDK uses to
+  // recognize it; the engine's detail follows the guard.
+  const overflowDetail = 'context overflow: prompt tokens 600, max context tokens 512'
   const cases = [
-    ['invalid_argument', '[ General :: InvalidArgument ]'],
-    ['context_length_exceeded', undefined],
-    ['cancelled', undefined],
-    ['internal', undefined]
+    ['invalid_argument', '[ General :: InvalidArgument ]', 'invalid_argument failure'],
+    [
+      'context_length_exceeded',
+      undefined,
+      overflowDetail,
+      '[TextLlm] context overflow at batch prefill step: prompt tokens 600, max context tokens 512\n'
+    ],
+    ['cancelled', undefined, 'cancelled failure'],
+    ['internal', undefined, 'internal failure']
   ]
-  for (const [category, code] of cases) {
+  for (const [category, code, engineMessage, message = engineMessage] of cases) {
     const isolated = isolatedBinding((options) => {
       const engine = cooperativeEngine(options)
       const ccall = engine.ccall.bind(engine)
@@ -612,12 +620,7 @@ test('cooperative engine error categories become addon error codes', async (t) =
           if (!pending) return 0
           const { handle, job } = pending
           pending = null
-          options.qvacEmit(
-            handle,
-            job,
-            'Error',
-            JSON.stringify({ error: `${category} failure`, category })
-          )
+          options.qvacEmit(handle, job, 'Error', JSON.stringify({ error: engineMessage, category }))
           return 0
         }
         return ccall(name, returnType, types, args)
@@ -633,7 +636,7 @@ test('cooperative engine error categories become addon error codes', async (t) =
     while (isolated.activeJobs(handle) !== 0) await delay()
 
     t.is(terminals.length, 1, `${category}: one terminal error`)
-    t.is(terminals[0]?.message, `${category} failure`, `${category}: engine message`)
+    t.is(terminals[0]?.message, message, `${category}: addon message`)
     t.is(terminals[0]?.code, code, `${category}: addon code`)
     t.is('code' in (terminals[0] ?? {}), code !== undefined, `${category}: code presence`)
     await isolated.destroyInstance(handle)
