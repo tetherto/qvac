@@ -269,6 +269,40 @@ safeTest(
   }
 )
 
+// Qwen3's template has no effort levels, and a zero budget turns reasoning off,
+// so the addon refuses an effort level in both cases and stays usable.
+safeTest('Qwen3 refuses a reasoning effort it cannot apply', { timeout: 600_000 }, async (t) => {
+  const { inference } = await setupReasoningModel(t, false)
+  const refusal = async (generationParams) => {
+    try {
+      await runCompletionWithStats(inference, [{ role: 'user', content: 'What is 2+2?' }], {
+        generationParams: { predict: 32, ...generationParams }
+      })
+    } catch (err) {
+      return err
+    }
+    return null
+  }
+
+  const unsupported = await refusal({ reasoning_effort: 'low' })
+  t.is(
+    unsupported?.message,
+    'generationParams.reasoning_effort is unsupported by this chat template',
+    'an effort level the template cannot express is refused'
+  )
+  const budgetZero = await refusal({ reasoning_effort: 'low', reasoning_budget: 0 })
+  t.is(
+    budgetZero?.message,
+    'generationParams.reasoning_effort requires reasoning_budget != 0',
+    'an effort level with reasoning turned off is refused'
+  )
+
+  const recovery = await runCompletionWithStats(inference, [{ role: 'user', content: 'Say ok.' }], {
+    generationParams: { reasoning_budget: 0, predict: 32 }
+  })
+  t.ok(recovery.response.length > 0, 'the model still generates after the refusals')
+})
+
 // A generation that fills the window while reasoning stops with
 // `stopReason=contextOverflow` and keeps what it produced; a prompt that cannot
 // fit at all throws. The model must stay usable after either one.
