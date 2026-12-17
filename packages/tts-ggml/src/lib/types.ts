@@ -180,7 +180,10 @@ export interface TTSGgmlOptions
    * in milliseconds (engine default 30). Native streaming stays gapless.
    */
   crossfadeMs?: number;
-  /** Chatterbox-only T3 repetition penalty (engine default 1.2; 1 = off). */
+  /**
+   * Repetition penalty on the autoregressive decoder; 1 = off. Chatterbox T3
+   * (engine default 1.2) and the Qwen3-TTS talker (>= 1, engine default 1.05).
+   */
   repeatPenalty?: number;
   /**
    * Chatterbox multilingual only: prosody intensity, above 0 more expressive,
@@ -217,11 +220,17 @@ export interface TTSGgmlOptions
    * 'cantonese' }`, `{ emotion: 'happy' }`) which renders to the trained
    * instruction, or a raw string for an arbitrary instruction. Applied on top of
    * the selected voice's timbre; one control takes effect per synthesis.
+   *
+   * Qwen3-TTS: a string only. A style instruction for a CustomVoice
+   * checkpoint, or the voice description a VoiceDesign checkpoint requires.
+   * Reloadable and overridable per call.
    */
   instruct?: string | CosyvoiceInstruct;
   /**
    * Supertonic voice id baked into the GGUF, such as `F1` or `M1`. CosyVoice3:
    * reserved / not yet effective — named-voice selection is not yet wired.
+   * Qwen3-TTS: a CustomVoice checkpoint's preset speaker; excludes
+   * `referenceAudio`. Reloadable and overridable per call.
    */
   voice?: string;
   /** Alias for `voice` for compatibility with `@qvac/tts-onnx`. */
@@ -294,12 +303,14 @@ export interface TTSGgmlOptions
   /** Chatterbox MTL Cangjie TSV path for Chinese. */
   cangjieTsvPath?: string;
   /**
-   * Parler, Audio8 and Chatterbox sampling knobs; each unset defers to the
-   * engine's own defaults (Parler: temperature 1.0, top-k 50; Audio8:
-   * temperature 0.7, top-k 50, top-p 0.9; Chatterbox: temperature 0.8,
-   * top-k 1000, top-p 0.95, where temperature 0 decodes greedily and top-k 0
-   * disables the cutoff). Audio8 filters by top-k/top-p on the raw logits and
-   * only then applies the temperature, following its reference.
+   * Parler, Audio8, Qwen3-TTS and Chatterbox sampling knobs; each unset
+   * defers to the engine's own defaults (Parler: temperature 1.0, top-k 50;
+   * Audio8: temperature 0.7, top-k 50, top-p 0.9; Qwen3-TTS: temperature
+   * 0.9, top-k 50, top-p 1.0, where temperature 0 decodes greedily;
+   * Chatterbox: temperature 0.8, top-k 1000, top-p 0.95, where temperature 0
+   * decodes greedily and top-k 0 disables the cutoff). Audio8 filters by
+   * top-k/top-p on the raw logits and only then applies the temperature,
+   * following its reference.
    * Pocket: sampling temperature; accepts finite values from 0 to 10.
    */
   temperature?: number;
@@ -307,9 +318,21 @@ export interface TTSGgmlOptions
   topP?: number;
   /**
    * Generation-length cap in decoder frames; 0 = engine default. Parler runs
-   * ~86 frames/s, Audio8 ~21.5.
+   * ~86 frames/s, Audio8 ~21.5, Qwen3-TTS ~12.5 (engine default 512).
    */
   maxFrames?: number;
+  /**
+   * Qwen3-TTS-only: feed the text to the talker alongside the codes it
+   * generates instead of prefilling all of it (engine default off).
+   * Reloadable.
+   */
+  interleaveText?: boolean;
+  /**
+   * Qwen3-TTS-only: seconds of `referenceAudio` the speaker encoder reads,
+   * an integer >= 1 (engine default 30). Transcript-conditioned cloning is
+   * also bounded by the codec's own limit. Reloadable.
+   */
+  maxReferenceSeconds?: number;
   /** Audio8 / CosyVoice3: take the argmax instead of sampling. */
   greedy?: boolean;
   /**

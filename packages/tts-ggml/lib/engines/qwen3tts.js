@@ -1,0 +1,328 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.QWEN3_TTS_VOICE_KEYS = exports.QWEN3_TTS_CODEC_RE = exports.QWEN3_TTS_MODEL_RE = exports.QWEN3_TTS_LANGUAGES = exports.QWEN3_TTS_NATIVE_SAMPLE_RATE = void 0;
+exports.pickQwen3TtsVoiceFields = pickQwen3TtsVoiceFields;
+exports.hasQwen3TtsModelDir = hasQwen3TtsModelDir;
+exports.resolveQwen3TtsModelPaths = resolveQwen3TtsModelPaths;
+exports.assertQwen3TtsInstructIsText = assertQwen3TtsInstructIsText;
+exports.assertQwen3TtsVoiceConsistent = assertQwen3TtsVoiceConsistent;
+exports.assertQwen3TtsSamplingValid = assertQwen3TtsSamplingValid;
+exports.assertQwen3TtsOptions = assertQwen3TtsOptions;
+exports.resolveQwen3TtsJobFields = resolveQwen3TtsJobFields;
+exports.buildQwen3TtsParams = buildQwen3TtsParams;
+exports.applyQwen3TtsReload = applyQwen3TtsReload;
+/* eslint-disable @typescript-eslint/no-require-imports -- Bare modules expose CommonJS export shapes. */
+const path = require("bare-path");
+const engineIds_1 = require("../engineIds");
+const modelFiles_1 = require("../modelFiles");
+const nativeParams_1 = require("../nativeParams");
+const options_1 = require("../options");
+exports.QWEN3_TTS_NATIVE_SAMPLE_RATE = 24000;
+// tools/mtmd/mtmd-helper-gen.cpp accepts these codes and the language names
+// they stand for, case-insensitively, plus "auto".
+exports.QWEN3_TTS_LANGUAGES = [
+    "auto",
+    "zh",
+    "chinese",
+    "en",
+    "english",
+    "de",
+    "german",
+    "it",
+    "italian",
+    "pt",
+    "portuguese",
+    "es",
+    "spanish",
+    "ja",
+    "japanese",
+    "ko",
+    "korean",
+    "fr",
+    "french",
+    "ru",
+    "russian",
+];
+// The talker GGUF (`qwen3-tts-q5_k_m.gguf`, `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf`)
+// and its projector (`qwen3-tts-codec-f16.gguf`, `mmproj-Qwen3-TTS-…-Q8_0.gguf`).
+exports.QWEN3_TTS_MODEL_RE = /^qwen3-tts(?!.*codec).*\.gguf$/i;
+exports.QWEN3_TTS_CODEC_RE = /^(?:mmproj-.*qwen3-tts.*|qwen3-tts.*codec.*)\.gguf$/i;
+exports.QWEN3_TTS_VOICE_KEYS = [
+    "voice",
+    "instruct",
+    "referenceAudio",
+    "referenceText",
+];
+/** The voice fields present on `source`; undefined when none are set. */
+function pickQwen3TtsVoiceFields(source) {
+    if (source == null || typeof source !== "object")
+        return undefined;
+    const out = {};
+    let any = false;
+    for (const key of exports.QWEN3_TTS_VOICE_KEYS) {
+        const value = source[key];
+        if (value == null || value === "")
+            continue;
+        if (typeof value !== "string") {
+            throw new Error(`tts-ggml: qwen3-tts ${key} must be a string`);
+        }
+        out[key] = value;
+        any = true;
+    }
+    return any ? out : undefined;
+}
+/**
+ * The one file in `modelDir` that matches `pattern`. A talker and its
+ * projector must come from the same checkpoint, so two candidates are an
+ * error rather than a guess.
+ */
+function findOneInDir(modelDir, pattern, fileKey) {
+    const matches = (0, modelFiles_1.readDirSafe)(modelDir).filter((name) => pattern.test(name));
+    if (matches.length === 0 || !modelDir)
+        return undefined;
+    if (matches.length > 1) {
+        throw new Error(`tts-ggml: modelDir holds several Qwen3-TTS candidates for ` +
+            `files.${fileKey} (${matches.sort().join(", ")}); name the file ` +
+            "explicitly");
+    }
+    return path.join(modelDir, matches[0]);
+}
+function hasQwen3TtsModelDir(modelDir) {
+    return (0, modelFiles_1.readDirSafe)(modelDir).some((name) => exports.QWEN3_TTS_MODEL_RE.test(name));
+}
+function resolveQwen3TtsModelPaths(files) {
+    return {
+        qwen3TtsModelPath: (0, modelFiles_1.firstNonEmpty)(files.qwen3TtsModel, files.qwen3TtsModel ? undefined : findOneInDir(files.modelDir, exports.QWEN3_TTS_MODEL_RE, "qwen3TtsModel")),
+        qwen3TtsCodecPath: (0, modelFiles_1.firstNonEmpty)(files.qwen3TtsCodec, files.qwen3TtsCodec ? undefined : findOneInDir(files.modelDir, exports.QWEN3_TTS_CODEC_RE, "qwen3TtsCodec")),
+        qwen3TtsCoremlModelPath: files.qwen3TtsCoreml,
+    };
+}
+/** A string `instruct`; CosyVoice3's structured controls are not Qwen3-TTS instructions. */
+function assertQwen3TtsInstructIsText(value, where) {
+    if (value === undefined || typeof value === "string")
+        return;
+    throw new Error(`tts-ggml: ${where}: qwen3-tts instruct must be a string (a style ` +
+        "instruction or a voice description), not a CosyVoice3 control object");
+}
+/** Mirrors validateVoice in Qwen3TtsModel.cpp, which stays the source of truth. */
+function assertQwen3TtsVoiceConsistent(voice, where) {
+    if (voice.voice && voice.referenceAudio) {
+        throw new Error(`tts-ggml: ${where}: voice and referenceAudio are two speaker ` +
+            "sources; qwen3-tts takes one per synthesis");
+    }
+    if (voice.referenceText && !voice.referenceAudio) {
+        throw new Error(`tts-ggml: ${where}: referenceText needs a referenceAudio to transcribe`);
+    }
+}
+function assertLanguage(language, where) {
+    if (language === undefined || language === "")
+        return;
+    if (exports.QWEN3_TTS_LANGUAGES.includes(language.toLowerCase())) {
+        return;
+    }
+    throw new Error(`tts-ggml: ${where}: unsupported qwen3-tts language '${language}'; use ` +
+        "auto, zh, en, de, it, pt, es, ja, ko, fr or ru");
+}
+function assertRange(ok, name, rule, where) {
+    if (ok)
+        return;
+    throw new Error(`tts-ggml: ${where}: ${name} must be ${rule}`);
+}
+const isInt = (value) => Number.isInteger(value);
+/** Mirrors validateSampling / validateRuntime in Qwen3TtsModel.cpp. */
+function assertQwen3TtsSamplingValid(sampling, where) {
+    const { temperature, topK, topP, maxFrames, repeatPenalty } = sampling;
+    const { maxReferenceSeconds, seed, threads, nCtx, interleaveText } = sampling;
+    if (temperature !== undefined) {
+        assertRange(Number.isFinite(temperature) && temperature >= 0, "temperature", "a finite number >= 0 (0 = greedy)", where);
+    }
+    if (topK !== undefined)
+        assertRange(isInt(topK) && topK >= 1, "topK", "an integer >= 1", where);
+    if (topP !== undefined)
+        assertRange(topP > 0 && topP <= 1, "topP", "in (0, 1]", where);
+    if (maxFrames !== undefined) {
+        assertRange(isInt(maxFrames) && maxFrames >= 0, "maxFrames", "an integer >= 0 (0 = engine default)", where);
+    }
+    if (repeatPenalty !== undefined) {
+        assertRange(Number.isFinite(repeatPenalty) && repeatPenalty >= 1, "repeatPenalty", "a finite number >= 1", where);
+    }
+    if (maxReferenceSeconds !== undefined) {
+        assertRange(isInt(maxReferenceSeconds) && maxReferenceSeconds >= 1, "maxReferenceSeconds", "an integer >= 1", where);
+    }
+    if (seed !== undefined)
+        assertRange(isInt(seed) && seed >= 0, "seed", "an integer >= 0", where);
+    if (threads !== undefined)
+        assertRange(isInt(threads) && threads >= 1, "threads", "an integer >= 1", where);
+    if (nCtx !== undefined)
+        assertRange(isInt(nCtx) && nCtx >= 1, "nCtx", "an integer >= 1", where);
+    if (interleaveText !== undefined) {
+        assertRange(typeof interleaveText === "boolean", "interleaveText", "a boolean", where);
+    }
+}
+function samplingFromSettings(setup) {
+    const s = setup.settings;
+    return {
+        temperature: s.temperature,
+        topK: s.topK,
+        topP: s.topP,
+        maxFrames: s.maxFrames,
+        repeatPenalty: s.repeatPenalty,
+        maxReferenceSeconds: s.maxReferenceSeconds,
+        seed: s.seed,
+        threads: s.threads,
+        nCtx: s.nCtx,
+        interleaveText: s.interleaveText,
+    };
+}
+function voiceFromSettings(setup) {
+    return {
+        voice: setup.settings.voice,
+        instruct: setup.settings.instruct,
+        referenceAudio: setup.settings.referenceAudio,
+        referenceText: setup.settings.referenceText,
+    };
+}
+function assertQwen3TtsOutput(setup) {
+    if (setup.backend.enhancerGgufPath || setup.backend.denoiserGgufPath) {
+        throw new Error("tts-ggml: the LavaSR enhancer/denoiser are not supported with the " +
+            "qwen3-tts engine. Drop lavasrEnhancer / lavasrDenoiser.");
+    }
+    const rate = setup.outputSampleRate;
+    if (rate == null || rate === exports.QWEN3_TTS_NATIVE_SAMPLE_RATE)
+        return;
+    throw new Error("tts-ggml: outputSampleRate must be 24000 for qwen3-tts, which emits " +
+        `its native 24 kHz only (got ${rate})`);
+}
+/** Constructor-time rules: Qwen3-TTS's own, and its options on other engines. */
+function assertQwen3TtsOptions(setup) {
+    if (setup.engineType !== engineIds_1.ENGINE_QWEN3_TTS) {
+        const qwenOnly = (0, options_1.setOptionNames)({
+            interleaveText: setup.settings.interleaveText,
+            maxReferenceSeconds: setup.settings.maxReferenceSeconds,
+        });
+        if (qwenOnly.length === 0)
+            return;
+        throw new Error(`tts-ggml: ${qwenOnly.join(", ")} are qwen3-tts-only options ` +
+            `(engine is ${setup.engineType})`);
+    }
+    assertQwen3TtsOutput(setup);
+    assertLanguage(setup.config.language, "constructor");
+    assertQwen3TtsVoiceConsistent(voiceFromSettings(setup), "constructor");
+    assertQwen3TtsSamplingValid(samplingFromSettings(setup), "constructor");
+    assertQwen3TtsCoremlStrict(setup, "constructor");
+}
+/** coremlStrict refuses the ggml fallback, so it needs a predictor to load. */
+function assertQwen3TtsCoremlStrict(setup, where) {
+    if (setup.settings.coremlStrict !== true || setup.paths.qwen3TtsCoremlModelPath) {
+        return;
+    }
+    throw new Error(`tts-ggml: ${where}: coremlStrict needs a Core ML code predictor ` +
+        "(files.qwen3TtsCoreml)");
+}
+/** The voice a per-call override synthesizes with; mirrors Qwen3TtsModel::mergeVoice. */
+function mergeQwen3TtsVoice(setup, fields) {
+    const merged = voiceFromSettings(setup);
+    if (fields.voice || fields.referenceAudio) {
+        merged.voice = fields.voice;
+        merged.referenceAudio = fields.referenceAudio;
+        merged.referenceText = fields.referenceText;
+    }
+    else if (fields.referenceText) {
+        merged.referenceText = fields.referenceText;
+    }
+    if (fields.instruct)
+        merged.instruct = fields.instruct;
+    return merged;
+}
+/** Extract and check the per-call Qwen3-TTS fields; undefined when none are set. */
+function resolveQwen3TtsJobFields(setup, source, where) {
+    assertQwen3TtsInstructIsText(source?.instruct, where);
+    const fields = pickQwen3TtsVoiceFields(source);
+    if (!fields)
+        return undefined;
+    assertQwen3TtsVoiceConsistent(mergeQwen3TtsVoice(setup, fields), where);
+    return fields;
+}
+function buildQwen3TtsParams(setup) {
+    const { paths, settings } = setup;
+    const parameters = {
+        engineType: engineIds_1.ENGINE_QWEN3_TTS,
+        qwen3TtsModelPath: paths.qwen3TtsModelPath || "",
+        qwen3TtsCodecPath: paths.qwen3TtsCodecPath || "",
+    };
+    if (paths.qwen3TtsCoremlModelPath) {
+        parameters.qwen3TtsCoremlModelPath = paths.qwen3TtsCoremlModelPath;
+    }
+    for (const key of exports.QWEN3_TTS_VOICE_KEYS) {
+        const value = settings[key];
+        if (value)
+            parameters[key] = value;
+    }
+    if (setup.config.language)
+        parameters.language = setup.config.language;
+    if (settings.interleaveText !== undefined) {
+        parameters.interleaveText = settings.interleaveText;
+    }
+    if (settings.repeatPenalty != null) {
+        parameters.repeatPenalty = Number(settings.repeatPenalty);
+    }
+    if (settings.maxReferenceSeconds != null) {
+        parameters.maxReferenceSeconds = settings.maxReferenceSeconds | 0;
+    }
+    if (settings.nCtx != null)
+        parameters.nCtx = settings.nCtx | 0;
+    (0, nativeParams_1.assignSamplingParams)(setup, parameters);
+    (0, nativeParams_1.assignBackendParams)(setup, parameters);
+    return parameters;
+}
+const RELOAD_SAMPLING_KEYS = [
+    "temperature",
+    "topK",
+    "topP",
+    "maxFrames",
+    "repeatPenalty",
+    "maxReferenceSeconds",
+    "seed",
+    "threads",
+    "nCtx",
+    "interleaveText",
+];
+/** The voice a reload lands on: same rule as a per-call override. */
+function mergeQwen3TtsReloadVoice(setup, config) {
+    const merged = voiceFromSettings(setup);
+    if (config.voice !== undefined || config.referenceAudio !== undefined) {
+        merged.voice = config.voice;
+        merged.referenceAudio = config.referenceAudio;
+        merged.referenceText = config.referenceText;
+    }
+    else if (config.referenceText !== undefined) {
+        merged.referenceText = config.referenceText;
+    }
+    if (config.instruct !== undefined)
+        merged.instruct = config.instruct;
+    return merged;
+}
+/**
+ * Voice, instruct and the synthesis knobs are reloadable; language, output
+ * rate and coremlStrict land through the shared runtime step and are checked
+ * here. A rejected reload is rolled back by applyReloadableConfig.
+ */
+function applyQwen3TtsReload(setup, newConfig) {
+    if (setup.engineType !== engineIds_1.ENGINE_QWEN3_TTS)
+        return;
+    assertQwen3TtsInstructIsText(newConfig.instruct, "reload");
+    const config = newConfig;
+    const voice = mergeQwen3TtsReloadVoice(setup, config);
+    const sampling = { ...samplingFromSettings(setup) };
+    for (const key of RELOAD_SAMPLING_KEYS) {
+        if (config[key] !== undefined) {
+            sampling[key] = config[key];
+        }
+    }
+    assertQwen3TtsVoiceConsistent(voice, "reload");
+    assertQwen3TtsSamplingValid(sampling, "reload");
+    assertLanguage(setup.config.language, "reload");
+    assertQwen3TtsOutput(setup);
+    assertQwen3TtsCoremlStrict(setup, "reload");
+    Object.assign(setup.settings, voice, sampling);
+}

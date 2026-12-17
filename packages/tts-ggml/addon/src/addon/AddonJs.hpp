@@ -53,6 +53,7 @@
 #include "model-interface/moss/MossSpeechModel.hpp"
 #include "model-interface/parler/ParlerModel.hpp"
 #include "model-interface/pocket/PocketModel.hpp"
+#include "model-interface/qwen3tts/Qwen3TtsModel.hpp"
 #include "model-interface/supertonic/SupertonicModel.hpp"
 
 namespace qvac::ttsggml::addon_js {
@@ -67,6 +68,7 @@ using moss::MossSoundEffectModel;
 using moss::MossSpeechModel;
 using parler::ParlerModel;
 using pocket::PocketModel;
+using qwen3tts::Qwen3TtsModel;
 using supertonic::SupertonicModel;
 
 struct JsAudioOutputHandler
@@ -259,6 +261,11 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     auto speech = make_unique<MossSpeechModel>(std::move(cfg));
     sampleRate = speech->sampleRate();
     model = std::move(speech);
+  } else if (engineType == EngineType::Qwen3Tts) {
+    auto qwen = make_unique<Qwen3TtsModel>(
+        adapter.buildQwen3TtsConfig(configurationParams, env));
+    sampleRate = qwen->sampleRate();
+    model = std::move(qwen);
   } else {
     auto cfg = adapter.buildChatterboxConfig(configurationParams, env);
     const bool enhanced = !cfg.enhancerGgufPath.empty();
@@ -390,6 +397,25 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
           StreamingPcmChunk chunk{std::move(pcm), chunkIndex, isLast};
           outputQueue->queueResult(std::any(std::move(chunk)));
         };
+    return instance.runJob(std::any(std::move(modelInput)));
+  }
+
+  if (dynamic_cast<Qwen3TtsModel*>(&instance.addonCpp->model.get())) {
+    Qwen3TtsModel::AnyInput modelInput;
+    modelInput.text = js::String(env, jsInput).as<std::string>(env);
+    // Per-call voice / instruct / reference fields are siblings of `input`;
+    // all-empty keeps the configured voice.
+    auto job = args.getJsObject(1, "inputObj");
+    modelInput.voice = JSAdapter{}.readQwen3TtsVoice(job, env);
+    if (job.getOptionalPropertyAs<js::Boolean, bool>(env, "streamOutput")
+            .value_or(false)) {
+      auto queue = instance.addonCpp->outputQueue;
+      modelInput.chunkCallback =
+          [queue](std::vector<int16_t>&& pcm, int index, bool last) {
+            queue->queueResult(
+                std::any(StreamingPcmChunk{std::move(pcm), index, last}));
+          };
+    }
     return instance.runJob(std::any(std::move(modelInput)));
   }
 
@@ -932,6 +958,8 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
   }
   case EngineType::MossSpeech:
     throwUnsupportedEngine("moss-speech");
+  case EngineType::Qwen3Tts:
+    throwUnsupportedEngine("qwen3-tts");
   }
 
   throwUnsupportedEngine("this engine");
@@ -1060,6 +1088,21 @@ inline js_value_t* reload(js_env_t* env, js_callback_info_t* info) try {
                 "reload: model is not a MossModel");
           }
           mtm->reloadWith(std::move(newCfg));
+        });
+  }
+
+  if (dynamic_cast<Qwen3TtsModel*>(&instance.addonCpp->model.get())) {
+    auto newCfg = adapter.buildQwen3TtsConfig(configurationParams, env);
+    return js::JsAsyncTask::run(
+        env,
+        [addonCpp = instance.addonCpp, newCfg = std::move(newCfg)]() mutable {
+          auto* qwen = dynamic_cast<Qwen3TtsModel*>(&addonCpp->model.get());
+          if (qwen == nullptr) {
+            throw qvac_errors::StatusError(
+                qvac_errors::general_error::InternalError,
+                "reload: model is not a Qwen3TtsModel");
+          }
+          qwen->reloadWith(std::move(newCfg));
         });
   }
 
