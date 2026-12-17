@@ -55,6 +55,12 @@ export {
   type SessionAccess
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
+export {
+  openSession,
+  type OpenSessionOptions,
+  type InProcessSession,
+  type SessionCloseReport
+} from '@/api/session'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
 export {
   vlaPreprocessImage,
