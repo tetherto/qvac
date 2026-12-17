@@ -109,11 +109,12 @@ export interface ParakeetBinding {
     } | Record<string, unknown>): boolean;
     cancel(handle: object | null): Promise<void>;
     destroyInstance(handle: object): Promise<void> | void;
-    startStreaming(handle: object | null, config: StreamingConfig): void;
+    /** Native returns true; the browser binding a promise of the start. */
+    startStreaming(handle: object | null, config: StreamingConfig): boolean | Promise<boolean>;
     appendStreamingAudio(handle: object | null, data: {
         type: "audio";
         input: Float32Array;
-    }): boolean;
+    }): boolean | Promise<boolean>;
     endStreaming(handle: object | null): StreamingTeardown | undefined;
 }
 /**

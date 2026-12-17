@@ -423,17 +423,32 @@ class ParakeetInterface {
                 throw new Error("Cannot start streaming: a job is already active. Call cancel() first.");
             }
             const currentJobId = this._nextJobId;
+            const previousState = this._state;
             this._activeJobId = currentJobId;
             this._nextJobId = nextSafeId(this._nextJobId);
+            let started;
             try {
-                this._binding.startStreaming(this._handle, config);
+                started = this._binding.startStreaming(this._handle, config);
             }
             catch (error) {
                 this._activeJobId = null;
                 throw error;
             }
             this._setState(state.PROCESSING);
-            return Promise.resolve(currentJobId);
+            // The browser binding starts the session asynchronously and rejects
+            // when the engine refuses it.
+            return Promise.resolve(started).then(() => currentJobId, (error) => {
+                if (this._activeJobId === currentJobId) {
+                    this._activeJobId = null;
+                    this._setState(previousState);
+                }
+                // A refused session delivers no terminal event; a cancel() or
+                // endStreaming() made while it was starting must not wait for one.
+                this._resolvePendingCancel();
+                this._resolveStreamEndWaiter();
+                const normalized = normalizeError(error);
+                throw createParakeetError(error_1.ERR_CODES.FAILED_TO_START_STREAMING, normalized.message, error);
+            });
         }
         catch (error) {
             const normalized = normalizeError(error);

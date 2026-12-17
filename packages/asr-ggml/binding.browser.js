@@ -6,8 +6,8 @@
 //
 // Scope: Whisper transcription of whole recordings, with or without VAD, and
 // VAD streaming sessions; Parakeet transcription, diarization and
-// speaker-attributed transcription of whole recordings. Live Parakeet
-// streaming sessions and MOSS-Transcribe are not part of the browser build.
+// speaker-attributed transcription of whole recordings, and live Parakeet
+// streaming sessions. MOSS-Transcribe is not part of the browser build.
 // Model paths are absolute OPFS paths or mounted-file paths; each is mounted
 // read-only into the engine without being copied into WebAssembly memory.
 'use strict'
@@ -778,12 +778,53 @@ function streamSession(handle) {
   return job?.stream && !job.ended && !job.cancelled && !job.finished ? job : null
 }
 
+// A streaming session's job: its audio waits here between engine steps, and
+// deliver() ends it once with its terminal event.
+function openStreamJob(handle, id, fields) {
+  let delivered
+  const job = {
+    id,
+    stream: true,
+    cancelled: false,
+    ended: false,
+    finished: false,
+    started: false,
+    stepQueued: false,
+    finalQueued: false,
+    terminal: null,
+    pending: [],
+    pendingSamples: 0,
+    droppedSamples: 0,
+    totalSamples: 0,
+    ...fields,
+    done: new Promise((resolve) => {
+      delivered = resolve
+    })
+  }
+  job.deliver = () => {
+    if (job.finished) return
+    job.finished = true
+    if (handle.job === job) handle.job = null
+    job.release?.()
+    // A session whose start failed was reported by the rejected start.
+    if (!job.startFailed) {
+      const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
+      try {
+        handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
+      } catch {}
+    }
+    delivered()
+  }
+  handle.job = job
+  return job
+}
+
 // Opens the session as the Bare binding does, but the engine work runs on the
 // engine queue: the session starts, steps once per append and ends there, and
 // its events arrive through outputCb. Appended audio waits in JavaScript,
 // capped like the engine's own backlog, until the next step takes it.
 function startStreaming(handle, config) {
-  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
+  if (handle.engineType === 'parakeet') return startParakeetStream(handle, config)
   usableEngine(handle)
   const vadModelPath = config?.vadModelPath
   if (typeof vadModelPath !== 'string' || vadModelPath === '') {
@@ -798,37 +839,7 @@ function startStreaming(handle, config) {
   parseModelPath(vadModelPath)
   if (handle.job) throw new Error('Streaming session already active for this instance')
 
-  let delivered
-  const job = {
-    id: Math.trunc(config.jobId),
-    stream: true,
-    cancelled: false,
-    ended: false,
-    finished: false,
-    started: false,
-    stepQueued: false,
-    finalQueued: false,
-    terminal: null,
-    pending: [],
-    pendingSamples: 0,
-    droppedSamples: 0,
-    totalSamples: 0,
-    cap,
-    done: new Promise((resolve) => {
-      delivered = resolve
-    })
-  }
-  job.deliver = () => {
-    if (job.finished) return
-    job.finished = true
-    if (handle.job === job) handle.job = null
-    const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
-    try {
-      handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
-    } catch {}
-    delivered()
-  }
-  handle.job = job
+  const job = openStreamJob(handle, Math.trunc(config.jobId), { cap })
   streamTask(handle, job, async () => {
     if (job.cancelled) return
     const { module } = usableEngine(handle)
@@ -893,6 +904,138 @@ function streamTask(handle, job, task) {
   })
 }
 
+// Audio a Parakeet session queues before an append waits for the engine to
+// take it: the producer cannot run further ahead, and nothing is dropped
+// (natively the session queues without a bound). One engine step takes at
+// most this much, so the module never holds more of the backlog.
+const PARAKEET_QUEUED_SAMPLES = 30 * SAMPLE_RATE
+
+// The session options as JSON for the engine, which reads them as the Bare
+// binding does (applyStreamingOverrides). JSON loses `undefined` and
+// non-finite numbers, so both are kept as markers.
+function parakeetStreamOptions(config, jobId) {
+  return JSON.stringify({ ...config, jobId }, (key, value) => {
+    if (value === undefined && key !== '') return { $undefined: true }
+    if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) }
+    return value
+  })
+}
+
+// Opens a Parakeet session. The engine starts it on the engine queue; the
+// returned promise settles once it has, so a session the engine refuses
+// rejects the start as natively, before any audio is sent.
+function startParakeetStream(handle, config) {
+  usableEngine(handle)
+  if (config === null || typeof config !== 'object') {
+    throw invalidArgument('Expected config to be of type object')
+  }
+  if (handle.job) throw new Error('Streaming session already active for this instance')
+  let resolveStart
+  let rejectStart
+  const started = new Promise((resolve, reject) => {
+    resolveStart = resolve
+    rejectStart = reject
+  })
+  const job = openStreamJob(handle, handle.nextJobId++, { parakeet: true, waiters: [] })
+  // A session that ends before it starts (cancelled, or its engine died)
+  // still settles the start; its terminal event reports why.
+  job.release = () => {
+    for (const resume of job.waiters.splice(0)) resume()
+    resolveStart(true)
+  }
+  streamTask(handle, job, async () => {
+    if (job.cancelled) return
+    try {
+      await call(
+        handle,
+        'qvac_web_stream_start',
+        ['number', 'string'],
+        [handle.native, parakeetStreamOptions(config, job.id)]
+      )
+    } catch (error) {
+      job.startFailed = true
+      rejectStart(error)
+      throw error
+    }
+    job.started = true
+    resolveStart(true)
+  })
+  return started
+}
+
+// Hands the engine up to PARAKEET_QUEUED_SAMPLES of the queued audio. The
+// engine feeds it one decode window at a time, checking for a cancel between
+// windows. Returns whether this was the session's last step.
+async function stepParakeet(handle, job, end) {
+  const take = Math.min(job.pendingSamples, PARAKEET_QUEUED_SAMPLES)
+  const samples = new Float32Array(take)
+  for (let offset = 0; offset < take;) {
+    const chunk = job.pending[0]
+    const count = Math.min(chunk.length, take - offset)
+    samples.set(chunk.subarray(0, count), offset)
+    offset += count
+    if (count === chunk.length) job.pending.shift()
+    else job.pending[0] = chunk.subarray(count)
+  }
+  job.pendingSamples -= take
+  const last = end && job.pendingSamples === 0
+  await call(
+    handle,
+    'qvac_web_stream_step',
+    ['number', 'number', 'number', 'number'],
+    [handle.native, job.id, 0, last ? 1 : 0],
+    (module) => stageAudio(module, handle, job.id, new Uint8Array(samples.buffer))
+  )
+  // Appends waiting for room continue once the backlog is under the bound.
+  if (job.pendingSamples <= PARAKEET_QUEUED_SAMPLES) {
+    for (const resume of job.waiters.splice(0)) resume()
+  }
+  return last
+}
+
+function queueParakeetStep(handle, job) {
+  if (job.stepQueued) return
+  job.stepQueued = true
+  streamTask(handle, job, async () => {
+    job.stepQueued = false
+    if (job.cancelled || job.ended || !job.started) return
+    await stepParakeet(handle, job, false)
+    // The engine ended the session (a feed failed): deliver its error now,
+    // not when the source next sends audio. A cancelled session ends through
+    // its own final task.
+    if (job.terminal !== null && !job.cancelled) return job.deliver()
+    if (job.pendingSamples > 0) queueParakeetStep(handle, job)
+  })
+}
+
+// Feeds what is left, then flushes and ends the session; stops early once the
+// engine has ended it (a cancel it saw, or a failure).
+async function finishParakeet(handle, job) {
+  while (job.terminal === null) {
+    if (await stepParakeet(handle, job, true)) return
+  }
+}
+
+// Takes a copy of the samples, as the Bare binding does. Returns true, or,
+// while the session already queues more than PARAKEET_QUEUED_SAMPLES, a
+// promise of true that settles once the engine has taken enough of them.
+function appendParakeetAudio(handle, data) {
+  if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
+  if (!(data.input instanceof Float32Array)) {
+    throw new TypeError('Audio input must be a Float32Array')
+  }
+  if (data.input.length === 0) return false
+  const job = streamSession(handle)
+  if (!job) throw new Error('No active streaming session for this instance')
+  const samples = data.input.slice()
+  job.totalSamples += samples.length
+  job.pending.push(samples)
+  job.pendingSamples += samples.length
+  queueParakeetStep(handle, job)
+  if (job.pendingSamples <= PARAKEET_QUEUED_SAMPLES) return true
+  return new Promise((resolve) => job.waiters.push(() => resolve(true)))
+}
+
 // Hands the audio appended since the last step to the engine.
 async function stepStream(handle, job, end) {
   const samples = new Float32Array(job.pendingSamples)
@@ -927,6 +1070,8 @@ function finishStream(handle, job) {
       if (job.started) {
         await call(handle, 'qvac_web_stream_cancel', ['number', 'number'], [handle.native, job.id])
       }
+    } else if (job.parakeet) {
+      await finishParakeet(handle, job)
     } else {
       await stepStream(handle, job, true)
     }
@@ -937,7 +1082,7 @@ function finishStream(handle, job) {
 // Returns false for an empty chunk and throws without an open session, as the
 // Bare binding does.
 function appendStreamingAudio(handle, data) {
-  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
+  if (handle.engineType === 'parakeet') return appendParakeetAudio(handle, data)
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
   const job = streamSession(handle)
@@ -975,7 +1120,6 @@ function appendStreamingAudio(handle, data) {
 // as the Bare binding's teardown object reports it. The engine flushes the
 // rest on its queue, then the session ends with its JobEnded or Error event.
 function endStreaming(handle) {
-  if (handle.engineType === 'parakeet') throw unsupported('Live Parakeet streaming')
   const job = streamSession(handle)
   if (!job) return { cleaned: false, audioDurationMs: 0, totalSamples: 0 }
   job.ended = true

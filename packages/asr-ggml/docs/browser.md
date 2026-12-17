@@ -3,7 +3,7 @@
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
 Whisper transcription of whole recordings and VAD streaming, and Parakeet
 transcription, diarization and speaker-attributed transcription of whole
-recordings. The Whisper and Parakeet engine sources the Bare addon uses are
+recordings, and live Parakeet streaming. The Whisper and Parakeet engine sources the Bare addon uses are
 compiled with Emscripten, with both engines from the same speech engine pin,
 and linked against Fabric's WebGPU backend. The engines are exposed through the
 same `ASRGgml` class.
@@ -159,6 +159,32 @@ Supported, with the same behaviour as native:
   engine call in the worker, a fit waits for a running job to return first;
   natively it runs alongside inference.
 
+- Parakeet `runStreaming()`: EOU (with end-of-turn events), Nemotron ASR at
+  its trained cadences, Unified RNN-T, TDT, CTC, TranscribePsy, the energy VAD
+  (`emitEnergyVad`), and Sortformer streaming diarization with speaker VAD
+  (`emitSpeakerVad`). Segments, events and the closing stats match native.
+  The browser build has no worker thread, so the engine decodes between
+  appends, one batch of appended audio per step and one decode window at a
+  time. Natively the session queues appended audio without a bound; in the
+  browser an append that finds more than 30 s of audio queued waits until the
+  engine has taken enough of it, so a source cannot run further ahead and
+  nothing is dropped. A session the engine refuses rejects `runStreaming()`,
+  as natively.
+  - Stopping a live session: `cancel()` ends it with `Job cancelled`. The
+    stream's response then ends as it does natively: it resolves with zero
+    stats when the source still sends audio (its next append finds no
+    session), or fails with `Job cancelled`. Natively, `cancel()` during a
+    live Parakeet session does not return: the session queues no terminal
+    event for it to wait for.
+  - A stop lands once the decode window in progress is done. Measured on
+    WebGPU: within about 0.2 s during a session, up to 1.6 s when it lands in
+    a 30 s TDT window, and 0.1 s (EOU) to 0.5 s (TDT) during the final flush.
+    On the CPU, where one window takes seconds on a single thread, typically
+    within 0.25 s and about 3 s in a session's first window; one stop in 17
+    CPU trials took 27 s.
+  - Session options are sent to the engine as JSON: only the options object's
+    own properties are read, and a value JSON cannot encode fails the start.
+
 Chunked runs (`streaming: true`) and diarization probabilities depend on GPU
 arithmetic, so they can differ from native by a word or a punctuation mark,
 as native CPU and Vulkan runs differ from each other.
@@ -175,11 +201,10 @@ A Parakeet configuration the engine rejects fails `load()` with
 `FAILED_TO_ACTIVATE`; natively the same configuration fails creating the
 instance, also inside `load()`.
 
-| Outside the current binding scope                        | Behaviour                                   |
-| -------------------------------------------------------- | ------------------------------------------- |
-| MOSS-Transcribe-Diarize                                  | Rejected at load and by `assessFit()`       |
-| Live Parakeet streaming (`runStreaming()` with Parakeet) | Rejected when the session starts            |
-| `n_threads` or `maxThreads` above 1                      | Runs with 1 thread                          |
-| Whisper `NaN` or `Infinity` config values                | Rejected at load as an invalid type         |
-| An empty `whisperConfig.vad_model_path`                  | Rejected at load (natively every run fails) |
-| Core ML encoder sidecars                                 | Not available (no Core ML in the browser)   |
+| Outside the current binding scope         | Behaviour                                   |
+| ----------------------------------------- | ------------------------------------------- |
+| MOSS-Transcribe-Diarize                   | Rejected at load and by `assessFit()`       |
+| `n_threads` or `maxThreads` above 1       | Runs with 1 thread                          |
+| Whisper `NaN` or `Infinity` config values | Rejected at load as an invalid type         |
+| An empty `whisperConfig.vad_model_path`   | Rejected at load (natively every run fails) |
+| Core ML encoder sidecars                  | Not available (no Core ML in the browser)   |

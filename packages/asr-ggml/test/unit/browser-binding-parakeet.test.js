@@ -406,25 +406,6 @@ test('ASRGgml reload of a Parakeet model loads the new configuration', async (t)
   )
 })
 
-test('live Parakeet streaming is not part of this build', async (t) => {
-  fakeEngines()
-  mountModels()
-  const handle = binding.createInstance(
-    {},
-    { engineType: 'parakeet', modelPath: MODEL_PATH },
-    () => {}
-  )
-  await binding.activate(handle)
-  for (const call of [
-    () => binding.startStreaming(handle, {}),
-    () => binding.appendStreamingAudio(handle, { type: 'audio', input: new Float32Array(4) }),
-    () => binding.endStreaming(handle)
-  ]) {
-    t.exception(call, /Live Parakeet streaming is not supported in the browser build/)
-  }
-  await binding.destroyInstance(handle)
-})
-
 test('getBackendInfo before load reports the native Parakeet defaults', (t) => {
   mountModels()
   const handle = binding.createInstance(

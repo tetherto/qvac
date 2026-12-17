@@ -33,6 +33,7 @@
 #include "inference-addon-cpp/queue/OutputQueue.hpp"
 #include "model-interface/BackendIdentity.hpp"
 #include "model-interface/ModuleBackendsDir.hpp"
+#include "model-interface/ParakeetStreamingProcessor.hpp"
 #include "model-interface/ParakeetTypes.hpp"
 #include "model-interface/StreamingProcessor.hpp"
 #include "model-interface/WhisperTypes.hpp"
@@ -550,7 +551,10 @@ struct StreamSession {
   int jobId = 0;
   DrainedOutputs outputs;
   std::shared_ptr<qvac_lib_inference_addon_cpp::OutputQueue> queue;
+  // Whisper's processor, or Parakeet's with the samples fed per slice.
   std::unique_ptr<StreamingProcessor> processor;
+  std::unique_ptr<pk::ParakeetStreamingProcessor> parakeet;
+  size_t sliceSamples = 0;
 };
 
 std::unordered_map<int, std::unique_ptr<StreamSession>> streams;
@@ -634,12 +638,133 @@ StreamingProcessor::Config parseStreamingConfig(const char* text) {
   return config;
 }
 
+// A streaming override as readIntOverride reads it: absent or null keeps the
+// default, a non-number is rejected, and NaN, Infinity or a value outside the
+// int range is ignored.
+std::optional<int> intOverride(const json& object, const char* key) {
+  const json* value = property(object, key, json::value_t::number_float);
+  if (value == nullptr)
+    return std::nullopt;
+  const double number = toDouble(*value);
+  if (!std::isfinite(number) ||
+      number < static_cast<double>(std::numeric_limits<int>::min()) ||
+      number > static_cast<double>(std::numeric_limits<int>::max()))
+    return std::nullopt;
+  return static_cast<int>(number);
+}
+
+// Mirrors detail::streamingConfigFromModel and applyStreamingOverrides in
+// addon/src/addon/AddonJs.hpp.
+pk::ParakeetStreamingProcessor::Config
+parseParakeetStreamingConfig(pk::ParakeetModel& model, const json& options) {
+  pk::ParakeetStreamingProcessor::Config config;
+  config.sampleRate = model.getSampleRate();
+  config.chunkMs = model.getStreamingChunkMs();
+  config.historyMs = model.getStreamingHistoryMs();
+  config.emitPartials = model.getStreamingEmitPartials();
+  config.emitEnergyVad = model.getStreamingEnergyVad();
+  config.energyVadThresholdDb = model.getStreamingEnergyVadThresholdDb();
+  config.energyVadWindowMs = model.getStreamingEnergyVadWindowMs();
+  config.energyVadHangoverMs = model.getStreamingEnergyVadHangoverMs();
+  config.emitSpeakerVad = model.getStreamingSpeakerVad();
+  config.diarizationThreshold = model.getDiarizationThreshold();
+  config.diarizationMinSegmentMs = model.getDiarizationMinSegmentMs();
+  config.leftContextMs = model.getStreamingLeftContextMs();
+  config.rightLookaheadMs = model.getStreamingRightLookaheadMs();
+  config.spkCacheEnable = model.getStreamingSpkCacheEnable();
+  config.spkCacheLen = model.getStreamingSpkCacheLen();
+  config.fifoLen = model.getStreamingFifoLen();
+  config.chunkLeftContextMs = model.getStreamingChunkLeftContextMs();
+  config.chunkRightContextMs = model.getStreamingChunkRightContextMs();
+  config.spkCacheUpdatePeriod = model.getStreamingSpkCacheUpdatePeriod();
+
+  const auto positive = [&options](const char* key, int& target) {
+    if (auto value = intOverride(options, key); value && *value > 0)
+      target = *value;
+  };
+  const auto nonNegative = [&options](const char* key, int& target) {
+    if (auto value = intOverride(options, key); value && *value >= 0)
+      target = *value;
+  };
+  const auto boolean = [&options](const char* key, bool& target) {
+    if (const json* value = property(options, key, json::value_t::boolean))
+      target = value->get<bool>();
+  };
+  const auto finite = [&options](const char* key, float& target) {
+    if (const json* value =
+            property(options, key, json::value_t::number_float)) {
+      const double number = toDouble(*value);
+      if (std::isfinite(number))
+        target = static_cast<float>(number);
+    }
+  };
+  const auto unitInterval = [&options](const char* key, float& target) {
+    if (const json* value =
+            property(options, key, json::value_t::number_float)) {
+      const double number = toDouble(*value);
+      if (number >= 0.0 && number <= 1.0)
+        target = static_cast<float>(number);
+    }
+  };
+  positive("chunkMs", config.chunkMs);
+  positive("historyMs", config.historyMs);
+  positive("leftContextMs", config.leftContextMs);
+  nonNegative("rightLookaheadMs", config.rightLookaheadMs);
+  boolean("emitPartials", config.emitPartials);
+  boolean("emitEnergyVad", config.emitEnergyVad);
+  finite("energyVadThresholdDb", config.energyVadThresholdDb);
+  positive("energyVadWindowMs", config.energyVadWindowMs);
+  nonNegative("energyVadHangoverMs", config.energyVadHangoverMs);
+  boolean("emitSpeakerVad", config.emitSpeakerVad);
+  unitInterval("diarizationThreshold", config.diarizationThreshold);
+  nonNegative("diarizationMinSegmentMs", config.diarizationMinSegmentMs);
+  boolean("spkCacheEnable", config.spkCacheEnable);
+  positive("spkCacheLen", config.spkCacheLen);
+  positive("fifoLen", config.fifoLen);
+  nonNegative("chunkLeftContextMs", config.chunkLeftContextMs);
+  nonNegative("chunkRightContextMs", config.chunkRightContextMs);
+  positive("spkCacheUpdatePeriod", config.spkCacheUpdatePeriod);
+  return config;
+}
+
+// Samples fed between two cancel checks: one decode window, or one second
+// where the engine picks the window (TDT).
+size_t
+streamSliceSamples(const pk::ParakeetStreamingProcessor::Config& config) {
+  const int chunkMs = config.chunkMs > 0 ? config.chunkMs : 1000;
+  return std::max<size_t>(
+      1,
+      static_cast<size_t>(
+          static_cast<double>(chunkMs) * config.sampleRate / 1000.0));
+}
+
+// Ends a cancelled Parakeet session: what it queued is dropped and it ends
+// with Job cancelled, as a cancelled Whisper session does. (The Bare binding
+// queues no terminal event for a cancelled Parakeet session.)
+void cancelParakeetStream(int handle, StreamSession& session) {
+  session.parakeet->cancel();
+  session.queue->clear();
+  emit(
+      handle,
+      session.jobId,
+      "Error",
+      toJson(json{{"error", "Job cancelled"}, {"code", "INTERNAL_ERROR"}}));
+}
+
 // Delivers what the session queued, in order, with the payloads the Bare
 // output handlers in addon/src/addon/AddonJs.hpp build.
 void drain(int handle, StreamSession& session) {
   for (auto& [id, item] : session.queue->clear()) {
     (void)id;
-    if (const auto* transcripts =
+    if (const auto* segments =
+            std::any_cast<std::vector<pk::Transcript>>(&item)) {
+      emitParakeetOutput(handle, session.jobId, *segments);
+    } else if (const auto* event = std::any_cast<pk::VadEvent>(&item)) {
+      emit(handle, session.jobId, "Output", toJson(vadEventJson(*event)));
+    } else if (const auto* event = std::any_cast<pk::EndOfTurnEvent>(&item)) {
+      emit(handle, session.jobId, "Output", toJson(endOfTurnJson(*event)));
+    } else if (
+        const auto* transcripts =
             std::any_cast<std::vector<Transcript>>(&item)) {
       json out = json::array();
       for (const auto& transcript : *transcripts)
@@ -891,6 +1016,29 @@ qvac_web_run_parakeet(int handle, int jobId, int includeSpeakerProbabilities) {
 // WebAssembly.
 EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
   try {
+    if (instance(handle).parakeet != nullptr) {
+      pk::ParakeetModel& model = parakeetModel(handle);
+      if (streams.count(handle) != 0) {
+        throw std::runtime_error(
+            "Streaming session already active for this instance");
+      }
+      const json options = json::parse(config);
+      pk::ParakeetStreamingProcessor::Config parsed =
+          parseParakeetStreamingConfig(model, options);
+      parsed.threadless = true;
+      auto session = std::make_unique<StreamSession>();
+      session->jobId = options.at("jobId").get<int>();
+      session->queue =
+          std::make_shared<qvac_lib_inference_addon_cpp::OutputQueue>(
+              session->outputs, model);
+      session->sliceSamples = streamSliceSamples(parsed);
+      session->parakeet = std::make_unique<pk::ParakeetStreamingProcessor>(
+          model, session->queue, parsed);
+      const size_t sliceSamples = session->sliceSamples;
+      streams.emplace(handle, std::move(session));
+      lastResult = toJson(json{{"sliceSamples", sliceSamples}});
+      return 0;
+    }
     WhisperModel& model = whisperModel(handle);
     if (streams.count(handle) != 0) {
       throw std::runtime_error(
@@ -925,6 +1073,47 @@ EMSCRIPTEN_KEEPALIVE int
 qvac_web_stream_step(int handle, int jobId, double droppedBefore, int end) {
   try {
     StreamSession& session = stream(handle, jobId);
+    if (session.parakeet != nullptr) {
+      // Fed one decode window at a time. A cancel is checked before and after
+      // each window, and the check hands the event loop back once a window
+      // has taken a while, so a posted cancel is seen even on the CPU, where
+      // nothing else yields. What a window completes is delivered at once.
+      const std::vector<float> samples = takeStagedFloats(handle, jobId);
+      std::function<bool()> cancelled = cancelPoll(handle, jobId);
+      bool fed = true;
+      bool stopped = cancelled();
+      for (size_t at = 0; fed && !stopped && at < samples.size();
+           at += session.sliceSamples) {
+        fed = session.parakeet->feed(
+            samples.data() + at,
+            std::min(session.sliceSamples, samples.size() - at));
+        if (fed) {
+          drain(handle, session);
+          stopped = cancelled();
+        }
+      }
+      if (!fed) {
+        // The failed feed queued its error, which ends the session.
+        drain(handle, session);
+        streams.erase(handle);
+        return 0;
+      }
+      if (!stopped && end != 0) {
+        // A cancel during the flush wins over its result.
+        session.parakeet->finish();
+        stopped = qvac_web_cancelled(handle, jobId) != 0;
+      }
+      if (stopped) {
+        cancelParakeetStream(handle, session);
+        streams.erase(handle);
+        return 0;
+      }
+      drain(handle, session);
+      if (end != 0) {
+        streams.erase(handle);
+      }
+      return 0;
+    }
     session.processor->appendAudio(
         takeStagedSamples(handle, jobId),
         static_cast<std::int64_t>(droppedBefore));
@@ -958,6 +1147,11 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stream_cancel(int handle, int jobId) {
   try {
     StreamSession& session = stream(handle, jobId);
     stagedAudio.erase(handle);
+    if (session.parakeet != nullptr) {
+      cancelParakeetStream(handle, session);
+      streams.erase(handle);
+      return 0;
+    }
     session.processor->cancel();
     session.processor->finish();
     drain(handle, session);
