@@ -1,5 +1,9 @@
 import type { TTSConfigurationParams } from "../../tts";
-import { ENGINE_AUDIO8, ENGINE_COSYVOICE3 } from "../engineIds";
+import {
+  ENGINE_AUDIO8,
+  ENGINE_COSYVOICE3,
+  ENGINE_QWEN3_TTS,
+} from "../engineIds";
 import type { EngineSetup, ModelPaths } from "../engineSetup";
 import {
   findQuantRankedGguf,
@@ -27,7 +31,7 @@ export type Audio8VoiceFieldsResolved = Partial<Record<Audio8VoiceKey, string>>;
  * no speaker encoder and no enrolment step are involved. `referenceText` is
  * required alongside it there: the model conditions on it as the turn the
  * recording answers, and a wrong one degrades the clone. Accepted at
- * construction, on `reload()`, and per call (Audio8 only).
+ * construction, on `reload()`, and per call (Audio8 and Qwen3-TTS).
  */
 export interface Audio8VoiceFields {
   /**
@@ -45,10 +49,15 @@ export interface Audio8VoiceFields {
    * but cannot switch to a different one, so changing voices means a new
    * instance. Audio8: the recording to clone, with `referenceText`
    * alongside it. MOSS: the recording to clone, sampled at 24 kHz and
-   * fixed at construction; needs `files.mossCodecEncoder`.
+   * fixed at construction; needs `files.mossCodecEncoder`. Qwen3-TTS: a
+   * Base checkpoint's cloning reference, read by the projector's speaker
+   * encoder; excludes `voice`.
    */
   referenceAudio?: string;
-  /** Audio8: what `referenceAudio` says. Required when cloning. */
+  /**
+   * Audio8: what `referenceAudio` says. Required when cloning. Qwen3-TTS:
+   * optional; given, a Base checkpoint clones transcript-conditioned.
+   */
   referenceText?: string;
 }
 
@@ -212,8 +221,13 @@ export function assertAudio8Options(setup: EngineSetup): void {
     );
     return;
   }
+  if (setup.engineType !== ENGINE_QWEN3_TTS && setup.settings.referenceText != null) {
+    throw new Error(
+      "tts-ggml: referenceText is an audio8/qwen3-tts-only option " +
+        `(engine is ${setup.engineType})`,
+    );
+  }
   const audio8Only = setOptionNames({
-    referenceText: setup.settings.referenceText,
     greedy: setup.engineType === ENGINE_COSYVOICE3 ? undefined : setup.settings.greedy,
   });
   if (audio8Only.length > 0) {
@@ -260,7 +274,7 @@ export function resolveAudio8JobFields(
   if (setup.engineType !== ENGINE_AUDIO8) {
     throw new Error(
       `tts-ggml: ${where}: per-call referenceAudio/referenceText are ` +
-        `audio8-only (engine is ${setup.engineType})`,
+        `audio8/qwen3-tts-only (engine is ${setup.engineType})`,
     );
   }
   assertAudio8VoiceConsistent(

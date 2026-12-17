@@ -12,7 +12,7 @@ export interface ChunkResolver {
  * summing: where the synthesis ran, whether the Audio8 codec used its Core ML
  * sidecar, and which Parler sidecars were still loaded.
  */
-export declare const LAST_REPORTED_STREAM_STATS: readonly ["backendDevice", "backendId", "gpuUnsupported", "enhancerBackendDevice", "enhancerBackendId", "denoiserBackendDevice", "denoiserBackendId", "codecSidecarLoaded", "codecOnCoreml", "decoderSidecarLoaded", "dacSidecarLoaded"];
+export declare const LAST_REPORTED_STREAM_STATS: readonly ["backendDevice", "backendId", "gpuUnsupported", "enhancerBackendDevice", "enhancerBackendId", "denoiserBackendDevice", "denoiserBackendId", "codecSidecarLoaded", "codecOnCoreml", "decoderSidecarLoaded", "dacSidecarLoaded", "coremlStatus"];
 export type LastReportedStreamStat = (typeof LAST_REPORTED_STREAM_STATS)[number];
 /**
  * Stats a stream keeps at the lowest value any chunk reported. Complete
