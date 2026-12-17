@@ -133,6 +133,7 @@ export const ERROR_CODES = {
   ENDPOINT_CONNECTION_LOST: 53630,
   ENDPOINT_CONNECT_FAILED: 53631,
   SESSION_LIMIT_EXCEEDED: 53632,
+  SESSION_ENDED: 53633,
 
   // System / runtime (53,500-53,699)
   FFMPEG_NOT_AVAILABLE: 53500,
@@ -700,6 +701,11 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'SESSION_LIMIT_EXCEEDED',
     message: (sessionId: string, details: string) =>
       `Session "${sessionId}" cannot start another request now: ${details}`
+  },
+  [ERROR_CODES.SESSION_ENDED]: {
+    name: 'SESSION_ENDED',
+    message: (sessionId: string, reason: string) =>
+      `Session "${sessionId}" is no longer usable (${reason}); open a new session`
   },
 
   // System / runtime
