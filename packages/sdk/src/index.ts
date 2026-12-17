@@ -107,6 +107,7 @@ export {
   type CompletionFinal,
   type CompletionRun,
   type CompletionStats,
+  type TokenLogprobs,
   type CalcTokensParams,
   type BatchCompletionEvent,
   type BatchCompletionResult,
