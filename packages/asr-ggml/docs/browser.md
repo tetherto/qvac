@@ -35,9 +35,9 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
   for the GPU path; without a compatible adapter the engine runs on the CPU.
   Check `getBackendInfo().backendName === 'WebGPU'` (`backendId` 5) after
   `load()` when GPU execution is required.
-- The engine is single-threaded: `n_threads` runs as 1, and a negative value is
-  rejected at `load()` as natively. CPU transcription is therefore much slower
-  than native; use WebGPU.
+- The engine is single-threaded: `n_threads` runs as 1, and a negative or
+  non-numeric value is rejected at `load()` as natively. CPU transcription is
+  therefore much slower than native; use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
 - No cross-origin isolation is needed. The build uses no threads or
@@ -120,5 +120,5 @@ Supported, with the same behaviour as native:
 | `runStreaming()` and streaming sessions  | Rejected                                    |
 | Voice activity detection (VAD)           | Rejected at load                            |
 | `n_threads` above 1                      | Runs with 1 thread                          |
-| `NaN` or `Infinity` config values        | Rejected at load as an invalid type         |
+| `NaN` or `Infinity` config values        | Rejected at load (JSON cannot carry them)   |
 | Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |

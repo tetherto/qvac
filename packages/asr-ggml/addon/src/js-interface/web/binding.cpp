@@ -149,8 +149,7 @@ const json* section(const json& params, const char* name) {
 }
 
 // Mirrors JSAdapter::buildWhisperConfig. The build is single-threaded, so
-// n_threads runs as 1 (0 would ask for hardware_concurrency / 2 workers). A
-// negative value is kept, so the model rejects it as natively.
+// n_threads runs as 1 (0 would ask for hardware_concurrency / 2 workers).
 WhisperConfig parseConfig(const char* text) {
   const json params = json::parse(text);
   WhisperConfig config;
@@ -163,10 +162,12 @@ WhisperConfig parseConfig(const char* text) {
     loadMap(*miscConfig, config.miscConfig);
   if (const json* contextParams = section(params, "contextParams"))
     loadMap(*contextParams, config.whisperContextCfg);
+  // Any other value (negative, or not a number) is kept so the model rejects
+  // it at load as natively.
   const auto threads = config.whisperMainCfg.find("n_threads");
   if (threads == config.whisperMainCfg.end() ||
-      !std::holds_alternative<double>(threads->second) ||
-      static_cast<int>(std::get<double>(threads->second)) >= 0) {
+      (std::holds_alternative<double>(threads->second) &&
+       static_cast<int>(std::get<double>(threads->second)) >= 0)) {
     config.whisperMainCfg["n_threads"] = 1.0;
   }
   return config;
