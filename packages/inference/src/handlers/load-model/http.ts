@@ -540,8 +540,10 @@ const LIFECYCLE_WAIT_MAX_MS = 5 * 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-// A browser reports full storage as a QuotaExceededError DOMException.
+// A browser reports full storage as a QuotaExceededError DOMException; a
+// native file write fails with an ENOSPC or EDQUOT code.
 const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
+const TERMINAL_STORAGE_CODES = new Set(['ENOSPC', 'EDQUOT'])
 
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
@@ -569,6 +571,8 @@ export function isResumableTransferError(error: unknown): boolean {
   if (error instanceof HTTPError) return error.httpStatus === 0
   // Full storage stays full; a retry would only download again.
   if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && TERMINAL_STORAGE_CODES.has(code)) return false
   return error instanceof Error
 }
 

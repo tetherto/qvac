@@ -346,6 +346,7 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 | 19001 | FAILED_TO_CONNECT | Connection to registry failed    | Missing core key, network issues during initialization |
 | 19002 | FAILED_TO_CLOSE   | Failed to close registry cleanly | Resource cleanup errors during shutdown                |
 | 19003 | MODEL_NOT_FOUND   | Model not found or invalid       | Model doesn't exist or missing blob binding            |
+| 19004 | STORAGE_FULL      | Not enough disk space            | The disk filled up during a download; not retried      |
 
 ### Error Handling Example
 

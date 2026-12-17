@@ -683,6 +683,10 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   const quota = new Error('storage')
   quota.name = 'QuotaExceededError'
   t.absent(isResumableTransferError(quota), 'a full quota')
+  const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+    code: 'ENOSPC'
+  })
+  t.absent(isResumableTransferError(diskFull), 'a full disk')
   // OPFS reports a file another writer holds this way; that holder lets go.
   const locked = new Error('locked')
   locked.name = 'NoModificationAllowedError'

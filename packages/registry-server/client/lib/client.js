@@ -24,6 +24,36 @@ const INFLIGHT_DRAIN_POLL_MS = 10
 const RESUME_WAIT_MAX_MS = 5 * 60 * 1000
 const RESUME_WAIT_POLL_MS = 200
 
+// Hypercore reports a block it could not store as a 'verification-error' whose
+// cause is the storage error, and leaves the block request waiting until it
+// times out. Without this check a full disk looks like a dropped connection.
+const STORAGE_FULL_CODES = ['ENOSPC', 'EDQUOT']
+// The rocksdb status text, for a storage error whose code is not the errno.
+const STORAGE_FULL_MESSAGE = /No space left on device|Disk quota exceeded/i
+
+function findStorageFullError(err, depth = 0) {
+  if (!err || depth > 8) return null
+  if (STORAGE_FULL_CODES.includes(err.code)) return err
+  if (typeof err.message === 'string' && STORAGE_FULL_MESSAGE.test(err.message)) return err
+  if (Array.isArray(err.errors)) {
+    for (const inner of err.errors) {
+      const found = findStorageFullError(inner, depth + 1)
+      if (found) return found
+    }
+  }
+  return findStorageFullError(err.cause, depth + 1)
+}
+
+function storageFullError(err) {
+  const full = findStorageFullError(err)
+  if (!full) return null
+  return new QvacErrorRegistryClient({
+    code: ERR_CODES.STORAGE_FULL,
+    adds: full.message,
+    cause: err
+  })
+}
+
 class QVACRegistryClient extends ReadyResource {
   constructor(opts = {}) {
     super()
@@ -325,7 +355,7 @@ class QVACRegistryClient extends ReadyResource {
       throw new Error(`Invalid options: ${typeof options}`)
     }
 
-    let core, blobs, blockStart, blockEnd, rangeDownload
+    let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
     try {
       this.logger.info('Downloading model', { path, source })
@@ -366,6 +396,7 @@ class QVACRegistryClient extends ReadyResource {
 
       const totalSize = model.blobBinding.byteLength
 
+      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: model.blobBinding.blockOffset,
         length: model.blobBinding.blockLength
@@ -377,7 +408,15 @@ class QVACRegistryClient extends ReadyResource {
       let artifact
       if (options.outputFile) {
         await withRetry(
-          () => this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options),
+          () =>
+            this._streamBlobToFile(
+              blobs,
+              core,
+              model.blobBinding,
+              options.outputFile,
+              options,
+              storage
+            ),
           {
             maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
             retryCodes: RETRIABLE_DOWNLOAD_CODES,
@@ -385,10 +424,11 @@ class QVACRegistryClient extends ReadyResource {
             // so the retry doesn't immediately time out again against a dead
             // swarm (e.g. after the app backgrounded). The core's cached blocks
             // are not cleared until success, so the retry re-streams cheaply.
-            beforeRetry: () => this._reconnectCore(core, options.signal),
+            beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal),
             logger: this.logger
           }
         )
+        storage.stop()
         artifact = { path: options.outputFile, totalSize }
 
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
@@ -399,6 +439,7 @@ class QVACRegistryClient extends ReadyResource {
         })
         artifact = { stream, totalSize }
 
+        this._failStreamOnStorageFull(stream, storage)
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
       }
 
@@ -410,6 +451,7 @@ class QVACRegistryClient extends ReadyResource {
       }
     } catch (error) {
       this.logger.error('Error downloading model', error)
+      if (storage) storage.stop()
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
         clearBlocks: this._shouldClearBlocksAfterError(options)
@@ -437,7 +479,7 @@ class QVACRegistryClient extends ReadyResource {
       throw new Error(`Invalid options: ${typeof options}`)
     }
 
-    let core, blobs, blockStart, blockEnd, rangeDownload
+    let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
     try {
       this.logger.info('Downloading blob directly', {
@@ -479,6 +521,7 @@ class QVACRegistryClient extends ReadyResource {
       blockStart = pointer.blockOffset
       blockEnd = blockStart + pointer.blockLength
 
+      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: pointer.blockOffset,
         length: pointer.blockLength
@@ -487,16 +530,17 @@ class QVACRegistryClient extends ReadyResource {
       let artifact
       if (options.outputFile) {
         await withRetry(
-          () => this._streamBlobToFile(blobs, core, pointer, options.outputFile, options),
+          () => this._streamBlobToFile(blobs, core, pointer, options.outputFile, options, storage),
           {
             maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
             retryCodes: RETRIABLE_DOWNLOAD_CODES,
             // Wait for swarm resume + peer reconnect before retrying (see
             // downloadModel). Cached blocks are reused; the file is re-streamed.
-            beforeRetry: () => this._reconnectCore(core, options.signal),
+            beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal),
             logger: this.logger
           }
         )
+        storage.stop()
         artifact = { path: options.outputFile, totalSize }
 
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
@@ -507,6 +551,7 @@ class QVACRegistryClient extends ReadyResource {
         })
         artifact = { stream, totalSize }
 
+        this._failStreamOnStorageFull(stream, storage)
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
       }
 
@@ -515,6 +560,7 @@ class QVACRegistryClient extends ReadyResource {
       return { artifact }
     } catch (error) {
       this.logger.error('Error downloading blob directly', error)
+      if (storage) storage.stop()
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
         clearBlocks: this._shouldClearBlocksAfterError(options)
@@ -522,6 +568,37 @@ class QVACRegistryClient extends ReadyResource {
 
       throw error
     }
+  }
+
+  // Watches the whole download, not one attempt: a block that fails to store
+  // between attempts would otherwise go unseen and the next attempt time out.
+  _watchStorageFull(core) {
+    const watch = {
+      error: null,
+      onFull: null,
+      stop() {
+        core.off('verification-error', onVerificationError)
+      }
+    }
+    function onVerificationError(err) {
+      if (watch.error) return
+      watch.error = storageFullError(err)
+      if (watch.error && watch.onFull) watch.onFull(watch.error)
+    }
+    core.on('verification-error', onVerificationError)
+    return watch
+  }
+
+  // A block that failed to store after the last attempt ended makes reconnecting pointless.
+  _reconnectBeforeRetry(core, storage, signal) {
+    if (storage.error) return Promise.reject(storage.error)
+    return this._reconnectCore(core, signal)
+  }
+
+  _failStreamOnStorageFull(stream, storage) {
+    stream.once('close', () => storage.stop())
+    if (storage.error) stream.destroy(storage.error)
+    else storage.onFull = (error) => stream.destroy(error)
   }
 
   _releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd) {
@@ -682,7 +759,7 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
-  async _streamBlobToFile(blobs, core, blobPointer, filePath, options) {
+  async _streamBlobToFile(blobs, core, blobPointer, filePath, options, storage) {
     const { cachedBlocks, totalBlocks, totalBytes } = await this._checkBlobProgress(
       core,
       blobPointer
@@ -725,6 +802,13 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
+    try {
+      await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
+    } catch (err) {
+      throw storageFullError(err) || err
+    }
+    if (storage.error) throw storage.error
+
     core.on('download', progressHandler)
 
     const rangeDownload = core.download({
@@ -737,18 +821,21 @@ class QVACRegistryClient extends ReadyResource {
       timeout: options.timeout || 30000
     })
 
-    const dir = path.dirname(filePath)
-    await fs.promises.mkdir(dir, { recursive: true })
-
     const writeStream = fs.createWriteStream(filePath)
     const writerClosed = new Promise((resolve) => writeStream.once('close', resolve))
 
+    let failure = null
     try {
       await new Promise((resolve, reject) => {
+        storage.onFull = reject
+        function onError(err) {
+          reject(storage.error || storageFullError(err) || err)
+        }
+
         stream.pipe(writeStream)
         writeStream.on('finish', resolve)
-        writeStream.on('error', reject)
-        stream.on('error', reject)
+        writeStream.on('error', onError)
+        stream.on('error', onError)
 
         if (options.signal) {
           if (options.signal.aborted) {
@@ -768,6 +855,8 @@ class QVACRegistryClient extends ReadyResource {
           )
         }
       })
+    } catch (err) {
+      failure = err
     } finally {
       // Callers may release a file lock as soon as this settles.
       stream.destroy()
@@ -775,7 +864,11 @@ class QVACRegistryClient extends ReadyResource {
       await writerClosed
       rangeDownload.destroy()
       core.off('download', progressHandler)
+      storage.onFull = null
     }
+    // A block that failed to store while the writer closed still means a full disk,
+    // not a timeout worth retrying.
+    if (failure) throw (!options.signal?.aborted && storage.error) || failure
   }
 
   async suspend(opts = {}) {
