@@ -796,9 +796,11 @@ class QVACRegistryClient extends ReadyResource {
       })
     }
 
-    let key
+    let key, id
     try {
       key = this._decodeCoreKey(blobBinding.coreKey)
+      // Normalising is what rejects a buffer of the wrong length.
+      id = this._releaseId(key, blockOffset)
     } catch (err) {
       throw new QvacErrorRegistryClient({
         code: ERR_CODES.INVALID_BLOB_BINDING,
@@ -809,10 +811,19 @@ class QVACRegistryClient extends ReadyResource {
 
     return {
       key,
-      id: this._releaseId(key, blockOffset),
+      id,
       start: blockOffset,
       end: blockOffset + blockLength
     }
+  }
+
+  // Seeds are keyed by core and offset; another length would name another topic and range.
+  _assertSeededRange(seed, end) {
+    if (seed.end === end) return
+    throw new QvacErrorRegistryClient({
+      code: ERR_CODES.INVALID_BLOB_BINDING,
+      adds: 'blockLength does not match the seeded blob'
+    })
   }
 
   _assertOpen() {
@@ -827,15 +838,20 @@ class QVACRegistryClient extends ReadyResource {
    * the announcement has been attempted; an offline device stays registered
    * and announces when the network returns.
    */
-  seedBlob(blobBinding) {
+  async seedBlob(blobBinding) {
     const range = this._parseBlobRange(blobBinding)
-    return this._runBlobOp(range.id, () => this._seedBlobNow(blobBinding, range))
+    // Registered before the first await so a download release started right after waits for it.
+    await this._runBlobOp(range.id, () => this._seedBlobNow(blobBinding, range))
   }
 
   async _seedBlobNow(blobBinding, { key, id, start, end }) {
     await this.ready()
     this._assertOpen()
-    if (this._seeds.has(id)) return
+    const seeded = this._seeds.get(id)
+    if (seeded) {
+      this._assertSeededRange(seeded, end)
+      return
+    }
 
     const core = this.corestore.get({ key })
     let seed = null
@@ -855,10 +871,15 @@ class QVACRegistryClient extends ReadyResource {
       seed = {
         discovery: this.hyperswarm.join(topic, { server: true, client: false }),
         core,
+        end,
         blobBinding: { ...blobBinding, coreKey: IdEnc.normalize(key) }
       }
       this._seeds.set(id, seed)
-      this.logger.info('Seeding blob', { blobCore: IdEnc.normalize(key), start, end })
+      this.logger.info('Seeding blob', {
+        discoveryKey: IdEnc.normalize(core.discoveryKey),
+        start,
+        end
+      })
 
       await seed.discovery.flushed()
       this._assertOpen()
@@ -885,10 +906,10 @@ class QVACRegistryClient extends ReadyResource {
    * Stops announcing and serving a blob, then clears its blocks unless
    * `clearBlocks` is false. Safe to call for a blob that is not seeded.
    */
-  unseedBlob(blobBinding, opts = {}) {
+  async unseedBlob(blobBinding, opts = {}) {
     const range = this._parseBlobRange(blobBinding)
     const clearBlocks = !opts || opts.clearBlocks !== false
-    return this._runBlobOp(range.id, () => this._unseedBlobNow(range, clearBlocks))
+    await this._runBlobOp(range.id, () => this._unseedBlobNow(range, clearBlocks))
   }
 
   async _unseedBlobNow({ key, id, start, end }, clearBlocks) {
@@ -897,8 +918,13 @@ class QVACRegistryClient extends ReadyResource {
 
     const seed = this._seeds.get(id)
     if (seed) {
+      this._assertSeededRange(seed, end)
       this._seeds.delete(id)
-      this.logger.info('Stopped seeding blob', { blobCore: IdEnc.normalize(key), start, end })
+      this.logger.info('Stopped seeding blob', {
+        discoveryKey: IdEnc.normalize(seed.core.discoveryKey),
+        start,
+        end
+      })
       this._dropInboundIfIdle()
       await seed.discovery.destroy().catch(noop)
       await seed.core.close().catch(noop)
@@ -982,8 +1008,10 @@ class QVACRegistryClient extends ReadyResource {
     const start = blobBinding.blockOffset
     const end = start + blobBinding.blockLength
     const signal = options.signal
-    if (signal && signal.aborted) throw new Error('Download cancelled')
+    // Before the signal check: a cancel clears the range, and a blob that is
+    // already complete has nothing to cancel.
     if (await core.has(start, end)) return
+    if (signal && signal.aborted) throw new Error('Download cancelled')
 
     const { cachedBlocks, totalBlocks } = await this._checkBlobProgress(core, blobBinding)
     const totalBytes = blobBinding.byteLength || 0
@@ -1031,6 +1059,15 @@ class QVACRegistryClient extends ReadyResource {
       clearTimeout(timer)
       if (onBlock) core.off('download', onBlock)
       if (onAbort && signal.removeEventListener) signal.removeEventListener('abort', onAbort)
+    }
+
+    // A closing core settles the range without its blocks.
+    this._assertOpen()
+    if (!(await core.has(start, end))) {
+      throw new QvacErrorRegistryClient({
+        code: ERR_CODES.BLOB_BLOCKS_MISSING,
+        adds: `blocks ${start}-${end - 1}`
+      })
     }
   }
 

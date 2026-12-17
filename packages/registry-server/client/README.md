@@ -86,7 +86,7 @@ const hfModels = await client.findModels({
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
     - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
-    - `keepBlocks`: `boolean` (default: `false`). Keep the blocks in the corestore after a successful download instead of dropping them, so the blob can be seeded (see [Seeding](#seeding)). Nothing is announced or uploaded because of this option alone
+    - `keepBlocks`: `boolean` (default: `false`). Keep the blocks in the corestore after a successful download instead of dropping them, so the blob can be seeded (see [Seeding](#seeding)). Nothing is announced because of this option alone, but a peer this client connects to can fetch the kept blocks (see [Seeding](#seeding))
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
     - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
     - Otherwise: `artifact = { stream: ReadableStream }`
@@ -148,7 +148,7 @@ console.log('Downloaded to:', result.artifact.path)
 
 By default the client only downloads: it joins the swarm as a client and drops a blob's blocks once the file is written. Seeding lets a device give a blob back to other devices. It takes two explicit steps, keeping the blocks and announcing them, and it uses about as much extra disk as the blob's size.
 
-- `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
+- `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing; `seedBlob` and `unseedBlob` reject a `blockLength` other than the seeded one with `INVALID_BLOB_BINDING`. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
 - `unseedBlob(blobBinding, { clearBlocks = true })`: Stops announcing and serving the blob, then deletes its blocks unless `clearBlocks` is `false`. Other seeded blobs, including ones on the same core, keep being served. A no-op for a blob that is not seeded, apart from the clear.
 - `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string.
 - `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does.
@@ -172,7 +172,7 @@ Things to know:
 - A device holds a read-only replica: peers verify every block against the registry's signature, and nothing a peer sends can change the core.
 - Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
-- A peer connected to a seeding device can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, the peers that dialled in are disconnected and new ones are refused.
+- Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, the peers that dialled in are disconnected and new ones are refused.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
@@ -380,7 +380,7 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 | 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                  |
 | 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                              |
 | 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength` |
-| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore                                                   |
+| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them       |
 | 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                     |
 | 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending       |
 

@@ -272,15 +272,34 @@ test('seedBlob and unseedBlob reject an invalid binding', async (t) => {
     null,
     { ...binding, coreKey: undefined },
     { ...binding, coreKey: 'not-a-key' },
+    { ...binding, coreKey: b4a.alloc(5) },
     { ...binding, blockOffset: -1 },
     { ...binding, blockLength: 0 },
     { ...binding, blockLength: '4' }
   ]) {
-    const seedError = await rejection(Promise.resolve().then(() => client.seedBlob(invalid)))
+    const seedError = await rejection(client.seedBlob(invalid))
     t.is(seedError && seedError.code, ERR_CODES.INVALID_BLOB_BINDING)
-    const unseedError = await rejection(Promise.resolve().then(() => client.unseedBlob(invalid)))
+    const unseedError = await rejection(client.unseedBlob(invalid))
     t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
   }
+})
+
+test('a seeded blob rejects a binding with another blockLength', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+
+  const shorter = { ...binding, blockLength: binding.blockLength - 1 }
+  const seedError = await rejection(client.seedBlob(shorter))
+  t.is(seedError && seedError.code, ERR_CODES.INVALID_BLOB_BINDING)
+  const unseedError = await rejection(client.unseedBlob(shorter))
+  t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
+
+  t.alike(client.getSeededBlobs(), [binding], 'the blob stays seeded')
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'and keeps its blocks')
 })
 
 test('a reopened store seeds again without downloading', async (t) => {
@@ -351,6 +370,40 @@ test('downloadBlobBlocks clears what it fetched when cancelled', async (t) => {
   )
   t.is(err && err.message, 'Download cancelled')
   t.is(await storedBlocks(client, binding), 0, 'the partial blocks are cleared')
+})
+
+test('downloadBlobBlocks keeps a complete blob when its signal is already aborted', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await client.downloadBlobBlocks(binding)
+
+  const controller = cancellation()
+  controller.abort()
+  await client.downloadBlobBlocks(binding, { signal: controller.signal })
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'the stored blocks stay')
+})
+
+test('close during downloadBlobBlocks rejects instead of reporting the blocks stored', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  await writer.close()
+  const client = await createClient(t, bootstrap)
+
+  const fetchBlocks = client._fetchBlobBlocks
+  const fetching = new Promise((resolve) => {
+    client._fetchBlobBlocks = (...args) => {
+      setTimeout(resolve, 200)
+      return fetchBlocks.apply(client, args)
+    }
+  })
+
+  const pending = rejection(client.downloadBlobBlocks(binding, { timeout: 5000, maxRetries: 1 }))
+  await fetching
+  await client.close()
+  const err = await pending
+  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
 })
 
 test('clearBlob refuses a seeded blob', async (t) => {
