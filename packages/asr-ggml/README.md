@@ -63,7 +63,7 @@ Use this package directly when you build against the addon-level Bare API.
 | Engine | Models | Task | Guide |
 | --- | --- | --- | --- |
 | Whisper (`whisper`) | GGML `.bin` checkpoints from tiny to large-v3-turbo, plus the Silero VAD model | Multilingual transcription, translation to English, VAD-segmented live capture | [Whisper](docs/whisper.md) |
-| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
+| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, TranscribePsy 2 with Clean Mode, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
 | MOSS-Transcribe-Diarize (`moss-transcribe`) | One MOSS-Transcribe-Diarize GGUF | One-pass transcription of whole recordings with speaker labels, timestamps and hotwords (Spanish and Chinese) | [MOSS-Transcribe-Diarize](docs/moss-transcribe.md) |
 
 The addon loads models from local paths and never downloads them: stage them
@@ -224,8 +224,9 @@ Building from source needs CMake, a C++20 compiler and vcpkg; see
 Configure a separate `bare-make` build with `-D ASR_BUILD_CONVERSATION=ON` to
 include Fabric's speech-to-speech engine in the ASR prebuild. Build
 `@qvac/fabric` from the revision in
-[`conversation-source.json`](conversation-source.json) so its headers and host
-prebuild provide the matching chat ABI. The `run-cpp-addon-tests` stage builds
+[`speech-source.json`](../../cmake/qvac-addon/speech-source.json), the source
+every ASR build uses, so its headers and host prebuild provide the matching
+chat ABI. The `run-cpp-addon-tests` stage builds
 the matching Fabric runtime and runs the model-free conversation suite on ARM64 macOS.
 
 Run `npm run test:integration:conversation` from this package with

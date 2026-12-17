@@ -53,6 +53,14 @@ if(NOT BUILD_FUZZING)
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHead.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp
   )
 
   target_sources(

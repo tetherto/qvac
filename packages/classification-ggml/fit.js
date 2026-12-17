@@ -41,6 +41,13 @@ async function assessFit(request) {
         throw new TypeError("modelPath must be an absolute path");
     }
     checkOptionalString(request.modelPath, "modelPath");
+    for (const name of ["textModelPath", "mmprojPath"]) {
+        const value = request[name];
+        checkOptionalString(value, name);
+        if (typeof value === "string" && !path.isAbsolute(value)) {
+            throw new TypeError(`${name} must be an absolute path`);
+        }
+    }
     checkOptionalString(request.backend, "backend");
     checkOptionalString(request.backendsDir, "backendsDir");
     if (request.workload !== undefined && request.workload !== null && typeof request.workload !== "object") {
