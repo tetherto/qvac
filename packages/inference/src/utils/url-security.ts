@@ -35,6 +35,15 @@ export function isHuggingFaceHost(host: string): boolean {
 }
 
 /**
+ * Whether a request to `url` may carry the owner's Hugging Face access token:
+ * only `huggingface.co` itself over HTTPS. Not `hf.co`, whose links redirect
+ * there, and not the hosts the Hub redirects a file download to.
+ */
+export function acceptsHuggingFaceToken(url: URL): boolean {
+  return url.protocol === 'https:' && url.hostname.toLowerCase() === 'huggingface.co'
+}
+
+/**
  * Whether an HTTP(S) URL may be used for a model download. HTTPS is always
  * allowed; plaintext HTTP only for loopback. Other schemes are out of scope
  * here and return false.

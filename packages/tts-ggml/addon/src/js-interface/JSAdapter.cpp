@@ -285,12 +285,14 @@ EngineType JSAdapter::readEngineType(
     return EngineType::MossSoundEffect;
   if (explicitType == "moss-speech")
     return EngineType::MossSpeech;
+  if (explicitType == "qwen3-tts")
+    return EngineType::Qwen3Tts;
   if (!explicitType.empty()) {
     throw qvac_errors::StatusError(
         general_error::InvalidArgument,
         "engineType must be 'chatterbox', 'supertonic', 'cosyvoice3', "
-        "'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech' or 'pocket' "
-        "(got '" +
+        "'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech', 'pocket' or "
+        "'qwen3-tts' (got '" +
             explicitType + "')");
   }
 
@@ -332,6 +334,11 @@ EngineType JSAdapter::readEngineType(
       readOptionalString(configurationParams, env, "mossSpeechModelPath");
   if (!mossSpeechPath.empty())
     return EngineType::MossSpeech;
+
+  const std::string qwen3TtsPath =
+      readOptionalString(configurationParams, env, "qwen3TtsModelPath");
+  if (!qwen3TtsPath.empty())
+    return EngineType::Qwen3Tts;
 
   const std::string t3Path =
       readOptionalString(configurationParams, env, "t3ModelPath");
@@ -646,6 +653,62 @@ JSAdapter::readMossSpeechCall(js::Object job, js_env_t* env) {
   call.topP = readOptionalFloat(job, env, "topP");
   call.topK = readOptionalInt(job, env, "topK");
   return call;
+}
+
+qwen3tts::Qwen3TtsVoice
+JSAdapter::readQwen3TtsVoice(js::Object obj, js_env_t* env) {
+  qwen3tts::Qwen3TtsVoice voice;
+  voice.voice = readOptionalString(obj, env, "voice");
+  voice.instruct = readOptionalString(obj, env, "instruct");
+  voice.referenceAudio = readOptionalString(obj, env, "referenceAudio");
+  voice.referenceText = readOptionalString(obj, env, "referenceText");
+  return voice;
+}
+
+qwen3tts::Qwen3TtsConfig
+JSAdapter::buildQwen3TtsConfig(js::Object configurationParams, js_env_t* env) {
+  // Qwen3-TTS has its own Core ML predictor; only Parler's decoder keys are
+  // foreign here.
+  for (const char* key : {"coremlDecoder", "coremlComputeUnits"}) {
+    if (!js::is<js::Undefined>(
+            env, configurationParams.getProperty(env, key))) {
+      throw qvac_errors::StatusError(
+          general_error::InvalidArgument,
+          std::string(key) + " is a parler-only option");
+    }
+  }
+  qwen3tts::Qwen3TtsConfig cfg;
+  cfg.modelPath =
+      readOptionalString(configurationParams, env, "qwen3TtsModelPath");
+  cfg.codecPath =
+      readOptionalString(configurationParams, env, "qwen3TtsCodecPath");
+  cfg.coremlModelPath =
+      readOptionalString(configurationParams, env, "qwen3TtsCoremlModelPath");
+  cfg.coremlStrict =
+      readOptionalStrictBool(configurationParams, env, "coremlStrict");
+  cfg.voice = readQwen3TtsVoice(configurationParams, env);
+  cfg.language = readOptionalString(configurationParams, env, "language");
+  cfg.interleaveText =
+      readOptionalStrictBool(configurationParams, env, "interleaveText");
+  cfg.maxFrames = readOptionalInt(configurationParams, env, "maxFrames");
+  cfg.maxReferenceSeconds =
+      readOptionalInt(configurationParams, env, "maxReferenceSeconds");
+  cfg.seed = readOptionalInt(configurationParams, env, "seed");
+  cfg.temperature =
+      readOptionalFiniteFloat(configurationParams, env, "temperature");
+  cfg.topK = readOptionalInt(configurationParams, env, "topK");
+  cfg.topP = readOptionalFiniteFloat(configurationParams, env, "topP");
+  cfg.repeatPenalty =
+      readOptionalFiniteFloat(configurationParams, env, "repeatPenalty");
+  cfg.threads = readOptionalInt(configurationParams, env, "threads");
+  cfg.nCtx = readOptionalInt(configurationParams, env, "nCtx");
+  cfg.outputSampleRate =
+      readOptionalInt(configurationParams, env, "outputSampleRate");
+  cfg.nGpuLayers = readOptionalInt(configurationParams, env, "nGpuLayers");
+  cfg.useGpu = readOptionalBool(configurationParams, env, "useGPU");
+  cfg.backend = readOptionalString(configurationParams, env, "backend");
+  cfg.backendsDir = readOptionalString(configurationParams, env, "backendsDir");
+  return cfg;
 }
 
 supertonic::SupertonicConfig JSAdapter::buildSupertonicConfig(

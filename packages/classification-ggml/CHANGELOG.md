@@ -7,6 +7,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.49.0] - 2026-12-17
+
+This release adds WorldGround3D-2B, which finds the objects a query asks for
+and returns a 2D box and a 3D box in camera coordinates for each one.
+
+### Added
+
+- `WorldGround3D` grounds a category, a phrase describing one object, or up to
+  100 point and box prompts in a JPEG, PNG or packed RGB image. Each detection
+  carries a score, a 2D box, and the 3D box's centre, dimensions, rotation,
+  roll-pitch-yaw and corners. Pass the camera intrinsics, or the model predicts
+  them. It runs on desktop, tested on macOS with Metal and on CPU, from three
+  local GGUFs: the detection head, the Qwen3.5-2B text model and its vision
+  projector.
+- Another query on the same image reuses its encoding, which skips the vision
+  encoder and gives the same result. `cancel()` stops a running `infer()`.
+- `assessFit()` measures a WorldGround3D bundle: pass the head as `modelPath`
+  with `textModelPath` and `mmprojPath`.
+- The package ships the conversion scripts (`scripts/convert-worldground3d.py`,
+  `scripts/merge-worldground3d-lora.py`, `scripts/stamp-worldground3d-bundle.py`).
+  The [model guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d.md)
+  covers queries, outputs, accuracy and memory, and the
+  [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md)
+  covers making the GGUFs.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)). Native code built
+  against its headers needs the 0.40 runtime, so every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
+- This package needed no code change for the new fabric.
+
 ## [0.48.0] - 2026-12-11
 
 ### Changed

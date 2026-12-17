@@ -104,13 +104,20 @@ function check(module, status) {
 // paths) before the model reload failed.
 const RELOAD_FAILED_AFTER_APPLY = -2
 
+// A dead engine outranks anything an unfinished job recorded before it died,
+// including a JobEnded: the model is gone, so the job must not succeed.
 function poison(engine, error) {
   if (!engine.failure) {
     engine.failure = new Error(
       'The WebAssembly engine terminated and this model must be loaded again'
     )
     engine.failure.cause = error
-    for (const handle of engine.handles) handle.failure = engine.failure
+    for (const handle of engine.handles) {
+      handle.failure = engine.failure
+      if (handle.job && !handle.job.delivered) {
+        handle.job.terminal = { event: 'Error', data: undefined, error: engine.failure.message }
+      }
+    }
     engine.instances.clear()
   }
   retire(engine)
@@ -168,11 +175,80 @@ function unsupported(feature) {
   return new Error(`${feature} is not supported in the browser build`)
 }
 
+function nativeError(code, message) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+const INVALID_ARGUMENT = '[ General :: InvalidArgument ]'
+
+// JSAdapter::loadMap's type rules, applied where the Bare binding applies them:
+// synchronously, when the config is read. Objects, arrays and functions are
+// skipped; null, undefined and other types are rejected.
+function checkConfigTypes(params) {
+  const whisperConfig = params?.whisperConfig
+  const sections = [
+    whisperConfig,
+    whisperConfig?.vadParams,
+    params?.miscConfig,
+    params?.contextParams
+  ]
+  for (const section of sections) {
+    if (typeof section !== 'object' || section === null) continue
+    for (const key of Object.keys(section)) {
+      const type = typeof section[key]
+      if ((key === 'main-gpu' || key === 'main_gpu') && type !== 'number' && type !== 'string') {
+        throw nativeError(
+          INVALID_ARGUMENT,
+          "main-gpu must be a 32-bit integer registry index, 'dedicated', or 'integrated'"
+        )
+      }
+      if (['boolean', 'number', 'string', 'function'].includes(type)) continue
+      if (type === 'object' && section[key] !== null) continue
+      throw nativeError(INVALID_ARGUMENT, `Invalid type for key: ${key} is not supported`)
+    }
+  }
+}
+
+// WhisperModel::preprocessAudioData's checks, applied where the Bare binding
+// applies them: in runJob, before the job is accepted.
+function checkAudio(bytes, audioFormat) {
+  if (bytes.byteLength === 0) return
+  if (audioFormat === 'f32le' || audioFormat === 'decoded') {
+    if (bytes.byteLength % 4 !== 0) {
+      throw nativeError(
+        '[ Whisper :: MisalignedBuffer ]',
+        'f32le buffer length must be a multiple of 4'
+      )
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    for (let offset = 0; offset < bytes.byteLength; offset += 4) {
+      if (!Number.isFinite(view.getFloat32(offset, true))) {
+        throw nativeError('[ Whisper :: NonFiniteSample ]', 'Encountered non-finite f32 sample')
+      }
+    }
+  } else if (audioFormat === 's16le') {
+    if (bytes.byteLength % 2 !== 0) {
+      throw nativeError(
+        '[ Whisper :: MisalignedBuffer ]',
+        's16le buffer length must be a multiple of 2'
+      )
+    }
+  } else {
+    throw nativeError(
+      '[ Whisper :: UnsupportedAudioFormat ]',
+      `Unsupported audio_format: ${audioFormat}`
+    )
+  }
+}
+
 // Rejects what the browser build does not ship before the engine starts.
 function checkParams(params) {
   if (params?.engineType !== undefined && params.engineType !== 'whisper') {
     throw unsupported(`The ${params.engineType} engine`)
   }
+  checkConfigTypes(params)
   parseModelPath(params?.contextParams?.model)
   const vadModel = params?.whisperConfig?.vad_model_path
   if (vadModel !== undefined) parseModelPath(vadModel)
@@ -372,17 +448,26 @@ function reload(handle, configurationParams) {
 // later through outputCb. Returns false while another job is running.
 function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
-  if (handle.job) return false
   usableEngine(handle)
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
   const bytes = data.input
-  const audioFormat = data.audio_format || 's16le'
-  const job = { id: handle.nextJobId++, cancelled: false, terminal: null, done: null }
+  const audioFormat = data.audio_format ?? 's16le'
+  checkAudio(bytes, audioFormat)
+  if (handle.job) return false
+  const job = {
+    id: handle.nextJobId++,
+    cancelled: false,
+    started: false,
+    delivered: false,
+    terminal: null,
+    done: null
+  }
   handle.job = job
   job.done = enqueue(async () => {
     // The caller registers the job after runJob returns.
     await nextMacrotask()
     if (job.cancelled) return
+    job.started = true
     try {
       await call(
         handle,
@@ -395,23 +480,32 @@ function runJob(handle, data) {
       // The engine reported its own Error event; any other failure is new.
       job.terminal ??= { event: 'Error', data: undefined, error: error.message }
     }
-  }).finally(() => {
-    handle.job = null
-    // Delivered before cancel() resolves: as on the Bare binding, a job
-    // cancelled mid-run fails with "Job cancelled" while it is still active.
-    const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
-    try {
-      handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
-    } catch {}
-  })
+  }).finally(() => deliver(handle, job))
   return true
 }
 
-// Stops the running job and resolves once the engine is idle.
+// Delivered before cancel() resolves: as on the Bare binding, a job cancelled
+// mid-run fails with "Job cancelled" while it is still active.
+function deliver(handle, job) {
+  if (job.delivered) return
+  job.delivered = true
+  if (handle.job === job) handle.job = null
+  const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
+  try {
+    handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
+  } catch {}
+}
+
+// Stops the job and resolves once it has ended. A job still waiting behind
+// another model's work ends at once; its queued task then does nothing.
 async function cancel(handle) {
   const job = handle.job
   if (!job) return
   job.cancelled = true
+  if (!job.started) {
+    deliver(handle, job)
+    return
+  }
   await job.done.catch(() => {})
 }
 

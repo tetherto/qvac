@@ -149,7 +149,8 @@ const json* section(const json& params, const char* name) {
 }
 
 // Mirrors JSAdapter::buildWhisperConfig. The build is single-threaded, so
-// n_threads is always 1 (0 would ask for hardware_concurrency / 2 workers).
+// n_threads runs as 1 (0 would ask for hardware_concurrency / 2 workers). A
+// negative value is kept, so the model rejects it as natively.
 WhisperConfig parseConfig(const char* text) {
   const json params = json::parse(text);
   WhisperConfig config;
@@ -162,7 +163,12 @@ WhisperConfig parseConfig(const char* text) {
     loadMap(*miscConfig, config.miscConfig);
   if (const json* contextParams = section(params, "contextParams"))
     loadMap(*contextParams, config.whisperContextCfg);
-  config.whisperMainCfg["n_threads"] = 1.0;
+  const auto threads = config.whisperMainCfg.find("n_threads");
+  if (threads == config.whisperMainCfg.end() ||
+      !std::holds_alternative<double>(threads->second) ||
+      static_cast<int>(std::get<double>(threads->second)) >= 0) {
+    config.whisperMainCfg["n_threads"] = 1.0;
+  }
   return config;
 }
 
@@ -277,6 +283,12 @@ qvac_web_stage_audio(int handle, int jobId, const uint8_t* bytes, int size) {
     staged.insert(staged.end(), bytes, bytes + size);
     return 0;
   } catch (const std::exception& error) {
+    // The job never runs, so nothing else would free what it staged so far.
+    if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
+      jobs->second.erase(jobId);
+      if (jobs->second.empty())
+        stagedAudio.erase(jobs);
+    }
     return fail(error);
   }
 }
@@ -288,18 +300,22 @@ EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* audioFormat) {
   try {
     WhisperModel& model = instance(handle);
-    std::vector<uint8_t> bytes;
-    if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
-      if (auto staged = jobs->second.find(jobId);
-          staged != jobs->second.end()) {
-        bytes = std::move(staged->second);
-      }
-      // One job runs at a time: drop anything an earlier, failed staging left.
-      stagedAudio.erase(jobs);
-    }
     WhisperModel::AnyInput input;
-    input.input = WhisperModel::preprocessAudioData(bytes, audioFormat);
-    bytes = {};
+    {
+      // Scoped so the staged bytes are freed before inference, not just
+      // emptied.
+      std::vector<uint8_t> bytes;
+      if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
+        if (auto staged = jobs->second.find(jobId);
+            staged != jobs->second.end()) {
+          bytes = std::move(staged->second);
+        }
+        // One job runs at a time: drop anything an earlier, failed staging
+        // left.
+        stagedAudio.erase(jobs);
+      }
+      input.input = WhisperModel::preprocessAudioData(bytes, audioFormat);
+    }
     auto lastYield = Clock::now();
     input.cancelRequested = [handle, jobId, &lastYield] {
       if (Clock::now() - lastYield >= K_YIELD_INTERVAL) {

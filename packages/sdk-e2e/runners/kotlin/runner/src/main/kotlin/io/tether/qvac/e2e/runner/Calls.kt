@@ -158,7 +158,17 @@ class Calls(
     }
 
     private fun withContent(history: Any?): List<Any?> =
-        asList(history).map { message -> asMap(message) + ("content" to (asMap(message)["content"] ?: "")) }
+        asList(history).map { message ->
+            val fields = asMap(message)
+            val wire = fields + ("content" to (fields["content"] ?: ""))
+            val calls = fields["toolCalls"] as? List<*> ?: return@map wire
+            wire + ("toolCalls" to calls.map(::wireToolCall))
+        }
+
+    private fun wireToolCall(call: Any?): Map<String, Any?> =
+        asMap(call).filterKeys { it in wireToolCallKeys }
+
+    private val wireToolCallKeys = setOf("id", "name", "arguments")
 
     /** A fold this client does not have is a gap, found before anything is sent. */
     private fun requireCollect(method: String, collect: String, supported: Set<String>) {
@@ -824,6 +834,7 @@ class Calls(
         },
         "deleteCache" to ::deleteCache,
         "downloadAsset" to ::downloadAsset,
+        "setHuggingFaceToken" to { p -> wire.send(buildMap<String, Any?> { put("type", "setHuggingFaceToken"); p["token"]?.let { put("token", it) } }); null },
         "getSystemResources" to { p ->
             val response = wire.send(buildMap<String, Any?> { put("type", "getSystemResources"); p["sample"]?.let { put("sample", it) } })
             buildMap<String, Any?> { put("capabilities", response["capabilities"]); response["sample"]?.let { put("sample", it) } }

@@ -62,7 +62,7 @@ export function bundledSdkMismatch(dir: string, installed: string): string | nul
   const bundledBy = typeof bundled === 'string' ? `@qvac/sdk ${bundled}` : 'an older @qvac/sdk'
   return (
     `The worker in ${dir} was bundled by ${bundledBy}, but @qvac/sdk ${installed} is installed. ` +
-    'Run `qvac bundle sdk` again so the worker matches the SDK.'
+    'Run `qvac sdk bundle` from @qvac/cli, or `qvac-sdk bundle`, again so the worker matches the SDK.'
   )
 }
 

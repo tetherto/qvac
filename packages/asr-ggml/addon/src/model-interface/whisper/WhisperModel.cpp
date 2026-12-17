@@ -126,6 +126,10 @@ bool WhisperModel::isTdrzEnabled() const {
   return readBoolFlag(cfg_.whisperMainCfg, "tdrz_enable");
 }
 
+bool WhisperModel::isNoTimestampsEnabled() const {
+  return readBoolFlag(cfg_.whisperMainCfg, "no_timestamps");
+}
+
 auto WhisperModel::formatCaptionOutput(Transcript& transcript) -> void {
   transcript.text = "<|" + std::to_string(static_cast<int>(transcript.start)) +
                     "|>" + transcript.text + "<|" +
@@ -494,6 +498,7 @@ static void onNewSegment(
   const char* language = langId >= 0 ? whisper_lang_str(langId) : nullptr;
   const bool withTokens = whisper->isTokenTimestampsEnabled();
   const bool withSpeakerTurns = whisper->isTdrzEnabled();
+  const bool omitTimestamps = whisper->isNoTimestampsEnabled();
 
   QLOG(
       qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
@@ -509,6 +514,10 @@ static void onNewSegment(
     transcript.end =
         static_cast<float>(whisper_full_get_segment_t1_from_state(state, i)) *
         K_SEGMENT_TIMESTAMP_SCALE;
+    if (omitTimestamps) {
+      transcript.start = 0.0F;
+      transcript.end = 0.0F;
+    }
     transcript.id = i;
     transcript.language = language != nullptr ? language : "";
     transcript.noSpeechProb =
@@ -528,7 +537,7 @@ static void onNewSegment(
             std::to_string(transcript.end) + "s] " + transcript.text);
 
     if (whisper->isCaptionModeEnabled() &&
-        !whisper->isCaptionFormattingDeferred()) {
+        !whisper->isCaptionFormattingDeferred() && !omitTimestamps) {
       WhisperModel::formatCaptionOutput(transcript);
     }
 
