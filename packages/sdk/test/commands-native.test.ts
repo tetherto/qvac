@@ -189,6 +189,31 @@ test('checkWorkerAddons: two workers that link one installed package do not conf
   t.alike(packages[0]!.workers, ['qvac', 'p2p'])
 })
 
+test('checkWorkerAddons: reads a worker bundled from another folder there, and refuses it without that folder', async (t) => {
+  const projectRoot = createProject(t)
+  const sdkFabric = installFabric(projectRoot)
+  const otherRoot = join(projectRoot, 'workers', 'p2p')
+  const otherFabric = installFabric(otherRoot, {
+    dir: `node_modules/p2p-worker/node_modules/${FABRIC}`,
+    backends: { cpu: 'cpu', vulkan: 'older vulkan' }
+  })
+  const other = writeWorker(otherRoot, 'p2p', otherFabric.dir, otherFabric.version)
+  const sdk = writeWorker(projectRoot, 'qvac', sdkFabric.dir, sdkFabric.version)
+
+  await t.exception(
+    checkWorkerAddons({ projectRoot, bundles: [sdk, other], hosts: [HOST] }),
+    /The bundle of worker "p2p" names packages that are not installed under/
+  )
+
+  const { conflicts } = await checkWorkerAddons({
+    projectRoot,
+    bundles: [sdk, { ...other, root: 'workers/p2p' }],
+    hosts: [HOST]
+  })
+  t.is(conflicts.length, 1)
+  t.is(conflicts[0]!.library, 'libqvac-ggml-vulkan.so')
+})
+
 test('checkWorkerAddons: two builds of one version with different addon binaries conflict', async (t) => {
   const projectRoot = createProject(t)
   const sdkFabric = installFabric(projectRoot)

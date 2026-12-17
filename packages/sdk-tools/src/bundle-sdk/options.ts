@@ -34,19 +34,46 @@ export function iosEngineFor(
   return iosEngine
 }
 
-/** The app's other workers from `--other-worker <name>=<bundle path>` values, or undefined without any. */
-export function otherWorkersFor(values: string[]): OtherWorker[] | undefined {
-  if (values.length === 0) return undefined
-  return values.map((value) => {
-    const separator = value.indexOf('=')
-    const name = value.slice(0, separator).trim()
-    const bundlePath = value.slice(separator + 1).trim()
-    if (separator < 1 || name === '' || bundlePath === '') {
-      throw new BundleOptionsError(
-        '--other-worker',
-        `--other-worker takes <name>=<bundle path>, such as sync=workers/sync/index.bundle; got "${value}".`
-      )
-    }
-    return { name, bundlePath }
+function namedPath(option: string, example: string, value: string): [string, string] {
+  const separator = value.indexOf('=')
+  const name = value.slice(0, separator).trim()
+  const target = value.slice(separator + 1).trim()
+  if (separator < 1 || name === '' || target === '') {
+    throw new BundleOptionsError(option, `${option} takes ${example}; got "${value}".`)
+  }
+  return [name, target]
+}
+
+/**
+ * The app's other workers from `--other-worker <name>=<bundle path>` values,
+ * with the folder each was bundled from when `--other-worker-root
+ * <name>=<folder>` names one, or undefined without any.
+ */
+export function otherWorkersFor(
+  values: string[],
+  rootValues: string[] = []
+): OtherWorker[] | undefined {
+  const roots = new Map(
+    rootValues.map((value) =>
+      namedPath('--other-worker-root', '<name>=<folder>, such as sync=workers/sync', value)
+    )
+  )
+  const workers = values.map((value) => {
+    const [name, bundlePath] = namedPath(
+      '--other-worker',
+      '<name>=<bundle path>, such as sync=workers/sync/index.bundle',
+      value
+    )
+    const root = roots.get(name)
+    roots.delete(name)
+    return root === undefined ? { name, bundlePath } : { name, bundlePath, root }
   })
+  const [unknown] = roots.keys()
+  if (unknown !== undefined) {
+    throw new BundleOptionsError(
+      '--other-worker-root',
+      `--other-worker-root names worker "${unknown}", which no --other-worker names.`
+    )
+  }
+  return workers.length === 0 ? undefined : workers
 }
