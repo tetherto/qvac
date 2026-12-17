@@ -107,6 +107,13 @@ test('a Parakeet model loads, runs and reports the engine backend', async (t) =>
     new Float32Array([0.25, -0.5, 1]),
     'the samples reach the engine as float32'
   )
+  const stages = calls(engine, 'qvac_web_stage_floats')
+  t.ok(stages.length > 0, 'staged straight into the float vector the model runs on')
+  t.ok(
+    stages.every((stage) => stage[5] === 3),
+    'every chunk names the full sample count, so the vector is reserved once'
+  )
+  t.is(calls(engine, 'qvac_web_stage_audio').length, 0)
   await model.destroy()
   t.is(engine.mounts.size, 0, 'destroy unmounts the model')
 })
@@ -558,15 +565,47 @@ test('assessFit rejects a model the fitter cannot read, as natively', async (t) 
   })
 })
 
-test('assessFit rejects a model file that is not there', async (t) => {
-  const engines = fakeEngines()
-  const error = await binding
-    .assessFit({ modelPath: '/models/missing.gguf' })
-    .catch((error) => error)
-  t.is(error.message, 'assessFit: model-unreadable')
-  t.is(error.code, '[ General :: InvalidArgument ]')
-  t.is(calls(engines[0], 'qvac_web_fit').length, 0)
-  t.is(engines[0].mounts.size, 0)
+// A fitter that checks its arguments before it opens the model, as the
+// native fitters do: audioSeconds first, then whether the model can be read.
+function orderedFitter() {
+  const fits = []
+  const engines = createFakeEngines(binding, {
+    run: defaultRun,
+    backendInfo: WEBGPU_INFO,
+    answer: (name, args, engine) => {
+      if (name !== 'qvac_web_fit') return undefined
+      const request = JSON.parse(args[0])
+      fits.push(request)
+      const reason =
+        request.modelPath === '' || request.audioSeconds === 0
+          ? 'invalid-arguments'
+          : request.modelPath.includes('/unreadable-')
+            ? 'model-unreadable'
+            : 'fits'
+      engine.result = JSON.stringify({ sized: reason === 'fits', reason })
+      return 0
+    }
+  })
+  return { engines, fits }
+}
+
+test('assessFit lets the fitter reject in native order when the model is not there', async (t) => {
+  const { engines, fits } = orderedFitter()
+  const reject = (request) => binding.assessFit(request).catch((error) => error)
+
+  const missing = await reject({ modelPath: '/models/missing.gguf' })
+  t.is(missing.message, 'assessFit: model-unreadable')
+  t.is(missing.code, '[ General :: InvalidArgument ]')
+  t.not(fits.at(-1).modelPath, '/models/missing.gguf', 'the fitter gets a path that does not exist')
+
+  const both = await reject({ modelPath: '/models/missing.gguf', audioSeconds: 0 })
+  t.is(both.message, 'assessFit: invalid-arguments', 'the argument check comes first, as natively')
+
+  const empty = await reject({ modelPath: '' })
+  t.is(empty.message, 'assessFit: invalid-arguments', "an empty path is the fitter's to reject")
+  t.is(empty.code, '[ General :: InvalidArgument ]')
+  t.is(fits.at(-1).modelPath, '')
+  t.is(engines.at(-1).mounts.size, 0, 'nothing stays mounted')
 })
 
 test('assessFit shares the engine with a loaded model and releases one it started', async (t) => {

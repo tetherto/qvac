@@ -54,7 +54,7 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
           engine.result = JSON.stringify(backendInfo)
           return 0
         }
-        if (name === 'qvac_web_stage_audio') {
+        if (name === 'qvac_web_stage_audio' || name === 'qvac_web_stage_floats') {
           engine.staged.push(Uint8Array.from(args[2]))
           return 0
         }

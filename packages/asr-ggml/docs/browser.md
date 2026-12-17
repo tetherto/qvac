@@ -176,9 +176,10 @@ as native CPU and Vulkan runs differ from each other.
 Cancelling a Parakeet job: the engine cannot be stopped from JavaScript while
 a decode runs, because the browser build cannot call into the engine while it
 is suspended on the GPU. A cancelled job fails with `Job cancelled` once the
-current engine call returns (a whole-recording decode, or one slice of a
-speaker-attributed run), so `cancel()` can take as long as the decode itself;
-natively the engine stops between the windows of a long recording. On the
+current engine call returns (a whole-recording decode, a whole chunked run
+with `streaming: true`, or one slice of a speaker-attributed run), so
+`cancel()` can take as long as the decode itself; natively the engine stops
+between the windows or chunks of a long recording. On the
 CPU the worker does not handle messages until the decode returns.
 
 A Parakeet configuration the engine rejects fails `load()` with

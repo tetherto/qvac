@@ -31,6 +31,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   with the same VAD segmentation, events and runtime stats as natively. Audio
   waits in JavaScript while the engine transcribes, capped at
   `max_speech_duration_s` like the native backlog.
+- The browser build runs Parakeet on whole recordings, with speaker
+  attribution and speaker probabilities, and `assessFit()` checks Parakeet
+  requests and models with the engine's own fitter.
+
+### Changed
+
+- Parakeet reads a run's audio in place instead of copying the whole recording
+  before decoding, which lowers peak memory for long recordings.
 
 ### Fixed
 

@@ -431,20 +431,27 @@ function readBackendInfo(handle) {
   return JSON.parse(handle.engine.module.ccall('qvac_web_result', 'string'))
 }
 
-function stageAudio(module, handle, jobId, bytes) {
+// Float jobs (`floats`) are staged straight into the sample vector the model
+// runs on, reserved at its full length up front.
+function stageAudio(module, handle, jobId, bytes, floats = false) {
   // ccall's `array` conversion uses the 8 MiB Wasm stack, so audio is staged
   // in bounded chunks.
   for (let start = 0; start < bytes.byteLength; start += AUDIO_STAGE_CHUNK_BYTES) {
     const chunk = bytes.subarray(start, Math.min(start + AUDIO_STAGE_CHUNK_BYTES, bytes.byteLength))
-    check(
-      module,
-      module.ccall(
-        'qvac_web_stage_audio',
-        'number',
-        ['number', 'number', 'array', 'number'],
-        [handle.native, jobId, chunk, chunk.byteLength]
-      )
-    )
+    const status = floats
+      ? module.ccall(
+          'qvac_web_stage_floats',
+          'number',
+          ['number', 'number', 'array', 'number', 'number'],
+          [handle.native, jobId, chunk, chunk.byteLength, bytes.byteLength / 4]
+        )
+      : module.ccall(
+          'qvac_web_stage_audio',
+          'number',
+          ['number', 'number', 'array', 'number'],
+          [handle.native, jobId, chunk, chunk.byteLength]
+        )
+    check(module, status)
   }
 }
 
@@ -597,7 +604,8 @@ function jobRun(handle, data) {
       name: 'qvac_web_run_parakeet',
       types: ['number', 'number', 'number'],
       args: (id) => [handle.native, id, probabilities === true ? 1 : 0],
-      bytes: new Uint8Array(samples.buffer)
+      bytes: new Uint8Array(samples.buffer),
+      floats: true
     }
   }
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
@@ -640,7 +648,7 @@ function runJob(handle, data) {
       await call(handle, run.name, run.types, run.args(job.id), (module) => {
         const audio = job.audio
         job.audio = null
-        stageAudio(module, handle, job.id, audio)
+        stageAudio(module, handle, job.id, audio, run.floats)
       })
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.
@@ -770,7 +778,8 @@ function parseFitRequest(request) {
     }
     fitField(request, 'backendsDir', 'string')
   }
-  parseModelPath(request.modelPath)
+  // An empty model path goes to the fitter, which rejects it as natively.
+  if (request.modelPath !== '') parseModelPath(request.modelPath)
   // An empty VAD path means no VAD model, as in the native assessFit.
   if (fit.vadModelPath === '') delete fit.vadModelPath
   if (fit.vadModelPath !== undefined) parseModelPath(fit.vadModelPath)
@@ -803,17 +812,21 @@ function assessFit(request) {
       const { module } = engine
       const mounts = []
       try {
-        const mount = async (path, reason) => {
+        // A file that cannot be mounted reaches the fitter as a path that does
+        // not exist, so the fitter checks its arguments first and reports the
+        // unreadable file in the same order as natively.
+        const mount = async (path) => {
+          if (path === '') return path
           try {
             return await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
           } catch (error) {
             if (isFatalWasmError(error)) throw error
-            throw Object.assign(invalidArgument(`assessFit: ${reason}`), { cause: error })
+            return `/qvac-files/unreadable-${++mountCount}`
           }
         }
-        fit.modelPath = await mount(modelPath, 'model-unreadable')
+        fit.modelPath = await mount(modelPath)
         if (fit.vadModelPath !== undefined) {
-          fit.vadModelPath = await mount(fit.vadModelPath, 'vad-model-unreadable')
+          fit.vadModelPath = await mount(fit.vadModelPath)
         }
         const status = await module.ccall(
           'qvac_web_fit',
