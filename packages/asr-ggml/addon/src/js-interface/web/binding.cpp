@@ -113,6 +113,9 @@ struct Instance {
 std::unordered_map<int, Instance> instances;
 std::unordered_map<int, std::unordered_map<int, std::vector<uint8_t>>>
     stagedAudio;
+// Float jobs are staged straight into the vector the model runs on.
+std::unordered_map<int, std::unordered_map<int, std::vector<float>>>
+    stagedFloats;
 int nextHandle = 1;
 std::string lastResult = "{}";
 
@@ -223,7 +226,7 @@ const json* section(const json& params, const char* name) {
 }
 
 // Mirrors JSAdapter::buildWhisperConfig. The build is single-threaded, so
-// n_threads is always 1 (0 would ask for hardware_concurrency / 2 workers).
+// n_threads runs as 1 (0 would ask for hardware_concurrency / 2 workers).
 WhisperConfig parseConfig(const char* text) {
   const json params = json::parse(text);
   WhisperConfig config;
@@ -236,7 +239,14 @@ WhisperConfig parseConfig(const char* text) {
     loadMap(*miscConfig, config.miscConfig);
   if (const json* contextParams = section(params, "contextParams"))
     loadMap(*contextParams, config.whisperContextCfg);
-  config.whisperMainCfg["n_threads"] = 1.0;
+  // Any other value (negative, or not a number) is kept so the model rejects
+  // it at load as natively.
+  const auto threads = config.whisperMainCfg.find("n_threads");
+  if (threads == config.whisperMainCfg.end() ||
+      (std::holds_alternative<double>(threads->second) &&
+       static_cast<int>(std::get<double>(threads->second)) >= 0)) {
+    config.whisperMainCfg["n_threads"] = 1.0;
+  }
   return config;
 }
 
@@ -884,13 +894,21 @@ std::vector<float> takeStagedSamples(int handle, int jobId) {
 }
 
 // Parakeet takes the samples as they are, like the Bare binding reads its
-// Float32Array.
+// Float32Array: the staged vector itself, moved, not a copy.
 std::vector<float> takeStagedFloats(int handle, int jobId) {
-  const std::vector<uint8_t> bytes = takeStagedBytes(handle, jobId);
-  std::vector<float> samples(bytes.size() / sizeof(float));
-  if (!samples.empty())
-    std::memcpy(samples.data(), bytes.data(), samples.size() * sizeof(float));
+  std::vector<float> samples;
+  if (auto jobs = stagedFloats.find(handle); jobs != stagedFloats.end()) {
+    if (auto staged = jobs->second.find(jobId); staged != jobs->second.end()) {
+      samples = std::move(staged->second);
+    }
+    stagedFloats.erase(jobs);
+  }
   return samples;
+}
+
+void eraseStaged(int handle) {
+  stagedAudio.erase(handle);
+  stagedFloats.erase(handle);
 }
 
 // The run's hooks report to its job id, so none outlives the run.
@@ -1048,6 +1066,44 @@ qvac_web_stage_audio(int handle, int jobId, const uint8_t* bytes, int size) {
     staged.insert(staged.end(), bytes, bytes + size);
     return 0;
   } catch (const std::exception& error) {
+    // The job never runs, so nothing else would free what it staged so far.
+    if (auto jobs = stagedAudio.find(handle); jobs != stagedAudio.end()) {
+      jobs->second.erase(jobId);
+      if (jobs->second.empty())
+        stagedAudio.erase(jobs);
+    }
+    return fail(error);
+  }
+}
+
+// Appends one chunk of a float job's samples, as little-endian f32 bytes, to
+// the vector the model will run on; the first chunk reserves @p totalSamples
+// so the vector is never reallocated while it grows.
+EMSCRIPTEN_KEEPALIVE int qvac_web_stage_floats(
+    int handle, int jobId, const uint8_t* bytes, int size, int totalSamples) {
+  try {
+    instance(handle);
+    if (size < 0 || size % static_cast<int>(sizeof(float)) != 0 ||
+        totalSamples < 0) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "Audio chunk must be a whole number of f32 samples");
+    }
+    auto& staged = stagedFloats[handle][jobId];
+    if (staged.empty())
+      staged.reserve(static_cast<std::size_t>(totalSamples));
+    const std::size_t offset = staged.size();
+    staged.resize(offset + static_cast<std::size_t>(size) / sizeof(float));
+    if (size > 0)
+      std::memcpy(staged.data() + offset, bytes, static_cast<std::size_t>(size));
+    return 0;
+  } catch (const std::exception& error) {
+    // The job never runs, so nothing else would free what it staged so far.
+    if (auto jobs = stagedFloats.find(handle); jobs != stagedFloats.end()) {
+      jobs->second.erase(jobId);
+      if (jobs->second.empty())
+        stagedFloats.erase(jobs);
+    }
     return fail(error);
   }
 }
@@ -1059,10 +1115,10 @@ EMSCRIPTEN_KEEPALIVE int
 qvac_web_run(int handle, int jobId, const char* audioFormat) {
   try {
     WhisperModel& model = whisperModel(handle);
-    std::vector<uint8_t> bytes = takeStagedBytes(handle, jobId);
     WhisperModel::AnyInput input;
-    input.input = WhisperModel::preprocessAudioData(bytes, audioFormat);
-    bytes = {};
+    // The staged bytes are a temporary, freed before inference.
+    input.input = WhisperModel::preprocessAudioData(
+        takeStagedBytes(handle, jobId), audioFormat);
     input.cancelRequested = cancelPoll(handle, jobId);
     input.outputCallback = [&model, handle, jobId](const Transcript& segment) {
       if (emit(handle, jobId, "Output", toJson(transcriptJson(segment))) != 0)
@@ -1072,7 +1128,7 @@ qvac_web_run(int handle, int jobId, const char* audioFormat) {
     emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
     return 0;
   } catch (const std::exception& error) {
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     emit(handle, jobId, "Error", toJson(errorJson(error)));
     return fail(error);
   }
@@ -1099,7 +1155,7 @@ qvac_web_run_parakeet(int handle, int jobId, int includeSpeakerProbabilities) {
     emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
     return 0;
   } catch (const std::exception& error) {
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     emit(handle, jobId, "Error", toJson(errorJson(error)));
     return fail(error);
   }
@@ -1129,16 +1185,16 @@ qvac_web_run_moss(int handle, int jobId, const char* request) {
     emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
     return 0;
   } catch (const std::exception& error) {
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     emit(handle, jobId, "Error", toJson(errorJson(error)));
     return fail(error);
   }
 }
 
-// Opens the model's streaming session (the jobId in @p config tags its events)
-// and puts {"maxBufferSamples"} in qvac_web_result(): the backlog cap the
-// session applies, which binding.browser.js also applies before audio enters
-// WebAssembly.
+// Opens the model's streaming session (the jobId in @p config tags its events).
+// For Whisper it puts {"maxBufferSamples"} in qvac_web_result(): the backlog
+// cap the session applies, which binding.browser.js also applies before audio
+// enters WebAssembly. A Parakeet session needs no reply.
 EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
   try {
     if (instance(handle).parakeet != nullptr) {
@@ -1159,9 +1215,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
       session->sliceSamples = streamSliceSamples(parsed);
       session->parakeet = std::make_unique<pk::ParakeetStreamingProcessor>(
           model, session->queue, parsed);
-      const size_t sliceSamples = session->sliceSamples;
       streams.emplace(handle, std::move(session));
-      lastResult = toJson(json{{"sliceSamples", sliceSamples}});
       return 0;
     }
     WhisperModel& model = whisperModel(handle);
@@ -1258,7 +1312,7 @@ qvac_web_stream_step(int handle, int jobId, double droppedBefore, int end) {
     }
     return 0;
   } catch (const std::exception& error) {
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     if (endStream(handle, jobId)) {
       emit(handle, jobId, "Error", toJson(errorJson(error)));
     }
@@ -1271,7 +1325,7 @@ qvac_web_stream_step(int handle, int jobId, double droppedBefore, int end) {
 EMSCRIPTEN_KEEPALIVE int qvac_web_stream_cancel(int handle, int jobId) {
   try {
     StreamSession& session = stream(handle, jobId);
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     if (session.parakeet != nullptr) {
       cancelParakeetStream(handle, session);
       streams.erase(handle);
@@ -1453,7 +1507,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
 EMSCRIPTEN_KEEPALIVE int qvac_web_destroy(int handle) {
   try {
     streams.erase(handle);
-    stagedAudio.erase(handle);
+    eraseStaged(handle);
     instances.erase(handle);
     return 0;
   } catch (const std::exception& error) {

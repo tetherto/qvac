@@ -37,4 +37,16 @@ describe('bundle sdk --ios-engine', () => {
         error instanceof CommanderError && error.code === 'commander.invalidArgument'
     )
   })
+
+  it('bundles the SDK from `bundle` alone', async () => {
+    const program = new Command().exitOverride().configureOutput({ writeErr: () => {} })
+    registerBundleCommand(program)
+
+    // The sdk command's own option check proves `bundle` routed to it.
+    await assert.rejects(
+      program.parseAsync(['bundle', '--ios-engine', 'hermes'], { from: 'user' }),
+      (error: unknown) =>
+        error instanceof CommanderError && error.code === 'commander.invalidArgument'
+    )
+  })
 })

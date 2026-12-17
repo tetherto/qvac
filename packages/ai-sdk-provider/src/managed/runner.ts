@@ -34,6 +34,7 @@ export interface RunnerParams {
   readonly idleTimeoutMs: number
   readonly startTimeoutMs: number
   readonly serveBinPath?: string
+  readonly appName?: string
 }
 
 export async function writeRunnerParamsFile(params: RunnerParams): Promise<string> {
@@ -104,7 +105,8 @@ export async function runRunner(params: RunnerParams): Promise<void> {
       ...(port !== undefined ? { port } : {}),
       host,
       startTimeoutMs,
-      ...(params.serveBinPath !== undefined ? { serveBinPath: params.serveBinPath } : {})
+      ...(params.serveBinPath !== undefined ? { serveBinPath: params.serveBinPath } : {}),
+      ...(params.appName !== undefined ? { appName: params.appName } : {})
     })
   } catch (err) {
     // Publish the failure so the waiting client can surface it instead of just

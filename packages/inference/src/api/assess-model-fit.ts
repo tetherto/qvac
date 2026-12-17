@@ -2,7 +2,8 @@ import {
   assessModelFitInputSchema,
   type AssessModelFitInput,
   type AssessModelFitRequest,
-  type AssessModelFitResult
+  type AssessModelFitResult,
+  type RPCOptions
 } from '@/schemas/index'
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
@@ -26,12 +27,15 @@ import { InvalidResponseError } from '@/errors/index'
  *   for the model type, a config the plugin refuses, or a model the fitter
  *   cannot read.
  */
-export async function assessModelFit(input: AssessModelFitInput): Promise<AssessModelFitResult> {
+export async function assessModelFit(
+  input: AssessModelFitInput,
+  options?: RPCOptions
+): Promise<AssessModelFitResult> {
   const parsed = assessModelFitInputSchema.parse(input)
 
   const request: AssessModelFitRequest = { type: 'assessModelFit', ...parsed }
 
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'assessModelFit') {
     throw new InvalidResponseError('assessModelFit')
   }

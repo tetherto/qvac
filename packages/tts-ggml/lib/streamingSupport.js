@@ -27,12 +27,12 @@ function assertChunkStreamingSupport(setup) {
             "runStreaming() / run({ streamOutput: true }) for enhanced or " +
             "denoised output.");
     }
-    if (engineType === engineIds_1.ENGINE_AUDIO8 &&
+    if ((engineType === engineIds_1.ENGINE_AUDIO8 || engineType === engineIds_1.ENGINE_QWEN3_TTS) &&
         (settings.streamChunkTokens != null ||
             settings.streamFirstChunkTokens != null)) {
         throw new Error("tts-ggml: streamChunkTokens / streamFirstChunkTokens are not " +
-            "supported by the audio8 engine, which uses fixed codec windows. " +
-            "Use incremental PCM streaming via " +
+            `supported by the ${engineType} engine, which sizes its own codec ` +
+            "windows. Use incremental PCM streaming via " +
             "runStream() / runStreaming() / run({ streamOutput: true }).");
     }
     if ((engineType === engineIds_1.ENGINE_MOSS_SFX || engineType === engineIds_1.ENGINE_MOSS_SPEECH) &&

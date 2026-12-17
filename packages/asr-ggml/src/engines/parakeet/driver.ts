@@ -78,7 +78,8 @@ export interface ParakeetConfig {
   /**
    * Decode window in milliseconds. Omit or set to 0 for the model default.
    * Offline TDT push streams default to 30000 ms and require at least 30000 ms.
-   * Full TranscribePsy EU defaults to 2000 ms. Nemotron defaults to 320 ms
+   * Full TranscribePsy EU and TranscribePsy 2 default to 2000 ms. Nemotron
+   * defaults to 320 ms
    * (80, 160, 320, 560, or 1120 ms). Unified RNN-T defaults to 560 ms
    * (80, 160, 560, or 1040 ms). Other Unified values snap down to a trained cadence.
    */
@@ -153,6 +154,12 @@ export interface ParakeetConfig {
    * frames: 0 = auto (default), < 0 = none.
    */
   longFormContextFrames?: number;
+  /**
+   * Clean Mode (default: false): transcribe with the cleanup adapter a
+   * TranscribePsy 2 GGUF carries, which drops fillers, repeats and false
+   * starts. The load fails on a GGUF without the adapter.
+   */
+  cleanMode?: boolean;
   /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
@@ -209,6 +216,7 @@ const PARAKEET_CONFIG_KEYS: readonly string[] = [
   "prewarmAudioSeconds",
   "longFormWindowFrames",
   "longFormContextFrames",
+  "cleanMode",
   "backendsDir",
   "openclCacheDir",
 ];
@@ -298,6 +306,10 @@ export class ParakeetDriver implements AsrDriver {
 
   private readonly ctx: DriverContext;
   private readonly _files: { model: string };
+  // The response a cancel() is ending. Its streaming source may still yield
+  // while the cancel is in flight, and an append then fails because the
+  // session is already gone: that must not end the response another way.
+  private _cancelling: unknown = null;
 
   constructor(
     ctx: DriverContext,
@@ -365,7 +377,13 @@ export class ParakeetDriver implements AsrDriver {
   }
 
   async cancelActive(jobId?: number): Promise<void> {
-    if (this.addon?.cancel) await this.addon.cancel(jobId);
+    const cancelling = this.ctx.job.active;
+    this._cancelling = cancelling;
+    try {
+      if (this.addon?.cancel) await this.addon.cancel(jobId);
+    } finally {
+      if (this._cancelling === cancelling) this._cancelling = null;
+    }
     if (this.ctx.job.active) {
       this.ctx.job.fail(
         new QvacErrorAddonASRGgml(ERR_CODES_PARAKEET.JOB_CANCELLED),
@@ -476,8 +494,9 @@ export class ParakeetDriver implements AsrDriver {
       markClosing,
     ).catch(async (error: unknown) => {
       // A source that fails after its session was cancelled must not tear
-      // down, or fail, a session opened since.
-      if (!this._owns(response)) return;
+      // down, or fail, a session opened since, nor replace the cancel's own
+      // failure.
+      if (!this._owns(response) || this._cancelling === response) return;
       markClosing();
       const teardown = this.addon?.endStreaming().catch(() => {});
       this.ctx.job.fail(asError(error));
@@ -582,12 +601,12 @@ export class ParakeetDriver implements AsrDriver {
     this.ctx.logger.debug("Start pumping audio into duplex streaming session");
     for await (const chunk of audio) {
       // A cancelled session's source must not feed, or end, the next one.
-      if (!this._owns(response)) return;
+      if (!this._owns(response) || this._cancelling === response) return;
       if (chunk.length === 0) continue;
       await addon.appendStreamingAudio(chunk);
     }
     markClosing();
-    if (!this._owns(response)) return;
+    if (!this._owns(response) || this._cancelling === response) return;
     this.ctx.logger.debug(
       "Audio stream completed; closing duplex streaming session",
     );
@@ -631,6 +650,7 @@ export class ParakeetDriver implements AsrDriver {
       prewarmAudioSeconds: this.params.prewarmAudioSeconds,
       longFormWindowFrames: this.params.longFormWindowFrames,
       longFormContextFrames: this.params.longFormContextFrames,
+      cleanMode: this.params.cleanMode === true,
       backendsDir: this.params.backendsDir,
       openclCacheDir: this.params.openclCacheDir,
     };

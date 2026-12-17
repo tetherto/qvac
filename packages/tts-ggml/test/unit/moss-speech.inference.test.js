@@ -272,9 +272,9 @@ test("MOSS-Speech: other engines' per-call fields are rejected", async (t) => {
   await model.load()
   const cases = [
     [{ input: 'hi', emotion: 'happy' }, /does not support `emotion`/],
-    [{ input: 'hi', instruct: 'Speak softly' }, /per-call instruct is cosyvoice3-only/],
+    [{ input: 'hi', instruct: 'Speak softly' }, /per-call instruct is cosyvoice3\/qwen3-tts-only/],
     [{ input: 'hi', description: 'A calm voice' }, /parler-only/],
-    [{ input: 'hi', referenceAudio: '/abs/voice.wav' }, /audio8-only/],
+    [{ input: 'hi', referenceAudio: '/abs/voice.wav' }, /audio8\/qwen3-tts-only/],
     [{ input: 'hi', steps: 8 }, /moss-sfx-only options/]
   ]
   await expectEachRejected(t, model, cases)

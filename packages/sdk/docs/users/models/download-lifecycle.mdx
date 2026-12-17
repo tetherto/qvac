@@ -93,7 +93,7 @@ await loadModel({
 ```
 
 <Callout type="warn">
-These flags govern **downloads**. A model already in the cache is served after a freshness check without re-verification, so tightening `requireHttpChecksum` does not retroactively verify a cache entry that was fetched before the flag was set (or before this feature shipped). Clear the cache when you tighten the setting if you need the on-disk copy re-verified.
+These flags govern **downloads**. A model already in the cache is served after a freshness check without re-verification, unless the call [pins its SHA-256](#pin-a-model-by-its-sha-256), so tightening `requireHttpChecksum` does not retroactively verify a cache entry that was fetched before the flag was set (or before this feature shipped). Clear the cache when you tighten the setting if you need the on-disk copy re-verified.
 </Callout>
 
 ### Pin a model by its SHA-256
@@ -121,6 +121,41 @@ A call also fails before any download when:
 - the model is not in the catalog and one hash cannot describe it: it is split into several files, an archive, a Core ML bundle or folder, or any directory.
 
 `loadModel()` reports each of these as `MODEL_LOAD_FAILED`, and `downloadAsset()` as `DOWNLOAD_ASSET_FAILED`, with a message that names the cause.
+
+## Gated and private Hugging Face repositories
+
+A file in a gated or private Hugging Face repository downloads only with an access token of an account that has access to it. Set the token with `setHuggingFaceToken()` before the download, and again whenever the user changes it:
+
+```ts
+import { setHuggingFaceToken, loadModel } from "@qvac/sdk";
+
+await setHuggingFaceToken(tokenTheUserEntered);
+await loadModel({
+  modelSrc: "https://huggingface.co/org/gated-repo/resolve/main/model.gguf",
+  modelType: "llamacpp-completion",
+});
+
+await setHuggingFaceToken(null); // clear it
+```
+
+A download with the token resumes, retries and is verified against the Hub's SHA-256 like any other Hugging Face download, and the file is cached under the same path as without a token.
+
+- **Where the token goes.** The runtime sends it only to `https://huggingface.co`, and only after that host answered a request without it with HTTP 401 or 403. Public files are fetched with no credential. The host the Hub redirects the download to never receives the token, and neither does any other host. An `hf.co` link redirects to `huggingface.co`, where the same rule applies.
+- **Where it is kept.** The runtime holds the token in memory until it closes. It is not written to the cache, to logs, to errors or to progress events. Set it again after a new runtime starts, including one that replaces a crashed worker.
+- **Who may set it.** Only the runtime owner. A [session](/sdk/runtime/sessions) has no method for it and the worker refuses the request from one with `OwnerOnlyError`. A session that may load or download models downloads with the owner's token, but cannot read or change it.
+
+`loadModel()` and `downloadAsset()` reject with a typed error when the Hub refuses a file:
+
+| Error | Meaning | What to do |
+| --- | --- | --- |
+| `HuggingFaceTokenRequiredError` | The Hub answered 401 or 403 and no token is set. | Ask the user for a token and set it. |
+| `HuggingFaceTokenRejectedError` | The Hub answered 401 or 403 to the request that carried the token: the token is invalid, expired or revoked, or its account has no access to the repository. | Ask the user for another token, or to request access to the repository on Hugging Face. |
+
+Both carry the refused `url` and the `httpStatus`. Neither is retried, and a call made again with the same token fails the same way.
+
+A file that finished downloading loads from the cache without a token, and with one the Hub no longer accepts: the Hub does not report its size then, so the runtime uses the cached file as it does offline.
+
+A browser runtime does not take a token: `setHuggingFaceToken()` rejects there, see [Browser](/sdk/browser).
 
 ## Cancel a specific call by `requestId`
 

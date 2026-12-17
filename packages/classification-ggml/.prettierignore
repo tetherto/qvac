@@ -18,5 +18,6 @@ megaloc.js
 bridgedepth.js
 cleanpose.js
 rtmdet-ins.js
+worldground3d.js
 ggml-model.js
 fit.js

@@ -314,6 +314,10 @@ public:
   // of every key can be unit-tested without a model.
   [[nodiscard]] static pkt::EngineOptions buildEngineOptions(
       const ParakeetConfig& cfg, const std::filesystem::path& ggufPath);
+  // The speakerAttribution diarizer: the primary model's options without
+  // Clean Mode, which only a transcription GGUF can carry.
+  [[nodiscard]] static pkt::EngineOptions buildAttributionEngineOptions(
+      const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath);
   [[nodiscard]] static pkt::StreamingOptions
   buildAsrStreamingOptions(const ParakeetConfig& cfg, int sampleRate);
   [[nodiscard]] static pkt::SortformerStreamingOptions
