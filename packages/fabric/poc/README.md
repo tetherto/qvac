@@ -52,6 +52,20 @@ initializes new host buffer pages while CUDA is still processing the prompt.
 The default checkpoint path then reached 94.6% of baseline prefill throughput.
 Its first token arrived in 14.10 ms versus 20.78 ms on the published baseline.
 
+### Combined pin checkpoint
+
+On 16 December 2026, a clean build of the current pin (QVAC `1d4f3b113`,
+Fabric `13f68e222`) was installed from loopback Verdaccio into a fresh Bare app.
+All 23 native payload hashes matched, and the caller JS was byte-identical to
+published LLM 0.80.2. All 47 checks passed: CPU, CUDA and Vulkan smoke runs,
+both conformance fixtures, the CUDA fit suite, 24 other GPU suites and
+17 CPU integration suites (459 tests and 2,110 assertions, plus 50
+conformance assertions).
+The constrained-VRAM fit regression ran on the RTX 5090 and passed all twelve
+floor, load and generation assertions. This is a functional result only;
+no performance pairs were measured on this pin. Logs, hashes and the run
+scripts are kept in the local validation artifacts.
+
 ## Code boundary
 
 ```text
@@ -579,6 +593,11 @@ With about 850 MiB available to the fitter, both reached the 4,096 default
 floor. An explicit 8,192 floor was honored at both budgets with either
 option order. Each loaded model completed a controlled GPU generation. The
 unchanged fit suite passed 28 tests and 87 assertions on each variant.
+
+The fit integration suite now includes this constrained-budget case. It passed
+29 tests and 99 assertions on the published addon and the fixed PoC, and the
+pre-fix PoC failed both default-floor checks. It also passed on the clean
+install of the combined pin.
 
 ### Per-model backend directories
 
