@@ -13,8 +13,14 @@ import {
   BareImportsMapNotFoundError,
   BundleFailedError,
   BundleVerificationFailedError,
-  HostPrebuildsMissingError
+  HostPrebuildsMissingError,
+  NativeDependencyConflictError
 } from '@/utils/errors-client'
+import {
+  collectLinkedPackages,
+  findNativeConflicts,
+  type WorkerBundle
+} from '@/commands/native/packages'
 import { resolvePluginSpecifiers, parseBuiltinSpecifier } from '@/commands/bundle/plugins'
 import { generateWorkerEntry } from '@/commands/bundle/entry-gen'
 import { createSdkImportResolver, sdkImportsMap } from '@/commands/bundle/resolve-sdk-import'
@@ -75,6 +81,12 @@ export interface BundleSdkOptions {
   projectRoot?: string | undefined
   configPath?: string | undefined
   sdkPath?: string | undefined
+  /**
+   * The plugins to bundle, named as in `plugins` of `qvac.config.*`, whose
+   * list this replaces. For an app that derives the selection at build time
+   * and keeps no config file for it.
+   */
+  plugins?: string[] | undefined
   /** Where the worker runs. Defaults to `bare-sidecar`. */
   target?: BundleTarget | undefined
   /**
@@ -136,6 +148,13 @@ export interface BundleSdkOptions {
    * entitlement, which free accounts cannot sign with.
    */
   iosEngine?: IosEngine | undefined
+  /**
+   * The bundles of the app's other workers. Bundling fails with
+   * `NativeDependencyConflictError`, before the previous bundle is replaced,
+   * when one of them and the SDK worker ship a native library under one name
+   * with different contents.
+   */
+  otherWorkers?: WorkerBundle[] | undefined
 }
 
 export interface BundleSdkResult {
@@ -587,7 +606,11 @@ export async function bundleSdkWithBareStow(
 
   const { imports, resolveImport } = resolveWorkerImports(projectRoot, sdkPath, sdkName)
 
-  const pluginSpecifiers = resolvePluginSpecifiers(config, sdkName, logger)
+  const pluginSpecifiers = resolvePluginSpecifiers(
+    options.plugins === undefined ? config : { ...config, plugins: options.plugins },
+    sdkName,
+    logger
+  )
   logger.info(`\n📦 Plugins to include (${pluginSpecifiers.length}):`)
   for (const spec of pluginSpecifiers) {
     const label = parseBuiltinSpecifier(spec, sdkName) ? '✓ built-in' : '⊕ custom'
@@ -746,6 +769,19 @@ export async function bundleSdkWithBareStow(
         bareStowDir,
         logger
       })
+    }
+
+    const otherWorkers = options.otherWorkers ?? []
+    if (otherWorkers.length > 0) {
+      const packages = await collectLinkedPackages(
+        projectRoot,
+        [{ name: sdkName, bundlePath: scratchBundlePath }, ...otherWorkers],
+        hosts
+      )
+      const conflicts = await findNativeConflicts(packages, hosts)
+      if (conflicts.length > 0) {
+        throw new NativeDependencyConflictError(conflicts.map((conflict) => conflict.message))
+      }
     }
 
     if (target === 'react-native' && options.link !== false) {

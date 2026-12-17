@@ -77,6 +77,8 @@ The worker needs `bare-kit-swift` 2.6.0 or later on iOS and `bare-kit-kotlin` 0.
 
 On iOS the worker runs on JavaScriptCore, which every Apple developer account can sign. Pass `iosEngine: "v8"` to the plugin to run it on V8 instead. The plugin then adds the `com.apple.developer.kernel.extended-virtual-addressing` entitlement to the app, which free Apple developer accounts cannot sign with. When you switch an app from V8 back to JavaScriptCore, run `npx expo prebuild --clean`: a prebuild over an existing `ios` folder keeps the entitlement.
 
+The plugin also takes `plugins`, the plugins to bundle in place of those `qvac.config` lists. See [Plugin system](/sdk/configuration/plugins).
+
 </Step>
 
 <Step>
@@ -127,6 +129,8 @@ export default ({ config }) => ({
   ]
 })
 ```
+
+Two workers that install different copies of a native addon package can overwrite each other's libraries in the app. Pass the bundles of your own workers to the QVAC plugin as `otherWorkers`, a list of `{ name, bundlePath }` with paths relative to the project, and prebuild fails with `NATIVE_DEPENDENCY_CONFLICT` when one of them and the QVAC worker ship a library under one name with different contents.
 
 Prebuild writes the QVAC worker entry to `qvac/`, and expo-bare-kit packs it when Metro starts. Run `npx expo prebuild` again after you change `qvac.config` or reinstall packages.
 
