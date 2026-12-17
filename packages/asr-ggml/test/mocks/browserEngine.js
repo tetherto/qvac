@@ -16,8 +16,9 @@ class FakeFile {
 }
 
 // Installs a factory that makes one fake engine per load and returns the list
-// they are added to. `run(options, args, engine)` answers qvac_web_run and
-// qvac_web_run_parakeet; qvac_web_backend_info reports `backendInfo`.
+// they are added to. `run(options, args, engine)` answers qvac_web_run,
+// qvac_web_run_parakeet and qvac_web_run_moss; qvac_web_backend_info reports
+// `backendInfo`.
 // `answer(name, args, engine)`, when it returns a status, answers that call
 // instead.
 function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
@@ -61,7 +62,11 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
           engine.result = JSON.stringify({ sized: true, reason: 'fits' })
           return 0
         }
-        if (name === 'qvac_web_run' || name === 'qvac_web_run_parakeet') {
+        if (
+          name === 'qvac_web_run' ||
+          name === 'qvac_web_run_parakeet' ||
+          name === 'qvac_web_run_moss'
+        ) {
           return run(options, args, engine)
         }
         return 0

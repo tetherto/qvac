@@ -134,8 +134,9 @@ Each engine guide lists its sidecars and their limits:
 
 The native addon has no WebGPU build option of its own, and the `@qvac/fabric`
 runtime does not ship the Dawn WebGPU backend yet, so an explicit
-`backend: 'webgpu'` is rejected as an unavailable backend there. Whisper and
-Parakeet run on WebGPU in the browser build; see [Browser](browser.md). `BackendId.WebGPU`
+`backend: 'webgpu'` is rejected as an unavailable backend there. Whisper,
+Parakeet and MOSS-Transcribe-Diarize run on WebGPU in the browser build; see
+[Browser](browser.md). `BackendId.WebGPU`
 is `5`. An unavailable explicit Parakeet/MOSS backend fails instead of silently
 falling back. Hexagon is not included in JavaScript package builds.
 

@@ -64,7 +64,7 @@ target_sources(
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/JSAdapter.cpp
     ${ASR_WHISPER_ENGINE_SOURCES}
     ${ASR_PARAKEET_ENGINE_SOURCES}
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/moss/MossTranscribeModel.cpp
+    ${ASR_MOSS_ENGINE_SOURCES}
 )
 
 target_include_directories(

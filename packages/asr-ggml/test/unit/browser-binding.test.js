@@ -250,15 +250,6 @@ test('a WebAssembly trap retires the engine', async (t) => {
 
 test('features outside the browser build are rejected', async (t) => {
   t.exception(
-    () =>
-      binding.createInstance(
-        {},
-        { engineType: 'moss-transcribe', modelPath: MODEL_PATH },
-        () => {}
-      ),
-    /moss-transcribe engine is not supported in the browser build/
-  )
-  t.exception(
     () => binding.createInstance({}, { engineType: 'canary', modelPath: MODEL_PATH }, () => {}),
     /engineType must be 'whisper', 'parakeet' or 'moss-transcribe' \(got 'canary'\)/
   )
@@ -283,10 +274,6 @@ test('features outside the browser build are rejected', async (t) => {
         () => {}
       ),
     /absolute OPFS path/
-  )
-  await t.exception(
-    () => binding.assessFit({ engine: 'moss-transcribe', modelPath: MODEL_PATH }),
-    /moss-transcribe engine/
   )
   fakeEngines()
   mountModelFile()

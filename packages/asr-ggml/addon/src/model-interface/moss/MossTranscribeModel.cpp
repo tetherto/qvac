@@ -170,9 +170,14 @@ MossTranscribeModel::snapshot() const {
   return engine_;
 }
 
+bool MossTranscribeModel::cancelRequested() const {
+  return cancelRequested_.load(std::memory_order_relaxed) ||
+         (cancelRequestedHook_ && cancelRequestedHook_());
+}
+
 void MossTranscribeModel::requireCompleted(
     const ::parakeet::moss::TranscribeResult& result) const {
-  if (!result.cancelled && !cancelRequested_.load(std::memory_order_relaxed))
+  if (!result.cancelled && !cancelRequested())
     return;
   throw makeStatus(Code::InferenceFailed, "transcription cancelled");
 }
@@ -186,11 +191,11 @@ void MossTranscribeModel::requireCompleted(
         MOSS_TRANSCRIBE_SAMPLE_RATE,
         toEngineRequest(input.request),
         [this, &input](int generatedTokens, int maxNewTokens) {
-          if (cancelRequested_.load(std::memory_order_relaxed))
+          if (cancelRequested())
             return false;
           if (input.request.emitProgress && onProgress_)
             onProgress_({generatedTokens, maxNewTokens});
-          return !cancelRequested_.load(std::memory_order_relaxed);
+          return !cancelRequested();
         });
   } catch (const std::exception& e) {
     throw makeStatus(
