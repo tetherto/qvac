@@ -86,6 +86,7 @@ const hfModels = await client.findModels({
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
     - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
+    - `keepBlocks`: `boolean` (default: `false`). Keep the blocks in the corestore after a successful download instead of dropping them, so the blob can be seeded (see [Seeding](#seeding)). Nothing is announced or uploaded because of this option alone
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
     - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
     - Otherwise: `artifact = { stream: ReadableStream }`
@@ -119,6 +120,7 @@ result.artifact.stream.pipe(fs.createWriteStream('./model.ggml'))
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
     - `clearBlocksOnCancel`: Same as for `downloadModel`
+    - `keepBlocks`: Same as for `downloadModel`
   - Returns: `{ artifact: { path, totalSize } | { stream, totalSize } }`
 
 This method only waits for the network layer (Corestore + Hyperswarm) — it does not wait for the metadata core to sync, making it faster for known blob coordinates.
@@ -140,7 +142,38 @@ const result = await client.downloadBlob(
 console.log('Downloaded to:', result.artifact.path)
 ```
 
-- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. Takes `{ coreKey, blockOffset, blockLength }`; works offline.
+- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. Takes `{ coreKey, blockOffset, blockLength }`; works offline. Rejects with `BLOB_SEEDED` while the blob is seeded.
+
+#### Seeding
+
+By default the client only downloads: it joins the swarm as a client and drops a blob's blocks once the file is written. Seeding lets a device give a blob back to other devices. It takes two explicit steps, keeping the blocks and announcing them, and it uses about as much extra disk as the blob's size.
+
+- `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
+- `unseedBlob(blobBinding, { clearBlocks = true })`: Stops announcing and serving the blob, then deletes its blocks unless `clearBlocks` is `false`. Other seeded blobs, including ones on the same core, keep being served. A no-op for a blob that is not seeded, apart from the clear.
+- `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string.
+- `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does.
+
+```javascript
+const client = new QVACRegistryClient({ storage: '/path/to/persistent/storage' })
+const model = await client.getModel('hf/ggml-tiny.bin', 'hf')
+
+await client.downloadBlob(model.blobBinding, { outputFile: './ggml-tiny.bin', keepBlocks: true })
+await client.seedBlob(model.blobBinding)
+
+console.log(client.getSeededBlobs())
+
+await client.unseedBlob(model.blobBinding)
+```
+
+Things to know:
+
+- The client keeps no seed list. After a restart, open the same `storage` and call `seedBlob` again for each blob; nothing is downloaded again. With the default temporary storage the kept blocks are removed on `close()`.
+- A seeded blob is announced on a topic of its own, derived from the blob core and the blob's block range, never on the core's topic. Downloads look up both, so a blob stays downloadable from seeders while the registry's peers are unreachable. Clients older than this feature do not look up that topic and only download from the registry's peers.
+- A device holds a read-only replica: peers verify every block against the registry's signature, and nothing a peer sends can change the core.
+- Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
+- While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
+- A peer connected to a seeding device can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, the peers that dialled in are disconnected and new ones are refused.
+- `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
 
@@ -313,7 +346,7 @@ node examples/profile-download.js "model/path"
 
 ## Configuration
 
-- `storage`: Path for local storage (defaults to temporary directory in `os.tmpdir()`, removed on `close()`, or `REGISTRY_STORAGE` env var if set).
+- `storage`: Path for local storage (defaults to temporary directory in `os.tmpdir()`, removed on `close()`, or `REGISTRY_STORAGE` env var if set). Seeding needs a path of your own, so kept blocks outlive the process.
 - `registryCoreKey`: z-base-32 or hex string of the hypercore key (defaults to `QVAC_REGISTRY_CORE_KEY` env var).
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
@@ -341,11 +374,15 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 
 ### Error Codes
 
-| Code  | Name              | Description                      | When Thrown                                            |
-| ----- | ----------------- | -------------------------------- | ------------------------------------------------------ |
-| 19001 | FAILED_TO_CONNECT | Connection to registry failed    | Missing core key, network issues during initialization |
-| 19002 | FAILED_TO_CLOSE   | Failed to close registry cleanly | Resource cleanup errors during shutdown                |
-| 19003 | MODEL_NOT_FOUND   | Model not found or invalid       | Model doesn't exist or missing blob binding            |
+| Code  | Name                 | Description                      | When Thrown                                                                                                              |
+| ----- | -------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                   |
+| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                  |
+| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                              |
+| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength` |
+| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore                                                   |
+| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                     |
+| 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending       |
 
 ### Error Handling Example
 

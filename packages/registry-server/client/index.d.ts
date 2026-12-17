@@ -84,6 +84,8 @@ export interface QVACDownloadOptions {
   signal?: AbortSignal
   /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
+  /** Keep the blocks in the corestore after a successful download so the blob can be seeded (default `false`). Announces nothing by itself. */
+  keepBlocks?: boolean
 }
 
 export interface QVACBlobDownloadOptions {
@@ -99,6 +101,30 @@ export interface QVACBlobDownloadOptions {
   signal?: AbortSignal
   /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
+  /** Keep the blocks in the corestore after a successful download so the blob can be seeded (default `false`). Announces nothing by itself. */
+  keepBlocks?: boolean
+}
+
+export interface QVACBlobBlocksDownloadOptions {
+  /** Longest wait for the next block, in ms (default 30000). */
+  timeout?: number
+  maxRetries?: number
+  onProgress?: (progress: {
+    downloaded: number
+    total: number
+    cachedBlocks: number
+    totalBlocks: number
+  }) => void
+  signal?: AbortSignal
+  /** Whether to clear the fetched blocks when `signal` aborts (default `true`). */
+  clearBlocksOnCancel?: boolean | (() => boolean)
+}
+
+export type QVACBlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
+
+export interface QVACUnseedOptions {
+  /** Delete the blob's blocks after it stops being served (default `true`). */
+  clearBlocks?: boolean
 }
 
 export interface QVACBlobDownloadResult {
@@ -167,6 +193,21 @@ export class QVACRegistryClient extends ReadyResource {
   /** Deletes a blob's cached blocks, e.g. those a cancelled or failed download kept for resume. */
   clearBlob(
     blobBinding: Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
+  ): Promise<void>
+
+  /**
+   * Announces a blob as a server and serves its blocks. Idempotent. Rejects
+   * with `BLOB_BLOCKS_MISSING` unless every block is already in the corestore.
+   */
+  seedBlob<T extends QVACBlobRange>(blobBinding: T): Promise<void>
+  /** Stops announcing and serving a blob, then clears its blocks unless `clearBlocks` is `false`. */
+  unseedBlob(blobBinding: QVACBlobRange, opts?: QVACUnseedOptions): Promise<void>
+  /** The bindings passed to `seedBlob` that are still seeded, with `coreKey` as a z-base-32 string. */
+  getSeededBlobs(): Array<QVACBlobRange & Partial<QVACBlobBinding> & { coreKey: string }>
+  /** Fetches a blob's blocks into the corestore and keeps them, without writing a file. */
+  downloadBlobBlocks(
+    blobBinding: QVACBlobRange & { byteLength?: number },
+    options?: QVACBlobBlocksDownloadOptions
   ): Promise<void>
 
   findBy(params?: FindByParams): Promise<QVACModelEntry[]>
