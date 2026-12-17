@@ -12869,5 +12869,27 @@
     "tags": ["instance-segmentation", "object-detection", "rtmdet", "coco"],
     "notes": "Converted to FP16 GGUF from the LibreYOLO repack of OpenMMLab's COCO checkpoint. Load the GGUF using RtmDetIns from @qvac/classification-ggml.",
     "link": "https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/amphionlive/2026-12-16/AmphionLive-1.0-0.6B-Thinker-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "AmphionLive 1.0 0.6B Thinker in BF16 for text generation",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "0.6B",
+    "tags": ["generation", "amphionlive", "qwen3"],
+    "notes": "Thinker weights only. Full-duplex speech requires the separate audio encoder, projector, duplex heads, and Talker.",
+    "link": "https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B/tree/bee6128355d557c9fd4791dbcff9833f5090f796"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/amphionlive/2026-12-16/AmphionLive-1.0-0.6B-Thinker-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "AmphionLive 1.0 0.6B Thinker quantized to Q8_0 for text generation",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "tags": ["generation", "amphionlive", "qwen3"],
+    "notes": "Thinker weights only. Full-duplex speech requires the separate audio encoder, projector, duplex heads, and Talker.",
+    "link": "https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B/tree/bee6128355d557c9fd4791dbcff9833f5090f796"
   }
 ]
