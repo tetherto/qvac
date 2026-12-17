@@ -1159,7 +1159,11 @@ ToolChoiceCore resolveToolChoiceCore(
   }
   const std::string& raw = *rawToolChoice;
   if (raw == "none" || raw == "required") {
-    core.choice = common_chat_tool_choice_parse_oaicompat(raw);
+    // Set directly rather than through common_chat_tool_choice_parse_oaicompat,
+    // whose signature differs between the Fabric the native build links and
+    // the one web/source-lock.json pins for the browser build.
+    core.choice = raw == "none" ? COMMON_CHAT_TOOL_CHOICE_NONE
+                                : COMMON_CHAT_TOOL_CHOICE_REQUIRED;
     if (core.choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED && tools.empty()) {
       throw qvac_errors::StatusError(
           errors::ADDON_ID,
