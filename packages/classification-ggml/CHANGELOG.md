@@ -32,6 +32,16 @@ and returns a 2D box and a 3D box in camera coordinates for each one.
   [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md)
   covers making the GGUFs.
 
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)). Native code built
+  against its headers needs the 0.40 runtime, so every addon loaded in one
+  process must resolve the same `@qvac/fabric` minor. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
+
 ## [0.48.0] - 2026-12-11
 
 ### Changed
