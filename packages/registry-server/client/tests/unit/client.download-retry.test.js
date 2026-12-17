@@ -64,8 +64,16 @@ function makeClient(t) {
     },
     // lunte-disable-next-line require-await
     async close() {},
-    on() {},
-    off() {}
+    listeners: new Map(),
+    on(event, fn) {
+      this.listeners.set(fn, event)
+    },
+    off(event, fn) {
+      this.listeners.delete(fn)
+    },
+    emit(event, ...args) {
+      for (const [fn, name] of this.listeners) if (name === event) fn(...args)
+    }
   }
   const blobs = {
     // lunte-disable-next-line require-await
@@ -80,6 +88,11 @@ function makeClient(t) {
 
   client.hyperswarm = {
     suspended: false,
+    maxPeers: 4,
+    connections: new Set([1, 2, 3, 4]),
+    _attemptClientConnections() {
+      events.push('swarm.drain')
+    },
     join() {
       events.push('swarm.join')
     },
@@ -1095,4 +1108,117 @@ test('withRetry retries only listed codes and stays bounded', async (t) => {
     /nope/
   )
   t.is(nonRetriable, 1, 'non-retriable error propagates immediately')
+})
+
+test('a timed-out download lifts the peer cap before the retry', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  let attempt = 0
+  client._streamBlobToFile = async (blobs, core, pointer, filePath) => {
+    attempt++
+    if (attempt === 1) throw requestTimeout()
+    await fs.promises.writeFile(filePath, COMPLETE)
+  }
+
+  await client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 3 })
+
+  const ev = client._events
+  t.is(client.hyperswarm.maxPeers, 64, 'the peer cap is lifted')
+  t.is(ev.filter((e) => e === 'swarm.drain').length, 1, 'held-back peers are connected once')
+  t.ok(
+    ev.indexOf('swarm.drain') < ev.lastIndexOf('swarm.join'),
+    'before the retry rejoins the core'
+  )
+})
+
+test('a timed-out download with no retries left still lifts the cap for the next call', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async () => {
+    throw requestTimeout()
+  }
+
+  await t.exception(
+    client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 1 }),
+    /request timed out/
+  )
+  t.is(client.hyperswarm.maxPeers, 64)
+})
+
+test('a timed-out download that received blocks keeps the peer cap', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async (blobs, core) => {
+    core.emit('download', 0)
+    throw requestTimeout()
+  }
+
+  await t.exception(
+    client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 1 }),
+    /request timed out/
+  )
+  t.is(client.hyperswarm.maxPeers, 4, 'a slow network is not a missing holder')
+  t.absent(client._events.includes('swarm.drain'))
+  t.is(client._core.listeners.size, 0, 'the block counter is removed')
+})
+
+test('peers on the blob core that send nothing still lift the cap', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  client._core.peers = [{}, {}, {}, {}]
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async () => {
+    throw requestTimeout()
+  }
+
+  await t.exception(
+    client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 1 }),
+    /request timed out/
+  )
+  t.is(client.hyperswarm.maxPeers, 64)
+})
+
+test('a download failing for another reason keeps the peer cap', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async () => {
+    throw new Error('disk full')
+  }
+
+  await t.exception(
+    client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 3 }),
+    /disk full/
+  )
+  t.is(client.hyperswarm.maxPeers, 4)
+})
+
+test('blocks of another blob on the same core do not keep the peer cap', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async (blobs, core) => {
+    core.emit('download', 10)
+    throw requestTimeout()
+  }
+
+  await t.exception(
+    client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 1 }),
+    /request timed out/
+  )
+  t.is(client.hyperswarm.maxPeers, 64)
 })

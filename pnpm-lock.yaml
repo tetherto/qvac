@@ -2095,6 +2095,9 @@ importers:
       hypercore-stats:
         specifier: ^2.4.0
         version: 2.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
+      hyperdht:
+        specifier: ^6.36.0
+        version: 6.36.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
       hyperswarm:
         specifier: ^4.17.2
         version: 4.17.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)

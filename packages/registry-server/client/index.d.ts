@@ -110,6 +110,16 @@ export interface QVACRegistryClientOptions {
   registryCoreKey?: string
   logger?: any
   corestoreOpts?: { wait?: boolean }
+  swarm?: QVACRegistrySwarmOptions
+}
+
+export interface QVACRegistrySwarmOptions {
+  /** Most peers to stay connected to (default `4`). */
+  maxPeers?: number
+  /** Most peer connections attempted at once (default `2`). */
+  maxParallel?: number
+  /** Most DHT queries in flight during a lookup (default `3`). */
+  dhtConcurrency?: number
 }
 
 export interface QVACModelQuery {

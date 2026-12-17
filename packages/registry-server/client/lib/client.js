@@ -7,8 +7,8 @@ const { RegistryDatabase } = require('@qvac/registry-schema')
 const ReadyResource = require('ready-resource')
 const Logger = require('./logger')
 const Corestore = require('corestore')
-const Hyperswarm = require('hyperswarm')
 const Hyperblobs = require('hyperblobs')
+const { resolveSwarmOpts, createSwarm, widenSwarm } = require('./swarm')
 const IdEnc = require('hypercore-id-encoding')
 const path = require('#path')
 const fs = require('#fs')
@@ -40,6 +40,7 @@ class QVACRegistryClient extends ReadyResource {
     this.storage = this.registryConfig.getRegistryStorage(opts.storage)
     this._tempStorage = this.registryConfig.tempStoragePath || null
     this.registryCoreKey = this.registryConfig.getRegistryCoreKey(opts.registryCoreKey)
+    this._swarmOpts = resolveSwarmOpts(opts.swarm)
     this.corestore = new Corestore(this.storage, opts.corestoreOpts || {})
 
     this.logger.debug('Initializing QVAC Registry Client', {
@@ -57,7 +58,7 @@ class QVACRegistryClient extends ReadyResource {
     await this.corestore.ready()
 
     this.logger.debug('Creating Hyperswarm for open')
-    this.hyperswarm = new Hyperswarm()
+    this.hyperswarm = createSwarm(this._swarmOpts)
 
     this._connectionHandler = (conn, peerInfo) => {
       this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
@@ -283,6 +284,37 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
+  // A peer replicating the blob core means the stall is the network, not the
+  // cap; lifting it then would bring back the NAT mappings the cap avoids.
+  // An attempt that times out without receiving a block may have only peers
+  // that lack the blob; they still count as peers of its core, so the received
+  // blocks are what tell it apart from a slow network. Only this blob's blocks
+  // count: the core may be serving another blob to a concurrent download.
+  async _widenOnTimeout(core, blobPointer, attempt) {
+    const start = blobPointer.blockOffset
+    const end = start + blobPointer.blockLength
+    let received = 0
+    const onDownload = (index) => {
+      if (index >= start && index < end) received++
+    }
+    core.on('download', onDownload)
+    try {
+      return await attempt()
+    } catch (err) {
+      if (
+        err &&
+        RETRIABLE_DOWNLOAD_CODES.includes(err.code) &&
+        received === 0 &&
+        widenSwarm(this.hyperswarm)
+      ) {
+        this.logger.info('Download timed out with the peer cap reached; raising the cap')
+      }
+      throw err
+    } finally {
+      core.off('download', onDownload)
+    }
+  }
+
   /**
    * Re-establish peers for a blobs core before retrying a download. After the
    * app backgrounds (or the network drops) the swarm connection for this core
@@ -377,7 +409,10 @@ class QVACRegistryClient extends ReadyResource {
       let artifact
       if (options.outputFile) {
         await withRetry(
-          () => this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options),
+          () =>
+            this._widenOnTimeout(core, model.blobBinding, () =>
+              this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options)
+            ),
           {
             maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
             retryCodes: RETRIABLE_DOWNLOAD_CODES,
@@ -487,7 +522,10 @@ class QVACRegistryClient extends ReadyResource {
       let artifact
       if (options.outputFile) {
         await withRetry(
-          () => this._streamBlobToFile(blobs, core, pointer, options.outputFile, options),
+          () =>
+            this._widenOnTimeout(core, pointer, () =>
+              this._streamBlobToFile(blobs, core, pointer, options.outputFile, options)
+            ),
           {
             maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
             retryCodes: RETRIABLE_DOWNLOAD_CODES,
