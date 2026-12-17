@@ -102,6 +102,11 @@ type SidecarFamily = {
   /** Registry source that publishes the family's GGUFs and bundles. */
   source: 's3' | 'hf'
   /**
+   * Registry source of the bundles, set when it differs from the GGUFs'
+   * `source`. The bundles then always come from `root`.
+   */
+  bundleSource?: 's3' | 'hf'
+  /**
    * Registry directory holding the family's published `.mlmodelc` bundles.
    * Omitted when the bundles sit in the GGUF's own directory, as the files of
    * one Hugging Face repository revision do.
@@ -122,6 +127,7 @@ type SidecarFamily = {
 }
 
 export type CoremlSidecarSpec = {
+  /** Registry source of the bundles. */
   source: string
   root: string
   modelStem: string
@@ -220,6 +226,29 @@ const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
     }
   },
   {
+    // TranscribePsy 2 publishes its GGUFs on Hugging Face and its Neural Engine
+    // encoder and decoder bundles in the registry's own directory. Every
+    // quantization tier of a model shares one pair: the ASR addon strips the
+    // tier (`-q8_0`, `-q5_0-imat`) from the GGUF name and looks for
+    // `<stem>-encoder.mlmodelc` and `<stem>-decoder.mlmodelc` beside it. The
+    // GGUFs keep every weight, so a model without its bundles runs on ggml.
+    source: 'hf',
+    bundleSource: 's3',
+    root: 'qvac_models_compiled/ggml/transcribe-psy/2026-12-16/',
+    pathPattern: /^qvac\/TranscribePsy2-[^/]+-ggufs\/resolve\//,
+    stemPattern: /^(transcribepsy2-.+?)-(?:f16|q8_0|q5_0|q4_0)(?:-imat)?\.gguf$/,
+    bundlesByStem: {
+      'transcribepsy2-0.6b': [
+        { sourceName: 'transcribepsy2-0.6b-coreml-encoder', targetSuffix: '-encoder' },
+        { sourceName: 'transcribepsy2-0.6b-coreml-decoder', targetSuffix: '-decoder' }
+      ],
+      'transcribepsy2-250m-eu-sub': [
+        { sourceName: 'transcribepsy2-250m-eu-sub-coreml-encoder', targetSuffix: '-encoder' },
+        { sourceName: 'transcribepsy2-250m-eu-sub-coreml-decoder', targetSuffix: '-decoder' }
+      ]
+    }
+  },
+  {
     // The TTS addon runs the Audio8 codec's synthesis stack on this bundle when
     // it sits beside the codec decoder GGUF. Every quantization tier shares the
     // one bundle, which is why its name drops the tier.
@@ -250,11 +279,11 @@ const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
  * generator checks each pin against the newest build the registry publishes.
  */
 export function listPinnedCoremlBundles(): { source: string; root: string; sourceName: string }[] {
-  return SIDECAR_FAMILIES.flatMap(({ source, root, bundlesByStem }) =>
+  return SIDECAR_FAMILIES.flatMap(({ source, bundleSource, root, bundlesByStem }) =>
     root === undefined
       ? []
       : Object.values(bundlesByStem).flatMap((bundles) =>
-          bundles.map(({ sourceName }) => ({ source, root, sourceName }))
+          bundles.map(({ sourceName }) => ({ source: bundleSource ?? source, root, sourceName }))
         )
   )
 }
@@ -277,7 +306,7 @@ export function getCoremlSidecarSpec(
     const bundles = modelStem ? family.bundlesByStem[modelStem] : undefined
     if (modelStem && bundles) {
       return {
-        source: family.source,
+        source: family.bundleSource ?? family.source,
         root: family.root ?? registryPath.slice(0, registryPath.length - filename.length),
         modelStem,
         bundles,

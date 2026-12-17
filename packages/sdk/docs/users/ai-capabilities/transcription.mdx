@@ -7,7 +7,7 @@ schemaType: HowTo
 
 ## Overview
 
-Transcription uses your choice of either [`qvac-fabric-speech.cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp) or [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (via the GGML-based [`parakeet-cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp/tree/master/engines/parakeet) engine) as inference engine. Load a model using `modelType: "whisper"` for `qvac-fabric-speech.cpp`, or `modelType: "parakeet-transcription"` for Parakeet. Parakeet supports multilingual transcription (TDT), English-only transcription (CTC), English transcription with a single model that supports both batch and duplex streaming (Unified), the [TranscribePsy](https://huggingface.co/qvac/TranscribePsy-250M-EU) family (the full 25-language EU model and its EU-sub distillation for eight European languages), Indic-language transcription (Indic Conformer CTC), speaker diarization (Sortformer and Nemotron 3), and end-of-utterance detection (EOU) for duplex streaming.
+Transcription uses your choice of either [`qvac-fabric-speech.cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp) or [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (via the GGML-based [`parakeet-cpp`](https://github.com/tetherto/qvac-fabric-speech.cpp/tree/master/engines/parakeet) engine) as inference engine. Load a model using `modelType: "whisper"` for `qvac-fabric-speech.cpp`, or `modelType: "parakeet-transcription"` for Parakeet. Parakeet supports multilingual transcription (TDT), English-only transcription (CTC), English transcription with a single model that supports both batch and duplex streaming (Unified), the [TranscribePsy](https://huggingface.co/qvac/TranscribePsy-250M-EU) family (the full 25-language EU model and its EU-sub distillation for eight European languages) and [TranscribePsy 2](https://huggingface.co/qvac/TranscribePsy2-0.6B) (a 25-language 0.6B model and a second-generation EU-sub), Indic-language transcription (Indic Conformer CTC), speaker diarization (Sortformer and Nemotron 3), and end-of-utterance detection (EOU) for duplex streaming.
 
 Provide audio input as `audioChunk`, either as a file path (string) or an in-memory audio buffer.
 
@@ -62,6 +62,16 @@ await loadModel({
 });
 
 await loadModel({
+  modelSrc: PARAKEET_TRANSCRIBEPSY2_250M_Q8_0,  // TranscribePsy 2, nl/en/fr/de/it/pl/pt/es, ~305MB
+  modelType: "parakeet-transcription",
+});
+
+await loadModel({
+  modelSrc: PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0,  // TranscribePsy 2, 25 European languages, ~516MB
+  modelType: "parakeet-transcription",
+});
+
+await loadModel({
   modelSrc: PARAKEET_SORTFORMER_4SPK_V2_1_Q8_0,  // 4-speaker diarization
   modelType: "parakeet-transcription",
 });
@@ -88,9 +98,21 @@ TranscribePsy EU-sub publishes a separate Core ML distribution. `PARAKEET_TRANSC
 
 On macOS and iOS the same constant also runs on Core ML: the SDK downloads the model's own Core ML bundles from the registry and stages them beside the GGUF. The registry publishes a shared-weight encoder, which runs the English trunk, the adapter route and the gate, and a decoder bundle that batches long offline inputs. The shared encoder needs macOS 15 or iOS 18 or later; on older systems the SDK stages only the decoder and the encoder runs on ggml. If the registry later adds the three fixed encoders and the FP32 `-flexible` programs for streaming, the SDK stages those too, the fixed encoders only where the shared one cannot load. Without the bundles the model runs on ggml, and `stats.encoderUsedCoreml` reports which path a run took. The EU-sub bundles do not contain the adapters or the gate, and the engine rejects them for this model. A local GGUF needs no SDK option: put the bundles beside it under the model's file name (`transcribepsy-250m-eu-encoder.mlmodelc` and so on) and the engine finds them.
 
+**TranscribePsy 2.** The second generation comes in two sizes, both loaded as TDT models with no language to set. TranscribePsy2-250M-EU-sub covers the same eight languages as EU-sub at the same 254M parameters; its model card reports 27% fewer errors in English and 25% fewer on the multilingual track than the first EU-sub. TranscribePsy2-0.6B covers the 25 languages of Parakeet TDT 0.6B v3, with 19% fewer errors in English and 17% fewer on the multilingual track than that model. The constants are `PARAKEET_TRANSCRIBEPSY2_250M_{Q8_0,Q5_0,Q4_0}` and `PARAKEET_TRANSCRIBEPSY2_0_6B_{F16,Q8_0,Q5_0,Q4_0}`; the Q5_0 and Q4_0 files are mixed-precision builds that keep the most sensitive tensors at higher precision, and the 0.6B Q5_0 (492 MiB) stays within 0.1 points of the reference word error rate. Every constant runs on ggml on every platform. On macOS and iOS the SDK also downloads the model's encoder and decoder Core ML bundles from the registry and stages them beside the GGUF, one pair for every quantization, so both stages run on the Apple Neural Engine; `stats.encoderUsedCoreml` and `stats.decoderUsedCoreml` report what a run used, and without the bundles the model runs on ggml.
+
+**Clean Mode.** `cleanMode: true` in `modelConfig` asks TranscribePsy 2 for edited transcripts without fillers, repeated words and false starts. It needs a GGUF that carries the Clean Mode adapter, converted from the 0.6B NeMo checkpoint with the engine's converter; the registry's TranscribePsy 2 GGUFs transcribe verbatim, and loading them with `cleanMode: true` fails. Clean Mode is part of the load, so changing it reloads the model, and with `speakerAttribution` it applies to the transcription model only:
+
+```ts
+await loadModel({
+  modelSrc: "/models/transcribepsy2-0.6b-cleanmode.q8_0.gguf",
+  modelType: "parakeet-transcription",
+  modelConfig: { cleanMode: true },
+});
+```
+
 **Backend selection.** `modelConfig.backend` selects the native backend explicitly: `auto` (the default), `cpu`, `cuda`, `vulkan`, `opencl`, `metal`, or an exact ggml device name such as `CUDA0` or `MTL0`. An explicit selection overrides `useGpu`, and the load fails if that backend is unavailable instead of falling back to the CPU. The same selector reaches `assessModelFit`, where it also overrides the GPU gate. Core ML sidecars keep their own routing; a ggml selector does not move them.
 
-**Long recordings.** Parakeet encodes a long `transcribe()` input in overlapping windows, so memory stays flat however long the recording is and cancellation lands between windows. The defaults need nothing from you: TranscribePsy uses the 60 s windows with 25 % overlap it recommends, the other models the engine's automatic windows. To trade speed for a smaller footprint, for example on a phone with little memory, set `longFormWindowFrames` and `longFormContextFrames` in `modelConfig` (encoder frames of 80 ms: 375 is a 30 s window, and 47 frames of context on each side keeps the 25 % overlap); a negative window encodes the whole input in one pass.
+**Long recordings.** Parakeet encodes a long `transcribe()` input in overlapping windows, so memory stays flat however long the recording is and cancellation lands between windows. The defaults need nothing from you: TranscribePsy and TranscribePsy 2 use the 60 s windows with 25 % overlap they recommend, the other models the engine's automatic windows. To trade speed for a smaller footprint, for example on a phone with little memory, set `longFormWindowFrames` and `longFormContextFrames` in `modelConfig` (encoder frames of 80 ms: 375 is a 30 s window, and 47 frames of context on each side keeps the 25 % overlap); a negative window encodes the whole input in one pass.
 
 For model artifacts available as constants, see [SDK — Models](/sdk#models).
 
@@ -493,7 +515,7 @@ The following macOS script loads a regenerated Unified GGUF from disk, downloads
 
 ### TranscribePsy
 
-The following script transcribes a file with TranscribePsy. By default it loads the ggml GGUF; on macOS, `--coreml` loads the Core ML distribution and reports whether the encoder ran on the Neural Engine, and `--window-sec` sets an explicit long-form window. Pass the path of the audio file as the first argument:
+The following script transcribes a file with TranscribePsy. By default it loads the ggml GGUF; on macOS, `--coreml` loads the Core ML distribution and reports whether the encoder ran on the Neural Engine, `--psy2` and `--psy2-0.6b` load TranscribePsy 2, and `--window-sec` sets an explicit long-form window. Pass the path of the audio file as the first argument:
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

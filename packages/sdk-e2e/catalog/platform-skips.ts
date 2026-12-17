@@ -364,6 +364,23 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^parakeet-transcribepsy2-coreml-/,
+    skip: {
+      reason:
+        'TranscribePsy 2 runs on Core ML only where its Neural Engine bundles can be staged: macOS and iOS',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron-linux',
+        'electron-windows',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
     match: /^parakeet-transcribepsy-eu-coreml-/,
     skip: {
       reason:
