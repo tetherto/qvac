@@ -4,12 +4,9 @@
 
 ### Added
 
-- Package the Bergamot and IndicTrans static archives with each Fabric host and expose
-  their CMake targets through the Fabric SDK ([#6213](https://github.com/tetherto/qvac/pull/6213)).
-
-### Fixed
-
-- Keep private Abseil, protobuf, and SentencePiece headers out of the SDK.
+- Package the Bergamot and IndicTrans static archives with each Fabric host and
+  expose their CMake targets through the Fabric SDK without shipping their
+  private dependency headers ([#6318](https://github.com/tetherto/qvac/pull/6318)).
 
 ## [0.40.0] - 2026-12-17
 

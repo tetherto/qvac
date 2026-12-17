@@ -35,8 +35,20 @@ build against the forked llama.cpp + ggml runtime:
   `.archive` on Unix so the prebuild stripping step preserves these development
   assets, and `.lib` on Windows. The
   `qvac_fabric_import_translation_engines()` helper imports them from the
-  same platform package that supplies GGML. See
-  [translation-nmtcpp](../translation-nmtcpp) for the addon integration.
+  same platform package that supplies GGML. IndicTrans consumers supply
+  SentencePiece at build time. The SDK header `nmt.hpp` includes
+  `sentencepiece_processor.h`, and the IndicTrans archive links against
+  SentencePiece. Link the consumer target to both `qvac-fabric::indictrans`
+  and a SentencePiece target that supplies the library and headers, such as
+  `sentencepiece::sentencepiece` or the target from a vendored build. Match
+  the SentencePiece, protobuf, and Abseil builds to the port versions in
+  `translation-dependencies.json` beside the archives. The import helper
+  checks those versions against the consumer's `VCPKG_INSTALLED_PATH` when
+  available. Pass a vcpkg triplet directory as the optional third argument
+  to check a different install. Consumers using a vendored or system library
+  must verify the versions and build configuration of the libraries they
+  actually link. See [translation-nmtcpp](../translation-nmtcpp) for the addon
+  integration.
 
 ### Platform packages
 
