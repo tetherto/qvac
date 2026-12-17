@@ -20,7 +20,7 @@ import {
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { downloadModelFromHttp } from '@/handlers/load-model/http'
+import { downloadModelFromHttp, isStorageFullError } from '@/handlers/load-model/http'
 import { downloadModelFromHyperdrive } from '@/handlers/load-model/hyperdrive'
 import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
 import { getExplicitRegistryMetadata } from '@/handlers/load-model/registry-metadata'
@@ -210,11 +210,13 @@ export async function resolveRegistryModel(params: {
     if (params.hasFallback) {
       return params.resolveFallback()
     }
-    const isCorrectnessError =
+    // A full disk is not a network problem, so it gets no "pass a fallbackSrc" advice.
+    const isLocalError =
       error instanceof ChecksumValidationFailedError ||
       error instanceof ModelNotFoundError ||
-      error instanceof ModelFileNotFoundError
-    if (params.isKnownModel && !isCorrectnessError) {
+      error instanceof ModelFileNotFoundError ||
+      isStorageFullError(error)
+    if (params.isKnownModel && !isLocalError) {
       throw params.buildUnreachableError(error)
     }
     throw error

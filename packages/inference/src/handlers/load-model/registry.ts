@@ -46,7 +46,7 @@ import {
   RegistryDownloadFailedError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
-import { REGISTRY_ERROR_CODES } from '@/schemas/errors'
+import { isStorageFullError } from '@/handlers/load-model/http'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import {
   resolveRegistryDownloadMetadata,
@@ -485,14 +485,7 @@ export async function downloadModelFromRegistry(
             throw new DownloadCancelledError()
           }
           // The GGUF would fail on the same full disk.
-          const code = (error as { code?: unknown } | null)?.code
-          if (
-            code === REGISTRY_ERROR_CODES.STORAGE_FULL ||
-            code === 'ENOSPC' ||
-            code === 'EDQUOT'
-          ) {
-            throw error
-          }
+          if (isStorageFullError(error)) throw error
           logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
             registryPath,
             error

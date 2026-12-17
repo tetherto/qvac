@@ -26,6 +26,7 @@ import {
   verifyHttpModelFile
 } from '@/handlers/load-model/http-verify'
 import { getConfig } from '@/runtime/state'
+import { REGISTRY_ERROR_CODES } from '@/schemas/errors'
 import { getLifecycleState, onResume } from '@/runtime/runtime-lifecycle'
 import {
   createHttpDownloadKey,
@@ -543,7 +544,16 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // A browser reports full storage as a QuotaExceededError DOMException; a
 // native file write fails with an ENOSPC or EDQUOT code.
 const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
-const TERMINAL_STORAGE_CODES = new Set(['ENOSPC', 'EDQUOT'])
+const TERMINAL_STORAGE_CODES = new Set<unknown>([
+  'ENOSPC',
+  'EDQUOT',
+  REGISTRY_ERROR_CODES.STORAGE_FULL
+])
+
+export function isStorageFullError(error: unknown): boolean {
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return true
+  return TERMINAL_STORAGE_CODES.has((error as { code?: unknown } | null)?.code)
+}
 
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
@@ -570,9 +580,7 @@ export function isResumableTransferError(error: unknown): boolean {
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
   // Full storage stays full; a retry would only download again.
-  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
-  const code = (error as { code?: unknown } | null)?.code
-  if (typeof code === 'string' && TERMINAL_STORAGE_CODES.has(code)) return false
+  if (isStorageFullError(error)) return false
   return error instanceof Error
 }
 

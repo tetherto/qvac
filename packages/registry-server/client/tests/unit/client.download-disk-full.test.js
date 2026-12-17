@@ -15,6 +15,13 @@ const STORED_BLOCKS = 4
 // failing on the storage error.
 const TIMEOUT_MS = 5000
 
+function exists(file) {
+  return fs.promises.stat(file).then(
+    () => true,
+    () => false
+  )
+}
+
 function enospc() {
   const err = new Error('While appending to file: reader/db/000004.log: No space left on device')
   err.code = 'ENOSPC'
@@ -109,6 +116,7 @@ test('a full disk fails the download with STORAGE_FULL instead of retrying a tim
   t.is(error?.cause?.cause?.code, 'ENOSPC', 'keeps the storage error as the cause')
   t.is(retries.length, 0, 'does not retry')
   t.ok(elapsed < TIMEOUT_MS, `fails before the request timeout (${elapsed} ms)`)
+  t.absent(await exists(path.join(root, 'model.bin')), 'removes the partial output file')
 })
 
 test('a full disk while writing the output file also rejects with STORAGE_FULL', async (t) => {
@@ -130,6 +138,7 @@ test('a full disk while writing the output file also rejects with STORAGE_FULL',
     /Not enough disk space/,
     'rejects with STORAGE_FULL'
   )
+  t.absent(await exists(outputFile), 'removes the partial output file')
 })
 
 test('a full disk destroys a streamed download with STORAGE_FULL', async (t) => {
@@ -143,6 +152,21 @@ test('a full disk destroys a streamed download with STORAGE_FULL', async (t) => 
   })
 
   t.is(error?.code, ERR_CODES.STORAGE_FULL, 'the stream errors with STORAGE_FULL')
+})
+
+test('a full disk fails an unread stream once the caller listens for errors', async (t) => {
+  const { binding, client, verificationErrors } = await setup(t, { fullAfterBlocks: STORED_BLOCKS })
+
+  const { artifact } = await client.downloadBlob(binding, { timeout: TIMEOUT_MS })
+  while (verificationErrors.length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+
+  t.is(artifact.stream.destroyed, false, 'the stream is not destroyed under the caller')
+  const start = Date.now()
+  const error = await new Promise((resolve) => artifact.stream.once('error', resolve))
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'the late listener gets STORAGE_FULL')
+  t.ok(Date.now() - start < TIMEOUT_MS, 'without waiting for the read timeout')
 })
 
 test('a full disk reported without an errno code still fails with STORAGE_FULL', async (t) => {
@@ -162,4 +186,122 @@ test('a full disk reported without an errno code still fails with STORAGE_FULL',
     'rejects with STORAGE_FULL'
   )
   t.is(retries.length, 0, 'does not retry')
+})
+
+// A client whose every attempt times out and whose reconnect waits on a suspended
+// swarm, as after the app backgrounds. `fullDisk()` reports a block that failed to store.
+function reconnectingDownload(outputFile, options = {}, { opensOutput = true } = {}) {
+  const listeners = new Set()
+  const core = {
+    discoveryKey: Buffer.alloc(32),
+    peers: [],
+    on(event, fn) {
+      if (event === 'verification-error') listeners.add(fn)
+    },
+    off(event, fn) {
+      if (event === 'verification-error') listeners.delete(fn)
+    },
+    findingPeers() {
+      return () => {}
+    },
+    update: () => Promise.resolve(),
+    download() {
+      return { destroy() {} }
+    }
+  }
+
+  const state = { joins: 0, attempts: 0, listeners }
+  const client = Object.create(QVACRegistryClient.prototype)
+  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
+  client.ready = () => Promise.resolve()
+  client.hyperswarm = {
+    suspended: true,
+    join() {
+      state.joins++
+    },
+    flush: () => Promise.resolve()
+  }
+  client._getBlobsCore = () => Promise.resolve({ core, blobs: {} })
+  client._releaseDownload = () => Promise.resolve()
+  client._streamBlobToFile = (blobs, core, pointer, filePath, attemptOptions, storage) => {
+    state.attempts++
+    if (opensOutput) storage.openedOutput = true
+    const err = new Error('Request timed out')
+    err.code = 'REQUEST_TIMEOUT'
+    return Promise.reject(err)
+  }
+
+  const binding = { coreKey: Buffer.alloc(32), blockOffset: 0, blockLength: 4, byteLength: 4096 }
+  state.download = client.downloadBlob(binding, { outputFile, maxRetries: 3, ...options }).then(
+    () => null,
+    (err) => err
+  )
+  state.fullDisk = () => {
+    for (const fn of listeners) fn(new Error('Batch was not applied', { cause: enospc() }))
+  }
+  state.settled = () =>
+    Promise.race([
+      state.download,
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 2000))
+    ])
+  return state
+}
+
+test('a full disk during the reconnect before a retry ends the download', async (t) => {
+  const state = reconnectingDownload(path.join(await tmp(t), 'model.bin'))
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const joinsBeforeFull = state.joins
+  state.fullDisk()
+
+  const error = await state.settled()
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL while reconnecting')
+  t.is(state.attempts, 1, 'no second attempt starts')
+
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  t.is(
+    state.joins,
+    joinsBeforeFull,
+    'the reconnect stops waiting for the swarm instead of joining later'
+  )
+  t.is(state.listeners.size, 0, 'stops watching the core')
+})
+
+test('a cancel during the reconnect stays a cancel when the disk also fills', async (t) => {
+  const signal = { aborted: false }
+  const state = reconnectingDownload(path.join(await tmp(t), 'model.bin'), { signal })
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  signal.aborted = true
+  state.fullDisk()
+
+  const error = await state.settled()
+  t.is(error?.message, 'Download cancelled', 'rejects as cancelled')
+  t.is(state.attempts, 1, 'no second attempt starts')
+})
+
+test('a full disk during the reconnect removes the partial output file', async (t) => {
+  const outputFile = path.join(await tmp(t), 'model.bin')
+  await fs.promises.writeFile(outputFile, Buffer.alloc(1024))
+  const state = reconnectingDownload(outputFile)
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  state.fullDisk()
+
+  const error = await state.settled()
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
+  t.absent(await exists(outputFile), 'removes the partial the timed-out attempt left')
+})
+
+test('a full disk keeps an output file no attempt opened', async (t) => {
+  const outputFile = path.join(await tmp(t), 'model.bin')
+  await fs.promises.writeFile(outputFile, Buffer.alloc(1024))
+  const state = reconnectingDownload(outputFile, {}, { opensOutput: false })
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  state.fullDisk()
+
+  const error = await state.settled()
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
+  t.ok(await exists(outputFile), "keeps the caller's file")
 })
