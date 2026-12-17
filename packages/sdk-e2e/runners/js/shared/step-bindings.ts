@@ -20,6 +20,7 @@ import {
   diffusion,
   downloadAsset,
   embed,
+  getSeedingStatus,
   finetune,
   getLoadedModelInfo,
   getModelInfo,
@@ -36,8 +37,10 @@ import {
   ocr,
   rerank,
   resume,
+  seedModel,
   setHuggingFaceToken,
   state,
+  stopSeeding,
   suspend,
   textToSpeech,
   transcribe,
@@ -181,6 +184,16 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
   downloadAsset: async (params) => ({ path: await downloadAsset(params) }),
   setHuggingFaceToken: (params: never) =>
     setHuggingFaceToken((params as unknown as { token: string | null }).token),
+  seedModel: (params) => seedModel(params),
+  stopSeeding: (params) => stopSeeding(params),
+  // `summary` is one line per seeded model, for a text assertion.
+  getSeedingStatus: async () => {
+    const status = await getSeedingStatus()
+    const summary = status.seeds
+      .map((seed) => `${seed.address.type} ${seed.address.name ?? ''} ${seed.state}`)
+      .join('\n')
+    return { ...status, summary }
+  },
   getSystemResources: (params) => getSystemResources(params),
   heartbeat: () => heartbeat(),
   suspend: async () => {

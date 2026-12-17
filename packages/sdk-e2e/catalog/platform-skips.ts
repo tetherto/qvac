@@ -211,6 +211,23 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^seeding-/,
+    skip: {
+      reason:
+        'Seeding runs on desktop and server runtimes only, and these are defined only as steps, which the JS mobile consumer does not run',
+      platforms: ['mobile-ios', 'mobile-android']
+    }
+  },
+  {
+    match: /^seeding-/,
+    skip: {
+      reason:
+        'The JS clients bind the seeding calls; the Python, Kotlin and Swift runners have no step bindings for them yet',
+      platforms: ['desktop-python', 'desktop-kotlin', 'kotlin-android', 'swift-macos', 'swift-ios']
+    },
+    client: true
+  },
+  {
     match: /^checksum-/,
     skip: {
       reason:

@@ -565,7 +565,6 @@ final class Calls: @unchecked Sendable {
             "assetSrc": source.object != nil ? source["src"] : source,
             "sha256Checksum": source["sha256Checksum"].string.flatMap { $0.isEmpty ? nil : Value($0) } ?? .null,
             "withProgress": false,
-            "seed": params["seed"].or(false),
             "requestId": params["requestId"].or(.string(Wire.requestId())),
             "requireHttpChecksum": params["requireHttpChecksum"],
             "requireSecureTransport": params["requireSecureTransport"],

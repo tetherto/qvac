@@ -55,6 +55,7 @@ import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { workerCrashTests } from './worker-crash-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
 import { checksumTests } from './checksum-tests.js'
+import { seedingTests } from './seeding-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
 import { sharedRuntimeTests } from './shared-runtime-tests.js'
@@ -705,6 +706,9 @@ const catalog: TestDefinition[] = [
 
   // A model descriptor's sha256Checksum is enforced or refused
   ...checksumTests,
+
+  // Seeding at a dedicated address, and the removed seed option
+  ...seedingTests,
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,

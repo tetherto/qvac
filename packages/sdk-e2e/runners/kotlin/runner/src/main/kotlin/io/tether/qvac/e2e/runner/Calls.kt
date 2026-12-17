@@ -501,7 +501,6 @@ class Calls(
                 put("sha256Checksum", it)
             }
             put("withProgress", false)
-            put("seed", params["seed"] ?: false)
             put("requestId", params["requestId"] ?: Wire.requestId())
             params["requireHttpChecksum"]?.let { put("requireHttpChecksum", it) }
             params["requireSecureTransport"]?.let { put("requireSecureTransport", it) }

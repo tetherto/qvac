@@ -107,7 +107,7 @@ public final class Runner: @unchecked Sendable {
         while true {
             do {
                 let response = try await wire.send([
-                    "type": "downloadAsset", "assetSrc": .string(constant.src), "withProgress": false, "seed": false,
+                    "type": "downloadAsset", "assetSrc": .string(constant.src), "withProgress": false,
                     "requestId": .string(Wire.requestId()),
                 ])
                 try Wire.requireSuccess(response, "DOWNLOAD_ASSET_FAILED")
