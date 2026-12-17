@@ -277,6 +277,25 @@ test('replacedBy matches the registry source and decoded path', () => {
   assert.deepEqual(replacements, names)
 })
 
+test('a replacement deprecated in turn still names its retained constant', () => {
+  const replacementName = 'SD_1B_Q8_0'
+  const replacement = { ...activeQ8(), deprecated: true }
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedQ4(), replacement],
+    [],
+    [
+      { name: PUBLISHED_NAME, registryPath: OLD_PATH },
+      { name: replacementName, registryPath: NEW_PATH }
+    ]
+  )
+
+  assert.equal(
+    kept.find((m) => m.registryPath === OLD_PATH)!.deprecation?.replacement,
+    replacementName
+  )
+})
+
 test('replacedBy does not match a row whose path is only a suffix of it', () => {
   const suffix = makeModel({ registryPath: NEW_PATH, tags: ['origin'] })
   const mirrored = makeModel({ registryPath: `mirror/${NEW_PATH}`, tags: ['mirror'] })

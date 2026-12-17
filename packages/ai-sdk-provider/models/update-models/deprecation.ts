@@ -56,17 +56,17 @@ function withDeprecationNotices(
   retained: ProcessedModel[],
   activeCatalog: ProcessedModel[]
 ): ProcessedModel[] {
-  const activeExports = nameCatalogModels([...activeCatalog, ...retained]).filter(
-    (m) => !m.isCompanionOnly && !m.deprecated
+  const exported = nameCatalogModels([...activeCatalog, ...retained]).filter(
+    (m) => !m.isCompanionOnly
   )
-  return retained.map((m) => ({ ...m, deprecation: deprecationNotice(m, activeExports) }))
+  return retained.map((m) => ({ ...m, deprecation: deprecationNotice(m, exported) }))
 }
 
 function deprecationNotice(
   model: ProcessedModel,
-  activeExports: readonly NamedModel[]
+  exported: readonly NamedModel[]
 ): DeprecationNotice {
-  const replacement = findReplacement(model.replacedBy, activeExports)
+  const replacement = findReplacement(model.replacedBy, exported)
   return {
     ...(replacement ? { replacement: replacement.name } : {}),
     ...(model.deprecationReason ? { reason: model.deprecationReason } : {})
@@ -75,11 +75,11 @@ function deprecationNotice(
 
 function findReplacement(
   replacedBy: string | undefined,
-  activeExports: readonly NamedModel[]
+  exported: readonly NamedModel[]
 ): NamedModel | undefined {
   const location = replacedBy ? registryLocationOf(replacedBy) : undefined
   if (!location) return undefined
-  return activeExports.find(
+  return exported.find(
     (m) => m.registrySource === location.source && m.registryPath === location.path
   )
 }
