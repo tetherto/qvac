@@ -14,7 +14,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `b98f75b015a614440890dd7914e5e61c719d73b0` and archive SHA512.
+commit `eace191e1b246a2e3df19e8e0328dd4e66c3deac` and archive SHA512.
 The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
@@ -235,8 +235,11 @@ Fabric `b98f75b01` closes the gaps the SDK and browser comparisons found:
 - `reasoning_effort` refusals run on the native route too, with the published
   messages.
 - Context overflow is its own status (native) and category (browser). Both
-  bindings report the published `[TextLlm] context overflow at batch prefill
-  step: ...` message, which the SDK uses to raise `CONTEXT_OVERFLOW`.
+  bindings report the published guard message, which the SDK uses to raise
+  `CONTEXT_OVERFLOW` with its sizes. Text models get the `[TextLlm]` batch
+  guard's wording. Media models get the `[MtmdLlm]` single-sequence wording at
+  `parallel` 1 and the scheduler's otherwise, with positions and KV cells;
+  Fabric `eace191e1` reports both counts.
 - A keyless request without cross-key sharing, the SDK default, leaves its
   prompt out of the repeat-penalty history, as the published engine does.
   `repeatPenalty` output matches published again.
@@ -253,6 +256,12 @@ cases; the same build with the rotation off fails the latter. In the browser,
 probe matrix passes apart from the known legacy wasm32 MTP assertion. Batch
 shapes now differ from both earlier builds, so one browser busy-save output
 differs in tokenization from the published engine, with equal token counts.
+
+With the `eace191e1` overflow detail, text and media prompts at `parallel` 1
+and 2 got the same overflow messages as the published addon on CUDA and CPU,
+for both a prompt alone and a cached conversation plus prompt. The image and
+Qwen3.5 cache stress suites reported the same messages too. The CPU suites and
+fixtures pass on that build.
 
 ## Android phone validation
 
