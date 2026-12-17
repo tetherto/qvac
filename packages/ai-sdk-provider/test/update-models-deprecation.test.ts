@@ -189,6 +189,32 @@ test('a new revision takes over its name while its deprecated sibling stays', ()
   )
 })
 
+test('a new revision that gains a tag leaves the old constant in place', () => {
+  const lone = variant('inst')
+  const loneName = nameCatalogModels([lone])[0]!.name
+  const deprecatedInst = variant('inst', { deprecated: true })
+  const newInst = variant('inst', { registryPath: 'org/sd/resolve/rev2/sd-inst-Q4_0.gguf' })
+  const base = variant('base')
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedInst, newInst, base],
+    [newInst, base],
+    [{ name: loneName, registryPath: deprecatedInst.registryPath }]
+  )
+  const named = nameCatalogModels([newInst, base, ...kept])
+  const [newInstName, baseName] = nameCatalogModels([newInst, base]).map((m) => m.name)
+
+  assert.deepEqual(
+    named.map((m) => [m.name, m.registryPath]),
+    [
+      [newInstName, newInst.registryPath],
+      [baseName, base.registryPath],
+      [loneName, deprecatedInst.registryPath]
+    ],
+    'the published name stays on the deprecated file'
+  )
+})
+
 test('each revision of a deprecated sharded model groups its own shards', () => {
   const rows = [
     deprecatedShard('rev1', 1),

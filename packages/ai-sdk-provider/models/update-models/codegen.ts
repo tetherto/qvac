@@ -69,6 +69,20 @@ export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & {
   return models.map((m) => ({ ...m, name: named.get(m)!.name }))
 }
 
+export function nameActiveExports(
+  activeCatalog: ProcessedModel[],
+  retained: readonly ProcessedModel[]
+): Map<ProcessedModel, string> {
+  const named = new Map<ProcessedModel, NamedEntry>()
+  nameTier(
+    activeCatalog.filter((m) => !m.isCompanionOnly),
+    new Set(),
+    named,
+    retained
+  )
+  return new Map([...named].map(([model, entry]) => [model, entry.name]))
+}
+
 function isRetainedDeprecated(model: ProcessedModel): boolean {
   return model.deprecation !== undefined && model.name !== undefined
 }
@@ -106,7 +120,7 @@ function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } 
   })
 }
 
-export function shareCatalogName(a: ProcessedModel, b: ProcessedModel): boolean {
+function shareCatalogName(a: ProcessedModel, b: ProcessedModel): boolean {
   const { name } = baseNameOf(a)
   return (
     a.modelId === b.modelId &&
@@ -126,6 +140,16 @@ function groupSharers(
   return sharersByName
 }
 
+function sharersThatTagApart(
+  model: ProcessedModel,
+  sharers: readonly ProcessedModel[],
+  unnamedSharers: readonly ProcessedModel[]
+): ProcessedModel[] {
+  return sharers.filter(
+    (other) => !unnamedSharers.includes(other) || !shareCatalogName(model, other)
+  )
+}
+
 function nameTier(
   tier: ProcessedModel[],
   taken: ReadonlySet<string>,
@@ -137,7 +161,7 @@ function nameTier(
   const sharersByName = groupSharers([...bases, ...sharerBases])
 
   for (const { model, name, fromPath } of bases) {
-    const sharers = sharersByName.get(name)!
+    const sharers = sharersThatTagApart(model, sharersByName.get(name)!, unnamedSharers)
     if (fromPath || (sharers.length === 1 && !taken.has(name))) {
       named.set(model, { name, fromPath })
       continue

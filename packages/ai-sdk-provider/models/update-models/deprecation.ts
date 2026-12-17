@@ -1,5 +1,5 @@
 import fs from 'fs'
-import { deprecationDoc, nameCatalogModels, shareCatalogName } from './codegen.ts'
+import { deprecationDoc, nameActiveExports, nameCatalogModels } from './codegen.ts'
 import { groupCompanionSets } from './companions.ts'
 import { groupShardedModels } from './shards.ts'
 import type { CurrentModel, DeprecationNotice, ProcessedModel } from './types.ts'
@@ -15,18 +15,31 @@ export function keepPublishedDeprecated(
   published: readonly CurrentModel[]
 ): ProcessedModel[] {
   const publishedNameByPath = new Map(published.map((m) => [m.registryPath, m.name]))
-  const activeExports = activeCatalog.filter((m) => !m.isCompanionOnly)
   const grouped = groupCompanionSets(groupShardedModels(registryRows))
-  const retained = grouped
+  const candidates = grouped
     .filter((m) => m.deprecated && !m.isCompanionOnly)
     .flatMap((m) => withPublishedName(m, publishedNameByPath))
-    .filter((m) => !isTakenOver(m, activeExports))
+  const retained = withoutTakenOver(candidates, activeCatalog)
   const noticed = withDeprecationNotices(retained, activeCatalog)
   return [...noticed, ...deprecatedCompanionsOf(noticed, grouped, activeCatalog)]
 }
 
-function isTakenOver(model: ProcessedModel, activeExports: readonly ProcessedModel[]): boolean {
-  return activeExports.some((m) => shareCatalogName(m, model))
+function withoutTakenOver(
+  candidates: ProcessedModel[],
+  activeCatalog: ProcessedModel[]
+): ProcessedModel[] {
+  const activeNames = nameActiveExports(activeCatalog, candidates)
+  const kept = candidates.filter((m) => !isTakenOver(m, activeNames))
+  return kept.length === candidates.length ? kept : withoutTakenOver(kept, activeCatalog)
+}
+
+function isTakenOver(
+  model: ProcessedModel,
+  activeNames: ReadonlyMap<ProcessedModel, string>
+): boolean {
+  return [...activeNames].some(
+    ([active, name]) => active.modelId === model.modelId && name === model.name
+  )
 }
 
 function withPublishedName(
