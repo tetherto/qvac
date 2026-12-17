@@ -46,7 +46,7 @@ native addon's copy has no prebuilds, so the train never links one (see
 ## Making a release
 
 1. Bring every range between train packages up to the current workspace
-   version (for example the plugins' `@qvac/cli` and `@qvac/ai-sdk-provider`).
+   version (for example the plugins' `@qvac/sdk-tools` and `@qvac/ai-sdk-provider`).
    nx only rewrites a range it can see as a workspace link.
 2. Regenerate each package's NOTICE. The generator runs `npm install` in the
    package directory, which fails once the version pass has moved a train

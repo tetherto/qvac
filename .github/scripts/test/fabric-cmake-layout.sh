@@ -112,7 +112,7 @@ expect_fatal() {
   # CMake wraps long error text; compare with whitespace runs collapsed.
   out="$(printf '%s' "$out" | tr -s '[:space:]' ' ')"
   for text in "$@"; do
-    if ! printf '%s' "$out" | grep -qF -- "$text"; then
+    if ! grep -qF -- "$text" <<<"$out"; then
       echo "::error::$name: configure error lacks '$text'"; printf '%s\n' "$out"; failures=$((failures + 1)); return
     fi
   done

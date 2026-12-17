@@ -615,11 +615,10 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
   }
 
   let variant = ''
-  if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
-    // Later generations (`transcribepsy2-250m-eu-sub-q8_0.gguf`) keep their
-    // number, or they would take the first generation's names.
-    const generation = `${lower} ${lowerPath}`.match(/transcribepsy(\d+)/)?.[1] ?? ''
-    variant = `TRANSCRIBEPSY${generation}`
+  if (lower.includes('transcribepsy2') || lowerPath.includes('transcribepsy2')) {
+    variant = 'TRANSCRIBEPSY2'
+  } else if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
+    variant = 'TRANSCRIBEPSY'
   } else if (lower.includes('mosaic')) {
     variant = 'MOSAIC'
   } else if (lower.includes('sortformer') || lower.includes('diar_streaming')) {
@@ -652,7 +651,7 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
     // the full model carries the region; without it both would collide into a
     // positional `_1` suffix.
     const regionHint =
-      variant.startsWith('TRANSCRIBEPSY') &&
+      variant === 'TRANSCRIBEPSY' &&
       /[-_]eu(?=[-_.])/.test(lower) &&
       !/[-_]eu-sub(?=[-_.])/.test(lower)
         ? 'EU'

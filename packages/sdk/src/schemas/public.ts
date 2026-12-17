@@ -12,6 +12,8 @@ export {
   type ImageEmbeddingConfig as GgmlImageEmbeddingConfig,
   stereoDepthConfigSchema as ggmlStereoDepthConfigSchema,
   type StereoDepthConfig as GgmlStereoDepthConfig,
+  instanceSegmentationConfigSchema as ggmlInstanceSegmentationConfigSchema,
+  type InstanceSegmentationConfig as GgmlInstanceSegmentationConfig,
   objectPoseConfigSchema as ggmlObjectPoseConfigSchema,
   type ObjectPoseConfig as GgmlObjectPoseConfig,
   modelSrcInputSchema as modelSourceSchema,

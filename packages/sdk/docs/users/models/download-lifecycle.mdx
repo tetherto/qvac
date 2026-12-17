@@ -93,7 +93,7 @@ await loadModel({
 ```
 
 <Callout type="warn">
-These flags govern **downloads**. A model already in the cache is served after a freshness check without re-verification, so tightening `requireHttpChecksum` does not retroactively verify a cache entry that was fetched before the flag was set (or before this feature shipped). Clear the cache when you tighten the setting if you need the on-disk copy re-verified.
+These flags govern **downloads**. A model already in the cache is served after a freshness check without re-verification, unless the call [pins its SHA-256](#pin-a-model-by-its-sha-256), so tightening `requireHttpChecksum` does not retroactively verify a cache entry that was fetched before the flag was set (or before this feature shipped). Clear the cache when you tighten the setting if you need the on-disk copy re-verified.
 </Callout>
 
 ### Pin a model by its SHA-256

@@ -16,6 +16,18 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Added
 
+- The opt-in conversation build takes host tools: a live session publishes
+  `tool_call` events and `respondLiveConversationTool()` returns each result
+  to the model. It also takes AmphionLive barge-in models, interruption
+  thresholds, a system prompt, recognition and synthesis languages, a voice,
+  and language-model sampling and limits. The binding applies Fabric's limits
+  to all of them before any model loads: at most 16 tools with 32 KiB of
+  definitions, `llmTopP` above 0, `llmTopK` from 1, `llmRepeatPenalty` from 1
+  to 2, `llmMaxTokens` below `llmContextTokens`, `playbackBargeInMs` up to
+  5000, `interruptionSpeechMs` from 1, and thresholds strictly between 0 and 1.
+  A tool call that an interruption or stop ends before the host polls it is
+  not delivered, and a reply to it is refused.
+
 - TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
   `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
   long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
