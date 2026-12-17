@@ -1,8 +1,6 @@
 import test from 'brittle'
-import { ModelNotFoundError } from '@/errors'
 import { handleGetModelInfo } from '@/handlers/get-model-info'
 import * as registry from '@/models/registry'
-import { createErrorResponse } from '@/schemas/error'
 
 const { getModelByName } = registry
 type ModelConstant = registry.ModelConstant
@@ -86,20 +84,6 @@ test('formerly numbered model names stay aliases of the file they loaded', (t) =
     t.is(legacy?.name, legacyName, `${legacyName}: keeps its published export name`)
     t.is(legacy?.src, canonical?.src, `${legacyName}: loads the same file as ${canonicalName}`)
     t.is(getModelByName(legacyName), legacy, `${legacyName}: remains available by name`)
-  }
-})
-
-test('getModelInfo keeps the missing catalog name separate from the lookup hint', async (t) => {
-  const name = 'UNKNOWN_CATALOG_MODEL'
-  try {
-    await handleGetModelInfo({ type: 'getModelInfo', name })
-    t.fail('Expected a catalog miss')
-  } catch (error) {
-    if (!(error instanceof ModelNotFoundError)) throw error
-    t.is(error.modelId, name)
-    const response = createErrorResponse(error)
-    t.is(response.typedFields?.modelId, name)
-    t.ok(response.message.includes('catalog'))
   }
 })
 

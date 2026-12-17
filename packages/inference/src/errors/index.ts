@@ -6,15 +6,8 @@ import { createErrorOptions } from '@/errors/options'
 // ============== Response / request validation ==============
 
 export class InvalidResponseError extends QvacErrorBase {
-  readonly expected: string
-
   constructor(expected: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.INVALID_RESPONSE_TYPE, [expected], cause))
-    this.expected = expected
-  }
-
-  toErrorResponseFields(): Record<string, unknown> {
-    return { expected: this.expected }
   }
 }
 
@@ -123,25 +116,8 @@ export class ModelAlreadyRegisteredError extends QvacErrorBase {
 }
 
 export class ModelNotFoundError extends QvacErrorBase {
-  readonly modelId: string
-  readonly details: string | undefined
-
-  constructor(model: string | { modelId: string; details: string }, cause?: unknown) {
-    const { modelId, details } =
-      typeof model === 'string' ? { modelId: model, details: undefined } : model
-    super(
-      createErrorOptions(
-        ERROR_CODES.MODEL_NOT_FOUND,
-        details ? [modelId, details] : [modelId],
-        cause
-      )
-    )
-    this.modelId = modelId
-    this.details = details
-  }
-
-  toErrorResponseFields(): Record<string, unknown> {
-    return { modelId: this.modelId, ...(this.details !== undefined && { details: this.details }) }
+  constructor(modelId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.MODEL_NOT_FOUND, [modelId], cause))
   }
 }
 
@@ -661,11 +637,6 @@ export class ModelOperationNotSupportedError extends QvacErrorBase {
     this.operation = operation
     this.supportedOperations = supportedOperations
     this.suggestedModelTypes = suggestedModelTypes
-  }
-
-  toErrorResponseFields(): Record<string, unknown> {
-    const { modelId, modelType, operation, supportedOperations, suggestedModelTypes } = this
-    return { modelId, modelType, operation, supportedOperations, suggestedModelTypes }
   }
 }
 

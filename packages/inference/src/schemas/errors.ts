@@ -244,8 +244,7 @@ const errorDefinitions: ErrorCodesMap = {
   },
   [ERROR_CODES.MODEL_NOT_FOUND]: {
     name: 'MODEL_NOT_FOUND',
-    message: (modelId: string, details?: string) =>
-      `Model with ID "${modelId}" not found${details ? `. ${details}` : ''}`
+    message: (modelId: string) => `Model with ID "${modelId}" not found`
   },
   [ERROR_CODES.MODEL_NOT_LOADED]: {
     name: 'MODEL_NOT_LOADED',

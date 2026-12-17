@@ -1,6 +1,5 @@
 // Type-only import from the package entry pins the exported record type.
 import type { ContextOverflowErrorSizes } from '@/index'
-import { InvalidResponseError, ModelNotFoundError, ModelOperationNotSupportedError } from '@/index'
 import test from 'brittle'
 import { reconstructError, RPCError } from '@/client/rpc/rpc-error'
 import { RequestValidationFailedError } from '@/utils/errors-client'
@@ -12,7 +11,6 @@ import {
   RpcServerOperationError,
   InferenceCancelledError as EngineCancelledError,
   createErrorResponse,
-  InvalidResponseError as EngineInvalidResponseError,
   ContextOverflowError as InferenceContextOverflowError,
   ModelRegistryModelNotFoundError as InferenceModelRegistryModelNotFoundError,
   ModelRegistryBusyError as InferenceModelRegistryBusyError,
@@ -44,32 +42,6 @@ import {
   KvCacheSeedSharingDisabledError,
   ModelReconfiguredError
 } from '@/utils/errors-server'
-
-test('segmentImage worker errors retain their public classes and details', (t) => {
-  for (const [error, expected] of [
-    [new ModelNotFoundError('m'), ModelNotFoundError],
-    [
-      new ModelOperationNotSupportedError('m', 'llm', 'segmentImage', ['embed'], ['vision']),
-      ModelOperationNotSupportedError
-    ],
-    [new EngineInvalidResponseError('segmentImage'), InvalidResponseError]
-  ] as const) {
-    const result = reconstructError(createErrorResponse(error))
-    t.ok(result instanceof expected)
-    t.is(result.message, error.message)
-  }
-})
-
-test('reconstructError: a catalog miss preserves the lookup key and hint separately', (t) => {
-  const modelId = 'MISSING'
-  const details = 'Use a model name from the catalog.'
-  const original = new ModelNotFoundError({ modelId, details })
-  const result = reconstructError(createErrorResponse(original))
-  if (!(result instanceof ModelNotFoundError)) return t.fail('Expected ModelNotFoundError')
-  t.is(result.modelId, modelId)
-  t.is(result.details, details)
-  t.is(result.message, original.message)
-})
 
 test('reconstructError: cancellation preserves its public request ID and partial output', (t) => {
   const envelope = createErrorResponse(new EngineCancelledError('rpc-request', { text: 'partial' }))

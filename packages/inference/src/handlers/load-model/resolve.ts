@@ -117,10 +117,11 @@ async function resolveLocalOrCachedFile(modelIdOrPath: string) {
 
       return modelIdOrPath
     } catch {
-      throw new ModelNotFoundError({
-        modelId: modelIdOrPath,
-        details: `Available models: ${models.map((m) => m.modelId).join(', ')}`
-      })
+      // Invalid model ID - provide helpful error
+      const availableModels = models.map((m) => m.modelId)
+      throw new ModelNotFoundError(
+        `${modelIdOrPath}". Available models: ${availableModels.join(', ')}`
+      )
     }
   }
 }

@@ -311,13 +311,14 @@ export async function downloadCoremlBundleFromRegistry(
   const catalogSet = findCatalogCoremlBundleSet(bundle)
   const set = catalogSet ?? (await readCachedCoremlBundleSet(bundle)) ?? (await findInRegistry())
   if (!set) {
-    const folder = bundle.kind === 'folder'
-    throw new ModelNotFoundError({
-      modelId: `registry://${bundle.registrySource}/${bundle.bundlePath}${folder ? '/' : ''}`,
-      details: folder
-        ? 'Each chunk in the folder must be a .mlmodelc bundle with a root coremldata.bin.'
-        : 'The compiled Core ML bundle must contain a root coremldata.bin.'
-    })
+    throw new ModelNotFoundError(
+      bundle.kind === 'bundle'
+        ? `registry://${bundle.registrySource}/${bundle.bundlePath} (no compiled Core ML bundle ` +
+            'with a root coremldata.bin is published there)'
+        : `registry://${bundle.registrySource}/${bundle.bundlePath}/ (no folder of compiled ` +
+            'Core ML bundles is published there: every entry must sit in a <name>.mlmodelc ' +
+            'chunk with its root coremldata.bin)'
+    )
   }
 
   await downloadCompanionSetFromRegistry({ companionSet: set, ...download })
