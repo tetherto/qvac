@@ -62,8 +62,8 @@ export interface QvacManagedOptions extends QvacCommonOptions {
   // Generous by default: the port stays closed until models finish preloading,
   // and a cold P2P model download can take minutes.
   readonly serveStartTimeout?: number
-  // Override the `qvac` binary. When set it is spawned directly; otherwise the
-  // optional `@qvac/cli` peer dependency is resolved and run via Node.
+  // Override the `qvac-sdk` binary. When set it is spawned directly; otherwise
+  // the optional `@qvac/sdk-tools` peer dependency is resolved and run via Node.
   readonly serveBinPath?: string
   // Share a serve across processes/sessions. When true (default), managed mode
   // reuses an already-running serve whose model set + config match (the "fleet
