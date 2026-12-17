@@ -18,6 +18,13 @@ import {
   type ModelCacheLayout
 } from '@/utils/cache/layout'
 import { generateShortHash } from '@/utils/formatting'
+import {
+  getCoremlBundle,
+  getCoremlBundleDir,
+  getCoremlBundleSetKey,
+  writeCachedCoremlBundleSet,
+  type CoremlBundle
+} from '@/handlers/load-model/coreml-bundle'
 import { useTestCacheDir } from './fixtures/test-cache'
 
 function scratchFile(name: string): string {
@@ -27,6 +34,8 @@ function scratchFile(name: string): string {
   fs.writeFileSync(file, 'weights')
   return file
 }
+
+type CoremlCompanionSet = NonNullable<RegistryItem['companionSet']>
 
 function layoutOf(entry: RegistryItem): ModelCacheLayout {
   const layout = getModelCacheLayout(entry, getRuntimeContext().platform, generateShortHash)
@@ -71,6 +80,43 @@ function cacheLegacyFlatSet(t: { teardown(fn: () => void): void }, entry: Regist
   files.forEach((file, index) => sparseFile(paths[index]!, file.expectedSize))
   t.teardown(() => paths.forEach((file) => fs.rmSync(file, { force: true })))
   return paths[files.findIndex((file) => file.key === primaryKey)]!
+}
+
+const OFF_CATALOG_ROOT = 'qvac_models_compiled/coreml/test-only/2026-12-17/'
+
+/**
+ * A Core ML bundle the catalog does not list, with the listing the loader
+ * saves when it downloads one. The files themselves are left to the test.
+ */
+async function offCatalogBundle(
+  t: { teardown(fn: () => void): void },
+  name: string
+): Promise<{ bundle: CoremlBundle; set: CoremlCompanionSet; cacheDir: string }> {
+  const cacheDir = useTestCacheDir()
+  const bundle = getCoremlBundle('s3', `${OFF_CATALOG_ROOT}${name}`)!
+  const keys = ['analytics/coremldata.bin', 'coremldata.bin', 'model.mil', 'weights/weight.bin']
+  const set: CoremlCompanionSet = {
+    setKey: getCoremlBundleSetKey(bundle),
+    primaryKey: 'coremldata.bin',
+    files: keys.map((key, index) => ({
+      key,
+      registryPath: `${bundle.bundlePath}/${key}`,
+      registrySource: 's3',
+      targetName: `${bundle.bundleName}/${key}`,
+      expectedSize: 16 * (index + 1),
+      sha256Checksum: 'a'.repeat(64),
+      blobCoreKey: 'test-core',
+      blobBlockOffset: index,
+      blobBlockLength: 1,
+      blobByteOffset: 0,
+      primary: key === 'coremldata.bin'
+    }))
+  }
+  await writeCachedCoremlBundleSet(set, cacheDir)
+  t.teardown(() =>
+    fs.rmSync(path.join(cacheDir, 'sets', set.setKey), { recursive: true, force: true })
+  )
+  return { bundle, set, cacheDir }
 }
 
 function sparseFile(target: string, size: number): void {
@@ -485,6 +531,13 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
   const model = scratchFile('model.gguf')
   const cacheDir = path.dirname(model)
   t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+  // Records each placeholder rather than sizing it: the catalog's weights add
+  // up to gigabytes, which a file system without sparse files would allocate.
+  const staged = new Map<string, number>()
+  const stageFile = async (target: string, size: number) => {
+    staged.set(target, size)
+    fs.writeFileSync(target, '')
+  }
   const directories = new Set<string>()
   const weights = (models as readonly RegistryItem[]).filter(
     (m) => m.addon === 'diffusion' && m.registryPath.endsWith('.mlmodelc/weights/weight.bin')
@@ -495,23 +548,31 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
     const dir = bundle.replace(/[^/]*chunk\d+\.mlmodelc$/i, '')
     if (directories.has(dir)) continue
     directories.add(dir)
+    staged.clear()
     const resolved = await resolveLoadFromStubs(
       {
         modelSrc: model,
         modelType: ModelType.sdcppGeneration,
         modelConfig: { companionSrc: `registry://${weight.registrySource}/${dir}` }
       },
-      { cacheDir }
+      { cacheDir, stageFile }
     )
     t.is(resolved.status, 'resolved', dir)
     if (resolved.status !== 'resolved') continue
-    const staged = resolved.artifacts['companionPath']!
-    t.ok(path.isAbsolute(staged))
+    const directory = resolved.artifacts['companionPath']!
+    t.ok(path.isAbsolute(directory))
     const prefix = dir.replace(/\/$/, '') + '/'
-    const components = weights.filter((w) => w.registryPath.startsWith(prefix))
+    const components = (models as readonly RegistryItem[]).filter(
+      (m) => m.registrySource === weight.registrySource && m.registryPath.startsWith(prefix)
+    )
+    t.is(staged.size, components.length, `${dir} stages every component`)
+    for (const entry of components) {
+      const file = path.join(directory, entry.registryPath.slice(prefix.length))
+      t.is(staged.get(file), entry.expectedSize, `${entry.registryPath} at its catalog size`)
+    }
     if (dir.endsWith('/')) {
       const manifest = JSON.parse(
-        fs.readFileSync(path.join(staged, '.coreml-bundle.json'), 'utf8')
+        fs.readFileSync(path.join(directory, '.coreml-bundle.json'), 'utf8')
       ) as {
         files: { key: string; expectedSize: number }[]
       }
@@ -520,11 +581,102 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
         t.is(sizes.get(entry.registryPath.slice(prefix.length)), entry.expectedSize)
       }
     }
-    for (const entry of components) {
-      const file = path.join(staged, entry.registryPath.slice(prefix.length))
-      t.is(fs.statSync(file).size, entry.expectedSize)
-    }
     await resolved.release()
-    t.absent(fs.existsSync(staged))
+    t.absent(fs.existsSync(directory))
   }
+})
+
+test('resolve load: a Core ML placeholder is staged at its size', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const { bundle, set } = await offCatalogBundle(t, 'staged_unet.mlmodelc')
+  const model = scratchFile('model.gguf')
+  const cacheDir = path.dirname(model)
+  t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+
+  const resolved = await resolveLoadFromStubs(
+    {
+      modelSrc: model,
+      modelType: ModelType.sdcppGeneration,
+      modelConfig: { companionSrc: `registry://s3/${bundle.bundlePath}` }
+    },
+    { cacheDir }
+  )
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  const directory = resolved.artifacts['companionPath']!
+  t.ok(directory.startsWith(cacheDir), 'staged under the fit-stub directory')
+  for (const file of set.files) {
+    t.is(fs.statSync(path.join(directory, file.key)).size, file.expectedSize, file.key)
+  }
+  await resolved.release()
+  t.absent(fs.existsSync(directory))
+})
+
+test('resolve load: a downloaded off-catalog Core ML bundle is read from the models cache', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const { bundle, set, cacheDir } = await offCatalogBundle(t, 'downloaded_unet.mlmodelc')
+  const directory = getCoremlBundleDir(bundle, cacheDir)
+  for (const file of set.files) sparseFile(path.join(directory, file.key), file.expectedSize)
+  const model = scratchFile('model.gguf')
+  const stubs = path.dirname(model)
+  t.teardown(() => fs.rmSync(stubs, { recursive: true, force: true }))
+  const load = {
+    modelSrc: model,
+    modelType: ModelType.sdcppGeneration,
+    modelConfig: { companionSrc: `registry://s3/${bundle.bundlePath}` }
+  }
+
+  const resolved = await resolveLoadFromStubs(load, {
+    cacheDir: stubs,
+    stageFile: async () => {
+      t.fail('a cached bundle stages no placeholder')
+    }
+  })
+
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.artifacts['companionPath'], directory, "the loader's own directory")
+  await resolved.release()
+  t.ok(fs.existsSync(directory), 'releasing the assessment leaves the models cache alone')
+
+  // One file short of its listing: the saved listing still sizes it.
+  sparseFile(path.join(directory, set.files[0]!.key), set.files[0]!.expectedSize + 1)
+  const partial = await resolveLoadFromStubs(load, { cacheDir: stubs })
+  t.is(partial.status, 'resolved')
+  if (partial.status !== 'resolved') return
+  const staged = partial.artifacts['companionPath']!
+  t.not(staged, directory, 'an incomplete bundle is sized from placeholders')
+  t.is(fs.statSync(path.join(staged, set.files[0]!.key)).size, set.files[0]!.expectedSize)
+  await partial.release()
+})
+
+test('resolve load: an unwritable fit-stub directory leaves a Core ML load unsized', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const model = scratchFile('model.gguf')
+  t.teardown(() => fs.rmSync(path.dirname(model), { recursive: true, force: true }))
+  const weight = (models as readonly RegistryItem[]).find(
+    (m) => m.addon === 'diffusion' && m.registryPath.endsWith('.mlmodelc/weights/weight.bin')
+  )!
+  const bundle = weight.registryPath.slice(0, -'/weights/weight.bin'.length)
+
+  const resolved = await resolveLoadFromStubs(
+    {
+      modelSrc: model,
+      modelType: ModelType.sdcppGeneration,
+      modelConfig: { companionSrc: `registry://${weight.registrySource}/${bundle}` }
+    },
+    // A regular file where the staging directory should be.
+    { cacheDir: model }
+  )
+
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'download-failed')
 })

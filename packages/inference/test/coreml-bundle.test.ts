@@ -5,6 +5,7 @@ import os from 'bare-os'
 import path from 'bare-path'
 import type { RegistryItem } from '@/models/registry/models'
 import {
+  downloadCoremlBundleFromRegistry,
   findCatalogCoremlBundleSet,
   findRegistryCoremlBundleSet,
   getCoremlBundle,
@@ -14,6 +15,8 @@ import {
   writeCachedCoremlBundleSet
 } from '@/handlers/load-model/coreml-bundle'
 import { coremlBundleNameOf, coremlDirectoryOf } from '@/utils/cache/layout'
+import { calculateFileChecksum } from '@/utils/checksum'
+import { useTestCacheDir } from './fixtures/test-cache'
 
 const ROOT = 'qvac_models_compiled/ggml/stable-diffusion/2026-11-19/'
 const FLUX_ROOT = 'qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/'
@@ -362,5 +365,69 @@ test('Core ML bundle: the loader returns the bundle directory inside its set', (
   t.is(
     getCoremlBundleDir(bundle, '/cache/models'),
     path.join('/cache/models', 'sets', getCoremlBundleSetKey(bundle), 'sdxs_tae_decoder.mlmodelc')
+  )
+})
+
+// Before macOS 15 and iOS 18 the diffusion fitter verifies a FLUX.2 folder's
+// last chunk against this list, so the load-time check needs it there too.
+test('Core ML bundle: a staged folder carries its file list for the fitter', async (t) => {
+  const cacheDir = useTestCacheDir()
+  const folder = getCoremlBundle(
+    's3',
+    'qvac_models_compiled/coreml/test-only/2026-12-17/manifest_512/'
+  )!
+  const directory = getCoremlBundleDir(folder, cacheDir)
+  t.teardown(() =>
+    fs.rmSync(path.join(cacheDir, 'sets', getCoremlBundleSetKey(folder)), {
+      recursive: true,
+      force: true
+    })
+  )
+  // Already in the cache, as a folder downloaded before the list existed.
+  const list: QVACModelEntry[] = []
+  for (let chunk = 1; chunk <= 2; chunk++) {
+    for (const component of CHUNK_COMPONENTS) {
+      const key = `chunk${chunk}.mlmodelc/${component}`
+      const file = path.join(directory, key)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, key)
+      const sha256 = await calculateFileChecksum(file)
+      list.push({
+        path: `${folder.bundlePath}/${key}`,
+        source: 's3',
+        engine: '@qvac/diffusion-cpp',
+        license: 'MIT',
+        name: component,
+        sizeBytes: key.length,
+        sha256,
+        blobBinding: {
+          coreKey: 'bundle-core',
+          blockOffset: 0,
+          blockLength: 1,
+          byteOffset: 0,
+          byteLength: key.length,
+          sha256
+        }
+      })
+    }
+  }
+  const set = await findRegistryCoremlBundleSet(client(list), folder)
+  t.ok(set)
+
+  const staged = await downloadCoremlBundleFromRegistry({
+    bundle: folder,
+    downloadKey: 'manifest-test',
+    findInRegistry: async () => set
+  })
+
+  t.is(staged, directory)
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(directory, '.coreml-bundle.json'), 'utf8')
+  ) as {
+    files: { key: string; expectedSize: number }[]
+  }
+  t.alike(
+    manifest.files.map((file) => [file.key, file.expectedSize]),
+    set!.files.map((file) => [file.key, file.expectedSize])
   )
 })

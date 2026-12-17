@@ -168,6 +168,7 @@ public final class Runner: @unchecked Sendable {
 
     /// The bodies of the catalog's imperative tests that this client runs.
     private static let bodies: [String: (Runner) -> (Value) async throws -> StepResult] = [
-        "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers
+        "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers,
+        "model-fit-diffusion-flux2-coreml": Runner.assessFit,
     ]
 }

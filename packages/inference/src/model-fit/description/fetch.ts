@@ -80,6 +80,12 @@ export interface FitStubOptions {
     outputFile: string,
     signal?: AbortSignal
   ) => Promise<unknown>
+  /**
+   * Writes a placeholder of `size` bytes for a Core ML sidecar file the fitter
+   * sizes by its length. Defaults to a sparse file, which costs no disk on
+   * APFS.
+   */
+  stageFile?: (target: string, size: number) => Promise<void>
 }
 
 /**

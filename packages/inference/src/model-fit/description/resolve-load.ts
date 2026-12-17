@@ -36,7 +36,7 @@ import {
   type FitStubSetMember,
   type FitStubUnavailableReason
 } from '@/model-fit/description/fetch'
-import { stageCoremlFitBundle } from '@/model-fit/description/coreml'
+import { resolveCoremlFitBundle } from '@/model-fit/description/coreml'
 import { fitModelPath } from '@/model-fit/model-path'
 
 export interface LoadDescription {
@@ -256,9 +256,12 @@ export async function resolveLoadFromStubs(
       if (load.modelType !== ModelType.sdcppGeneration) return location
       const url = registryUrlSchema.safeParse(location)
       if (!url.success) throw new NoStubError('unresolvable-ref', location)
-      const stub = await stageCoremlFitBundle(url.data, options)
-      if (!stub) throw new NoStubError('no-fit-blob', location)
-      return trackStub(stub)
+      const bundle = await resolveCoremlFitBundle(url.data, options)
+      if (bundle.status === 'cached') return bundle.path
+      if (bundle.status !== 'staged') {
+        throw new NoStubError(bundle.reason, bundle.message ?? location)
+      }
+      return trackStub(bundle.path)
     }
 
     const entry = catalogEntryFor(src)
