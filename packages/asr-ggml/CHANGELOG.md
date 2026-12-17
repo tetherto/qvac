@@ -16,6 +16,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Added
 
+- Desktop prebuilds include the conversation binding (`ASR_BUILD_CONVERSATION`
+  now defaults to ON outside Android and iOS), so `openLiveConversation()` and
+  `runConversationTurn()` work from the npm package. This needs an
+  `@qvac/fabric` whose `common/chat.h` matches the conversation engine.
+
 - TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
   `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
   long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
