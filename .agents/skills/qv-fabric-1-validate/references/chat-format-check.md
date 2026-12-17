@@ -21,7 +21,7 @@ and loaded vocab-only.
 |---|---|---|
 | `LOST` | a marker the format preserves is a special token the llm addon drops from the generated text: an end-of-generation token always, any special token when llm does not render preserved tokens (`rendersTokenAsText` absent) | llm-llamacpp |
 | `TAG-DROPPED` | a special token inside a thinking tag is not preserved, so the addon drops it | llm-llamacpp (or the fabric parser) |
-| `NO-DIALECT` | the format preserves markers other than its thinking tags, none is `<tool_call>`, and neither the architecture nor the model name (`owner__repo` for a registry model, plus the file stem for a `--url` model) maps to an SDK tool dialect (`packages/inference/src/utils/tools/dialect.ts`), so the SDK parses them as `hermes` | SDK |
+| `NO-DIALECT` | the format preserves markers other than its thinking tags, none is `<tool_call>`, and neither the architecture nor the model name (`owner__repo` for a registry model, plus the file stem for a `--url` model) maps to an SDK tool dialect (`packages/inference/src/utils/tools/dialect-match.ts`), so the SDK parses them as `hermes` | SDK |
 | `NOT-AUDITED` | the GGUF did not load or render | use the fallback below |
 | `INCOMPLETE` | the GGUF loaded, but the audit output lacks some of its four tools × thinking scenarios | re-run the audit for that model |
 
@@ -49,7 +49,7 @@ reachable.
    (`<A>` = `<scratchpad>/fabric-audit`; run it in the background):
 
    ```bash
-   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --overlay-ports=<validation-worktree>/vcpkg-overlays/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<A>/installed --x-buildtrees-root=<A>/bt --x-packages-root=<A>/pkg --downloads-root=<A>/dl
+   env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN vcpkg install qvac-fabric --classic --overlay-ports=<validation-worktree>/vcpkg-overlays/ports --triplet <host-triplet> --binarysource=clear --x-install-root=<A>/installed --x-buildtrees-root=<A>/bt --x-packages-root=<A>/pkg --downloads-root=<A>/dl
    ```
 
    `<host-triplet>` comes from `uname -sm` as that file says. Under `--registry-pr` the check runs only
@@ -114,7 +114,7 @@ reachable.
    does not compare vocabularies, so check `gguf_kv.py`'s values yourself. Its `NO-DIALECT`
    verdict uses the stand-in's architecture and name, while the SDK resolves the failed model's
    dialect from its own: when the format preserves markers other than `<tool_call>` and its thinking
-   tags, check the failed model's `arch` (printed by `gguf_kv.py`) and name against `dialect.ts` too. A model with no
+   tags, check the failed model's `arch` (printed by `gguf_kv.py`) and name against `dialect-match.ts` too. A model with no
    same-vocabulary stand-in stays `NOT-AUDITED` and is listed under **Not run**.
 
 ## New chat formats
@@ -126,7 +126,7 @@ GitHub compare API is no substitute: it lists at most 300 files, and even 12032.
 reaches that cap and drops `src/llama-arch.cpp` and `src/llama-vocab.cpp`.
 
 ```bash
-git clone --filter=tree:0 --no-checkout --quiet https://github.com/tetherto/qvac-fabric-llm.cpp <scratchpad>/fabric-git
+git clone --filter=tree:0 --no-checkout --quiet https://github.com/tetherto/qvac-fabric <scratchpad>/fabric-git
 ```
 
 ```bash

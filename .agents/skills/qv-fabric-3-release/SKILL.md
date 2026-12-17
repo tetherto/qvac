@@ -45,18 +45,24 @@ never pushes release branches or dispatches `publish-npm.yml` itself.
 - `--exclude <pkg>[,<pkg>...]` — further `packages/` directory names to hold back, on top of `model-fit`
   (see below). Validate each against the derived roster before touching anything; an unknown name, or
   excluding everything, is a hard error.
-- `--changelog dated|unreleased` — how 3b writes changelogs (see 3b). If absent, ask in 3a.
+- `--changelog dated|unreleased` — how 3b writes changelogs (see 3b). If absent, use `dated`: this
+  phase exists to release the consumers onto the new fabric. Offer `unreleased` only for a stated reason
+  (a release freeze, or a consumer whose release must wait for other work), and name the reason when
+  offering it.
 - `--release-only` — skip 3b; watch the releases of packages whose bump has already merged. Verify on
   `origin/<base-branch>`, not from the flag.
 
 ## The roster — derived, never recalled
 
 ```bash
-git -C <repo> grep -l "\"@qvac/fabric\":" origin/<base-branch> -- "packages/*/package.json"
+git -C <repo> fetch origin <base-branch>
 ```
 
-Drop `packages/fabric/...` paths (fabric's own test harness). The rest is the roster; print it and its
-count `<N>` in 3a.
+```bash
+git -C <repo> grep -l "\"@qvac/fabric\":" origin/<base-branch> -- "packages/*/package.json" ":(exclude)packages/fabric/test/**"
+```
+
+The pathspec drops fabric's own test harness. The rest is the roster; print it and its count `<N>` in 3a.
 
 **`model-fit` is always excluded** from the release set and from 3b's CI dispatch, whether or not
 `--exclude` names it; include it only when the user explicitly asks in this run. 3b still moves its
@@ -69,7 +75,8 @@ bump, so the workspace never resolves two fabric minors.
 git -C <repo> show origin/<base-branch>:packages/<pkg>/project.json
 ```
 
-Read `metadata.publish.tagPrefix`; the git tag is `<tagPrefix>-v<ver>`. Several prefixes differ from the
+Read `.targets.publish.metadata.publish.tagPrefix` (a top-level `.metadata` has none, and reading it
+gives `null`); the git tag is `<tagPrefix>-v<ver>`. Several prefixes differ from the
 directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by pattern.
 
 ## Phase 3a — preconditions (hard stop on any failure)
@@ -88,9 +95,10 @@ directory name (`llamacpp-llm`, `llamacpp-embed`, `vla`), so never derive one by
    is empty for each. The auto-release skips a package whose release branch already exists at another
    commit.
 4. **Unreleased work.** `git -C <repo> log --oneline <tagPrefix>-v<npm-latest>..origin/<base-branch> --
-   packages/<pkg>` lists what this release would also ship; it must be in the changelog. The shared clone
-   is shallow and may not have the tag: `git -C <repo> fetch origin tag <tagPrefix>-v<npm-latest>`
-   first.
+   packages/<pkg>` lists what this release would also ship. Match each user-facing commit to an entry in
+   the changelog; a fix or feature can merge without one, and 3b adds what is missing. CI-only and
+   test-only commits need none. The shared clone is shallow and may not have the tag:
+   `git -C <repo> fetch origin tag <tagPrefix>-v<npm-latest>` first.
 5. **Chat-format owners.** Every **new** chat-format finding from Phase 1 Step 9 has a fix PR or a
    ticket before this phase's PR merges (`qv-fabric-1-validate/references/chat-format-check.md`
    § Classifying findings). If one has neither, say so and ask.
@@ -121,7 +129,8 @@ exists, must point at the merge commit that bumped it — the auto-release cut i
 branch at another commit is still a hard stop.
 
 Present the release set, the excluded packages with reasons, each package's current → new version, the
-fabric target and the changelog mode, and that merging a PR with version bumps starts those releases,
+fabric target, the changelog mode, and the 3b mobile fan-out (one Android and one iOS run per package in
+the CI set, billed per device minute), and that merging a PR with version bumps starts those releases,
 then ask **Proceed** · **Correct a value** · **Abort**.
 
 ## Phase 3b — one PR moving every range
@@ -168,9 +177,30 @@ must now invalidate state) belongs here, with its test.
 Never bump the version of an excluded package (`model-fit` or an `--exclude` name): the bump alone
 releases it on merge. Its entry goes under `## [Unreleased]`.
 
-A consumer whose ranges a `--on-top-of-pr` Phase 2 already moved has its dependency-move line already
-(`qv-fabric-1-validate/references/on-top-of-pr.md` step 4). Do not add a second one: under `dated`, fold
-the existing `[Unreleased]` entry into the new heading like any other; under `unreleased`, leave it.
+A consumer whose ranges already moved has its dependency-move line already: a `--on-top-of-pr` Phase 2
+moved them (`qv-fabric-1-validate/references/on-top-of-pr.md` step 4), or a feature PR did after 2c,
+before or while this PR is open. Do not add a second one: under `dated`, fold the existing
+`[Unreleased]` entry into the new heading like any other; under `unreleased`, leave it. When a rebase
+conflicts on such a changelog, keep the line already on `<base-branch>`, drop the duplicate, and
+regenerate the lockfile from `<base-branch>`'s rather than keeping git's merge of it. Before a force-push,
+inspect every commit someone else pushed to the branch, show it, and ask **Force-push** · **Abort**; then
+pin `--force-with-lease=<branch>:<their sha>`.
+
+**Pins that move with the ranges.** In both changelog modes, move
+`packages/llm-llamacpp/web/source-lock.json`: its `fabric` entry pins the fabric source the browser build
+compiles, and `scripts/__tests__/web-fabric-pin.test.js` fails once the installed `@qvac/fabric` differs
+from its `qvacFabric`. Point it at `v<VERSION>` as `packages/llm-llamacpp/AGENTS.md` says: `version`,
+`commit`, the `codeload` tag `url`, the `sha256` of that tarball (`shasum -a 256` of the downloaded file),
+and `qvacFabric`.
+
+**Pins keyed on a consumer's version.** Under `dated`, move these with the version:
+
+- A package that pins its own platform packages to its exact version (diffusion-cpp) also has
+  `pnpm-workspace.yaml` selectors keyed on that version (`"@qvac/<pkg>@<ver>>@qvac/<pkg>-<platform>"`;
+  find them with `git -C <repo> grep -n "@qvac/<pkg>@<old ver>>" origin/<base-branch> -- pnpm-workspace.yaml`).
+  Move both the pins and the selectors, or the lockfile installs the previous release's platform packages
+  for the workspace addon. Platform pins the publish slicer overwrites (asr-ggml, audiogen-ggml,
+  tts-ggml) have no selectors; leave them.
 
 Each entry carries, in this order:
 
@@ -190,14 +220,18 @@ Each entry carries, in this order:
 
 **Lockfile.** `pnpm install --lockfile-only` (see `CONTRIBUTING.md`); the consumers should now link the
 workspace `packages/fabric` again. Run `node scripts/ci/check-workspace-ranges.mjs` and report its result.
+Under `dated`, packages outside the roster whose ranges do not admit the new consumer versions (the SDK and
+`inference`) now install the previous consumer releases from npm until they move; that is expected. Check
+that the only packages the lockfile adds are `@qvac/*` ones and that no third-party version changed.
 
 **PR texts.** Title `chore[bc|notask]: move the fabric consumers to @qvac/fabric ^<fabric-ver>` (`[bc]` when the
 minor broke ABI or a consumer's behaviour changed; the user's ticket replaces `notask`). Body: 🎯 Problem /
-📝 How / 🧪 Tested / ⚠️ Breaking; Tested is one line, the CI run below as a `[CI run](<url>)` link and its
-commit. If it bumps versions, say that merging it starts the npm release of every package it bumps, each
+📝 How / 🧪 Tested / ⚠️ Breaking; Tested is the CI run below as a `[CI run](<url>)` line with its
+commit, then the **Mobile** block below. If it bumps versions, say that merging it starts the npm release of every package it bumps, each
 stopping at the `npm` gate.
 
-Assert the diff touches only the roster's `package.json` and `CHANGELOG.md`, the consumer-fix files, and
+Assert the diff touches only the roster's `package.json` and `CHANGELOG.md`, the consumer-fix files,
+`packages/llm-llamacpp/web/source-lock.json`, the version-keyed `pnpm-workspace.yaml` selectors, and
 `pnpm-lock.yaml`. Check the PR body as `/qv-fabric-rollout` § PR descriptions says (links, accuracy,
 concision). Show the diff and the texts, then ask **Proceed** · **Abort** before committing, pushing and
 opening the PR.
@@ -213,6 +247,26 @@ gh run list --repo tetherto/qvac --workflow pr-build-test.yml --branch <branch> 
 The run's `headSha` must be the pushed commit; otherwise it tested something else. Open the PR with that
 run in the Tested line and recheck the rendered links. Monitor the run to completion, investigate every
 failed job and retry flaky ones at most once, per `/qv-fabric-rollout` § CI runs. Never merge the PR.
+
+**Mobile.** Once the run's `merge` job has uploaded the `prebuilds-<dir>` bundles (it needs every build
+leg green; `/qv-fabric-1-validate` Step 7 item 1), dispatch `mobile-tests.yml` for each package in the CI
+set and each platform, one device per platform, with `prebuild_run_id=<this run>` and no
+`dependency_prebuild_run_id`. Say first that Device Farm bills per device minute. This run built no
+fabric, so the phones install the published `@qvac/fabric` the new caret resolves, which is what the
+releases ship against: each log must say `Installed @qvac/fabric-<platform>@<fabric-ver> from the
+registry`. Keep a run map, read results from `test-results.json` and retry as `/qv-fabric-1-validate`
+Step 7 says.
+
+**Keep 🧪 Tested current without asking**, as `/qv-fabric-1-validate` Step 5 § Run links and results does:
+the CI run line when it starts; then a **Mobile** block naming the devices and the fabric the phones
+installed, with one line per package,
+`<pkg> (<Android passed>/<total> / <iOS passed>/<total>): [Android](<url>), [iOS](<url>)`, filled in as
+each run's results are read, and a retry's links replacing the old ones. Run the PR-description checks
+before each edit and report each edit in one line.
+
+**If the PR merges with jobs still queued or running**, say at once which platforms and packages have not
+run, and keep monitoring the run: a failure there after the merge needs an owner before the `npm` gates
+are approved.
 
 ## Phase 3c — release
 
@@ -265,12 +319,14 @@ published dependency and returns to the gate.
    `/qv-fabric-rollout` § CI runs; on the cap, report every run's state and stop. Once a run is
    `awaiting gate`, stop polling it. The gated job is `publish <pkg>` in environment `npm`; detect it
    with `gh api repos/tetherto/qvac/actions/runs/<id>/pending_deployments`, never by job name.
-4. **Hand off** one line per package, in roster order, with a state marker so the list is never partial
-   (`awaiting gate`, `waiting for <dependency>`, `failed`, `skipped: <reason>`):
+4. **Hand off** one line per package at its gate, in roster order, with no status:
 
    ```
-   <pkg>: https://github.com/tetherto/qvac/actions/runs/<id> — awaiting gate
+   <pkg> <ver>: https://github.com/tetherto/qvac/actions/runs/<id>
    ```
+
+   Below the list, one line for each package not at its gate (`waiting for <dependency>`, `failed`,
+   `skipped: <reason>`), so the hand-off is never partial.
 
    **Never approve the deployment, and never run `npm publish` or `npm dist-tag`.**
 5. **Failures.** Investigate per `/qv-fabric-rollout` § CI runs. The auto-release never restarts a publish
@@ -296,8 +352,9 @@ npm view @qvac/<pkg>@<ver> version dist-tags.latest dependencies
 - `git -C <repo> ls-remote --tags origin "refs/tags/<tagPrefix>-v<ver>"` exists. No GitHub Release is
   created; that is expected.
 
-Report per package: version, `latest`, fabric range, tag, public install, run link. Name every excluded
-package and why. Release branches never merge back; offer to delete them.
+Report it as one sentence stating the checks that passed for every package (`latest`, the
+`^<fabric-ver>` fabric range, the tag, public access), naming only the exceptions, then one `<pkg> <ver>`
+line per released package, in roster order. Name every excluded package and why. Release branches never merge back; offer to delete them.
 
 ## Shell discipline
 
