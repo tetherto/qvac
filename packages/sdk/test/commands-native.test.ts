@@ -14,7 +14,6 @@ import { writeBundleFile } from './fixtures/bundle-file'
 const HOST = 'android-arm64'
 const FABRIC = '@qvac/fabric-android-arm64'
 const MODULE = 'qvac__fabric-android-arm64'
-const BACKEND_DIR = `prebuilds/${HOST}/${MODULE}`
 
 function createProject(t: { teardown: (fn: () => void) => void }) {
   const projectRoot = realpathSync(mkdtempSync(join(tmpdir(), 'qvac-native-')))
@@ -39,6 +38,8 @@ interface FabricOptions {
   companions?: Record<string, string>
   /** Libraries directly in the host's prebuilds folder, by file name. */
   beside?: Record<string, string>
+  /** The host whose prebuilds the package ships. */
+  host?: string
 }
 
 /** Installs a Fabric platform package whose backends are separate libraries. */
@@ -46,17 +47,19 @@ function installFabric(projectRoot: string, options: FabricOptions = {}) {
   const version = options.version ?? '0.39.0'
   const dir = options.dir ?? `node_modules/${FABRIC}`
   const contents = options.backends ?? { cpu: 'cpu', vulkan: 'vulkan', opencl: 'opencl' }
+  const host = options.host ?? HOST
+  const backendDir = `prebuilds/${host}/${MODULE}`
   const root = join(projectRoot, dir)
   for (const [backend, content] of Object.entries(contents)) {
-    writeFile(join(root, `${BACKEND_DIR}/libqvac-ggml-${backend}.so`), content)
+    writeFile(join(root, `${backendDir}/libqvac-ggml-${backend}.so`), content)
   }
   for (const [name, content] of Object.entries(options.companions ?? {})) {
-    writeFile(join(root, `${BACKEND_DIR}/${name}`), content)
+    writeFile(join(root, `${backendDir}/${name}`), content)
   }
   for (const [name, content] of Object.entries(options.beside ?? {})) {
-    writeFile(join(root, `prebuilds/${HOST}/${name}`), content)
+    writeFile(join(root, `prebuilds/${host}/${name}`), content)
   }
-  writeFile(join(root, `prebuilds/${HOST}/${MODULE}.bare`), options.runtime ?? 'runtime')
+  writeFile(join(root, `prebuilds/${host}/${MODULE}.bare`), options.runtime ?? 'runtime')
   writeFile(join(root, 'package.json'), JSON.stringify({ name: FABRIC, version, addon: true }))
   return { dir, version }
 }
@@ -173,6 +176,35 @@ test('checkWorkerAddons: names both packages that ship one library with differen
   t.is(conflicts[0]!.library, 'libqvac-ggml-vulkan.so')
   t.ok(conflicts[0]!.message.includes(`${FABRIC}@0.39.0 (qvac)`))
   t.ok(conflicts[0]!.message.includes(`${FABRIC}@0.38.0 (p2p)`))
+})
+
+test('checkWorkerAddons: different libraries of one name conflict on Android but not on a desktop host', async (t) => {
+  const projectRoot = createProject(t)
+  const otherDir = `node_modules/p2p-worker/node_modules/${FABRIC}`
+  for (const host of [HOST, 'linux-x64']) {
+    installFabric(projectRoot, { host })
+    installFabric(projectRoot, {
+      host,
+      dir: otherDir,
+      backends: { cpu: 'cpu', vulkan: 'older vulkan' }
+    })
+  }
+  const bundles = [
+    writeWorker(projectRoot, 'qvac', `node_modules/${FABRIC}`, '0.39.0'),
+    writeWorker(projectRoot, 'p2p', otherDir, '0.39.0')
+  ]
+
+  const { packages, conflicts } = await checkWorkerAddons({
+    projectRoot,
+    bundles,
+    hosts: [HOST, 'linux-x64']
+  })
+
+  t.alike(packages[0]!.hosts, [HOST, 'linux-x64'], 'both hosts link the addon')
+  t.alike(
+    conflicts.map((conflict) => [conflict.host, conflict.library]),
+    [[HOST, 'libqvac-ggml-vulkan.so']]
+  )
 })
 
 test('checkWorkerAddons: two workers that link one installed package do not conflict', async (t) => {
