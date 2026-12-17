@@ -844,7 +844,11 @@ test('a VAD model that fails to mount on load releases the model and creates no 
   const engines = fakeEngines()
   mountModelFile()
   const handle = vadInstance('/models/missing-vad.bin')
-  await t.exception.all(binding.activate(handle))
+  await t.exception.all(
+    binding.activate(handle),
+    /VAD model file not found: \/models\/missing-vad\.bin/,
+    'the error names the VAD file'
+  )
   const [engine] = engines
   t.is(engine.mounts.size, 0, 'model mount released')
   t.absent(
@@ -1003,8 +1007,47 @@ test('assessFit accepts a VAD model path', async (t) => {
     fit,
     'an empty VAD path means no VAD model'
   )
+  t.alike(
+    await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: null }),
+    fit,
+    'a null VAD path means no VAD model, as natively'
+  )
   await t.exception.all(
     binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH, vadModelPath: 'vad.bin' }),
     /absolute OPFS path/
   )
+})
+
+test('a reload the engine accepted survives a failure to unmount the replaced file', async (t) => {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const handle = vadInstance(VAD_PATH)
+  await binding.activate(handle)
+  const [engine] = engines
+  const unmount = engine.FS.unmount
+  engine.FS.unmount = () => {
+    throw new Error('busy')
+  }
+  await binding.reload(handle, reloadParams(VAD_B_PATH))
+  const reloads = engine.calls.filter(([name]) => name === 'qvac_web_reload')
+  t.ok(
+    JSON.parse(reloads[reloads.length - 1][2]).whisperConfig.vad_model_path.endsWith(
+      'ggml-silero-b.bin'
+    ),
+    'the reload resolved with the new VAD model'
+  )
+
+  engine.FS.unmount = () => {
+    throw new WebAssembly.RuntimeError('unreachable')
+  }
+  await t.exception(binding.reload(handle, reloadParams(VAD_PATH)), /unreachable/)
+  t.exception(
+    () => binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }),
+    /must be loaded again/,
+    'a fatal unmount retires the engine'
+  )
+  engine.FS.unmount = unmount
+  await binding.destroyInstance(handle)
 })

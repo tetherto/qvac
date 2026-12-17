@@ -56,13 +56,13 @@ The model path is an absolute path in the origin private file system (OPFS).
 through `globalThis[Symbol.for('qvac.browser.mountedFiles')]`, a `Map` from
 path to `File`. The file is mounted read-only into the engine and read on
 demand. Whether it exists is checked at `load()`, so a missing model fails
-there with `FAILED_TO_ACTIVATE`.
+there with `FAILED_TO_ACTIVATE`, naming the file.
 
 A VAD model (`files.vadModel`, `config.vadModelPath` or
 `whisperConfig.vad_model_path`, for example `ggml-silero-v5.1.2.bin`) follows
 the same path rules and is mounted read-only the same way. A missing VAD model
-also fails `load()` with `FAILED_TO_ACTIVATE`; natively the constructor rejects
-it with `VAD_MODEL_NOT_FOUND`.
+also fails `load()` with `FAILED_TO_ACTIVATE` and a message naming the VAD file;
+natively the constructor rejects it with `VAD_MODEL_NOT_FOUND`.
 
 ## Audio input
 
@@ -109,7 +109,9 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ.
+  tens of milliseconds and punctuation can differ. A `reload()` that changes
+  the VAD model reloads the Whisper model, so the next run uses the new VAD
+  model; native does the same.
 - `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
   fails with `Job cancelled` before `cancel()` resolves, as natively. A job
   still waiting for another model's call in the same worker ends at once.

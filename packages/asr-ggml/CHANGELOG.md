@@ -23,6 +23,15 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   system. `run()`, `cancel()`, `reload()`, `getBackendInfo()` and `assessFit()`
   behave as natively; `assessFit()` returns `unknown`, because WebGPU reports no
   device memory. See `docs/browser.md`.
+- The browser build runs Whisper with voice activity detection (VAD) on whole
+  recordings. The VAD model is read from the origin private file system next to
+  the Whisper model.
+
+### Fixed
+
+- A `reload()` that changes only the Whisper VAD model now makes the next run
+  use the new VAD model. Before, Whisper kept the VAD model it had first opened
+  until a context key changed.
 
 ## [0.19.0] - 2026-12-17
 

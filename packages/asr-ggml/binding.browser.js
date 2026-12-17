@@ -283,7 +283,20 @@ async function mountFiles(module, handle, params) {
         continue
       }
       const mounts = []
-      const mounted = await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
+      const mounted = await mountModelFiles(
+        module,
+        mounts,
+        `/qvac-files/${++mountCount}`,
+        path
+      ).catch((error) => {
+        // Name the file that failed, as the native errors do; OPFS reports a
+        // bare NotFoundError.
+        if (isFatalWasmError(error)) throw error
+        const label = role === 'vad' ? 'VAD model' : 'Model'
+        throw new Error(`${label} file not found: ${path} (${error?.message ?? error})`, {
+          cause: error
+        })
+      })
       next[role] = { source: path, path: mounted, mounts }
       added.push(next[role])
     }
@@ -413,6 +426,18 @@ function activate(handle) {
   })
 }
 
+// The engine already holds the new files, so a failure to unmount the replaced
+// ones does not fail the reload; a fatal one retires the engine and fails it.
+function commitReplacedFiles(engine, files) {
+  try {
+    files.commit()
+  } catch (error) {
+    if (!isFatalWasmError(error)) return
+    poison(engine, error)
+    throw error
+  }
+}
+
 function reload(handle, configurationParams) {
   checkParams(configurationParams)
   return enqueue(async () => {
@@ -434,13 +459,11 @@ function reload(handle, configurationParams) {
         throw error
       }
       handle.params = configurationParams
-      try {
-        files.commit()
-      } catch {}
+      commitReplacedFiles(engine, files)
       throw error
     }
     handle.params = configurationParams
-    files.commit()
+    commitReplacedFiles(engine, files)
   })
 }
 
@@ -548,8 +571,9 @@ function assessFit(request) {
       throw unsupported(`The ${request?.engine ?? 'parakeet'} engine`)
     }
     parseModelPath(request.modelPath)
-    // An empty VAD path means no VAD model, as in the native assessFit.
-    if (request.vadModelPath !== undefined && request.vadModelPath !== '') {
+    // A null, undefined or empty VAD path means no VAD model, as in the native
+    // assessFit.
+    if (request.vadModelPath != null && request.vadModelPath !== '') {
       parseModelPath(request.vadModelPath)
     }
     return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }

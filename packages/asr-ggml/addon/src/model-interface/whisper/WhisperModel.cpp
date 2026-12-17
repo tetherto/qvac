@@ -761,7 +761,15 @@ bool WhisperModel::configContextIsChanged(
 void WhisperModel::resetContext() { ctx_.reset(); }
 
 void WhisperModel::setConfig(const WhisperConfig& config) {
-  bool contextChanged = configContextIsChanged(cfg_, config);
+  // Whisper opens vad_model_path only while its cached VAD context is empty,
+  // and only freeing the context empties it, so a new VAD model needs a reload.
+  const auto oldVad = cfg_.whisperMainCfg.find("vad_model_path");
+  const auto newVad = config.whisperMainCfg.find("vad_model_path");
+  const bool vadModelChanged =
+      (oldVad == cfg_.whisperMainCfg.end()) !=
+          (newVad == config.whisperMainCfg.end()) ||
+      (oldVad != cfg_.whisperMainCfg.end() && oldVad->second != newVad->second);
+  bool contextChanged = configContextIsChanged(cfg_, config) || vadModelChanged;
   cfg_ = config;
 
   if (contextChanged) {
