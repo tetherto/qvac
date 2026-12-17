@@ -501,7 +501,7 @@ export const parakeetRuntimeConfigSchema = z.object({
       'Encoder frames of context shared with each neighbouring long-form window. `0` lets the engine choose; `-1` runs the windows without context.'
     ),
   // === TranscribePsy 2 Clean Mode ======================================
-  // Part of the load: changing it reloads the model.
+  // Part of the load: another value loads a separate model.
   cleanMode: z
     .boolean()
     .optional()

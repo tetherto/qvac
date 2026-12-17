@@ -104,6 +104,10 @@ function catalogEntryFor(modelSrc: ModelSrcInput): RegistryItem | undefined {
  * The path `loadModel` would load a catalog model from, when every file the
  * loader keeps for it is in the models cache at its registry size. A
  * companion set in the legacy flat cache is read first, as the loader reads it.
+ *
+ * A Core ML family whose catalog set is not all on disk is read the way the
+ * loader left it: when its bundles fail to stage, the loader caches and loads
+ * the GGUF alone, which then describes the load.
  */
 async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefined> {
   const cacheDir = getConfiguredCacheDir()
@@ -118,7 +122,9 @@ async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefine
   }
 
   for (const file of layout.files) {
-    if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) return undefined
+    if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) {
+      return await findCachedLiveCoremlModelPath(entry, platform, cacheDir, darwinMajor)
+    }
   }
 
   if (layout.files.length === 1 && layout.files[0]?.path === layout.path) {
