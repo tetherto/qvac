@@ -22,7 +22,9 @@ const { positionals, values } = parseArgs({
     training: { type: 'string' },
     'image-cache': { type: 'boolean', default: false },
     'read-engine': { type: 'string' },
-    'read-worker': { type: 'string' }
+    'read-worker': { type: 'string' },
+    generation: { type: 'boolean', default: false },
+    'spec-n-short': { type: 'boolean', default: false }
   }
 })
 const [prebuildDirectory, modelPath, device = 'cpu'] = positionals
@@ -36,6 +38,8 @@ const fitSuite = values.fit
 const fitBudgetMib = Number(values['fit-budget-mib'])
 const imageCache = values['image-cache']
 const trainingSuite = values.training
+const generationSuite = values.generation
+const specNShort = values['spec-n-short']
 
 async function bundleWorker() {
   const { build } = await import('esbuild')
@@ -90,6 +94,10 @@ if (
       fitSuite)) ||
   (fitSuite === 'load' &&
     (!Number.isSafeInteger(fitBudgetMib) || fitBudgetMib <= 0 || projector)) ||
+  ((generationSuite || specNShort) &&
+    (batch || imageCache || largeHeap || fitSuite || trainingSuite)) ||
+  (generationSuite && (specNShort || projector)) ||
+  (specNShort && !projector) ||
   (nvidia && device !== 'gpu') ||
   (adapterLuid && (!nvidia || process.platform !== 'win32' || !/^-?\d+,\d+$/.test(adapterLuid)))
 ) {
@@ -98,6 +106,7 @@ if (
       '[--variant wasm32|memory64] [--large-heap] [--nvidia-f16] [--adapter-luid HIGH,LOW] ' +
       '[--projector GGUF] [--batch] [--worker BUNDLE] [--fit assess|load] [--fit-budget-mib MIB] ' +
       '[--training complete|pause-resume] ' +
+      '[--generation] [--spec-n-short --projector DRAFT_GGUF] ' +
       '[--image-cache [--read-engine WASM_PREBUILDS] [--read-worker BUNDLE]]'
   )
 }
@@ -175,7 +184,8 @@ try {
       const run = (workerPath, engineUrl, phase) =>
         new Promise((resolve, reject) => {
           const worker = new globalThis.Worker(workerPath, { type: 'module' })
-          const timeout = options.vision || options.trainingSuite ? 360_000 : 240_000
+          const timeout =
+            options.vision || options.trainingSuite || options.specNShort ? 360_000 : 240_000
           const timer = setTimeout(() => finish('Browser Worker proof timed out'), timeout)
           function finish(error, result) {
             clearTimeout(timer)
@@ -217,6 +227,8 @@ try {
       trainingSuite,
       fitSuite,
       fitBudgetMib,
+      generationSuite,
+      specNShort,
       engineUrl: `/engine/${basename}.mjs`,
       readEngineUrl: `/engine-read/${basename}.mjs`
     }

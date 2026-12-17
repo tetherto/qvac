@@ -920,6 +920,406 @@ async function runTraining(device, phase) {
   }
 }
 
+// Modeled on test/integration/generation-params.test.js: a router prompt that the
+// model continues from an open assistant message.
+const ROUTER_PROMPT = [
+  {
+    role: 'system',
+    content:
+      'Pick the agent that should answer the user. Agents: coding, research, writing. ' +
+      'Reply with JSON like {"agent": "<name>"}.'
+  },
+  { role: 'user', content: 'Fix the null pointer exception in my Java code.' },
+  { role: 'assistant', content: '{"agent": "' }
+]
+const ROUTER_PARAMS = { continue_final_message: true, predict: 1, temp: 0, reasoning_budget: 0 }
+const ANIMALS_PROMPT = [
+  { role: 'system', content: 'You are a helpful assistant.' },
+  { role: 'user', content: 'List three random animals.' }
+]
+
+function failure(error) {
+  return { name: error?.name, code: error?.code ?? null, message: error?.message ?? String(error) }
+}
+
+// Records where a request fails: when run() is called, when awaiting the response, or not at all.
+async function outcome(model, prompt, generationParams) {
+  let response
+  try {
+    // A batch takes its options per item, so it gets no request-level options.
+    response = generationParams
+      ? await model.run(prompt, { generationParams })
+      : await model.run(prompt)
+  } catch (error) {
+    return { phase: 'run', ...failure(error) }
+  }
+  let output = ''
+  response.onUpdate((chunk) => {
+    output += chunk
+  })
+  try {
+    await response.await()
+  } catch (error) {
+    return { phase: 'await', output, ...failure(error) }
+  }
+  return { phase: 'none', output, generatedTokens: response.stats?.generatedTokens }
+}
+
+async function withLogprobs(model, prompt, generationParams) {
+  const response = await model.run(prompt, { generationParams })
+  const events = []
+  response.on('logprobs', (entry) => events.push(entry))
+  let output = ''
+  response.onUpdate((chunk) => {
+    output += chunk
+  })
+  await response.await()
+  return { output, events, kept: response.logprobs, stats: response.stats }
+}
+
+async function runGenerationParams(device) {
+  const checks = []
+  const check = (name, ok, detail) => checks.push({ name, ok: !!ok, ...(detail ? { detail } : {}) })
+  const create = (config = {}) =>
+    new Llm({
+      files: { model: ['/browser-poc.gguf'] },
+      config: { device, 'ctx-size': '1024', threads: '1', 'batch-size': '32', ...config },
+      opts: { stats: true }
+    })
+  const ids = (entries) => entries.map((e) => [e.id, e.topLogprobs.map((top) => top.id)])
+  const observed = {}
+
+  const single = create()
+  try {
+    await single.load()
+    // top_logprobs on one request
+    const logprobs = await withLogprobs(single, ROUTER_PROMPT, {
+      ...ROUTER_PARAMS,
+      top_logprobs: 5
+    })
+    const [entry] = logprobs.events
+    observed.topLogprobs = {
+      output: logprobs.output,
+      events: logprobs.events,
+      backendDevice: logprobs.stats.backendDevice
+    }
+    check('one logprobs event for the one generated token', logprobs.events.length === 1)
+    check('backend device', logprobs.stats.backendDevice === device, logprobs.stats.backendDevice)
+    if (entry) {
+      check('five top tokens', entry.topLogprobs.length === 5)
+      check('greedy token is the most likely', entry.topLogprobs[0]?.id === entry.id)
+      check('greedy logprob is the top logprob', entry.topLogprobs[0]?.logprob === entry.logprob)
+      check('the event names the output token', logprobs.output === entry.text)
+      let total = 0
+      entry.topLogprobs.forEach(({ logprob, text }, i) => {
+        check(`top ${i} logprob is at most 0`, logprob <= 0, logprob)
+        if (i > 0) check(`top ${i} sorted`, logprob <= entry.topLogprobs[i - 1].logprob)
+        check(`top ${i} has text`, text.length > 0)
+        total += Math.exp(logprob)
+      })
+      check('top probabilities sum to at most 1', total <= 1 + 1e-5, total)
+    }
+    check(
+      'response.logprobs holds the streamed entries',
+      JSON.stringify(ids(logprobs.kept)) === JSON.stringify(ids(logprobs.events))
+    )
+    const late = await single.run(ROUTER_PROMPT, {
+      generationParams: { ...ROUTER_PARAMS, top_logprobs: 5 }
+    })
+    await late.await()
+    observed.lateIds = ids(late.logprobs)
+    check(
+      'read after await(), the response holds the entries',
+      JSON.stringify(ids(late.logprobs)) === JSON.stringify(ids(logprobs.events))
+    )
+    const plain = await withLogprobs(single, ROUTER_PROMPT, ROUTER_PARAMS)
+    check('no logprobs events without top_logprobs', plain.events.length === 0)
+    check('top_logprobs does not change the output', plain.output === logprobs.output, plain.output)
+    observed.topLogprobsRange = {
+      zero: await outcome(single, ROUTER_PROMPT, { ...ROUTER_PARAMS, top_logprobs: 0 }),
+      tooMany: await outcome(single, ROUTER_PROMPT, { ...ROUTER_PARAMS, top_logprobs: 51 })
+    }
+    for (const [label, result] of Object.entries(observed.topLogprobsRange)) {
+      check(
+        `top_logprobs ${label} refused`,
+        result.phase !== 'none' &&
+          /top_logprobs must be an integer from 1 to 50/.test(result.message),
+        result
+      )
+    }
+
+    // continue_final_message: a valid continuation
+    const continued = await outcome(single, ROUTER_PROMPT, { ...ROUTER_PARAMS, predict: 6 })
+    observed.continued = continued
+    check('continuation completes', continued.phase === 'none', continued)
+    check('continuation is not empty', continued.output?.length > 0)
+    check(
+      'the reply does not restart the JSON object',
+      !continued.output?.trimStart().startsWith('{')
+    )
+    check('the reply goes on with the agent name', /^[a-z]/i.test(continued.output ?? ''))
+    check('the prefix is not repeated', !continued.output?.includes('"agent"'))
+
+    // continue_final_message refusals
+    const user = { role: 'user', content: 'Name a fruit.' }
+    const continueParams = { continue_final_message: true, predict: 4, temp: 0 }
+    const refusals = {
+      lastNotAssistant: [
+        [user],
+        continueParams,
+        /requires the last message to be an assistant message/
+      ],
+      toolCalls: [
+        [
+          user,
+          {
+            role: 'assistant',
+            content: 'x',
+            tool_calls: [
+              { id: 'call-1', type: 'function', function: { name: 'f', arguments: '{}' } }
+            ]
+          }
+        ],
+        continueParams,
+        /cannot continue a message with tool_calls/
+      ],
+      emptyContent: [
+        [user, { role: 'assistant', content: '' }],
+        continueParams,
+        /cannot continue a message with empty content/
+      ],
+      requestGrammar: [
+        ROUTER_PROMPT,
+        { ...ROUTER_PARAMS, grammar: 'root ::= "coding"' },
+        /cannot be combined with generationParams.grammar/
+      ],
+      closedReasoningOnly: [
+        [user, { role: 'assistant', content: '<think>\nThe user wants a fruit.\n</think>\n\n' }],
+        continueParams,
+        /empty content/
+      ],
+      unclosedReasoning: [
+        [user, { role: 'assistant', content: '<think>\nThe user wants' }],
+        continueParams,
+        /reasoning block is not closed/
+      ]
+    }
+    observed.continueRefusals = {}
+    for (const [label, [prompt, params, expected]] of Object.entries(refusals)) {
+      const result = await outcome(single, prompt, params)
+      observed.continueRefusals[label] = result
+      check(
+        `continue refusal ${label}`,
+        result.phase !== 'none' && expected.test(result.message),
+        result
+      )
+    }
+    const next = await outcome(single, [user], { predict: 4, temp: 0, reasoning_budget: 0 })
+    observed.afterRefusals = next
+    check(
+      'the model still answers after the refusals',
+      next.phase === 'none' && next.output.length > 0,
+      next
+    )
+  } finally {
+    await single.unload()
+  }
+
+  // A grammar set at load would apply from the start of the reply.
+  const grammarModel = create({ grammar: 'root ::= "ABC"' })
+  try {
+    await grammarModel.load()
+    const user = {
+      role: 'user',
+      content: 'Write the first three letters of the alphabet in capitals.'
+    }
+    const params = { predict: 4, temp: 0, reasoning_budget: 0 }
+    const refused = await outcome(grammarModel, [user, { role: 'assistant', content: 'A' }], {
+      ...params,
+      continue_final_message: true
+    })
+    observed.loadGrammar = refused
+    check(
+      'continue refused with a grammar set at load',
+      refused.phase !== 'none' && /grammar or json_schema set at load/.test(refused.message),
+      refused
+    )
+    const plain = await outcome(grammarModel, [user], params)
+    observed.loadGrammarPlain = plain
+    check(
+      'the load-time grammar still applies to an ordinary request',
+      plain.output === 'ABC',
+      plain
+    )
+  } finally {
+    await grammarModel.unload()
+  }
+
+  // top_logprobs on a parallel model: each concurrent run reports its own tokens, and a batch refuses it.
+  const parallel = create({ parallel: '2' })
+  try {
+    await parallel.load()
+    const [first, second] = await Promise.all([
+      withLogprobs(parallel, ROUTER_PROMPT, { ...ROUTER_PARAMS, predict: 3, top_logprobs: 2 }),
+      withLogprobs(parallel, ANIMALS_PROMPT, {
+        predict: 2,
+        temp: 0,
+        reasoning_budget: 0,
+        top_logprobs: 1
+      })
+    ])
+    observed.parallel = {
+      first: {
+        output: first.output,
+        ids: ids(first.events),
+        text: first.events.map((e) => e.text).join('')
+      },
+      second: {
+        output: second.output,
+        ids: ids(second.events),
+        text: second.events.map((e) => e.text).join('')
+      }
+    }
+    check('first concurrent run has three events', first.events.length === 3, first.events.length)
+    check('second concurrent run has two events', second.events.length === 2, second.events.length)
+    for (const e of [...first.events, ...second.events]) {
+      check('concurrent greedy token is the most likely', e.topLogprobs[0]?.id === e.id)
+    }
+    check('event text holds the output', observed.parallel.first.text.startsWith(first.output))
+    const batch = await outcome(parallel, [
+      {
+        id: 'router',
+        prompt: ROUTER_PROMPT,
+        runOptions: { generationParams: { ...ROUTER_PARAMS, top_logprobs: 2 } }
+      },
+      {
+        id: 'animals',
+        prompt: ANIMALS_PROMPT,
+        runOptions: { generationParams: { predict: 2, temp: 0, reasoning_budget: 0 } }
+      }
+    ])
+    observed.batchRefusal = batch
+    check(
+      'a batch refuses top_logprobs',
+      batch.phase !== 'none' &&
+        /top_logprobs is not supported in a batch run\(\)/.test(batch.message),
+      batch
+    )
+    const batchAfter = await parallel.run([
+      {
+        id: 'router',
+        prompt: ROUTER_PROMPT,
+        runOptions: { generationParams: { ...ROUTER_PARAMS, predict: 3 } }
+      },
+      {
+        id: 'animals',
+        prompt: ANIMALS_PROMPT,
+        runOptions: { generationParams: { predict: 2, temp: 0, reasoning_budget: 0 } }
+      }
+    ])
+    const batchOutputs = await batchAfter.await()
+    observed.batchAfterRefusal = {
+      outputs: batchOutputs,
+      generatedTokens: batchAfter.stats?.generatedTokens
+    }
+    check(
+      'the same batch runs without top_logprobs',
+      batchAfter.stats?.generatedTokens > 0,
+      batchAfter.stats
+    )
+  } finally {
+    await parallel.unload()
+  }
+
+  const failed = checks.filter(({ ok }) => !ok)
+  assert(
+    failed.length === 0,
+    `Generation parameter checks failed: ${JSON.stringify({ failed, observed })}`
+  )
+  return { checks: checks.length, observed }
+}
+
+// Modeled on speculative-decoding.test.js: spec-draft-n-short needs a lattice drafter,
+// which a DSpark draft run as draft-dflash is not.
+async function runSpecNShort(device) {
+  await stageModel('/projector.gguf', 'spec-draft.gguf')
+  const create = (extra, speculative = true) =>
+    new Llm({
+      files: { model: ['/browser-poc.gguf'] },
+      config: {
+        device,
+        'ctx-size': '4096',
+        threads: '1',
+        ...(speculative
+          ? { 'spec-type': 'draft-dflash', 'spec-draft-model': '/spec-draft.gguf' }
+          : {}),
+        ...extra
+      },
+      opts: { stats: true }
+    })
+  const counters = (stats) => ({
+    generatedTokens: stats.generatedTokens,
+    draftTokens: stats.draftTokens ?? null,
+    draftAcceptedTokens: stats.draftAcceptedTokens ?? null,
+    stopReason: stats.stopReason,
+    backendDevice: stats.backendDevice
+  })
+  const prompt = [{ role: 'user', content: 'Count from one to ten in words, separated by commas.' }]
+  const params = { predict: 32, temp: 0, seed: 7, reasoning_budget: 0 }
+
+  const rejected = create({ 'spec-draft-n-short': '2' })
+  let failedLoad
+  let unloadError = null
+  try {
+    await rejected.load()
+  } catch (error) {
+    failedLoad = failure(error)
+  } finally {
+    try {
+      await rejected.unload()
+    } catch (error) {
+      unloadError = failure(error)
+    }
+  }
+  assert(failedLoad, 'spec-draft-n-short 2 loaded a drafter that is not a lattice drafter')
+  assert(
+    /spec-draft-n-short needs --spec-type draft-dflash with a lattice draft/.test(
+      failedLoad.message
+    ),
+    `Unexpected n-short load error: ${failedLoad.message}`
+  )
+
+  async function generate(model) {
+    const response = await model.run(prompt, { generationParams: params })
+    let text = ''
+    response.onUpdate((chunk) => (text += chunk))
+    await response.await()
+    assert(
+      response.stats.backendDevice === device,
+      `Expected ${device}, got ${response.stats.backendDevice}`
+    )
+    return { text, counters: counters(response.stats) }
+  }
+  const accepted = create({ 'spec-draft-n-short': '0' })
+  let zero
+  try {
+    await accepted.load()
+    zero = await generate(accepted)
+  } finally {
+    await accepted.unload()
+  }
+  const plainModel = create({}, false)
+  let plain
+  try {
+    await plainModel.load()
+    plain = await generate(plainModel)
+  } finally {
+    await plainModel.unload()
+  }
+  assert(zero.counters.generatedTokens > 0, 'The n-short 0 load did not generate')
+  return { failedLoad, unloadError, zero, plain, matchesPlain: zero.text === plain.text }
+}
+
 async function run({
   device,
   batch,
@@ -930,7 +1330,9 @@ async function run({
   phase,
   trainingSuite,
   fitSuite,
-  fitBudgetMib
+  fitBudgetMib,
+  generationSuite,
+  specNShort
 }) {
   const getHeap = observeWasmMemory()
   const getGpu = device === 'gpu' ? observeGpuDevice() : () => undefined
@@ -958,6 +1360,12 @@ async function run({
     const adapter = getGpu()
     verifyGpu(adapter, nvidia)
     return { fit, adapter }
+  }
+  if (generationSuite || specNShort) {
+    const result = generationSuite ? await runGenerationParams(device) : await runSpecNShort(device)
+    const adapter = getGpu()
+    if (device === 'gpu') verifyGpu(adapter, nvidia)
+    return { [generationSuite ? 'generation' : 'specNShort']: result, adapter }
   }
   if (batch) {
     const batches = await runBatchSuite(device, vision)
