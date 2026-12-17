@@ -204,6 +204,13 @@ function checkConfigTypes(params) {
           "main-gpu must be a 32-bit integer registry index, 'dedicated', or 'integrated'"
         )
       }
+      // JSON cannot carry NaN or Infinity to the engine, which would read null.
+      if (type === 'number' && !Number.isFinite(section[key])) {
+        throw nativeError(
+          INVALID_ARGUMENT,
+          `${key} must be a finite number in the browser build, got ${section[key]}`
+        )
+      }
       if (['boolean', 'number', 'string', 'function'].includes(type)) continue
       if (type === 'object' && section[key] !== null) continue
       throw nativeError(INVALID_ARGUMENT, `Invalid type for key: ${key} is not supported`)
@@ -473,12 +480,14 @@ function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   usableEngine(handle)
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
-  const bytes = data.input
   const audioFormat = data.audio_format ?? 's16le'
-  checkAudio(bytes, audioFormat)
+  checkAudio(data.input, audioFormat)
   if (handle.job) return false
   const job = {
     id: handle.nextJobId++,
+    // Dropped once staged (or once the job ends), so the JS heap does not hold
+    // the recording through inference.
+    audio: data.input,
     cancelled: false,
     started: false,
     delivered: false,
@@ -497,7 +506,11 @@ function runJob(handle, data) {
         'qvac_web_run',
         ['number', 'number', 'string'],
         [handle.native, job.id, audioFormat],
-        (module) => stageAudio(module, handle, job.id, bytes)
+        (module) => {
+          const audio = job.audio
+          job.audio = null
+          stageAudio(module, handle, job.id, audio)
+        }
       )
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.
@@ -512,6 +525,7 @@ function runJob(handle, data) {
 function deliver(handle, job) {
   if (job.delivered) return
   job.delivered = true
+  job.audio = null
   if (handle.job === job) handle.job = null
   const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
   try {

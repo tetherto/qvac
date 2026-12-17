@@ -373,7 +373,7 @@ test('an engine call that suspends while called synchronously retires the engine
 })
 
 test('cancelling a job queued behind another model returns without waiting for it', async (t) => {
-  fakeEngines(async (options, [native, jobId]) => {
+  const engines = fakeEngines(async (options, [native, jobId]) => {
     await wait(300)
     options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
     return 0
@@ -394,6 +394,14 @@ test('cancelling a job queued behind another model returns without waiting for i
   t.ok(Date.now() - started < 150, 'cancel() resolved before the other job ended')
   t.is(await settled, 'Job cancelled')
   await first.await()
+  await wait(50)
+  const queuedNative = queued._driver.addon._handle.native
+  t.is(
+    engines[0].calls.filter(([name, native]) => name === 'qvac_web_run' && native === queuedNative)
+      .length,
+    0,
+    'the cancelled job never reaches the engine'
+  )
   const next = await queued.run(new Float32Array(16))
   await next.await()
   t.pass('the cancelled model runs again')
@@ -490,6 +498,14 @@ test('audio is checked when the job is submitted, as natively', async (t) => {
     /Unsupported audio_format: mp3/,
     '[ Whisper :: UnsupportedAudioFormat ]'
   )
+  t.ok(binding.runJob(handle, { type: 'audio', input: new Uint8Array(8) }), 'a job is running')
+  reject(
+    new Uint8Array(3),
+    's16le',
+    /s16le buffer length must be a multiple of 2/,
+    '[ Whisper :: MisalignedBuffer ]'
+  )
+  await binding.cancel(handle)
   t.ok(
     binding.runJob(handle, { type: 'audio', input: new Uint8Array(0), audio_format: 'mp3' }),
     'empty audio is accepted, as natively'
@@ -544,6 +560,11 @@ test('config types are checked when the config is read, as natively', async (t) 
     t.is(err?.code, '[ General :: InvalidArgument ]')
   }
   t.exception(create({}, { miscConfig: { flag: Symbol('x') } }), /Invalid type for key: flag/)
+  t.exception(
+    create({ temperature: NaN }),
+    /temperature must be a finite number in the browser build, got NaN/
+  )
+  t.exception(create({ temperature: Infinity }), /temperature must be a finite number/)
   t.exception(create({ main_gpu: true }), /main-gpu must be a 32-bit integer/)
   t.execution(
     create({ nested: { a: 1 }, list: [1], fn: () => {} }),

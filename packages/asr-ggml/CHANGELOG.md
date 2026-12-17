@@ -21,8 +21,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   native addon, picked by bundlers through the package's `browser` field, and
   runs in a Dedicated Worker. Models are read from the origin private file
   system. `run()`, `cancel()`, `reload()`, `getBackendInfo()` and `assessFit()`
-  behave as natively; `assessFit()` returns `unknown`, because WebGPU reports no
-  device memory. See `docs/browser.md`.
+  behave as natively, except for the differences listed in `docs/browser.md`:
+  for example, the engine runs one thread, and `assessFit()` returns `unknown`,
+  because WebGPU reports no device memory.
 - The browser build runs Whisper with voice activity detection (VAD) on whole
   recordings. The VAD model is read from the origin private file system next to
   the Whisper model.
