@@ -8,7 +8,7 @@ const ReadyResource = require('ready-resource')
 const Logger = require('./logger')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
-const { resolveSwarmOpts, createSwarm, widenSwarm } = require('./swarm')
+const { resolveSwarmOpts, createSwarm, liftPeerCap } = require('./swarm')
 const IdEnc = require('hypercore-id-encoding')
 const path = require('#path')
 const fs = require('#fs')
@@ -23,6 +23,9 @@ const INFLIGHT_DRAIN_POLL_MS = 10
 // swarm. Bounded so a never-resumed runtime still fails instead of hanging.
 const RESUME_WAIT_MAX_MS = 5 * 60 * 1000
 const RESUME_WAIT_POLL_MS = 200
+
+// setTimeout fires at once for a delay past 2^31 - 1 ms.
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 
 class QVACRegistryClient extends ReadyResource {
   constructor(opts = {}) {
@@ -284,34 +287,60 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
-  // A peer replicating the blob core means the stall is the network, not the
-  // cap; lifting it then would bring back the NAT mappings the cap avoids.
-  // An attempt that times out without receiving a block may have only peers
-  // that lack the blob; they still count as peers of its core, so the received
-  // blocks are what tell it apart from a slow network. Only this blob's blocks
-  // count: the core may be serving another blob to a concurrent download.
-  async _widenOnTimeout(core, blobPointer, attempt) {
+  // A timeout with no block of this blob (not just this core) means the connected
+  // peers may all lack it: lift the cap for one more try, even with no retries left.
+  // One lift per download; it holds until the caller releases `lift` when the
+  // download ends.
+  async _widenOnTimeout(core, blobPointer, options, lift, attempt) {
+    if (lift.release) return attempt()
     const start = blobPointer.blockOffset
     const end = start + blobPointer.blockLength
     let received = 0
-    const onDownload = (index) => {
+    function onDownload(index) {
       if (index >= start && index < end) received++
     }
     core.on('download', onDownload)
     try {
       return await attempt()
     } catch (err) {
-      if (
-        err &&
-        RETRIABLE_DOWNLOAD_CODES.includes(err.code) &&
-        received === 0 &&
-        widenSwarm(this.hyperswarm)
-      ) {
-        this.logger.info('Download timed out with the peer cap reached; raising the cap')
+      if (err && RETRIABLE_DOWNLOAD_CODES.includes(err.code) && received === 0) {
+        lift.release = liftPeerCap(this.hyperswarm)
       }
-      throw err
+      if (!lift.release) throw err
+      this.logger.info(
+        'Download got none of its blob from the connected peers; lifting the peer cap'
+      )
     } finally {
       core.off('download', onDownload)
+    }
+    await this._awaitHeldBackPeers(options.signal, options.timeout || 30000)
+    return attempt()
+  }
+
+  // Waits for the connects the lift started; the peers are known, so no topic
+  // lookup is needed. Unlike _reconnectCore, does not wait up to
+  // RESUME_WAIT_MAX_MS for a peer on the core. Bounded: a suspend during
+  // flush() drops the queue without resolving it.
+  async _awaitHeldBackPeers(signal, maxWaitMs) {
+    if (signal && signal.aborted) throw new Error('Download cancelled')
+    if (!this.hyperswarm) return
+    let timer = null
+    let onAbort = null
+    try {
+      await Promise.race([
+        this.hyperswarm.flush(),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, Math.min(maxWaitMs, MAX_TIMER_DELAY_MS))
+        }),
+        new Promise((resolve, reject) => {
+          if (!signal) return
+          onAbort = () => reject(new Error('Download cancelled'))
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
+      ])
+    } finally {
+      clearTimeout(timer)
+      if (onAbort) signal.removeEventListener('abort', onAbort)
     }
   }
 
@@ -408,31 +437,36 @@ class QVACRegistryClient extends ReadyResource {
 
       let artifact
       if (options.outputFile) {
-        await withRetry(
-          () =>
-            this._widenOnTimeout(core, model.blobBinding, () =>
-              this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options)
-            ),
-          {
-            maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
-            retryCodes: RETRIABLE_DOWNLOAD_CODES,
-            // Wait for the swarm to resume + reconnect peers before retrying,
-            // so the retry doesn't immediately time out again against a dead
-            // swarm (e.g. after the app backgrounded). The core's cached blocks
-            // are not cleared until success, so the retry re-streams cheaply.
-            beforeRetry: () => this._reconnectCore(core, options.signal),
-            logger: this.logger
-          }
-        )
+        const lift = { release: null }
+        try {
+          await withRetry(
+            () =>
+              this._widenOnTimeout(core, model.blobBinding, options, lift, () =>
+                this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options)
+              ),
+            {
+              maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
+              retryCodes: RETRIABLE_DOWNLOAD_CODES,
+              // Wait for the swarm to resume + reconnect peers before retrying,
+              // so the retry doesn't immediately time out again against a dead
+              // swarm (e.g. after the app backgrounded). The core's cached blocks
+              // are not cleared until success, so the retry re-streams cheaply.
+              beforeRetry: () => this._reconnectCore(core, options.signal),
+              logger: this.logger
+            }
+          )
+        } finally {
+          if (lift.release) lift.release()
+        }
         artifact = { path: options.outputFile, totalSize }
 
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
       } else {
-        const stream = blobs.createReadStream(model.blobBinding, {
-          wait: true,
-          timeout: options.timeout || 30000
-        })
+        const timeout = options.timeout || 30000
+        const stream = blobs.createReadStream(model.blobBinding, { wait: true, timeout })
         artifact = { stream, totalSize }
+
+        this._widenWhenStreamStalls(stream, core, model.blobBinding, timeout)
 
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
       }
@@ -521,29 +555,34 @@ class QVACRegistryClient extends ReadyResource {
 
       let artifact
       if (options.outputFile) {
-        await withRetry(
-          () =>
-            this._widenOnTimeout(core, pointer, () =>
-              this._streamBlobToFile(blobs, core, pointer, options.outputFile, options)
-            ),
-          {
-            maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
-            retryCodes: RETRIABLE_DOWNLOAD_CODES,
-            // Wait for swarm resume + peer reconnect before retrying (see
-            // downloadModel). Cached blocks are reused; the file is re-streamed.
-            beforeRetry: () => this._reconnectCore(core, options.signal),
-            logger: this.logger
-          }
-        )
+        const lift = { release: null }
+        try {
+          await withRetry(
+            () =>
+              this._widenOnTimeout(core, pointer, options, lift, () =>
+                this._streamBlobToFile(blobs, core, pointer, options.outputFile, options)
+              ),
+            {
+              maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
+              retryCodes: RETRIABLE_DOWNLOAD_CODES,
+              // Wait for swarm resume + peer reconnect before retrying (see
+              // downloadModel). Cached blocks are reused; the file is re-streamed.
+              beforeRetry: () => this._reconnectCore(core, options.signal),
+              logger: this.logger
+            }
+          )
+        } finally {
+          if (lift.release) lift.release()
+        }
         artifact = { path: options.outputFile, totalSize }
 
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
       } else {
-        const stream = blobs.createReadStream(pointer, {
-          wait: true,
-          timeout: options.timeout || 30000
-        })
+        const timeout = options.timeout || 30000
+        const stream = blobs.createReadStream(pointer, { wait: true, timeout })
         artifact = { stream, totalSize }
+
+        this._widenWhenStreamStalls(stream, core, pointer, timeout)
 
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
       }
@@ -560,6 +599,48 @@ class QVACRegistryClient extends ReadyResource {
 
       throw error
     }
+  }
+
+  // Stream version of _widenOnTimeout, lifting the cap until the stream closes.
+  // The range download fetches whether or not the caller reads; checking at half
+  // the read timeout leaves the held-back peers time to serve the pending read.
+  _widenWhenStreamStalls(stream, core, blobPointer, timeoutMs) {
+    const delay = timeoutMs / 2
+    if (!(delay > 0)) return
+    const swarm = this.hyperswarm
+    const logger = this.logger
+    const start = blobPointer.blockOffset
+    const end = start + blobPointer.blockLength
+    let received = 0
+    let closed = false
+    let release = null
+    function onDownload(index) {
+      if (index >= start && index < end) received++
+    }
+    // Catches everything: a throw here would be an unhandled rejection.
+    async function onStall() {
+      core.off('download', onDownload)
+      if (received > 0 || closed) return
+      try {
+        if ((await core.has(start, end)) || closed) return
+        release = liftPeerCap(swarm)
+      } catch {
+        return
+      }
+      if (release) {
+        logger.info('Stream got none of its blob from the connected peers; lifting the peer cap')
+      }
+    }
+    function onClose() {
+      closed = true
+      clearTimeout(timer)
+      core.off('download', onDownload)
+      if (release) release()
+    }
+    const timer = setTimeout(onStall, Math.min(delay, MAX_TIMER_DELAY_MS))
+    if (timer.unref) timer.unref()
+    core.on('download', onDownload)
+    stream.once('close', onClose)
   }
 
   _releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd) {

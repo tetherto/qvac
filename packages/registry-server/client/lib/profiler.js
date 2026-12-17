@@ -139,7 +139,7 @@ function formatSummary(opts) {
  * @param {number} [opts.timeout=120000] - Stream read timeout in ms
  * @param {function} [opts.onStats] - Called with (formattedString, rawStats) on each interval
  * @param {function} [opts.onLog] - Called with (message) for log output; defaults to console.log
- * @param {object} [opts.swarm] - Swarm limits, as for the client's `swarm` option; Hyperswarm's defaults when omitted
+ * @param {object} [opts.swarm] - Swarm limits, as for the client's `swarm` option (unset fields take the client's defaults); Hyperswarm's defaults when omitted
  * @returns {Promise<object>} Summary with timing and stats
  */
 async function profileDownload(opts) {

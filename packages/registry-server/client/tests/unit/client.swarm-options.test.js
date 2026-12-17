@@ -55,60 +55,114 @@ test('invalid swarm limits are rejected', async (t) => {
   }
 })
 
-test('widenSwarm lifts the cap once and drains the connect queue', (t) => {
-  const { widenSwarm, WIDENED_MAX_PEERS } = require('../../lib/swarm')
-  let drains = 0
-  const swarm = {
+function cappedSwarm(overrides = {}) {
+  return {
     maxPeers: 4,
+    suspended: false,
     connections: new Set([1, 2, 3, 4]),
+    peers: new Map([1, 2, 3, 4, 5, 6, 7].map((n) => [n, { queued: n > 4 }])),
+    drains: 0,
     _attemptClientConnections() {
-      drains++
-    }
+      this.drains++
+    },
+    ...overrides
   }
+}
 
-  t.ok(widenSwarm(swarm))
-  t.is(swarm.maxPeers, WIDENED_MAX_PEERS)
-  t.is(drains, 1)
+test('liftPeerCap lifts the cap until released and connects the held-back peers', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const swarm = cappedSwarm()
 
-  t.absent(widenSwarm(swarm), 'a second call does nothing')
-  t.is(drains, 1)
-  t.absent(widenSwarm(null))
+  const release = liftPeerCap(swarm)
+  t.ok(release)
+  t.is(swarm.maxPeers, 7, 'to the peers found')
+  t.is(swarm.drains, 1)
+
+  release()
+  t.is(swarm.maxPeers, 4, 'restored once the download ends')
+  release()
+  t.is(swarm.maxPeers, 4, 'a second release does nothing')
 })
 
-test('widenSwarm keeps the cap when the cap did not hold peers back', (t) => {
-  const { widenSwarm } = require('../../lib/swarm')
-  function swarm(overrides) {
-    return {
-      maxPeers: 4,
-      suspended: false,
-      connections: new Set([1, 2, 3, 4]),
-      _attemptClientConnections() {
-        t.fail('should not drain')
-      },
-      ...overrides
-    }
-  }
+test('liftPeerCap restores the cap after the last of several lifts', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const swarm = cappedSwarm()
 
-  const below = swarm({ connections: new Set([1]) })
-  t.absent(widenSwarm(below), 'below the cap')
-  t.is(below.maxPeers, 4)
+  const first = liftPeerCap(swarm)
+  const second = liftPeerCap(swarm)
+  t.is(swarm.drains, 1, 'a download stalled during a lift joins it')
 
-  const suspended = swarm({ suspended: true })
-  t.absent(widenSwarm(suspended), 'suspended')
-  t.is(suspended.maxPeers, 4)
+  first()
+  t.is(swarm.maxPeers, 7, 'still lifted while the other runs')
+  second()
+  t.is(swarm.maxPeers, 4)
 })
 
-test('widenSwarm counts connects in flight against the cap', (t) => {
-  const { widenSwarm, WIDENED_MAX_PEERS } = require('../../lib/swarm')
-  const swarm = {
-    maxPeers: 4,
-    connecting: 2,
-    connections: new Set([1, 2]),
-    _attemptClientConnections() {}
-  }
+test('liftPeerCap raises a held lift to peers found since, then restores the original cap', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const swarm = cappedSwarm()
 
-  t.ok(widenSwarm(swarm))
-  t.is(swarm.maxPeers, WIDENED_MAX_PEERS)
+  const first = liftPeerCap(swarm)
+  t.is(swarm.maxPeers, 7)
+  swarm.connections = new Set([1, 2, 3, 4, 5, 6, 7])
+  swarm.peers = new Map([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [n, { queued: n > 7 }]))
+
+  const second = liftPeerCap(swarm)
+  t.is(swarm.maxPeers, 9, 'to the peers found now')
+  t.is(swarm.drains, 2)
+
+  first()
+  second()
+  t.is(swarm.maxPeers, 4)
+})
+
+test('liftPeerCap keeps the cap when the cap does not hold peers back', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const cases = {
+    'below the cap': { connections: new Set([1]) },
+    suspended: { suspended: true },
+    offline: { dht: { online: false } },
+    'every known peer connected': { peers: new Map([1, 2, 3, 4].map((n) => [n, {}])) },
+    'unconnected peers backing off, none queued': {
+      peers: new Map([1, 2, 3, 4, 5, 6].map((n) => [n, { waiting: n > 4 }]))
+    },
+    'peers left flagged as queued by a suspend': { _queue: { length: 0 } },
+    destroyed: { destroyed: true },
+    'cap already at Hyperswarm default': { maxPeers: 64 }
+  }
+  for (const [name, overrides] of Object.entries(cases)) {
+    const swarm = cappedSwarm(overrides)
+    const before = swarm.maxPeers
+    t.is(liftPeerCap(swarm), null, name)
+    t.is(swarm.maxPeers, before)
+    t.is(swarm.drains, 0)
+  }
+  t.is(liftPeerCap(null), null)
+})
+
+test('liftPeerCap never lifts past the Hyperswarm default', (t) => {
+  const { liftPeerCap, LIFTED_MAX_PEERS } = require('../../lib/swarm')
+  const many = new Map(Array.from({ length: 100 }, (_, n) => [n, { queued: n >= 4 }]))
+  const swarm = cappedSwarm({ peers: many })
+
+  t.ok(liftPeerCap(swarm))
+  t.is(swarm.maxPeers, LIFTED_MAX_PEERS)
+})
+
+test('liftPeerCap counts connects in flight against the cap', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const swarm = cappedSwarm({ connecting: 2, connections: new Set([1, 2]) })
+
+  t.ok(liftPeerCap(swarm))
+  t.is(swarm.maxPeers, 7, 'to the peers found')
+})
+
+test('liftPeerCap works on a Hyperswarm without the private drain', (t) => {
+  const { liftPeerCap } = require('../../lib/swarm')
+  const swarm = cappedSwarm({ _attemptClientConnections: undefined })
+
+  t.ok(liftPeerCap(swarm))
+  t.is(swarm.maxPeers, 7, 'to the peers found')
 })
 
 test('the Hyperswarm in use still drains its queue through _attemptClientConnections', async (t) => {

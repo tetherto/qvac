@@ -3,24 +3,22 @@
 const Hyperswarm = require('hyperswarm')
 const HyperDHT = require('hyperdht')
 
-// The registry has a handful of seeders. Hyperswarm's defaults (64 peers, 3
-// connects and 10 DHT queries in flight) open 500+ UDP NAT mappings within
-// seconds of joining, enough to exhaust a phone hotspot's NAT table.
-// Blob cores are not announced, so blob data only comes from peers already
-// connected on the registry topic: maxPeers must exceed the number of those
-// peers that lack a blob, or a download can find no one to fetch it from.
+// Hyperswarm's defaults open 500+ UDP NAT mappings within seconds, enough to
+// exhaust a phone hotspot's NAT table. Blob cores are not announced, so
+// maxPeers must exceed the registry-topic peers that lack a blob.
 const DEFAULT_SWARM_OPTS = Object.freeze({ maxPeers: 4, maxParallel: 2, dhtConcurrency: 3 })
 
 function resolveSwarmOpts(swarm) {
   const resolved = { ...DEFAULT_SWARM_OPTS }
   if (swarm === undefined || swarm === null) return resolved
-  if (typeof swarm !== 'object' || Array.isArray(swarm)) throw new Error(`Invalid swarm: ${swarm}`)
+  if (typeof swarm !== 'object' || Array.isArray(swarm))
+    throw new Error(`Invalid swarm: ${String(swarm)}`)
 
   for (const name of Object.keys(DEFAULT_SWARM_OPTS)) {
     const value = swarm[name]
     if (value === undefined) continue
     if (!Number.isInteger(value) || value < 1) {
-      throw new Error(`Invalid swarm.${name}: ${value}`)
+      throw new Error(`Invalid swarm.${name}: ${String(value)}`)
     }
     resolved[name] = value
   }
@@ -35,29 +33,66 @@ function createSwarm({ maxPeers, maxParallel, dhtConcurrency }) {
   })
 }
 
-// Hyperswarm's own default.
-const WIDENED_MAX_PEERS = 64
+// Hyperswarm's own default, the most a lift raises the cap to.
+const LIFTED_MAX_PEERS = 64
 
-// Lifts the peer cap once a download times out, in case every connected peer
-// lacks the blob, and connects the peers the cap held back. A timeout while
-// suspended or below the cap (backgrounded app, dropped network) is not the
-// cap's doing, so it leaves the cap in place.
-function widenSwarm(swarm) {
-  if (!swarm || swarm.suspended || swarm.maxPeers >= WIDENED_MAX_PEERS) return false
-  if (!swarm.connections) return false
+const lifts = new WeakMap()
+
+// Lifts the peer cap to the peers already found, while a download that got none
+// of its blob from the connected ones runs. The returned release restores the
+// cap once the last such download ends; null when the cap holds no peer back.
+function liftPeerCap(swarm) {
+  if (!swarm || swarm.destroyed) return null
+  let lift = lifts.get(swarm)
+  // A later stall re-lifts too: peers found since the first lift would stay held back.
+  const holding = isHoldingPeersBack(swarm)
+  if (!lift) {
+    if (!holding) return null
+    lift = { holders: 0, maxPeers: swarm.maxPeers }
+    lifts.set(swarm, lift)
+  }
+  if (holding) {
+    swarm.maxPeers = Math.max(swarm.maxPeers, Math.min(swarm.peers.size, LIFTED_MAX_PEERS))
+    // No public method drains the connect queue; without it they connect on the next swarm event.
+    if (typeof swarm._attemptClientConnections === 'function') swarm._attemptClientConnections()
+  }
+  lift.holders++
+  let released = false
+  function release() {
+    if (released) return
+    released = true
+    lift.holders--
+    if (lift.holders > 0) return
+    lifts.delete(swarm)
+    swarm.maxPeers = lift.maxPeers
+  }
+  return release
+}
+
+function isHoldingPeersBack(swarm) {
+  if (swarm.suspended || swarm.maxPeers >= LIFTED_MAX_PEERS) return false
+  // Dead connections still count against the cap until they time out.
+  if (swarm.dht && swarm.dht.online === false) return false
   // Hyperswarm counts connects still in flight against the cap.
-  if (swarm.connections.size + (swarm.connecting || 0) < swarm.maxPeers) return false
-  swarm.maxPeers = WIDENED_MAX_PEERS
-  // Held-back peers wait in Hyperswarm's connect queue, which it drains only on
-  // its own events; no public method drains it.
-  swarm._attemptClientConnections()
-  return true
+  const busy = swarm.connections.size + (swarm.connecting || 0)
+  return busy >= swarm.maxPeers && hasQueuedPeer(swarm)
+}
+
+// Only queued peers wait on the cap; banned peers and those backing off a
+// failed connect would not connect if it were lifted.
+function hasQueuedPeer(swarm) {
+  // suspend() empties the queue but leaves its peers flagged as queued.
+  if (swarm._queue && swarm._queue.length === 0) return false
+  for (const peer of swarm.peers.values()) {
+    if (peer && peer.queued) return true
+  }
+  return false
 }
 
 module.exports = {
   DEFAULT_SWARM_OPTS,
-  WIDENED_MAX_PEERS,
+  LIFTED_MAX_PEERS,
   resolveSwarmOpts,
   createSwarm,
-  widenSwarm
+  liftPeerCap
 }
