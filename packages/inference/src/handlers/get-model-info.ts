@@ -39,9 +39,11 @@ export async function handleGetModelInfo(
   const catalogEntry = findCatalogEntry(name)
 
   if (!catalogEntry) {
-    throw new ModelNotFoundError(
-      `${name}" not found in catalog. Use model names from the catalog (e.g., "WHISPER_TINY", "EMBEDDINGGEMMA_300M_Q4_0")`
-    )
+    throw new ModelNotFoundError({
+      modelId: name,
+      details:
+        'Use a model name from the catalog, such as "WHISPER_TINY" or "EMBEDDINGGEMMA_300M_Q4_0".'
+    })
   }
 
   const cacheKey = generateShortHash(catalogEntry.registryPath)

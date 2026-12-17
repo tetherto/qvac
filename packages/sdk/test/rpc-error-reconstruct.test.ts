@@ -60,6 +60,17 @@ test('worker errors retain their public classes and details', (t) => {
   }
 })
 
+test('reconstructError: a catalog miss preserves the lookup key and hint separately', (t) => {
+  const modelId = 'MISSING'
+  const details = 'Use a model name from the catalog.'
+  const original = new ModelNotFoundError({ modelId, details })
+  const result = reconstructError(createErrorResponse(original))
+  if (!(result instanceof ModelNotFoundError)) return t.fail('Expected ModelNotFoundError')
+  t.is(result.modelId, modelId)
+  t.is(result.details, details)
+  t.is(result.message, original.message)
+})
+
 test('reconstructError: cancellation preserves its public request ID and partial output', (t) => {
   const envelope = createErrorResponse(new EngineCancelledError('rpc-request', { text: 'partial' }))
   const result = reconstructError(envelope)
