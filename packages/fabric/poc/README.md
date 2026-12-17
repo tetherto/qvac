@@ -14,7 +14,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `77bb05fa8897148bd195c37dc618019420aca7b1` and archive SHA512.
+commit `b98f75b015a614440890dd7914e5e61c719d73b0` and archive SHA512.
 The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
@@ -229,6 +229,30 @@ to match the first. The published addon fails it identically on CPU: a repeat
 re-decodes only the last cached prompt token, and CPU kernels give slightly
 different logits for that batch shape on both engines. The `spec-draft-n-short` load case needs the DSpark opt-in
 and has not run.
+
+Fabric `b98f75b01` closes the gaps the SDK and browser comparisons found:
+
+- `reasoning_effort` refusals run on the native route too, with the published
+  messages.
+- Context overflow is its own status (native) and category (browser). Both
+  bindings report the published `[TextLlm] context overflow at batch prefill
+  step: ...` message, which the SDK uses to raise `CONTEXT_OVERFLOW`.
+- A keyless request without cross-key sharing, the SDK default, leaves its
+  prompt out of the repeat-penalty history, as the published engine does.
+  `repeatPenalty` output matches published again.
+- An invalid browser load option carries `[ General :: InvalidArgument ]`.
+- The prompt pass rotates across slots, so a short request beside a long
+  prefill is no longer held until the prefill ends. The published engine
+  splits the batch between prefilling slots; rotation gives the same
+  first-token order with a one-line change to upstream's loop.
+
+On Linux CPU, built from the same tree, both conformance fixtures and all 17
+integration suites pass, including new reasoning-effort and short-beside-long
+cases; the same build with the rotation off fails the latter. In the browser,
+52 of 52 standard runs pass, now including the short-beside-long probe, and the
+probe matrix passes apart from the known legacy wasm32 MTP assertion. Batch
+shapes now differ from both earlier builds, so one browser busy-save output
+differs in tokenization from the published engine, with equal token counts.
 
 ## Android phone validation
 
