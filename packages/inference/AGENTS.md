@@ -18,6 +18,9 @@ adapts it to client/worker environments.
   swarm opened for one request when that request ends, failures included; close a
   shared one once no work holds it, as the registry client's leases and idle close
   do. An app that is not using P2P should hold no peer connections.
+- Set a swarm's peer, parallel-connection and DHT limits explicitly; Hyperswarm's
+  defaults open enough UDP NAT mappings to drop a phone hotspot. Treat `ENOSPC` and
+  `EDQUOT` in a download as final, never as a network error to retry.
 - Use structured errors, preserve causes, and keep cancellation outcomes consistent
   between event streams and aggregate promises.
 - Update the relevant file under `docs/` in place when these contracts change:

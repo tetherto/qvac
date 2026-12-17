@@ -255,7 +255,7 @@ Apply the review philosophy. Classify every finding as **High**, **Medium**, or 
 - **Bugs / correctness**: logic errors, wrong types, off-by-one, missing error handling, race conditions, unhandled edge cases (High or Medium)
 - **Breaks to existing functionality**: changes that look additive but alter callers' behavior — signature changes, default flips, removed branches, semantically different return values (High)
 - **Non-obvious caveats**: silent fallbacks, schema/regex gaps, validation that doesn't actually validate the property the test name implies, hidden ordering/coupling, addon contract drift (Medium)
-- **P2P resource lifetime**: a new or changed Hyperswarm, DHT node, Corestore, or replication stream with no owner that closes it: kept open for the life of the process when only a request needs it, a swarm opened per call, or a swarm and store lock left behind when an open or close fails. An app that is not using P2P should hold no peer connections (High when it leaks per call, Medium otherwise)
+- **P2P networking**: when the diff opens, configures, joins or closes a Hyperswarm, HyperDHT, Corestore, Hypercore download, blind peer or seed topic, run [`references/p2p-checklist.md`](./references/p2p-checklist.md): lifetime, connection caps, announcing, disk-full errors, trust, bounded waits, close/cancel, suspend/resume (High when it leaks or fans out per call, or fails on a real network; Medium otherwise)
 - **Security**: injection, secrets in code/logs, auth/authz, unsafe deserialization, SSRF, prototype pollution, crypto misuse, dependency risks (High unless clearly informational)
 - **Test coverage on risky paths**: a new feature or refactor that ships without tests proving the risky bit (Medium)
 - **Docs website**: a user-facing change to a software the docs website documents (one with a versions file under `docs/website/versions/`) with no diff under its documentation root, `<package>/docs/users/`, and no library-only note in the body — point at `/qv-docs-update` (Medium). Skip diffs to `packages/sdk/docs/users/reference/api.mdx` alone: the release PR regenerates it. A feature's docs diff under `docs/website/content/docs/<collection>/` is worth flagging: those folders hold lines from before the package migration, released versions a feature must not edit.
@@ -465,6 +465,7 @@ https://github.com/tetherto/qvac/pull/<num>#pullrequestreview-<review_id>
 ## References
 
 - SDK plugin integration checklist (conditional, step 6b): [`references/sdk-plugin-checklist.md`](./references/sdk-plugin-checklist.md)
+- P2P networking checklist (conditional, step 6): [`references/p2p-checklist.md`](./references/p2p-checklist.md)
 - First-class product parity (CLI serve / configure): `packages/sdk/AGENTS.md`
 - Per-pod team metadata + ownedPaths: `.github/teams/<pod>.json`
 - Repository and nearest scoped `AGENTS.md` files

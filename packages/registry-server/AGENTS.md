@@ -11,6 +11,11 @@ HyperDB, multi-writer, and replication work.
   implementation uses that abstraction.
 - Use structured `@qvac/error` errors at public/client boundaries when available,
   preserve causes, and never log keys, tokens, or credentials.
+- In the client, cap swarm connections, announce only what is meant to be served,
+  close swarms and seeder connections once no work needs them, and fail a download
+  on a full disk instead of retrying the timeout it causes. On the server, accept
+  data from trusted keys only and never block start-up on a stalled peer. The P2P
+  checklist in the `qv-pr-review` skill lists these cases.
 - Comments explain non-obvious intent, constraints, or performance implications,
   not the visible mechanics of the code.
 - Verify changes with the narrowest relevant scripts from this package's
