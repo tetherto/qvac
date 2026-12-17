@@ -400,9 +400,13 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
     return instance.runJob(std::any(std::move(modelInput)));
   }
 
-  if (dynamic_cast<Qwen3TtsModel*>(&instance.addonCpp->model.get())) {
+  if (auto* qwen =
+          dynamic_cast<Qwen3TtsModel*>(&instance.addonCpp->model.get())) {
     Qwen3TtsModel::AnyInput modelInput;
     modelInput.text = js::String(env, jsInput).as<std::string>(env);
+    // Taken before admission: a cancel requested from here on applies to this
+    // job, including one that lands before the scheduler starts it.
+    modelInput.cancelMark = qwen->cancelMark();
     // Per-call voice / instruct / reference fields are siblings of `input`;
     // all-empty keeps the configured voice.
     auto job = args.getJsObject(1, "inputObj");

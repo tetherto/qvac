@@ -353,8 +353,12 @@ Qwen3TtsModel::EngineSnapshot Qwen3TtsModel::snapshot() const {
   return {engine_, cfg_, capabilities_};
 }
 
+bool Qwen3TtsModel::jobCancelled() const {
+  return cancelRelay_.requestedSince(jobCancelMark_);
+}
+
 void Qwen3TtsModel::requireNotCancelled() const {
-  if (!cancelRelay_.requested())
+  if (!jobCancelled())
     return;
   throw createTTSError(
       TTSErrorCode::SynthesisFailed, "synthesis cancelled before it started");
@@ -362,7 +366,7 @@ void Qwen3TtsModel::requireNotCancelled() const {
 
 void Qwen3TtsModel::requireCompleted(
     const tts_cpp::qwen3tts::SynthesisResult& result) const {
-  if (!result.cancelled && !cancelRelay_.requested())
+  if (!result.cancelled && !jobCancelled())
     return;
   throw createTTSError(TTSErrorCode::SynthesisFailed, "synthesis cancelled");
 }
@@ -372,18 +376,18 @@ tts_cpp::qwen3tts::SynthesisResult Qwen3TtsModel::runEngine(
     const tts_cpp::qwen3tts::SynthesisOptions& options,
     StreamProgress& progress) {
   try {
-    return cancelRelay_.run(engine, [&] {
+    return cancelRelay_.run(engine, jobCancelMark_, [&] {
       if (!input.chunkCallback)
         return engine.synthesize(input.text, options);
       return engine.synthesize_stream(
           input.text,
           [&](const float* pcm, size_t count, int) {
-            if (cancelRelay_.requested())
+            if (jobCancelled())
               return false;
             progress.samples += static_cast<int64_t>(count);
             input.chunkCallback(
                 pcmFloatToInt16(pcm, count), progress.chunks++, false);
-            return !cancelRelay_.requested();
+            return !jobCancelled();
           },
           options);
     });
@@ -471,7 +475,9 @@ std::any Qwen3TtsModel::process(const std::any& input) {
     ~InProgressGuard() { flag.store(false, std::memory_order_release); }
   } guard{jobInProgress_};
 
-  cancelRelay_.reset();
+  // Not a reset: the scheduler starts process() after releasing its lock, so
+  // a cancel can arrive first and must still apply to this job.
+  jobCancelMark_ = anyInput.cancelMark.value_or(cancelRelay_.mark());
   Output output = synthesize(anyInput);
   if (anyInput.chunkCallback)
     return std::any{};

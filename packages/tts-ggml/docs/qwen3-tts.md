@@ -71,9 +71,11 @@ fixed for the response. A per-call `voice` or `referenceAudio` replaces the
 configured speaker together with its transcript; a per-call `referenceText`
 alone corrects the configured transcript; a per-call `instruct` replaces the
 configured one. Conflicts are rejected before the job is queued. Voice fields
-are strings: on `reload()`, `''` clears a field, and any other non-string
-value is refused and leaves the configured voice in place. A preset `voice`
-matches the checkpoint's speaker names case-insensitively.
+are strings. On `reload()`, `''` clears only its own field, so clearing an
+unused one keeps the active speaker, and clearing `referenceAudio` also drops
+its `referenceText`; any other non-string value is refused and leaves the
+configured voice in place. A preset `voice` matches the checkpoint's speaker
+names case-insensitively.
 
 ```js
 // CustomVoice, with a style instruction for one call

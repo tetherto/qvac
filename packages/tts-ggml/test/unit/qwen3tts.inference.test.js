@@ -491,3 +491,42 @@ test('Qwen3-TTS: a malformed reload voice keeps the configured preset', async (t
   t.absent(model._buildTtsParams().voice, "'' still clears the preset")
   await model.unload()
 })
+
+test('Qwen3-TTS: clearing an unused voice field on reload keeps the active speaker', async (t) => {
+  const preset = createMockedQwenModel({ extra: { voice: 'ryan' } })
+  await preset.load()
+  await preset.reload({ referenceAudio: '' })
+  t.is(preset._buildTtsParams().voice, 'ryan', 'the preset survives clearing the unused recording')
+  await preset.unload()
+
+  const recording = createMockedQwenModel({
+    extra: { referenceAudio: '/abs/alice.wav', referenceText: 'What Alice says.' }
+  })
+  await recording.load()
+  await recording.reload({ voice: '' })
+  let params = recording._buildTtsParams()
+  t.is(params.referenceAudio, '/abs/alice.wav', 'the recording survives clearing the unused preset')
+  t.is(params.referenceText, 'What Alice says.')
+
+  await recording.reload({ referenceAudio: '' })
+  params = recording._buildTtsParams()
+  t.absent(params.referenceAudio, 'clearing the recording removes it')
+  t.absent(params.referenceText, 'and the transcript that described it')
+  await recording.unload()
+})
+
+test('Qwen3-TTS: runStream checks the voice fields before they are stringified', async (t) => {
+  const binding = new RecordingBinding()
+  const model = createMockedQwenModel({ binding })
+  await model.load()
+  const refused = [
+    [{ voice: 7 }, /qwen3-tts voice must be a string/],
+    [{ referenceAudio: {} }, /qwen3-tts referenceAudio must be a string/],
+    [{ referenceText: ['a'] }, /qwen3-tts referenceText must be a string/]
+  ]
+  for (const [options, expected] of refused) {
+    await t.exception(model.runStream('One sentence.', options), expected, JSON.stringify(options))
+  }
+  t.is(binding.jobs.length, 0, 'nothing was queued')
+  await model.unload()
+})

@@ -401,18 +401,31 @@ const RELOAD_SAMPLING_KEYS = [
   "interleaveText",
 ] as const;
 
-/** The voice a reload lands on: same rule as a per-call override. */
+/**
+ * The voice a reload lands on. A nonempty `voice` or `referenceAudio` is a new
+ * speaker and replaces the configured one with its transcript, as a per-call
+ * override does. `''` clears only its own field, so clearing an unused one
+ * keeps the active speaker; clearing the recording also drops the transcript
+ * that described it.
+ */
 function mergeQwen3TtsReloadVoice(
   setup: EngineSetup,
   config: Qwen3TtsVoiceFields,
 ): Qwen3TtsVoiceFields {
   const merged = voiceFromSettings(setup);
-  if (config.voice !== undefined || config.referenceAudio !== undefined) {
+  if (config.voice || config.referenceAudio) {
     merged.voice = config.voice;
     merged.referenceAudio = config.referenceAudio;
     merged.referenceText = config.referenceText;
-  } else if (config.referenceText !== undefined) {
-    merged.referenceText = config.referenceText;
+  } else {
+    if (config.voice === "") merged.voice = "";
+    if (config.referenceAudio === "") {
+      merged.referenceAudio = "";
+      merged.referenceText = "";
+    }
+    if (config.referenceText !== undefined) {
+      merged.referenceText = config.referenceText;
+    }
   }
   if (config.instruct !== undefined) merged.instruct = config.instruct;
   return merged;

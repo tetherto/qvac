@@ -440,8 +440,8 @@ TEST(Qwen3TtsModelTest, InvalidGgufFailsToLoadWithoutCrashing) {
 
 TEST(Qwen3TtsModelTest, ProcessBeforeLoadThrows) {
   Qwen3TtsModel model{stubConfig()};
-  EXPECT_ANY_THROW(
-      model.process(std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}})));
+  EXPECT_ANY_THROW(model.process(
+      std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}, {}})));
 }
 
 TEST(Qwen3TtsModelTest, ProcessRejectsForeignInput) {
@@ -520,10 +520,12 @@ TEST(Qwen3TtsCancelRelay, TheEngineDropsACancelWhileIdle) {
 TEST(Qwen3TtsCancelRelay, CancelBeforeActivationEndsABatchCall) {
   IdleIgnoringEngine engine;
   CancelRelay relay;
+  const uint64_t admitted = relay.mark();
   relay.request();
   const auto start = std::chrono::steady_clock::now();
-  const bool cancelled = relay.run(
-      engine, [&] { return engine.synthesize(SHORT_SETUP, UNCANCELLED_CALL); });
+  const bool cancelled = relay.run(engine, admitted, [&] {
+    return engine.synthesize(SHORT_SETUP, UNCANCELLED_CALL);
+  });
   EXPECT_TRUE(cancelled);
   EXPECT_LT(std::chrono::steady_clock::now() - start, CANCELLED_CALL_LIMIT);
 }
@@ -531,36 +533,58 @@ TEST(Qwen3TtsCancelRelay, CancelBeforeActivationEndsABatchCall) {
 TEST(Qwen3TtsCancelRelay, CancelDuringSetupEndsTheCall) {
   IdleIgnoringEngine engine;
   CancelRelay relay;
+  const uint64_t admitted = relay.mark();
   std::thread canceller([&] {
     std::this_thread::sleep_for(CANCEL_DELAY);
     relay.request();
   });
   const auto start = std::chrono::steady_clock::now();
-  const bool cancelled = relay.run(
-      engine, [&] { return engine.synthesize(LONG_SETUP, UNCANCELLED_CALL); });
+  const bool cancelled = relay.run(engine, admitted, [&] {
+    return engine.synthesize(LONG_SETUP, UNCANCELLED_CALL);
+  });
   canceller.join();
   EXPECT_TRUE(cancelled);
   EXPECT_LT(std::chrono::steady_clock::now() - start, CANCELLED_CALL_LIMIT);
 }
 
+// The scheduler starts a job after releasing its lock, so a cancel for the
+// admitted job can arrive before the job reads anything. It must still apply.
+TEST(Qwen3TtsCancelRelay, ACancelAfterAdmissionAppliesBeforeTheJobStarts) {
+  CancelRelay relay;
+  const uint64_t admitted = relay.mark();
+  relay.request();
+  EXPECT_TRUE(relay.requestedSince(admitted));
+}
+
+TEST(Qwen3TtsCancelRelay, ACancelFromAnEarlierJobDoesNotApply) {
+  IdleIgnoringEngine engine;
+  CancelRelay relay;
+  relay.request();
+  const uint64_t admitted = relay.mark();
+  EXPECT_FALSE(relay.requestedSince(admitted));
+  EXPECT_FALSE(relay.run(engine, admitted, [&] {
+    return engine.synthesize(NO_SETUP, SHORT_CALL);
+  }));
+}
+
 TEST(Qwen3TtsCancelRelay, WithoutARequestTheCallCompletes) {
   IdleIgnoringEngine engine;
   CancelRelay relay;
-  EXPECT_FALSE(relay.run(
-      engine, [&] { return engine.synthesize(NO_SETUP, SHORT_CALL); }));
-  relay.request();
-  relay.reset();
-  EXPECT_FALSE(relay.requested());
-  EXPECT_FALSE(relay.run(
-      engine, [&] { return engine.synthesize(NO_SETUP, SHORT_CALL); }));
+  EXPECT_FALSE(relay.run(engine, relay.mark(), [&] {
+    return engine.synthesize(NO_SETUP, SHORT_CALL);
+  }));
 }
 
 TEST(Qwen3TtsCancelRelay, AThrowingCallStillStopsTheRelay) {
   IdleIgnoringEngine engine;
   CancelRelay relay;
+  const uint64_t admitted = relay.mark();
   relay.request();
   EXPECT_THROW(
-      relay.run(engine, []() -> bool { throw std::runtime_error("failed"); }),
+      relay.run(
+          engine,
+          admitted,
+          []() -> bool { throw std::runtime_error("failed"); }),
       std::runtime_error);
 }
 
@@ -600,8 +624,8 @@ TEST(Qwen3TtsRealGguf, SynthesizesAndStreamsTheSameLength) {
   model.load();
   ASSERT_TRUE(model.isLoaded());
 
-  const auto batch = std::any_cast<Qwen3TtsModel::Output>(
-      model.process(std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}})));
+  const auto batch = std::any_cast<Qwen3TtsModel::Output>(model.process(
+      std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}, {}})));
   ASSERT_FALSE(batch.empty());
   EXPECT_LE(
       batch.size(),
@@ -610,7 +634,7 @@ TEST(Qwen3TtsRealGguf, SynthesizesAndStreamsTheSameLength) {
   size_t streamed = 0;
   int nextIndex = 0;
   bool sawLast = false;
-  Qwen3TtsModel::AnyInput input{SPOKEN_TEXT, {}, {}};
+  Qwen3TtsModel::AnyInput input{SPOKEN_TEXT, {}, {}, {}};
   input.chunkCallback = [&](Qwen3TtsModel::Output&& pcm, int index, bool last) {
     EXPECT_FALSE(sawLast);
     // Chunks count up from 0; the empty isLast marker carries the count.
@@ -639,14 +663,33 @@ TEST(Qwen3TtsRealGguf, CancelStopsTheStreamAndTheEngineServesTheNextCall) {
   Qwen3TtsModel model{realConfig()};
   model.load();
 
-  Qwen3TtsModel::AnyInput input{SPOKEN_TEXT, {}, {}};
+  Qwen3TtsModel::AnyInput input{SPOKEN_TEXT, {}, {}, {}};
   input.chunkCallback = [&](Qwen3TtsModel::Output&&, int, bool last) {
     if (!last)
       model.cancel();
   };
   EXPECT_THROW(model.process(std::any(std::move(input))), StatusError);
 
-  const auto again = std::any_cast<Qwen3TtsModel::Output>(
-      model.process(std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}})));
+  const auto again = std::any_cast<Qwen3TtsModel::Output>(model.process(
+      std::any(Qwen3TtsModel::AnyInput{SPOKEN_TEXT, {}, {}, {}})));
   EXPECT_FALSE(again.empty());
+}
+
+TEST(Qwen3TtsRealGguf, ACancelAfterAdmissionStopsTheJobBeforeItStarts) {
+  if (!realModelsStaged()) {
+    GTEST_SKIP() << "set QVAC_TEST_QWEN3_TTS_GGUF and "
+                    "QVAC_TEST_QWEN3_TTS_CODEC_GGUF to run this";
+  }
+  Qwen3TtsModel model{realConfig()};
+  model.load();
+
+  Qwen3TtsModel::AnyInput admitted{SPOKEN_TEXT, {}, {}, model.cancelMark()};
+  model.cancel();
+  EXPECT_THROW(model.process(std::any(admitted)), StatusError);
+
+  // That cancel belongs to the job above, not to the next one.
+  const Qwen3TtsModel::AnyInput next{SPOKEN_TEXT, {}, {}, model.cancelMark()};
+  const auto pcm =
+      std::any_cast<Qwen3TtsModel::Output>(model.process(std::any(next)));
+  EXPECT_FALSE(pcm.empty());
 }

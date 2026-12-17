@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 
@@ -16,6 +17,11 @@ namespace qvac::ttsggml::qwen3tts {
  * example while the addon checks the reference file, would be dropped, and a
  * batch synthesis would run to completion. While a call runs, the relay keeps
  * sending a requested cancel to the engine until the call returns.
+ *
+ * Requests are counted rather than set and cleared. A job takes a mark when
+ * it is admitted, and only requests after that mark apply to it, so a cancel
+ * that lands between admission and processing still applies, and one left
+ * over from an earlier job does not.
  */
 class CancelRelay {
 public:
@@ -24,25 +30,29 @@ public:
   void request() {
     {
       std::lock_guard lk(mu_);
-      requested_.store(true, std::memory_order_relaxed);
+      requests_.fetch_add(1, std::memory_order_relaxed);
     }
     cv_.notify_all();
   }
 
-  void reset() {
-    std::lock_guard lk(mu_);
-    requested_.store(false, std::memory_order_relaxed);
+  /** The mark a job takes at admission. */
+  uint64_t mark() const { return requests_.load(std::memory_order_relaxed); }
+
+  /** Whether a cancel was requested after @p mark. */
+  bool requestedSince(uint64_t mark) const {
+    return requests_.load(std::memory_order_relaxed) > mark;
   }
 
-  bool requested() const { return requested_.load(std::memory_order_relaxed); }
-
-  /** Runs call() on this thread and relays a cancel to engine.cancel(). */
+  /**
+   * Runs call() on this thread and relays a cancel requested after @p mark
+   * to engine.cancel().
+   */
   template <typename Engine, typename Call>
-  decltype(auto) run(Engine& engine, Call&& call) {
+  decltype(auto) run(Engine& engine, uint64_t mark, Call&& call) {
     bool done = false; // guarded by mu_
     std::thread relay([&] {
       std::unique_lock lk(mu_);
-      cv_.wait(lk, [&] { return done || requested(); });
+      cv_.wait(lk, [&] { return done || requestedSince(mark); });
       while (!done) {
         lk.unlock();
         engine.cancel();
@@ -69,7 +79,7 @@ public:
 private:
   std::mutex mu_;
   std::condition_variable cv_;
-  std::atomic_bool requested_{false};
+  std::atomic<uint64_t> requests_{0};
 };
 
 } // namespace qvac::ttsggml::qwen3tts

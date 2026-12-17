@@ -219,6 +219,11 @@ class TTSGgml {
         if (this._setup.engineType === engineIds_1.ENGINE_POCKET) {
             return this._startExclusive(() => this._runStreamOrchestrator(text, normalized, (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream")));
         }
+        // The Parler and Audio8 pickers below turn a non-string into a string,
+        // so Qwen3-TTS checks the caller's own values first, as run() does.
+        if (this._setup.engineType === engineIds_1.ENGINE_QWEN3_TTS) {
+            (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream");
+        }
         return this.run({
             input: text,
             streamOutput: true,

@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,12 @@ public:
     Qwen3TtsVoice voice;
     /** Set for incremental PCM delivery; batch synthesis otherwise. */
     ChunkCallback chunkCallback;
+    /**
+     * cancelMark() taken when the job was admitted. A cancel requested after
+     * it applies to this job, even one that lands before processing starts;
+     * an earlier one does not. Unset takes the mark when processing starts.
+     */
+    std::optional<uint64_t> cancelMark;
   };
 
   explicit Qwen3TtsModel(Qwen3TtsConfig config);
@@ -49,6 +56,8 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+  /** The mark a job takes at admission; see AnyInput::cancelMark. */
+  uint64_t cancelMark() const { return cancelRelay_.mark(); }
 
   void load();
   void unload();
@@ -103,6 +112,7 @@ private:
   static const AnyInput& requireAnyInput(const std::any& input);
   void claimJob();
   EngineSnapshot snapshot() const;
+  bool jobCancelled() const;
   void requireNotCancelled() const;
   void requireCompleted(const tts_cpp::qwen3tts::SynthesisResult& result) const;
   tts_cpp::qwen3tts::SynthesisResult runEngine(
@@ -126,6 +136,8 @@ private:
 
   std::atomic_bool jobInProgress_{false};
   mutable CancelRelay cancelRelay_;
+  // The running job's admission mark; read and written on the job thread.
+  uint64_t jobCancelMark_ = 0;
 
   double totalTime_ = 0.0;
   double audioDurationMs_ = 0.0;
