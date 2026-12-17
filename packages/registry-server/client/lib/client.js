@@ -31,6 +31,10 @@ const RESUME_WAIT_POLL_MS = 200
 // Changing the namespace or the encoding hides seeders from older clients.
 const SEED_TOPIC_NAMESPACE = b4a.from('qvac-registry-blob-seed')
 
+// Half of hyperswarm's default connection limit, so serving never uses up the
+// connections the device needs for its own downloads.
+const DEFAULT_MAX_SEED_PEERS = 32
+
 function noop() {}
 
 class QVACRegistryClient extends ReadyResource {
@@ -47,6 +51,16 @@ class QVACRegistryClient extends ReadyResource {
     this._pendingReleases = new Map()
     this._seeds = new Map()
     this._inboundConnections = new Set()
+    this._activeLookups = new Set()
+
+    const maxSeedPeers = opts.maxSeedPeers ?? DEFAULT_MAX_SEED_PEERS
+    if (!Number.isInteger(maxSeedPeers) || maxSeedPeers < 1) {
+      throw new QvacErrorRegistryClient({
+        code: ERR_CODES.INVALID_OPTIONS,
+        adds: 'maxSeedPeers must be a positive integer'
+      })
+    }
+    this._maxSeedPeers = maxSeedPeers
 
     this.storage = this.registryConfig.getRegistryStorage(opts.storage)
     this._tempStorage = this.registryConfig.tempStoragePath || null
@@ -88,7 +102,7 @@ class QVACRegistryClient extends ReadyResource {
   // Peers dial in only while a blob is announced; a peer acting on a stale
   // announcement after the last unseed is turned away.
   _acceptInbound(conn) {
-    if (this._seeds.size === 0) {
+    if (this._seeds.size === 0 || this._inboundConnections.size >= this._maxSeedPeers) {
       conn.destroy()
       return false
     }
@@ -644,10 +658,14 @@ class QVACRegistryClient extends ReadyResource {
 
     // Hypercore can commit in-flight responses after a range is destroyed.
     if (rangeDownload) rangeDownload.destroy()
-    if (seedLookup) seedLookup.destroy().catch(noop)
+    if (seedLookup) {
+      seedLookup.destroy().catch(noop)
+      this._activeLookups?.delete(seedLookup)
+      this._dropInboundIfIdle()
+    }
     if (after) await after.catch(noop)
 
-    if (blockStart !== undefined && this._isSeeded(core, blockStart)) {
+    if (blockStart !== undefined && this._isSeeded(core, blockStart, blockEnd)) {
       this.logger.info('Keeping blocks of a seeded blob', { start: blockStart, end: blockEnd })
     } else if (!clearBlocks && blockStart !== undefined) {
       this.logger.info('Keeping blob blocks', { start: blockStart, end: blockEnd })
@@ -725,7 +743,9 @@ class QVACRegistryClient extends ReadyResource {
     if (previous) await previous.catch(() => {})
     await this.ready()
     const key = this._decodeCoreKey(blobBinding.coreKey)
-    if (this._seeds?.has(this._releaseId(key, blobBinding.blockOffset))) {
+    const start = blobBinding.blockOffset
+    const end = start + blobBinding.blockLength
+    if (this._overlapsSeed(key, start, end)) {
       throw new QvacErrorRegistryClient({
         code: ERR_CODES.BLOB_SEEDED,
         adds: 'unseedBlob stops serving it and clears its blocks.'
@@ -734,10 +754,7 @@ class QVACRegistryClient extends ReadyResource {
     const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
     // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
     await this._waitForInflightBlocks(core)
-    const start = blobBinding.blockOffset
-    await this._doReleaseDownload(core, blobs, null, start, start + blobBinding.blockLength, {
-      strict: true
-    })
+    await this._doReleaseDownload(core, blobs, null, start, end, { strict: true })
   }
 
   // Download cleanup is best-effort; `strict` lets an explicit clearBlob report failure.
@@ -767,12 +784,25 @@ class QVACRegistryClient extends ReadyResource {
       blobBinding.blockOffset,
       blobBinding.blockLength
     )
-    return this.hyperswarm.join(topic, { client: true, server: false }) || null
+    const lookup = this.hyperswarm.join(topic, { client: true, server: false }) || null
+    if (lookup) this._activeLookups.add(lookup)
+    return lookup
   }
 
-  _isSeeded(core, blockStart) {
-    if (!core || !core.key || !this._seeds) return false
-    return this._seeds.has(this._releaseId(core.key, blockStart))
+  _isSeeded(core, blockStart, blockEnd) {
+    if (!core || !core.key) return false
+    return this._overlapsSeed(core.key, blockStart, blockEnd)
+  }
+
+  // By range, not by id: a binding with another offset can still reach into a seeded blob.
+  _overlapsSeed(coreKey, start, end) {
+    if (!this._seeds || this._seeds.size === 0) return false
+    const prefix = `${IdEnc.normalize(coreKey)}:`
+    const last = end > start ? end : start + 1
+    for (const [id, seed] of this._seeds) {
+      if (id.startsWith(prefix) && start < seed.end && seed.start < last) return true
+    }
+    return false
   }
 
   _parseBlobRange(blobBinding) {
@@ -871,6 +901,7 @@ class QVACRegistryClient extends ReadyResource {
       seed = {
         discovery: this.hyperswarm.join(topic, { server: true, client: false }),
         core,
+        start,
         end,
         blobBinding: { ...blobBinding, coreKey: IdEnc.normalize(key) }
       }
@@ -896,8 +927,11 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   // A connected peer could keep fetching from a store that announces nothing.
+  // Hyperswarm keeps one connection per peer, so a peer that dialled in may be
+  // the source of a running download: the drop waits for downloads to release.
   _dropInboundIfIdle() {
-    if (this._seeds.size > 0) return
+    if (!this._seeds || this._seeds.size > 0) return
+    if (this._activeLookups && this._activeLookups.size > 0) return
     for (const conn of this._inboundConnections) conn.destroy()
     this._inboundConnections.clear()
   }
@@ -932,6 +966,12 @@ class QVACRegistryClient extends ReadyResource {
 
     if (!clearBlocks) return
     this._assertOpen()
+    if (this._overlapsSeed(key, start, end)) {
+      throw new QvacErrorRegistryClient({
+        code: ERR_CODES.INVALID_BLOB_BINDING,
+        adds: 'the block range overlaps a seeded blob'
+      })
+    }
 
     const core = this.corestore.get({ key })
     try {
@@ -1218,6 +1258,7 @@ class QVACRegistryClient extends ReadyResource {
     }
 
     this._seeds?.clear()
+    this._activeLookups?.clear()
     this._inboundConnections?.clear()
 
     if (this.hyperswarm) {

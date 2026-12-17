@@ -85,8 +85,8 @@ const hfModels = await client.findModels({
     - `outputFile`: Optional file path to save directly to disk
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
-    - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
-    - `keepBlocks`: `boolean` (default: `false`). Keep the blocks in the corestore after a successful download instead of dropping them, so the blob can be seeded (see [Seeding](#seeding)). Nothing is announced because of this option alone, but a peer this client connects to can fetch the kept blocks (see [Seeding](#seeding))
+    - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written, unless `keepBlocks` is set. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` drops the blocks, unless `keepBlocks` is set or the blob is seeded
+    - `keepBlocks`: `boolean` (default: `false`). Keep the blocks in the corestore after a successful download instead of dropping them, so the blob can be seeded. Nothing is announced because of this option alone, but a peer this client connects to can fetch the kept blocks (see [Seeding](#seeding))
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
     - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
     - Otherwise: `artifact = { stream: ReadableStream }`
@@ -142,7 +142,7 @@ const result = await client.downloadBlob(
 console.log('Downloaded to:', result.artifact.path)
 ```
 
-- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. Takes `{ coreKey, blockOffset, blockLength }`; works offline. Rejects with `BLOB_SEEDED` while the blob is seeded.
+- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. Takes `{ coreKey, blockOffset, blockLength }`; works offline. Rejects with `BLOB_SEEDED` when the range touches a seeded blob.
 
 #### Seeding
 
@@ -172,7 +172,8 @@ Things to know:
 - A device holds a read-only replica: peers verify every block against the registry's signature, and nothing a peer sends can change the core.
 - Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
-- Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, the peers that dialled in are disconnected and new ones are refused.
+- Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished.
+- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
@@ -383,6 +384,7 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 | 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them       |
 | 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                     |
 | 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending       |
+| 19008 | INVALID_OPTIONS      | Invalid constructor option       | `maxSeedPeers` is not a positive integer                                                                                 |
 
 ### Error Handling Example
 

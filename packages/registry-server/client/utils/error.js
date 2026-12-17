@@ -13,7 +13,8 @@ const ERR_CODES = Object.freeze({
   INVALID_BLOB_BINDING: 19004,
   BLOB_BLOCKS_MISSING: 19005,
   BLOB_SEEDED: 19006,
-  CLIENT_CLOSED: 19007
+  CLIENT_CLOSED: 19007,
+  INVALID_OPTIONS: 19008
 })
 
 addCodes(
@@ -45,6 +46,10 @@ addCodes(
     [ERR_CODES.CLIENT_CLOSED]: {
       name: 'CLIENT_CLOSED',
       message: () => 'Registry client is closed'
+    },
+    [ERR_CODES.INVALID_OPTIONS]: {
+      name: 'INVALID_OPTIONS',
+      message: (message) => `Invalid options: ${message}`
     }
   },
   {

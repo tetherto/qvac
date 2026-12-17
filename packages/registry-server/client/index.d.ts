@@ -136,6 +136,8 @@ export interface QVACRegistryClientOptions {
   registryCoreKey?: string
   logger?: any
   corestoreOpts?: { wait?: boolean }
+  /** Most peers served at once while seeding. Defaults to 32. */
+  maxSeedPeers?: number
 }
 
 export interface QVACModelQuery {

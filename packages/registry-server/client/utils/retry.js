@@ -16,15 +16,17 @@
  */
 async function withRetry(fn, opts = {}) {
   const { maxRetries = 3, retryCodes = [], onRetry, beforeRetry, logger } = opts
+  // Zero would skip the loop and resolve without ever running `fn`.
+  const attempts = maxRetries >= 1 ? maxRetries : 1
 
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       return await fn()
     } catch (err) {
       const isRetriable = retryCodes.length > 0 && retryCodes.includes(err && err.code)
-      if (!isRetriable || attempt >= maxRetries) throw err
+      if (!isRetriable || attempt >= attempts) throw err
       logger &&
-        logger.warn(`Retrying after ${err.code} (attempt ${attempt}/${maxRetries}): ${err.message}`)
+        logger.warn(`Retrying after ${err.code} (attempt ${attempt}/${attempts}): ${err.message}`)
       if (onRetry) await onRetry()
       if (beforeRetry) await beforeRetry()
     }

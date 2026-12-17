@@ -1096,3 +1096,17 @@ test('withRetry retries only listed codes and stays bounded', async (t) => {
   )
   t.is(nonRetriable, 1, 'non-retriable error propagates immediately')
 })
+
+test('withRetry still runs the operation once when maxRetries is zero', async (t) => {
+  let calls = 0
+  const result = await withRetry(
+    // lunte-disable-next-line require-await
+    async () => {
+      calls++
+      return 'done'
+    },
+    { maxRetries: 0 }
+  )
+  t.is(calls, 1, 'the operation is attempted')
+  t.is(result, 'done', 'and its result is returned')
+})

@@ -82,7 +82,7 @@ async function createWriter(t, bootstrap, blobCount = 1) {
   return { bindings, close }
 }
 
-async function createClient(t, bootstrap, storage) {
+async function createClient(t, bootstrap, storage, opts = {}) {
   class TestnetClient extends QVACRegistryClient {
     _createSwarm() {
       return new Hyperswarm({ bootstrap })
@@ -92,7 +92,8 @@ async function createClient(t, bootstrap, storage) {
   const client = new TestnetClient({
     storage: storage || (await tmp(t)),
     registryCoreKey: IdEnc.normalize(b4a.alloc(32, 7)),
-    logger: { enabled: false }
+    logger: { enabled: false },
+    ...opts
   })
   await client.ready()
   t.teardown(() => client.close())
@@ -419,6 +420,24 @@ test('clearBlob refuses a seeded blob', async (t) => {
   t.is(await storedBlocks(client, binding), binding.blockLength, 'the blocks stay')
 })
 
+test('a range that overlaps a seeded blob from another offset does not clear it', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+
+  const inside = { ...binding, blockOffset: binding.blockOffset + 1, blockLength: 2 }
+  const clearError = await rejection(client.clearBlob(inside))
+  t.is(clearError && clearError.code, ERR_CODES.BLOB_SEEDED)
+  const unseedError = await rejection(client.unseedBlob(inside))
+  t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
+
+  t.alike(client.getSeededBlobs(), [binding], 'the blob stays seeded')
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'and keeps its blocks')
+})
+
 test('downloading a seeded blob without keepBlocks does not clear it', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
@@ -562,4 +581,61 @@ test('close during unseedBlob settles the call', async (t) => {
   const err = await unseeding
   t.ok(err === null || err.code === ERR_CODES.CLIENT_CLOSED, 'the pending unseed settles')
   t.alike(client.getSeededBlobs(), [])
+})
+
+test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap, null, { maxSeedPeers: 1 })
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  const first = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, first, binding), binding.sha256, 'the first peer is served')
+  t.is(seeder._inboundConnections.size, 1)
+
+  const second = await createClient(t, bootstrap)
+  const err = await rejection(downloadAndHash(t, second, binding, UNREACHABLE))
+  t.ok(err, 'a peer over the limit is refused')
+  t.is(seeder._inboundConnections.size, 1)
+
+  await first.close()
+  t.is(await downloadAndHash(t, second, binding), binding.sha256, 'served once a slot frees up')
+})
+
+test('maxSeedPeers must be a positive integer', async (t) => {
+  for (const maxSeedPeers of [0, -1, 1.5, '4']) {
+    let err = null
+    try {
+      // eslint-disable-next-line no-new
+      new QVACRegistryClient({ storage: await tmp(t), logger: { enabled: false }, maxSeedPeers })
+    } catch (e) {
+      err = e
+    }
+    t.is(err && err.code, ERR_CODES.INVALID_OPTIONS, `rejects ${JSON.stringify(maxSeedPeers)}`)
+  }
+})
+
+test('the last unseed keeps inbound peers until a running download releases', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256)
+  t.is(seeder._inboundConnections.size, 1, 'the receiver dialled in')
+
+  const lookup = {}
+  seeder._activeLookups.add(lookup)
+  await seeder.unseedBlob(binding, { clearBlocks: false })
+  t.is(seeder._inboundConnections.size, 1, 'kept while a download is running')
+
+  seeder._activeLookups.delete(lookup)
+  seeder._dropInboundIfIdle()
+  t.is(seeder._inboundConnections.size, 0, 'dropped once it has released')
 })
