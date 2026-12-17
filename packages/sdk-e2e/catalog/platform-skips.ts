@@ -562,6 +562,25 @@ const RULES: Rule[] = [
     }
   },
 
+  // ── every leg but the JS desktop ─────────────────────────────────────────
+  {
+    match: /^native-packaging-/,
+    skip: {
+      reason:
+        'Runs the build-time commands of @qvac/sdk/commands on the worker bundle the JS desktop consumer builds in its checkout, and bundles a second worker beside it. The packaged Electron app and the Snap hold no bundler, a phone app cannot run the Node commands, and the Python, Kotlin and Swift clients start the worker their own package ships',
+      platforms: [
+        'electron',
+        'snap',
+        'mobile',
+        'desktop-python',
+        'desktop-kotlin',
+        'kotlin-android',
+        'swift-macos',
+        'swift-ios'
+      ]
+    }
+  },
+
   // ── one desktop OS only ──────────────────────────────────────────────────
   {
     match: /^world-/,

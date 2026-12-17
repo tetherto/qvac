@@ -1,5 +1,18 @@
 export { bundleSdk } from '@/commands/bundle/index'
 export type { BundleSdkOptions, BundleSdkResult } from '@/commands/bundle/index'
+export { findBuiltinPlugins, listBuiltinPlugins } from '@/commands/bundle/catalog'
+export type { BuiltinPluginCapability, BuiltinPluginInfo } from '@/commands/bundle/catalog'
+export { CONFIG_CANDIDATES } from '@/client/config-loader/resolve-config.node'
+export { checkWorkerAddons } from '@/commands/native/workers'
+export type { CheckWorkerAddonsOptions, CheckWorkerAddonsResult } from '@/commands/native/workers'
+export type { LinkedPackage, NativeConflict, WorkerBundle } from '@/commands/native/packages'
+export { checkNativeArtifact } from '@/commands/native/artifact'
+export type {
+  CheckNativeArtifactOptions,
+  CheckNativeArtifactResult,
+  NativeArtifactIssue,
+  NativeArtifactIssueCode
+} from '@/commands/native/artifact'
 export { ensureHostPrebuilds } from '@/commands/host-prebuilds/index'
 export type {
   EnsureHostPrebuildsOptions,
@@ -22,7 +35,9 @@ export type {
 export {
   HostPrebuildsInstallFailedError,
   HostPrebuildsInstallRefusedError,
-  HostPrebuildsMissingError
+  HostPrebuildsMissingError,
+  NativeDependencyConflictError,
+  UnknownCapabilityError
 } from '@/utils/errors-client'
 export { formatRuntimeSource } from '@/commands/verify/abi'
 export type { BareKitBinding, BareRuntime, BareRuntimeResolution } from '@/commands/verify/abi'

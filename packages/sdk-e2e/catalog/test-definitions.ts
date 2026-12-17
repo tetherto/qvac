@@ -60,6 +60,7 @@ import { vlaTests } from './vla-tests.js'
 import { pluginTests } from './plugin-tests.js'
 import { qvacRagTests } from './qvac-rag-tests.js'
 import { snapStorageTests } from './snap-storage-tests.js'
+import { nativePackagingTests } from './native-packaging-tests.js'
 import { systemResourcesTests } from './system-resources-tests.js'
 
 /**
@@ -726,6 +727,9 @@ const catalog: TestDefinition[] = [
 
   // Strict Snap storage-path conformance
   ...snapStorageTests,
+
+  // Build-time packaging commands with a second Bare worker beside the SDK worker
+  ...nativePackagingTests,
 
   // Local hardware capabilities and on-demand usage sampling
   ...systemResourcesTests,

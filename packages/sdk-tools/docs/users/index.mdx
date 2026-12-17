@@ -148,6 +148,8 @@ Generate a tree-shaken Bare worker bundle with selected plugins. `qvac sdk bundl
 | `--language <language>` | Language of the app that starts the worker: `javascript` (default) or `python` |
 | `--host <host>` | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native` |
 | `--defer <module>` | Defer a module (repeatable) |
+| `--plugin <specifier>` | Plugin to bundle, named as in `plugins` of `qvac.config.*`, whose list the flags replace (repeatable) |
+| `--other-worker <name>=<bundle>` | Bundle of another Bare worker of the app (repeatable). The bundle fails with `NATIVE_DEPENDENCY_CONFLICT` when that worker and the SDK worker ship a native library under one name with different contents |
 | `--ios-engine <engine>` | Engine the worker runs with on iOS, for `--target react-native`: `javascriptcore` (default) or `v8`. With `v8` the app must carry the `com.apple.developer.kernel.extended-virtual-addressing` entitlement, which free Apple developer accounts cannot sign with |
 | `--no-install` | Do not install missing addon platform packages for phone hosts |
 | `-q, --quiet` | Minimal output |

@@ -306,6 +306,25 @@ export class InvalidPluginSpecifierError extends QvacErrorBase {
   }
 }
 
+export class UnknownCapabilityError extends QvacErrorBase {
+  constructor(unknown: string[], known: string[], cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_CLIENT_ERROR_CODES.UNKNOWN_CAPABILITY,
+        [unknown.join(', '), known.join(', ')],
+        cause
+      )
+    )
+  }
+}
+
+export class NativeDependencyConflictError extends QvacErrorBase {
+  constructor(conflicts: string[], cause?: unknown) {
+    const list = conflicts.map((conflict) => `  - ${conflict}`).join('\n')
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.NATIVE_DEPENDENCY_CONFLICT, [list], cause))
+  }
+}
+
 export class BareImportsMapNotFoundError extends QvacErrorBase {
   constructor(sdkName: string, expectedPath: string, cause?: unknown) {
     super(
