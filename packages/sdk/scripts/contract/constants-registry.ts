@@ -51,6 +51,11 @@ import {
 // 'slow' -> 'SLOW', 'cover-nofsq' -> 'COVER_NOFSQ'), mirroring the
 // SupportedAudioFormat derivation so names can't drift from the single
 // source-of-truth array.
+function audioFormatVarname(ext: string): string {
+  const name = ext.slice(1).toUpperCase()
+  return /^[0-9]/.test(name) ? `FORMAT_${name}` : name
+}
+
 function enumFromVocabulary<const T extends readonly string[]>(values: T) {
   return z.enum(
     Object.fromEntries(values.map((value) => [value.toUpperCase().replace(/-/g, '_'), value]))
@@ -107,8 +112,10 @@ export const constantsRegistry = {
   // Derived from SUPPORTED_AUDIO_FORMATS itself (e.g. '.mp3' -> 'MP3') rather
   // than a hand-written record, so the varnames can't drift from the one
   // source of truth every other consumer of SUPPORTED_AUDIO_FORMATS shares.
+  // A name that would start with a digit ('.3gp') is not an identifier in the
+  // generated clients, so it takes a FORMAT_ prefix ('FORMAT_3GP').
   SupportedAudioFormat: z.enum(
-    Object.fromEntries(SUPPORTED_AUDIO_FORMATS.map((ext) => [ext.slice(1).toUpperCase(), ext]))
+    Object.fromEntries(SUPPORTED_AUDIO_FORMATS.map((ext) => [audioFormatVarname(ext), ext]))
   ),
   TtsEngine: enumFromVocabulary(TTS_ENGINES),
   TtsPace: enumFromVocabulary(TTS_PACES),
