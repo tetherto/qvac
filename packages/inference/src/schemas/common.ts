@@ -153,6 +153,10 @@ import {
   estimateObjectPoseRequestSchema,
   estimateObjectPoseResponseSchema
 } from '@/schemas/object-pose'
+import {
+  segmentImageRequestSchema,
+  segmentImageResponseSchema
+} from '@/schemas/instance-segmentation'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -221,6 +225,7 @@ export const requestSchema = z.union([
   classifyRequestSchema,
   estimateDisparityRequestSchema,
   estimateObjectPoseRequestSchema,
+  segmentImageRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -286,6 +291,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   classifyResponseSchema,
   estimateDisparityResponseSchema,
   estimateObjectPoseResponseSchema,
+  segmentImageResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])
