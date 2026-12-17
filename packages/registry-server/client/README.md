@@ -148,7 +148,7 @@ console.log('Downloaded to:', result.artifact.path)
 
 By default the client only downloads: it joins the swarm as a client and drops a blob's blocks once the file is written. Seeding lets a device give a blob back to other devices. It takes two explicit steps, keeping the blocks and announcing them, and it uses about as much extra disk as the blob's size.
 
-- `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing; `seedBlob` and `unseedBlob` reject a `blockLength` other than the seeded one with `INVALID_BLOB_BINDING`. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
+- `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing; `seedBlob` and `unseedBlob` reject a `blockLength` other than the seeded one with `INVALID_BLOB_BINDING`, and `seedBlob` rejects a range that overlaps another seeded blob the same way. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
 - `unseedBlob(blobBinding, { clearBlocks = true })`: Stops announcing and serving the blob, then deletes its blocks unless `clearBlocks` is `false`. Other seeded blobs, including ones on the same core, keep being served. A no-op for a blob that is not seeded, apart from the clear.
 - `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string.
 - `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does.
@@ -385,7 +385,7 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 | 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                          |
 | 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                        |
 | 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending or while a download was waiting to retry                 |
-| 19008 | INVALID_OPTIONS      | Invalid constructor option       | `maxSeedPeers` is not a positive integer                                                                                                                                    |
+| 19008 | INVALID_OPTIONS      | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                        |
 
 ### Error Handling Example
 
