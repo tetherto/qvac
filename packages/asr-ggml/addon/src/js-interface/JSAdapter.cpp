@@ -330,11 +330,13 @@ auto JSAdapter::buildParakeetConfig(js::Object jsObject, js_env_t* env)
   readInt(
       jsObject, env, "diarizationMinSegmentMs", config.diarizationMinSegmentMs);
 
-  // Engine construction: first-call prewarm and long-form windowing.
+  // Engine construction: first-call prewarm, long-form windowing and
+  // Clean Mode.
   readBool(jsObject, env, "prewarm", config.prewarm);
   readFloat(jsObject, env, "prewarmAudioSeconds", config.prewarmAudioSeconds);
   readInt(jsObject, env, "longFormWindowFrames", config.longFormWindowFrames);
   readInt(jsObject, env, "longFormContextFrames", config.longFormContextFrames);
+  readBool(jsObject, env, "cleanMode", config.cleanMode);
 
   // Dynamic-backend loading; empty -> leave the existing setting alone.
   readString(jsObject, env, "backendsDir", config.backendsDir);

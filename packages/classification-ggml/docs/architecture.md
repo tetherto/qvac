@@ -1,10 +1,18 @@
 # Architecture — `@qvac/classification-ggml`
 
-The addon contains three independent `IModel` implementations: MobileNetV3-Small
-image classification, MegaLoc image embeddings and BridgeDepth stereo disparity.
-All load a caller-provided GGUF through the same native binding and Fabric
-runtime. See [MegaLoc](megaloc.md) and [BridgeDepth](bridgedepth.md) for their
-graphs, input formats, conversion and validation details.
+The addon contains six independent `IModel` implementations:
+- MobileNetV3-Small image classification;
+- MegaLoc image embeddings;
+- BridgeDepth stereo disparity;
+- CleanPose object pose estimation;
+- RTMDet-Ins instance segmentation;
+- WorldGround3D open-vocabulary 3D grounding.
+
+All of them load caller-provided GGUF files through the same native binding and
+Fabric runtime. For each model's graph, input formats, conversion and
+validation, see [MegaLoc](megaloc.md), [BridgeDepth](bridgedepth.md),
+[CleanPose](cleanpose.md), [RTMDet-Ins conversion](rtmdet-ins-conversion.md)
+and [WorldGround3D](worldground3d.md).
 
 ## Model selection and activation
 
@@ -13,20 +21,29 @@ flowchart TD
     IC[ImageClassifier] -->|modelType: mobilenet, default| C[createInstance]
     ML[MegaLoc] -->|modelType: megaloc| C
     BD[BridgeDepth] -->|modelType: bridgedepth| C
+    CP[CleanPose] -->|modelType: cleanpose| C
+    RT[RtmDetIns] -->|modelType: rtmdet-ins| C
+    WG[WorldGround3D] -->|modelType: worldground3d| C
     C --> MN[MobileNet ClassificationModel]
     C --> ME[MegaLocModel]
     C --> BM[BridgeDepthModel]
+    C --> CM[CleanPoseModel]
+    C --> RM[RtmDetModel]
+    C --> WM[WorldGround3DModel]
     MN --> SYNC[Load during createInstance]
     ME --> ASYNC[activate: JsAsyncTask worker loads weights and graph]
     BM --> ASYNC
+    CM --> ASYNC
+    RM --> ASYNC
+    WM --> ASYNC
     SYNC --> J[IModel processing through JobRunner]
     ASYNC --> J
 ```
 
-MegaLoc's and BridgeDepth's JS `load()` await native `activate()`, keeping the
-event loop responsive while loading. Their native models live in
-`model-interface/megaloc/` and `model-interface/bridgedepth/`, and share the
-ggml device selection in `model-interface/GgmlBackend.*`; MobileNet lives in
+Every model but MobileNet loads in `activate()`, which its JS `load()` awaits,
+keeping the event loop responsive while loading. Their native models live in
+`model-interface/<model>/` and share the ggml device selection in
+`model-interface/GgmlBackend.*`; MobileNet lives in
 `model-interface/mobilenet/`. Decoding and raw-input validation
 are shared, while preprocessing, graphs and weight buffers remain model-specific.
 MobileNet returns label/confidence results; MegaLoc's typed output handler
@@ -35,6 +52,47 @@ selected GPU or CPU, with CPU fallback for unsupported GPU operations.
 BridgeDepth's output handler returns `[{ width, height, disparity }]`; it builds
 a new graph per input size, since the padding, masks and window indices depend
 on it.
+
+## WorldGround3D pipeline
+
+WorldGround3D is the only model built from three GGUF files: the detector head
+(`modelPath`), the Qwen3.5 text model (`textModelPath`) and its vision
+projector (`mmprojPath`). The head's metadata carries the prompt strings and
+every constant of the checkpoint, and the three files carry the same bundle ID.
+`WorldGround3DModel` runs one image and one query per job, in
+`model-interface/worldground3d/`:
+
+```mermaid
+flowchart LR
+    IMG[Image + intrinsics] --> CV[WorldGround3DCanvas]
+    Q[Query] --> QY[WorldGround3DQuery]
+    CV --> BB[WorldGround3DBackbone]
+    QY --> BB
+    BB -->|layer inputs of 5 layers| HG[WorldGround3DHeadGraph]
+    QY -->|visual anchors| HG
+    HG --> DC[WorldGround3DDecode]
+    CV -->|canvas transform| DC
+    DC --> OUT[Detections in source pixels and camera metres]
+```
+
+- **Canvas**: resizes, crops and pads the image onto the model canvas, and
+  applies the same transform to the intrinsics. It ports Pillow's 8-bit
+  bilinear filter, so the canvas is byte-identical to upstream's.
+- **Query**: builds the prompt text for a category, a referring phrase or
+  visual prompts, plus the anchors for visual prompts.
+- **Backbone**: Fabric's text model and mtmd vision encoder. It decodes the
+  prompt and reads the inputs of the five layers the detector taps through
+  `llama_set_embeddings_layer_inp`. It keeps the last encoded image as a
+  context snapshot plus its layer rows, so the next query on that image
+  skips the vision encoder.
+- **HeadGraph**: the fusion, the query builder, the 6-layer DETR decoder and
+  the camera head on ggml. It builds a graph per call on a persistent
+  scheduler.
+- **Decode**: on the host, the camera, the box coder, top-k and threshold
+  selection, and conversion to boxes in the source image.
+
+`cancel()` stops the text model through its abort callback and the vision
+encoder between blocks.
 
 ## MobileNet component layout
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +23,7 @@
 #include <inference-addon-cpp/addon/AddonJs.hpp>
 #include <inference-addon-cpp/handlers/JsOutputHandlerImplementations.hpp>
 #include <inference-addon-cpp/handlers/OutputHandler.hpp>
+#include <inference-addon-cpp/job/MultiJobScheduler.hpp>
 #include <inference-addon-cpp/queue/OutputCallbackJs.hpp>
 #include <inference-addon-cpp/queue/OutputQueue.hpp>
 #include <js.h>
@@ -33,6 +37,7 @@
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
 #include "model-interface/rtmdet/RtmDetModel.hpp"
+#include "model-interface/worldground3d/WorldGround3DModel.hpp"
 
 namespace classification_ggml::bindings {
 
@@ -193,6 +198,65 @@ struct JsSegmentationOutputHandler
             }) {}
 };
 
+struct JsGround3DOutputHandler
+    : addon_cpp::out_handl::JsBaseOutputHandler<worldground3d::DetectOutput> {
+  JsGround3DOutputHandler()
+      : JsBaseOutputHandler<worldground3d::DetectOutput>(
+            [this](const worldground3d::DetectOutput& out) -> js_value_t* {
+              js_env_t* env = this->env_;
+              const auto doubles = [env](std::span<const double> values) {
+                return jsu::TypedArray<double>::create(env, values);
+              };
+              auto result = jsu::Object::create(env);
+              result.setProperty(
+                  env, "width", jsu::Number::create(env, out.width));
+              result.setProperty(
+                  env, "height", jsu::Number::create(env, out.height));
+              result.setProperty(
+                  env, "intrinsics", doubles(out.decoded.intrinsics));
+              result.setProperty(
+                  env,
+                  "intrinsicsSource",
+                  jsu::String::create(
+                      env,
+                      std::string_view(
+                          out.decoded.intrinsicsProvided ? "input"
+                                                         : "predicted")));
+              const bool visual = out.kind == worldground3d::QueryKind::Visual;
+              auto detections = jsu::Array::create(env);
+              for (size_t i = 0; i < out.decoded.detections.size(); ++i) {
+                const auto& d = out.decoded.detections[i];
+                auto entry = jsu::Object::create(env);
+                entry.setProperty(
+                    env,
+                    "score",
+                    jsu::Number::create(env, static_cast<double>(d.score)));
+                if (visual)
+                  entry.setProperty(
+                      env,
+                      "promptIndex",
+                      jsu::Number::create(env, d.queryIndex));
+                entry.setProperty(env, "box2d", doubles(d.box2d));
+                if (d.hasBox3d) {
+                  const std::array<double, 3> center{
+                      d.center[0], d.center[1], d.center[2]};
+                  const std::array<double, 3> dimensions{
+                      d.dimensions[0], d.dimensions[1], d.dimensions[2]};
+                  entry.setProperty(env, "center", doubles(center));
+                  entry.setProperty(env, "dimensions", doubles(dimensions));
+                  entry.setProperty(env, "rotation", doubles(d.rotation));
+                  entry.setProperty(env, "rpy", doubles(d.rpy));
+                  entry.setProperty(env, "corners", doubles(d.corners));
+                }
+                detections.set(env, static_cast<uint32_t>(i), entry);
+              }
+              result.setProperty(env, "detections", detections);
+              auto array = jsu::Array::create(env);
+              array.set(env, 0, result);
+              return array;
+            }) {}
+};
+
 inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
 
@@ -233,6 +297,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     }
   }
   std::unique_ptr<addon_cpp::model::IModel> model;
+  // Null selects the default single-job scheduler.
+  std::unique_ptr<addon_cpp::IJobScheduler> scheduler;
   if (modelType == "mobilenet") {
     auto classifier = std::make_unique<ClassificationModel>(modelPath);
     classifier->setBackendsDir(backendsDir);
@@ -252,6 +318,32 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   } else if (modelType == "rtmdet-ins") {
     model = std::make_unique<rtmdet::RtmDetModel>(rtmdet::Config{
         modelPath, backendsDir, megaConfig.backend, megaConfig.threads});
+  } else if (modelType == "worldground3d") {
+    const auto companion = [&](const char* name) {
+      auto value = configObj.getOptionalProperty<jsu::String>(env, name);
+      std::string path = value ? value->as<std::string>(env) : "";
+      if (path.empty())
+        throw StatusError(
+            InvalidArgument,
+            std::string("WorldGround3D needs '") + name +
+                "', a non-empty path to the bundle's GGUF");
+      return path;
+    };
+    auto ground = std::make_unique<worldground3d::WorldGround3DModel>(
+        worldground3d::Config{
+            modelPath,
+            companion("textModelPath"),
+            companion("mmprojPath"),
+            backendsDir,
+            megaConfig.backend,
+            megaConfig.threads});
+    // One job at a time, as the single-job scheduler runs it, but the
+    // scheduler announces each job through jobStarting(id) under its lock,
+    // so a cancel that lands before process() starts is not lost. AddonCpp
+    // owns the model for the scheduler's whole lifetime.
+    scheduler = std::make_unique<addon_cpp::MultiJobScheduler>(
+        ground.get(), 1, ground.get(), ground.get());
+    model = std::move(ground);
   } else {
     throw StatusError(
         InvalidArgument, "Unsupported vision modelType: " + modelType);
@@ -267,6 +359,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   outHandlers.add(std::make_shared<JsDisparityOutputHandler>());
   outHandlers.add(std::make_shared<JsPoseOutputHandler>());
   outHandlers.add(std::make_shared<JsSegmentationOutputHandler>());
+  outHandlers.add(std::make_shared<JsGround3DOutputHandler>());
 
   auto callback = std::make_unique<addon_cpp::OutputCallBackJs>(
       env,
@@ -277,7 +370,8 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   auto addon = std::make_unique<addon_cpp::AddonJs>(
       env,
       std::move(callback),
-      std::unique_ptr<addon_cpp::model::IModel>(std::move(model)));
+      std::unique_ptr<addon_cpp::model::IModel>(std::move(model)),
+      std::move(scheduler));
 
   return addon_cpp::JsInterface::createInstance(env, std::move(addon));
 }
@@ -306,6 +400,12 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
   if (dynamic_cast<rtmdet::RtmDetModel*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
       dynamic_cast<rtmdet::RtmDetModel&>(addon->model.get()).load();
+    });
+  }
+  if (dynamic_cast<worldground3d::WorldGround3DModel*>(&addon->model.get())) {
+    return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
+      dynamic_cast<worldground3d::WorldGround3DModel&>(addon->model.get())
+          .load();
     });
   }
   return addon_cpp::JsInterface::activate(env, info);
@@ -399,6 +499,115 @@ parseStereoInput(js_env_t* env, jsu::Object& inputObj) {
   return pair;
 }
 
+/// `{ type: 'ground3d', content, width?, height?, channels?, queryKind,
+/// text?, promptTypes?, promptCoordinates?, units?, intrinsics?,
+/// scoreThreshold?, topK? }`. Visual prompts arrive flattened: one type per
+/// prompt (0 point, 1 box) and its 2 or 4 coordinates in order.
+inline worldground3d::DetectInput
+parseGround3DInput(js_env_t* env, jsu::Object& inputObj) {
+  namespace wg3d = worldground3d;
+  const std::string name = wg3d::MODEL_NAME;
+  wg3d::DetectInput job;
+  job.image.rawRgb = parseRawRgbDims(
+      env, inputObj, name, preprocess::MAX_IMAGE_DIMENSION, false);
+  auto content = inputObj.getProperty(env, "content");
+  if (!jsu::is<jsu::TypedArray<uint8_t>>(env, content))
+    throw StatusError(
+        InvalidArgument,
+        name + " 'content' must be a Uint8Array of JPEG/PNG or raw RGB bytes");
+  const auto data =
+      jsu::TypedArray<uint8_t>(env, content).as<std::span<const uint8_t>>(env);
+  job.image.data.assign(data.begin(), data.end());
+
+  const auto kind =
+      inputObj.getProperty<jsu::String>(env, "queryKind").as<std::string>(env);
+  const auto text = [&] {
+    auto value = inputObj.getOptionalProperty<jsu::String>(env, "text");
+    if (!value)
+      throw StatusError(InvalidArgument, name + " query needs 'text'");
+    return value->as<std::string>(env);
+  };
+  if (kind == "category") {
+    job.query.kind = wg3d::QueryKind::Category;
+    job.query.text = text();
+  } else if (kind == "referring") {
+    job.query.kind = wg3d::QueryKind::Referring;
+    job.query.text = text();
+  } else if (kind == "visual") {
+    job.query.kind = wg3d::QueryKind::Visual;
+    const auto types =
+        inputObj
+            .getPropertyAs<jsu::TypedArray<uint8_t>, std::span<const uint8_t>>(
+                env, "promptTypes");
+    const auto coordinates =
+        inputObj
+            .getPropertyAs<jsu::TypedArray<double>, std::span<const double>>(
+                env, "promptCoordinates");
+    size_t offset = 0;
+    for (const uint8_t type : types) {
+      if (type > 1)
+        throw StatusError(
+            InvalidArgument,
+            name + " prompt types must be 0 (point) or 1 (box)");
+      const size_t count = type == 0 ? 2 : 4;
+      if (coordinates.size() - offset < count)
+        throw StatusError(
+            InvalidArgument,
+            name + " prompt coordinates do not match the types");
+      job.query.prompts.push_back(
+          {type == 0 ? wg3d::VisualPrompt::Type::Point
+                     : wg3d::VisualPrompt::Type::Box,
+           std::vector<double>(
+               coordinates.begin() + static_cast<ptrdiff_t>(offset),
+               coordinates.begin() + static_cast<ptrdiff_t>(offset + count))});
+      offset += count;
+    }
+    if (offset != coordinates.size())
+      throw StatusError(
+          InvalidArgument, name + " prompt coordinates do not match the types");
+    auto units = inputObj.getOptionalProperty<jsu::String>(env, "units");
+    const std::string unitName =
+        units ? units->as<std::string>(env) : "norm1000";
+    if (unitName != "norm1000" && unitName != "pixel")
+      throw StatusError(
+          InvalidArgument, name + " units must be 'norm1000' or 'pixel'");
+    job.query.units = unitName == "pixel" ? wg3d::PromptUnits::Pixel
+                                          : wg3d::PromptUnits::Norm1000;
+  } else {
+    throw StatusError(
+        InvalidArgument,
+        name + " queryKind must be 'category', 'referring' or 'visual'");
+  }
+
+  if (auto value = inputObj.getOptionalProperty<jsu::TypedArray<double>>(
+          env, "intrinsics")) {
+    const auto values = value->as<std::span<const double>>(env);
+    if (values.size() != 9)
+      throw StatusError(
+          InvalidArgument, name + " intrinsics must hold 9 values");
+    job.intrinsics.emplace();
+    std::copy(values.begin(), values.end(), job.intrinsics->begin());
+  }
+  if (const auto value = inputObj.getOptionalPropertyAs<jsu::Number, double>(
+          env, "scoreThreshold")) {
+    // Checked before the float cast, which would round a value just
+    // outside [0, 1] onto an end of it.
+    if (!(*value >= 0.0 && *value <= 1.0))
+      throw StatusError(
+          InvalidArgument, name + " scoreThreshold must be between 0 and 1");
+    job.scoreThreshold = static_cast<float>(*value);
+  }
+  if (const auto value =
+          inputObj.getOptionalPropertyAs<jsu::Number, double>(env, "topK")) {
+    if (!(*value >= 1 && *value <= wg3d::MAX_QUERIES &&
+          std::floor(*value) == *value))
+      throw StatusError(
+          InvalidArgument, name + " topK must be a positive integer");
+    job.topK = static_cast<uint32_t>(*value);
+  }
+  return job;
+}
+
 inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   addon_cpp::JsArgsParser args(env, info);
   addon_cpp::AddonJs& instance =
@@ -409,6 +618,9 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
       inputObj.getProperty<jsu::String>(env, "type").as<std::string>(env);
   if (type == "stereo") {
     return instance.runJob(std::any(parseStereoInput(env, inputObj)));
+  }
+  if (type == "ground3d") {
+    return instance.runJob(std::any(parseGround3DInput(env, inputObj)));
   }
   if (type == "segment") {
     rtmdet::SegmentationInput job;
@@ -487,7 +699,7 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
     throw StatusError(
         InvalidArgument,
         "Classification addon accepts 'image', 'embedding', 'stereo', "
-        "'pose', or 'segment' "
+        "'pose', 'segment', or 'ground3d' "
         "input types, got '" +
             type + "'");
   }
@@ -565,6 +777,9 @@ struct FitRequest {
   int height = fit::DEFAULT_FIT_HEIGHT;
   uint64_t marginBytes = fit::DEFAULT_MARGIN_BYTES;
   std::optional<uint32_t> maxInstances;
+  // WorldGround3D: the bundle's text and mmproj GGUFs.
+  std::string textModelPath;
+  std::string mmprojPath;
 };
 
 // A whole number in [min, max]; the JS layer validates first, this guards
@@ -589,6 +804,11 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     parsed.backend = backend->as<std::string>(env);
   if (auto dir = request.getOptionalProperty<jsu::String>(env, "backendsDir"))
     parsed.backendsDir = dir->as<std::string>(env);
+  if (auto text =
+          request.getOptionalProperty<jsu::String>(env, "textModelPath"))
+    parsed.textModelPath = text->as<std::string>(env);
+  if (auto mmproj = request.getOptionalProperty<jsu::String>(env, "mmprojPath"))
+    parsed.mmprojPath = mmproj->as<std::string>(env);
   if (auto threads = request.getOptionalProperty<jsu::Number>(env, "threads"))
     parsed.threads = static_cast<int>(wholeNumber(
         env, *threads, MIN_THREADS, MAX_THREADS, threadsRangeMessage()));
@@ -642,7 +862,9 @@ inline fit::FitResult runFit(const FitRequest& request) {
       request.height,
       request.threads,
       request.marginBytes,
-      request.maxInstances);
+      request.maxInstances,
+      request.textModelPath,
+      request.mmprojPath);
 }
 
 inline js_value_t*

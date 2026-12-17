@@ -161,6 +161,16 @@ export type CompletionFinal = {
    * field is omitted when `toolCalls.length > 0`.
    */
   cacheableAssistantContent?: string
+  /**
+   * The reasoning this turn produced before its answer. `<think>` and Inkling
+   * blocks are read from `raw.fullText` whether or not `captureThinking` is
+   * on; other formats (Harmony, Gemma 4) need `captureThinking`. Push it back as
+   * the assistant history turn's `reasoning`, next to
+   * `cacheableAssistantContent`, so models whose chat templates keep past
+   * reasoning see it. It is not part of the auto-cache key. Omitted when the
+   * turn had none.
+   */
+  assistantReasoning?: string
 }
 
 export type CompletionRun = {

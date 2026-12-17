@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import type { Check } from '@/doctor/check'
+import { sdkCommand } from '@/cli/command-name'
 
 const MIN_TOTAL_MEMORY_GB = 2
 const RECOMMENDED_TOTAL_MEMORY_GB = 4
@@ -138,7 +139,7 @@ export const checkGpuAcceleration: Check = (ctx) => {
       status: 'info',
       severity: 'informational',
       value: `not checked on ${ctx.platform}`,
-      hint: `'qvac-sdk doctor' does not validate GPU acceleration on ${ctx.platform}.`
+      hint: `'${sdkCommand('doctor')}' does not validate GPU acceleration on ${ctx.platform}.`
     }
   }
   const r = ctx.probe('vulkaninfo', ['--summary'])
