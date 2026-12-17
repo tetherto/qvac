@@ -159,9 +159,12 @@ test('a fast source is held to the queued bound and loses nothing', async (t) =>
     return name === 'qvac_web_stream_step' ? wait(5).then(() => result) : result
   }
   let maxQueued = 0
+  let maxWaiting = 0
   const source = (async function* () {
     for await (const chunk of chunks(120, 16000)) {
-      maxQueued = Math.max(maxQueued, asr._driver?.addon?._handle?.job?.pendingSamples ?? 0)
+      const job = asr._driver?.addon?._handle?.job
+      maxQueued = Math.max(maxQueued, job?.pendingSamples ?? 0)
+      maxWaiting = Math.max(maxWaiting, job?.unread?.length ?? 0)
       yield chunk
     }
   })()
@@ -173,6 +176,7 @@ test('a fast source is held to the queued bound and loses nothing', async (t) =>
     'nothing dropped'
   )
   t.ok(maxQueued <= QUEUED, `queued ${maxQueued} stays within the bound`)
+  t.is(maxWaiting, 0, 'the source is not pulled while an append waits')
   t.ok(engine.maxStep <= QUEUED, 'no step hands the engine more than the bound')
   t.is(response.stats.totalSamples, 120 * 16000)
   await asr.destroy()
