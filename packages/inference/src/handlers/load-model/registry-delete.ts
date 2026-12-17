@@ -53,8 +53,14 @@ const logger = getEngineLogger()
 // How long a deletion waits for a download this process cancelled to finish its cleanup.
 const CANCELLED_DOWNLOAD_STOP_MS = 10_000
 
-type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
+type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'> &
+  Partial<Pick<QVACBlobBinding, 'byteOffset' | 'byteLength' | 'sha256'>>
+export interface RegistryModelFiles {
+  targets: string[]
+  bindings: BlobRange[]
+  registryPaths: string[]
+}
+type DeletePlan = RegistryModelFiles
 
 /**
  * Deletes a registry model's cached files and the corestore blocks a cancelled
@@ -70,15 +76,7 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
   // Downloads and loads of this path, from any source, are refused until the files are gone.
   await withDownloadBlocked([cacheKey], async () => {
     await using _lock = await lockOutOtherProcesses(modelSrc, [cacheKey])
-    const entry = getModelByPath(registryPath)
-    const catalogued = entry?.registrySource === registrySource ? entry : undefined
-    // Checked first, as downloadModelFromRegistry does.
-    const coremlBundle = getCoremlBundle(registrySource, registryPath)
-    const plan = coremlBundle
-      ? await planCoremlBundle(coremlBundle)
-      : catalogued
-        ? await planCatalogued(catalogued)
-        : await planUncatalogued(registryPath, registrySource)
+    const plan = await planRegistryModelFiles(registryPath, registrySource)
 
     // Companion files are shared: clearing one would erase another model's download.
     const sharedKeys = getModelsSharingFiles(plan.registryPaths)
@@ -110,6 +108,22 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
     })
   })
   logger.info(`🗑️ Deleted registry model cache: ${modelSrc}`)
+}
+
+/** The cache paths and registry blobs a registry model's download writes. */
+export async function planRegistryModelFiles(
+  registryPath: string,
+  registrySource: string
+): Promise<RegistryModelFiles> {
+  const entry = getModelByPath(registryPath)
+  const catalogued = entry?.registrySource === registrySource ? entry : undefined
+  // Checked first, as downloadModelFromRegistry does.
+  const coremlBundle = getCoremlBundle(registrySource, registryPath)
+  return coremlBundle
+    ? await planCoremlBundle(coremlBundle)
+    : catalogued
+      ? await planCatalogued(catalogued)
+      : await planUncatalogued(registryPath, registrySource)
 }
 
 function assertNotDownloading(modelSrc: string, cacheKeys: string[]): void {

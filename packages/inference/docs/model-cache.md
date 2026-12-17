@@ -38,6 +38,7 @@ is its own:
 <home>/.qvac/models/                model files, shared by every app
 <home>/.qvac/apps/<app>/            per app: links to its models, KV caches
 <home>/.qvac/apps/<app>/run/<n>/    per running process: registry and Hyperdrive stores
+<home>/.qvac/apps/<app>/seed/       per app: what it seeds, and the blocks it serves
 ```
 
 - **App name.** `appName` in the config names the app. The SDK defaults it to
@@ -74,6 +75,28 @@ is its own:
   link count, so it survives crashes. A model any process of the app has loaded
   is never removed: a load holds a shared lock under `apps/<app>/in-use/` until
   the model leaves memory, and a removal needs that lock exclusively.
+- **Seeding.** `seedModel()` records a model in `seed/seeds.json` and keeps the
+  blocks it serves beside it: `seed/store/` holds the Hyperdrives of dedicated
+  addresses and the replicas of re-served `pear://` drives, `seed/registry/`
+  the registry blocks. The folder outlives the run folders, and one process of
+  the app owns it at a time, holding `seed/owner.lock`; the OS frees the lock
+  when that process exits, and another process of the app takes over on its
+  next look at the list, every two seconds. A process that does not own the
+  folder gets `SeedingOwnedByAnotherProcessError` from `seedModel()` and
+  `stopSeeding()`, and still loads and downloads. An engine that starts with a
+  non-empty list serves it again without a download; one whose list is empty
+  opens nothing. The key of a dedicated address is derived from the store's
+  own key and the address name, so removing the folder ends the address. With
+  `seeding.enabled` false nothing is opened that connects: the list and the
+  blocks stay. Uploads on the seeding swarms share one limit,
+  `seeding.uploadLimitBytesPerSecond`; downloads of the model loader use their
+  own swarms and are not limited.
+- **Removal of a seeded model.** The removal path below marks the model in the
+  seed list of the app that loses it, from any process and for any app. The
+  process that owns that app's seed folder stops serving the model and frees
+  its blocks, at once when it is the caller and on its next look at the list
+  otherwise; an app that is not running does it on its next start.
+  `stopSeeding()` does the same and keeps the model files.
 - **Cleanup.** `cleanupStorage()` lists every app with the models it links and
   when it last ran. It can remove one app's links, KV caches and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
@@ -102,7 +125,9 @@ Downloads into the shared folder are coordinated between processes:
   place only after its size and checksum checks pass. A file at a model path is a
   complete download, and a `.part` file is never read as a cached model. HTTP
   downloads resume from the `.part` file; registry and Hyperdrive downloads
-  rewrite it from the blocks they already stored.
+  rewrite it from the blocks they already stored. A Hyperdrive download first
+  asks its peers for the drive's latest version, so a file its owner replaced
+  is fetched instead of the stored one.
 - Each download holds an OS file lock under `<models directory>/.locks/`, named
   after the cache resource it writes: the registry path for registry downloads,
   the source for HTTP and Hyperdrive. A process asking for the same model waits,
@@ -152,10 +177,12 @@ characters in either case. An empty string means none. A load that sets it:
   or archived model, a Core ML bundle or folder, or any directory;
 - otherwise checks the file the loader receives on every load: HTTP downloads
   and HTTP cache hits, Hyperdrive files, local paths, and `registry://` files
-  outside the catalog. On a filesystem without hard links the file is the app's
+  outside the catalog. A Hyperdrive download is checked before it enters the
+  cache, and a cached Hyperdrive file outside the catalog is reused only when
+  it matches. On a filesystem without hard links the file is the app's
   own copy. A mismatch fails the load and names both hashes.
 
-A fresh HTTP or `registry://` download is checked before it enters the cache,
+A fresh HTTP, `registry://` or `pear://` download is checked before it enters the cache,
 and a mismatch discards it, so the next load downloads it again. The value also
 verifies an HTTP download: `requireHttpChecksum` accepts a Hugging Face file with
 no Hub SHA-256, and no "integrity not verified" warning is logged. A file already

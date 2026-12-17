@@ -1,5 +1,6 @@
 import type { SourceType } from '@/schemas/index'
 import type { AbortSignal } from 'bare-abort-controller'
+import type { QVACRegistryClient } from '@qvac/registry-client'
 import type { DisposableScope } from '@/runtime/disposable-scope'
 import type { ModelFilesHold } from '@/utils/cache/model-links'
 
@@ -76,6 +77,11 @@ export interface DownloadHooks {
    * linked.
    */
   onModelFilesHeld?: (hold: ModelFilesHold) => void
+  /**
+   * Download registry files through this client and keep their blocks in its
+   * store, so the model can be seeded without fetching them again.
+   */
+  seedRegistryClient?: () => Promise<QVACRegistryClient>
   /** Other shared files the resolved model is loaded beside, such as a legacy flat companion set. */
   onColocatedFiles?: (files: string[]) => void
 }

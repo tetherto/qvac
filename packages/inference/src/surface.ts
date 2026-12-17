@@ -280,6 +280,11 @@ export {
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
   CleanupStorageFailedError,
+  SeedOptionRemovedError,
+  SeedingNotSupportedError,
+  SeedingOwnedByAnotherProcessError,
+  SeedingFailedError,
+  SeedingSourceNotSupportedError,
   TranslationFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
@@ -290,6 +295,7 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+export { assertNoSeedOption } from '@/utils/seed-option'
 
 // The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
 export {

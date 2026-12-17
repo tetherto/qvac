@@ -199,6 +199,8 @@
     "./dist/runtime/app-storage.js": "./dist/browser/app-storage.js",
     "./dist/utils/cache/model-links.js": "./dist/browser/model-links.js",
     "./dist/utils/cache/storage-cleanup.js": "./dist/browser/storage-cleanup.js",
+    "./dist/seeding/manager.js": "./dist/browser/seeding.js",
+    "./dist/seeding/removal.js": "./dist/browser/seeding-removal.js",
     "./dist/plugins/builtin/llamacpp-completion/ops/media-content.js": "./dist/browser/media-content.js",
     "./dist/endpoint/listener.js": "./dist/browser/listener.js"
   },
@@ -356,6 +358,7 @@
     "bare-subprocess": "^6.1.0",
     "bare-timers": "*",
     "brittle": "^4.1.0",
+    "hyperdht": "~6.33.0",
     "lunte": "^1.8.4",
     "prettier": "^3.9.4",
     "prettier-config-holepunch": "^2.0.0",

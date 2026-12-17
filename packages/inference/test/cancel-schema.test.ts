@@ -29,6 +29,7 @@ const ALL_REQUEST_KINDS: Record<RequestKind, true> = {
   finetune: true,
   loadModel: true,
   downloadAsset: true,
+  seedModel: true,
   modelRegistry: true,
   rpcServer: true,
   rpcDiscovery: true,

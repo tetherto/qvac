@@ -1,5 +1,5 @@
 import type { ModelProgressUpdate } from '@/schemas/index'
-import type { QVACBlobBinding } from '@qvac/registry-client'
+import type { QVACBlobBinding, QVACRegistryClient } from '@qvac/registry-client'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
@@ -93,16 +93,23 @@ export async function downloadSingleFileFromRegistry(
     shouldClearCache
   })
 
-  let result: RegistryDownloadResult
-  {
-    await using lease = await acquireRegistryClient({ signal })
+  async function download(client: QVACRegistryClient): Promise<RegistryDownloadResult> {
     if (blobBinding) {
       logger.info(`📥 Downloading blob directly: ${modelFileName}`)
-      result = await lease.client.downloadBlob(blobBinding, clientOptions)
-    } else {
-      logger.info(`📥 Downloading from registry: ${registryPath}`)
-      result = await lease.client.downloadModel(registryPath, registrySource, clientOptions)
+      return await client.downloadBlob(blobBinding, clientOptions)
     }
+    logger.info(`📥 Downloading from registry: ${registryPath}`)
+    return await client.downloadModel(registryPath, registrySource, clientOptions)
+  }
+
+  let result: RegistryDownloadResult
+  const seedClient = await hooks?.seedRegistryClient?.()
+  if (seedClient) {
+    clientOptions.keepBlocks = true
+    result = await download(seedClient)
+  } else {
+    await using lease = await acquireRegistryClient({ signal })
+    result = await download(lease.client)
   }
 
   const stats = await fsPromises.stat(partialPath)

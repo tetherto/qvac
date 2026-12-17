@@ -25,6 +25,8 @@ import {
   unitOf
 } from '@/utils/cache/model-links'
 
+import { releaseSeedsOfFile } from '@/seeding/removal'
+
 const logger = getEngineLogger()
 
 export interface UnloadModelResult {
@@ -142,6 +144,7 @@ async function clearModelStorage(modelPath: string): Promise<void> {
   }
   const target = getClearStorageTarget(modelPath)
   await fsPromises.rm(target.path, { recursive: target.kind === 'directory', force: true })
+  await releaseSeedsOfFile(modelPath)
   if (target.kind === 'file') await fsPromises.rm(completeMarkerPath(target.path), { force: true })
   logger.info(`Model storage cleared (${target.kind}): ${target.path}`)
 }

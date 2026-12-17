@@ -485,7 +485,6 @@ test('resolve: the fallback of a catalog model with its hash is checked against 
       undefined,
       undefined,
       undefined,
-      undefined,
       fallback
     )
   )

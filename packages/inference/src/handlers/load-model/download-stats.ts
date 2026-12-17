@@ -152,9 +152,9 @@ export async function downloadModelFromRegistryWithStats(
 export async function downloadModelFromHyperdriveWithStats(
   hyperdriveKey: string,
   modelFileName: string,
-  seed?: boolean,
   progressCallback?: (progress: ModelProgressUpdate) => void,
-  downloadHooks?: DownloadHooks
+  downloadHooks?: DownloadHooks,
+  expectedChecksum?: string
 ): Promise<DownloadResult> {
   const collector = createStatsCollector()
   const hooks: DownloadHooks = { ...downloadHooks, ...createStatsHooks(collector) }
@@ -162,9 +162,9 @@ export async function downloadModelFromHyperdriveWithStats(
   const path = await downloadModelFromHyperdrive(
     hyperdriveKey,
     modelFileName,
-    seed,
     wrappedCallback,
-    hooks
+    hooks,
+    expectedChecksum
   )
   const stats = computeStats(collector)
   return stats ? { path, stats } : { path }

@@ -121,7 +121,6 @@ test('usage: a load refused by a limit leaves no request and no lease', async (t
       modelSrc: '/models/refused.gguf',
       modelType: ModelType.llamacppCompletion,
       modelConfig: {},
-      seed: false,
       sessionId
     }),
     SessionLimitExceededError as unknown as new () => Error

@@ -12,6 +12,7 @@ import { cancelHandler } from '@/handlers/cancelHandler'
 import { handleVectorIndex } from '@/handlers/vector-index'
 import { handleDeleteCache } from '@/handlers/delete-cache'
 import { handleCleanupStorage } from '@/handlers/cleanup-storage'
+import { handleGetSeedingStatus, handleSeedModel, handleStopSeeding } from '@/handlers/seeding'
 import { handleDownloadAsset } from '@/handlers/download-asset'
 import { handleGetModelInfo } from '@/handlers/get-model-info'
 import { handleGetLoadedModelInfo } from '@/handlers/get-loaded-model-info'
@@ -99,6 +100,9 @@ export const registry: Record<string, HandlerEntry> = {
   },
   deleteCache: { type: 'reply', handler: handleDeleteCache },
   cleanupStorage: { type: 'reply', handler: handleCleanupStorage },
+  seedModel: { type: 'reply', handler: handleSeedModel },
+  stopSeeding: { type: 'reply', handler: handleStopSeeding },
+  getSeedingStatus: { type: 'reply', handler: handleGetSeedingStatus },
   getModelInfo: { type: 'reply', handler: handleGetModelInfo },
   getLoadedModelInfo: { type: 'reply', handler: handleGetLoadedModelInfo },
   getSystemResources: { type: 'reply', handler: handleGetSystemResources },

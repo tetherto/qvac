@@ -17,6 +17,9 @@ export {
   completion,
   deleteCache,
   cleanupStorage,
+  seedModel,
+  stopSeeding,
+  getSeedingStatus,
   calcTokens,
   loadModel,
   downloadAsset,
@@ -98,7 +101,11 @@ export {
   VLA_DEFAULT_IMAGE_SIZE,
   VLA_MOLMOACT2_IMAGE_SIZE,
   VLA_MOLMOACT2_PATCH_SIZE,
-  type FinetuneHandle
+  type FinetuneHandle,
+  type SeedModelParams,
+  type SeedModelResult,
+  type StopSeedingParams,
+  type SeedingStatus
 } from '@/api/index'
 
 // A session on a runtime that another process owns.

@@ -21,6 +21,11 @@ import { modelFitPolicySchema } from '@/schemas/model-fit-policy'
 import { CAPABILITY_ID_PATTERN } from '@/schemas/capabilities'
 import { capabilityDeadlineSchema, loadDeadlineSchema } from '@/schemas/deadlines'
 
+/** Default for `seeding.uploadLimitBytesPerSecond`. */
+export const DEFAULT_SEED_UPLOAD_LIMIT = 1024 * 1024
+/** One 64 KiB block per second: below it a receiver's block request can time out. */
+export const MIN_SEED_UPLOAD_LIMIT = 64 * 1024
+
 // Alias keys for user convenience (maps to canonical types)
 const AliasKeys = {
   llm: 'llm',
@@ -238,6 +243,30 @@ export const qvacConfigSchema = z.object({
    * Defaults to 40000 (40 seconds).
    */
   fitStubBudgetMs: z.number().int().positive().optional(),
+
+  /**
+   * Seeding of models from this device, which `seedModel()` starts. Read once
+   * at startup; no call changes it while the app runs.
+   *
+   * - `enabled` (default true): while false nothing is announced or uploaded.
+   *   The seed list and the kept blocks stay, `seedModel()` still registers a
+   *   model, and `getSeedingStatus()` reports it as paused. Setting it back to
+   *   true resumes on the next start.
+   * - `uploadLimitBytesPerSecond` (default 1048576, 1 MiB/s): the most bytes
+   *   per second this app uploads to all peers together while seeding. At
+   *   least 65536.
+   *
+   * @example
+   * ```json
+   * { "seeding": { "enabled": true, "uploadLimitBytesPerSecond": 524288 } }
+   * ```
+   */
+  seeding: z
+    .strictObject({
+      enabled: z.boolean().optional(),
+      uploadLimitBytesPerSecond: z.number().int().min(MIN_SEED_UPLOAD_LIMIT).optional()
+    })
+    .optional(),
 
   /**
    * Device-specific config defaults.

@@ -68,7 +68,6 @@ test('browser RPC server and Hyperdrive operations reject with their typed error
       `run ${run}: a Hyperdrive download is refused`
     )
     await rpcServer.closeRpcResources()
-    await hyperdrive.closeSeedingHyperdrives()
   }
 })
 

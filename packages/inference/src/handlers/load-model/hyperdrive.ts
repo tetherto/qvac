@@ -30,7 +30,7 @@ import {
   partialDownloadPath,
   publishDownload
 } from '@/handlers/load-model/download-lock'
-import { getConfig } from '@/runtime/state'
+import { getSwarmOptions } from '@/runtime/swarm-options'
 import {
   FileNotFoundError,
   ChecksumValidationFailedError,
@@ -85,20 +85,7 @@ async function setupHyperdrive(
   const drive = new Hyperdrive(corestore, Buffer.from(hyperdriveKey, 'hex'))
   await drive.ready()
 
-  const getRelays = () => {
-    const config = getConfig()
-    const relayPublicKeys = config.swarmRelays
-    if (!relayPublicKeys || relayPublicKeys.length === 0) {
-      return null
-    }
-    return relayPublicKeys.map((key: string) => Buffer.from(key, 'hex'))
-  }
-
-  const swarmOptions: { relayThrough: () => Buffer[] | null } = {
-    relayThrough: getRelays
-  }
-
-  const swarm = new Hyperswarm(swarmOptions)
+  const swarm = new Hyperswarm(getSwarmOptions())
   const doneFindingPeers = drive.findingPeers()
   swarm.on('connection', (connection: Connection) => {
     logger.debug(`🤝 Connected to peer for hyperdrive download`)
@@ -117,16 +104,6 @@ async function setupHyperdrive(
   })
 
   return { corestore, drive, swarm, corestoreDir }
-}
-
-// A seeded store stays open after its download, until the engine closes it.
-const seeding = new Set<HyperdriveSetup>()
-
-/** Close the stores kept open for seeding. Used by engine shutdown, before the run folder is released. */
-export async function closeSeedingHyperdrives(): Promise<void> {
-  const setups = [...seeding]
-  seeding.clear()
-  await Promise.allSettled(setups.map((setup) => cleanupHyperdrive(setup)))
 }
 
 async function cleanupHyperdrive(setup: HyperdriveSetup): Promise<void> {
@@ -165,11 +142,10 @@ export async function deleteCorestoreDirectory(corestoreDir: string): Promise<vo
 }
 
 async function findFileInHyperdrive(drive: Hyperdrive, modelFileName: string) {
-  if (drive.core.length === 0) {
-    // this method will update the length of the core using the first peer it finds
-    // this will ensure that the hyperdrive is usable
-    await drive.core.update()
-  }
+  // Takes the drive's length from the first peer found. Also for a drive this
+  // store already holds: its owner may have replaced the file since. Without a
+  // peer it returns once the swarm has looked for one.
+  await drive.core.update({ wait: true })
 
   const paths = [modelFileName, `/${modelFileName}`, `./${modelFileName}`]
 
@@ -260,7 +236,6 @@ async function downloadSingleFileToFilesystem(
   downloadKey: string,
   expectedChecksum: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
-  seed?: boolean,
   signal?: AbortSignal,
   hooks?: DownloadHooks,
   shouldClearCache?: () => boolean
@@ -328,7 +303,8 @@ async function downloadSingleFileToFilesystem(
       '❌ Error during hyperdrive download:',
       error instanceof Error ? error.message : String(error)
     )
-    if (error instanceof DownloadCancelledError) {
+    // A mismatch is its own error: the caller's checksum says the peer served another file.
+    if (error instanceof DownloadCancelledError || error instanceof ChecksumValidationFailedError) {
       throw error
     }
     throw new HyperdriveDownloadFailedError(
@@ -338,14 +314,10 @@ async function downloadSingleFileToFilesystem(
   } finally {
     signal?.removeEventListener('abort', cleanup)
 
-    if (!seed) {
-      await cleanupHyperdrive(setup)
-      // Delete only after close - Windows EBUSY on LOCK if deleted before corestore.close()
-      if (downloadSucceeded) {
-        await deleteCorestoreDirectory(corestoreDir)
-      }
-    } else {
-      seeding.add(setup)
+    await cleanupHyperdrive(setup)
+    // Delete only after close - Windows EBUSY on LOCK if deleted before corestore.close()
+    if (downloadSucceeded) {
+      await deleteCorestoreDirectory(corestoreDir)
     }
 
     // Only delete corestore and partial file if user explicitly requested clearCache
@@ -496,7 +468,6 @@ async function downloadShardedFilesToFilesystem(
   firstShardFileName: string,
   shardMetadata: readonly ShardFileMetadata[],
   progressCallback?: (progress: ModelProgressUpdate) => void,
-  seed?: boolean,
   signal?: AbortSignal,
   hooks?: DownloadHooks,
   shouldClearCache?: () => boolean
@@ -683,14 +654,10 @@ async function downloadShardedFilesToFilesystem(
   } finally {
     signal?.removeEventListener('abort', cleanup)
 
-    if (!seed) {
-      await cleanupHyperdrive(setup)
-      // Delete only after close - Windows EBUSY on LOCK if deleted before corestore.close()
-      if (downloadSucceeded) {
-        await deleteCorestoreDirectory(corestoreDir)
-      }
-    } else {
-      seeding.add(setup)
+    await cleanupHyperdrive(setup)
+    // Delete only after close - Windows EBUSY on LOCK if deleted before corestore.close()
+    if (downloadSucceeded) {
+      await deleteCorestoreDirectory(corestoreDir)
     }
 
     // Only delete corestore and partial files if user explicitly requested clearCache
@@ -702,10 +669,23 @@ async function downloadShardedFilesToFilesystem(
   return getShardPath(hyperdriveKey, allFiles[0]!)
 }
 
+/** Where the cache keeps a single file loaded from a Hyperdrive. */
+export function getHyperdriveCachePath(hyperdriveKey: string, modelFileName: string): string {
+  const sourceHash = generateShortHash(`${hyperdriveKey}/${modelFileName}`)
+  return joinWithinBase(getModelsCacheDir(), `${sourceHash}_${modelFileName}`)
+}
+
+async function fileSizeOrNull(filePath: string): Promise<number | null> {
+  try {
+    return (await fsPromises.stat(filePath)).size
+  } catch {
+    return null
+  }
+}
+
 export async function downloadModelFromHyperdrive(
   hyperdriveKey: string,
   modelFileName: string,
-  seed?: boolean,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   hooks?: DownloadHooks,
   expectedChecksum?: string
@@ -737,7 +717,6 @@ export async function downloadModelFromHyperdrive(
           modelFileName,
           model.shardMetadata,
           ctx.broadcastProgress,
-          seed,
           ctx.signal,
           hooksWithCacheHit,
           ctx.shouldClearCache
@@ -746,17 +725,18 @@ export async function downloadModelFromHyperdrive(
 
       // Non-sharded model download
       const corestoreDir = getCorestoreDir(hyperdriveKey)
-      const cacheDir = getModelsCacheDir()
-      const sourceHash = generateShortHash(`${hyperdriveKey}/${modelFileName}`)
-      const modelPath = joinWithinBase(cacheDir, `${sourceHash}_${modelFileName}`)
+      const modelPath = getHyperdriveCachePath(hyperdriveKey, modelFileName)
 
-      // First, check if we already have a valid cached file (only if we have model metadata)
-      if (model) {
+      // A cached file is used only when something says what it must be: the
+      // catalog, or the checksum the app carries for it.
+      const checksumToMatch = expectedChecksum || model?.sha256Checksum
+      const cachedSize = model?.expectedSize ?? (await fileSizeOrNull(modelPath))
+      if (cachedSize !== null && (model || checksumToMatch)) {
         const cachedPath = await validateCachedFile(
           modelPath,
           modelFileName,
-          model.expectedSize,
-          expectedChecksum || model.sha256Checksum,
+          cachedSize,
+          checksumToMatch,
           hooks
         )
 
@@ -765,16 +745,14 @@ export async function downloadModelFromHyperdrive(
           ctx.setCacheHit(true)
           ctx.broadcastProgress({
             type: 'modelProgress',
-            downloaded: model.expectedSize,
-            total: model.expectedSize,
+            downloaded: cachedSize,
+            total: cachedSize,
             percentage: 100,
             downloadKey
           })
 
-          // Delete any leftover corestore directory from previous runs (only when not seeding)
-          if (!seed) {
-            await deleteCorestoreDirectory(corestoreDir)
-          }
+          // Delete any leftover corestore directory from previous runs
+          await deleteCorestoreDirectory(corestoreDir)
           return cachedPath
         }
       }
@@ -791,7 +769,6 @@ export async function downloadModelFromHyperdrive(
         downloadKey,
         checksumToValidate,
         ctx.broadcastProgress,
-        seed,
         ctx.signal,
         hooks,
         ctx.shouldClearCache

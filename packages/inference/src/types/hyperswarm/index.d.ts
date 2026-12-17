@@ -20,6 +20,7 @@ declare module 'hyperswarm' {
       secretKey: Buffer
     }
     relayThrough?: (force?: boolean) => Buffer[] | null
+    bootstrap?: { host: string; port: number }[]
   }
 
   export interface JoinOptions {

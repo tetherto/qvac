@@ -7,7 +7,7 @@ export type RegistryBlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' 
 export async function findRegistryBlobBinding(
   registryPath: string,
   registrySource: string
-): Promise<RegistryBlobRange | undefined> {
+): Promise<QVACBlobBinding | undefined> {
   await using lease = await acquireRegistryClient()
   const model = await lease.client.getModel(registryPath, registrySource)
   return model?.blobBinding

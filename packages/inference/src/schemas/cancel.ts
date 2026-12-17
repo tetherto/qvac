@@ -49,6 +49,7 @@ const cancelKindSchema = z
     'finetune',
     'loadModel',
     'downloadAsset',
+    'seedModel',
     'modelRegistry',
     'rpcServer',
     'rpcDiscovery'

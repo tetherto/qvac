@@ -1,6 +1,6 @@
 declare module 'hyperdrive' {
   import type { EventEmitter } from 'events'
-  import type { Readable } from 'stream'
+  import type { Readable, Writable } from 'stream'
   import type { Connection } from 'hyperswarm'
   import { type Buffer } from 'bare-buffer'
 
@@ -25,6 +25,7 @@ declare module 'hyperdrive' {
     key: string
     value?: {
       blob?: HyperdriveBlob
+      metadata?: Record<string, unknown> | null
     }
   }
 
@@ -42,7 +43,14 @@ declare module 'hyperdrive' {
   export interface Hypercore {
     get(index: number): Promise<Buffer | null>
     length: number
-    update(): Promise<boolean>
+    update(options?: { wait?: boolean }): Promise<boolean>
+  }
+
+  export interface BlobsCore {
+    on(event: 'download', handler: (index: number, bytes: number) => void): void
+    off(event: 'download', handler: (index: number, bytes: number) => void): void
+    has(start: number, end?: number): Promise<boolean>
+    clear(start: number, end?: number): Promise<unknown>
   }
 
   export interface entryOptions {
@@ -76,12 +84,11 @@ declare module 'hyperdrive' {
     // See https://docs.pears.com/building-blocks/hyperdrive#drive.findingpeers
     replicate(connection: Connection): void
     findingPeers(): () => void
-    getBlobs(): Promise<{
-      core: {
-        on(event: 'download', handler: (index: number, bytes: number) => void): void
-        off(event: 'download', handler: (index: number, bytes: number) => void): void
-        has(index: number): Promise<boolean>
-      }
-    }>
+    getBlobs(): Promise<{ core: BlobsCore }>
+    update(options?: { wait?: boolean }): Promise<boolean>
+    has(path: string): Promise<boolean>
+    del(path: string): Promise<void>
+    clear(path: string): Promise<unknown>
+    createWriteStream(path: string, options?: { metadata?: Record<string, unknown> }): Writable
   }
 }

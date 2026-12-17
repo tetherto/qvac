@@ -7,6 +7,7 @@ import {
 import { DownloadAssetFailedError, StreamEndedError, InvalidResponseError } from '@/errors/index'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { parseClientInput } from '@/api/parse-input'
+import { assertNoSeedOption } from '@/utils/seed-option'
 import { generateRequestId } from '@/runtime/request-id'
 
 export type DownloadAssetOptions = BaseDownloadAssetOptions
@@ -20,7 +21,6 @@ export type DownloadAssetOptions = BaseDownloadAssetOptions
  *
  * @param options - Download configuration including:
  *   - assetSrc: The location from which the asset is downloaded (local path, remote URL, or Hyperdrive URL)
- *   - seed: Optional boolean for hyperdrive seeding
  *   - onProgress: Optional callback for download progress
  * @param rpcOptions - Optional RPC options including per-call profiling configuration
  *
@@ -36,8 +36,7 @@ export type DownloadAssetOptions = BaseDownloadAssetOptions
  * ```typescript
  * // Download model without loading
  * const assetId = await downloadAsset({
- *   assetSrc: "/path/to/model.gguf",
- *   seed: true
+ *   assetSrc: "/path/to/model.gguf"
  * });
  *
  * // Download with progress tracking
@@ -69,6 +68,7 @@ async function runDownloadAsset(
   requestId: string,
   rpcOptions?: RPCOptions
 ): Promise<string> {
+  assertNoSeedOption(options, 'downloadAsset')
   const request = parseClientInput(downloadAssetOptionsToRequestSchema, {
     ...options,
     requestId

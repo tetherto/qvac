@@ -2,7 +2,7 @@ import { closeRpcResources } from '@/handlers/rpc-server'
 import { initEnv, type EnvOptions } from '@/runtime/env'
 import { disposeAllVectorIndexes } from '@/runtime/vector-index-registry'
 import { cleanupDownloads } from '@/handlers/load-model/download-manager'
-import { closeSeedingHyperdrives } from '@/handlers/load-model/hyperdrive'
+import { closeSeeding } from '@/seeding/manager'
 import { unloadAllModels } from '@/runtime/model-registry'
 import { closeRegistryClient, setRegistryShuttingDown } from '@/runtime/registry-client'
 import {
@@ -108,8 +108,8 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
       unloaded,
       closeRegistryClient()
     ])
-    // After the downloads: one that finishes while they wind down may still start seeding.
-    await closeSeedingHyperdrives()
+    // After the downloads: a seedModel() they were fetching for ends with them.
+    await closeSeeding()
     const failure = await unloaded.then(
       () => undefined,
       (error: unknown) => ({ error })

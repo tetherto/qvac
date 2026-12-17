@@ -17,6 +17,8 @@ import {
 } from '@/schemas/index'
 import { z } from 'zod'
 import { formatZodError } from '@/utils/zod-error'
+import { assertNoSeedOption } from '@/utils/seed-option'
+import { startSeeding } from '@/seeding/manager'
 import os from 'bare-os'
 import Buffer from 'bare-buffer'
 import { PassThrough } from 'bare-stream'
@@ -148,6 +150,8 @@ async function performReady(gen: number): Promise<void> {
   initialize()
   await initializeConfig()
   await takeRunFolder(gen)
+  // A close() during the await released the engine: seeding must not start after it.
+  if (gen === generation) startSeeding()
   warnUnprovidedDeadlineCapabilities(getConfig(), getAllPlugins(), logger)
   // Mark ready only while this generation is current — a `close()` during the
   // await bumps it past this now-superseded init.
@@ -250,6 +254,10 @@ function splitProfilingMeta(request: Request): {
  */
 function prepareRequest<T extends Request>(input: T, options?: AbortableRPCOptions): Request {
   const { request: withoutProfiling, profilingMeta } = splitProfilingMeta(input)
+  // Before the schema, which would only report an unrecognized key.
+  if (input.type === 'loadModel' || input.type === 'downloadAsset') {
+    assertNoSeedOption(withoutProfiling, input.type)
+  }
   // The schema parse below rejects a field the request type does not declare.
   const request: Record<string, unknown> & Request = { ...withoutProfiling }
   // `openSession` and `closeSession` carry the id of the session they act on,

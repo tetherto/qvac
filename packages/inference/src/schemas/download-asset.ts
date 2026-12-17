@@ -13,15 +13,11 @@ const ASSET_SRC_DESCRIPTION = `The asset to download and cache: ${MODEL_SOURCE_U
 
 const downloadAssetOptionsBaseSchema = z.object({
   assetSrc: modelSrcInputSchema.describe(ASSET_SRC_DESCRIPTION),
-  seed: z.boolean().optional(),
   requireHttpChecksum: z.boolean().optional(),
   requireSecureTransport: z.boolean().optional()
 })
 
-export const downloadAssetOptionsSchema = downloadAssetOptionsBaseSchema.transform((data) => ({
-  ...data,
-  seed: data.seed ?? false
-}))
+export const downloadAssetOptionsSchema = downloadAssetOptionsBaseSchema
 
 export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchema
   .extend({
@@ -34,7 +30,6 @@ export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchem
       type: 'downloadAsset'
       assetSrc: string
       withProgress: boolean
-      seed: boolean
       sha256Checksum?: string
       requestId?: string
       requireHttpChecksum?: boolean
@@ -42,8 +37,7 @@ export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchem
     } = {
       type: 'downloadAsset' as const,
       assetSrc: modelInputToSrcSchema.parse(data.assetSrc),
-      withProgress: data.withProgress ?? !!data.onProgress,
-      seed: data.seed ?? false
+      withProgress: data.withProgress ?? !!data.onProgress
     }
     const sha256Checksum = modelInputChecksum(data.assetSrc)
     if (sha256Checksum !== undefined) out.sha256Checksum = sha256Checksum
@@ -60,7 +54,6 @@ export const downloadAssetRequestSchema = z
     type: z.literal('downloadAsset'),
     assetSrc: z.string().describe(ASSET_SRC_DESCRIPTION),
     withProgress: z.boolean().optional(),
-    seed: z.boolean().optional(),
     sha256Checksum: z
       .string()
       .optional()
@@ -79,10 +72,6 @@ export const downloadAssetRequestSchema = z
       )
   })
   .extend(trackedRequestSchema.shape)
-  .transform((data) => ({
-    ...data,
-    seed: data.seed ?? false
-  }))
 
 export const downloadAssetResponseSchema = z.object({
   type: z.literal('downloadAsset'),

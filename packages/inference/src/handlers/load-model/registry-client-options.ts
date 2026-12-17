@@ -11,6 +11,8 @@ export interface RegistryClientDownloadOptions {
   onProgress?: (progress: { downloaded: number; total: number }) => void
   signal?: AbortSignal
   clearBlocksOnCancel?: () => boolean
+  /** Leave the downloaded blocks in the store instead of clearing them once the file is written. */
+  keepBlocks?: boolean
 }
 
 /**

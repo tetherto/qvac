@@ -135,7 +135,6 @@ export async function resolveVoiceJobOptions(
       referenceAudio = await resolveModelPath(
         request.referenceAudioSrc,
         undefined,
-        undefined,
         binding.signal,
         { requestBinding: binding }
       )

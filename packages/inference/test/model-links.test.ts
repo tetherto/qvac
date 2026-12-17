@@ -242,7 +242,7 @@ test('resolve: a local path in the models folder loads in place, beside its comp
   fs.writeFileSync(companion, 'flow')
   t.teardown(() => fs.rmSync(companion, { force: true }))
   let held: ModelFilesHold | undefined
-  const resolved = await resolveModelPath(model, undefined, undefined, undefined, {
+  const resolved = await resolveModelPath(model, undefined, undefined, {
     onModelFilesHeld: (hold) => {
       held = hold
     }
@@ -278,7 +278,7 @@ test('resolve: cancelled while a cleanup holds the models folder, it rejects as 
   t.ok(release)
   t.teardown(() => release?.())
   const controller = new AbortController()
-  const pending = resolveModelPath(path.basename(shared), undefined, undefined, controller.signal)
+  const pending = resolveModelPath(path.basename(shared), undefined, controller.signal)
   setTimeout(() => controller.abort('cancelled'), 100)
   const error = await pending.then(
     () => null,

@@ -56,6 +56,14 @@ import {
   cleanupStorageResponseSchema
 } from '@/schemas/model-ops'
 import {
+  seedModelRequestSchema,
+  seedModelResponseSchema,
+  stopSeedingRequestSchema,
+  stopSeedingResponseSchema,
+  getSeedingStatusRequestSchema,
+  getSeedingStatusResponseSchema
+} from '@/schemas/seeding'
+import {
   transcribeRequestSchema,
   transcribeResponseSchema,
   transcribeStreamRequestSchema,
@@ -205,6 +213,9 @@ export const requestSchema = z.union([
   vectorIndexRequestSchema,
   deleteCacheRequestSchema,
   cleanupStorageRequestSchema,
+  seedModelRequestSchema,
+  stopSeedingRequestSchema,
+  getSeedingStatusRequestSchema,
   getModelInfoRequestSchema,
   getLoadedModelInfoRequestSchema,
   getSystemResourcesRequestSchema,
@@ -271,6 +282,9 @@ export const responseSchema = z.discriminatedUnion('type', [
   vectorIndexResponseSchema,
   deleteCacheResponseSchema,
   cleanupStorageResponseSchema,
+  seedModelResponseSchema,
+  stopSeedingResponseSchema,
+  getSeedingStatusResponseSchema,
   getModelInfoResponseSchema,
   getLoadedModelInfoResponseSchema,
   getSystemResourcesResponseSchema,

@@ -82,7 +82,6 @@ const MODEL_SRC_DESCRIPTION = `The model to load: a registry model constant for 
 
 const loadModelCommonFields = {
   modelSrc: modelSrcInputSchema.describe(MODEL_SRC_DESCRIPTION),
-  seed: z.boolean().optional(),
   fallbackSrc: z
     .string()
     .optional()
@@ -336,10 +335,7 @@ export const loadModelOptionsBaseSchema = z.union([
   loadCustomPluginModelOptionsBaseSchema
 ])
 
-export const loadModelOptionsSchema = loadModelOptionsBaseSchema.transform((data) => ({
-  ...data,
-  seed: data.seed ?? false
-}))
+export const loadModelOptionsSchema = loadModelOptionsBaseSchema
 
 // Optional passthrough fields common to every load-model request branch. Spread
 // this into each transform so a new one is added in a single place, not copied
@@ -381,7 +377,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: (data.modelConfig ?? {}) as LlmConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -398,7 +393,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -415,7 +409,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -432,7 +425,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -449,7 +441,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -466,7 +457,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: (data.modelConfig ?? {}) as EmbedConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -492,7 +482,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
               }
             }
           : data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -509,7 +498,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -530,7 +518,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -547,7 +534,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -565,7 +551,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: data.modelSrc ? modelInputToSrcSchema.parse(data.modelSrc) : '',
       modelName: data.modelSrc ? modelInputToNameSchema.parse(data.modelSrc) : undefined,
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -582,7 +567,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -599,7 +583,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig,
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -616,7 +599,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -634,7 +616,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: data.modelSrc ? modelInputToSrcSchema.parse(data.modelSrc) : '',
       modelName: data.modelSrc ? modelInputToNameSchema.parse(data.modelSrc) : undefined,
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -651,7 +632,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -668,7 +648,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -685,7 +664,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     })),
@@ -702,7 +680,6 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
       modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
       modelName: modelInputToNameSchema.parse(data.modelSrc),
       modelConfig: data.modelConfig ?? {},
-      seed: data.seed ?? false,
       withProgress: data.withProgress ?? !!data.onProgress,
       ...optionalRequestFields(data)
     }))
@@ -722,7 +699,6 @@ export const loadCustomPluginToRequestSchema = z
     modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
     modelName: modelInputToNameSchema.parse(data.modelSrc),
     modelConfig: data.modelConfig ?? {},
-    seed: data.seed ?? false,
     withProgress: data.withProgress ?? !!data.onProgress,
     ...optionalRequestFields(data)
   }))
@@ -742,7 +718,6 @@ const commonModelConfigSchema = z
     modelSrc: z.string().describe(MODEL_SRC_DESCRIPTION),
     modelName: z.string().optional(),
     withProgress: z.boolean().optional(),
-    seed: z.boolean().optional(),
     sha256Checksum: z
       .string()
       .optional()
@@ -943,10 +918,6 @@ export const loadModelSrcRequestSchema = z
     loadClassificationModelRequestSchema,
     loadCustomPluginModelRequestSchema
   ])
-  .transform((data) => ({
-    ...data,
-    seed: data.seed ?? false
-  }))
   .meta({ title: 'LoadModelSrcRequest' })
 
 // Combined request schema: load new model OR reload config
@@ -1070,7 +1041,6 @@ export type LoadModelDescriptorOnlyOptions = {
   modelSrc: ModelDescriptor
   modelType?: never
   modelConfig?: Record<string, unknown>
-  seed?: boolean
   fallbackSrc?: string
   modelFitPolicy?: ModelFitPolicy
   onProgress?: (progress: ModelProgressUpdate) => void
@@ -1126,7 +1096,6 @@ export type LoadModelDescriptorInferredOptions<S extends ModelDescriptor> = {
   modelSrc: S
   modelType?: never
   modelConfig?: InferredConfig<S>
-  seed?: boolean
   fallbackSrc?: string
   modelFitPolicy?: ModelFitPolicy
   onProgress?: (progress: ModelProgressUpdate) => void

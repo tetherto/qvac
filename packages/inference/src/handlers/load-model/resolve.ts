@@ -49,8 +49,7 @@ import {
   InferenceCancelledError,
   ModelFileNotFoundError,
   ModelLoadFailedError,
-  ModelNotFoundError,
-  SeedingNotSupportedError
+  ModelNotFoundError
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
@@ -162,11 +161,9 @@ export async function resolveFallbackModel(
     throw new ModelLoadFailedError('fallbackSrc must be an HTTP URL or a local file path.')
   }
 
-  // seed applies only to hyperdrive sources, which a fallback can never be.
   const result = await resolveModelPathInner(
     fallbackSrc,
     progressCallback,
-    false,
     mode,
     signal,
     hooks,
@@ -323,7 +320,6 @@ export async function downloadForOwnChecksum(
 async function resolveModelPathInner(
   modelSrc: unknown,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
-  seed: boolean | undefined,
   mode: ResolveMode,
   signal: AbortSignal | undefined,
   hooks?: DownloadHooks,
@@ -455,11 +451,6 @@ async function resolveModelPathInner(
     return pin === undefined ? resolved : { ...resolved, pin }
   }
 
-  // Validate seeding is only used with hyperdrive models
-  if (seed && !hyperdriveKey) {
-    throw new SeedingNotSupportedError()
-  }
-
   const pinned = readPinnedChecksum({
     checksum: ownChecksum,
     source: srcString,
@@ -472,7 +463,6 @@ async function resolveModelPathInner(
   const result = await resolveDirectSource(
     actualModelSrc,
     hyperdriveKey,
-    seed,
     progressCallback,
     mode,
     hooks,
@@ -485,7 +475,6 @@ async function resolveModelPathInner(
 async function resolveDirectSource(
   actualModelSrc: string,
   hyperdriveKey: string | undefined,
-  seed: boolean | undefined,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
   mode: ResolveMode,
   hooks: DownloadHooks | undefined,
@@ -517,22 +506,23 @@ async function resolveDirectSource(
   if (hyperdriveKey) {
     logger.info(`Loading from hyperdrive: ${hyperdriveKey}`)
 
-    const result =
+    const result = await downloadForOwnChecksum(pinned, hooks, (downloadHooks) =>
       mode === 'stats'
-        ? await downloadModelFromHyperdriveWithStats(
+        ? downloadModelFromHyperdriveWithStats(
             hyperdriveKey,
             actualModelSrc,
-            seed,
             progressCallback,
-            hooks
+            downloadHooks,
+            pinned
           )
-        : await downloadModelFromHyperdrive(
+        : downloadModelFromHyperdrive(
             hyperdriveKey,
             actualModelSrc,
-            seed,
             progressCallback,
-            hooks
+            downloadHooks,
+            pinned
           )
+    )
     return buildResult(result, 'hyperdrive')
   }
 
@@ -558,7 +548,6 @@ async function resolveDirectSource(
 export async function resolveModelPath(
   modelSrc: unknown,
   progressCallback?: (progress: ModelProgressUpdate) => void,
-  seed?: boolean,
   signal?: AbortSignal,
   hooks?: DownloadHooks,
   fallbackSrc?: string,
@@ -567,7 +556,6 @@ export async function resolveModelPath(
   const result = await resolveAndLink(
     modelSrc,
     progressCallback,
-    seed,
     'base',
     signal,
     hooks,
@@ -580,22 +568,12 @@ export async function resolveModelPath(
 export async function resolveModelPathWithStats(
   modelSrc: unknown,
   progressCallback?: (progress: ModelProgressUpdate) => void,
-  seed?: boolean,
   signal?: AbortSignal,
   hooks?: DownloadHooks,
   fallbackSrc?: string,
   security?: DownloadSecurityOptions
 ): Promise<ResolveResult> {
-  return resolveAndLink(
-    modelSrc,
-    progressCallback,
-    seed,
-    'stats',
-    signal,
-    hooks,
-    fallbackSrc,
-    security
-  )
+  return resolveAndLink(modelSrc, progressCallback, 'stats', signal, hooks, fallbackSrc, security)
 }
 
 // Resolves to the shared folder, then links the result into this app and
@@ -604,7 +582,6 @@ export async function resolveModelPathWithStats(
 async function resolveAndLink(
   modelSrc: unknown,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
-  seed: boolean | undefined,
   mode: ResolveMode,
   signal: AbortSignal | undefined,
   hooks: DownloadHooks | undefined,
@@ -618,7 +595,6 @@ async function resolveAndLink(
       return await resolveAndLinkHeld(
         modelSrc,
         progressCallback,
-        seed,
         mode,
         signal,
         hooks,
@@ -640,7 +616,6 @@ async function resolveAndLink(
 async function resolveAndLinkHeld(
   modelSrc: unknown,
   progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
-  seed: boolean | undefined,
   mode: ResolveMode,
   signal: AbortSignal | undefined,
   hooks: DownloadHooks | undefined,
@@ -652,7 +627,6 @@ async function resolveAndLinkHeld(
     const result = await resolveModelPathInner(
       modelSrc,
       progressCallback,
-      seed,
       mode,
       signal,
       {

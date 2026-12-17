@@ -42,6 +42,7 @@ export type RequestKind =
   | 'finetune'
   | 'loadModel'
   | 'downloadAsset'
+  | 'seedModel'
   | 'modelRegistry'
   | 'rpcServer'
   | 'rpcDiscovery'

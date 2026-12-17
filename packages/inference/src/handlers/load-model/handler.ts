@@ -64,7 +64,6 @@ export async function handleLoadModel(
   const {
     modelSrc,
     modelName,
-    seed,
     sha256Checksum,
     fallbackSrc,
     requireHttpChecksum,
@@ -120,7 +119,6 @@ export async function handleLoadModel(
 
     const session = createResolveSession({
       progressCallback,
-      seed,
       profilingEnabled,
       signal: ctx.signal,
       requestBinding: {

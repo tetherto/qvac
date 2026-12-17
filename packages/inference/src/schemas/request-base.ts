@@ -72,6 +72,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'getModelInfo',
   'getReadiness',
   'getRuntimeCapabilities',
+  'getSeedingStatus',
   'getSessionUsage',
   'setHuggingFaceToken',
   'getSystemResources',
@@ -82,6 +83,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'resume',
   'state',
   'stopRpcServer',
+  'stopSeeding',
   'suspend',
   'unloadModel',
   'watchReadiness'

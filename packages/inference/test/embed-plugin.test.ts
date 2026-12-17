@@ -34,7 +34,6 @@ test('embedding plugin: rejects invalid load config before resolving models', as
       modelType: 'llamacpp-embedding',
       modelSrc: '/missing-embedding-model.gguf',
       modelConfig,
-      seed: false,
       withProgress: false
     })
     t.absent(response.success)

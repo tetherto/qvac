@@ -38,8 +38,7 @@ const reloadConfigRequestBaseSchema = z
     modelId: modelIdSchema,
     // Explicitly exclude load-specific fields for type narrowing
     modelSrc: z.never().optional(),
-    withProgress: z.never().optional(),
-    seed: z.never().optional()
+    withProgress: z.never().optional()
   })
   .extend(trackedRequestSchema.shape)
 

@@ -16,7 +16,6 @@ import type { ModelFilesHold } from '@/utils/cache/model-links'
 
 export interface ResolveSessionOptions {
   progressCallback?: ((update: ModelProgressUpdate) => void) | undefined
-  seed?: boolean | undefined
   profilingEnabled: boolean
   /**
    * Optional cancel signal — typically `ctx.signal` from the surrounding
@@ -57,7 +56,7 @@ export interface ResolveSession {
 }
 
 export function createResolveSession(options: ResolveSessionOptions): ResolveSession {
-  const { progressCallback, seed, profilingEnabled, signal, requestBinding, security } = options
+  const { progressCallback, profilingEnabled, signal, requestBinding, security } = options
   let primaryResult: ResolveResult | undefined
   const resolveResults: ResolveResult[] = []
   const activeDownloadKeys = new Set<string>()
@@ -86,7 +85,6 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
       const result = await resolveModelPathWithStats(
         modelSrc,
         progressCallback,
-        seed,
         signal,
         downloadHooks,
         fallbackSrc,
@@ -99,7 +97,6 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
     return resolveModelPath(
       modelSrc,
       progressCallback,
-      seed,
       signal,
       downloadHooks,
       fallbackSrc,
@@ -112,7 +109,6 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
       const result = await resolveModelPathWithStats(
         src,
         progressCallback,
-        seed,
         signal,
         downloadHooks,
         undefined,
@@ -121,7 +117,7 @@ export function createResolveSession(options: ResolveSessionOptions): ResolveSes
       resolveResults.push(result)
       return result.path
     }
-    return resolveModelPath(src, progressCallback, seed, signal, downloadHooks, undefined, security)
+    return resolveModelPath(src, progressCallback, signal, downloadHooks, undefined, security)
   }
 
   function createResolveContext(

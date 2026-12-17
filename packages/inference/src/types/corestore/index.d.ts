@@ -38,5 +38,7 @@ declare module 'corestore' {
 
     get(key: Buffer): Core
     namespace(name: string): Corestore
+    session(): Corestore
+    replicate(connection: unknown): unknown
   }
 }

@@ -43,6 +43,8 @@ export {
   type RemoveUnitResult
 } from '@/utils/cache/model-units'
 
+import { releaseSeedsOfUnit } from '@/seeding/removal'
+
 const logger = getEngineLogger()
 
 // Model files live once in the shared models folder. Each app hard links the
@@ -543,6 +545,18 @@ export async function removeUnitForApp(
 ): Promise<RemoveUnitResult> {
   const appFolder = options.appFolder ?? appFolderName(getAppName())
   const modelsDir = options.modelsDir ?? getConfiguredCacheDir()
+  const result = await removeUnitLinks(unit, appFolder, modelsDir, options)
+  // The app no longer has the model: it stops seeding it and frees the kept blocks.
+  if (result !== 'in-use') await releaseSeedsOfUnit(appFolder, modelsDir, unit)
+  return result
+}
+
+async function removeUnitLinks(
+  unit: string,
+  appFolder: string,
+  modelsDir: string,
+  options: RemoveUnitOptions
+): Promise<RemoveUnitResult> {
   const mark = inUseMarkPath(appFolder, modelsDir, unit)
   // Created if missing: a load that starts during the removal then waits for it.
   try {

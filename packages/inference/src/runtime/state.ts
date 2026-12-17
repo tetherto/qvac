@@ -153,6 +153,11 @@ export function setConfig(config: QvacConfig) {
     logger.info(`✅ Device defaults configured: ${config.deviceDefaults.length} pattern(s)`)
   }
 
+  if (config.seeding !== undefined && config.seeding !== null) {
+    configRegistry.seeding = config.seeding
+    logger.info(`Seeding ${config.seeding.enabled === false ? 'disabled' : 'enabled'}`)
+  }
+
   if (config.deadlines !== undefined && config.deadlines !== null) {
     configRegistry.deadlines = config.deadlines
     logger.info('✅ Request deadlines configured')

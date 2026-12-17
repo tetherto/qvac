@@ -4,6 +4,15 @@ export { completion } from '@/api/completion-stream'
 export { batchCompletion } from '@/api/batch-completion'
 export { deleteCache } from '@/api/delete-cache'
 export { cleanupStorage } from '@/api/cleanup-storage'
+export {
+  seedModel,
+  stopSeeding,
+  getSeedingStatus,
+  type SeedModelParams,
+  type SeedModelResult,
+  type StopSeedingParams,
+  type SeedingStatus
+} from '@/api/seeding'
 export { calcTokens } from '@/api/calc-tokens'
 export { unloadModel } from '@/api/unload-model'
 export { loggingStream } from '@/api/logging-stream'
