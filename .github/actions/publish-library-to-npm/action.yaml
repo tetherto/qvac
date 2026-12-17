@@ -163,7 +163,7 @@ runs:
           set -e
 
           if [ "$NPM_RC" -ne 0 ]; then
-            if echo "$NPM_OUT" | grep -q 'E404'; then
+            if grep -q 'E404' <<<"$NPM_OUT"; then
               echo "npm view returned E404 for $PACKAGE_NAME -> treating as first publish (current latest = 0.0.0)"
               CURRENT_LATEST="0.0.0"
             else
