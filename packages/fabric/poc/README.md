@@ -14,7 +14,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `2001f99d61a28d0534e567c7baed773211430e9a` and archive SHA512.
+commit `77bb05fa8897148bd195c37dc618019420aca7b1` and archive SHA512.
 The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
@@ -225,9 +225,9 @@ Fabric `2001f99d6` adds `top_logprobs`, `continue_final_message`,
 built from the same tree, both conformance fixtures and all 17 integration
 suites pass apart from one opt-in DFlash case, 230 of 231 tests;
 `generation-params` passes 7/7. The failing case expects a repeated greedy run
-to match the first. Fabric `13f68e222` already drifts the same way on a
-keyless repeat, with and without speculation; the published addon does not.
-The cause is open. The `spec-draft-n-short` load case needs the DSpark opt-in
+to match the first. The published addon fails it identically on CPU: a repeat
+re-decodes only the last cached prompt token, and CPU kernels give slightly
+different logits for that batch shape on both engines. The `spec-draft-n-short` load case needs the DSpark opt-in
 and has not run.
 
 ## Android phone validation

@@ -81,7 +81,11 @@ Batch `ppTPS` uses Fabric's apportioned prompt work. The legacy browser counts e
 
 On Linux x64 with Chromium 145, the completed batch outputs and token counts matched the legacy engine on wasm32 CPU and RTX 5090 WebGPU. The WebGPU runs also passed on Memory64 and confirmed hardware `shader-f16`. At the targeted cancellation trigger, Fabric had streamed one more token per item than legacy. Each engine returned exactly the text it had already streamed for that group, in input order, and emitted no further text for the cancelled group.
 
-Corrupt image metadata produces the same error code and message in both paths. For a batch, `run()` rejects before any item streams. For a direct request, `run()` returns a response and its `await()` rejects. A generation budget error is detected when the prompt reaches a slot. Earlier waves may have streamed by the time a later item exceeds its budget. [Batch harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+Corrupt image metadata produces the same message in both paths. Its code is `[ General :: InvalidArgument ]` rather than the legacy `[ LLM :: InvalidArgument ]`, because the shared engine raises it. For a batch, `run()` rejects before any item streams. For a direct request, `run()` returns a response and its `await()` rejects. A generation budget error is detected when the prompt reaches a slot. Earlier waves may have streamed by the time a later item exceeds its budget. [Batch harness](../../llm-llamacpp/docs/browser.md#opt-in-fabric-service-proof)
+
+### Error codes
+
+Fabric names no addon in an error. Its cooperative driver reports each job failure as a neutral category: `invalid_argument`, `context_length_exceeded`, `cancelled` or `internal`. The addon's browser binding turns the category into its own error code, as the native binding does with Fabric's numeric statuses. Invalid arguments map to `[ General :: InvalidArgument ]` on both routes. The other categories carry only the message, with no `code`, as a job failure does on the native route. Another addon that moves to the browser engine supplies its own map.
 
 ### Browser named caches
 

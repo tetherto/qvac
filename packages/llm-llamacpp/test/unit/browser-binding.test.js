@@ -585,6 +585,61 @@ test('cooperative browser batches preserve prompt ids and terminal order', async
   }
 })
 
+// Fabric reports a neutral category for an engine failure; the binding chooses
+// the code, so the shared engine names no addon. As on the native route, only
+// invalid arguments carry a code.
+test('cooperative engine error categories become addon error codes', async (t) => {
+  const cases = [
+    ['invalid_argument', '[ General :: InvalidArgument ]'],
+    ['context_length_exceeded', undefined],
+    ['cancelled', undefined],
+    ['internal', undefined]
+  ]
+  for (const [category, code] of cases) {
+    const isolated = isolatedBinding((options) => {
+      const engine = cooperativeEngine(options)
+      const ccall = engine.ccall.bind(engine)
+      let pending = null
+      // The Fabric route submits single jobs cooperatively.
+      engine._qvac_web_server_poc = () => 1
+      engine.ccall = (name, returnType, types, args) => {
+        if (name === 'qvac_web_submit') {
+          pending = { handle: args[0], job: args[1] }
+          return 0
+        }
+        if (name === 'qvac_web_active_slots') return pending ? 1 : 0
+        if (name === 'qvac_web_step') {
+          if (!pending) return 0
+          const { handle, job } = pending
+          pending = null
+          options.qvacEmit(
+            handle,
+            job,
+            'Error',
+            JSON.stringify({ error: `${category} failure`, category })
+          )
+          return 0
+        }
+        return ccall(name, returnType, types, args)
+      }
+      return engine
+    })
+    const terminals = []
+    const handle = isolated.createInstance({}, { config: { parallel: 1 } }, (...event) => {
+      if (event[1] === 'Error') terminals.push(event[3])
+    })
+    await isolated.activate(handle)
+    await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+    while (isolated.activeJobs(handle) !== 0) await delay()
+
+    t.is(terminals.length, 1, `${category}: one terminal error`)
+    t.is(terminals[0]?.message, `${category} failure`, `${category}: engine message`)
+    t.is(terminals[0]?.code, code, `${category}: addon code`)
+    t.is('code' in (terminals[0] ?? {}), code !== undefined, `${category}: code presence`)
+    await isolated.destroyInstance(handle)
+  }
+})
+
 test('cooperative listener failure cancels only its job and releases it', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const terminals = []

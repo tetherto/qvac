@@ -184,6 +184,14 @@ function deliverTerminals(handle, id, job) {
   }
 }
 
+// Fabric reports a neutral category; this addon chooses the code. As on the
+// native route, only invalid arguments carry one (the General code, since the
+// shared engine raises them); cancellation, context-length and internal failures
+// carry just the message.
+const ENGINE_ERROR_CODES = {
+  invalid_argument: '[ General :: InvalidArgument ]'
+}
+
 function engineError(payload) {
   let parsed
   try {
@@ -192,7 +200,8 @@ function engineError(payload) {
     return new Error(payload)
   }
   const error = new Error(parsed.error)
-  if (parsed.code) error.code = parsed.code
+  const code = parsed.code || ENGINE_ERROR_CODES[parsed.category]
+  if (code) error.code = code
   return error
 }
 

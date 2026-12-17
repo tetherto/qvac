@@ -29,6 +29,10 @@ std::map<int, Instance> instances;
 std::string result;
 int nextHandle = 1;
 
+// Fabric's invalid-argument statuses come from the shared engine, so they carry
+// the General code, as in the native binding.
+constexpr const char* kInvalidArgument = "[ General :: InvalidArgument ]";
+
 int fail(const char* message, const char* code = nullptr) {
   json failure{{"error", message}};
   if (code)
@@ -209,10 +213,8 @@ qvac_web_submit(int handle, int job, int batch, const char* data) {
     if (status == 0)
       return 0;
     if (status == QVAC_FABRIC_SERVER_GENERATION_PARAMS_INVALID)
-      return fail(error, "[ General :: InvalidArgument ]");
-    return fail(
-        error,
-        batch && status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
+      return fail(error, kInvalidArgument);
+    return fail(error, status == -2 ? kInvalidArgument : nullptr);
   });
 }
 
@@ -262,11 +264,9 @@ EMSCRIPTEN_KEEPALIVE double qvac_web_calc_tokens(int handle, const char* input) 
     if (status == 0)
       return static_cast<double>(count);
     const std::string message = "calcTokens: " + std::string(error);
-    return fail(
-        message.c_str(),
-        status == -2 ? "[ LLM :: InvalidArgument ]" : "INTERNAL_ERROR");
+    return fail(message.c_str(), status == -2 ? kInvalidArgument : nullptr);
   } catch (const std::exception& error) {
-    return fail(error.what(), "INTERNAL_ERROR");
+    return fail(error.what());
   }
 }
 
@@ -296,7 +296,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(
     if (status == 0)
       return 0;
     const std::string message = "assessFit: " + std::string(error);
-    return fail(message.c_str(), "[ General :: InvalidArgument ]");
+    return fail(message.c_str(), kInvalidArgument);
   });
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_stage_media(
@@ -333,7 +333,7 @@ qvac_web_finetune(int handle, int job, const char* data) {
     if (job <= 0)
       return fail(
           "Finetuning requires an idle model and a positive job id",
-          "[ General :: InvalidArgument ]");
+          kInvalidArgument);
     const std::string_view payload(data);
     char error[2048]{};
     const int status = qvac_fabric_server_finetune_cooperative(
@@ -346,9 +346,7 @@ qvac_web_finetune(int handle, int job, const char* data) {
         error,
         sizeof(error));
     if (status != 0)
-      return fail(
-          error,
-          status == -2 ? "[ General :: InvalidArgument ]" : "INTERNAL_ERROR");
+      return fail(error, status == -2 ? kInvalidArgument : nullptr);
     return 0;
   });
 }
@@ -367,7 +365,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_cache_request(
         sizeof(error));
     if (status == 0)
       return 0;
-    return fail(error, status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
+    return fail(error, status == -2 ? kInvalidArgument : nullptr);
   });
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_cache_poll(int handle, int operation) {
@@ -377,7 +375,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_cache_poll(int handle, int operation) {
         server(handle), operation, error, sizeof(error));
     if (status >= 0)
       return status;
-    return fail(error, status == -2 ? "[ LLM :: InvalidArgument ]" : nullptr);
+    return fail(error, status == -2 ? kInvalidArgument : nullptr);
   });
 }
 EMSCRIPTEN_KEEPALIVE int qvac_web_save_cache(int, const char*) {

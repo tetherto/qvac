@@ -118,7 +118,7 @@ function colorPrompt(content) {
 
 function verifyCorruptImage(error) {
   const { name, message, code } = error ?? {}
-  assert(code === '[ LLM :: InvalidArgument ]', `Unexpected corrupt-image code: ${code}`)
+  assert(code === '[ General :: InvalidArgument ]', `Unexpected corrupt-image code: ${code}`)
   assert(
     message ===
       '[ImagePixelLimit] Unsupported or corrupt image: cannot determine dimensions before decoding.',
@@ -573,10 +573,8 @@ async function runBatchSuite(device, vision) {
     await overflow.response.cancel()
     const overflowCancel = await rejection(() => overflow.response.await())
     for (const error of [queueCancel, overflowCancel]) {
-      assert(
-        error.code === '[ LLM :: Cancelled ]',
-        `Unexpected code for queued batch: ${error.code}`
-      )
+      // As on the native route, a cancellation carries only its message.
+      assert(error.code === null, `Unexpected code for queued batch: ${error.code}`)
       assert(error.message.includes('request cancelled before it could run'), error.message)
     }
     const recovered = await verifyBatch(
@@ -596,7 +594,7 @@ async function runBatchSuite(device, vision) {
     ])
     const budgetError = await rejection(() => overBudget.response.await())
     assert(
-      budgetError.code === '[ LLM :: InvalidArgument ]',
+      budgetError.code === '[ General :: InvalidArgument ]',
       `Unexpected generation budget error: ${budgetError.message}`
     )
     verifyBatchEvents(overBudget, 'error')
