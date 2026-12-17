@@ -14,11 +14,17 @@ describe('route', () => {
     assert.deepEqual(route(['sdk', '--version']), { kind: 'sdk', args: ['--version'] })
   })
 
-  it('shows the help of qvac sdk without a deprecation', () => {
-    assert.deepEqual(route([]), { kind: 'sdk', args: [] })
-    assert.deepEqual(route(['--help']), { kind: 'sdk', args: ['--help'] })
-    assert.deepEqual(route(['-h']), { kind: 'sdk', args: ['-h'] })
-    assert.deepEqual(route(['help']), { kind: 'sdk', args: ['help'] })
+  it('shows the help of qvac sdk and its commands for qvac help sdk', () => {
+    assert.deepEqual(route(['help', 'sdk']), { kind: 'sdk', args: ['--help'] })
+    assert.deepEqual(route(['--help', 'sdk']), { kind: 'sdk', args: ['--help'] })
+    assert.deepEqual(route(['help', 'sdk', 'serve']), { kind: 'sdk', args: ['serve', '--help'] })
+  })
+
+  it('shows its own help', () => {
+    assert.deepEqual(route([]), { kind: 'help' })
+    assert.deepEqual(route(['--help']), { kind: 'help' })
+    assert.deepEqual(route(['-h']), { kind: 'help' })
+    assert.deepEqual(route(['help']), { kind: 'help' })
   })
 
   it('answers --version itself', () => {
@@ -26,16 +32,18 @@ describe('route', () => {
     assert.deepEqual(route(['-V']), { kind: 'version' })
   })
 
-  it('forwards the top-level commands with a deprecation', () => {
+  it('no longer runs the SDK commands at the top level', () => {
     assert.deepEqual(route(['serve', '--openai']), {
-      kind: 'deprecated',
-      args: ['serve', '--openai']
+      kind: 'error',
+      message: 'error: `qvac serve` is now `qvac sdk serve`, with the same arguments.\n'
     })
     assert.deepEqual(route(['--help', 'serve']), {
-      kind: 'deprecated',
-      args: ['--help', 'serve']
+      kind: 'error',
+      message: 'error: `qvac --help serve` is now `qvac sdk serve --help`.\n'
     })
-    assert.deepEqual(route(['serve', 'sdk']), { kind: 'deprecated', args: ['serve', 'sdk'] })
+    assert.equal(route(['serve', 'sdk']).kind, 'error')
+    assert.equal(route(['--version', 'serve']).kind, 'error')
+    assert.equal(route(['unknown']).kind, 'error')
   })
 })
 

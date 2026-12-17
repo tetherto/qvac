@@ -2,7 +2,7 @@
 import fs = require("bare-fs");
 /* eslint-enable @typescript-eslint/no-require-imports */
 import type { TTSConfigurationParams } from "../../tts";
-import { ENGINE_COSYVOICE3 } from "../engineIds";
+import { ENGINE_COSYVOICE3, ENGINE_QWEN3_TTS } from "../engineIds";
 import type { EngineSetup, ModelPaths } from "../engineSetup";
 import { firstNonEmpty, type NormalizedFiles } from "../modelFiles";
 import { assignCommonNativeParams } from "../nativeParams";
@@ -203,12 +203,17 @@ export function resolveCosyvoiceModelPaths(
 
 export function assertCosyvoiceOptionConsistency(setup: EngineSetup): void {
   if (setup.engineType === ENGINE_COSYVOICE3) return;
+  if (setup.engineType !== ENGINE_QWEN3_TTS && setup.settings.instruct != null) {
+    throw new Error(
+      "tts-ggml: instruct is a cosyvoice3/qwen3-tts-only option " +
+        `(engine is ${setup.engineType})`,
+    );
+  }
   const cosyvoiceOnly: string[] = [];
   const cosyvoiceOnlyFields: Record<
     string,
     string | number | undefined
   > = {
-    instruct: setup.settings.instruct,
     promptText: setup.settings.promptText,
   };
   for (const [key, value] of Object.entries(cosyvoiceOnlyFields)) {
@@ -256,7 +261,7 @@ export function resolveJobInstruct(
   if (source?.instruct === undefined) return undefined;
   if (setup.engineType !== ENGINE_COSYVOICE3) {
     throw new Error(
-      `tts-ggml: ${where}: per-call instruct is cosyvoice3-only ` +
+      `tts-ggml: ${where}: per-call instruct is cosyvoice3/qwen3-tts-only ` +
         `(engine is ${setup.engineType})`,
     );
   }

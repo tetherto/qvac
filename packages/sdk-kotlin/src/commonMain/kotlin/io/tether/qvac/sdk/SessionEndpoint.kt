@@ -154,7 +154,7 @@ internal class EndpointConnection private constructor(
 
     private suspend fun <T> handshakeCall(request: JsonObject, expectedType: String, reply: KSerializer<T>): T {
         val response = try {
-            rpc.call(request)
+            rpc.handshakeCall(request)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
