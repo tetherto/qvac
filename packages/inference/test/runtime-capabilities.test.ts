@@ -150,6 +150,12 @@ test('the default plugin set reports every QVAC contract at its current major', 
       },
       { id: 'image-upscaling', version: 1, operations: ['upscaleStream'], partialOperations: [] },
       {
+        id: 'instance-segmentation',
+        version: 1,
+        operations: ['segmentImage'],
+        partialOperations: []
+      },
+      {
         id: 'object-pose-estimation',
         version: 1,
         operations: ['estimateObjectPose'],

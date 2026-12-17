@@ -61,7 +61,7 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.0",
     "@qvac/ai-sdk-provider": "^0.15.0",
-    "@qvac/cli": "^0.23.0",
+    "@qvac/sdk-tools": "^0.23.0",
     "ai": "^7.0.0"
   },
   "devDependencies": {
