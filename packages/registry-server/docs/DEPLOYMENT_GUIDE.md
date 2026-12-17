@@ -560,7 +560,7 @@ node scripts/bin.js run --storage ./new-writer --bootstrap <key> --skip-storage-
 
 **Check:**
 
-- Trust is configured: Blind peer must trust the registry's **RPC server public key**. An untrusted registry shows up in the blind peer log as `add-core rejected (untrusted peer) - peer: <key>`
+- Trust is configured: Blind peer must trust the registry's **RPC server public key**. An untrusted registry shows up in the blind peer log as `add-core rejected (untrusted peer) - peer: <first 8 characters of its key>...`
 - Network connectivity between registry and blind peer
 - Registry logs show `addCore` calls for blob cores
 
@@ -570,7 +570,7 @@ node scripts/bin.js run --storage ./new-writer --bootstrap <key> --skip-storage-
 
 A blind peer never fetches garbage collected blocks again, so raising `--max-storage` alone does not repair it. Add a replacement, and keep the old blind peer and its storage until nothing depends on them:
 
-1. Start a replacement blind peer on new storage with a larger `--max-storage`. Add its key to `--blind-peers` / `QVAC_BLIND_PEER_KEYS` next to the old key and restart the registry. Startup waits while the replacement downloads the blob blocks the registry holds, so expect it to take as long as that copy
+1. Start a replacement blind peer on new storage with a larger `--max-storage` (and a free `--metrics-port` if it shares a host with the old one). Add its key to `--blind-peers` / `QVAC_BLIND_PEER_KEYS` next to the old key and restart the registry. Startup waits while the replacement downloads the blob blocks the registry holds, so expect it to take as long as that copy
 2. The replacement can only download blocks the registry still holds. With `--clear-after-reseed`, blocks the registry has cleared may exist only on the old blind peer, so deleting its storage can lose models it never evicted
 3. Stop the old blind peer, but keep its storage. Download every model and check it (`client/examples/download-all-models.js`, then `client/examples/verify-checksums.js`). If anything fails, restart the old blind peer
 4. Once every model verifies, remove the old key from `--blind-peers`, restart the registry, and only then delete the old storage

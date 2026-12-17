@@ -131,3 +131,29 @@ test('ReseedTracker destroy rejects pending waits', async (t) => {
 
   await t.exception(pending, /destroyed/)
 })
+
+test('ReseedTracker counts a lagging blind peer as progress once another holds the core', async (t) => {
+  const complete = crypto.keyPair().publicKey
+  const lagging = crypto.keyPair().publicKey
+  const slow = { remotePublicKey: lagging, remoteContiguousLength: 0 }
+  const core = {
+    discoveryKey: crypto.randomBytes(32),
+    length: BLOCKS,
+    replicator: {
+      peers: [{ remotePublicKey: complete, remoteContiguousLength: BLOCKS }, slow]
+    }
+  }
+
+  // One block every 100ms takes ~1s, well past the 300ms stall timeout.
+  const timer = setInterval(() => {
+    if (slow.remoteContiguousLength < BLOCKS) slow.remoteContiguousLength++
+  }, 100)
+  t.teardown(() => clearInterval(timer))
+
+  const tracker = new ReseedTracker(
+    [IdEnc.normalize(complete), IdEnc.normalize(lagging)],
+    quietLogger
+  )
+  await t.execution(tracker.waitForCore(core, BLOCKS, { pollInterval: 50, progressTimeout: 300 }))
+  tracker.destroy()
+})

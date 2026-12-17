@@ -58,19 +58,33 @@ class ReseedTracker {
   // blocks that this side already holds.
   _countHolding(core, length) {
     const peers = core?.replicator?.peers || []
-    // Count distinct blind peer keys: one blind peer with two streams
-    // open for the core must still count once.
-    const holdingKeys = new Set()
-    let maxHeld = 0
+    // Keyed by blind peer: one blind peer with two streams open for the core
+    // must still count once.
+    const heldByKey = new Map()
 
     for (const peer of peers) {
       if (!this._isBlindPeer(peer)) continue
+      const key = peer.remotePublicKey.toString('hex')
       const held = Math.min(peer.remoteContiguousLength || 0, length)
-      maxHeld = Math.max(maxHeld, held)
-      if (held >= length) holdingKeys.add(peer.remotePublicKey.toString('hex'))
+      heldByKey.set(key, Math.max(heldByKey.get(key) || 0, held))
     }
 
-    return { holding: holdingKeys.size, maxHeld, connectedPeers: peers.length }
+    let holding = 0
+    let maxHeld = 0
+    let totalHeld = 0
+    for (const held of heldByKey.values()) {
+      if (held >= length) holding++
+      maxHeld = Math.max(maxHeld, held)
+      totalHeld += held
+    }
+
+    return {
+      holding,
+      maxHeld,
+      totalHeld,
+      connectedPeers: peers.length,
+      blindPeersConnected: heldByKey.size
+    }
   }
 
   _wait(
@@ -107,53 +121,64 @@ class ReseedTracker {
           const length = entry.length === null ? entry.core?.length || 0 : entry.length
           if (length === 0) continue
 
-          const { holding, maxHeld, connectedPeers } = this._countHolding(entry.core, length)
+          const { holding, maxHeld, totalHeld, connectedPeers, blindPeersConnected } =
+            this._countHolding(entry.core, length)
 
           // Log progress periodically (every 4th check = ~10 seconds)
           if (checkCount % 4 === 1) {
-            this.logger.info('ReseedTracker: waiting for replication', {
-              core: entry.id.substring(0, 16) + '...',
-              localLength: length,
-              connectedPeers,
-              expectedPeers: this.expectedPeerCount,
-              fullyDownloaded: holding,
-              maxRemoteContiguous: maxHeld,
-              progress: Math.round((maxHeld / length) * 100) + '%'
-            })
+            this.logger.info(
+              {
+                core: entry.id.substring(0, 16) + '...',
+                localLength: length,
+                connectedPeers,
+                blindPeersConnected,
+                expectedPeers: this.expectedPeerCount,
+                fullyDownloaded: holding,
+                maxRemoteContiguous: maxHeld,
+                progress: Math.round((maxHeld / length) * 100) + '%'
+              },
+              'ReseedTracker: waiting for replication'
+            )
           }
 
           if (holding >= this.expectedPeerCount) {
             if (!entry.loggedComplete) {
               entry.loggedComplete = true
-              this.logger.info('ReseedTracker: core complete', {
-                core: entry.id.substring(0, 16) + '...',
-                localLength: length,
-                peers: holding
-              })
+              this.logger.info(
+                { core: entry.id.substring(0, 16) + '...', localLength: length, peers: holding },
+                'ReseedTracker: core complete'
+              )
             }
             continue
           }
 
           allDone = false
 
-          if (maxHeld > entry.lastHeld) {
-            entry.lastHeld = maxHeld
+          // Summed across blind peers, so a peer still downloading counts as
+          // progress after another one already holds the whole core.
+          if (totalHeld > entry.lastHeld) {
+            entry.lastHeld = totalHeld
             entry.lastProgressAt = now
           }
 
           if (now - entry.lastProgressAt > progressTimeout) {
-            this.logger.error('ReseedTracker: replication stalled', {
-              core: entry.id.substring(0, 16) + '...',
-              localLength: length,
-              connectedPeers,
-              expectedPeers: this.expectedPeerCount,
-              maxRemoteContiguous: maxHeld,
-              lastProgress: entry.lastHeld
-            })
+            this.logger.error(
+              {
+                core: entry.id.substring(0, 16) + '...',
+                localLength: length,
+                connectedPeers,
+                blindPeersConnected,
+                expectedPeers: this.expectedPeerCount,
+                maxRemoteContiguous: maxHeld,
+                lastProgress: entry.lastHeld
+              },
+              'ReseedTracker: replication stalled'
+            )
 
             let hint = ''
-            if (connectedPeers === 0) {
-              hint = ' (no peers connected - is the blind peer running and reachable?)'
+            if (blindPeersConnected === 0) {
+              hint =
+                ' (no blind peer connected - is it running, reachable and trusting this registry?)'
             } else if (maxHeld === 0) {
               hint = ' (peers connected but no download progress - check blind peer logs)'
             }

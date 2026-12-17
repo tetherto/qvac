@@ -507,7 +507,7 @@ class RegistryService extends ReadyResource {
     try {
       await this.reseedTracker.waitForComplete()
     } catch (err) {
-      if (requireSeed) throw err
+      if (requireSeed || this.closing) throw err
       // A blind peer that garbage collected a blob core never fetches it again,
       // so waiting on it would stop the registry from starting.
       this.logger.error(

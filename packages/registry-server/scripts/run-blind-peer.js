@@ -47,8 +47,9 @@ const cli = command(
   ),
   async ({ flags }) => {
     const storage = flags.storage || DEFAULT_STORAGE
+    // A bare --trusted parses as null.
     const trusted = (flags.trusted || [])
-      .map((key) => key.trim())
+      .map((key) => (typeof key === 'string' ? key.trim() : ''))
       .filter(Boolean)
       .map((key) => {
         try {
@@ -147,8 +148,10 @@ const cli = command(
       if (loggedRejectedPeers.has(peer)) return
       if (loggedRejectedPeers.size >= MAX_LOGGED_REJECTED_PEERS) loggedRejectedPeers.clear()
       loggedRejectedPeers.add(peer)
+      // A prefix is enough to match the registry's printed RPC key without logging keys.
+      const peerPrefix = peer === 'unknown' ? peer : peer.slice(0, 8)
       logger.warn(
-        `add-core rejected (untrusted peer) - peer: ${peer}, cores: ${keys.length}. If this is a registry node, add it with --trusted`
+        `add-core rejected (untrusted peer) - peer: ${peerPrefix}..., cores: ${keys.length}. If this is a registry node, add it with --trusted`
       )
     })
 
