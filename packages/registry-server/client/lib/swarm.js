@@ -11,8 +11,9 @@ const DEFAULT_SWARM_OPTS = Object.freeze({ maxPeers: 4, maxParallel: 2, dhtConcu
 function resolveSwarmOpts(swarm) {
   const resolved = { ...DEFAULT_SWARM_OPTS }
   if (swarm === undefined || swarm === null) return resolved
-  if (typeof swarm !== 'object' || Array.isArray(swarm))
+  if (typeof swarm !== 'object' || Array.isArray(swarm)) {
     throw new Error(`Invalid swarm: ${String(swarm)}`)
+  }
 
   for (const name of Object.keys(DEFAULT_SWARM_OPTS)) {
     const value = swarm[name]
