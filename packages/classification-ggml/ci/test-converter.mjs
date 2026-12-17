@@ -18,10 +18,6 @@ const YAML =
 const TQDM =
   'tqdm==4.67.1 --hash=sha256:26445eca388f82e72884e0d580d5464cd801a3ea01e63e5601bdff9ba6a48de2'
 
-// The WorldGround3D bundle stamper imports gguf_new_metadata, which uses tqdm.
-const TQDM =
-  'tqdm==4.67.1 --hash=sha256:26445eca388f82e72884e0d580d5464cd801a3ea01e63e5601bdff9ba6a48de2'
-
 const dir = mkdtempSync(join(tmpdir(), 'converter-'))
 const python = join(dir, 'venv/bin/python')
 const sh = (cmd, args) => execFileSync(cmd, args, { cwd: PKG, stdio: 'inherit' })
