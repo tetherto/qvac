@@ -3,6 +3,8 @@ import {
   RpcServerOperationError,
   InferenceCancelledError,
   type InferenceCancelledPartial,
+  ModelNotFoundError,
+  ModelOperationNotSupportedError,
   ContextOverflowError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
@@ -28,7 +30,7 @@ import {
   SessionEndpointUnavailableError,
   SessionLimitExceededError
 } from '@/utils/errors-server'
-import { RequestValidationFailedError } from '@/utils/errors-client'
+import { InvalidResponseError, RequestValidationFailedError } from '@/utils/errors-client'
 
 export class RPCError extends Error {
   public readonly timestamp?: string
@@ -119,7 +121,12 @@ function readOptionalStringField(
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-type ErrorReconstructor = (response: ErrorResponse) => Error
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+// Older workers can omit the fields needed to reconstruct an error.
+type ErrorReconstructor = (response: ErrorResponse) => Error | undefined
 
 const DEADLINE_BOUNDARIES: ReadonlySet<string> = new Set(['queue', 'load', 'run', 'idle'])
 
@@ -150,6 +157,37 @@ const DEADLINE_BOUNDARIES: ReadonlySet<string> = new Set(['queue', 'load', 'run'
  * errors support both paths.
  */
 const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
+  INVALID_RESPONSE_TYPE: (response) => {
+    const expected = readOptionalStringField(response.typedFields, 'expected')
+    if (expected === undefined) return undefined
+    return new InvalidResponseError(expected, response.cause)
+  },
+  MODEL_NOT_FOUND: (response) => {
+    const modelId = readOptionalStringField(response.typedFields, 'modelId')
+    if (modelId === undefined) return undefined
+    return new ModelNotFoundError(modelId, response.cause)
+  },
+  MODEL_OPERATION_NOT_SUPPORTED: (response) => {
+    const { modelId, modelType, operation, supportedOperations, suggestedModelTypes } =
+      response.typedFields ?? {}
+    if (
+      typeof modelId !== 'string' ||
+      typeof modelType !== 'string' ||
+      typeof operation !== 'string' ||
+      !isStringArray(supportedOperations) ||
+      !isStringArray(suggestedModelTypes)
+    ) {
+      return undefined
+    }
+    return new ModelOperationNotSupportedError(
+      modelId,
+      modelType,
+      operation,
+      supportedOperations,
+      suggestedModelTypes,
+      response.cause
+    )
+  },
   INVALID_SEED_FROM_PARAMS: (response) => new InvalidSeedFromParamsError(response.cause),
   KV_CACHE_SEED_SOURCE_NOT_FOUND: (response) =>
     new KvCacheSeedSourceNotFoundError(
@@ -337,12 +375,9 @@ export function reconstructError(response: ErrorResponse): Error {
     response.name && Object.prototype.hasOwnProperty.call(RECONSTRUCTORS, response.name)
       ? RECONSTRUCTORS[response.name]
       : undefined
-  if (!reconstructor) {
-    return new RPCError(response)
-  }
-
   try {
-    return attachRemoteContext(reconstructor(response), response)
+    const error = reconstructor?.(response)
+    return error ? attachRemoteContext(error, response) : new RPCError(response)
   } catch {
     // Defensive fall-through: if a reconstructor throws (e.g. a
     // future class adds a required constructor field and an older
