@@ -1,9 +1,27 @@
+import type { QVACModelEntry, QVACRegistryClient } from '@qvac/registry-client'
 import type { RegistryItem } from '@/models/registry/index'
 import { modelDescriptorSchema } from '@/schemas/index'
 
 export type ExplicitRegistryMetadata = {
   expectedSize?: number
   sha256Checksum?: string
+}
+
+/**
+ * The record of a source that holds the bytes a content address names. One that is
+ * not deprecated is preferred over one that is.
+ */
+export async function findContentAddressRecord(
+  client: Pick<QVACRegistryClient, 'findBy'>,
+  address: string,
+  registrySource: string
+): Promise<QVACModelEntry | undefined> {
+  const holds = (model: QVACModelEntry) =>
+    model.source === registrySource && model.blobBinding?.sha256?.toLowerCase() === address
+  return (
+    (await client.findBy()).find(holds) ??
+    (await client.findBy({ includeDeprecated: true })).find(holds)
+  )
 }
 
 export function getExplicitRegistryMetadata(

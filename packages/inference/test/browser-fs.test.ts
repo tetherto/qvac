@@ -1285,7 +1285,7 @@ test('the browser build deletes registry caches without a corestore to clear', a
   )
   const browserBlobs = await import('@/browser/registry-blobs')
   t.is(
-    await browserBlobs.findRegistryBlobBinding(
+    await browserBlobs.findRegistryBlobRecord(
       'someone/uncatalogued-GGUF/resolve/main/model-Q4_K_M.gguf',
       'hf'
     ),

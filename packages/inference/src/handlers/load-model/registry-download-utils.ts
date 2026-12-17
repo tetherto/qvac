@@ -1,11 +1,12 @@
 import type { ModelProgressUpdate } from '@/schemas/index'
-import type { QVACBlobBinding, QVACModelEntry } from '@qvac/registry-client'
+import type { QVACBlobBinding } from '@qvac/registry-client'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
 import { SHA256_HEX, calculatePercentage, measureChecksum } from '@/utils/index'
 import { getRegistryClient } from '@/runtime/registry-client'
 import { getConfig } from '@/runtime/state'
+import { findContentAddressRecord } from '@/handlers/load-model/registry-metadata'
 import { buildRegistryClientOptions } from '@/handlers/load-model/registry-client-options'
 import {
   ChecksumUnavailableError,
@@ -58,7 +59,7 @@ export function buildBlobBinding(meta: {
  * Publishes to `modelPath` only after `judgeLoad` accepts the file: a content
  * address in the path, an expected checksum or the record's own checksum has
  * to match. A download with nothing to check against is refused. Callers hold
- * the lock.
+ * the lock. Returns the record's checksum, for callers that join the download.
  */
 export async function downloadSingleFileFromRegistry(
   registryPath: string,
@@ -73,7 +74,7 @@ export async function downloadSingleFileFromRegistry(
   blobBinding?: QVACBlobBinding,
   hooks?: DownloadHooks,
   shouldClearCache?: () => boolean
-): Promise<void> {
+): Promise<string | undefined> {
   if (signal?.aborted) {
     throw new DownloadCancelledError()
   }
@@ -107,12 +108,7 @@ export async function downloadSingleFileFromRegistry(
   const address = contentAddressOf(registryPath)
   if (!blobBinding && address !== undefined) {
     // A checksum path names no record of its own: find the record that holds these bytes.
-    // A record that is not deprecated is preferred over one that is.
-    const holds = (model: QVACModelEntry) =>
-      model.source === registrySource && model.blobBinding?.sha256?.toLowerCase() === address
-    const holder =
-      (await client.findBy()).find(holds) ??
-      (await client.findBy({ includeDeprecated: true })).find(holds)
+    const holder = await findContentAddressRecord(client, address, registrySource)
     if (!holder) throw new ModelNotFoundError(`${registrySource}/${registryPath}`)
     blobBinding = holder.blobBinding
   }
@@ -135,7 +131,8 @@ export async function downloadSingleFileFromRegistry(
     if (sizeToMatch && stats.size !== sizeToMatch) {
       throw new ChecksumValidationFailedError(modelFileName, {
         expected: `${sizeToMatch} bytes`,
-        actual: `${stats.size} bytes`
+        actual: `${stats.size} bytes`,
+        byRecord: !expectedSize
       })
     }
     await acceptDownload(partialPath, registryPath, modelFileName, expectedChecksum, record, hooks)
@@ -156,6 +153,11 @@ export async function downloadSingleFileFromRegistry(
       downloadKey
     })
   }
+  return checksumOf(record)
+}
+
+function checksumOf(record: QVACBlobBinding | undefined): string | undefined {
+  return record?.sha256 && SHA256_HEX.test(record.sha256) ? record.sha256.toLowerCase() : undefined
 }
 
 /**
@@ -171,8 +173,7 @@ async function acceptDownload(
   hooks: DownloadHooks | undefined
 ): Promise<void> {
   const address = contentAddressOf(registryPath)
-  const recordChecksum =
-    record?.sha256 && SHA256_HEX.test(record.sha256) ? record.sha256.toLowerCase() : undefined
+  const recordChecksum = checksumOf(record)
 
   const facts: LoadFacts = {
     addressPath: address !== undefined,
@@ -210,10 +211,14 @@ async function acceptDownload(
     return
   }
   if (answer === LOAD_NOTHING_TO_CHECK) {
-    throw new ChecksumUnavailableError(registryPath)
+    throw new ChecksumUnavailableError(registryPath, 'registry')
   }
   logger.warn(
     `${modelFileName}: ${answer === LOAD_WRONG_ADDRESS ? 'content address' : 'checksum'} mismatch`
   )
-  throw new ChecksumValidationFailedError(modelFileName, { expected, actual })
+  throw new ChecksumValidationFailedError(modelFileName, {
+    expected,
+    actual,
+    byRecord: address === undefined && !facts.hasExpected
+  })
 }

@@ -3,11 +3,16 @@ import fs from 'bare-fs'
 import crypto from 'bare-crypto'
 import Buffer from 'bare-buffer'
 import { resolveModelPath } from '@/handlers/load-model/resolve'
+import { deleteRegistryModelCache } from '@/handlers/load-model/registry-delete'
 import {
+  ChecksumConflictError,
   ChecksumUnavailableError,
   ChecksumValidationFailedError,
+  DeleteCacheFailedError,
   ModelNotFoundError
 } from '@/errors/index'
+import { resetModelLinksForTest } from '@/utils/cache/model-links'
+import { sleep, useTempHome } from './fixtures/app-home'
 import { stubClient } from './fixtures/registry-client-stub'
 
 const CONTENT = Buffer.alloc(50_000)
@@ -88,6 +93,7 @@ test('registry: a download with nothing to check against is refused', async (t) 
   registryDelivering(t, () => CONTENT)
   const error = await rejection(resolveModelPath(`${UNCATALOGUED}/unchecked.gguf`))
   t.ok(error instanceof ChecksumUnavailableError, (error as Error)?.message)
+  t.ok((error as Error).message.includes('pass sha256Checksum'), 'the message says what to do')
 })
 
 test('registry: an app hash still decides when the record carries none', async (t) => {
@@ -162,12 +168,13 @@ test('checksum path: no record with that checksum, or only under another source,
   t.is(seen.downloads, 0)
 })
 
-test('checksum path: an app hash that disagrees with the path is refused', async (t) => {
-  registryHolding(t, () => CONTENT, [{ ...HELD, sha256: CONTENT_SHA }])
-  const error = await rejection(
-    resolveModelPath({ src: BY_SHA256, sha256Checksum: '0'.repeat(64) })
-  )
-  t.ok(error instanceof ChecksumValidationFailedError, (error as Error)?.message)
+test('checksum path: an app hash that disagrees with the path is refused, cached or not', async (t) => {
+  const seen = registryHolding(t, () => CONTENT, [{ ...HELD, sha256: CONTENT_SHA }])
+  const load = () => rejection(resolveModelPath({ src: BY_SHA256, sha256Checksum: '0'.repeat(64) }))
+  t.ok((await load()) instanceof ChecksumConflictError, 'before anything is downloaded')
+  t.is(seen.downloads, 0)
+  await resolveModelPath(BY_SHA256)
+  t.ok((await load()) instanceof ChecksumConflictError, 'and once the file is cached')
 })
 
 test('checksum path: an app hash and size that agree with the path load', async (t) => {
@@ -178,4 +185,142 @@ test('checksum path: an app hash and size that agree with the path load', async 
     expectedSize: CONTENT.length
   })
   t.is(sha256Of(loaded), CONTENT_SHA)
+})
+
+test('checksum path: without hard links, a change to the app copy is caught', async (t) => {
+  useTempHome(t)
+  const original = fs.promises.link
+  fs.promises.link = (async () => {
+    throw Object.assign(new Error('operation not supported'), { code: 'ENOTSUP' })
+  }) as typeof fs.promises.link
+  t.teardown(() => {
+    fs.promises.link = original
+    resetModelLinksForTest()
+  })
+  registryHolding(t, () => CONTENT, [{ ...HELD, sha256: CONTENT_SHA }])
+  const copy = await resolveModelPath(BY_SHA256)
+  t.is(fs.statSync(copy).nlink, 1, 'the app path is a copy')
+
+  fs.writeFileSync(copy, FLIPPED)
+  // Digests are reused while size and times match.
+  const hourAgo = new Date(Date.now() - 3_600_000)
+  fs.utimesSync(copy, hourAgo, hourAgo)
+  const error = await rejection(resolveModelPath(BY_SHA256))
+  t.ok(error instanceof ChecksumValidationFailedError, (error as Error)?.message)
+})
+
+test('registry: a caller with no hash that joins a pinned download is checked against the record', async (t) => {
+  const recordSha = 'ab'.repeat(32)
+  let downloads = 0
+  stubClient(t, {
+    downloadModel: async (_path: string, _source: string, options: { outputFile: string }) => {
+      downloads++
+      await sleep(50)
+      fs.writeFileSync(options.outputFile, CONTENT)
+      return { model: { blobBinding: { sha256: recordSha, byteLength: CONTENT.length } } }
+    }
+  })
+  const src = `${UNCATALOGUED}/joined-by-record.gguf`
+  const [pinned, unpinned, sized] = await Promise.all([
+    rejection(resolveModelPath({ src, sha256Checksum: CONTENT_SHA })),
+    rejection(resolveModelPath(src)),
+    rejection(resolveModelPath({ src, expectedSize: CONTENT.length }))
+  ])
+  t.is(downloads, 1, 'one download for all three')
+  t.ok(sized instanceof ChecksumValidationFailedError, 'a size does not replace the hash')
+  t.is(pinned, undefined, 'the caller whose own hash matches loads')
+  t.ok(unpinned instanceof ChecksumValidationFailedError, (unpinned as Error)?.message)
+  t.ok((unpinned as Error)?.message.includes(`expected ${recordSha}`))
+})
+
+test('registry: a caller with no hash or size that joins a cached load downloads for itself', async (t) => {
+  const seen = registryDelivering(t, () => CONTENT, {
+    sha256: CONTENT_SHA,
+    byteLength: CONTENT.length
+  })
+  const src = `${UNCATALOGUED}/joined-cached.gguf`
+  const sized = { src, expectedSize: CONTENT.length }
+  fs.writeFileSync(await resolveModelPath(sized), FLIPPED)
+  const [, loaded] = await Promise.all([resolveModelPath(sized), resolveModelPath(src)])
+  t.is(seen.downloads, 2, 'the cached file was not enough')
+  t.is(sha256Of(loaded), CONTENT_SHA)
+})
+
+test('checksum path: deleting by address also clears the blocks of a stopped download', async (t) => {
+  const cleared: string[] = []
+  stubClient(t, {
+    findBy: async () => [{ ...HELD, blobBinding: { sha256: CONTENT_SHA, byteLength: 1 } }],
+    clearBlob: async (binding: { sha256: string }) => void cleared.push(binding.sha256)
+  })
+  await deleteRegistryModelCache(BY_SHA256)
+  t.alike(cleared, [CONTENT_SHA])
+})
+
+test('registry: a caller with the right hash is not refused because the record is wrong', async (t) => {
+  let downloads = 0
+  stubClient(t, {
+    downloadModel: async (_path: string, _source: string, options: { outputFile: string }) => {
+      downloads++
+      await sleep(50)
+      fs.writeFileSync(options.outputFile, CONTENT)
+      return { model: { blobBinding: { sha256: 'ab'.repeat(32), byteLength: CONTENT.length } } }
+    }
+  })
+  const src = `${UNCATALOGUED}/wrong-record.gguf`
+  const [first, second, pinned] = await Promise.all([
+    rejection(resolveModelPath(src)),
+    rejection(resolveModelPath(src)),
+    rejection(resolveModelPath({ src, sha256Checksum: CONTENT_SHA }))
+  ])
+  t.ok(first instanceof ChecksumValidationFailedError, (first as Error)?.message)
+  t.ok(second instanceof ChecksumValidationFailedError, (second as Error)?.message)
+  t.is(pinned, undefined, 'the caller whose own hash matches loads')
+  t.is(downloads, 2, 'only the caller with a hash downloads again')
+})
+
+test('registry: a right hash loads after joining callers with two different wrong ones', async (t) => {
+  registryDelivering(t, () => CONTENT)
+  const src = `${UNCATALOGUED}/two-wrong.gguf`
+  const [one, two, right] = await Promise.all([
+    rejection(resolveModelPath({ src, sha256Checksum: 'ab'.repeat(32) })),
+    rejection(resolveModelPath({ src, sha256Checksum: 'cd'.repeat(32) })),
+    rejection(resolveModelPath({ src, sha256Checksum: CONTENT_SHA }))
+  ])
+  t.ok(one instanceof ChecksumValidationFailedError, (one as Error)?.message)
+  t.ok(two instanceof ChecksumValidationFailedError, (two as Error)?.message)
+  t.is(right, undefined, (right as Error)?.message)
+})
+
+test('checksum path: a download of the same file blocks deletion, by path and by address', async (t) => {
+  const byPath = `${UNCATALOGUED}/shared-blocks.gguf`
+  const record = {
+    ...HELD,
+    path: 'not-in-catalog/shared-blocks.gguf',
+    blobBinding: { sha256: CONTENT_SHA, byteLength: CONTENT.length }
+  }
+  let cleared = 0
+  const deliver = async (options: { outputFile: string }) => {
+    await sleep(200)
+    fs.writeFileSync(options.outputFile, CONTENT)
+    return { model: record }
+  }
+  stubClient(t, {
+    findBy: async () => [record],
+    getModel: async () => record,
+    downloadModel: async (_path: string, _source: string, options: { outputFile: string }) =>
+      deliver(options),
+    downloadBlob: async (_binding: unknown, options: { outputFile: string }) => deliver(options),
+    clearBlob: async () => void cleared++
+  })
+  for (const [loading, deleting] of [
+    [byPath, BY_SHA256],
+    [BY_SHA256, byPath]
+  ] as const) {
+    const load = resolveModelPath(loading)
+    await sleep(50)
+    const error = await rejection(deleteRegistryModelCache(deleting))
+    t.ok(error instanceof DeleteCacheFailedError, (error as Error)?.message)
+    t.is(cleared, 0, 'no block of the running download is cleared')
+    t.is(sha256Of(await load), CONTENT_SHA)
+  }
 })

@@ -1,10 +1,10 @@
-import type { RegistryBlobRange } from '@/handlers/load-model/registry-blobs'
+import type { RegistryBlobRange, RegistryBlobRecord } from '@/handlers/load-model/registry-blobs'
 
 /** Browser registry downloads use HTTPS and keep no corestore blocks. */
-export async function findRegistryBlobBinding(
+export async function findRegistryBlobRecord(
   _registryPath: string,
   _registrySource: string
-): Promise<RegistryBlobRange | undefined> {
+): Promise<RegistryBlobRecord | undefined> {
   return undefined
 }
 

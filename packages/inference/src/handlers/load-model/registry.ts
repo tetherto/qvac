@@ -8,7 +8,8 @@ import {
   getShardedModelCacheDir,
   getShardPath,
   generateShardFilenames,
-  calculatePercentage
+  calculatePercentage,
+  verifyFile
 } from '@/utils/index'
 import { getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
@@ -559,7 +560,7 @@ export async function downloadModelFromRegistry(
       hooks?.markCacheMiss?.()
       ctx.setCacheHit(false)
       try {
-        await downloadSingleFileFromRegistry(
+        const recordChecksum = await downloadSingleFileFromRegistry(
           registryPath,
           registrySource,
           modelPath,
@@ -573,6 +574,7 @@ export async function downloadModelFromRegistry(
           hooks,
           ctx.shouldClearCache
         )
+        ctx.setRecordChecksum(recordChecksum)
       } catch (error) {
         if (error instanceof DownloadCancelledError && ctx.shouldClearCache()) {
           const partialPath = partialDownloadPath(modelPath)
@@ -594,5 +596,25 @@ export async function downloadModelFromRegistry(
     hooks?.requestBinding
   )
 
-  return applyJoinedDownloadStats(result, hooks)
+  const modelPath = await applyJoinedDownloadStats(result, hooks)
+  // The shared download checks the hash of the caller that started it. A caller with
+  // no hash of its own is owed the record's check, as if it had downloaded alone.
+  if (result.joined && !expectedChecksum) {
+    // Alone, it would not have used the cached file that the other caller's fields allowed.
+    const singleFile = !modelMetadata && contentAddressOf(registryPath) === undefined
+    if (singleFile && result.getCacheHit()) {
+      return downloadModelFromRegistry(
+        registryPath,
+        registrySource,
+        progressCallback,
+        expectedChecksum,
+        hooks,
+        explicitMetadata
+      )
+    }
+    hooks?.onJoinedDownloadDone?.()
+    const recordChecksum = result.getRecordChecksum()
+    if (recordChecksum) await verifyFile(modelPath, recordChecksum, filename, hooks)
+  }
+  return modelPath
 }

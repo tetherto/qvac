@@ -136,9 +136,9 @@ await loadModel({
 
 The SDK finds the registry record of that source whose SHA-256 equals the address, downloads its file, and loads it only if the file hashes to the address. The address is the check: no `expectedSize` or `sha256Checksum` is needed, and a record that claims the address but holds other bytes is refused, and the error names the expected and actual hashes. An address no record holds fails as a model that was not found.
 
-A cached file is hashed again before it is used. Unlike a pinned path, a cached file that no longer matches its address is downloaded again: the address is the file's name in the cache, so no app can expect other bytes there.
+A cached file is hashed again before it is used. Unlike a pinned path, a cached file that no longer matches its address is downloaded again: the address is the file's name in the cache, so no app can expect other bytes there. On a filesystem without hard links, where each app loads its own copy, a copy that no longer matches is refused until it is deleted.
 
-A content address names one file. It carries none of the catalog's knowledge of shards or companion files.
+A content address names one file. It carries none of the catalog's knowledge of shards or companion files. It does not work in the browser build yet.
 
 ## Cancel a specific call by `requestId`
 
