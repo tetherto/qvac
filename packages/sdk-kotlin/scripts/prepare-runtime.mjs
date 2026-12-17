@@ -52,6 +52,9 @@ const pluginCapabilities = new Map([
   ['@qvac/sdk/ggml-stereo-depth/plugin', ['STEREO_DEPTH']],
   ['@qvac/sdk/ggml-object-pose/plugin', ['OBJECT_POSE']],
   ['@qvac/sdk/ggml-instance-segmentation/plugin', ['INSTANCE_SEGMENTATION']],
+  // Desktop-only: Android asr-ggml builds have no conversation engine, and
+  // the Kotlin SDK has no conversation API, so it adds no capability.
+  ['@qvac/sdk/ggml-conversation/plugin', []],
   ['@qvac/sdk/audiogen-ggml/plugin', ['AUDIO_GENERATION']],
   ['@qvac/sdk/sdcpp-generation/plugin', ['IMAGE_GENERATION', 'VIDEO_GENERATION', 'UPSCALING', 'WORLD']],
   ['@qvac/sdk/ggml-vla/plugin', ['VLA']],

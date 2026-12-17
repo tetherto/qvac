@@ -139,6 +139,17 @@ test('the default plugin set reports every QVAC contract at its current major', 
         operations: ['batchCompletionStream', 'calcTokens', 'completionStream'],
         partialOperations: []
       },
+      {
+        id: 'conversation',
+        version: 1,
+        operations: [
+          'conversation',
+          'conversationDevices',
+          'conversationStop',
+          'conversationToolResult'
+        ],
+        partialOperations: []
+      },
       { id: 'decision', version: 2, operations: ['decide'], partialOperations: [] },
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
       { id: 'fine-tuning', version: 3, operations: ['finetune'], partialOperations: [] },

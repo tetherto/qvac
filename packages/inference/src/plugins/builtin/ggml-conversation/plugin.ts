@@ -1,4 +1,5 @@
 import { getModel } from '@/runtime/model-registry'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   definePlugin,
   defineHandler,
@@ -65,6 +66,7 @@ export const conversationPlugin = definePlugin({
   displayName: 'Conversation (ASR, LLM and TTS through Fabric)',
   addonPackage: ADDON_ASR,
   loadConfigSchema: conversationConfigSchema,
+  provides: [CAPABILITY_CONTRACTS.conversation],
 
   async resolveConfig(cfg: Record<string, unknown>, ctx: ResolveContext) {
     const {
