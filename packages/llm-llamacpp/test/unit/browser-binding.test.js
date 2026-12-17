@@ -590,22 +590,85 @@ test('cooperative browser batches preserve prompt ids and terminal order', async
 // invalid arguments carry a code.
 test('cooperative engine error categories become addon error codes', async (t) => {
   // A context overflow keeps the legacy guard message, which the SDK uses to
-  // recognize it; the engine's detail follows the guard.
-  const overflowDetail = 'context overflow: prompt tokens 600, max context tokens 512'
+  // recognize it and read its sizes: the text engine's batch guard, or the
+  // multimodal engine's single-sequence guard at parallel 1 and its batch
+  // scheduler's guard otherwise.
+  const promptOnly =
+    'context overflow: prompt tokens 3370 (2100 positions), max context tokens 2048'
+  const cached =
+    'context overflow: cached tokens 8164 (5200 positions) plus prompt tokens 30 (30 positions) exceed the max context tokens 8192'
+  const text = { config: { parallel: 1 } }
+  const media = { projectionPath: '/m/mmproj.gguf', config: { parallel: 1 } }
+  const mediaBatch = { projectionPath: '/m/mmproj.gguf', config: { parallel: 2 } }
+  const overflow = 'context_length_exceeded'
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([['/m/mmproj.gguf', { name: 'mmproj.gguf' }]])
+  t.teardown(() => {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  })
   const cases = [
     ['invalid_argument', '[ General :: InvalidArgument ]', 'invalid_argument failure'],
     [
-      'context_length_exceeded',
+      overflow,
       undefined,
-      overflowDetail,
-      '[TextLlm] context overflow at batch prefill step: prompt tokens 600, max context tokens 512\n'
+      promptOnly,
+      '[TextLlm] context overflow at batch prefill step: prompt tokens 3370, max context tokens 2048\n'
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[TextLlm] context overflow at batch prefill step: cached tokens 8164 plus prompt tokens 30 exceed the max context tokens 8192\n'
+    ],
+    [
+      overflow,
+      undefined,
+      promptOnly,
+      '[MtmdLlm] context overflow at prefill step (3370 tokens, 2100 positions, max 2048)\n',
+      media
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[MtmdLlm] context overflow at prefill step: cached 5200 positions / 8164 KV cells plus 30 positions / 30 KV cells of prompt exceed the max context tokens 8192\n',
+      media
+    ],
+    [
+      overflow,
+      undefined,
+      promptOnly,
+      '[MtmdLlm] context overflow at batch prefill step: prompt spans 2100 positions / 3370 KV cells, max context tokens 2048\n',
+      mediaBatch
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[MtmdLlm] context overflow at batch prefill step: prompt spans 5230 positions / 8194 KV cells, max context tokens 8192\n',
+      mediaBatch
+    ],
+    // A detail in another form still reaches the caller as an overflow.
+    [
+      overflow,
+      undefined,
+      'context overflow: request too large',
+      '[TextLlm] context overflow at batch prefill step: request too large\n'
     ],
     ['cancelled', undefined, 'cancelled failure'],
     ['internal', undefined, 'internal failure']
   ]
-  for (const [category, code, engineMessage, message = engineMessage] of cases) {
+  for (const [category, code, engineMessage, message = engineMessage, params = text] of cases) {
     const isolated = isolatedBinding((options) => {
       const engine = cooperativeEngine(options)
+      // Mounts the projection file of the multimodal cases.
+      Object.assign(engine.FS, {
+        filesystems: { WORKERFS: { stream_ops: { read() {} } } },
+        mount() {},
+        unmount() {},
+        rmdir() {}
+      })
       const ccall = engine.ccall.bind(engine)
       let pending = null
       // The Fabric route submits single jobs cooperatively.
@@ -628,7 +691,7 @@ test('cooperative engine error categories become addon error codes', async (t) =
       return engine
     })
     const terminals = []
-    const handle = isolated.createInstance({}, { config: { parallel: 1 } }, (...event) => {
+    const handle = isolated.createInstance({}, params, (...event) => {
       if (event[1] === 'Error') terminals.push(event[3])
     })
     await isolated.activate(handle)

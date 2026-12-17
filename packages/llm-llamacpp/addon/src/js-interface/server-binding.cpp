@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <future>
 #include <limits>
 #include <map>
@@ -42,18 +43,101 @@ js_value_t* parseJson(js_env_t* env, const std::string& value) {
   return result;
 }
 
+template <typename... Args>
+std::string formatMessage(const char* format, Args... args) {
+  const int size = std::snprintf(nullptr, 0, format, args...);
+  std::string out(size > 0 ? size : 0, '\0');
+  std::snprintf(out.data(), out.size() + 1, format, args...);
+  return out;
+}
+
+// Which legacy guard reported the overflow. The text engine checks in its
+// batch prefill; the multimodal one checks in its single-sequence prefill at
+// parallel 1 and in the batch scheduler's otherwise.
+struct OverflowWording {
+  bool multimodal = false;
+  bool batch = false;
+};
+
 // Fabric reports the overflow detail without naming an addon. The SDK
-// classifies this addon's context overflow by the legacy engine's message, so
-// keep it.
-std::string contextOverflowMessage(std::string_view detail) {
+// classifies this addon's context overflow, and reads its sizes, by the legacy
+// engine's messages, so keep each guard's form.
+std::string
+contextOverflowMessage(std::string_view detail, OverflowWording wording = {}) {
   constexpr std::string_view prefix = "context overflow: ";
   if (detail.starts_with(prefix))
     detail.remove_prefix(prefix.size());
-  return "[TextLlm] context overflow at batch prefill step: " +
-         std::string(detail) + "\n";
+  const std::string text(detail);
+  int cached = 0, cachedPos = 0, tokens = 0, positions = 0, ctx = 0, end = 0;
+  const auto whole = [&] { return end == static_cast<int>(text.size()); };
+  if (std::sscanf(
+          text.c_str(),
+          "cached tokens %d (%d positions) plus prompt tokens %d (%d "
+          "positions) exceed the max context tokens %d%n",
+          &cached,
+          &cachedPos,
+          &tokens,
+          &positions,
+          &ctx,
+          &end) == 5 &&
+      whole()) {
+    if (!wording.multimodal)
+      return formatMessage(
+          "[TextLlm] context overflow at batch prefill step: cached tokens %d "
+          "plus prompt tokens %d exceed the max context tokens %d\n",
+          cached,
+          tokens,
+          ctx);
+    if (!wording.batch)
+      return formatMessage(
+          "[MtmdLlm] context overflow at prefill step: cached %d positions / "
+          "%d KV cells plus %d positions / %d KV cells of prompt exceed the "
+          "max context tokens %d\n",
+          cachedPos,
+          cached,
+          positions,
+          tokens,
+          ctx);
+    return formatMessage(
+        "[MtmdLlm] context overflow at batch prefill step: prompt spans %d "
+        "positions / %d KV cells, max context tokens %d\n",
+        cachedPos + positions,
+        cached + tokens,
+        ctx);
+  }
+  end = 0;
+  if (std::sscanf(
+          text.c_str(),
+          "prompt tokens %d (%d positions), max context tokens %d%n",
+          &tokens,
+          &positions,
+          &ctx,
+          &end) == 3 &&
+      whole()) {
+    if (!wording.multimodal)
+      return formatMessage(
+          "[TextLlm] context overflow at batch prefill step: prompt tokens %d, "
+          "max context tokens %d\n",
+          tokens,
+          ctx);
+    if (!wording.batch)
+      return formatMessage(
+          "[MtmdLlm] context overflow at prefill step (%d tokens, %d "
+          "positions, max %d)\n",
+          tokens,
+          positions,
+          ctx);
+    return formatMessage(
+        "[MtmdLlm] context overflow at batch prefill step: prompt spans %d "
+        "positions / %d KV cells, max context tokens %d\n",
+        positions,
+        tokens,
+        ctx);
+  }
+  return "[TextLlm] context overflow at batch prefill step: " + text + "\n";
 }
 
-void check(int status, const char* error) {
+void check(int status, const char* error, OverflowWording wording = {}) {
   if (status == -2 || status == QVAC_FABRIC_SERVER_GENERATION_PARAMS_INVALID)
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument, error);
@@ -62,7 +146,7 @@ void check(int status, const char* error) {
         qvac_lib_inference_addon_llama::errors::ADDON_ID,
         qvac_lib_inference_addon_llama::errors::toString(
             qvac_lib_inference_addon_llama::errors::ContextOverflow),
-        contextOverflowMessage(error));
+        contextOverflowMessage(error, wording));
   if (status != 0)
     throw std::runtime_error(error);
 }
@@ -153,9 +237,10 @@ class ServerModel final : public model::IModel,
   mutable std::map<JobId, RuntimeStats> stats_;
   std::map<JobId, size_t> weights_;
   unsigned parallel_;
+  OverflowWording overflowWording_;
 
 public:
-  explicit ServerModel(std::string config, unsigned parallel)
+  explicit ServerModel(std::string config, unsigned parallel, bool multimodal)
       : loading_(
             std::async(
                 std::launch::async,
@@ -174,7 +259,7 @@ public:
                     throw std::runtime_error(error);
                   return server;
                 })),
-        parallel_(parallel) {}
+        parallel_(parallel), overflowWording_{multimodal, parallel > 1} {}
 
   unsigned parallel() const { return parallel_; }
   void remember(JobId id, size_t weight) {
@@ -318,7 +403,8 @@ public:
             &stats,
             error,
             sizeof(error)),
-        error);
+        error,
+        overflowWording_);
     if (output.error)
       std::rethrow_exception(output.error);
     RuntimeStats snapshot{
@@ -374,8 +460,13 @@ js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
       throw std::invalid_argument("parallel must be between 1 and 256");
     parallel = static_cast<unsigned>(value);
   }
+  auto projection =
+      js::Object(env, args.get(1, "configuration"))
+          .getOptionalProperty<js::String>(env, "projectionPath");
+  const bool multimodal =
+      projection.has_value() && !projection->as<std::string>(env).empty();
   std::unique_ptr<model::IModel> model = std::make_unique<ServerModel>(
-      stringify(env, args.get(1, "configuration")), parallel);
+      stringify(env, args.get(1, "configuration")), parallel, multimodal);
   auto scheduler = std::make_unique<MultiJobScheduler>(
       dynamic_cast<model::IModelMultiprocessor*>(model.get()),
       parallel,
