@@ -4,6 +4,8 @@ import { InvalidResponseError } from '@/errors/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { isModelLoaded } from '@/runtime/model-registry'
 import { stopLoggingStreamForModel } from '@/api/logging-stream-registry'
+import { closeSessionHandle, createSessionHandleRecord } from '@/utils/session-handle'
+import { endInProcessSession, trackInProcessSession } from '@/runtime/in-process-sessions'
 
 export interface OpenSessionOptions {
   /** Label for runtime logs and diagnostics. */
@@ -31,6 +33,10 @@ export interface InProcessSession {
    * Cancels the session's requests, disposes the vector indexes it opened and
    * releases its model leases. A model no other session or the owner holds is
    * unloaded.
+   *
+   * @throws {SessionInvalidatedError} When the session was already closed
+   *   (`closed`) or the runtime was closed since (`shutdown`). Nothing is sent
+   *   then, so a closed runtime is not started again.
    */
   close(): Promise<SessionCloseReport>
 }
@@ -61,11 +67,15 @@ export async function openSession(options: OpenSessionOptions = {}): Promise<InP
     ...(options.limits && { limits: { ...options.limits } })
   })
   if (response.type !== 'openSession') throw new InvalidResponseError('openSession')
+  const record = createSessionHandleRecord(sessionId, Promise.resolve())
+  trackInProcessSession(record)
   return {
     sessionId,
     async close() {
-      const closed = await send({ type: 'closeSession', sessionId })
-      if (closed.type !== 'closeSession') throw new InvalidResponseError('closeSession')
+      const closed = await closeSessionHandle(record, {
+        send: (request) => send(request),
+        end: endInProcessSession
+      })
       // A released model another holder keeps stays loaded and keeps its log stream.
       for (const modelId of closed.releasedModels ?? []) {
         if (!isModelLoaded(modelId)) stopLoggingStreamForModel(modelId)

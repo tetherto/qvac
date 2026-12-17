@@ -211,18 +211,37 @@ await completion({ modelId, history, rpcOptions }).text
 await session.close()
 ```
 
-`loadModel` takes a lease for the session. `unloadModel` with the same `rpcOptions` releases only that lease, and `cancel` with them reaches only the session's requests. `close()` cancels the session's requests, disposes the vector indexes it opened and releases its leases; a model no other holder keeps is unloaded. The grant and limits apply as they do to a session in another process. Every call takes `rpcOptions` in the same place as in `@qvac/sdk`, so code that opens a session and passes its id on each call runs against either package.
+`loadModel` takes a lease for the session. `unloadModel` with the same `rpcOptions` releases only that lease, and `cancel` with them reaches only the session's requests. `close()` cancels the session's requests, disposes the vector indexes it opened and releases its leases; a model no other holder keeps is unloaded. A second `close()`, or a `close()` after the engine's `close()`, throws `SessionInvalidatedError` and sends nothing. The grant and limits bind only the calls that pass the session's id: a call without `rpcOptions.sessionId` runs as the owner. A session in this process is therefore not a sandbox for code in the same process; run untrusted code in another process and give it a session with `mintSessionToken`. Every call takes `rpcOptions` in the same place as in `@qvac/sdk`, so code that opens a session and passes its id on each call runs against either package.
 
-A call's `deadline` can shorten the runtime configuration's deadline for the same field and never lengthens it. The configuration's `deadlines.capabilities.default` entry applies to every capability that has no entry of its own, including image, video and world generation, so give long-running capabilities their own entry. `idleMs` restarts on each response, and `worldCreateScene` sends none until the scene is encoded.
+A call's `deadline` can shorten the runtime configuration's deadline for the same field and never lengthens it. The configuration's `deadlines.capabilities.default` entry applies to every capability that has no entry of its own, including image, video and world generation, so give long-running capabilities their own entry. An entry for one capability replaces `default` field by field, and `null` removes a default for that capability. A `world-simulation` entry that sets only `runMs` still gets the default `idleMs`, and `worldCreateScene` sends no response until the scene is encoded, so set `"idleMs": null` in that entry:
+
+```json
+{
+  "deadlines": {
+    "capabilities": {
+      "default": { "queueMs": 120000, "idleMs": 60000 },
+      "world-simulation": { "runMs": 1800000, "idleMs": null }
+    }
+  }
+}
+```
+
+`idleMs` restarts on each response.
 
 A cancel, a session close or an expired deadline stops the native work on most operations. On these it stops only the delivery of results; the native work runs to completion and holds the model until it ends, so the next request on the model waits for it:
 
-| Operation          | Native work after a cancel or deadline |
-| ------------------ | -------------------------------------- |
-| `upscale`          | runs to completion                     |
-| `worldCreateScene` | runs to completion                     |
-| `ocr`              | runs to completion                     |
-| `classify`         | runs to completion                     |
+| Operation                                    | Native work after a cancel or deadline |
+| -------------------------------------------- | -------------------------------------- |
+| `translate`                                  | runs to completion                     |
+| `upscale`                                    | runs to completion                     |
+| `worldCreateScene`                           | runs to completion                     |
+| `ocr`                                        | runs to completion                     |
+| `classify`                                   | runs to completion                     |
+| `embed`, `embedBatch` (image embedding only) | runs to completion                     |
+| `estimateDisparity`                          | runs to completion                     |
+| `estimateObjectPose`                         | runs to completion                     |
+| `vlaHparams`                                 | runs to completion                     |
+| `vlaSetEmbodiment`                           | runs to completion                     |
 
 ## Sessions in another process
 

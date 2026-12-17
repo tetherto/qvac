@@ -48,8 +48,11 @@ import {
   DeadlineExceededError,
   InferenceCancelledError,
   OwnerOnlyError,
-  SessionNotOpenError
+  SessionNotOpenError,
+  SessionInvalidatedError
 } from '@/errors'
+import { ERROR_CODES } from '@/schemas/errors'
+import { isInitialized } from '@/runtime/lifecycle'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-test-${os.pid()}`)
 
@@ -257,6 +260,43 @@ test('an in-process call naming a closed session is refused', async (t) => {
       heartbeat({ sessionId: session.sessionId }),
       SessionNotOpenError as unknown as new () => Error
     )
+  } finally {
+    await teardown()
+  }
+})
+
+test('a second close() throws SessionInvalidatedError (closed)', async (t) => {
+  setup()
+  try {
+    const session = await openSession()
+    await session.close()
+    try {
+      await session.close()
+      t.fail('the second close resolved')
+    } catch (error) {
+      t.ok(error instanceof SessionInvalidatedError)
+      t.is((error as SessionInvalidatedError).reason, 'closed')
+      t.is((error as SessionInvalidatedError).code, ERROR_CODES.SESSION_ENDED)
+    }
+  } finally {
+    await teardown()
+  }
+})
+
+test("close() after the engine's close() throws SessionInvalidatedError (shutdown) without starting the runtime", async (t) => {
+  setup()
+  try {
+    const session = await openSession()
+    await close()
+    t.absent(isInitialized(), 'the engine is closed')
+    try {
+      await session.close()
+      t.fail('the close resolved')
+    } catch (error) {
+      t.ok(error instanceof SessionInvalidatedError)
+      t.is((error as SessionInvalidatedError).reason, 'shutdown')
+    }
+    t.absent(isInitialized(), 'the close did not start the runtime again')
   } finally {
     await teardown()
   }

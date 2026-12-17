@@ -249,6 +249,8 @@ export {
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
   SessionLimitExceededError,
+  SessionInvalidatedError,
+  type SessionEndReason,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
@@ -268,6 +270,16 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
+export {
+  createSessionHandleRecord,
+  endSessionHandle,
+  isSessionHandleEnded,
+  closeSessionHandle,
+  type SessionHandleRecord,
+  type CloseSessionHandleOptions
+} from '@/utils/session-handle'
 
 // The caller's side of the runtime endpoint, for hosts that open the socket
 // themselves.

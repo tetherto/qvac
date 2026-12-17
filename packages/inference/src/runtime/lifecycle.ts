@@ -13,6 +13,7 @@ import {
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
+import { endAllInProcessSessions } from '@/runtime/in-process-sessions'
 import { startReadiness, stopReadiness } from '@/runtime/readiness'
 import { closeSessionEndpoint } from '@/runtime/session-endpoint'
 import { clearSessionTokens } from '@/runtime/session-tokens'
@@ -96,6 +97,7 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
+    endAllInProcessSessions()
     clearRegistries()
     const unloaded = unloadAllModels({ keepFailed: keepFailedModels })
     await Promise.allSettled([
