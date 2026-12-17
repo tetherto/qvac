@@ -687,7 +687,10 @@ function startStreaming(handle, config) {
     stepQueued: false,
     finalQueued: false,
     terminal: null,
-    pending: [],
+    // The backlog: a ring of up to `cap` samples, grown as audio arrives, so
+    // appending and dropping the oldest audio never copy what stays queued.
+    ring: new Float32Array(0),
+    ringStart: 0,
     pendingSamples: 0,
     droppedSamples: 0,
     totalSamples: 0,
@@ -771,16 +774,46 @@ function streamTask(handle, job, task) {
   })
 }
 
+// The first `count` queued samples, in order, in storage of their own.
+function readRing(job, count) {
+  const out = new Float32Array(count)
+  const { ring, ringStart } = job
+  const head = Math.min(count, ring.length - ringStart)
+  out.set(ring.subarray(ringStart, ringStart + head), 0)
+  if (head < count) out.set(ring.subarray(0, count - head), head)
+  return out
+}
+
+// Queues `samples` (at most `cap` of them), dropping the oldest queued audio
+// past the cap, as StreamingProcessor::appendAudio does.
+function pushRing(job, samples) {
+  const needed = job.pendingSamples + samples.length
+  if (needed > job.ring.length && job.ring.length < job.cap) {
+    const size = Math.min(job.cap, Math.max(needed, job.ring.length * 2))
+    const grown = new Float32Array(size)
+    grown.set(readRing(job, job.pendingSamples))
+    job.ring = grown
+    job.ringStart = 0
+  }
+  const excess = needed - job.cap
+  if (excess > 0) {
+    job.ringStart = (job.ringStart + excess) % job.ring.length
+    job.pendingSamples -= excess
+    job.droppedSamples += excess
+  }
+  const { ring } = job
+  const write = (job.ringStart + job.pendingSamples) % ring.length
+  const head = Math.min(samples.length, ring.length - write)
+  ring.set(samples.subarray(0, head), write)
+  if (head < samples.length) ring.set(samples.subarray(head), 0)
+  job.pendingSamples += samples.length
+}
+
 // Hands the audio appended since the last step to the engine.
 async function stepStream(handle, job, end) {
-  const samples = new Float32Array(job.pendingSamples)
-  let offset = 0
-  for (const chunk of job.pending) {
-    samples.set(chunk, offset)
-    offset += chunk.length
-  }
+  const samples = readRing(job, job.pendingSamples)
   const dropped = job.droppedSamples
-  job.pending = []
+  job.ringStart = 0
   job.pendingSamples = 0
   job.droppedSamples = 0
   const bytes = new Uint8Array(samples.buffer)
@@ -821,22 +854,11 @@ function appendStreamingAudio(handle, data) {
   const { samples, count } = decodeSamples(data.input, data.audio_format || 's16le', job?.cap ?? 0)
   if (count === 0) return false
   if (!job) throw new Error('No active streaming session for this instance')
-  // Drops the oldest audio past the cap, as StreamingProcessor::appendAudio
-  // does, and counts it so the engine keeps it on the session clock. What is
-  // kept is copied, so the cap bounds the memory held as well.
+  // Audio past the cap is dropped oldest first and counted, so the engine
+  // keeps it on the session clock. The ring bounds the memory held as well.
   job.totalSamples += count
   job.droppedSamples += count - samples.length
-  job.pending.push(samples)
-  job.pendingSamples += samples.length
-  while (job.pendingSamples > job.cap) {
-    const excess = job.pendingSamples - job.cap
-    const oldest = job.pending[0]
-    const dropped = Math.min(excess, oldest.length)
-    if (dropped === oldest.length) job.pending.shift()
-    else job.pending[0] = oldest.slice(dropped)
-    job.pendingSamples -= dropped
-    job.droppedSamples += dropped
-  }
+  pushRing(job, samples)
   if (!job.stepQueued) {
     job.stepQueued = true
     streamTask(handle, job, async () => {

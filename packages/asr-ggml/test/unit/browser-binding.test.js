@@ -1350,6 +1350,38 @@ test('runStreaming delivers partials, then ends with its stats', async (t) => {
   t.is(response.stats.totalSamples, engines[0].steps.at(-1).samples, 'from the final step')
 })
 
+test('a cancel during a step fails runStreaming with Job cancelled while its source keeps yielding', async (t) => {
+  const { model, engines } = streamingModel(t)
+  await model.load()
+  const [engine] = engines
+  streamingEngine(engine)
+  let release
+  engine.hold = new Promise((resolve) => {
+    release = resolve
+  })
+  async function* endless() {
+    for (let i = 0; ; i++) {
+      yield new Float32Array([i / 1000])
+      await wait(1)
+    }
+  }
+  const response = await model.runStreaming(endless())
+  const settled = response.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  const cancelled = model.cancel()
+  await wait(10)
+  release()
+  engine.hold = null
+  await cancelled
+  t.is(await settled, 'Job cancelled', 'an append that fails during the cancel does not replace it')
+  const next = await model.runStreaming(source([[0.1]]))
+  await next.await()
+  t.pass('the next session runs')
+})
+
 test('a failing source fails runStreaming, closes the session, and the next one runs', async (t) => {
   const { model, engines } = streamingModel(t)
   await model.load()
@@ -1487,27 +1519,68 @@ test('a final step that fails before the engine runs it closes the engine sessio
   }
 })
 
-test('the backlog cap bounds the memory held, not just the sample count', async (t) => {
+// The queued samples in order, read the way the binding reads its ring.
+function queued(job) {
+  const { ring, ringStart, pendingSamples } = job
+  return Array.from({ length: pendingSamples }, (_, i) => ring[(ringStart + i) % ring.length])
+}
+
+test('the backlog keeps the newest audio in one buffer no larger than the cap', async (t) => {
   const { handle } = await streamingHandle(t)
   binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.0005 })
-  binding.appendStreamingAudio(handle, audio(new Float32Array(262144)))
-  t.alike(
-    handle.job.pending.map((chunk) => chunk.buffer.byteLength),
-    [32],
-    'one oversized chunk keeps 8 samples in 32 bytes'
-  )
+  const ramp = Float32Array.from({ length: 262144 }, (_, i) => i)
+  binding.appendStreamingAudio(handle, audio(ramp))
+  const ring = handle.job.ring
+  t.is(ring.buffer.byteLength, 32, 'one oversized chunk keeps 8 samples in 32 bytes')
+  t.alike(queued(handle.job), Array.from(ramp.subarray(-8)), 'the newest 8 samples, in order')
+
   binding.appendStreamingAudio(handle, audio([1, 2, 3]))
-  const pending = handle.job.pending
   t.alike(
-    pending.map((chunk) => [chunk.length, chunk.buffer.byteLength]),
-    [
-      [5, 20],
-      [3, 12]
-    ],
-    'a partly dropped chunk keeps a copy of its tail'
+    queued(handle.job),
+    [...Array.from(ramp.subarray(-5)), 1, 2, 3],
+    'the oldest dropped first'
   )
   t.is(handle.job.droppedSamples, 262144 + 3 - 8)
+
+  for (let i = 0; i < 1000; i++) binding.appendStreamingAudio(handle, audio([i]))
+  t.is(handle.job.ring, ring, 'small appends past the cap reuse the same buffer')
+  t.is(ring.buffer.byteLength, 32, 'and never hold more than the cap')
+  t.alike(queued(handle.job), [992, 993, 994, 995, 996, 997, 998, 999])
   await binding.cancel(handle)
+})
+
+test('the backlog grows with the audio up to the cap, keeping its order', async (t) => {
+  const { handle } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.001 })
+  const sent = []
+  for (let i = 0; i < 40; i++) {
+    const chunk = [i * 3, i * 3 + 1, i * 3 + 2]
+    sent.push(...chunk)
+    binding.appendStreamingAudio(handle, audio(chunk))
+    t.ok(handle.job.ring.length <= 16, 'never past the cap')
+    t.alike(queued(handle.job), sent.slice(-16))
+  }
+  await binding.cancel(handle)
+})
+
+test('an engine that dies after the final step reported JobEnded fails the session', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  const ccall = engine.ccall
+  engine.ccall = (name, ...args) => {
+    if (name !== 'qvac_web_stream_step' || args[2][3] !== 1) return ccall(name, ...args)
+    // The engine emits the session's JobEnded, then traps tearing it down.
+    return ccall(name, ...args).then(() => {
+      throw new WebAssembly.RuntimeError('unreachable')
+    })
+  }
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1, 0.2]))
+  binding.endStreaming(handle)
+  await handle.job.done
+  const terminals = events.filter(([event]) => event !== 'Output')
+  t.is(terminals.length, 1, 'one terminal event')
+  t.is(terminals[0][0], 'Error', 'not JobEnded')
+  t.ok(/engine terminated/.test(terminals[0][2]), terminals[0][2])
 })
 
 // Makes the next call named `name` trap, as a dead WebAssembly engine does.

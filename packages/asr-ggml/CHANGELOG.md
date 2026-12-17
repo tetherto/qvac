@@ -27,12 +27,19 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - The browser build runs Whisper with voice activity detection (VAD) on whole
   recordings. The VAD model is read from the origin private file system next to
   the Whisper model.
+- The browser build supports live Whisper transcription with `runStreaming()`,
+  with the same VAD segmentation, events and runtime stats as natively. Audio
+  waits in JavaScript while the engine transcribes, capped at
+  `max_speech_duration_s` like the native backlog.
 
 ### Fixed
 
 - A `reload()` that changes only the Whisper VAD model now makes the next run
   use the new VAD model. Before, Whisper kept the VAD model it had first opened
   until a context key changed.
+- A Whisper `runStreaming()` cancelled while its audio source keeps yielding
+  now fails with `Job cancelled`. Before, an append made during the cancel
+  could fail the response with "No active streaming session" instead.
 
 ## [0.19.0] - 2026-12-17
 
