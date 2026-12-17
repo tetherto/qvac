@@ -2033,6 +2033,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 | `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, or another level with `reasoning_budget: false`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
+| `logprobs`, `top_logprobs` | `topLogprobs` | `logprobs: true` returns `choices[].logprobs.content`: each content token with its `logprob`, `bytes` and `top_logprobs` (0 to 20) alternatives, on the blocking response or on each streamed chunk. Computed from the raw logits, before temperature or any other sampler. Reasoning, tool-call and end-of-turn tokens are left out. `top_logprobs` without `logprobs: true` returns `400 invalid_logprobs`. |
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
 
@@ -2109,7 +2110,15 @@ The QVAC plugins for OpenCode and OpenClaw have the host send its session id as 
 
 #### Unsupported parameters
 
-The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logprobs`, `top_logprobs`, `logit_bias`.
+Known limits of `logprobs`:
+
+- A model loaded for speculative decoding or with backend sampling cannot score tokens; a request for `logprobs` on it returns `400 invalid_logprobs` with the reason.
+- Content promoted from a thinking block the model never closed carries no scores.
+- Scores of tool-call tokens may land on adjacent content.
+- `bytes` comes from the token text, so a token holding part of a multi-byte character reports the bytes of the replacement character.
+- On `/v1/completions`, `text_offset` can drift where the server trims text from the reply.
+
+The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logit_bias`.
 
 `stream_options.include_usage` is supported — see [Response: `finish_reason` and token usage](#response-finish_reason-and-token-usage).
 
@@ -2275,7 +2284,7 @@ curl http://localhost:11435/v1/completions \
 **Chat-template caveat.** The prompt is wrapped as a single `{ role: 'user' }` chat turn before being fed to the SDK, so the model's chat template (system prompt, role tags) still runs on every call. Legacy clients that expect raw text-completion semantics (no system prompt, no role formatting around the prompt) will see template-shaped output. Use `/v1/chat/completions` directly if you need explicit control over message structure.
 </Callout>
 
-The same generation parameters as `/v1/chat/completions` are accepted, `stop` included. Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
+The same generation parameters as `/v1/chat/completions` are accepted, `stop` included, except that `logprobs` takes OpenAI's legacy form: `logprobs: n` (0 to 5) returns `choices[].logprobs` with `tokens`, `token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled one) and `text_offset` (offsets into the completion text). Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
 
 `choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`. Token usage uses the same SDK-stats accounting; for multi-prompt requests, `usage` aggregates `completion_tokens` across every prompt.
 
@@ -2438,7 +2447,7 @@ Transcription, translation, and text-to-speech endpoints. Transcription and tran
 
 #### `POST /v1/audio/transcriptions`
 
-Transcribe audio using Whisper or Parakeet models. Uses `multipart/form-data`. Returns text in the source language.
+Transcribe audio using Whisper, Parakeet or MOSS models. Uses `multipart/form-data`. Returns text in the source language.
 
 **JSON response (default):**
 
@@ -2460,6 +2469,15 @@ curl http://localhost:11435/v1/audio/transcriptions \
   -F "response_format=text"
 ```
 
+**Subtitles** (Whisper or MOSS):
+
+```bash
+curl http://localhost:11435/v1/audio/transcriptions \
+  -F "file=@audio.wav" \
+  -F "model=whisper" \
+  -F "response_format=srt"
+```
+
 **With prompt** (Whisper uses it as `initialPrompt`):
 
 ```bash
@@ -2475,10 +2493,18 @@ curl http://localhost:11435/v1/audio/transcriptions \
 | --- | --- | --- |
 | `file` | Audio file to transcribe. | Yes |
 | `model` | Model alias (must be in config). | Yes |
-| `response_format` | `json` (default) or `text`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional prompt forwarded to the model. | No |
+| `hotwords` | MOSS only. JSON array of up to 64 nonempty terms, each at most 64 UTF-8 bytes. Omit it when you send `prompt`, even as an empty array. | No |
+| `max_new_tokens` | MOSS only. Decoding limit; `0` uses the model default. | No |
 
-Unsupported `response_format` values (`srt`, `vtt`, `verbose_json`) return a `400` error.
+`json` and `text` work with Whisper, Parakeet and MOSS. `srt` and `vtt` need segment timestamps, so they work with Whisper and MOSS; Parakeet returns `400 unsupported_response_format` for them. Parakeet supports `verbose_json`, including speaker diarization. Any other `response_format` value returns `400 invalid_response_format`.
+
+`verbose_json` returns `text`, `duration` and `segments`, each segment with its `id`, `start`, `end` and `text`:
+
+- `duration` is the end of the latest segment or speaker turn, not the length of the submitted audio.
+- MOSS segments include `speaker` and `speaker_id` when available. Parakeet diarization adds `speaker_segments`, with a zero-based `speaker_id` and start and end times in seconds; overlapping turns are kept.
+- For MOSS, and for Parakeet with speaker attribution, the top-level `text` puts one space between segments, and none where a segment already starts with a space or either side is Chinese, Japanese, Thai or full-width text. Each segment's own `text` is returned as the engine sent it. Whisper's top-level `text` joins its segments as they are.
 
 <Callout type="info">
 `language` and `temperature` are accepted but currently only configurable at model load time (via `serve.models` config), not per-request. A warning is logged when these are sent. `temperature` is parsed as a **number** per the OpenAI spec (e.g. `temperature=0.0`); the same applies to `/v1/audio/translations`.
@@ -2503,8 +2529,10 @@ Response: `{ "text": "..." }` for `json`; raw UTF-8 body for `text`.
 | --- | --- | --- |
 | `file` | Audio file to translate. | Yes |
 | `model` | Alias whose endpoint category is `audio-translation` (see below). | Yes |
-| `response_format` | `json` (default) or `text`. `srt`, `vtt`, `verbose_json` return `400`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional Whisper initial-prompt. | No |
+
+`srt`, `vtt` and `verbose_json` use Whisper's segment timestamps. In `verbose_json`, `duration` is the end of the last transcribed segment, not the length of the submitted audio.
 
 The `language` field is **not supported** — output is always English. Use `/v1/audio/transcriptions` if you need non-English text.
 

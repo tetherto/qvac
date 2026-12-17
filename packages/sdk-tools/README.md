@@ -2,7 +2,7 @@
 
 Command-line tools for building with the QVAC SDK: the OpenAI-compatible HTTP server, the worker bundler, and the `doctor`, `configure` and `verify` checks.
 
-This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. Users run it through **`@qvac/cli`** as **`qvac sdk <command>`**. It also installs the **`qvac-sdk`** command, which runs the same commands directly, for CI or `npx`. Earlier `@qvac/cli` releases ran them at the top level as `qvac <command>`, which still works, deprecated; older instructions may also refer to the deprecated **`qvac-cli`** package name.
+This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. Users run it through **`@qvac/cli`** as **`qvac sdk <command>`**. It also installs the **`qvac-sdk`** command, which runs the same commands directly, for CI or `npx`. `@qvac/cli` 0.23 and earlier also ran them at the top level as `qvac <command>`, which later releases reject; older instructions may also refer to the deprecated **`qvac-cli`** package name.
 
 ## Table of Contents
 

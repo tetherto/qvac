@@ -1,5 +1,6 @@
 import type { ToolCall } from '@qvac/sdk'
 import type { OpenAiFinishReason } from '@/serve/extensions/openai/adapters/completion-result'
+import type { ChatLogprobs } from '@/serve/extensions/openai/adapters/logprobs'
 import {
   sdkToolCallsToOpenai,
   type OpenAIToolCall,
@@ -19,6 +20,8 @@ interface ChatCompletionResponseParams {
   cachedTokens?: number
   cacheTokens?: number
   finishReason: OpenAiFinishReason
+  /** Set when the request asked for logprobs. */
+  logprobs?: ChatLogprobs
 }
 
 interface ChatCompletionMessage {
@@ -36,6 +39,7 @@ interface ChatCompletionResponse {
   choices: Array<{
     index: number
     message: ChatCompletionMessage
+    logprobs?: ChatLogprobs
     finish_reason: OpenAiFinishReason
   }>
   usage: ChatCompletionUsage
@@ -55,6 +59,7 @@ interface ChatCompletionChunkParams {
   delta: ChatCompletionDelta
   finishReason: OpenAiFinishReason | null
   usage?: ChatCompletionUsage
+  logprobs?: ChatLogprobs
 }
 
 export interface ChatCompletionUsage {
@@ -100,6 +105,7 @@ interface ChatCompletionChunk {
   choices: Array<{
     index: number
     delta: ChatCompletionDelta
+    logprobs?: ChatLogprobs
     finish_reason: OpenAiFinishReason | null
   }>
   usage?: ChatCompletionUsage
@@ -127,7 +133,14 @@ export function chatCompletionResponse(
     object: 'chat.completion',
     created: params.created,
     model: params.model,
-    choices: [{ index: 0, message, finish_reason: params.finishReason }],
+    choices: [
+      {
+        index: 0,
+        message,
+        ...(params.logprobs !== undefined ? { logprobs: params.logprobs } : {}),
+        finish_reason: params.finishReason
+      }
+    ],
     usage: buildUsage({
       completionTokens: params.completionTokens,
       ...(params.promptTokens !== undefined ? { promptTokens: params.promptTokens } : {}),
@@ -143,7 +156,14 @@ export function chatCompletionChunk(params: ChatCompletionChunkParams): ChatComp
     object: 'chat.completion.chunk',
     created: params.created,
     model: params.model,
-    choices: [{ index: 0, delta: params.delta, finish_reason: params.finishReason }],
+    choices: [
+      {
+        index: 0,
+        delta: params.delta,
+        ...(params.logprobs !== undefined ? { logprobs: params.logprobs } : {}),
+        finish_reason: params.finishReason
+      }
+    ],
     ...(params.usage !== undefined ? { usage: params.usage } : {})
   }
 }

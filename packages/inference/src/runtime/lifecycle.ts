@@ -13,6 +13,7 @@ import {
 import { clearAllAddonLoggers, getEngineLogger, LOG_ID, ALL_LOG_ID } from '@/logging/index'
 import { clearPlugins } from '@/plugins/index'
 import { clearSessions } from '@/runtime/session-registry'
+import { endAllInProcessSessions } from '@/runtime/in-process-sessions'
 import { startReadiness, stopReadiness } from '@/runtime/readiness'
 import { closeSessionEndpoint } from '@/runtime/session-endpoint'
 import { clearSessionTokens } from '@/runtime/session-tokens'
@@ -86,6 +87,9 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
   if (cleanupPromise) return cleanupPromise
   if (cleanupRan) return
   cleanupPromise = (async () => {
+    // Before the first await: a handle's close() made once shutdown has begun
+    // is refused, instead of starting a runtime to close a session it never had.
+    endAllInProcessSessions()
     setRegistryShuttingDown(true)
     destroyResourceCollector()
     // Callers in other processes lose their connection before their sessions
