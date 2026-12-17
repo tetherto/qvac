@@ -59,12 +59,26 @@ class WorkerRpc(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    private class Handshake {
+        val consumed = CompletableDeferred<Unit>()
+
+        @Volatile
+        var requestId: ULong? = null
+    }
+
     @Volatile
-    private var handshake: Deferred<Unit>? = null
+    private var handshake: Handshake? = null
 
     // The owner closes the transport after [close], so the session leaves it open.
     private val rpc = Rpc(
-        transport = Transport(frames(data), send) {},
+        transport = Transport(frames(data), { frame ->
+            // bare-rpc assigns the ID. A reply can arrive before send returns.
+            handshake?.let { active ->
+                val request = Messages.decode(frame).message
+                if (request is Message.Request) active.requestId = request.id
+            }
+            send(frame)
+        }) {},
         scope = scope,
         maxFrameSize = maxFrameBytes.toInt(),
         // The library takes an Int; four of the largest frames would overflow it.
@@ -86,13 +100,13 @@ class WorkerRpc(
 
     // The endpoint exchanges one request and one reply at a time until admission.
     internal suspend fun handshakeCall(payload: JsonObject): JsonObject {
-        val consumed = CompletableDeferred<Unit>()
-        handshake = consumed
+        val active = Handshake()
+        handshake = active
         try {
             return call(payload)
         } finally {
             handshake = null
-            consumed.complete(Unit)
+            active.consumed.complete(Unit)
         }
     }
 
@@ -159,21 +173,26 @@ class WorkerRpc(
             while (true) {
                 val length = frames.frameLength() ?: break
                 val frameBytes = FRAME_PREFIX_BYTES + length
-                if (frameBytes > maxFrameBytes) {
+                val frame = if (frameBytes > maxFrameBytes) {
                     val head = frames.take(FRAME_PREFIX_BYTES + MAX_HEADER_BYTES) ?: break
-                    emit(rejectOversized(head, frameBytes))
                     dropping = frames.drop(length - MAX_HEADER_BYTES)
-                    if (dropping > 0) break
-                    continue
+                    rejectOversized(head, frameBytes)
+                } else {
+                    frames.take(frameBytes) ?: break
                 }
-                val frame = frames.take(frameBytes) ?: break
-                handshakeReply = handshake
+                handshake?.let { active ->
+                    val header = State(frame).apply { start = FRAME_PREFIX_BYTES.toInt() }
+                    if (uint.decode(header) == MESSAGE_RESPONSE && uint.decode(header) == active.requestId) {
+                        handshakeReply = active.consumed
+                    }
+                }
                 emit(frame)
+                if (dropping > 0) break
             }
         }
         // A refusal comes with EOF. bare-rpc can still be finishing the write
-        // when it receives the reply, and EOF would fail that write. Wait only
-        // for a handshake that received a complete frame.
+        // when it receives the reply, and EOF would fail that write. An
+        // unrelated frame cannot complete the handshake, so never wait for it.
         handshakeReply?.await()
     }
 

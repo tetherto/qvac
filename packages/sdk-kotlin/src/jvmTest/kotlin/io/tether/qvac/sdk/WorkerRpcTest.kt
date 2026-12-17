@@ -47,6 +47,30 @@ import kotlin.test.assertTrue
 
 class WorkerRpcTest {
     @Test
+    fun aReplyForAnotherRequestDoesNotDelayHandshakeEof(): Unit = runBlocking {
+        val request = CompletableDeferred<Message.Request>()
+        val rpc = WorkerRpc(
+            data = flow {
+                val wrongId = request.await().id + 1uL
+                emit(Messages.encode(Message.Response(wrongId, 0u, "{}".encodeToByteArray(), null)))
+            },
+            send = { bytes ->
+                val message = Messages.decode(bytes).message
+                if (message is Message.Request) request.complete(message)
+            },
+        )
+        try {
+            withTimeout(5_000) {
+                assertFailsWith<ConnectionClosedException> {
+                    rpc.handshakeCall(buildJsonObject { put("type", ENDPOINT_HELLO) })
+                }
+            }
+        } finally {
+            rpc.close()
+        }
+    }
+
+    @Test
     fun aHandshakeRefusalSurvivesEofBeforeTheWriteResumes(): Unit = runBlocking {
         val request = CompletableDeferred<Message.Request>()
         val eof = CompletableDeferred<Unit>()
