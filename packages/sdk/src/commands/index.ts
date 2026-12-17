@@ -3,12 +3,19 @@ export type { BundleSdkOptions, BundleSdkResult } from '@/commands/bundle/index'
 export { findBuiltinPlugins, listBuiltinPlugins } from '@/commands/bundle/catalog'
 export type { BuiltinPluginCapability, BuiltinPluginInfo } from '@/commands/bundle/catalog'
 export { CONFIG_CANDIDATES } from '@/client/config-loader/resolve-config.node'
+export { selectBackends } from '@/commands/native/backends'
+export type {
+  BackendSelection,
+  SelectBackendsOptions,
+  SelectBackendsResult
+} from '@/commands/native/backends'
 export { checkWorkerAddons } from '@/commands/native/workers'
 export type { CheckWorkerAddonsOptions, CheckWorkerAddonsResult } from '@/commands/native/workers'
 export type { LinkedPackage, NativeConflict, WorkerBundle } from '@/commands/native/packages'
 export { WorkerPackagesNotFoundError } from '@/commands/native/packages'
 export { checkNativeArtifact } from '@/commands/native/artifact'
 export type {
+  ArtifactFile,
   CheckNativeArtifactOptions,
   CheckNativeArtifactResult,
   NativeArtifactIssue,
@@ -34,6 +41,7 @@ export type {
   PlatformRuntime
 } from '@/commands/verify/index'
 export {
+  BackendSelectionRejectedError,
   HostPrebuildsInstallFailedError,
   HostPrebuildsInstallRefusedError,
   HostPrebuildsMissingError,

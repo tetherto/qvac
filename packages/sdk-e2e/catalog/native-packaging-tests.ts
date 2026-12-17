@@ -31,7 +31,19 @@ export const nativePackagingCapabilityLookup: TestDefinition = {
   metadata: { ...metadata, estimatedDurationMs: 5_000 }
 }
 
+export const nativePackagingBackendRejected: TestDefinition = {
+  testId: 'native-packaging-backend-rejected',
+  params: { backends: ['not-a-backend'] },
+  expectation: {
+    validation: 'throws-error',
+    errorContains: 'The backend selection cannot be applied'
+  },
+  suites: ['imperative', 'packaging'],
+  metadata: { ...metadata, estimatedDurationMs: 15_000 }
+}
+
 export const nativePackagingTests = [
   nativePackagingSecondWorker,
-  nativePackagingCapabilityLookup
+  nativePackagingCapabilityLookup,
+  nativePackagingBackendRejected
 ] as const

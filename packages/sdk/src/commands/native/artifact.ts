@@ -1,6 +1,11 @@
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import {
+  declaredBackendFiles,
+  planBackendSelection,
+  type BackendSelection
+} from '@/commands/native/backends'
+import {
   collectLinkedPackages,
   findNativeConflicts,
   isAddonLibrary,
@@ -87,7 +92,15 @@ async function listFolderFiles(root: string, dir = root): Promise<ArtifactFile[]
   return files
 }
 
-export type NativeArtifactIssueCode = 'missing-native-library' | 'native-conflict'
+/** A shared library or Bare addon, or the binary of an Apple framework. */
+const NATIVE_FILE = /\.(?:so|dll|dylib|bare)(?:\.\d+)*$|(?:^|\/)([^/]+)\.framework\/\1$/
+
+export type NativeArtifactIssueCode =
+  | 'missing-native-library'
+  | 'missing-backend'
+  | 'unexpected-backend'
+  | 'native-conflict'
+  | 'artifact-too-large'
 
 export interface NativeArtifactIssue {
   code: NativeArtifactIssueCode
@@ -103,15 +116,29 @@ export interface CheckNativeArtifactOptions {
   bundles: WorkerBundle[]
   /** The hosts the artifact runs on. */
   hosts: string[]
+  /** The backends the app keeps. A host it leaves out must hold every backend its packages declare. */
+  backends?: BackendSelection | undefined
+  /** The largest size the artifact may have: the archive's size, or the folder's total. */
+  maxBytes?: number | undefined
 }
 
 export interface CheckNativeArtifactResult {
+  /** The archive's size, or the total of the folder's files. */
+  artifactBytes: number
+  /** The unpacked size of the native libraries in the artifact. */
+  nativeBytes: number
+  /** The native libraries in the artifact, largest first. */
+  nativeFiles: ArtifactFile[]
+  /** Per host, the declared backends whose files are all in the artifact, and those with a file missing. */
+  backends: Record<string, { present: string[]; missing: string[] }>
   issues: NativeArtifactIssue[]
 }
 
 /**
- * Checks a built application for the native libraries its workers link and
- * for libraries that differ between its workers.
+ * Checks a built application for the native libraries its workers link, the
+ * backends it is meant to hold and its size. Throws
+ * `BackendSelectionRejectedError` when `backends` cannot be applied to the
+ * packages the workers link.
  */
 export async function checkNativeArtifact(
   options: CheckNativeArtifactOptions
@@ -122,14 +149,20 @@ export async function checkNativeArtifact(
   const files = stat.isDirectory()
     ? await listFolderFiles(artifactPath)
     : await listArchiveFiles(artifactPath)
+  const artifactBytes = stat.isDirectory()
+    ? files.reduce((total, file) => total + file.bytes, 0)
+    : stat.size
 
   const packages = await collectLinkedPackages(projectRoot, options.bundles, hosts)
+  const selection = options.backends ?? {}
+  const plan = await planBackendSelection(packages, selection)
   const issues: NativeArtifactIssue[] = []
 
   for (const conflict of await findNativeConflicts(packages, hosts)) {
     issues.push({ code: 'native-conflict', host: conflict.host, message: conflict.message })
   }
 
+  const backends: CheckNativeArtifactResult['backends'] = {}
   for (const host of hosts) {
     for (const pkg of packages) {
       if (!pkg.hosts.includes(host)) continue
@@ -144,10 +177,16 @@ export async function checkNativeArtifact(
     // The addon cannot load without the companion libraries it links against.
     // On iOS a linker turns each into a framework under another name, so they
     // are matched only where they keep their file name.
+    // Backend files are checked against the selection below.
     if (!host.startsWith('ios-')) {
+      const backendFiles = declaredBackendFiles(packages, host)
       for (const pkg of packages) {
         if (!pkg.hosts.includes(host)) continue
         for (const companion of await listCompanionLibraries(pkg, host)) {
+          const isBackend = backendFiles.some(
+            (entry) => entry.pkg === pkg && entry.file === companion
+          )
+          if (isBackend) continue
           if (files.some((file) => isLinkedFile(file.path, pkg, companion, host))) continue
           issues.push({
             code: 'missing-native-library',
@@ -157,7 +196,52 @@ export async function checkNativeArtifact(
         }
       }
     }
+
+    const present = new Set<string>()
+    const missing = new Set<string>()
+    for (const entry of declaredBackendFiles(packages, host)) {
+      const found = files.some((file) => isLinkedFile(file.path, entry.pkg, entry.file, host))
+      const leftOut = plan.remove.some(
+        (removed) => removed.pkg === entry.pkg && removed.file === entry.file
+      )
+      if (found && leftOut) {
+        issues.push({
+          code: 'unexpected-backend',
+          host,
+          message: `${path.posix.basename(entry.file)} of backend ${entry.backend} is in the artifact, and the selection for ${host} leaves ${entry.backend} out.`
+        })
+      }
+      if (!found && !leftOut) {
+        issues.push({
+          code: 'missing-backend',
+          host,
+          message: `${path.posix.basename(entry.file)} of backend ${entry.backend}, which ${formatAddonId(entry.pkg)} declares for ${host}, is not in the artifact.`
+        })
+      }
+      if (found) present.add(entry.backend)
+      else missing.add(entry.backend)
+    }
+    backends[host] = {
+      present: [...present].filter((backend) => !missing.has(backend)).sort(),
+      missing: [...missing].sort()
+    }
   }
 
-  return { issues }
+  if (options.maxBytes !== undefined && artifactBytes > options.maxBytes) {
+    issues.push({
+      code: 'artifact-too-large',
+      message: `The artifact is ${artifactBytes} bytes, over the limit of ${options.maxBytes}.`
+    })
+  }
+
+  const nativeFiles = files
+    .filter((file) => NATIVE_FILE.test(file.path))
+    .sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))
+  return {
+    artifactBytes,
+    nativeBytes: nativeFiles.reduce((total, file) => total + file.bytes, 0),
+    nativeFiles,
+    backends,
+    issues
+  }
 }

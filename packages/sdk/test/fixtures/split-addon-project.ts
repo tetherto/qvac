@@ -193,6 +193,28 @@ function writeSplitAddon(root: string, name: string, version: string, dependency
   writeFile(path.join(root, 'addon-unavailable.js'), 'module.exports = null\n')
 }
 
+/**
+ * Gives the installed Android platform package of `SPLIT_ADDON` one library
+ * per backend beside its addon, declared in `qvac.backends`, the way
+ * `@qvac/fabric-android-arm64` ships its backends. Returns each backend's
+ * library name.
+ */
+export function declareAndroidBackends(projectRoot: string, backends: string[]) {
+  const root = path.join(projectRoot, 'node_modules', ...SPLIT_ADDON_ANDROID_PACKAGE.split('/'))
+  const dir = `prebuilds/android-arm64/${SPLIT_ADDON_ANDROID_PACKAGE.replace('@', '').replace('/', '__')}`
+  const libraries: Record<string, string> = {}
+  const declared: Record<string, string[]> = {}
+  for (const backend of backends) {
+    libraries[backend] = `libfake-ggml-${backend}.so`
+    declared[backend] = [`${dir}/${libraries[backend]}`]
+    writeFile(path.join(root, dir, libraries[backend]), backend)
+  }
+  const manifestPath = path.join(root, 'package.json')
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  writeFile(manifestPath, JSON.stringify({ ...manifest, qvac: { backends: declared } }))
+  return libraries
+}
+
 /** The module keys of the project's phone bundle. */
 export async function bundledModules(projectRoot: string) {
   const bundle = await readBundle(path.join(projectRoot, 'qvac', 'worker', 'index.bundle.mjs'))

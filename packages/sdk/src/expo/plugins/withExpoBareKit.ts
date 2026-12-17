@@ -10,12 +10,19 @@ import { MOBILE_WORKER_ENTRY, qvacWorkerOptions } from '@/expo/plugins/mobile-wo
 import {
   buildMobileBundle,
   iosEngineOf,
+  selectLinkedBackends,
   type MobileBundleOptions
 } from '@/expo/plugins/withMobileBundle'
 
-const { withDangerousMod, withPlugins } = configPlugins
+const { withDangerousMod, withFinalizedMod, withPlugins } = configPlugins
 
 const EXPO_BARE_KIT = 'expo-bare-kit'
+
+/**
+ * The module expo-bare-kit links Bare Kit and the addons into, relative to
+ * each native project. expo-bare-kit does not export the names.
+ */
+const EXPO_BARE_KIT_MODULES = { android: 'bare-kit-addons', ios: 'BareKitAddons' } as const
 
 /** The minimum expo-bare-kit that packs and watches the SDK worker. */
 const MIN_EXPO_BARE_KIT_VERSION = '0.4.1'
@@ -110,6 +117,18 @@ function withExpoBareKit(
     config = withDangerousMod(config, [
       platform,
       (mod) => buildMobileBundle(mod, bundleOptions, linker)
+    ])
+    if (bundleOptions.backends === undefined) continue
+    // Finalized mods run after every other mod, so after expo-bare-kit has
+    // linked, whichever of the two plugins the app lists first.
+    config = withFinalizedMod(config, [
+      platform,
+      (mod) =>
+        selectLinkedBackends(
+          mod,
+          bundleOptions,
+          path.join(mod.modRequest.platformProjectRoot, EXPO_BARE_KIT_MODULES[platform])
+        )
     ])
   }
   return config

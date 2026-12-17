@@ -10,12 +10,21 @@ import {
 } from '@/client/config-loader/resolve-config.node'
 import { createCommandLogger } from '@/commands/command-logger'
 import {
+  BackendSelectionRejectedError,
   BareImportsMapNotFoundError,
   BundleFailedError,
   BundleVerificationFailedError,
   HostPrebuildsMissingError,
   NativeDependencyConflictError
 } from '@/utils/errors-client'
+import {
+  planBackendSelection,
+  removePlannedBackends,
+  summariseBackendPlan,
+  type BackendPlan,
+  type BackendSelection,
+  type SelectBackendsResult
+} from '@/commands/native/backends'
 import {
   collectLinkedPackages,
   findNativeConflicts,
@@ -152,9 +161,20 @@ export interface BundleSdkOptions {
    * The bundles of the app's other workers. Bundling fails with
    * `NativeDependencyConflictError`, before the previous bundle is replaced,
    * when one of them and the SDK worker ship a native library under one name
-   * with different contents.
+   * with different contents. `backends` is planned against the addons of all
+   * of them, so a selection that would remove a library another worker's
+   * addon loads under the same name is rejected.
    */
   otherWorkers?: WorkerBundle[] | undefined
+  /**
+   * The backends to keep per host, such as `{ 'android-arm64': ['cpu', 'vulkan'] }`,
+   * from those the linked addon packages declare in `qvac.backends`. The files
+   * of the other backends are left out of the harness package and of the
+   * native modules this call links; a host the selection does not name keeps
+   * every backend. Fails with `BackendSelectionRejectedError`, before the
+   * previous bundle is replaced, when any host's selection cannot be applied.
+   */
+  backends?: BackendSelection | undefined
 }
 
 export interface BundleSdkResult {
@@ -175,6 +195,8 @@ export interface BundleSdkResult {
   linked: string[]
   /** What `verify` found; null when it was turned off. */
   verification: VerifyBundleResult | null
+  /** What `backends` kept and left out, and the files it removed; null without a selection. */
+  backends: SelectBackendsResult | null
 }
 
 function resolveSdkPath(projectRoot: string, explicitSdkPath?: string): string {
@@ -633,6 +655,14 @@ export async function bundleSdkWithBareStow(
     )
   }
 
+  const linkHosts =
+    target === 'react-native' && options.link !== false
+      ? Array.isArray(options.link)
+        ? options.link
+        : hosts
+      : []
+  assertBackendHostsWritten(options.backends, hosts, linkHosts)
+
   const explicitDefer = options.defer ?? []
   const includeAudioDecoder =
     config.includeAudioDecoder !== false && !explicitDefer.includes(AUDIO_DECODER_ADDON)
@@ -706,6 +736,7 @@ export async function bundleSdkWithBareStow(
   let addonModules: string[]
   let linked: string[] = []
   let verification: VerifyBundleResult | null = null
+  let backends: SelectBackendsResult | null = null
   let bundlePath: string
   let replaced = false
   try {
@@ -771,8 +802,9 @@ export async function bundleSdkWithBareStow(
       })
     }
 
+    let backendPlan: BackendPlan | null = null
     const otherWorkers = options.otherWorkers ?? []
-    if (otherWorkers.length > 0) {
+    if (options.backends !== undefined || otherWorkers.length > 0) {
       const packages = await collectLinkedPackages(
         projectRoot,
         [{ name: sdkName, bundlePath: scratchBundlePath }, ...otherWorkers],
@@ -782,10 +814,12 @@ export async function bundleSdkWithBareStow(
       if (conflicts.length > 0) {
         throw new NativeDependencyConflictError(conflicts.map((conflict) => conflict.message))
       }
+      if (options.backends !== undefined) {
+        backendPlan = await planBackendSelection(packages, options.backends)
+      }
     }
 
     if (target === 'react-native' && options.link !== false) {
-      const linkHosts = Array.isArray(options.link) ? options.link : hosts
       logger.info('\n🔗 Writing Bare Kit and the native addons into the app...')
       const nativeModules = await stageAddons({
         projectRoot,
@@ -799,6 +833,25 @@ export async function bundleSdkWithBareStow(
       staged.push(...nativeModules.staged)
       linked = nativeModules.written
       logger.info(`   Wrote ${linked.length} files`)
+    }
+
+    if (backendPlan !== null && options.backends !== undefined) {
+      const removed: string[] = []
+      for (const { dir, next } of staged) {
+        for (const file of await removePlannedBackends([next], backendPlan)) {
+          removed.push(path.join(dir, path.relative(next, file)))
+        }
+      }
+      backends = {
+        removed: removed.sort(),
+        backends: summariseBackendPlan(backendPlan, options.backends)
+      }
+      linked = linked.filter((file) => !removed.includes(file))
+      for (const [host, { kept, removed: leftOut }] of Object.entries(backends.backends)) {
+        logger.info(
+          `   Backends for ${host}: kept ${kept.join(', ')}; left out ${leftOut.join(', ') || '(none)'}`
+        )
+      }
     }
 
     await replaceAll(staged)
@@ -830,8 +883,32 @@ export async function bundleSdkWithBareStow(
     addonModules,
     installedPrebuilds,
     linked,
-    verification
+    verification,
+    backends
   }
+}
+
+/**
+ * `bundleSdk` removes backend files only from what it writes: the harness
+ * package, and the native modules it links for phones.
+ */
+function assertBackendHostsWritten(
+  selection: BackendSelection | undefined,
+  hosts: string[],
+  linkHosts: string[]
+) {
+  const reasons: string[] = []
+  for (const host of Object.keys(selection ?? {})) {
+    if (!hosts.includes(host)) {
+      reasons.push(`${host}: the bundle is built for ${hosts.join(', ')}, not for this host.`)
+    } else if (isMobileHost(host) && !linkHosts.includes(host)) {
+      reasons.push(
+        `${host}: this call does not link the native addons for this host. Apply the selection ` +
+          "with selectBackends to the module the app's linker writes."
+      )
+    }
+  }
+  if (reasons.length > 0) throw new BackendSelectionRejectedError(reasons)
 }
 
 interface ReachedAddonsOptions {

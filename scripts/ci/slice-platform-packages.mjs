@@ -160,6 +160,49 @@ export function buildSliceManifest (metaManifest, definition) {
   return { ...manifest, ...buildLinkedAddonPeers(metaManifest, definition) }
 }
 
+// The libraries every Fabric backend links against: qvac-ggml-<abi>,
+// qvac-ggml-base-<abi> and qvac-ggml-vector-index-<abi>.
+const FABRIC_RUNTIME_LIBRARY = /^(?:lib)?qvac-ggml(?:-base|-vector-index)?-\d+\.(?:so|dll)$/
+const FABRIC_BACKEND_LIBRARY = /^(?:lib)?qvac-ggml-([a-z0-9]+)(?:-.+)?\.(?:so|dll)$/
+
+export const FABRIC_BACKENDS = ['cpu', 'cuda', 'hip', 'opencl', 'rpc', 'vulkan', 'xdna']
+
+// The backend libraries a Fabric platform package ships, by backend, as paths
+// relative to the package. A build tool reads them from `qvac.backends` to
+// leave a backend out of an app, so a library that is neither the runtime's
+// nor a known backend's fails the release rather than being left undeclared.
+// A host that links its backends into the runtime ships none.
+export function collectFabricBackends (packageDir, packageName) {
+  const moduleName = mangledAddonName(packageName)
+  const prebuildsDir = path.join(packageDir, 'prebuilds')
+  const backends = {}
+  for (const host of fs.readdirSync(prebuildsDir).sort()) {
+    const moduleDir = path.join(prebuildsDir, host, moduleName)
+    if (!fs.existsSync(moduleDir)) continue
+    for (const entry of fs.readdirSync(moduleDir).sort()) {
+      if (FABRIC_RUNTIME_LIBRARY.test(entry)) continue
+      const backend = FABRIC_BACKEND_LIBRARY.exec(entry)?.[1]
+      if (backend === undefined) continue
+      if (!FABRIC_BACKENDS.includes(backend)) {
+        throw new Error(
+          'prebuilds/' + host + '/' + moduleName + '/' + entry + ' belongs to no known Fabric ' +
+          'backend. Add its backend to FABRIC_BACKENDS in scripts/ci/slice-platform-packages.mjs.'
+        )
+      }
+      backends[backend] ??= []
+      backends[backend].push(['prebuilds', host, moduleName, entry].join('/'))
+    }
+  }
+  return backends
+}
+
+function declareFabricBackends (packageDir) {
+  const manifestPath = path.join(packageDir, 'package.json')
+  const manifest = readManifest(manifestPath)
+  manifest.qvac = { ...manifest.qvac, backends: collectFabricBackends(packageDir, manifest.name) }
+  writeManifest(manifestPath, manifest)
+}
+
 function mergeDeclaredDependencies (manifest) {
   return { ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies }
 }
@@ -290,6 +333,7 @@ export function stageSlice (definition, context) {
   } else {
     moveHostDirs(definition.hosts, prebuildsDir, slicePrebuildsDir)
   }
+  if (metaManifest.name === '@qvac/fabric') declareFabricBackends(sliceDir)
 
   return sliceDir
 }
@@ -409,6 +453,7 @@ export function linkLocalPlatformPackages (options) {
       // 'junction' is ignored off Windows, where it avoids needing the symlink privilege.
       fs.symlinkSync(path.join(prebuildsDir, host), path.join(packageDir, 'prebuilds', host), 'junction')
     }
+    if (metaManifest.name === '@qvac/fabric') declareFabricBackends(packageDir)
     log('Linked ' + name + ' (' + hosts.join(', ') + ') -> ' + path.relative(workdir, packageDir))
     linked.push(packageDir)
   }

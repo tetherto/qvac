@@ -1,16 +1,20 @@
 import test from 'brittle'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
+  bundleSdk,
   checkNativeArtifact,
   checkWorkerAddons,
   findBuiltinPlugins,
-  listBuiltinPlugins
+  listBuiltinPlugins,
+  selectBackends
 } from '@/commands/index'
 import { BUILTIN_SUFFIXES } from '@/commands/bundle/constants'
 import { writeBundleFile } from './fixtures/bundle-file'
 
+const SDK_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const HOST = 'android-arm64'
 const FABRIC = '@qvac/fabric-android-arm64'
 const MODULE = 'qvac__fabric-android-arm64'
@@ -31,8 +35,8 @@ interface FabricOptions {
   version?: string
   /** Where the package is installed, relative to the project. */
   dir?: string
-  /** Each backend's library contents. */
-  backends?: Record<string, string>
+  /** Each backend's library contents; `null` writes no `qvac.backends`. */
+  backends?: Record<string, string> | null
   /** Contents of the addon binary. */
   runtime?: string
   /** Libraries beside the addon that no backend owns, by file name. */
@@ -47,8 +51,11 @@ function installFabric(projectRoot: string, options: FabricOptions = {}) {
   const dir = options.dir ?? `node_modules/${FABRIC}`
   const contents = options.backends ?? { cpu: 'cpu', vulkan: 'vulkan', opencl: 'opencl' }
   const root = join(projectRoot, dir)
+  const declared: Record<string, string[]> = {}
   for (const [backend, content] of Object.entries(contents)) {
-    writeFile(join(root, `${BACKEND_DIR}/libqvac-ggml-${backend}.so`), content)
+    const file = `${BACKEND_DIR}/libqvac-ggml-${backend}.so`
+    writeFile(join(root, file), content)
+    declared[backend] = [file]
   }
   for (const [name, content] of Object.entries(options.companions ?? {})) {
     writeFile(join(root, `${BACKEND_DIR}/${name}`), content)
@@ -57,7 +64,15 @@ function installFabric(projectRoot: string, options: FabricOptions = {}) {
     writeFile(join(root, `prebuilds/${HOST}/${name}`), content)
   }
   writeFile(join(root, `prebuilds/${HOST}/${MODULE}.bare`), options.runtime ?? 'runtime')
-  writeFile(join(root, 'package.json'), JSON.stringify({ name: FABRIC, version, addon: true }))
+  writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({
+      name: FABRIC,
+      version,
+      addon: true,
+      ...(options.backends !== null && { qvac: { backends: declared } })
+    })
+  )
   return { dir, version }
 }
 
@@ -77,6 +92,14 @@ function writeWorker(projectRoot: string, name: string, packageDir: string, vers
     }
   })
   return { name, bundlePath }
+}
+
+/** The Android module a linker writes for the Fabric package: one folder per ABI. */
+function linkModule(projectRoot: string, version: string, backends: string[]) {
+  const abiDir = join(projectRoot, 'android', 'addons', 'arm64-v8a')
+  writeFile(join(abiDir, `lib${MODULE}.${version}.so`), 'runtime')
+  for (const backend of backends) writeFile(join(abiDir, `libqvac-ggml-${backend}.so`), backend)
+  return { root: join(projectRoot, 'android', 'addons'), abiDir }
 }
 
 /** A zip archive of stored (uncompressed) files, as an APK holds its libraries. */
@@ -112,6 +135,15 @@ function writeArchive(archivePath: string, files: Record<string, string>) {
   writeFile(archivePath, Buffer.concat([...locals, directory, end]))
 }
 
+async function rejection(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run()
+  } catch (error) {
+    return (error as Error).message
+  }
+  return ''
+}
+
 test('listBuiltinPlugins: describes every plugin the bundler can include', (t) => {
   const catalog = listBuiltinPlugins()
 
@@ -145,6 +177,91 @@ test('findBuiltinPlugins: rejects an ID no built-in plugin provides', (t) => {
     () => findBuiltinPlugins(['transcription', 'speech-to-text']),
     /No built-in plugin provides speech-to-text\. Built-in capability IDs: .*transcription/
   )
+})
+
+test('selectBackends: removes the files of the backends a host leaves out', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot)
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+  const { root, abiDir } = linkModule(projectRoot, fabric.version, ['cpu', 'vulkan', 'opencl'])
+
+  const result = await selectBackends({
+    projectRoot,
+    bundles: [worker],
+    roots: [root],
+    selection: { [HOST]: ['cpu', 'vulkan'] }
+  })
+
+  t.alike(result.removed, [join(abiDir, 'libqvac-ggml-opencl.so')])
+  t.alike(result.backends, { [HOST]: { kept: ['cpu', 'vulkan'], removed: ['opencl'] } })
+  t.ok(existsSync(join(abiDir, 'libqvac-ggml-vulkan.so')))
+  t.ok(existsSync(join(abiDir, `lib${MODULE}.${fabric.version}.so`)), 'the runtime is kept')
+})
+
+test('selectBackends: rejects a backend no linked package declares and deletes nothing', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot)
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+  const { root, abiDir } = linkModule(projectRoot, fabric.version, ['cpu', 'vulkan', 'opencl'])
+
+  const message = await rejection(() =>
+    selectBackends({
+      projectRoot,
+      bundles: [worker],
+      roots: [root],
+      selection: { [HOST]: ['cpu', 'metal'] }
+    })
+  )
+
+  t.ok(
+    message.includes(`${HOST}: no linked package declares metal. Declared: cpu, opencl, vulkan.`)
+  )
+  t.ok(existsSync(join(abiDir, 'libqvac-ggml-opencl.so')))
+})
+
+test('selectBackends: rejects a host whose package declares no backends', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot, { backends: null })
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+
+  const message = await rejection(() =>
+    selectBackends({ projectRoot, bundles: [worker], roots: [], selection: { [HOST]: ['cpu'] } })
+  )
+
+  t.ok(message.includes('none of the linked native addons declares its backends'))
+  t.ok(message.includes(`${FABRIC}@${fabric.version}`))
+})
+
+test('selectBackends: rejects a host whose backends are inside the addon binary', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot, { backends: {} })
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+
+  const message = await rejection(() =>
+    selectBackends({ projectRoot, bundles: [worker], roots: [], selection: { [HOST]: ['cpu'] } })
+  )
+
+  t.ok(message.includes(`${FABRIC}@${fabric.version} holds its backends inside its own binary`))
+})
+
+test('bundleSdk: rejects a selection for hosts it writes no native files for, before writing', async (t) => {
+  const projectRoot = createProject(t)
+
+  const message = await rejection(() =>
+    bundleSdk({
+      projectRoot,
+      sdkPath: SDK_DIR,
+      quiet: true,
+      target: 'react-native',
+      link: false,
+      hosts: [HOST],
+      backends: { [HOST]: ['cpu'], 'ios-arm64': ['metal'] }
+    })
+  )
+
+  t.ok(message.includes(`${HOST}: this call does not link the native addons for this host`))
+  t.ok(message.includes(`ios-arm64: the bundle is built for ${HOST}, not for this host`))
+  t.absent(existsSync(join(projectRoot, 'qvac')), 'nothing is written')
 })
 
 test('checkWorkerAddons: names both packages that ship one library with different contents', async (t) => {
@@ -271,7 +388,55 @@ test('checkWorkerAddons: identical libraries beside the addon do not conflict', 
   t.alike(conflicts, [])
 })
 
-test('checkNativeArtifact: passes an archive that holds the linked library and its companions', async (t) => {
+test('selectBackends: rejects a root the linker has not written and deletes nothing', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot)
+  const bundles = [writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)]
+  const { root, abiDir } = linkModule(projectRoot, fabric.version, ['cpu', 'vulkan', 'opencl'])
+  const missingRoot = join(projectRoot, 'ios', 'addons')
+
+  const message = await rejection(() =>
+    selectBackends({
+      projectRoot,
+      bundles,
+      roots: [root, missingRoot],
+      selection: { [HOST]: ['cpu'] }
+    })
+  )
+
+  t.ok(message.includes(`${missingRoot} is not a folder`))
+  t.ok(existsSync(join(abiDir, 'libqvac-ggml-opencl.so')), 'the written root is left as it was')
+})
+
+test('selectBackends: keeps a file another worker ships without declaring its backend', async (t) => {
+  const projectRoot = createProject(t)
+  const sdkFabric = installFabric(projectRoot)
+  const otherFabric = installFabric(projectRoot, {
+    version: '0.38.0',
+    dir: `node_modules/p2p-worker/node_modules/${FABRIC}`,
+    backends: null
+  })
+  const bundles = [
+    writeWorker(projectRoot, 'qvac', sdkFabric.dir, sdkFabric.version),
+    writeWorker(projectRoot, 'p2p', otherFabric.dir, otherFabric.version)
+  ]
+  const { root, abiDir } = linkModule(projectRoot, sdkFabric.version, ['cpu', 'vulkan', 'opencl'])
+
+  const message = await rejection(() =>
+    selectBackends({
+      projectRoot,
+      bundles,
+      roots: [root],
+      selection: { [HOST]: ['cpu', 'vulkan'] }
+    })
+  )
+
+  t.ok(message.includes(`backend opencl of ${FABRIC}@0.39.0 (qvac)`))
+  t.ok(message.includes(`${FABRIC}@0.38.0 (p2p) ships a file of that name`))
+  t.ok(existsSync(join(abiDir, 'libqvac-ggml-opencl.so')))
+})
+
+test('checkNativeArtifact: passes an archive that holds the linked library and the selected backends', async (t) => {
   const projectRoot = createProject(t)
   const fabric = installFabric(projectRoot)
   const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
@@ -280,7 +445,6 @@ test('checkNativeArtifact: passes an archive that holds the linked library and i
     'classes.dex': 'code',
     [`lib/arm64-v8a/lib${MODULE}.${fabric.version}.so`]: 'runtime',
     'lib/arm64-v8a/libqvac-ggml-cpu.so': 'cpu',
-    'lib/arm64-v8a/libqvac-ggml-opencl.so': 'opencl',
     'lib/arm64-v8a/libqvac-ggml-vulkan.so': 'vulkan'
   })
 
@@ -288,63 +452,86 @@ test('checkNativeArtifact: passes an archive that holds the linked library and i
     projectRoot,
     artifactPath,
     bundles: [worker],
-    hosts: [HOST]
+    hosts: [HOST],
+    backends: { [HOST]: ['cpu', 'vulkan'] }
   })
 
   t.alike(result.issues, [])
+  t.alike(result.backends, { [HOST]: { present: ['cpu', 'vulkan'], missing: ['opencl'] } })
+  t.is(result.nativeBytes, 'runtime'.length + 'cpu'.length + 'vulkan'.length)
+  t.is(result.nativeFiles[0]!.path, `lib/arm64-v8a/lib${MODULE}.${fabric.version}.so`)
 })
 
-test('checkNativeArtifact: reports a missing addon library and a missing companion library', async (t) => {
+test('checkNativeArtifact: reports a missing library, a dropped backend, a backend left in and the size', async (t) => {
   const projectRoot = createProject(t)
-  const fabric = installFabric(projectRoot, {
-    backends: { cpu: 'cpu' },
-    companions: { 'libqvac-ggml-base-1.so': 'base' }
-  })
+  const fabric = installFabric(projectRoot)
   const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
   const artifactPath = join(projectRoot, 'app.apk')
-  writeArchive(artifactPath, { 'lib/arm64-v8a/libqvac-ggml-cpu.so': 'cpu' })
+  writeArchive(artifactPath, {
+    'lib/arm64-v8a/libqvac-ggml-cpu.so': 'cpu',
+    'lib/arm64-v8a/libqvac-ggml-opencl.so': 'opencl'
+  })
 
   const result = await checkNativeArtifact({
     projectRoot,
     artifactPath,
     bundles: [worker],
-    hosts: [HOST]
+    hosts: [HOST],
+    backends: { [HOST]: ['cpu', 'vulkan'] },
+    maxBytes: 10
+  })
+
+  t.alike(result.issues.map((issue) => issue.code).sort(), [
+    'artifact-too-large',
+    'missing-backend',
+    'missing-native-library',
+    'unexpected-backend'
+  ])
+  const missing = result.issues.find((issue) => issue.code === 'missing-backend')!
+  t.ok(missing.message.includes('libqvac-ggml-vulkan.so of backend vulkan'))
+})
+
+test('checkNativeArtifact: reports a library the addon ships beside it that the artifact lacks', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot, { companions: { 'libqvac-ggml-base-1.so': 'base' } })
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+  const artifactPath = join(projectRoot, 'app.apk')
+  writeArchive(artifactPath, {
+    [`lib/arm64-v8a/lib${MODULE}.${fabric.version}.so`]: 'runtime',
+    'lib/arm64-v8a/libqvac-ggml-cpu.so': 'cpu'
+  })
+
+  const result = await checkNativeArtifact({
+    projectRoot,
+    artifactPath,
+    bundles: [worker],
+    hosts: [HOST],
+    backends: { [HOST]: ['cpu'] }
   })
 
   t.alike(
     result.issues.map((issue) => issue.code),
-    ['missing-native-library', 'missing-native-library']
+    ['missing-native-library']
   )
-  t.ok(result.issues[0]!.message.includes(`${FABRIC}@${fabric.version} is linked by qvac`))
-  t.ok(result.issues[1]!.message.includes('libqvac-ggml-base-1.so'))
+  t.ok(result.issues[0]!.message.includes('libqvac-ggml-base-1.so'))
 })
 
-test('checkNativeArtifact: reports libraries that differ between workers', async (t) => {
+test('checkNativeArtifact: without a selection, a declared backend missing from a folder is reported', async (t) => {
   const projectRoot = createProject(t)
-  const sdkFabric = installFabric(projectRoot)
-  const otherFabric = installFabric(projectRoot, {
-    version: '0.38.0',
-    dir: `node_modules/p2p-worker/node_modules/${FABRIC}`,
-    backends: { cpu: 'cpu', vulkan: 'older vulkan', opencl: 'opencl' }
-  })
-  const bundles = [
-    writeWorker(projectRoot, 'qvac', sdkFabric.dir, sdkFabric.version),
-    writeWorker(projectRoot, 'p2p', otherFabric.dir, otherFabric.version)
-  ]
-  const artifactPath = join(projectRoot, 'app.apk')
-  writeArchive(artifactPath, {
-    [`lib/arm64-v8a/lib${MODULE}.0.39.0.so`]: 'runtime',
-    [`lib/arm64-v8a/lib${MODULE}.0.38.0.so`]: 'runtime',
-    'lib/arm64-v8a/libqvac-ggml-cpu.so': 'cpu',
-    'lib/arm64-v8a/libqvac-ggml-opencl.so': 'opencl',
-    'lib/arm64-v8a/libqvac-ggml-vulkan.so': 'vulkan'
-  })
+  const fabric = installFabric(projectRoot)
+  const worker = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version)
+  const { root } = linkModule(projectRoot, fabric.version, ['cpu', 'vulkan'])
 
-  const result = await checkNativeArtifact({ projectRoot, artifactPath, bundles, hosts: [HOST] })
+  const result = await checkNativeArtifact({
+    projectRoot,
+    artifactPath: root,
+    bundles: [worker],
+    hosts: [HOST]
+  })
 
   t.alike(
     result.issues.map((issue) => [issue.code, issue.host]),
-    [['native-conflict', HOST]]
+    [['missing-backend', HOST]]
   )
-  t.ok(result.issues[0]!.message.includes('libqvac-ggml-vulkan.so'))
+  t.ok(result.issues[0]!.message.includes('libqvac-ggml-opencl.so of backend opencl'))
 })

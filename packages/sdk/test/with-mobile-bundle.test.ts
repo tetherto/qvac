@@ -12,7 +12,7 @@ import {
   iosEngineOf,
   mobileHostsForPlatform
 } from '@/expo/plugins/withMobileBundle'
-import { HostPrebuildsMissingError } from '@/utils/errors-client'
+import { BackendSelectionRejectedError, HostPrebuildsMissingError } from '@/utils/errors-client'
 import { installFakePackageManager, withPath } from './fixtures/fake-package-manager'
 import {
   RUNTIME_ADDON_ANDROID_PACKAGE,
@@ -22,7 +22,8 @@ import {
   SPLIT_ADDON_IOS_PACKAGE,
   SPLIT_ADDON_VERSION,
   bundledModules,
-  createSplitAddonProject
+  createSplitAddonProject,
+  declareAndroidBackends
 } from './fixtures/split-addon-project'
 
 test('mobileHostsForPlatform: each build target bundles and verifies only its own hosts', (t) => {
@@ -240,6 +241,54 @@ test(
       modules.some((module) => module.includes('llm-plugin.js')),
       'the bundle holds the plugin the option names'
     )
+  }
+)
+
+test(
+  'buildMobileBundle: applies the backend selection of the platform being built to the linked module',
+  posixOnly,
+  async (t) => {
+    const project = createSplitAddonProject(join('node_modules', '@qvac', 'sdk'))
+    t.teardown(project.cleanup)
+    const pm = installFakePackageManager(project.projectRoot, 'pnpm')
+    const prebuild = (options: Parameters<typeof buildMobileBundle>[1]) =>
+      withPath(pm.binDir, () => buildMobileBundle(androidPrebuildMod(project.projectRoot), options))
+    await prebuild({ installMissingPrebuilds: true })
+    const libraries = declareAndroidBackends(project.projectRoot, ['cpu', 'vulkan'])
+    const linked = (backend: string) =>
+      existsSync(
+        join(
+          project.projectRoot,
+          'android',
+          'qvac-bare-kit',
+          'src',
+          'main',
+          'addons',
+          'arm64-v8a',
+          libraries[backend]!
+        )
+      )
+
+    await prebuild({})
+    t.ok(linked('cpu') && linked('vulkan'), 'without a selection every backend is linked')
+
+    let error: unknown
+    try {
+      await prebuild({ backends: { 'android-arm64': ['metal'] } })
+    } catch (cause) {
+      error = cause
+    }
+    t.ok(
+      error instanceof BackendSelectionRejectedError,
+      'a backend no package declares is rejected'
+    )
+    t.ok(linked('vulkan'), 'a rejected selection leaves the linked module as it was')
+
+    // The iOS hosts are linked by the iOS prebuild, so their selection is not
+    // applied, or rejected, here.
+    await prebuild({ backends: { 'android-arm64': ['cpu'], 'ios-arm64': ['metal'] } })
+    t.ok(linked('cpu'), 'the selected backend stays')
+    t.absent(linked('vulkan'), 'the other backend is left out')
   }
 )
 

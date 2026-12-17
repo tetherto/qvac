@@ -77,7 +77,7 @@ The worker needs `bare-kit-swift` 2.6.0 or later on iOS and `bare-kit-kotlin` 0.
 
 On iOS the worker runs on JavaScriptCore, which every Apple developer account can sign. Pass `iosEngine: "v8"` to the plugin to run it on V8 instead. The plugin then adds the `com.apple.developer.kernel.extended-virtual-addressing` entitlement to the app, which free Apple developer accounts cannot sign with. When you switch an app from V8 back to JavaScriptCore, run `npx expo prebuild --clean`: a prebuild over an existing `ios` folder keeps the entitlement.
 
-The plugin also takes `plugins`, the plugins to bundle in place of those `qvac.config` lists. See [Plugin system](/sdk/configuration/plugins).
+The plugin also takes `plugins`, the plugins to bundle in place of those `qvac.config` lists, and `backends`, the backends to keep per phone host, such as `{ "android-arm64": ["cpu", "vulkan"] }`. See [Plugin system](/sdk/configuration/plugins) for both.
 
 </Step>
 
