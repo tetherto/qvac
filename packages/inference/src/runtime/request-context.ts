@@ -1,10 +1,11 @@
 import type { AbortSignal } from 'bare-abort-controller'
 import type { DisposableScope } from '@/runtime/disposable-scope'
+import type { DeadlineExceededError } from '@/errors/index'
 import {
   createRequestRegistry as createRegistry,
   type RequestRegistry
 } from '@/runtime/request-registry'
-import { assertSessionOpen } from '@/runtime/session-registry'
+import { assertSessionOpen, getSessionLimits } from '@/runtime/session-registry'
 import type { Logger, LogTransport } from '@/logging/types'
 import type { LogLevel } from '@qvac/logging'
 
@@ -23,6 +24,7 @@ export type RequestKind =
   | 'embeddings'
   | 'imageEmbedding'
   | 'stereoDepth'
+  | 'objectPose'
   | 'decision'
   | 'rerank'
   | 'transcribe'
@@ -95,6 +97,11 @@ export interface RequestContext {
    */
   overdue: boolean
   /**
+   * The error of the deadline that passed. The caller receives this error,
+   * while the handler sees only the abort that follows it.
+   */
+  readonly deadlineError?: DeadlineExceededError | undefined
+  /**
    * Report progress that the caller does not receive as a response, such as
    * a native training step. Restarts the request's idle deadline.
    */
@@ -143,8 +150,16 @@ function installDefaultPolicies(r: RequestRegistry): void {
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8
   })
-  // Laya owns one active job per model. Wait in the registry so cancelling a
-  // queued request never reaches the addon or interrupts the active job.
+  // CleanPose likewise runs one job at a time per model.
+  r.policy({
+    kind: 'objectPose',
+    maxConcurrentPerModel: 1,
+    onOverflow: 'queue',
+    maxQueueDepthPerModel: 8
+  })
+  // The decision addon rejects a request while another runs. Wait in the
+  // registry so cancelling a queued request never reaches the addon or
+  // interrupts the active job.
   r.policy({
     kind: 'decision',
     maxConcurrentPerModel: 1,
@@ -258,7 +273,7 @@ function installDefaultPolicies(r: RequestRegistry): void {
 
 export function getRequestRegistry(): RequestRegistry {
   if (!registry) {
-    registry = createRegistry({ assertSessionOpen })
+    registry = createRegistry({ assertSessionOpen, sessionLimits: getSessionLimits })
     installDefaultPolicies(registry)
   }
   return registry

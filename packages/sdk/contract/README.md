@@ -38,13 +38,8 @@ registry` (`ModelType`, `Verbosity`, `PluginId`,
   to number.
 - `numeric-constants.json` — the SDK's numeric public vocabularies, name to
   number.
-
-- `legacy-keys.json` — request and `loadModel` model-config keys the worker
-  still accepts under their legacy spelling for one release, renaming each
-  with a deprecation warning. Keyed by the `schema.json` title of the object
-  that owns them, each entry maps a legacy key to its current key. Generated
-  clients use it for deprecated aliases. Built from `LEGACY_REQUEST_KEYS` and
-  `LEGACY_MODEL_CONFIG_KEYS` in `@qvac/inference`.
+- `log-ids.json` — the reserved logging stream ids, `SDK_LOG_ID` for the
+  worker's own logs and `SDK_ALL_LOG_ID` for the stream every log fans into.
 
 Write them with:
 

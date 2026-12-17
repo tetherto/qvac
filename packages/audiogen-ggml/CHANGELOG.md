@@ -5,6 +5,99 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The audio generation engines are built from `qvac-fabric` `ae1496bb` (was
+  `cbba0e2e`).
+
+## [0.16.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
+
+## [0.15.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+
+### Fixed
+
+- A cancel that arrived after the ACE-Step or MiniMax engine returned, while
+  the addon converted its output, armed the engine for the next request, which
+  then returned empty audio as a successful generation. A cancel now reaches
+  the engine only while one of its calls is in flight, the engine is left
+  disarmed after any call it reached, and an empty render for a request nobody
+  cancelled fails instead of succeeding.
+- A cancel that reached the addon after a request finished, but before the
+  addon released the request, failed the next request as cancelled. A cancel
+  now applies only to the request it was made for: one admitted but not yet
+  started is still cancelled, and a late one is dropped.
+- ACE-Step run options `lmTopK`, `lmTemperature`, `lmTopP`,
+  `lmCfgScale`, `guidanceScale`, `audioCoverStrength` and
+  `coverNoiseStrength`, and the `assessFit()` counts, byte margins and
+  float fields, are range-checked before the native conversion: a value
+  outside the target type (`lmTopK: 2 ** 31`, `marginBytes: Number.MAX_VALUE`)
+  is rejected instead of reaching an undefined cast.
+- The `@qvac/audiogen-ggml/test/benchmark-runner` export's `runRtfBenchmark()`
+  also throws when a run's audio is silent, when a run rendered outside
+  50-150% of the requested duration, or when a run executed on a backend other
+  than the one requested, including a GPU row that fell back to the CPU. A
+  `metal`, `vulkan`, `cuda` or `opencl` backend hint now loads that backend's
+  device explicitly, so the load fails when the device is missing instead of
+  measuring another backend. A run on WebGPU (backend id 5) counts as a GPU
+  run instead of an unreported one. See
+  [Result validation](benchmarks/RTF-BENCHMARKS.md#result-validation).
+- ACE-Step `duration` must be `0` (the LM decides) or at most 600 seconds, the
+  engine's own cap. A larger finite value overflowed the engine's integer
+  conversion before that cap applied, and is now rejected.
+
 ## [0.14.0] - 2026-12-04
 
 ### Changed

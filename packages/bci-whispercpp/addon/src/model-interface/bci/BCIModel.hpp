@@ -18,8 +18,8 @@
 namespace qvac_lib_inference_addon_bci {
 
 /**
- * Registers the ggml backends once per process: those in `backendsDir` when it
- * is set, otherwise the ones the @qvac/fabric runtime ships.
+ * Registers the backends Fabric discovers once per process. The legacy
+ * backendsDir argument is ignored.
  */
 void ensureBackendsLoaded(const std::string& backendsDir);
 

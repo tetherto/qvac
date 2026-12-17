@@ -14,6 +14,7 @@ import {
 } from '@/utils/cache/layout'
 import { getDarwinMajor } from '@/utils/darwin-version'
 import { getModelsCacheDir, hasFileOfSize } from '@/utils/cache/paths'
+import { SHA256_HEX } from '@/utils/checksum'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { modelInputToSrcSchema, registryUrlSchema } from '@/schemas/index'
 import { promises as fsPromises } from 'bare-fs'
@@ -25,7 +26,7 @@ export { getCoremlSidecarSpec, type CoremlSidecarSpec }
 type CompanionSet = NonNullable<RegistryItem['companionSet']>
 type BundleSpec = CoremlSidecarSpec['bundles'][number]
 const CACHE_METADATA_NAME = '.coreml-companions.json'
-const checksumSchema = z.string().regex(/^[a-f0-9]{64}$/i)
+const checksumSchema = z.string().regex(SHA256_HEX)
 const cachedFileSchema = z.object({
   key: z.string(),
   registryPath: z.string(),

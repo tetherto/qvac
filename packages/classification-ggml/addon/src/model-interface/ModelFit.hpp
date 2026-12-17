@@ -1,11 +1,12 @@
 #pragma once
 
-// Whether a MobileNet, MegaLoc or BridgeDepth model fits in free memory,
+// Whether a vision model fits in free memory,
 // judged on its measured footprint (ModelFootprint.hpp).
 
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -92,13 +93,15 @@ fitVerdict(const std::vector<FitDevice>& rows, uint64_t marginBytes) {
   return fits ? "fits" : "does-not-fit";
 }
 
-// The model kind is read from the GGUF. `width` and `height` size the
-// BridgeDepth input and are ignored for the other models. A model that cannot
-// be read, an unsupported GGUF, an unavailable backend or an input size
+// The model kind is read from the GGUF. `width` and `height` size BridgeDepth,
+// RTMDet and WorldGround3D inputs. RTMDet also uses `maxInstances`, and
+// WorldGround3D the bundle's text and mmproj GGUFs. A model that cannot be
+// read, an unsupported GGUF, an unavailable backend or an input size
 // inference would reject throws.
 FitResult assessModelFit(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height, int threads,
-    uint64_t marginBytes);
+    uint64_t marginBytes, std::optional<uint32_t> maxInstances = std::nullopt,
+    const std::string& textModelPath = {}, const std::string& mmprojPath = {});
 
 } // namespace classification_ggml::fit

@@ -48,6 +48,7 @@
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/SpeculativeRuntime.hpp"
 #include "utils/AppMemoryBudget.hpp"
+#include "utils/FitRowUsage.hpp"
 #include "utils/ParallelLimits.hpp"
 #include "utils/ParseUnsigned.hpp"
 
@@ -162,6 +163,46 @@ struct JsBatchTokenOutputHandler
                   this->env_,
                   "output",
                   js::String::create(this->env_, evt.output));
+              return payload;
+            }) {}
+};
+
+inline js::Object tokenLogprobObject(js_env_t* env, const TokenLogprob& entry) {
+  js::Object obj = js::Object::create(env);
+  obj.setProperty(
+      env, "id", js::Number::create(env, static_cast<double>(entry.id)));
+  obj.setProperty(env, "text", js::String::create(env, entry.text));
+  obj.setProperty(
+      env,
+      "logprob",
+      js::Number::create(env, static_cast<double>(entry.logprob)));
+  return obj;
+}
+
+/// One sampled token's log-probabilities; must match `addon.ts`
+/// (`rawData.type === 'token_logprobs'`).
+struct JsTokenLogprobsOutputHandler
+    : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
+          TokenLogprobs> {
+  JsTokenLogprobsOutputHandler()
+      : qvac_lib_inference_addon_cpp::out_handl::JsBaseOutputHandler<
+            TokenLogprobs>(
+            [this](const TokenLogprobs& logprobs) -> js_value_t* {
+              js::Object payload =
+                  tokenLogprobObject(this->env_, logprobs.token);
+              payload.setProperty(
+                  this->env_,
+                  "type",
+                  js::String::create(this->env_, "token_logprobs"));
+              js::Array top =
+                  js::Array::create(this->env_, logprobs.top.size());
+              for (size_t i = 0; i < logprobs.top.size(); ++i) {
+                top.set(
+                    this->env_,
+                    static_cast<uint32_t>(i),
+                    tokenLogprobObject(this->env_, logprobs.top[i]));
+              }
+              payload.setProperty(this->env_, "topLogprobs", top);
               return payload;
             }) {}
 };
@@ -319,6 +360,11 @@ inline std::vector<LlamaModel::Prompt> parseBatchInputs(
     };
     LlamaModel::Prompt prompt =
         parsePromptInputs(env, inputs, std::move(outputCallback));
+    if (prompt.generationParams.top_logprobs.has_value()) {
+      throw StatusError(
+          general_error::InvalidArgument,
+          "generationParams.top_logprobs is not supported in a batch run()");
+    }
     prompts.push_back(std::move(prompt));
   }
 
@@ -376,6 +422,7 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
   outHandlers.add(make_shared<JsFinetuneProgressOutputHandler>());
   outHandlers.add(make_shared<JsFinetuneTerminalOutputHandler>());
   outHandlers.add(make_shared<JsBatchTokenOutputHandler>());
+  outHandlers.add(make_shared<JsTokenLogprobsOutputHandler>());
   unique_ptr<OutputCallBackInterface> callback = make_unique<OutputCallBackJs>(
       env,
       args.get(0, "jsHandle"),
@@ -435,11 +482,15 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   // future: fulfilled right below, before any token can be produced.
   auto idPromise = make_shared<promise<JobId>>();
   vector<pair<string, js::Object>> inputs = parseInputArray(env, inputsArray);
+  auto idFuture = idPromise->get_future().share();
   LlamaModel::Prompt prompt = parsePromptInputs(
       env,
       inputs,
-      makeQueueCallback<string>(
-          instance.addonCpp->outputQueue, idPromise->get_future().share()));
+      makeQueueCallback<string>(instance.addonCpp->outputQueue, idFuture));
+  if (prompt.generationParams.top_logprobs.has_value()) {
+    prompt.logprobsCallback = makeQueueCallback<TokenLogprobs>(
+        instance.addonCpp->outputQueue, std::move(idFuture));
+  }
 
   const optional<JobId> jobId =
       instance.addonCpp->runJob(any(std::move(prompt)));
@@ -666,8 +717,6 @@ inline FitResult runFit(FitRequest request) {
   llama_model_params mparams = common_model_params_to_llama(loadParams);
   llama_context_params cparams = common_context_params_to_llama(loadParams);
 
-  // `fit-ctx 0` stores `UINT32_MAX` in the signed field to mean "do not
-  // reduce", so the round trip through unsigned restores the sentinel.
   const uint32_t minCtx =
       request.minCtxSize.has_value()
           ? static_cast<uint32_t>(*request.minCtxSize)
@@ -792,9 +841,8 @@ inline FitResult runFit(FitRequest request) {
 
   // The probe returns one row per device the model was assigned to, then a
   // trailing host row: the CPU device is counted among the devices but its
-  // demand lands on the host. Weights mapped from the file under
-  // LLAMA_LOAD_MODE_MMAP are page cache the OS can evict, so the host row
-  // leaves them out, as fabric's own verdict does. A verdict always carries the
+  // demand lands on the host. The host row charges the host weights fabric's
+  // fit counts as resident (fitRowUsedBytes). A verdict always carries the
   // host row, so a probe without one, or a registry without a CPU device to
   // name it by, leaves the load unsized.
   ggml_backend_dev_t host =
@@ -802,21 +850,18 @@ inline FitResult runFit(FitRequest request) {
   if (host == nullptr || breakdown.size() <= devices.size()) {
     return unknownResult("host-device-unavailable");
   }
-  const bool hostModelEvictable = mparams.load_mode == LLAMA_LOAD_MODE_MMAP;
   FitResult result;
   result.status = statusName;
   for (size_t i = 0; i < breakdown.size(); ++i) {
     const auto& row = breakdown[i];
     const bool hostRow = i >= devices.size();
     ggml_backend_dev_t device = hostRow ? host : devices[i];
-    const double model =
-        hostRow && hostModelEvictable ? 0 : static_cast<double>(row.model);
     // Device handles are borrowed from the backend, so only owned values leave
     // this worker for the result.
     result.devices.push_back(fitDevice(
         device,
-        model + static_cast<double>(row.context) +
-            static_cast<double>(row.compute),
+        qvac_lib_inference_addon_llama::fitRowUsedBytes(
+            row, hostRow, mparams, devices),
         static_cast<double>(row.free),
         static_cast<double>(row.total)));
   }

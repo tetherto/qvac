@@ -2,6 +2,10 @@
 
 GGML-powered vision addon for QVAC. `ImageClassifier` runs a MobileNetV3-Small triage model on CPU from a weights path you pass in. `MegaLoc` produces visual place descriptors using a local GGUF on CPU or a Fabric GPU backend. `BridgeDepth` estimates stereo disparity from a rectified image pair, also from a local GGUF. `@qvac/inference` downloads the default classifier from the registry when `modelSrc` is omitted.
 
+`RtmDetIns` returns a label index, box, and pixel mask for each detected object. Its FP16 model is available from QVAC's P2P Registry. [Download and run RTMDet](docs/rtmdet-ins-conversion.md)
+
+`WorldGround3D` returns a 2D and a 3D box for each object a category, a phrase or a visual prompt asks for, from a local WorldGround3D-2B bundle. [Run WorldGround3D](docs/worldground3d.md)
+
 ## MegaLoc image embeddings
 
 **Detailed MegaLoc guide: [API, quantization tradeoffs, GGUF conversion and tests](docs/megaloc.md).**
@@ -35,12 +39,45 @@ await model.destroy()
 BridgeDepth weights are supplied separately; the package includes a local
 conversion script and does not download or redistribute the GGUF.
 
+## CleanPose object pose
+
+`CleanPose` estimates rotation, translation, and size from a preprocessed
+RGB crop and its corresponding depth points. Use a local CleanPose GGUF.
+See the [CleanPose guide](docs/cleanpose.md) for input formats and conversion.
+
+## WorldGround3D 3D grounding
+
+**Detailed WorldGround3D guide: [queries, outputs, accuracy and memory](docs/worldground3d.md).**
+
+`WorldGround3D` finds the objects a query asks for and returns a 2D box and a
+3D box in camera coordinates for each one. A query is a category, a phrase
+describing one object, or points and boxes on the image.
+
+```js
+const { WorldGround3D } = require('@qvac/classification-ggml')
+
+const model = new WorldGround3D({ modelPath: headPath, textModelPath, mmprojPath })
+await model.load()
+const { detections } = await model.infer(jpegBuffer, { kind: 'category', text: 'chair' }, { intrinsics })
+await model.destroy()
+```
+
+The model runs from three GGUFs: a detection head, a Qwen3.5-2B text model and
+its vision projector. The package includes the conversion scripts and does not
+download or redistribute the GGUFs
+([conversion guide](docs/worldground3d-conversion.md)). Desktop only.
+
 ## Check model fit
 
-`assessFit` checks whether a MobileNet, MegaLoc or BridgeDepth GGUF fits in the
+`assessFit` checks whether a MobileNet, MegaLoc, BridgeDepth, CleanPose, RTMDet or WorldGround3D GGUF fits in the
 memory that is free now. It reads only GGUF metadata: it builds the same
 graphs the load and one inference build and sizes their buffers without
 reading weight data or allocating them. The model kind comes from the file.
+
+For CleanPose, pass either local GGUF and the backend you would use for inference.
+The estimate covers one 224×224 crop with 1,024 points. It includes the model
+buffers, CPU workspace when applicable, and host staging. Driver and runtime
+overhead still needs headroom.
 
 ```js
 const { assessFit } = require('@qvac/classification-ggml')
@@ -59,7 +96,8 @@ fit.stats // {}
 ```
 
 `devices` holds the selected device, then the host CPU. The device row carries
-the weights and the compute buffer; the CPU row carries the compute buffer and
+the weights and the compute buffer, and for WorldGround3D the text model's KV
+cache and recurrent state; the CPU row carries the compute buffer and
 workspace of graph parts that fall back to the CPU, plus the host memory the
 addon stages while loading and running. A load on the CPU, which is every
 MobileNet load, is one row, and `unknown` has none. `id` is the PCI bus ID when
@@ -77,15 +115,35 @@ lowest free figure among them; a GPU with its own memory is a pool alone.
 iOS every unified row is first capped at the app's memory limit,
 `os_proc_available_memory()`.
 
-`workload` only matters for BridgeDepth, whose compute buffers grow with the
-input. It defaults to 1280x720, the largest size the model runs at (720x1280
-for a portrait pair, which measures the same): a larger input is downsampled
+`workload` sets the image size for BridgeDepth and RTMDet. BridgeDepth compute
+buffers grow with the input up to 1280×720, the default workload. A 720×1280
+portrait pair uses the same memory. A larger input is downsampled
 to fit inside it, so the graph is sized as the downsampled run. The host row
 also counts the buffers at the input size: both views copied from JS, counted
 as raw RGB, decoding one view at the stb_image worst case, 16 B/px, the
 disparity resized back and its copy to JS. A PNG input larger than its raw
 RGB is not covered. `threads` defaults to 8, as `MegaLoc`
 and `BridgeDepth` do.
+
+RTMDet sizes the fixed 640×640 graph and the host memory for an image and its
+masks. The workload defaults to 1280×720 and 100 masks. Use the same
+`maxInstances` in the workload and in `infer()` to estimate your request.
+[RTMDet memory example](docs/rtmdet-ins-conversion.md#check-memory-before-loading)
+
+WorldGround3D takes the head GGUF as `modelPath` and the bundle's
+`textModelPath` and `mmprojPath`, all three as absolute paths; the
+constructor also accepts relative paths, resolved against the working
+directory when you call `load()`. It measures the head, the text model with its 4,096-token context and the vision
+encoder at the canvas size, sizing the graphs and per-token buffers for the
+longest prompt it accepts, 4,096 tokens. The host row also counts the image
+prefix kept between calls (the canvas, its layer inputs and a context
+snapshot) and the source image at the `workload` size, copied from JS and
+decoded. Both are counted for the costliest input, an interlaced 16-bit RGBA
+PNG that barely compresses: about 52 bytes a pixel while it decodes. That
+covers files up to 9 bytes a pixel; a larger file, such as a PNG split into
+many small chunks, can need up to 4 more bytes for each extra byte. With the
+Q8_0 text model on Apple silicon that is about 4.0 GB on the GPU and 1.2 GB on
+the host.
 
 Tensor data is not read, so a file whose weights `load()` rejects can still be
 reported as fitting. The verdict covers one input size. BridgeDepth keeps a
@@ -99,7 +157,8 @@ a little more host memory per size. Each call initializes the selected backend,
 so it costs about what a backend init costs.
 
 `assessFit` returns a Promise and concurrent calls run one at a time. A request
-with a relative `modelPath`, an option of the wrong type, a string holding a
+with a relative `modelPath`, `textModelPath` or `mmprojPath`, an option of the
+wrong type, a string holding a
 NUL character or an out-of-range number rejects with a
 `TypeError` or `RangeError` before the addon is called. A model that cannot be
 read, a GGUF of another model, an unavailable backend, a BridgeDepth size
@@ -107,9 +166,8 @@ inference would reject, or an otherwise invalid request rejects with an
 `InvalidArgument` error, and a backend that fails to initialize or a graph that
 cannot be sized rejects with an `InternalError`.
 
-`backendsDir` overrides where the dynamic ggml backends are loaded from. Every
-library in it is loaded as native code, so pass only a trusted directory, as
-for `createInstance`.
+`backendsDir` is deprecated and ignored for both load and fit. Fabric discovers
+the backend modules shipped with its runtime.
 
 ## MobileNet classification
 

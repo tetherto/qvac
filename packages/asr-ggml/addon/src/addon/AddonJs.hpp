@@ -900,6 +900,10 @@ inline ParakeetFitRequest parseParakeetFit(
   if (auto chunkMs = number("nemotronChunkMs")) {
     options.nemotron_chunk_ms = static_cast<int>(*chunkMs);
   }
+  if (auto cleanMode =
+          request.getOptionalProperty<js::Boolean>(env, "cleanMode")) {
+    options.clean_mode = cleanMode->as<bool>(env);
+  }
   if (auto margin = number("marginBytes")) {
     options.margin_bytes = static_cast<uint64_t>(*margin);
   }
@@ -1272,10 +1276,11 @@ parseWhisperStreamingConfig(js_env_t* env, js::Object& configObj) {
   auto maybeMaxSpeech =
       configObj.getOptionalProperty<js::Number>(env, "maxSpeechDurationS");
   if (maybeMaxSpeech.has_value()) {
-    config.maxSpeechDurationS =
-        static_cast<float>(maybeMaxSpeech.value().as<double>(env));
+    const double maxSpeechS = maybeMaxSpeech.value().as<double>(env);
     config.maxBufferSamples =
-        static_cast<int>(config.maxSpeechDurationS) * config.sampleRate;
+        whisper::StreamingProcessor::Config::maxSpeechSamples(
+            maxSpeechS, config.sampleRate);
+    config.maxSpeechDurationS = static_cast<float>(maxSpeechS);
   }
 
   auto maybeSpeechPad =

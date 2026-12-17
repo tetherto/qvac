@@ -44,7 +44,8 @@ export interface ParakeetConfigurationParams {
   /**
    * Decode window in milliseconds. Omit or set to 0 for the model default.
    * Offline TDT push streams default to 30000 ms and require at least 30000 ms.
-   * Full TranscribePsy EU defaults to 2000 ms. Nemotron defaults to 320 ms
+   * Full TranscribePsy EU and TranscribePsy 2 default to 2000 ms. Nemotron
+   * defaults to 320 ms
    * (80, 160, 320, 560, or 1120 ms). Unified RNN-T defaults to 560 ms
    * (80, 160, 560, or 1040 ms). Other Unified values snap down to a trained cadence.
    */
@@ -70,6 +71,8 @@ export interface ParakeetConfigurationParams {
   prewarmAudioSeconds?: number;
   longFormWindowFrames?: number;
   longFormContextFrames?: number;
+  cleanMode?: boolean;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
 }
@@ -410,6 +413,16 @@ export class ParakeetInterface {
   getBackendInfo(): BackendInfo | null {
     if (this._handle === null) return null;
     return this._binding.getBackendInfo(this._handle);
+  }
+
+  /**
+   * Drops audio buffered for a job that never reached native, because its
+   * source failed before end-of-input. Unlike `cancel()`, it emits nothing:
+   * the caller fails the request with the source's own error.
+   */
+  discardBufferedAudio(): void {
+    this._bufferedAudio = [];
+    this._bufferedBytes = 0;
   }
 
   append(data: AppendData): Promise<number> {

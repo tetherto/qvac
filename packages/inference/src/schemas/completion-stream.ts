@@ -4,7 +4,6 @@ import { TOOL_SEARCH_NAME } from '@/utils/tools/defer'
 import { completionEventSchema } from '@/schemas/completion-event'
 import { REASONING_BUDGET_MAX } from '@/schemas/llamacpp-config'
 import { trackedRequestSchema } from '@/schemas/request-base'
-import type { WithLegacyCompletionParams } from '@/schemas/legacy-keys'
 
 export { completionStatsSchema, type CompletionStats } from '@/schemas/completion-event'
 
@@ -21,8 +20,9 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"qwen35"`:   `<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`
  * - `"gemma4"`:   `<|tool_call>call:NAME{key:<|"|>val<|"|>,...}<tool_call|>`
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
- *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4)
+ *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4; V4.1 writes `<｜DSML｜ calls>` and `<｜DSML｜ invoke …>`)
  * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
+ * - `"glm"`:      `<tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>` (GLM 4.5+)
  */
 export const toolDialectSchema = z.enum([
   'hermes',
@@ -32,7 +32,8 @@ export const toolDialectSchema = z.enum([
   'qwen35',
   'gemma4',
   'dsml',
-  'inkling'
+  'inkling',
+  'glm'
 ])
 
 /**
@@ -68,6 +69,8 @@ const kvCacheSchema = z.union([
   z.string().min(1, 'KV cache key cannot be empty string')
 ])
 
+export const reasoningEffortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
 export const generationParamsSchema = z
   .object({
     temperature: z.number().optional().describe('Sampling temperature (typically 0–2).'),
@@ -95,6 +98,11 @@ export const generationParamsSchema = z
       .optional()
       .describe(
         "Per-request reasoning channel budget. `-1` keeps the model's reasoning channel on; `0` disables it for this request; any positive integer caps the reasoning channel at that many tokens. Equivalent to the load-time `reasoningBudget` config but scoped to a single `run()` call; the prior value is restored afterwards."
+      ),
+    reasoningEffort: reasoningEffortSchema
+      .optional()
+      .describe(
+        "Reasoning effort level for this completion. Each model supports only some levels. Omit to use the model's default."
       ),
     toolChoice: z
       .string()
@@ -214,13 +222,13 @@ export const responseFormatSchema = z.discriminatedUnion('type', [
     .strict()
 ])
 
-const historyToolCallSchema = z.object({
+const historyToolCallSchema = z.strictObject({
   id: z.string().optional().describe('Call id, echoed by the `tool` message that answers it.'),
   name: z.string().min(1).describe('Name of the tool that was called.'),
   arguments: z.record(z.string(), z.unknown()).describe('Arguments the tool was called with.')
 })
 
-const historyMessageObjectSchema = z.object({
+const historyMessageObjectSchema = z.strictObject({
   role: z.string().describe('Message role (e.g., `"user"`, `"assistant"`, `"system"`, `"tool"`).'),
   content: z
     .union([z.string(), z.array(historyContentPartSchema)])
@@ -233,6 +241,12 @@ const historyMessageObjectSchema = z.object({
     .optional()
     .describe(
       "Tool calls an `assistant` turn made. Rendered by llama.cpp-backed models' chat templates in their own tool-call format; `content` may be empty."
+    ),
+  reasoning: z
+    .string()
+    .nullish()
+    .describe(
+      "On an `assistant` turn: the reasoning that preceded its answer, kept apart from `content`. Pass `final.assistantReasoning` back here. Chat templates that keep past reasoning (such as Qwen 4's) render it; others drop it. Not part of the auto-cache key."
     ),
   toolCallId: z
     .string()
@@ -263,6 +277,17 @@ function refineHistoryMessage(
       path: ['content']
     })
   }
+  if (
+    message.reasoning !== undefined &&
+    message.reasoning !== null &&
+    message.role !== 'assistant'
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: '`reasoning` is only valid on an assistant message.',
+      path: ['reasoning']
+    })
+  }
   if (message.toolCalls !== undefined && message.role !== 'assistant') {
     ctx.addIssue({
       code: 'custom',
@@ -283,6 +308,29 @@ function refineHistoryMessage(
 
 function normalizeHistoryMessage(message: z.infer<typeof historyMessageObjectSchema>) {
   return { ...message, content: message.content ?? '' }
+}
+
+type HistoryToolCallInput = {
+  id?: string | undefined
+  name: string
+  arguments: Record<string, unknown>
+}
+
+/**
+ * A history message with its tool calls as the wire takes them. A tool call
+ * that a completion returned also carries `raw`, and `invoke` when it has a
+ * handler; only its id, name and arguments go back into the history.
+ */
+export function withWireToolCalls<
+  T extends { toolCalls?: readonly HistoryToolCallInput[] | null | undefined }
+>(message: T): T {
+  if (!message.toolCalls) return message
+  return {
+    ...message,
+    toolCalls: message.toolCalls.map(({ id, name, arguments: args }) =>
+      id === undefined ? { name, arguments: args } : { id, name, arguments: args }
+    )
+  }
 }
 
 export const historyMessageSchema = historyMessageObjectSchema
@@ -311,7 +359,7 @@ export const calcTokensHistoryMessageSchema = historyMessageObjectSchema
 
 export type HistoryMessage = z.infer<typeof historyMessageSchema>
 
-export const completionParamsSchema = z.object({
+export const completionParamsSchema = z.strictObject({
   history: z
     .array(historyMessageSchema)
     .describe('Array of conversation messages sent to the model.'),
@@ -527,13 +575,12 @@ export const toolCallbackResultSchema = z.object({
   error: z.string().optional()
 })
 
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>
 export type GenerationParams = z.infer<typeof generationParamsSchema>
 export type CompletionParams = z.infer<typeof completionParamsSchema>
 export type ToolDialect = z.infer<typeof toolDialectSchema>
 export type ResponseFormat = z.infer<typeof responseFormatSchema>
-export type CompletionClientParams = WithLegacyCompletionParams<
-  z.input<typeof completionClientParamsSchema>
->
+export type CompletionClientParams = z.input<typeof completionClientParamsSchema>
 export type CompletionStreamRequest = z.infer<typeof completionStreamRequestSchema>
 export type CompletionStreamResponse = z.infer<typeof completionStreamResponseSchema>
 export type CompletionOrchestrateRequest = z.infer<typeof completionOrchestrateRequestSchema>

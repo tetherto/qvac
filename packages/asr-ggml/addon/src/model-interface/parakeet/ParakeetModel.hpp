@@ -87,6 +87,25 @@ public:
   void cancel() const override;
   void warmup();
 
+#ifdef QVAC_ASR_GGML_TESTING
+  // Runs inside cancel() while it holds the open streaming session, just
+  // before cancelling it. Tests hold cancel() there to check that another
+  // thread cannot close and destroy the session meanwhile.
+  void setSessionCancelHookForTesting(std::function<void()> hook) {
+    sessionCancelHookForTesting_ = std::move(hook);
+  }
+  // Runs where process() calls the engine; a hook that throws stands in for
+  // an engine failure.
+  void setInferenceHookForTesting(std::function<void()> hook) {
+    inferenceHookForTesting_ = std::move(hook);
+  }
+  // Runs just before a framework-path streaming run finalizes its session;
+  // a hook that throws stands in for a failed tail-window decode.
+  void setStreamingFinalizeHookForTesting(std::function<void()> hook) {
+    streamingFinalizeHookForTesting_ = std::move(hook);
+  }
+#endif
+
   // ── Processing ─────────────────────────────────────────────────────────
   void process(const Input& input);
   Output
@@ -288,6 +307,10 @@ public:
   // of every key can be unit-tested without a model.
   [[nodiscard]] static pkt::EngineOptions buildEngineOptions(
       const ParakeetConfig& cfg, const std::filesystem::path& ggufPath);
+  // The speakerAttribution diarizer: the primary model's options without
+  // Clean Mode, which only a transcription GGUF can carry.
+  [[nodiscard]] static pkt::EngineOptions buildAttributionEngineOptions(
+      const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath);
   [[nodiscard]] static pkt::StreamingOptions
   buildAsrStreamingOptions(const ParakeetConfig& cfg, int sampleRate);
   [[nodiscard]] static pkt::SortformerStreamingOptions
@@ -397,14 +420,13 @@ private:
   static constexpr const char* ERR_AUDIO_SHORT = "[Audio too short]";
   static constexpr const char* ERR_MODEL_NOT_READY = "[Model not ready]";
   static constexpr const char* ERR_MODEL_NOT_LOADED = "[Model not loaded]";
-  static constexpr const char* ERR_INFERENCE = "[Inference error]";
   static constexpr const char* ERR_NO_SPEAKERS = "[No speakers detected]";
   static constexpr const char* ERR_JOB_CANCELLED = "Job cancelled";
 
   static bool isSentinel(const std::string& text) {
     return text == ERR_NO_SPEECH || text == ERR_AUDIO_SHORT ||
            text == ERR_MODEL_NOT_READY || text == ERR_MODEL_NOT_LOADED ||
-           text == ERR_INFERENCE || text == ERR_NO_SPEAKERS;
+           text == ERR_NO_SPEAKERS;
   }
 
   // ── Audio constants ────────────────────────────────────────────────────
@@ -440,6 +462,7 @@ private:
   void emitStreamingSegments(const std::vector<Transcript>& segments);
   void emitStreamingTranscript(const Transcript& segment);
   int64_t feedStreamingChunk(const Input& input);
+  void runStreamingFinalizeHookForTesting();
   void reopenStreamingSession();
 
   // Streaming-session callbacks fire mid-feed (and from a different thread
@@ -447,6 +470,8 @@ private:
   // flushed into output_ at the end of each process() call.
   std::mutex streaming_mutex_;
   std::vector<Transcript> pending_streaming_segments_;
+  // Guarded by streaming_mutex_.
+  size_t nextStreamingSegmentId_ = 0;
 
   VadEventCallback onVadEvent_;
   EndOfTurnCallback onEndOfTurn_;
@@ -492,6 +517,11 @@ private:
   mutable std::atomic_uint64_t nextGeneration_ = 1;
   mutable std::atomic_uint64_t activeGeneration_ = 0;
   mutable std::atomic_uint64_t cancelGeneration_ = 0;
+#ifdef QVAC_ASR_GGML_TESTING
+  std::function<void()> sessionCancelHookForTesting_;
+  std::function<void()> inferenceHookForTesting_;
+  std::function<void()> streamingFinalizeHookForTesting_;
+#endif
 };
 
 } // namespace qvac::asrggml::parakeet

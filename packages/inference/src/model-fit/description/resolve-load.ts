@@ -15,7 +15,7 @@ import { getPlugin } from '@/plugins/registry'
 import { getConfiguredCacheDir, getRuntimeContext } from '@/runtime/state'
 import {
   acceptsLegacyFlatCache,
-  coremlBundleNameOf,
+  coremlDirectoryOf,
   getModelCacheLayout,
   getSingleFileCacheName
 } from '@/utils/cache/layout'
@@ -184,7 +184,8 @@ const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([
   ModelType.nmtcppTranslation,
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
-  ModelType.ggmlStereoDepth
+  ModelType.ggmlStereoDepth,
+  ModelType.ggmlObjectPose
 ])
 
 class NoStubError extends Error {
@@ -237,9 +238,9 @@ export async function resolveLoadFromStubs(
     // Fitters take absolute paths only, while a load also takes one relative
     // to the working directory.
     if (location !== '' && fs.existsSync(location)) return fitModelPath(location)
-    // No fitter reads a compiled Core ML bundle: a plugin that takes one
-    // answers `unknown` for the load, so the bundle needs no description.
-    if (coremlBundleNameOf(location) !== undefined) return location
+    // No fitter reads a compiled Core ML bundle or folder of them: a plugin
+    // that takes one answers `unknown` for the load, so it needs no description.
+    if (coremlDirectoryOf(location) !== undefined) return location
 
     const entry = catalogEntryFor(src)
     const cached = entry === undefined ? undefined : await cachedCatalogPath(entry)

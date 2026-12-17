@@ -5,8 +5,8 @@ import { trackedRequestSchema } from '@/schemas/request-base'
 
 /**
  * Storage modes of the native vector index. The `TURBOVEC_*` modes are the
- * quantised TurboVec formats and require a dimension divisible by 8 and no
- * greater than 16384. `F32`, `Q8` and `Q4` are the generic stores of the same
+ * quantised TurboVec formats (4, 3 and 2 bits per component) and require a
+ * dimension divisible by 8 and no greater than 16384. `F32`, `Q8` and `Q4` are the generic stores of the same
  * addon and accept any dimension. Declared as a name-to-value map, like
  * `ModelType`, so the contract carries the names for generated clients.
  */
@@ -15,11 +15,17 @@ export const VectorIndexStorage = {
   Q8: 'q8',
   Q4: 'q4',
   TURBOVEC_Q4: 'turbovec-q4',
+  TURBOVEC_Q3: 'turbovec-q3',
   TURBOVEC_Q2: 'turbovec-q2'
 } as const
 export type VectorIndexStorage = (typeof VectorIndexStorage)[keyof typeof VectorIndexStorage]
 export const vectorIndexStorageSchema = z.enum(VectorIndexStorage)
 export const DEFAULT_VECTOR_INDEX_STORAGE: VectorIndexStorage = VectorIndexStorage.TURBOVEC_Q4
+
+// ============== Threads ==============
+
+const VECTOR_INDEX_MAX_THREADS = 256
+const threadsSchema = z.number().int().min(1).max(VECTOR_INDEX_MAX_THREADS)
 
 // ============== Ids ==============
 
@@ -65,16 +71,18 @@ const lengthSchema = z.number().int().min(0)
 
 // ============== Operation params ==============
 
-export const createVectorIndexParamsSchema = z.object({
+export const createVectorIndexParamsSchema = z.strictObject({
   dim: z.number().int().positive(),
-  storage: vectorIndexStorageSchema.default(DEFAULT_VECTOR_INDEX_STORAGE)
+  storage: vectorIndexStorageSchema.default(DEFAULT_VECTOR_INDEX_STORAGE),
+  threads: threadsSchema.optional()
 })
 
-export const loadVectorIndexParamsSchema = z.object({
-  path: snapshotPathSchema
+export const loadVectorIndexParamsSchema = z.strictObject({
+  path: snapshotPathSchema,
+  threads: threadsSchema.optional()
 })
 
-export const vectorIndexAddParamsSchema = z.object({
+export const vectorIndexAddParamsSchema = z.strictObject({
   ids: vectorIdsSchema,
   vectors: vectorRowsSchema
 })
@@ -83,7 +91,7 @@ const INT32_MAX = 2147483647
 const ivfCountSchema = z.number().int().positive().max(INT32_MAX)
 
 export const vectorIndexIvfSettingsSchema = z
-  .object({
+  .strictObject({
     nLists: ivfCountSchema,
     nProbe: ivfCountSchema,
     nIter: z.number().int().min(0).max(INT32_MAX).optional()
@@ -94,7 +102,7 @@ const vectorIndexIvfStateSchema = vectorIndexIvfSettingsSchema
   .extend({ built: z.boolean() })
   .meta({ title: 'VectorIndexIvfState' })
 
-export const vectorIndexSearchParamsSchema = z.object({
+export const vectorIndexSearchParamsSchema = z.strictObject({
   queries: vectorRowsSchema,
   k: z.number().int().positive(),
   nProbe: ivfCountSchema.optional(),
@@ -102,19 +110,28 @@ export const vectorIndexSearchParamsSchema = z.object({
   allowedIds: z.array(vectorIdWireSchema).optional()
 })
 
-export const vectorIndexIdsParamsSchema = z.object({
+export const vectorIndexIdsParamsSchema = z.strictObject({
   ids: vectorIdsSchema
 })
 
-export const vectorIndexWriteParamsSchema = z.object({
+export const vectorIndexWriteDurabilitySchema = z
+  .enum(['durable', 'fast'])
+  .meta({ title: 'VectorIndexWriteDurability' })
+
+export const vectorIndexWriteParamsSchema = z.strictObject({
+  path: snapshotPathSchema,
+  durability: vectorIndexWriteDurabilitySchema.optional()
+})
+
+export const vectorIndexSyncParamsSchema = z.strictObject({
   path: snapshotPathSchema
 })
 
-export const vectorIndexSetStagedSearchParamsSchema = z.object({
+export const vectorIndexSetStagedSearchParamsSchema = z.strictObject({
   enabled: z.boolean()
 })
 
-export const vectorIndexSetIvfParamsSchema = z.object({
+export const vectorIndexSetIvfParamsSchema = z.strictObject({
   ivf: vectorIndexIvfSettingsSchema.nullable()
 })
 
@@ -164,7 +181,13 @@ const vectorIndexWriteRequestSchema = vectorIndexWriteParamsSchema.extend({
   operation: z.literal('write')
 })
 
-const vectorIndexDisposeRequestSchema = z.object({
+const vectorIndexSyncRequestSchema = vectorIndexSyncParamsSchema.extend({
+  ...vectorIndexRequestFields,
+  ...handleField,
+  operation: z.literal('sync')
+})
+
+const vectorIndexDisposeRequestSchema = z.strictObject({
   ...vectorIndexRequestFields,
   ...handleField,
   operation: z.literal('dispose')
@@ -190,6 +213,7 @@ export const vectorIndexRequestSchema = z.discriminatedUnion('operation', [
   vectorIndexRemoveRequestSchema,
   vectorIndexContainsRequestSchema,
   vectorIndexWriteRequestSchema,
+  vectorIndexSyncRequestSchema,
   vectorIndexSetStagedSearchRequestSchema,
   vectorIndexSetIvfRequestSchema,
   vectorIndexDisposeRequestSchema
@@ -226,8 +250,9 @@ const vectorIndexCreateResponseSchema = vectorIndexResponseBaseSchema.extend({
   length: lengthSchema
 })
 
-// A loaded snapshot reports its storage only when the backend can derive it;
-// the native index exposes a bit width, and 4 bits is ambiguous.
+// The native index reports a loaded snapshot's storage. An external provider
+// that reports only a bit width cannot tell `q4` from `turbovec-q4`, so a
+// 4-bit load through it leaves the storage out.
 const vectorIndexLoadResponseSchema = vectorIndexResponseBaseSchema.extend({
   ...vectorIndexStateFields,
   operation: z.literal('load'),
@@ -265,6 +290,11 @@ const vectorIndexWriteResponseSchema = vectorIndexResponseBaseSchema.extend({
   path: z.string()
 })
 
+const vectorIndexSyncResponseSchema = vectorIndexResponseBaseSchema.extend({
+  operation: z.literal('sync'),
+  path: z.string()
+})
+
 const vectorIndexDisposeResponseSchema = vectorIndexResponseBaseSchema.extend({
   operation: z.literal('dispose'),
   disposed: z.boolean()
@@ -288,6 +318,7 @@ export const vectorIndexResponseSchema = z.discriminatedUnion('operation', [
   vectorIndexRemoveResponseSchema,
   vectorIndexContainsResponseSchema,
   vectorIndexWriteResponseSchema,
+  vectorIndexSyncResponseSchema,
   vectorIndexSetStagedSearchResponseSchema,
   vectorIndexSetIvfResponseSchema,
   vectorIndexDisposeResponseSchema
@@ -317,6 +348,8 @@ export type VectorIndexSearchParams =
   | ({ query: number[] } & VectorIndexSearchOptions)
   | ({ queries: number[][] } & VectorIndexSearchOptions)
 export type VectorIndexWriteParams = z.infer<typeof vectorIndexWriteParamsSchema>
+export type VectorIndexWriteDurability = z.infer<typeof vectorIndexWriteDurabilitySchema>
+export type VectorIndexSyncParams = z.infer<typeof vectorIndexSyncParamsSchema>
 export type VectorIndexSetStagedSearchParams = z.infer<
   typeof vectorIndexSetStagedSearchParamsSchema
 >

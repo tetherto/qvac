@@ -8,7 +8,11 @@ const QvacLogger = require("@qvac/logging");
 /* eslint-enable @typescript-eslint/no-require-imports */
 const infer_base_1 = require("@qvac/infer-base");
 const addon_1 = require("./addon");
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes"];
+// The last four are WorldGround3D's; other models do not report them.
+const STAT_KEYS = [
+    "total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes",
+    "prompt_tokens", "head_weight_bytes", "image_reused", "kept_image_bytes",
+];
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 /**
@@ -19,17 +23,25 @@ const MAX_THREADS = 1024;
 class GgmlModel {
     name;
     modelType;
+    companionPaths;
     logger;
     addon = null;
     job = (0, infer_base_1.createJobHandler)({ cancel: () => this.addon?.cancel() });
     exclusive = (0, infer_base_1.exclusiveRunQueue)();
+    /** Settles once every cancel() issued so far has reached the native model. */
+    cancelling = null;
     destroyed = false;
     stats = {};
     options;
-    /** `name` starts every error message; `modelType` selects the native model. */
-    constructor(name, modelType, options) {
+    /**
+     * `name` starts every error message; `modelType` selects the native model;
+     * `companionPaths` names the other GGUFs of a multi-file model, each passed
+     * to the addon under its key.
+     */
+    constructor(name, modelType, options, companionPaths = {}) {
         this.name = name;
         this.modelType = modelType;
+        this.companionPaths = companionPaths;
         if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
             throw new TypeError(`${name} modelPath is required`);
         }
@@ -52,14 +64,16 @@ class GgmlModel {
                 throw new Error(`${this.name} has been destroyed`);
             if (this.addon)
                 return;
-            if (!fs.existsSync(this.options.modelPath)) {
-                throw new Error(`${this.name} GGUF weights not found at: ${this.options.modelPath}`);
+            for (const path of [this.options.modelPath, ...Object.values(this.companionPaths)]) {
+                if (!fs.existsSync(path)) {
+                    throw new Error(`${this.name} GGUF weights not found at: ${path}`);
+                }
             }
             // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is loaded lazily.
             const binding = require("./binding");
             let addon = null;
             try {
-                addon = new addon_1.ClassificationInterface(binding, { path: this.options.modelPath, modelType: this.modelType, config: {
+                addon = new addon_1.ClassificationInterface(binding, { path: this.options.modelPath, modelType: this.modelType, ...this.companionPaths, config: {
                         backend: this.options.backend,
                         threads: this.options.threads,
                         backendsDir: this.options.backendsDir,
@@ -82,6 +96,11 @@ class GgmlModel {
         return this.exclusive(async () => {
             if (!this.addon)
                 throw new Error(`${this.name} is not loaded. Call load() first.`);
+            // The native cancel targets the job slot, not a job: one still in
+            // flight when this job is admitted would cancel it instead.
+            while (this.cancelling) {
+                await this.cancelling;
+            }
             this.stats = {};
             const response = this.job.start();
             const pending = response.await();
@@ -98,6 +117,27 @@ class GgmlModel {
                 throw new Error(invalidMessage);
             return result;
         });
+    }
+    /**
+     * Asks the native model to stop the job it is running; the job's promise
+     * then rejects. Runs outside the job queue, so it is not held up by the
+     * job it cancels; the next queued job starts only after the cancel has
+     * reached the native model. A no-op when nothing is loaded or running.
+     */
+    cancelNative() {
+        if (!this.addon) {
+            return Promise.resolve();
+        }
+        const cancel = this.addon.cancel();
+        const settled = cancel.then(() => undefined, () => undefined);
+        const all = this.cancelling ? Promise.all([this.cancelling, settled]).then(() => undefined) : settled;
+        this.cancelling = all;
+        void all.then(() => {
+            if (this.cancelling === all) {
+                this.cancelling = null;
+            }
+        });
+        return cancel;
     }
     onEvent(event, data, error) {
         const mapped = (0, addon_1.mapAddonEvent)(event, data, error);

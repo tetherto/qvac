@@ -22,6 +22,10 @@ async function runCorruptedModelTest (options = {}) { // eslint-disable-line no-
   return runIntegrationModule('../integration/corrupted-model.test.js', options)
 }
 
+async function runFitTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/fit.test.js', options)
+}
+
 async function runGpuTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/gpu.test.js', options)
 }
@@ -44,6 +48,14 @@ async function runMobilePerfTinyCpuTest (options = {}) { // eslint-disable-line 
 
 async function runModelFileValidationTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/model-file-validation.test.js', options)
+}
+
+async function runMossFitTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/moss-fit.test.js', options)
+}
+
+async function runMossTranscribeTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/moss-transcribe.test.js', options)
 }
 
 async function runMultipleTranscriptionsTest (options = {}) { // eslint-disable-line no-unused-vars
@@ -142,6 +154,10 @@ async function runParakeetMultipleTranscriptionsTest (options = {}) { // eslint-
   return runIntegrationModule('../integration/parakeet-multiple-transcriptions.test.js', options)
 }
 
+async function runParakeetNemotronTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/parakeet-nemotron.test.js', options)
+}
+
 async function runParakeetSortformerAoscStreamingTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/parakeet-sortformer-aosc-streaming.test.js', options)
 }
@@ -163,12 +179,15 @@ module.exports = {
   runAudioCtxChunkingTest,
   runColdStartTimingTest,
   runCorruptedModelTest,
+  runFitTest,
   runGpuTest,
   runLiveStreamSimulationTest,
   runLongESTest,
   runMobilePerfSweepCpuTest,
   runMobilePerfTinyCpuTest,
   runModelFileValidationTest,
+  runMossFitTest,
+  runMossTranscribeTest,
   runMultipleTranscriptionsTest,
   runParakeetAccuracyMultilangTest,
   runParakeetAddonMultimodelTest,
@@ -193,6 +212,7 @@ module.exports = {
   runParakeetMobilePerfUnifiedGpuTest,
   runParakeetModelFileValidationTest,
   runParakeetMultipleTranscriptionsTest,
+  runParakeetNemotronTest,
   runParakeetSortformerAoscStreamingTest,
   runParakeetSortformerStreamingAliasTest,
   runMobilePerfSweepGpuTest,

@@ -1,6 +1,6 @@
 import type { QvacResponse } from "@qvac/infer-base";
 import { ParakeetInterface, type ParakeetConfigurationParams, type StreamingConfig } from "./parakeet";
-import type { ASRRunOutput, AudioInput, BackendInfo } from "../../lib/types";
+import type { ASRRunOutput, ASRStreamOutput, AudioInput, BackendInfo } from "../../lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrDriver, DriverContext, NormalizedAudioStream, StreamingSession } from "../types";
 import { type ParakeetSpeakerAttributionConfig } from "./options";
 export type { ParakeetSpeakerAttributionConfig } from "./options";
@@ -42,7 +42,8 @@ export interface ParakeetConfig {
     /**
      * Decode window in milliseconds. Omit or set to 0 for the model default.
      * Offline TDT push streams default to 30000 ms and require at least 30000 ms.
-     * Full TranscribePsy EU defaults to 2000 ms. Nemotron defaults to 320 ms
+     * Full TranscribePsy EU and TranscribePsy 2 default to 2000 ms. Nemotron
+     * defaults to 320 ms
      * (80, 160, 320, 560, or 1120 ms). Unified RNN-T defaults to 560 ms
      * (80, 160, 560, or 1040 ms). Other Unified values snap down to a trained cadence.
      */
@@ -118,9 +119,12 @@ export interface ParakeetConfig {
      */
     longFormContextFrames?: number;
     /**
-     * Directory containing dynamically-loaded ggml backend libraries. Defaults
-     * to the backends the `@qvac/fabric` runtime ships.
+     * Clean Mode (default: false): transcribe with the cleanup adapter a
+     * TranscribePsy 2 GGUF carries, which drops fillers, repeats and false
+     * starts. The load fails on a GGUF without the adapter.
      */
+    cleanMode?: boolean;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
      * Persistent directory for ggml-opencl's compiled program-binary cache.
@@ -163,6 +167,21 @@ export declare class ParakeetDriver implements AsrDriver {
     status(): Promise<string>;
     getBackendInfo(): BackendInfo | null;
     run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
+    /**
+     * True while `response` is still the job this driver is serving. A
+     * caller's audio source outlives its request: once the request is
+     * cancelled, failed or replaced by a newer run, its pump must not append
+     * to, complete or fail whatever job is current now.
+     */
+    private _owns;
+    /**
+     * A batch source threw (or end-of-input was refused) before its audio
+     * reached native. Drop what it buffered, then fail it: the queue slot it
+     * releases on settle must not hand the next run a half-filled buffer. A
+     * request that was already cancelled or replaced has settled, and the
+     * current job belongs to someone else, so its late failure is ignored.
+     */
+    private _abandonBatch;
     createStreamingSession(audio: NormalizedAudioStream, opts?: ASRStreamingOptions): Promise<StreamingSession>;
     /**
      * The cadence the native session will run at, following its own fallback
@@ -180,8 +199,8 @@ export declare class ParakeetDriver implements AsrDriver {
      */
     _assertNemotronChunkMs(chunkMs: number | undefined): void;
     _validateStreamingOptions(opts: ASRStreamingOptions): ParakeetStreamingRunConfig;
-    _pumpBatchAudio(audio: NormalizedAudioStream, includeSpeakerProbabilities?: boolean): Promise<void>;
-    _pumpStreamingAudio(audio: NormalizedAudioStream, markClosing: () => void): Promise<void>;
+    _pumpBatchAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRRunOutput>, includeSpeakerProbabilities?: boolean): Promise<void>;
+    _pumpStreamingAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRStreamOutput>, markClosing: () => void): Promise<void>;
     _buildConfigurationParams(): ParakeetConfigurationParams;
     _createAddon(configurationParams: ParakeetConfigurationParams): ParakeetInterface;
     private _outputCallback;

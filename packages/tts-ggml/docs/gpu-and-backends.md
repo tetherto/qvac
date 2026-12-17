@@ -125,8 +125,7 @@ placement.
 On Android the ggml backends are per-arch `.so` files that ship with the
 `@qvac/fabric-android-arm64` runtime under
 `prebuilds/android-arm64/qvac__fabric-android-arm64/`; `bare-link` puts them
-next to the runtime in the app, and fabric finds them there when
-`backendsDir` is unset.
+next to the runtime in the app, and Fabric discovers them automatically.
 
 The engine `dlopen()`s the highest-tier CPU variant the device's
 HWCAPs support and one of the GPU `.so` files based on the policy
@@ -222,4 +221,4 @@ linux-arm64 and win32-x64, OpenCL on Android) next to it elsewhere. The engine s
 
 Shared ggml logging belongs to Fabric. Speech initialization preserves its
 callback; Whisper and Parakeet retain their engine-local log forwarding.
-Explicit `backendsDir` overrides remain supported; an unset value uses Fabric.
+`backendsDir` is deprecated and ignored. Fabric discovers its own backend modules.

@@ -1,5 +1,6 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import { z } from 'zod'
 import { llmConfigBaseSchema, embedConfigBaseSchema } from '@/schemas/llamacpp-config'
 import {
@@ -24,7 +25,7 @@ import { ModelType, normalizeModelType, type CanonicalModelType } from '@/schema
 // schemas and the load-time discriminated unions (tts / nmt / audiogen),
 // excluding the legacy ONNX deprecation placeholders. It is the single source
 // tools read to document config fields — the describe-guard test checks every
-// entry carries `.describe()` text, and the CLI's `qvac configure` resolves a
+// entry carries `.describe()` text, and the CLI's `qvac sdk configure` resolves a
 // model's schema through here to render field docs.
 //
 // `satisfies Record<...>` makes a newly added model type a compile error until
@@ -39,6 +40,7 @@ export const MODEL_CONFIG_SCHEMA_BY_TYPE = {
   [ModelType.llamacppRerank]: rerankConfigBaseSchema,
   [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
+  [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
   [ModelType.llamacppEmbedding]: embedConfigBaseSchema,
   [ModelType.nmtcppTranslation]: nmtConfigBaseSchema,
   [ModelType.ttsGgml]: ttsLoadConfigSchema,

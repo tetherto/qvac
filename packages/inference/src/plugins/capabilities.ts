@@ -36,6 +36,7 @@ export const QVAC_OPERATION_CALL_SHAPES: Readonly<Record<string, OperationCallSh
     textToSpeechStream: 'duplex',
     ocrStream: 'stream',
     estimateDisparity: 'reply',
+    estimateObjectPose: 'reply',
     diffusionStream: 'stream',
     upscaleStream: 'stream',
     videoStream: 'stream',

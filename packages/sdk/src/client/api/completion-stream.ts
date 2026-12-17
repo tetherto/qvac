@@ -2,6 +2,7 @@ import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { getClientLogger } from '@/logging'
 import {
   completionStreamResponseSchema,
+  withWireToolCalls,
   type CompletionClientParams,
   type CompletionEvent,
   type CompletionFinal,
@@ -12,11 +13,8 @@ import {
   type Tool,
   type ToolCallEvent,
   type ToolCallWithCall,
-  type RPCOptions,
-  type CamelCaseCompletionParams,
-  renameLegacyCompletionParams
+  type RPCOptions
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { CompletionFailedError, InferenceCancelledError } from '@/utils/errors-server'
 import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
 import { validateTools, type ToolHandlerMap, type ToolInput } from '@/utils/tool-helpers'
@@ -55,7 +53,7 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  * @param params.toolSearch - Limits on what the built-in `tool_search` loads per call, used when a tool sets `deferLoading`: `defaultLimit` (default 3) is how many tool definitions one call loads when the model does not ask for a number with the call's `limit` argument; `maxLimit` (default 8) is the most one call can load, and a larger `limit` is lowered to it. The model is told these limits in the tool definitions at the front of the prompt, so set them once per conversation; changing them re-prefills from there. When you run the search yourself, pass these same params to `executeToolSearch`.
  * @param params.captureThinking - Best-effort parsing of `<think>` blocks into `thinkingDelta` events; `final.raw.fullText` always preserves the original output
  * @param params.emitRawDeltas - When true, every raw model token is also emitted as a `rawDelta` event
- * @param params.toolDialect - Override the SDK's dialect detection, which uses the model name, then the GGUF `general.architecture`, then `"hermes"`. Supported values: `"hermes"`, `"pythonic"`, `"json"`, `"harmony"`, `"qwen35"` (Qwen3.5/3.6/3.8), `"gemma4"`, `"dsml"` (DeepSeek V3.2/V4), `"inkling"` (Inkling 2). Use when detection picks the wrong dialect for your model. Drives both streaming frame detection and finalization parsing.
+ * @param params.toolDialect - Override the SDK's dialect detection, which uses the model name, then the GGUF `general.architecture`, then `"hermes"`. Supported values: `"hermes"`, `"pythonic"`, `"json"`, `"harmony"`, `"qwen35"` (Qwen3.5/3.6/3.8), `"gemma4"`, `"dsml"` (DeepSeek V3.2/V4/V4.1), `"inkling"` (Inkling 2), `"glm"` (GLM 4.5+). Use when detection picks the wrong dialect for your model. Drives both streaming frame detection and finalization parsing.
  * Common override case: Llama 3.x tool-calling fine-tunes that emit the native pythonic header (`<|start_header_id|>tool_call<|end_header_id|>...<|eot_id|>`).
  * @param params.responseFormat - Optional structured-output constraint applied to the model's output:
  *   - `{ type: "text" }` — no constraint (default behavior)
@@ -100,6 +98,9 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  *     back will miss the cache. Push the canonical string unchanged.
  *   - `cacheableAssistantContent` is omitted on tool-call turns - those
  *     can't be auto-cached today.
+ *   - Send the turn's reasoning back with it as `reasoning:
+ *     final.assistantReasoning`. Models whose chat templates keep past
+ *     reasoning (such as Qwen 4) then see it; the cache key ignores it.
  * @returns A CompletionRun — consume via `events` / `final`.
  * @example
  * ```typescript
@@ -139,10 +140,6 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  * ```
  */
 export function completion(params: CompletionParams): CompletionRun {
-  return runCompletion(renameLegacyCompletionParams(params, warnLegacyKey))
-}
-
-function runCompletion(params: CamelCaseCompletionParams<CompletionParams>): CompletionRun {
   // Stable identity for this run, generated client-side so it's
   // available synchronously the moment we return — before the first
   // network round-trip and therefore before the user could possibly
@@ -234,7 +231,10 @@ function runCompletion(params: CamelCaseCompletionParams<CompletionParams>): Com
       const request: CompletionStreamRequest = {
         type: 'completionStream',
         modelId: params.modelId,
-        history: params.history.map((message) => ({ ...message, content: message.content ?? '' })),
+        history: params.history.map((message) => ({
+          ...withWireToolCalls(message),
+          content: message.content ?? ''
+        })),
         kvCache: params.kvCache,
         prefill: params.prefill,
         seedFrom: params.seedFrom,

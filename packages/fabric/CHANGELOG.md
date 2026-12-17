@@ -1,5 +1,141 @@
 # Changelog
 
+## [0.39.0] - 2026-12-11
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.2.0` -> `12429.3.0`
+  ([qvac-registry-vcpkg#536](https://github.com/tetherto/qvac-registry-vcpkg/pull/536)),
+  built with the port recipe of `12429.2.0#3`
+  ([qvac-registry-vcpkg#533](https://github.com/tetherto/qvac-registry-vcpkg/pull/533),
+  [qvac-registry-vcpkg#534](https://github.com/tetherto/qvac-registry-vcpkg/pull/534),
+  [qvac-registry-vcpkg#535](https://github.com/tetherto/qvac-registry-vcpkg/pull/535)).
+  Consumers must rebuild against this release's headers.
+- `GGML_MAX_NAME` 128 -> 160, which changes the layout of `struct ggml_tensor`,
+  and RPC protocol 122 -> 123. RPC clients and servers must run the same release
+  ([qvac-fabric-llm.cpp#703](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/703)).
+- `mtmd_context_params` gains `coreml_ffn_cache` and `common_params` gains
+  `coreml_ffn_vision`
+  ([qvac-fabric-llm.cpp#689](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/689)).
+- `LLAMA_ARG_NO_<X> = true` in a preset or `config.ini` now disables `<X>`, and
+  a non-boolean value for a negated key is an error
+  ([qvac-fabric-llm.cpp#707](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/707)).
+- An Inkling response format accepts at most one thinking block before the
+  JSON, and none with thinking off unless a continued message already carries
+  reasoning
+  ([qvac-fabric-llm.cpp#714](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/714)).
+
+### Fixed
+
+- The Core ML FFN sidecar stays off when Metal compute buffers are private,
+  instead of failing every batch of 256 or more tokens; new
+  `ggml_backend_metal_buft_is_shared()` reports whether a Metal buffer type is
+  shared
+  ([qvac-fabric-llm.cpp#691](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/691)).
+- `@qvac/fabric-linux-arm64` ships `flash-attention.txt` and `cutlass-spark.txt`
+  next to its CUDA module, the notices for the Spark attention sources it now
+  includes.
+
+### Added
+
+- `--coreml-ffn-vision` (off by default) runs part of the Qwen3.5-2B/4B vision
+  encoder FFN through Core ML
+  ([qvac-fabric-llm.cpp#689](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/689)).
+- `--no-coreml-ffn` and `--no-coreml-ffn-vision`
+  ([qvac-fabric-llm.cpp#704](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/704)).
+- The Linux arm64 CUDA module includes the DGX Spark MiniMax-H3 FlashAttention
+  path and BF16 projections, off unless `GGML_CUDA_H3_FLASH_ATTN=1` and
+  `GGML_CUDA_H3_BF16_PROJECTIONS=1` respectively; Jetson and x64 builds do not
+  ([qvac-fabric-llm.cpp#699](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/699),
+  [qvac-registry-vcpkg#534](https://github.com/tetherto/qvac-registry-vcpkg/pull/534)).
+
+### Changed
+
+- No change to these packages from the speech engines, built only with
+  `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric-llm.cpp#693](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/693),
+  [qvac-fabric-llm.cpp#709](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/709)),
+  the diffusion engine, built only with `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric-llm.cpp#698](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/698)),
+  or the translation engines, built only with `FABRIC_BUILD_TRANSLATION`
+  ([qvac-fabric-llm.cpp#673](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/673),
+  [qvac-fabric-llm.cpp#694](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/694)).
+
+### Deprecated
+
+- `LLAMA_COREML` for the text Core ML FFN sidecar; use `LLAMA_ARG_COREML_FFN`
+  ([qvac-fabric-llm.cpp#704](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/704)).
+
+## [0.38.0] - 2026-12-08
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.1.0` -> `12429.2.0`
+  ([qvac-registry-vcpkg#530](https://github.com/tetherto/qvac-registry-vcpkg/pull/530)),
+  built with the port recipe of `12429.1.0#1`
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)).
+  Consumers must rebuild against this release's headers.
+- RPC protocol 121 -> 122. `GGML_OP_FARTHEST_POINT_SAMPLE` is appended to
+  `ggml_op`, so `GGML_OP_COUNT` goes 131 -> 132; no existing op id moves. RPC
+  clients and servers must run the same release
+  ([qvac-fabric-llm.cpp#632](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/632)).
+- `common/fit.h`: `common_device_memory_data` gains `model_copied` and
+  `model_wrapped`
+  ([qvac-fabric-llm.cpp#679](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/679)).
+
+### Fixed
+
+- `ggml_gallocr` keeps a fused CUDA NVRTC group's inputs alive for callers that
+  plan graphs with it directly, such as the speech engines, so a graph's
+  fusions, and its output bits, no longer depend on which graph was planned
+  before it
+  ([qvac-fabric-llm.cpp#624](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/624)).
+
+### Changed
+
+- The memory fit counts the host weights a load keeps resident: CPU-repacked
+  weights, mapped weights next to a device that shares host memory, a weight
+  two devices map counted once, and Metal's overlapping buffer views. A default
+  mapped load next to discrete GPUs now charges less host memory, and one on
+  unified memory more
+  ([qvac-fabric-llm.cpp#679](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/679)).
+- CUDA flash attention also compiles the `q8_0-q4_0`, `f16-q8_0`, `f16-q4_0`
+  and `q4_1-q4_1` K/V pairs, where other pairs convert K and V to f16 first,
+  and the Windows x64 CUDA module builds NVRTC fusion, as Linux does
+  ([qvac-registry-vcpkg#491](https://github.com/tetherto/qvac-registry-vcpkg/pull/491)).
+  The Windows CUDA module now also needs `nvrtc64_*.dll` in the CUDA toolkit's
+  `bin\x64` (`CUDA_PATH` or `CUDA_PATH_V*`), where it finds cudart; without it
+  the module does not load and backend selection falls back to Vulkan.
+- Qwen4 prefill with MTP runs the MTP head's `eh_proj` as one mat-mul over all
+  tokens
+  ([qvac-fabric-llm.cpp#676](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/676)).
+- No change to these packages from the diffusion engine, built only with
+  `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric-llm.cpp#666](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/666)),
+  `engines/speech`, built only with `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric-llm.cpp#664](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/664),
+  [qvac-fabric-llm.cpp#680](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/680),
+  [qvac-fabric-llm.cpp#688](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/688)),
+  or CI
+  ([qvac-fabric-llm.cpp#687](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/687)).
+
+### Added
+
+- `ggml_farthest_point_sample()` picks up to 1,024 well-spaced points per XYZ
+  cloud on CPU, CUDA, Metal and Vulkan, for CleanPose in classification-ggml.
+  The RPC server rejects it
+  ([qvac-fabric-llm.cpp#632](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/632)).
+- `ggml_rope_flux_ext(..., split_half)` runs split-half Flux RoPE directly on
+  CPU and CUDA; Metal and Vulkan reject split-half, and `ggml_rope_flux` is
+  unchanged
+  ([qvac-fabric-llm.cpp#662](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/662)).
+- macOS arm64 and iOS builds request `qvac-fabric[coreml-ffn]`, so
+  `coremlFfn: true` (the valueless `coreml-ffn` flag in llm-llamacpp's config)
+  can run the Core ML FFN sidecar for Qwen3.5-0.8B to 9B and Qwen3.8-27B on
+  macOS 15+ and iOS 18+, for prompt batches of 256 or more tokens. Other
+  models, older OS versions and Intel Macs still log a warning and run on
+  Metal.
+
 ## [0.37.0] - 2026-12-07
 
 ### Changed
