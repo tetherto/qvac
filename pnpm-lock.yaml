@@ -72,9 +72,9 @@ importers:
       '@ai-sdk/provider-utils':
         specifier: ^5.0.35
         version: 5.0.62(zod@4.6.5)
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../cli
+        version: link:../sdk-tools
     devDependencies:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0
@@ -3034,9 +3034,9 @@ importers:
       '@qvac/ai-sdk-provider':
         specifier: ^0.15.0
         version: link:../../packages/ai-sdk-provider
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../../packages/cli
+        version: link:../../packages/sdk-tools
     devDependencies:
       '@types/node':
         specifier: ^24.2.1
@@ -3068,9 +3068,9 @@ importers:
       '@qvac/ai-sdk-provider':
         specifier: ^0.15.0
         version: link:../../packages/ai-sdk-provider
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../../packages/cli
+        version: link:../../packages/sdk-tools
       ai:
         specifier: ^7.0.0
         version: 7.0.143(zod@4.4.3)
