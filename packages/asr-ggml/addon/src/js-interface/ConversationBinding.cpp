@@ -323,14 +323,18 @@ auto readAmphionLive(js_env_t* env, js::Object& options)
         "AmphionLive needs both amphionLiveEncoderModelPath and "
         "amphionLiveYieldModelPath");
   }
+  // Validate the tuning options even without the models, so a bad value is
+  // reported instead of ignored.
+  auto backend = readOptionalString(env, options, "amphionLiveBackend");
+  auto threshold =
+      readOptionalNumber(env, options, "amphionLiveYieldThreshold", 0, 1);
   if (!encoder)
     return config;
   config.encoder_path = *encoder;
   config.yield_path = *yield;
-  if (auto backend = readOptionalString(env, options, "amphionLiveBackend"))
+  if (backend)
     config.backend = *backend;
-  if (auto threshold =
-          readOptionalNumber(env, options, "amphionLiveYieldThreshold", 0, 1))
+  if (threshold)
     config.threshold = static_cast<float>(*threshold);
   return config;
 }
