@@ -64,7 +64,14 @@ A request waiting on its own session's limit does not hold up other sessions: an
 
 Closing a session, or losing a caller's connection, cancels its queued and active requests and releases its leases. Its counts return to zero once the native work of its requests has stopped, and no other session's requests or models are touched.
 
-`getSessionUsage()` reports, for the owner and each open session, its limits, its `activeRequests` and `queuedRequests` with each request's id, kind, model and state, and the models it holds a lease on with their lease count. Only the owner may call it. The report holds ids, kinds, counts and times, and no prompts, inputs, outputs or grants. Memory and compute of a loaded model are shared by every session that holds a lease on it, and native work runs in one process, so the report does not divide memory, compute or device time by session; its `sharedResources` field says so.
+`getSessionUsage()` reports the owner and each session, a closing one included, in `sessions`. Only the owner may call it. Each entry holds:
+
+- the session's `sessionId` (`owner` for the owner), its `name` and `limits` when it has them, `openedAt` for every session but the owner, and `closing: true` while it is closing; a closing session leaves the report once its requests are cancelled and its leases released;
+- `activeRequests` and `queuedRequests`, the counts of its active and waiting requests;
+- `requests`, one entry per request with its `requestId`, `kind`, `modelId` when the request names a model, `state` (`queued` or `active`) and `since`, the time it entered that state;
+- `models`, the models it holds a lease on, each with `leases`: how many sessions, the owner included, hold a lease on that model.
+
+The report holds ids, kinds, counts and times, and no prompts, inputs, outputs or grants. Memory and compute of a loaded model are shared by every session that holds a lease on it, and native work runs in one process, so the report does not divide memory, compute or device time by session; its `sharedResources` field says so.
 
 ## Model leases
 
