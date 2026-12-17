@@ -112,9 +112,9 @@ statistics from the final frame (`undefined` if the run reported none).
 | `audioDuration` | Length of the synthesized audio, in milliseconds. |
 | `totalTime` | Wall-clock synthesis time, in **seconds** (`audioDuration` is milliseconds). |
 | `realTimeFactor` | `totalTime × 1000 / audioDuration`; below 1.0 is faster than real time. |
-| `tokensPerSecond` | Input characters synthesized per second; on Audio8 and MOSS, codec frames per second. |
+| `tokensPerSecond` | Input characters synthesized per second; on Audio8, MOSS and Qwen3-TTS, codec frames per second. |
 | `totalSamples` | PCM sample count. |
-| `generatedFrames` | Audio8 and MOSS only: codec frames generated (Audio8 on a fixed 46 ms grid, MOSS at 12.5 per second). |
+| `generatedFrames` | Audio8, MOSS and Qwen3-TTS only: codec frames generated (Audio8 on a fixed 46 ms grid, MOSS and Qwen3-TTS at 12.5 per second). |
 | `backendDevice` | Compute device chosen at load: `0` CPU, `1` GPU. |
 | `backendId` | Backend family: `0` CPU, `1` Metal, `2` CUDA, `3` Vulkan, `4` OpenCL, `5` WebGPU, `99` other GPU. |
 | `gpuUnsupported` | `1` when a GPU is present but unusable by engine policy, so the run fell back to CPU. |
@@ -158,7 +158,8 @@ await loadModel({
 
 <Callout type="warn">
   WebGPU is available to Supertonic 3, Parler, CosyVoice3 and Audio8 only;
-  Chatterbox and the MOSS engines reject a `webgpu` selector at load. The
+  Chatterbox, Qwen3-TTS and the MOSS engines reject a `webgpu` selector at
+  load. The
   engine reports where it ran in `stats.backendId` (`5` is WebGPU).
 </Callout>
 
@@ -632,8 +633,8 @@ synthesis fails on it, Audio8 runs the codec on ggml instead; the
   request), no LavaSR post-processing, and no native chunk streaming.
   Sentence streaming (`sentenceStream: true`) and duplex
   `textToSpeechStream()` work as with every engine. The request-level
-  `referenceAudioSrc` / `referenceText` pair is Audio8-only; other engines
-  reject it.
+  `referenceAudioSrc` / `referenceText` pair is taken by Audio8 and
+  Qwen3-TTS only; other engines reject it.
 </Callout>
 
 For model constants, see [SDK — Models](/sdk#models).
@@ -815,9 +816,89 @@ buffer. Omitting `maxNewTokens` preserves the remaining-context budget.
   codec.
 </Callout>
 
+### Qwen3-TTS
+
+A Qwen3-TTS checkpoint is two GGUFs from the same conversion: the **talker**
+is the top-level `modelSrc`, and its **projector** (the `mmproj-…` file, which
+holds the speaker encoder, code predictor and waveform decoder) is required as
+`modelConfig.qwen3TtsCodecModelSrc`. The output is 24 kHz mono only, so
+`outputSampleRate` and the LavaSR stages are not offered.
+
+```ts
+const modelId = await loadModel({
+  modelSrc: "/models/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
+  modelType: "tts",
+  modelConfig: {
+    ttsEngine: "qwen3-tts",
+    qwen3TtsCodecModelSrc: "/models/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+    referenceAudioSrc: "/voices/me.wav",
+    language: "en",
+  },
+});
+```
+
+`language` takes `auto` (the default) or one of `zh`, `en`, `de`, `it`, `pt`,
+`es`, `ja`, `ko`, `fr` and `ru`, or the English name of the language in lower
+case (`TTS_QWEN3_TTS_LANGUAGES` lists them).
+
+Which voice fields a checkpoint reads depends on its variant:
+
+| Checkpoint | Fields |
+| --- | --- |
+| 0.6B and 1.7B Base | `referenceAudioSrc` to clone from the speaker embedding, plus `referenceText` (the recording's transcript) for transcript-conditioned cloning |
+| 0.6B CustomVoice | `voice`, a preset speaker stored in the projector; the first preset when omitted |
+| 1.7B CustomVoice | `voice`, and an optional delivery style in `instruct` |
+| 1.7B VoiceDesign | `instruct`, a description of the voice and delivery; required |
+
+`voice` and `referenceAudioSrc` are two speaker sources, so a load or a
+request takes only one of them, and `referenceText` needs the recording it
+transcribes. `instruct` is a plain string (CosyVoice3's control objects are
+rejected), and the emotion, pace and description controls are not supported:
+describe the delivery in `instruct` instead. `maxReferenceSeconds` limits how
+much of the recording the speaker encoder reads (engine default 30).
+
+The voice can also change per request: `textToSpeech()` and
+`textToSpeechStream()` take `voice`, `instruct`, `referenceAudioSrc` and
+`referenceText`. A request-level `voice` or `referenceAudioSrc` replaces the
+loaded speaker together with its transcript, a request-level `referenceText`
+alone corrects the loaded recording's transcript, and a request-level
+`instruct` replaces the loaded one. Unlike Audio8, a request-level recording
+does not need a transcript.
+
+```ts
+const result = textToSpeech({
+  modelId,
+  text: "Good evening, and welcome back.",
+  voice: "Vivian", // a preset speaker of the loaded CustomVoice projector
+  instruct: "Warm and unhurried.",
+  stream: false,
+});
+```
+
+Generation is sampled: `temperature` (default `0.9`, `0` decodes greedily),
+`topK` (`50`), `topP` (`1.0`) and `repeatPenalty` (`1.05`) tune it, and
+`maxFrames` caps it in 80 ms codec frames (12.5 per second of audio; default
+`512`, `0` keeps the default). `seed` (`1234`), `threads` (`4`), `nCtx` (the
+talker context, `1024`) and `interleaveText` (feed the text to the talker
+alongside the codes it generates instead of prefilling it) complete the
+options; every integer is a signed 32-bit value.
+
+With `stream: true`, `sentenceStream: true` and `textToSpeechStream()`, each
+sentence streams its PCM as the codec frames decode: the first four frames
+arrive as one chunk, then eight at a time. The engine sizes its own chunks, so
+`streamChunkTokens` and `streamFirstChunkTokens` are not offered.
+
+<Callout type="warn">
+  Qwen3-TTS does not fall back to CPU. It runs on CPU by default; with
+  `useGpu: true`, a non-zero `nGpuLayers` or a `backend` device, a load that
+  finds no usable GPU fails instead of running on CPU, and
+  `stats.gpuUnsupported` is always `0`. `assessModelFit()` reports the load as
+  `unknown`.
+</Callout>
+
 ### LavaSR
 
-With Chatterbox, Supertonic, Parler, or CosyVoice3, you can choose to perform post-processing using **LavaSR** models. They are applied to the synthesized audio before it is returned, and each stage is enabled purely by supplying its model source — i.e., there is no separate on/off flag. (Audio8 and MOSS do not support them.)
+With Chatterbox, Supertonic, Parler, or CosyVoice3, you can choose to perform post-processing using **LavaSR** models. They are applied to the synthesized audio before it is returned, and each stage is enabled purely by supplying its model source — i.e., there is no separate on/off flag. (Audio8, MOSS and Qwen3-TTS do not support them.)
 
 - `lavasrDenoiserModelSrc` — a denoiser GGUF that cleans the speech (noise reduction). It runs **first** and is rate-preserving. Constants: `TTS_DENOISER_LAVASR_FP16`, `TTS_DENOISER_LAVASR_FP32`.
 - `lavasrEnhancerModelSrc` — an enhancer GGUF that neurally bandwidth-extends the output to **48 kHz**. It runs **after** the denoiser. Constants: `TTS_ENHANCER_LAVASR_FP16`, `TTS_ENHANCER_LAVASR_FP32`.
@@ -1314,6 +1395,32 @@ This example answers a spoken question using MOSS-Speech. It reads the question 
 
 ```kotlin file=<rootDir>/packages/sdk-kotlin/examples/src/TextToSpeechMossSpeechAudio.kt title="TextToSpeechMossSpeechAudio.kt" lineNumbers
 ```
+</WrapCode>
+</Tab>
+</Tabs>
+
+### Qwen3-TTS
+
+This example streams speech from text using Qwen3-TTS. It loads a talker and its projector from local paths, clones the voice of a reference recording when you pass one (Base checkpoints) or speaks with the first preset speaker (CustomVoice checkpoints), saves the 24 kHz speech to `qwen3-tts-output.wav`, and plays it. Arguments: `<talker-gguf> <projector-gguf> [reference-audio] [reference-transcript]`. Helper (JS/TS): [`utils`](#utils), in the same folder as the script.
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/tts/qwen3-tts.js title="tts-qwen3-tts.js" lineNumbers
+
+```
+
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/tts/qwen3-tts.ts title="tts-qwen3-tts.ts" lineNumbers
+
+```
+
 </WrapCode>
 </Tab>
 </Tabs>
