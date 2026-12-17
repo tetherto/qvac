@@ -322,6 +322,18 @@ test('verifyModelFile flags size before hashing (fail-fast)', async function (t)
   }
 })
 
+const FLUX2_FIT_PREFIX = 'flux2-fit/'
+const FLUX2_FIT_SKIP = ['darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
+
+function expectedS3Path(name, group) {
+  if (group === 'coreml') return `qvac_models_compiled/ggml/stable-diffusion/2026-11-19/${name}`
+  if (group === 'flux2-fit' && name.includes('.mlmodelc/')) {
+    const relative = name.slice(FLUX2_FIT_PREFIX.length)
+    return `qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/${relative}`
+  }
+  return null
+}
+
 test('integration manifest pins integrity for every model', function (t) {
   const manifestPath = path.resolve(__dirname, '../integration/models.manifest.json')
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
@@ -335,12 +347,20 @@ test('integration manifest pins integrity for every model', function (t) {
   // The CI contract's skip, warm and targets fields choose where an entry is fetched; its cache key hashes them too.
   const contractFields = ['skip', 'targets', 'warm']
   for (const [name, entry] of Object.entries(manifest.models)) {
+    const s3Path = expectedS3Path(name, entry.group)
+    const isFluxFit = entry.group === 'flux2-fit'
+    t.is(isFluxFit, name.startsWith(FLUX2_FIT_PREFIX), `${name} matches its FLUX.2 fit cache group`)
+    if (isFluxFit) {
+      t.alike(entry.targets, ['cpp:tests'], `${name} is only staged for C++ tests`)
+      const skip = Array.isArray(entry.skip) ? entry.skip.slice().sort() : null
+      t.alike(skip, FLUX2_FIT_SKIP, `${name} is limited to macOS ARM64`)
+    }
     t.is(
       Object.keys(entry)
         .filter((key) => !contractFields.includes(key))
         .sort()
         .join(','),
-      entry.group === 'coreml' ? 'bytes,group,s3Path,sha256' : 'bytes,group,sha256,urls',
+      s3Path ? 'bytes,group,s3Path,sha256' : 'bytes,group,sha256,urls',
       `${name} contains only cache-key-bearing fields`
     )
     const hasImmutableUrls =
@@ -353,14 +373,14 @@ test('integration manifest pins integrity for every model', function (t) {
       )
     const hasBytes = Number.isInteger(entry.bytes) && entry.bytes > 0
     const hasSha = typeof entry.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(entry.sha256)
-    const hasGroup = ['base', 'ideogram', 'ltx', 'wan22', 'coreml'].includes(entry.group)
-    if (entry.group === 'coreml') {
-      t.is(
-        entry.s3Path,
-        `qvac_models_compiled/ggml/stable-diffusion/2026-11-19/${name}`,
-        `${name} uses its dated published artifact`
-      )
-      t.ok(entry.skip.includes('darwin-x64'), `${name} is limited to the ARM64 Core ML lane`)
+    const hasGroup = ['base', 'ideogram', 'ltx', 'wan22', 'coreml', 'flux2-fit'].includes(
+      entry.group
+    )
+    if (s3Path) {
+      t.is(entry.s3Path, s3Path, `${name} uses its dated published artifact`)
+      if (!isFluxFit) {
+        t.ok(entry.skip.includes('darwin-x64'), `${name} is limited to the ARM64 Core ML lane`)
+      }
     } else {
       t.ok(hasImmutableUrls, `${name} uses immutable source URLs`)
     }
