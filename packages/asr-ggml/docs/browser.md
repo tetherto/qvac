@@ -172,7 +172,8 @@ Supported, with the same behaviour as native:
 - Parakeet `runStreaming()`: EOU (with end-of-turn events), Nemotron ASR at
   its trained cadences, Unified RNN-T, TDT, CTC, TranscribePsy, the energy VAD
   (`emitEnergyVad`), and Sortformer streaming diarization with speaker VAD
-  (`emitSpeakerVad`). Segments, events and the closing stats match native.
+  (`emitSpeakerVad`). Segments and events match native, apart from the GPU
+  arithmetic differences described below.
   The browser build has no worker thread, so the engine decodes between
   appends, one batch of appended audio per step and one decode window at a
   time. Natively the session queues appended audio without a bound; in the
@@ -182,12 +183,14 @@ Supported, with the same behaviour as native:
   until then; `runStreaming()` reads the next chunk only once the append is
   done, so a source cannot run further ahead and nothing is dropped. A
   session the engine refuses rejects `runStreaming()`, as natively.
-  - Stopping a live session: `cancel()` ends it with `Job cancelled`. The
-    stream's response then ends as it does natively: it resolves with zero
-    stats when the source still sends audio (its next append finds no
-    session), or fails with `Job cancelled`. Natively, `cancel()` during a
-    live Parakeet session does not return: the session queues no terminal
-    event for it to wait for.
+  - Stopping a live session: `cancel()` ends it, and the stream's response
+    fails with `Job cancelled`, also when the source keeps sending audio
+    while the cancel is in flight. Natively, `cancel()` during a live
+    Parakeet session does not return: the session queues no terminal event
+    for it to wait for.
+  - A stop that arrives while the engine flushes the end of the session lands
+    once the flush returns. The flush has then finished, so the session ends
+    with its full output and stats, and `cancel()` resolves at once.
   - A stop lands once the decode window in progress is done. Measured on
     WebGPU: within about 0.2 s during a session, up to 1.6 s when it lands in
     a 30 s TDT window, and 0.1 s (EOU) to 0.5 s (TDT) during the final flush.
@@ -197,9 +200,9 @@ Supported, with the same behaviour as native:
   - Session options are sent to the engine as JSON: only the options object's
     own properties are read, and a value JSON cannot encode fails the start.
 
-Chunked runs (`streaming: true`) and diarization probabilities depend on GPU
-arithmetic, so they can differ from native by a word or a punctuation mark,
-as native CPU and Vulkan runs differ from each other.
+Chunked runs (`streaming: true`), live sessions and diarization probabilities
+depend on GPU arithmetic, so they can differ from native by a word, a token or
+a punctuation mark, as native CPU and Vulkan runs differ from each other.
 
 Cancelling a Parakeet job: the engine cannot be stopped from JavaScript while
 a decode runs, because the browser build cannot call into the engine while it

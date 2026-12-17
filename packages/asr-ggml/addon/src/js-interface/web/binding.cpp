@@ -1066,10 +1066,10 @@ qvac_web_run_parakeet(int handle, int jobId, int includeSpeakerProbabilities) {
   }
 }
 
-// Opens the model's streaming session (the jobId in @p config tags its events)
-// and puts {"maxBufferSamples"} in qvac_web_result(): the backlog cap the
-// session applies, which binding.browser.js also applies before audio enters
-// WebAssembly.
+// Opens the model's streaming session (the jobId in @p config tags its events).
+// For Whisper it puts {"maxBufferSamples"} in qvac_web_result(): the backlog
+// cap the session applies, which binding.browser.js also applies before audio
+// enters WebAssembly. A Parakeet session needs no reply.
 EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
   try {
     if (instance(handle).parakeet != nullptr) {
@@ -1090,9 +1090,7 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stream_start(int handle, const char* config) {
       session->sliceSamples = streamSliceSamples(parsed);
       session->parakeet = std::make_unique<pk::ParakeetStreamingProcessor>(
           model, session->queue, parsed);
-      const size_t sliceSamples = session->sliceSamples;
       streams.emplace(handle, std::move(session));
-      lastResult = toJson(json{{"sliceSamples", sliceSamples}});
       return 0;
     }
     WhisperModel& model = whisperModel(handle);

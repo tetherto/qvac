@@ -34,6 +34,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - The browser build runs Parakeet on whole recordings, with speaker
   attribution and speaker probabilities, and `assessFit()` checks Parakeet
   requests and models with the engine's own fitter.
+- The browser build supports live Parakeet transcription with
+  `runStreaming()`: EOU with end-of-turn, Nemotron ASR, Unified RNN-T, TDT,
+  CTC and TranscribePsy, with the energy VAD and Sortformer speaker VAD. The
+  session copies at most 30 s of appended audio ahead of the engine; an append
+  that does not fit waits instead of dropping audio.
 
 ### Changed
 
@@ -45,9 +50,10 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A `reload()` that changes only the Whisper VAD model now makes the next run
   use the new VAD model. Before, Whisper kept the VAD model it had first opened
   until a context key changed.
-- A Whisper `runStreaming()` cancelled while its audio source keeps yielding
-  now fails with `Job cancelled`. Before, an append made during the cancel
-  could fail the response with "No active streaming session" instead.
+- A `runStreaming()` cancelled while its audio source keeps yielding now
+  fails with `Job cancelled`. Before, an append made during the cancel could
+  fail a Whisper response with "No active streaming session", or end a
+  Parakeet response as a success with zero stats.
 
 ## [0.19.0] - 2026-12-17
 

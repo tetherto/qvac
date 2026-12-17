@@ -1087,6 +1087,13 @@ function startParakeetStream(handle, config) {
   // waiting settle too; their audio is not needed any more.
   job.release = () => {
     for (const append of job.unread.splice(0)) append.resolve?.(true)
+    // An engine that dies before the session started fails the start itself,
+    // as a refused start does, so runStreaming() rejects.
+    if (!job.started && handle.failure) {
+      job.startFailed = true
+      rejectStart(handle.failure)
+      return
+    }
     resolveStart(true)
   }
   streamTask(handle, job, async () => {

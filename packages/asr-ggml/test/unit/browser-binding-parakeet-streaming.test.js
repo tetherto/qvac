@@ -45,11 +45,15 @@ function streamingEngines({ failStart = false, failStep = false } = {}) {
           return Promise.resolve(-1)
         }
         engine.session = { options: JSON.parse(args[1]), staged: engine.staged.length, total: 0 }
-        engine.result = JSON.stringify({ sliceSamples: 16000 })
         return Promise.resolve(0)
       }
       if (name === 'qvac_web_stream_step') return step(engine, args)
       if (name === 'qvac_web_stream_cancel') {
+        // The real engine refuses to cancel a session it has already ended.
+        if (!engine.session) {
+          engine.result = JSON.stringify({ error: 'No active streaming session for this instance' })
+          return Promise.resolve(-1)
+        }
         engine.options.qvacEmit(
           args[0],
           args[1],
@@ -360,7 +364,7 @@ test('a session the engine refuses rejects runStreaming, and the next one starts
 // finds none and the driver ends the response with the stats so far. Unlike
 // native, whose cancel() waits forever for a terminal event the session never
 // queues, cancel() resolves once the engine has ended the session.
-test('cancel during a step resolves and ends the session, 20 times', async (t) => {
+test('cancel during a step fails the session with Job cancelled, 20 times', async (t) => {
   const engines = streamingEngines()
   const asr = model()
   await asr.load()
@@ -376,12 +380,19 @@ test('cancel during a step resolves and ends the session, 20 times', async (t) =
     terminals = 0
     engine.hold = new Promise(() => {})
     const response = await asr.runStreaming(chunks(50, 1600, { paceMs: 1 }))
+    const settled = response.await().then(
+      () => 'resolved',
+      (error) => error.message
+    )
     await wait(10)
     await asr.cancel()
     t.ok(engine.steps.at(-1).cancelled, 'the step saw the cancel')
     t.is(terminals, 1, 'the engine ended the session once')
-    await response.await()
-    t.is(response.stats.totalSamples, 0, 'the response ends as natively')
+    t.is(
+      await settled,
+      'Job cancelled',
+      'appends that fail during the cancel do not end it another way'
+    )
     engine.hold = null
     const next = await asr.runStreaming(chunks(2, 160))
     await collect(next)
@@ -616,5 +627,75 @@ test('cancel and end during a start the engine refuses settle', async (t) => {
     t.is(settled, 'settled')
     t.ok(/chunkMs 400 is not supported/.test((await started)?.message))
   }
+  await asr.destroy()
+})
+
+test('an engine that dies while a session starts rejects runStreaming, and a reload streams again', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const [engine] = engines
+  const ccall = engine.ccall
+  engine.ccall = (name, ...rest) => {
+    if (name === 'qvac_web_stream_start') {
+      engine.ccall = ccall
+      return Promise.reject(new WebAssembly.RuntimeError('unreachable'))
+    }
+    return ccall(name, ...rest)
+  }
+  let read = 0
+  async function* counted() {
+    for await (const chunk of chunks(3, 160)) {
+      read++
+      yield chunk
+    }
+  }
+  await t.exception(
+    () => asr.runStreaming(counted()),
+    /unreachable|terminated/,
+    'the start rejects, as a refused start does'
+  )
+  t.is(read, 0, 'no audio is read from the source')
+  await asr.unload()
+  await asr.load()
+  t.is(engines.length, 2, 'a fresh engine')
+  const next = await asr.runStreaming(chunks(2, 160))
+  await collect(next)
+  t.is(next.stats.totalSamples, 320)
+  await asr.destroy()
+})
+
+test('a cancel while a session starts settles, and the model streams again', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const [engine] = engines
+  const ccall = engine.ccall
+  let releaseStart
+  engine.ccall = (name, ...rest) => {
+    if (name === 'qvac_web_stream_start') {
+      engine.ccall = ccall
+      return new Promise((resolve) => {
+        releaseStart = () => resolve(ccall(name, ...rest))
+      })
+    }
+    return ccall(name, ...rest)
+  }
+  const starting = asr.runStreaming(chunks(3, 160)).then(
+    (response) =>
+      response.await().then(
+        () => 'resolved',
+        (error) => error.message
+      ),
+    (error) => error.message
+  )
+  await wait(10)
+  const cancelled = asr.cancel()
+  releaseStart()
+  await cancelled
+  t.is(await starting, 'Job cancelled')
+  const next = await asr.runStreaming(chunks(2, 160))
+  await collect(next)
+  t.is(next.stats.totalSamples, 320)
   await asr.destroy()
 })

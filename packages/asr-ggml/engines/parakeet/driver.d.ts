@@ -157,6 +157,7 @@ export declare class ParakeetDriver implements AsrDriver {
     params: ParakeetConfig;
     private readonly ctx;
     private readonly _files;
+    private _cancelling;
     constructor(ctx: DriverContext, files: ASRGgmlFiles, config: ParakeetEngineConfig);
     validateConfig(params?: ParakeetConfig): void;
     normalizeAudio(input: AudioInput): NormalizedAudioStream;
