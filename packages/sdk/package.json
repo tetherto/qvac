@@ -194,6 +194,10 @@
       "types": "./dist/src/worker/plugins/ggml-object-pose.d.ts",
       "import": "./dist/src/worker/plugins/ggml-object-pose.js"
     },
+    "./ggml-instance-segmentation/plugin": {
+      "types": "./dist/src/worker/plugins/ggml-instance-segmentation.d.ts",
+      "import": "./dist/src/worker/plugins/ggml-instance-segmentation.js"
+    },
     "./ggml-conversation/plugin": {
       "types": "./dist/src/worker/plugins/ggml-conversation.d.ts",
       "import": "./dist/src/worker/plugins/ggml-conversation.js"
@@ -258,14 +262,14 @@
     "@qvac/bci-whispercpp": "^0.21.0",
     "@qvac/classification-ggml": "^0.48.0",
     "@qvac/decision-ggml": "^0.3.0",
-    "@qvac/decoder-audio": "^0.9.0",
+    "@qvac/decoder-audio": "^0.10.0",
     "@qvac/diffusion-cpp": "^0.39.0",
     "@qvac/embed-llamacpp": "^0.65.0",
     "@qvac/error": "^0.1.1",
     "@qvac/ggml-rpc-server": "^0.16.0",
     "@qvac/inference": "^0.27.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "0.80.2",
+    "@qvac/llm-llamacpp": "0.81.0",
     "@qvac/logging": "^0.1.0",
     "@qvac/ocr-ggml": "^0.40.0",
     "@qvac/translation-nmtcpp": "^0.33.0",

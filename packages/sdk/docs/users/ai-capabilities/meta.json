@@ -25,6 +25,7 @@
     "reranking",
     "image-embeddings",
     "stereo-depth",
-    "object-pose"
+    "object-pose",
+    "instance-segmentation"
   ]
 }

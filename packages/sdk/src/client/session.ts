@@ -106,6 +106,7 @@ export interface QvacSession {
   classify: Api['classify']
   estimateDisparity: Api['estimateDisparity']
   estimateObjectPose: Api['estimateObjectPose']
+  segmentImage: Api['segmentImage']
   startConversation: Api['startConversation']
   listConversationDevices: Api['listConversationDevices']
   diffusion: Api['diffusion']
@@ -305,6 +306,7 @@ export function createSessionHandle(
     classify: (params, options) => api.classify(params, withSession(options)),
     estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
     estimateObjectPose: (params, options) => api.estimateObjectPose(params, withSession(options)),
+    segmentImage: (params, options) => api.segmentImage(params, withSession(options)),
     startConversation: (params, options) => api.startConversation(params, withSession(options)),
     listConversationDevices: (params, options) =>
       api.listConversationDevices(params, withSession(options)),

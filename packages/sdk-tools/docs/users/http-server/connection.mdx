@@ -10,7 +10,7 @@ tocMaxDepth: 3
 
 For OpenCode, use the published [`@qvac/opencode-plugin`](https://www.npmjs.com/package/@qvac/opencode-plugin). The plugin starts a local managed QVAC server for the project, registers the `qvac` provider, selects the default local model, and cleans up when OpenCode exits.
 
-For OpenClaw, use the published [`@qvac/openclaw-plugin`](https://www.npmjs.com/package/@qvac/openclaw-plugin). The plugin registers the `qvac` provider, exposes the QVAC model catalog, and starts its own `qvac serve --openai` on a free port when the local provider is used. It requires `@qvac/cli` 0.16.0 or newer.
+For OpenClaw, use the published [`@qvac/openclaw-plugin`](https://www.npmjs.com/package/@qvac/openclaw-plugin). The plugin registers the `qvac` provider, exposes the QVAC model catalog, and starts its own `qvac-sdk serve --openai` on a free port when the local provider is used. It requires `@qvac/sdk-tools` 0.23.0 or newer.
 
 Manual HTTP-server setup is still available for other OpenAI-compatible tools, or for users who want to run `qvac sdk serve --openai` themselves. In that mode, the model name requested by the tool must match an alias declared in `serve.models`, and the tool's base URL must point to the running server (`http://localhost:11435/v1` by default).
 
@@ -46,24 +46,22 @@ See the [`@qvac/opencode-plugin` README](https://www.npmjs.com/package/@qvac/ope
 
 ## OpenClaw quickstart
 
-Install OpenClaw, the QVAC OpenClaw plugin, and the QVAC CLI:
+Install OpenClaw, the QVAC OpenClaw plugin, and `@qvac/sdk-tools`:
 
 ```bash
-npm install -g openclaw @qvac/openclaw-plugin @qvac/cli @qvac/sdk
+npm install -g openclaw @qvac/openclaw-plugin @qvac/sdk-tools @qvac/sdk
 openclaw plugins install npm:@qvac/openclaw-plugin --force --accept-capabilities
 openclaw plugins enable qvac --accept-capabilities
 openclaw config set plugins.allow '["qvac"]' --strict-json
 ```
 
-The explicit `@qvac/sdk` install keeps SDK model constants available to the `qvac` command the plugin starts.
+The explicit `@qvac/sdk` install keeps SDK model constants available to the `qvac-sdk` command the plugin starts.
 
 Then let the plugin create the QVAC provider entry in OpenClaw:
 
 ```bash
-QVAC_BIN="$(which qvac)"
-
 openclaw config set plugins.entries.qvac.config \
-  "{\"model\":\"qwen3.5-9b\",\"qvacCommand\":\"$QVAC_BIN\"}" \
+  '{"model":"qwen3.5-9b"}' \
   --strict-json
 
 openclaw onboard \
@@ -77,7 +75,7 @@ openclaw onboard \
 openclaw config validate
 ```
 
-The setup command registers `qvac`, selects `qvac/qwen3.5-9b`, and enables OpenClaw's local-model mode. You do not need to create a `qvac.config.json` file for the plugin path; the plugin generates the temporary QVAC serve config when it starts `qvac serve`.
+The plugin runs the `@qvac/sdk-tools` installed beside it, so it needs no binary path. The setup command registers `qvac`, selects `qvac/qwen3.5-9b`, and enables OpenClaw's local-model mode. You do not need to create a `qvac.config.json` file for the plugin path; the plugin generates the temporary QVAC serve config when it starts `qvac-sdk serve`.
 
 Check that OpenClaw can see the QVAC model:
 
@@ -123,10 +121,8 @@ The OpenClaw plugin model picker shows these friendly ids, a subset of QVAC's pr
 To switch models, update `plugins.entries.qvac.config.model`, then run OpenClaw onboarding again so it rewrites the provider defaults:
 
 ```bash
-QVAC_BIN="$(which qvac)"
-
 openclaw config set plugins.entries.qvac.config \
-  "{\"model\":\"qwen3.5-4b\",\"qvacCommand\":\"$QVAC_BIN\",\"ctxSize\":32768,\"tools\":true}" \
+  '{"model":"qwen3.5-4b","ctxSize":32768,"tools":true}' \
   --strict-json
 
 openclaw onboard \
@@ -138,16 +134,16 @@ openclaw onboard \
   --skip-health
 ```
 
-Advanced plugin options configure the plugin, not `qvac.config.json` directly. The plugin converts them into the temporary QVAC serve config it starts `qvac serve` with.
+Advanced plugin options configure the plugin, not `qvac.config.json` directly. The plugin converts them into the temporary QVAC serve config it starts `qvac-sdk serve` with.
 
 | Plugin option | What it controls | Default |
 | --- | --- | --- |
 | `model` | QVAC catalog id to preload and select. | `qwen3.5-9b` |
-| `qvacCommand` | Command or absolute path for the `qvac` binary. | `qvac` |
+| `qvacCommand` | Command or absolute path for a `qvac-sdk` binary. The default runs the `@qvac/sdk-tools` installed beside the plugin; set it only to use a different one. | `qvac-sdk` |
 | `ctxSize` | Context window written as `ctxSize` in the generated serve config. | `32768` |
 | `reasoningBudget` | QVAC reasoning budget; `0` disables reasoning and `-1` enables the model default. | `-1` |
 | `tools` | Enables QVAC tool-call formatting for agent use. | `true` |
-| `port` | Local HTTP server port; `0` lets `qvac serve` bind a free port and report it to the plugin. | `0` |
+| `port` | Local HTTP server port; `0` lets `qvac-sdk serve` bind a free port and report it to the plugin. | `0` |
 
 If you need a model that is not in the OpenClaw plugin catalog yet, use the manual HTTP-server path below. In that path, `qvac.config.json` can expose any supported SDK model constant under the alias you choose, and OpenClaw points at that alias through a custom OpenAI-compatible provider.
 
@@ -285,7 +281,7 @@ In OpenCode, set `capabilities.input` to `["text", "image"]` only for an alias w
 
 ### `@qvac/sdk` must be resolvable next to the CLI running the server
 
-If `qvac sdk serve`, `qvac-sdk serve`, or the `qvac` command a plugin starts, is launched from a global install that cannot resolve `@qvac/sdk`, the serve config loader builds an **empty** model-constant registry and rejects every valid constant with `serve.models.<alias>: unknown model constant "QWEN3_8B_INST_Q4_K_M"`. Run the server from a project where `@qvac/sdk` is installed next to `@qvac/cli` or `@qvac/sdk-tools` (or otherwise make `@qvac/sdk` resolvable from the CLI).
+If `qvac sdk serve`, `qvac-sdk serve`, or the serve a plugin starts, is launched from a global install that cannot resolve `@qvac/sdk`, the serve config loader builds an **empty** model-constant registry and rejects every valid constant with `serve.models.<alias>: unknown model constant "QWEN3_8B_INST_Q4_K_M"`. Run the server from a project where `@qvac/sdk` is installed next to `@qvac/cli` or `@qvac/sdk-tools` (or otherwise make `@qvac/sdk` resolvable from it).
 
 ### Same-model requests queue
 
