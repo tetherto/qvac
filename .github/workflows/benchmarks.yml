@@ -328,3 +328,122 @@ jobs:
           path: reports/
           retention-days: "90"
           if-no-files-found: ignore
+
+  qwen-pro:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/validate/qvac-29553-qwen4-pro-e5f6659cf' && inputs.args == 'qwen-pro' && inputs.packages == '' && inputs.run_mobile && inputs.platform == 'iOS'
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 135
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PLATFORM: iOS
+      DEVICES: Apple iPhone 16 Pro,Apple iPhone 17 Pro
+      BUNDLE_ID: io.tether.test.qvac
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: |
+            .github/qwen-pro
+            .github/scripts
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/setup-xcode@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          xcode-versions: "26.3"
+          brew-packages: ninja
+          require-tools: xcodebuild ninja
+          sdk: iphoneos
+      - name: Build pinned Qwen4 engines and test package
+        working-directory: .github/qwen-pro
+        run: |
+          bash build.sh "$RUNNER_TEMP/qwen"
+          node --check tests/pro.js
+          npm pack
+          zip -qr "$RUNNER_TEMP/qwen/tests.zip" package.json tests/ *.tgz
+      - id: signing
+        uses: tetherto/qvac-actions/ios-import-signing@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          certificate-base64: ${{ secrets.TEST_APP_APPLE_DISTRIBUTION_CERTIFICATE }}
+          certificate-password: ${{ secrets.APPLE_P12_PASSWORD }}
+          profile-base64: ${{ secrets.TEST_APP_APPLE_PROVISIONING_PROFILE }}
+          bundle-id: ${{ env.BUNDLE_ID }}
+      - name: Sign iPhone app
+        env:
+          PROFILE: ${{ secrets.TEST_APP_APPLE_PROVISIONING_PROFILE }}
+        run: bash .github/qwen-pro/sign.sh
+      - uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-west-2
+          role-duration-seconds: "7200"
+      - id: app
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ secrets.LLM_AWS_DEVICE_FARM_PROJECT_ARN }}
+          type: IOS_APP
+          files: ${{ runner.temp }}/qwen/QwenPhone.ipa
+          name: QwenPhone.ipa
+      - id: package
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ secrets.LLM_AWS_DEVICE_FARM_PROJECT_ARN }}
+          type: APPIUM_NODE_TEST_PACKAGE
+          files: ${{ runner.temp }}/qwen/tests.zip
+      - id: spec-uploads
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ secrets.LLM_AWS_DEVICE_FARM_PROJECT_ARN }}
+          type: APPIUM_NODE_TEST_SPEC
+          files: '[{"name":"qwen","file":"${{ github.workspace }}/.github/qwen-pro/testspec.yml"}]'
+      - id: schedule
+        env:
+          PROJECT_ARN: ${{ secrets.LLM_AWS_DEVICE_FARM_PROJECT_ARN }}
+          APP_ARN: ${{ steps.app.outputs.arn }}
+          TEST_TYPE: APPIUM_NODE
+          TEST_PACKAGE_ARN: ${{ steps.package.outputs.arn }}
+          SPECS: ${{ steps.spec-uploads.outputs.uploads }}
+          OPERATOR: EQUALS
+          TIMEOUT: "90"
+          BILLING_METHOD: UNMETERED
+          CHECK_SECONDS: "180"
+          MAX_DEVICES: "2"
+          MAX_RUNS: "2"
+          AWS_RETRY_MODE: standard
+          AWS_MAX_ATTEMPTS: "6"
+        run: node .github/scripts/devicefarm-schedule-unmetered.mjs
+      - id: wait
+        timeout-minutes: 100
+        uses: tetherto/qvac-actions/devicefarm-wait-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          run-arns: ${{ steps.schedule.outputs.run-arns }}
+          specs: ${{ steps.spec-uploads.outputs.uploads }}
+      - if: always() && steps.schedule.outputs.run-count != '' && steps.schedule.outputs.run-count != '0'
+        uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-west-2
+      - if: (failure() || cancelled()) && steps.schedule.outputs.run-arns != '' && steps.schedule.outputs.run-arns != '[]'
+        uses: tetherto/qvac-actions/devicefarm-cancel-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          run-arns: ${{ steps.schedule.outputs.run-arns }}
+      - id: logs
+        if: always() && steps.schedule.outputs.run-count != '' && steps.schedule.outputs.run-count != '0'
+        uses: tetherto/qvac-actions/devicefarm-download-logs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          platform: iOS
+          run-arns: ${{ steps.schedule.outputs.run-arns }}
+          files: |
+            bare_console.log
+      - if: always() && steps.logs.outcome == 'success'
+        env:
+          LOGS: ${{ steps.logs.outputs.console-dir }}
+        run: |
+          find "$LOGS" -name '*bare_console.log' -print -exec grep -E '^(Apple |iPhone |Fabric |Upstream |FAILED |stage (retry|FAIL|READY|verifying))' {} \;
+      - if: always() && steps.logs.outcome == 'success'
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: qwen-pro-timings
+          path: ${{ steps.logs.outputs.console-dir }}/**/*bare_console.log
+          retention-days: "7"
+          if-no-files-found: warn

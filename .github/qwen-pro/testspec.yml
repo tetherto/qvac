@@ -1,0 +1,47 @@
+version: 0.1
+ios_test_host: macos_sequoia
+
+phases:
+  install:
+    commands:
+      - devicefarm-cli use node 22
+      - devicefarm-cli use appium 3
+      - node --version
+      - appium --version
+
+  pre_test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - export DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH=$DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH_V9
+      - export APPIUM_BASE_PATH=/wd/hub
+      - |
+        appium --base-path=$APPIUM_BASE_PATH --log-timestamp \
+          --log-no-colors --address 127.0.0.1 --default-capabilities \
+          "{\"appium:deviceName\": \"$DEVICEFARM_DEVICE_NAME\", \
+          \"platformName\": \"$DEVICEFARM_DEVICE_PLATFORM_NAME\", \
+          \"appium:app\": \"$DEVICEFARM_APP_PATH\", \
+          \"appium:udid\":\"$DEVICEFARM_DEVICE_UDID\", \
+          \"appium:platformVersion\": \"$DEVICEFARM_DEVICE_OS_VERSION\", \
+          \"appium:chromedriverExecutableDir\": \"$DEVICEFARM_CHROMEDRIVER_EXECUTABLE_DIR\", \
+          \"appium:wdaLocalPort\": 8100, \
+          \"appium:derivedDataPath\": \"${DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH:-}\", \
+          \"appium:usePrebuiltWDA\": true, \
+          \"appium:automationName\": \"XCUITest\"}" \
+          >> $DEVICEFARM_LOG_DIR/appium.log 2>&1 &
+      - |
+        appium_initialization_time=0
+        until curl --silent --fail "http://127.0.0.1:4723${APPIUM_BASE_PATH}/status"; do
+          if [[ $appium_initialization_time -gt 30 ]]; then
+            echo "Appium startup failed"
+            exit 1
+          fi
+          appium_initialization_time=$((appium_initialization_time + 1))
+          sleep 1
+        done
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - node tests/pro.js
+artifacts:
+  - $DEVICEFARM_LOG_DIR
