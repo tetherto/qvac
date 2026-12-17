@@ -92,7 +92,8 @@ const GRANT_RULES = {
   startRpcServer: 'ownerOnly',
   stopRpcServer: 'ownerOnly',
   mintSessionToken: 'ownerOnly',
-  getSessionUsage: 'ownerOnly'
+  getSessionUsage: 'ownerOnly',
+  setHuggingFaceToken: 'ownerOnly'
 } as const satisfies Record<RequestType, GrantRule>
 
 /** The rule for every request type, for tests that hold the table to the request schemas. */
