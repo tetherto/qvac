@@ -565,6 +565,11 @@ test('config types are checked when the config is read, as natively', async (t) 
     /temperature must be a finite number in the browser build, got NaN/
   )
   t.exception(create({ temperature: Infinity }), /temperature must be a finite number/)
+  t.exception(
+    create({}, { contextParams: { model: MODEL_PATH, main_gpu: NaN } }),
+    /main-gpu must be a 32-bit integer registry index/,
+    'a non-finite main-gpu gets the native main-gpu message'
+  )
   t.exception(create({ main_gpu: true }), /main-gpu must be a 32-bit integer/)
   t.execution(
     create({ nested: { a: 1 }, list: [1], fn: () => {} }),

@@ -212,7 +212,9 @@ function checkConfigTypes(params) {
     if (typeof section !== 'object' || section === null) continue
     for (const key of Object.keys(section)) {
       const type = typeof section[key]
-      if ((key === 'main-gpu' || key === 'main_gpu') && type !== 'number' && type !== 'string') {
+      const mainGpu = key === 'main-gpu' || key === 'main_gpu'
+      // Native rejects a non-finite main-gpu with its own message too.
+      if (mainGpu && (type === 'number' ? !Number.isFinite(section[key]) : type !== 'string')) {
         throw nativeError(
           INVALID_ARGUMENT,
           "main-gpu must be a 32-bit integer registry index, 'dedicated', or 'integrated'"
