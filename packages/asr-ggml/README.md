@@ -311,26 +311,61 @@ settings:
 | `llmMaxTokens`, `llmContextTokens` | 768, 4096 | Spoken-reply and context limits |
 | `llmReasoning` | `false` | Bounded private reasoning on templates that support it |
 
+The binding applies Fabric's limits before any model loads:
+
+- `llmTopP` must be above 0 and at most 1.
+- `llmTopK` must be an integer from 1 to 1000.
+- `llmRepeatPenalty` must be from 1 to 2.
+- `llmContextTokens` must be at least 128.
+- `llmMaxTokens` must be less than `llmContextTokens`, defaults included. With
+  `llmReasoning`, it must be less by more than the 80-token reasoning reserve.
+
 A live session also accepts:
 
-- `tools`: up to 32 `{ name, description, parameters, readOnly }` entries, where
-  `parameters` is a JSON object schema as a string. Fabric validates the
-  schema and the model's arguments. When the model calls a tool, the session
-  emits `{"type":"tool_call","id","name","arguments"}` with the arguments as a
-  JSON string. Answer it with
-  `respondLiveConversationTool(session, id, result)`, where `result` is a
-  string of at most 24 KiB. Generation waits for the answer. An interruption
-  or `stopLiveConversation()` ends the wait without a result. The verb returns
-  `false` for an id that is not waiting.
+- `tools`: up to 16 `{ name, description, parameters, readOnly }` entries, where
+  `parameters` is a JSON object schema as a string.
+  - Names are unique and use at most 64 letters, digits, `_` or `-`.
+  - The names, descriptions and `parameters` of all tools are limited to 32 KiB
+    together.
+  - Fabric validates the schema and the model's arguments.
+
+  When the model calls a tool, the session emits
+  `{"type":"tool_call","id","name","arguments"}` with the arguments as a JSON
+  string. Answer it with `respondLiveConversationTool(session, id, result)`,
+  where `result` is a string of at most 24 KiB. Generation waits for the
+  answer. An interruption or `stopLiveConversation()` ends the wait without a
+  result. After that, the call's `tool_call` event is dropped if it was not
+  polled yet, and the verb returns `false` for its id, as for any id that is
+  not waiting.
 - `amphionLiveEncoderModelPath` and `amphionLiveYieldModelPath`: the
   Fabric-converted Nemotron streaming encoder and AmphionLive yield head. With
   both set, a learned barge-in model decides whether speech during a reply
   interrupts it, so coughs, humming and backchannels do not. See the Fabric
   conversation README for the conversion. `amphionLiveBackend` (default `cpu`)
-  and `amphionLiveYieldThreshold` (default 0.005) tune it.
-- `playbackBargeInMs`, `interruptionSpeechMs` (default 200) and
-  `speechVadThreshold` (default 0.6) tune the duration and speech-classifier
-  gates for interruption.
+  and `amphionLiveYieldThreshold` (default 0.005, above 0 and below 1) tune it.
+- `playbackBargeInMs` (default 0, at most 5000), `interruptionSpeechMs`
+  (default 200, at least 1) and `speechVadThreshold` (default 0.6, above 0 and
+  below 1) tune the interruption gates.
+
+Speech during a reply interrupts it through two gates:
+
+- **Duration gate.** Speech interrupts once it lasts long enough.
+  - The length is 200 ms. With `speechVadModelPath` set, it is
+    `interruptionSpeechMs` instead, so without that model
+    `interruptionSpeechMs` has no effect.
+  - A positive `playbackBargeInMs` raises the length to at least that many
+    milliseconds when the speech starts while the reply is audible.
+- **Learned gate.** With AmphionLive, speech interrupts once the yield score
+  reaches `amphionLiveYieldThreshold` after 60 ms of speech.
+  - While the reply is audible, the learned gate alone decides, which ignores
+    coughs, humming and backchannels.
+  - The duration gate also applies if `playbackBargeInMs` is positive, or if
+    AmphionLive falls behind the microphone. Speech can then interrupt even
+    when its learned score stays below the threshold.
+
+`speechVadThreshold` is the speech probability the `speechVadModelPath`
+classifier needs before a frame counts as speech. It has no effect without
+that model.
 
 `examples/conversation-mic.js` registers a `get_current_time` tool when
 `QVAC_ASR_CONVERSATION_TOOLS=1`, enables AmphionLive when

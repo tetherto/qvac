@@ -38,20 +38,28 @@ void signalStop(
   stopped.notify_all();
 }
 
+// A queued event line. A tool call carries its id, so poll() can drop a
+// call that was cancelled before the host read it.
+struct BufferedEvent {
+  std::string line;
+  std::string toolCallId;
+};
+
 class EventBuffer : public std::stringbuf {
 public:
   EventBuffer(std::atomic<bool>& stopped, conversation::Cancellation& session)
       : stopped_(stopped), session_(session) {}
 
-  auto poll() -> std::vector<std::string> {
+  auto poll() -> std::vector<BufferedEvent> {
     std::lock_guard lock(mutex_);
     return std::exchange(events_, {});
   }
 
-  // For an event written outside the EventWriter's stream, from any thread.
-  void publish(std::string line) {
+  // For a tool call, written outside the EventWriter's stream from the
+  // generation thread.
+  void publishToolCall(std::string line, std::string id) {
     std::lock_guard lock(mutex_);
-    append(std::move(line));
+    append({std::move(line), std::move(id)});
   }
 
 protected:
@@ -62,29 +70,30 @@ protected:
       return 0;
 
     std::lock_guard lock(mutex_);
-    append(std::move(line));
+    append({std::move(line), {}});
     return 0;
   }
 
 private:
-  void append(std::string line) {
+  void append(BufferedEvent event) {
     if (overflow_)
       return;
     if (events_.size() == MAX_PENDING_EVENTS) {
       overflow_ = true;
       events_.clear();
-      events_.emplace_back(
-          R"({"type":"state","state":"error","message":"The live conversation event queue overflowed."})");
+      events_.push_back(
+          {R"({"type":"state","state":"error","message":"The live conversation event queue overflowed."})",
+           {}});
       signalStop(session_, stopped_);
       return;
     }
-    events_.push_back(std::move(line));
+    events_.push_back(std::move(event));
   }
 
   std::atomic<bool>& stopped_;
   conversation::Cancellation& session_;
   std::mutex mutex_;
-  std::vector<std::string> events_;
+  std::vector<BufferedEvent> events_;
   bool overflow_ = false;
 };
 
@@ -123,7 +132,9 @@ void appendJsonString(std::string& out, std::string_view text) {
 
 // Runs each tool call through the host: the generation thread publishes a
 // `tool_call` event, then waits until the host answers it, the turn is
-// cancelled or interrupted, or the session stops.
+// cancelled or interrupted, or the session stops. A call that ended that way
+// is no longer awaiting a result: poll() drops its unread event and
+// resolve() refuses its reply.
 class ToolBridge {
 public:
   explicit ToolBridge(EventBuffer& events) : events_(events) {}
@@ -135,9 +146,6 @@ public:
     if (closed_)
       throw std::runtime_error("The conversation is stopping");
     const auto id = std::to_string(++nextId_);
-    pending_.emplace(id, std::nullopt);
-    lock.unlock();
-
     std::string event = R"({"type":"tool_call","id":)";
     appendJsonString(event, id);
     event += R"(,"name":)";
@@ -145,13 +153,23 @@ public:
     event += R"(,"arguments":)";
     appendJsonString(event, arguments);
     event += "}";
-    events_.publish(std::move(event));
+    // The entry holds a pointer to this call's cancellation, so every exit
+    // from this function erases it.
+    pending_.emplace(id, PendingCall{std::nullopt, &cancellation});
+    lock.unlock();
+    try {
+      events_.publishToolCall(std::move(event), id);
+    } catch (...) {
+      lock.lock();
+      pending_.erase(id);
+      throw;
+    }
 
     lock.lock();
     for (;;) {
       auto entry = pending_.find(id);
-      if (entry->second) {
-        auto result = std::move(*entry->second);
+      if (entry->second.result) {
+        auto result = std::move(*entry->second.result);
         pending_.erase(entry);
         return result;
       }
@@ -169,13 +187,28 @@ public:
     {
       std::lock_guard lock(mutex_);
       auto entry = pending_.find(id);
-      if (entry == pending_.end() || entry->second)
+      if (entry == pending_.end() || !awaitingLocked(entry->second))
         return false;
-      entry->second = std::move(result);
+      entry->second.result = std::move(result);
     }
     changed_.notify_all();
     return true;
   }
+
+  // True while the call still waits for the host: not answered, and neither
+  // its turn nor the session has ended.
+  auto awaiting(const std::string& id) -> bool {
+    std::lock_guard lock(mutex_);
+    const auto entry = pending_.find(id);
+    return entry != pending_.end() && awaitingLocked(entry->second);
+  }
+
+#ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
+  auto pendingCount() -> size_t {
+    std::lock_guard lock(mutex_);
+    return pending_.size();
+  }
+#endif
 
   void close() noexcept {
     {
@@ -186,10 +219,20 @@ public:
   }
 
 private:
+  struct PendingCall {
+    std::optional<std::string> result;
+    // Valid while the entry exists: call() erases it before returning.
+    const conversation::Cancellation* cancellation;
+  };
+
+  auto awaitingLocked(const PendingCall& call) const -> bool {
+    return !call.result && !closed_ && !call.cancellation->cancelled();
+  }
+
   EventBuffer& events_;
   std::mutex mutex_;
   std::condition_variable changed_;
-  std::map<std::string, std::optional<std::string>> pending_;
+  std::map<std::string, PendingCall> pending_;
   unsigned long long nextId_ = 0;
   bool closed_ = false;
 };
@@ -385,7 +428,15 @@ public:
 
   auto poll() -> LiveConversationUpdate {
     const bool done = done_.load();
-    return {buffer_.poll(), done};
+    LiveConversationUpdate update{{}, done};
+    for (auto& event : buffer_.poll()) {
+      // A call cancelled by stop or barge-in before the host read it must not
+      // reach the host, which would run it for a turn that is gone.
+      if (!event.toolCallId.empty() && !tools_.awaiting(event.toolCallId))
+        continue;
+      update.events.push_back(std::move(event.line));
+    }
+    return update;
   }
 
   auto respondToTool(const std::string& id, std::string result) -> bool {
@@ -407,6 +458,7 @@ public:
   auto finished() const noexcept -> bool {
     return done_.load() && stopped_.load() && session_.cancelled();
   }
+  auto pendingToolCalls() -> size_t { return tools_.pendingCount(); }
 #endif
 
   void run(const LiveConversationOptions& options) {
@@ -454,6 +506,9 @@ void LiveConversation::abandonStartup() noexcept { impl_->releaseAdmission(); }
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
 auto LiveConversation::finishedForTest() const noexcept -> bool {
   return impl_->finished();
+}
+auto LiveConversation::pendingToolCallsForTest() -> size_t {
+  return impl_->pendingToolCalls();
 }
 #endif
 

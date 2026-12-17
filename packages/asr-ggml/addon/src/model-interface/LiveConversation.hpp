@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -72,6 +73,8 @@ public:
   void abandonStartup() noexcept;
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   auto finishedForTest() const noexcept -> bool;
+  // Tool calls the bridge holds, whether or not the host has read them.
+  auto pendingToolCallsForTest() -> size_t;
 #endif
 
 private:

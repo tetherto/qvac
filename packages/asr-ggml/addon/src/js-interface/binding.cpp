@@ -68,6 +68,8 @@ auto qvac_asr_ggml_exports(js_env_t* env, js_value_t* exports)
   V("testLiveConversationInterruption",
     qvac::asrggml::testLiveConversationInterruption)
   V("testLiveConversationFinished", qvac::asrggml::testLiveConversationFinished)
+  V("testLiveConversationPendingTools",
+    qvac::asrggml::testLiveConversationPendingTools)
 #endif
 #endif
 #undef V

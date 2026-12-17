@@ -20,7 +20,8 @@ const {
   respondLiveConversationTool,
   stopLiveConversation,
   testLiveConversationInterruption,
-  testLiveConversationFinished
+  testLiveConversationFinished,
+  testLiveConversationPendingTools
 } = require.addon(addonPath)
 
 const sampleRate = 16000
@@ -166,12 +167,33 @@ async function collectLiveEvents(session, onEvent = () => {}, timeout = 10_000) 
   }
 }
 
+// Stop only signals the worker; the session slot is free once poll reports done.
+async function stopAndWaitForDone(session, timeout = 3000) {
+  stopLiveConversation(session)
+  const deadline = Date.now() + timeout
+  while (!pollLiveConversation(session).done) {
+    if (Date.now() >= deadline) throw new Error('Live conversation did not finish in time')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
 test('conversation validates model settings before loading models', (t) => {
+  const budget = /llmMaxTokens must be less than llmContextTokens/
   const invalid = [
     [{ llmTemperature: -1 }, /llmTemperature is out of range/],
+    [{ llmTopP: 0 }, /llmTopP is out of range/],
+    [{ llmTopP: 1e-50 }, /llmTopP is out of range/],
     [{ llmTopP: 1.5 }, /llmTopP is out of range/],
+    [{ llmTopK: 0 }, /llmTopK is out of range/],
     [{ llmTopK: 2.5 }, /llmTopK must be an integer/],
+    [{ llmRepeatPenalty: 0.5 }, /llmRepeatPenalty is out of range/],
+    [{ llmRepeatPenalty: 2.5 }, /llmRepeatPenalty is out of range/],
     [{ llmMaxTokens: 0 }, /llmMaxTokens is out of range/],
+    [{ llmContextTokens: 127, llmMaxTokens: 64 }, /llmContextTokens is out of range/],
+    [{ llmContextTokens: 512, llmMaxTokens: 512 }, budget],
+    [{ llmContextTokens: 512 }, /llmMaxTokens must be less than llmContextTokens \(512\)/],
+    [{ llmMaxTokens: 4096 }, /llmMaxTokens must be less than llmContextTokens \(4096\)/],
+    [{ llmReasoning: true, llmMaxTokens: 4016 }, /With llmReasoning, llmMaxTokens plus 80/],
     [{ llmSeed: NaN }, /llmSeed is out of range/],
     [{ systemPrompt: 'a\0b' }, /systemPrompt must not contain NUL/]
   ]
@@ -182,26 +204,80 @@ test('conversation validates model settings before loading models', (t) => {
   }
 })
 
+test('conversation accepts model settings at Fabric limits', { skip: expectVulkan }, async (t) => {
+  const accepted = [
+    { llmTopP: 1, llmTopK: 1, llmRepeatPenalty: 1 },
+    { llmRepeatPenalty: 2 },
+    { llmContextTokens: 128, llmMaxTokens: 127 },
+    { llmReasoning: true, llmMaxTokens: 4015 }
+  ]
+  for (const settings of accepted) {
+    // Reaching the model load shows the binding accepted the settings.
+    await t.exception(
+      runConversationTurn({ ...requestWithMissingModels(), ...settings }),
+      /failed to load GGUF/
+    )
+  }
+})
+
 test('live conversation validates tools, AmphionLive and interruption gates', (t) => {
   const request = requestWithMissingModels()
-  const tool = { name: 'get_weather', parameters: '{"type":"object","properties":{}}' }
+  const tools = (count) => Array.from({ length: count }, (_, index) => ({ name: `tool_${index}` }))
   const invalid = [
     [{ tools: ['get_weather'] }, /tool must be an object/],
     [{ tools: [{ description: 'no name' }] }, /tool needs a name/],
-    [{ tools: Array.from({ length: 33 }, () => tool) }, /at most 32 tools/],
+    [{ tools: tools(17) }, /at most 16 tools/],
+    [{ tools: [{ name: 'get weather' }] }, /at most 64 letters, digits/],
+    [{ tools: [{ name: 'a'.repeat(65) }] }, /at most 64 letters, digits/],
+    [{ tools: [{ name: 'lookup' }, { name: 'lookup' }] }, /names must be unique/],
+    [{ tools: [{ name: 'a', description: 'x'.repeat(32 * 1024) }] }, /limited to 32 KiB together/],
     [{ amphionLiveYieldModelPath: 'yield.gguf' }, /AmphionLive needs both/],
     [
       { amphionLiveEncoderModelPath: '', amphionLiveYieldModelPath: 'yield.gguf' },
       /AmphionLive needs both/
     ],
+    [{ amphionLiveYieldThreshold: 0 }, /amphionLiveYieldThreshold is out of range/],
+    [{ amphionLiveYieldThreshold: 1 }, /amphionLiveYieldThreshold is out of range/],
+    [{ amphionLiveYieldThreshold: 0.99999999 }, /amphionLiveYieldThreshold is out of range/],
     [{ amphionLiveYieldThreshold: 2 }, /amphionLiveYieldThreshold is out of range/],
-    [{ interruptionSpeechMs: -1 }, /interruptionSpeechMs is out of range/],
+    [{ playbackBargeInMs: -1 }, /playbackBargeInMs is out of range/],
+    [{ playbackBargeInMs: 5001 }, /playbackBargeInMs is out of range/],
+    [{ interruptionSpeechMs: 0 }, /interruptionSpeechMs is out of range/],
+    [{ speechVadThreshold: 0 }, /speechVadThreshold is out of range/],
+    [{ speechVadThreshold: 1 }, /speechVadThreshold is out of range/],
     [{ speechVadThreshold: 1.5 }, /speechVadThreshold is out of range/]
   ]
   for (const [settings, error] of invalid) {
     t.exception(() => openLiveConversation({ ...request, ...settings }), error)
   }
 })
+
+test(
+  'live conversation accepts tools and interruption gates at Fabric limits',
+  { skip: expectVulkan },
+  async (t) => {
+    const parameters = '{"type":"object","properties":{}}'
+    const tools = Array.from({ length: 16 }, (_, index) => ({
+      name: index === 0 ? 'a'.repeat(64) : `tool_${index}`,
+      parameters
+    }))
+    const used = tools.reduce((sum, tool) => sum + tool.name.length + parameters.length, 0)
+    tools[0].description = 'x'.repeat(32 * 1024 - used)
+    const session = openLiveConversation({
+      ...requestWithMissingModels(),
+      tools,
+      amphionLiveYieldThreshold: 0.999,
+      playbackBargeInMs: 5000,
+      interruptionSpeechMs: 1,
+      speechVadThreshold: 0.001,
+      llmContextTokens: 128,
+      llmMaxTokens: 127
+    })
+    // Reaching the model load shows the binding accepted the settings.
+    const events = await collectLiveEvents(session)
+    t.ok(events.some((event) => /failed to load GGUF/.test(event.message)))
+  }
+)
 
 test('live conversation validates device indices and handles', (t) => {
   t.exception(
@@ -322,7 +398,42 @@ test(
       })
       t.alike(notices, ['result: {"weather":"sunny"}'])
     } finally {
+      await stopAndWaitForDone(session)
+    }
+  }
+)
+
+test(
+  'a tool call that ends before the host polls it is not delivered',
+  { skip: !testLiveConversationPendingTools },
+  async (t) => {
+    const session = openLiveConversation({
+      ...requestWithMissingModels(),
+      testWaitForStop: true,
+      testToolCall: true
+    })
+    try {
+      const deadline = Date.now() + 3000
+      while (testLiveConversationPendingTools(session) === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      t.is(testLiveConversationPendingTools(session), 1, 'the call waits for the host')
       stopLiveConversation(session)
+      t.is(respondLiveConversationTool(session, '1', '{}'), false, 'a reply after stop is refused')
+      const events = await collectLiveEvents(session)
+      t.absent(
+        events.find((event) => event.type === 'tool_call'),
+        'the ended call is not delivered'
+      )
+      t.ok(
+        events.some(
+          (event) =>
+            event.type === 'notice' && event.message === 'failed: The tool call did not complete'
+        )
+      )
+      t.is(events.at(-1).state, 'stopped')
+    } finally {
+      await stopAndWaitForDone(session)
     }
   }
 )

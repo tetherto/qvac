@@ -21,6 +21,8 @@ auto testLiveConversationInterruption(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
 auto testLiveConversationFinished(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
+auto testLiveConversationPendingTools(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t*;
 #endif
 
 } // namespace qvac::asrggml
