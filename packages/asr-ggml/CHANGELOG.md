@@ -14,10 +14,26 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ## [Unreleased]
 
+### Added
+
+- TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
+  `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
+  long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
+  take Neural Engine encoder and decoder sidecars.
+- `parakeetConfig.cleanMode` (and `cleanMode` in a Parakeet `assessFit`
+  request) selects TranscribePsy 2 Clean Mode on a GGUF that carries the
+  adapter: transcripts without fillers, repeated words and false starts. It is
+  off by default and the load fails on a GGUF without the adapter. With
+  `speakerAttribution` it applies to the transcription model only.
+  `examples/parakeet-clean-mode.js` shows both modes side by side.
+
 ### Changed
 
-- The optional conversation build uses the updated Fabric conversation engine
-  and requires a Fabric runtime built from the same source revision.
+- The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
+  (was `cbba0e2e`).
+- The optional conversation build uses the updated Fabric conversation engine,
+  is built from the same source revision as the rest of the addon, and
+  requires a Fabric runtime built from that revision.
 
 ### Fixed
 
