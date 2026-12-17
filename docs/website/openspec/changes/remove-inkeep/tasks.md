@@ -40,5 +40,5 @@
 
 ## 5. Close out
 
-- [ ] 5.1 Run `openspec validate remove-inkeep` and fix any finding
-- [ ] 5.2 Note for the PR description: after merge, delete the Inkeep API key from the build environment and let the subscription lapse
+- [x] 5.1 Run `openspec validate remove-inkeep` and fix any finding
+- [x] 5.2 Note for the PR description: after merge, delete the Inkeep API key from the build environment and let the subscription lapse
