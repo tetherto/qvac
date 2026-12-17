@@ -291,21 +291,23 @@ export async function defaultAppName(): Promise<string | undefined> {
 /**
  * The folder the worker keeps `.qvac` in: the config's `homeDirectory`, then
  * `QVAC_HOME_DIR`, then `SNAP_USER_COMMON`, then the user's home folder. A
- * configured folder must be an absolute path on this platform.
+ * configured folder must be an absolute path on this platform. A relative
+ * `QVAC_HOME_DIR` is resolved against the working folder, since the Python
+ * and Swift SDKs accept one too; an empty one counts as unset.
  */
 export function resolveHomeDirectory(config: QvacConfig | undefined): string {
-  if (config?.homeDirectory !== undefined) return absolute('homeDirectory', config.homeDirectory)
+  if (config?.homeDirectory !== undefined) {
+    if (!path.isAbsolute(config.homeDirectory)) {
+      throw new ConfigValidationFailedError(
+        `homeDirectory must be an absolute path, got "${config.homeDirectory}"`
+      )
+    }
+    return config.homeDirectory
+  }
   const fromEnv = process.env['QVAC_HOME_DIR']
-  if (fromEnv) return absolute('QVAC_HOME_DIR', fromEnv)
+  if (fromEnv) return path.resolve(fromEnv)
   // Snap's HOME can be revision-scoped; SNAP_USER_COMMON is stable.
   return process.env['SNAP_USER_COMMON'] ?? os.homedir()
-}
-
-function absolute(source: string, dir: string): string {
-  if (!path.isAbsolute(dir)) {
-    throw new ConfigValidationFailedError(`${source} must be an absolute path, got "${dir}"`)
-  }
-  return dir
 }
 
 async function readPackageName(packageJsonPath: string): Promise<string | undefined> {

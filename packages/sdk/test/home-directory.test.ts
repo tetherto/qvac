@@ -1,5 +1,6 @@
 import test from 'brittle'
 import os from 'node:os'
+import path from 'node:path'
 import { resolveHomeDirectory } from '@/client/config-loader/resolve-config.node'
 import { validateConfig } from '@/client/config-loader/config-utils'
 
@@ -55,7 +56,10 @@ test('unset keeps SNAP_USER_COMMON, then the user home', function (t) {
 })
 
 test('an empty QVAC_HOME_DIR counts as unset', function (t) {
-  withEnv(t, { QVAC_HOME_DIR: '' })
+  withEnv(t, { QVAC_HOME_DIR: '', SNAP_USER_COMMON: abs('snap') })
+  t.is(resolveHomeDirectory(undefined), abs('snap'), 'not the working folder')
+
+  delete process.env['SNAP_USER_COMMON']
   t.is(resolveHomeDirectory(undefined), os.homedir())
 })
 
@@ -68,11 +72,17 @@ test('a relative or ~ homeDirectory is refused with CONFIG_VALIDATION_FAILED', f
   }
 })
 
-test('a relative QVAC_HOME_DIR is refused with CONFIG_VALIDATION_FAILED', function (t) {
-  withEnv(t, { QVAC_HOME_DIR: '~/qvac-home' })
-  const error = failure(() => resolveHomeDirectory(undefined))
-  t.is(error?.name, 'CONFIG_VALIDATION_FAILED')
-  t.ok(error?.message?.includes('QVAC_HOME_DIR must be an absolute path'))
+test('a relative QVAC_HOME_DIR is resolved against the working folder', function (t) {
+  withEnv(t, { SNAP_USER_COMMON: abs('snap') })
+  for (const value of ['qvac-home', './qvac-home', '../qvac-home', '~/qvac-home']) {
+    process.env['QVAC_HOME_DIR'] = value
+    t.is(resolveHomeDirectory(undefined), path.resolve(process.cwd(), value), value)
+  }
+})
+
+test('an absolute QVAC_HOME_DIR is kept as given', function (t) {
+  withEnv(t, { QVAC_HOME_DIR: abs('env') })
+  t.is(resolveHomeDirectory(undefined), abs('env'))
 })
 
 test('a Windows drive path is absolute only on Windows', function (t) {

@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'brittle'
 import { heartbeat } from '@/client/api/heartbeat'
@@ -71,6 +71,22 @@ void test('the worker keeps .qvac under QVAC_HOME_DIR over SNAP_USER_COMMON and 
 
   await heartbeat()
   t.ok(hasLock(dirs.env), 'lock is under QVAC_HOME_DIR')
+  t.absent(existsSync(join(dirs.snap, '.qvac')), 'SNAP_USER_COMMON stays unused')
+  t.absent(existsSync(join(dirs.home, '.qvac')), 'HOME stays unused')
+})
+
+void test('a relative QVAC_HOME_DIR is resolved against the working folder', async function (t) {
+  t.timeout(30_000)
+  const { dirs, hasLock } = setup(t)
+  process.env['QVAC_HOME_DIR'] = basename(dirs.env)
+  const cwd = process.cwd()
+  process.chdir(dirname(dirs.env))
+  try {
+    await heartbeat()
+  } finally {
+    process.chdir(cwd)
+  }
+  t.ok(hasLock(dirs.env), 'lock is under the working folder joined with QVAC_HOME_DIR')
   t.absent(existsSync(join(dirs.snap, '.qvac')), 'SNAP_USER_COMMON stays unused')
   t.absent(existsSync(join(dirs.home, '.qvac')), 'HOME stays unused')
 })
