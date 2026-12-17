@@ -128,7 +128,7 @@ qvac_addon_use_fabric()
 qvac_fabric_import_translation_engines("${_qvac_fabric_prebuilds}" "${bare_target_value}")
 
 function(link_fabric_translation target)
-  target_link_libraries(${target} PRIVATE qvac-fabric::indictrans)
+  target_link_libraries(${target} PRIVATE qvac-fabric::indictrans ${SENTENCEPIECE_TARGET})
   target_compile_definitions(${target} PRIVATE QVAC_NMTCPP_USE_OPENCL=$<BOOL:${USE_OPENCL}>)
   if(USE_BERGAMOT)
     target_link_libraries(${target} PRIVATE qvac-fabric::bergamot)
@@ -194,25 +194,7 @@ qvac_fabric_write_port_header(
 target_include_directories(${translation-nmtcpp} PRIVATE "${_translation_port_header_dir}")
 qvac_addon_link_fabric(${translation-nmtcpp} ${qvac_fabric_target})
 
-# When using Bergamot, we configured SPM_PROTOBUF_PROVIDER=package, which means sentencepiece
-# uses external protobuf (from vcpkg) instead of its built-in protobuf-lite.
-# Therefore, we must link vcpkg's protobuf to provide the protobuf symbols.
-# Note: Bergamot includes its own sentencepiece, so we don't link vcpkg's sentencepiece.
-if(USE_BERGAMOT)
-  target_link_libraries(
-    ${translation-nmtcpp}
-    PRIVATE
-      protobuf::libprotobuf
-  )
-else()
-  # When NOT using Bergamot, link vcpkg's sentencepiece and protobuf
-  target_link_libraries(
-    ${translation-nmtcpp}
-    PRIVATE
-      ${SENTENCEPIECE_TARGET}
-      protobuf::libprotobuf
-  )
-endif()
+target_link_libraries(${translation-nmtcpp} PRIVATE protobuf::libprotobuf)
 
 if(absl_FOUND)
   target_link_libraries(
