@@ -11,12 +11,12 @@
 
 ## 2. Remove the MCP server surface
 
-- [ ] 2.1 Remove `MCP_SERVER_URL` and the "Connect the MCP server" entry from `src/lib/for-ai-menu.ts`, and update its doc comment to the three link entries
-- [ ] 2.2 Remove the copy-to-clipboard entry (`ConnectMcpServer`) from `src/components/for-ai-menu.tsx` and its custom child in `src/app/(docs)/layout.tsx`; delete the component file if nothing else remains in it
-- [ ] 2.3 Update `tests/for-ai-menu.test.ts` to assert three entries in order, each carrying a URL, and the page entry matching `AGENT_DOCS_URL`
-- [ ] 2.4 Delete `public/.well-known/mcp/server-card.json`, and the `.well-known/mcp/` folder if it is left empty
-- [ ] 2.5 Edit `content/docs/resources/docs-for-ai-agents.mdx`: remove the Ask AI chat and MCP server items from the Overview, delete the "Ask AI chat" and "MCP server" sections, and remove any other sentence that mentions them
-- [ ] 2.6 Confirm `scripts/check-navbar-links.ts` makes no assertion on the MCP entry; run `npm test`
+- [x] 2.1 Remove `MCP_SERVER_URL` and the "Connect the MCP server" entry from `src/lib/for-ai-menu.ts`, and update its doc comment to the three link entries
+- [x] 2.2 Remove the copy-to-clipboard entry (`ConnectMcpServer`) from `src/components/for-ai-menu.tsx` and its custom child in `src/app/(docs)/layout.tsx`; delete the component file if nothing else remains in it
+- [x] 2.3 Update `tests/for-ai-menu.test.ts` to assert three entries in order, each carrying a URL, and the page entry matching `AGENT_DOCS_URL`
+- [x] 2.4 Delete `public/.well-known/mcp/server-card.json`, and the `.well-known/mcp/` folder if it is left empty
+- [x] 2.5 Edit `content/docs/resources/docs-for-ai-agents.mdx`: remove the Ask AI chat and MCP server items from the Overview, delete the "Ask AI chat" and "MCP server" sections, and remove any other sentence that mentions them
+- [x] 2.6 Confirm `scripts/check-navbar-links.ts` makes no assertion on the MCP entry; run `npm test`
 
 ## 3. Replace Inkeep search with a static index
 

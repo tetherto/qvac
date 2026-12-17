@@ -10,7 +10,6 @@ import {
 } from 'react-icons/fa6';
 import { SiHuggingface } from '@icons-pack/react-simple-icons';
 import { KeetIcon } from '@/components/keet-icon';
-import { ConnectMcpServer } from '@/components/for-ai-menu';
 import { FOR_AI_ENTRIES, FOR_AI_LABEL } from '@/lib/for-ai-menu';
 import KeetRoomModalMount from '@/components/keet-modal';
 import { buildCustomTree, collectionTabs } from '@/lib/custom-tree';
@@ -39,18 +38,12 @@ export default function Layout({ children }: LayoutProps<'/'>) {
     {
       type: 'menu',
       text: FOR_AI_LABEL,
-      items: FOR_AI_ENTRIES.map((entry) =>
-        // The entry with no URL is the one that copies the MCP address
-        // instead of navigating, which the framework has no shape for.
-        entry.url === undefined
-          ? { type: 'custom' as const, children: <ConnectMcpServer /> }
-          : {
-              text: entry.text,
-              url: entry.url,
-              icon: <entry.icon />,
-              external: entry.external,
-            },
-      ),
+      items: FOR_AI_ENTRIES.map((entry) => ({
+        text: entry.text,
+        url: entry.url,
+        icon: <entry.icon />,
+        external: entry.external,
+      })),
     },
     {
       type: 'icon',
