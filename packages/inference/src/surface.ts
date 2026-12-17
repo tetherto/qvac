@@ -106,6 +106,19 @@ export {
   type OCROptions,
   type ClassifyClientParams,
   type ClassificationResult,
+  decodeSegmentImageResult,
+  encodeSegmentImageRequest,
+  instanceSegmentationConfigSchema,
+  segmentImageClientParamsSchema,
+  segmentImageMetadataSchema,
+  segmentImageResponseSchema,
+  type InstanceSegmentationConfig,
+  type InstanceSegmentationResult,
+  type InstanceSegmentationStats,
+  type SegmentedInstance,
+  type SegmentImageClientParams,
+  type SegmentImageRequest,
+  type SegmentImageResponse,
   stereoDepthConfigSchema,
   estimateDisparityClientParamsSchema,
   estimateDisparityResponseSchema,
@@ -157,6 +170,7 @@ export {
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
   PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_NMT,
@@ -249,6 +263,8 @@ export {
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
   SessionLimitExceededError,
+  SessionInvalidatedError,
+  type SessionEndReason,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
@@ -268,6 +284,16 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
+export {
+  createSessionHandleRecord,
+  endSessionHandle,
+  isSessionHandleEnded,
+  closeSessionHandle,
+  type SessionHandleRecord,
+  type CloseSessionHandleOptions
+} from '@/utils/session-handle'
 
 // The caller's side of the runtime endpoint, for hosts that open the socket
 // themselves.

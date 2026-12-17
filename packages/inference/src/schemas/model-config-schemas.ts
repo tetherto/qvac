@@ -1,6 +1,7 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import { z } from 'zod'
 import { llmConfigBaseSchema, embedConfigBaseSchema } from '@/schemas/llamacpp-config'
 import {
@@ -41,6 +42,7 @@ export const MODEL_CONFIG_SCHEMA_BY_TYPE = {
   [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
   [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
+  [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema,
   [ModelType.llamacppEmbedding]: embedConfigBaseSchema,
   [ModelType.nmtcppTranslation]: nmtConfigBaseSchema,
   [ModelType.ttsGgml]: ttsLoadConfigSchema,

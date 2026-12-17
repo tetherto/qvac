@@ -1,5 +1,6 @@
 package io.tether.qvac.sdk
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -57,9 +58,27 @@ class WorkerRpc(
     private val maxBufferedBytes = 4 * maxFrameBytes
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private class Handshake {
+        val consumed = CompletableDeferred<Unit>()
+
+        @Volatile
+        var requestId: ULong? = null
+    }
+
+    @Volatile
+    private var handshake: Handshake? = null
+
     // The owner closes the transport after [close], so the session leaves it open.
     private val rpc = Rpc(
-        transport = Transport(frames(data), send) {},
+        transport = Transport(frames(data), { frame ->
+            // bare-rpc assigns the ID. A reply can arrive before send returns.
+            handshake?.let { active ->
+                val request = Messages.decode(frame).message
+                if (request is Message.Request) active.requestId = request.id
+            }
+            send(frame)
+        }) {},
         scope = scope,
         maxFrameSize = maxFrameBytes.toInt(),
         // The library takes an Int; four of the largest frames would overflow it.
@@ -77,6 +96,18 @@ class WorkerRpc(
             throw error.unwrapped()
         }
         return decode(reply)
+    }
+
+    // The endpoint exchanges one request and one reply at a time until admission.
+    internal suspend fun handshakeCall(payload: JsonObject): JsonObject {
+        val active = Handshake()
+        handshake = active
+        try {
+            return call(payload)
+        } finally {
+            handshake = null
+            active.consumed.complete(Unit)
+        }
     }
 
     fun stream(payload: JsonObject): Flow<JsonObject> = decodeLines(rpc.requestFlow(0u, encode(payload)))
@@ -130,6 +161,7 @@ class WorkerRpc(
     private fun frames(data: Flow<ByteArray>): Flow<ByteArray> = flow {
         val frames = FrameBuffer()
         var dropping = 0L
+        var handshakeReply: Deferred<Unit>? = null
         data.collect { chunk ->
             var from = 0
             if (dropping > 0) {
@@ -141,16 +173,27 @@ class WorkerRpc(
             while (true) {
                 val length = frames.frameLength() ?: break
                 val frameBytes = FRAME_PREFIX_BYTES + length
-                if (frameBytes > maxFrameBytes) {
+                val frame = if (frameBytes > maxFrameBytes) {
                     val head = frames.take(FRAME_PREFIX_BYTES + MAX_HEADER_BYTES) ?: break
-                    emit(rejectOversized(head, frameBytes))
                     dropping = frames.drop(length - MAX_HEADER_BYTES)
-                    if (dropping > 0) break
-                    continue
+                    rejectOversized(head, frameBytes)
+                } else {
+                    frames.take(frameBytes) ?: break
                 }
-                emit(frames.take(frameBytes) ?: break)
+                handshake?.let { active ->
+                    val header = State(frame).apply { start = FRAME_PREFIX_BYTES.toInt() }
+                    if (uint.decode(header) == MESSAGE_RESPONSE && uint.decode(header) == active.requestId) {
+                        handshakeReply = active.consumed
+                    }
+                }
+                emit(frame)
+                if (dropping > 0) break
             }
         }
+        // A refusal comes with EOF. bare-rpc can still be finishing the write
+        // when it receives the reply, and EOF would fail that write. An
+        // unrelated frame cannot complete the handshake, so never wait for it.
+        handshakeReply?.await()
     }
 
     /**

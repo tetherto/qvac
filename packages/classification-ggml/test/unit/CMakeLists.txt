@@ -27,6 +27,14 @@ set(TEST_SOURCES
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHead.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DModel.cpp
+  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp
   megaloc_test.cpp
   cleanpose_test.cpp
   rtmdet_masks_test.cpp
@@ -34,6 +42,11 @@ set(TEST_SOURCES
   footprint_test.cpp
   fit_test.cpp
   mobilenet_gguf_test.cpp
+  worldground3d_test.cpp
+  worldground3d_detect_test.cpp
+  worldground3d_head_test.cpp
+  worldground3d_input_test.cpp
+  worldground3d_decode_test.cpp
 )
 
 add_executable(addon-test ${TEST_SOURCES})
