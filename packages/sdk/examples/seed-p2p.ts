@@ -3,6 +3,18 @@ import { LLAMA_3_2_1B_INST_Q4_0, getSeedingStatus, seedModel, stopSeeding } from
 // Seeding keeps a second copy of the model on disk, and peers learn this
 // device's IP address and that it holds the model. It runs only while the app runs.
 
+// Before seeding: stopping must not download or serve the model first.
+if (process.argv.includes('--stop')) {
+  try {
+    const { stopped } = await stopSeeding({ all: true })
+    console.log(`▸ Stopped seeding ${stopped} model(s); the model files stay`)
+    process.exit(0)
+  } catch (error) {
+    console.error('✖', error)
+    process.exit(1)
+  }
+}
+
 try {
   // Downloads the model when it is not cached, then serves it at its registry
   // address: any device downloading this model can get it from this one.
@@ -25,12 +37,6 @@ try {
 } catch (error) {
   console.error('✖', error)
   process.exit(1)
-}
-
-if (process.argv.includes('--stop')) {
-  const { stopped } = await stopSeeding({ all: true })
-  console.log(`▸ Stopped seeding ${stopped} model(s); the model files stay`)
-  process.exit(0)
 }
 
 process.on('SIGINT', () => {

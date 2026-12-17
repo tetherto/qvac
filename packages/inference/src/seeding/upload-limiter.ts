@@ -36,6 +36,9 @@ export function createUploadLimiter(bytesPerSecond: number): UploadLimiter {
   let last = Date.now()
   let timer: ReturnType<typeof setTimeout> | null = null
   let destroyed = false
+  // A write that completes at once hands the limiter the connection's next one
+  // from inside the loop below, which picks it up itself.
+  let pumping = false
   const held: HeldWrite[] = []
 
   function refill(): void {
@@ -46,14 +49,19 @@ export function createUploadLimiter(bytesPerSecond: number): UploadLimiter {
 
   function pump(): void {
     timer = null
-    refill()
-    // A write larger than the bucket still goes out and leaves a debt.
-    while (held.length > 0 && tokens > 0) {
-      const next = held.shift()!
-      tokens -= next.size
-      next.send()
+    pumping = true
+    try {
+      refill()
+      // A write larger than the bucket still goes out and leaves a debt.
+      while (held.length > 0 && tokens > 0) {
+        const next = held.shift()!
+        tokens -= next.size
+        next.send()
+      }
+    } finally {
+      pumping = false
     }
-    if (held.length === 0) return
+    if (held.length === 0 || destroyed) return
     const waitMs = Math.max(5, Math.ceil(((1 - tokens) / bytesPerSecond) * 1000))
     timer = setTimeout(pump, waitMs)
   }
@@ -73,7 +81,7 @@ export function createUploadLimiter(bytesPerSecond: number): UploadLimiter {
           else write.call(connection, data, callback)
         }
       })
-      if (timer === null) pump()
+      if (timer === null && !pumping) pump()
     }
   }
 

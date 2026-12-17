@@ -245,7 +245,6 @@ async def load_model(
     model_id: str | None = None,
     on_progress: Callable[[ModelProgressResponse], None] | None = None,
     request_id: str | None = None,
-    seed: bool | None = None,
     model_fit_policy: ModelFitPolicy | None = None,
     logger: Any = None,
 ) -> str:
@@ -313,8 +312,6 @@ async def load_model(
         )
         if model_name is not None:
             payload["modelName"] = model_name
-        if seed is not None:
-            payload["seed"] = seed
         if model_fit_policy is not None:
             payload["modelFitPolicy"] = model_fit_policy
     if model_config is not None:

@@ -91,6 +91,8 @@ interface Runtime {
   store: Promise<SeedStore> | null
   registry: Promise<SeedRegistryClient> | null
   status: Map<string, SeedStatus>
+  /** Removals that failed, by record id: the watch waits before it tries one again. */
+  failedRemovals: Map<string, { attempts: number; retryAt: number }>
 }
 
 let runtime: Runtime | null = null
@@ -198,17 +200,32 @@ export async function seedModel(
       takeOwnership()
     })
     const prepared = await prepareRecord(target, params, signal, context.requestBinding)
+    // Again: a model that began resuming during the download would hold this call back.
+    preemptBackground()
     return await enqueue(async () => {
       const current = takeOwnership()
       await removeMarked(current)
-      if (signal.aborted) throw new DownloadCancelledError()
 
       const existed = readSeedList(current.seedDir).some((record) => record.id === prepared.id)
-      const record = await storeRecord(current, prepared, signal)
-      updateSeedList(current.seedDir, (records) => [
-        ...records.filter((other) => other.id !== record.id),
-        record
-      ])
+      const { localFile, ...unlisted } = prepared
+      let record: SeedRecord = unlisted
+      try {
+        if (signal.aborted) throw new DownloadCancelledError()
+        record = await storeRecord(current, prepared, signal)
+        // A removal since the model was resolved found no record of this call to mark.
+        if (localFile !== undefined && !fs.existsSync(localFile)) {
+          throw new SeedingFailedError(`${record.modelSrc} was removed while it was being seeded`)
+        }
+        updateSeedList(current.seedDir, (records) => [
+          ...records.filter((other) => other.id !== record.id),
+          record
+        ])
+      } catch (error) {
+        // Never listed: nothing else frees the blocks this call put in an open store.
+        const store = record.kind === 'registry' ? current.registry : current.store
+        if (!existed && store !== null) await forget(current, record)
+        throw error
+      }
       current.status.delete(record.id)
       try {
         await activate(current, record, signal)
@@ -336,7 +353,8 @@ function takeOwnership(): Runtime {
     online: isEnabled(),
     store: null,
     registry: null,
-    status: new Map()
+    status: new Map(),
+    failedRemovals: new Map()
   }
   logger.info(`This process owns seeding for ${getAppName()}`)
   return runtime
@@ -393,7 +411,7 @@ async function runTick(): Promise<void> {
   }
   const current = runtime
   if (!current) return
-  await removeMarked(current)
+  await removeMarked(current, false)
   await resumeListed(current)
 }
 
@@ -480,7 +498,7 @@ function assertSingleFile(src: string, fileName: string): void {
 }
 
 interface PreparedRecord extends SeedRecord {
-  /** The local file a dedicated address is filled from. */
+  /** Where the model resolved to on this device. A dedicated address is filled from it. */
   localFile?: string
 }
 
@@ -534,7 +552,7 @@ async function prepareRecord(
   if (target.kind === 'registry') {
     // Through the seed store when it can: the blocks then stay where they are served from.
     const online = runtime?.online === true
-    await resolveModelPath(source, undefined, signal, {
+    const resolved = await resolveModelPath(source, undefined, signal, {
       ...hooks,
       ...(online && { seedRegistryClient: seedRegistryClientForDownload })
     })
@@ -549,7 +567,8 @@ async function prepareRecord(
       kind: 'registry',
       bindings,
       modelsDir,
-      units: unitsForSharedPaths(plan.targets, modelsDir)
+      units: unitsForSharedPaths(plan.targets, modelsDir),
+      localFile: resolved
     }
   }
 
@@ -827,20 +846,31 @@ async function forget(current: Runtime, record: SeedRecord): Promise<void> {
   updateSeedList(current.seedDir, (records) => records.filter((other) => other.id !== record.id))
 }
 
-/** Stop serving every model marked for removal and take it off the list. */
-async function removeMarked(current: Runtime): Promise<void> {
+/**
+ * Stop serving every model marked for removal and take it off the list. With
+ * `retryNow` false, a removal that failed waits out its delay first.
+ */
+async function removeMarked(current: Runtime, retryNow = true): Promise<void> {
   const records = readSeedList(current.seedDir)
   const marked = records.filter((record) => record.removing === true)
   if (marked.length === 0) return
   const live = records.filter((record) => record.removing !== true)
   const removed = new Set<string>()
   for (const record of marked) {
+    const failed = current.failedRemovals.get(record.id)
+    if (!retryNow && failed && Date.now() < failed.retryAt) continue
     try {
       await release(current, record, live)
       removed.add(record.id)
+      current.failedRemovals.delete(record.id)
       logger.info(`Stopped seeding ${record.modelSrc}`)
     } catch (error) {
       // The mark stays, so the model is not listed, and a later pass tries again.
+      const attempts = (failed?.attempts ?? 0) + 1
+      current.failedRemovals.set(record.id, {
+        attempts,
+        retryAt: Date.now() + retryDelay(attempts)
+      })
       logger.warn(`Could not free the blocks of ${record.modelSrc} yet`, { error })
     }
   }
@@ -875,13 +905,16 @@ async function resumeListed(current: Runtime): Promise<void> {
 
 function markPending(current: Runtime, id: string, error: unknown): void {
   const attempts = (current.status.get(id)?.attempts ?? 0) + 1
-  const delay = Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** (attempts - 1))
   current.status.set(id, {
     state: 'pending',
     error: error instanceof Error ? error.message : String(error),
     attempts,
-    retryAt: Date.now() + delay
+    retryAt: Date.now() + retryDelay(attempts)
   })
+}
+
+function retryDelay(attempts: number): number {
+  return Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** (attempts - 1))
 }
 
 // ============== Reporting ==============

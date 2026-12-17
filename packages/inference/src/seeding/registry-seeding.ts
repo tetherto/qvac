@@ -24,7 +24,12 @@ interface SeedingCalls {
   unseedBlob(binding: SeedBlobBinding, options?: { clearBlocks?: boolean }): Promise<void>
   downloadBlobBlocks(
     binding: SeedBlobBinding,
-    options?: { signal?: AbortSignal; timeout?: number; maxRetries?: number }
+    options?: {
+      signal?: AbortSignal
+      timeout?: number
+      maxRetries?: number
+      clearBlocksOnCancel?: () => boolean
+    }
   ): Promise<void>
 }
 
@@ -133,6 +138,8 @@ async function openRegistryClient(
           ...(config.registryDownloadMaxRetries !== undefined && {
             maxRetries: config.registryDownloadMaxRetries
           }),
+          // An interrupted fetch resumes from its blocks; unseed() frees them.
+          clearBlocksOnCancel: () => false,
           ...(signal && { signal })
         })
       } catch (error) {

@@ -36,7 +36,8 @@ export const seedingDedicatedAddress: TestDefinition = {
 export const seedingStatusListsSeededModel: TestDefinition = {
   testId: 'seeding-status-lists-seeded-model',
   params: {},
-  expectation: { validation: 'contains-all', contains: ['dedicated', ADDRESS.name, 'seeding'] },
+  // One phrase: on its own, 'seeding' also matches the address name.
+  expectation: { validation: 'contains-all', contains: [`dedicated ${ADDRESS.name} seeding`] },
   steps: [
     ...seedBundledFile,
     { call: { method: 'getSeedingStatus', params: {}, as: 'status' } },
