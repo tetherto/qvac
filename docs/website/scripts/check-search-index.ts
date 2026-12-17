@@ -24,8 +24,10 @@
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { fileURLToPath } from 'node:url';
 
-const OUT_DIR = path.join(import.meta.dir, '..', 'out');
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR = path.resolve(SCRIPT_DIR, '..', 'out');
 const INDEX_FILE = path.join(OUT_DIR, 'search.json');
 
 /**

@@ -8,7 +8,7 @@ import {
   readerScope,
   SITE_SCOPE,
 } from '../src/lib/retrieval-filter';
-import { collectionOf, inkeepMetaTags, pageAttributes } from '../src/lib/page-attributes';
+import { collectionOf, pageAttributes } from '../src/lib/page-attributes';
 import {
   documentedSoftwareOfKind,
   getCurrentLine,
@@ -71,18 +71,6 @@ describe('pageAttributes', () => {
   it('gives an unversioned page a collection and no line', () => {
     expect(pageAttributes('/ecosystem/addons')).toEqual({
       collection: 'Ecosystem',
-    });
-  });
-
-  it('publishes them as the meta tags the crawler reads', () => {
-    expect(inkeepMetaTags(`/sdk/${SDK_OLDER}/quickstart`)).toEqual({
-      'inkeep:collection': 'SDK',
-      'inkeep:package': '@qvac/sdk',
-      'inkeep:line': SDK_OLDER,
-      'inkeep:current_line': 'false',
-    });
-    expect(inkeepMetaTags('/resources')).toEqual({
-      'inkeep:collection': 'Resources',
     });
   });
 });

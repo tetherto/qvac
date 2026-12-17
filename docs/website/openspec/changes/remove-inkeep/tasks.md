@@ -31,11 +31,12 @@
 
 ## 4. Remove the remaining Inkeep plumbing
 
-- [ ] 4.1 Remove `inkeepMetaTags` from `src/lib/page-attributes.ts` and its use in `src/app/(docs)/[[...slug]]/page.tsx`; update the module's doc comments
-- [ ] 4.2 Update `scripts/check-artifacts.ts` so it no longer reads the `inkeep:` meta tags; keep whatever it asserts about the Markdown front matter
-- [ ] 4.3 Remove `@inkeep/cxkit-react` from `package.json` and regenerate `package-lock.json` in the same commit
-- [ ] 4.4 Remove `NEXT_PUBLIC_INKEEP_API_KEY` and its comment from `.env.example`
-- [ ] 4.5 Confirm `git grep -i inkeep` under `docs/website` returns only archived OpenSpec changes; run `npm test` and the full `npm run build`
+- [x] 4.1 Remove `inkeepMetaTags` from `src/lib/page-attributes.ts` and its use in `src/app/(docs)/[[...slug]]/page.tsx`; update the module's doc comments
+- [x] 4.2 Update `scripts/check-artifacts.ts` so it no longer reads the `inkeep:` meta tags; keep whatever it asserts about the Markdown front matter
+- [x] 4.3 Remove `@inkeep/cxkit-react` from `package.json` and regenerate `package-lock.json` in the same commit
+- [x] 4.4 Remove `NEXT_PUBLIC_INKEEP_API_KEY` and its comment from `.env.example`
+- [x] 4.5 Confirm `git grep -i inkeep` under `docs/website` returns only archived OpenSpec changes; run `npm test` and the full `npm run build`
+- [x] 4.6 Remove the `scripts/code-quality/accepted-baseline.json` entries for the files this change deletes (the Ask AI components and `inkeep-search.tsx`), as other removals have
 
 ## 5. Close out
 

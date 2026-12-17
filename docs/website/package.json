@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@icons-pack/react-simple-icons": "^13.8.0",
-    "@inkeep/cxkit-react": "^0.5.111",
     "@next/third-parties": "^16.3.0",
     "@radix-ui/react-popover": "^1.1.15",
     "@tabler/icons-react": "^3.44.0",
