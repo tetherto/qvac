@@ -1,7 +1,5 @@
 import fs from 'fs'
 import { deprecationDoc, nameActiveExports, nameCatalogModels } from './codegen.ts'
-import { groupCompanionSets } from './companions.ts'
-import { groupShardedModels } from './shards.ts'
 import type { CurrentModel, DeprecationNotice, ProcessedModel } from './types.ts'
 
 const DEPRECATED_EXPORT_PATTERN =
@@ -9,19 +7,23 @@ const DEPRECATED_EXPORT_PATTERN =
 
 type NamedModel = ProcessedModel & { name: string }
 
+const S3_URL_PREFIX = 's3://'
+const HF_URL_PREFIX = 'https://huggingface.co/'
+const S3_SOURCE = 's3'
+const HF_SOURCE = 'hf'
+
 export function keepPublishedDeprecated(
-  registryRows: ProcessedModel[],
+  entries: ProcessedModel[],
   activeCatalog: ProcessedModel[],
   published: readonly CurrentModel[]
 ): ProcessedModel[] {
   const publishedNameByPath = new Map(published.map((m) => [m.registryPath, m.name]))
-  const grouped = groupCompanionSets(groupShardedModels(registryRows))
-  const candidates = grouped
+  const candidates = entries
     .filter((m) => m.deprecated && !m.isCompanionOnly)
     .flatMap((m) => withPublishedName(m, publishedNameByPath))
   const retained = withoutTakenOver(candidates, activeCatalog)
   const noticed = withDeprecationNotices(retained, activeCatalog)
-  return [...noticed, ...deprecatedCompanionsOf(noticed, grouped, activeCatalog)]
+  return [...noticed, ...deprecatedCompanionsOf(noticed, entries, activeCatalog)]
 }
 
 function withoutTakenOver(
@@ -75,10 +77,42 @@ function findReplacement(
   replacedBy: string | undefined,
   activeExports: readonly NamedModel[]
 ): NamedModel | undefined {
-  if (!replacedBy) return undefined
+  const location = replacedBy ? registryLocationOf(replacedBy) : undefined
+  if (!location) return undefined
   return activeExports.find(
-    (m) => replacedBy === m.registryPath || replacedBy.endsWith(`/${m.registryPath}`)
+    (m) => m.registrySource === location.source && m.registryPath === location.path
   )
+}
+
+function registryLocationOf(sourceUrl: string): { source: string; path: string } | undefined {
+  const url = sourceUrl.trim()
+  if (url.startsWith(S3_URL_PREFIX)) {
+    return { source: S3_SOURCE, path: s3KeyOf(url.slice(S3_URL_PREFIX.length)) }
+  }
+  if (url.startsWith(HF_URL_PREFIX)) {
+    return { source: HF_SOURCE, path: decodedPath(urlPathOf(url.slice(HF_URL_PREFIX.length))) }
+  }
+  return undefined
+}
+
+function s3KeyOf(bucketAndKey: string): string {
+  return stripLeadingSlashes(urlPathOf(bucketAndKey.slice(bucketAndKey.indexOf('/') + 1)))
+}
+
+function urlPathOf(value: string): string {
+  return stripLeadingSlashes(value.split(/[?#]/)[0]!)
+}
+
+function stripLeadingSlashes(value: string): string {
+  return value.replace(/^\/+/, '')
+}
+
+function decodedPath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
 }
 
 function deprecatedCompanionsOf(

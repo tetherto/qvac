@@ -11,6 +11,7 @@ import {
   keepPublishedDeprecated,
   parseDeprecationNotices
 } from '../models/update-models/deprecation.ts'
+import { activeEntries, groupRegistryRows } from '../models/update-models/grouping.ts'
 import type { ProcessedModel } from '../models/update-models/types.ts'
 
 const HF_PREFIX = 'https://huggingface.co/'
@@ -77,11 +78,11 @@ function variantInDirectory(tag: string, overrides: Partial<ProcessedModel> = {}
   })
 }
 
-function deprecatedShard(revision: string, index: number): ProcessedModel {
+function shard(revision: string, index: number, deprecated = true): ProcessedModel {
   return makeModel({
     registryPath: `org/sd/resolve/${revision}/sd-Q4_0-0000${index}-of-00002.gguf`,
     quantization: 'Q4_0',
-    deprecated: true,
+    deprecated,
     isShardPart: true,
     shardInfo: {
       isSharded: true,
@@ -216,16 +217,11 @@ test('a new revision that gains a tag leaves the old constant in place', () => {
 })
 
 test('each revision of a deprecated sharded model groups its own shards', () => {
-  const rows = [
-    deprecatedShard('rev1', 1),
-    deprecatedShard('rev1', 2),
-    deprecatedShard('rev2', 1),
-    deprecatedShard('rev2', 2)
-  ]
+  const rows = [shard('rev1', 1), shard('rev1', 2), shard('rev2', 1), shard('rev2', 2)]
   const publishedPath = rows[2]!.registryPath
 
   const kept = keepPublishedDeprecated(
-    rows,
+    groupRegistryRows(rows),
     [],
     [{ name: PUBLISHED_NAME, registryPath: publishedPath }]
   )
@@ -236,6 +232,88 @@ test('each revision of a deprecated sharded model groups its own shards', () => 
     kept[0]!.shardMetadata?.map((s) => s.filename),
     [rows[2]!.modelId, rows[3]!.modelId],
     'only the published revision shards'
+  )
+})
+
+test('deprecating either shard takes the whole model out of the active catalog', () => {
+  for (const deprecatedIndex of [1, 2]) {
+    const rows = [shard('rev1', 1, deprecatedIndex === 1), shard('rev1', 2, deprecatedIndex === 2)]
+    const entries = groupRegistryRows(rows)
+
+    const kept = keepPublishedDeprecated(entries, activeEntries(entries), [
+      { name: PUBLISHED_NAME, registryPath: rows[0]!.registryPath }
+    ])
+
+    assert.deepEqual(activeEntries(entries), [], `shard ${deprecatedIndex} leaves no partial model`)
+    assert.deepEqual(
+      kept.map((m) => [m.name, m.shardMetadata?.length]),
+      [[PUBLISHED_NAME, 2]],
+      `shard ${deprecatedIndex} keeps one complete model`
+    )
+  }
+})
+
+test('replacedBy matches the registry source and decoded path', () => {
+  const encoded = makeModel({ registryPath: 'org/sd/resolve/rev1/sd model-Q8_0.gguf' })
+  const onS3 = makeModel({
+    registryPath: 'models/sd/sd-F16.gguf',
+    registrySource: 's3',
+    quantization: 'F16'
+  })
+  const active = [encoded, onS3]
+  const names = nameCatalogModels(active).map((m) => m.name)
+  const replacedBy = [
+    `${HF_PREFIX}org/sd/resolve/rev1/sd%20model-Q8_0.gguf`,
+    's3:///models/sd/sd-F16.gguf'
+  ]
+
+  const replacements = replacedBy.map(
+    (url) =>
+      keepPublishedDeprecated([{ ...deprecatedQ4(), replacedBy: url }, ...active], active, [
+        { name: PUBLISHED_NAME, registryPath: OLD_PATH }
+      ])[0]!.deprecation?.replacement
+  )
+
+  assert.deepEqual(replacements, names)
+})
+
+test('replacedBy does not match a row whose path is only a suffix of it', () => {
+  const suffix = makeModel({ registryPath: NEW_PATH, tags: ['origin'] })
+  const mirrored = makeModel({ registryPath: `mirror/${NEW_PATH}`, tags: ['mirror'] })
+  const active = [suffix, mirrored]
+  const mirroredName = nameCatalogModels(active)[1]!.name
+
+  const kept = keepPublishedDeprecated(
+    [{ ...deprecatedQ4(), replacedBy: `${HF_PREFIX}mirror/${NEW_PATH}` }, ...active],
+    active,
+    [{ name: PUBLISHED_NAME, registryPath: OLD_PATH }]
+  )
+
+  assert.equal(kept[0]!.deprecation?.replacement, mirroredName)
+})
+
+test('a row without an OpenAI endpoint cannot take over a published name', () => {
+  const embedding = makeModel({
+    registryPath: 'org/e/resolve/rev1/e-Q8_0.gguf',
+    engine: 'llamacpp-embedding',
+    deprecated: true
+  })
+  const reranker = makeModel({
+    registryPath: 'org/e/resolve/rev2/e-Q8_0.gguf',
+    engine: 'llamacpp-rerank'
+  })
+  const publishedName = nameCatalogModels([{ ...embedding, deprecated: false }])[0]!.name
+  const entries = groupRegistryRows([embedding, reranker])
+  const active = activeEntries(entries)
+
+  const kept = keepPublishedDeprecated(entries, active, [
+    { name: publishedName, registryPath: embedding.registryPath }
+  ])
+
+  assert.deepEqual(active, [], 'the reranker never reaches the catalog')
+  assert.ok(
+    generateModelsFileContent([...active, ...kept]).includes(`export const ${publishedName}`),
+    'the embedding keeps its published export'
   )
 })
 
@@ -267,19 +345,32 @@ test('deprecationDoc without a replacement names the registry', () => {
 test('a retained model keeps the active files of its companion set', () => {
   const onnxPath = 'org/ocr/rev1/model.onnx'
   const dataPath = `${onnxPath}_data`
-  const primary = makeModel({ registryPath: onnxPath, deprecated: true })
-  const companion = makeModel({ registryPath: dataPath })
+  const entries = groupRegistryRows([
+    makeModel({ registryPath: onnxPath, deprecated: true }),
+    makeModel({ registryPath: dataPath })
+  ])
+  const active = activeEntries(entries)
 
-  const kept = keepPublishedDeprecated(
-    [primary, companion],
-    [companion],
-    [{ name: PUBLISHED_NAME, registryPath: onnxPath }]
-  )
+  const kept = keepPublishedDeprecated(entries, active, [
+    { name: PUBLISHED_NAME, registryPath: onnxPath }
+  ])
+  const dataName = nameCatalogModels([...active, ...kept]).find(
+    (m) => m.registryPath === dataPath
+  )!.name
 
   assert.equal(kept.length, 1)
   assert.ok(
     kept[0]!.companionSet?.files.some((f) => f.registryPath === dataPath),
     'the active companion file stays in the retained set'
+  )
+  assert.deepEqual(
+    active.map((m) => [m.registryPath, m.isCompanionOnly]),
+    [[dataPath, true]],
+    'the active companion file stays companion-only'
+  )
+  assert.ok(
+    !generateModelsFileContent([...active, ...kept]).includes(`export const ${dataName}`),
+    'the companion file is not exported on its own'
   )
 })
 

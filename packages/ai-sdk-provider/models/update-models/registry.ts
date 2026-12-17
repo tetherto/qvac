@@ -1,10 +1,9 @@
 import { QVACRegistryClient, type QVACModelEntry } from '@qvac/registry-client'
 
 import { DEFAULT_REGISTRY_CORE_KEY } from './schemas.ts'
-import { groupCompanionSets } from './companions.ts'
 import { processRegistryModel, UnknownRegistryEngineError } from './processing.ts'
 import { keepPublishedDeprecated } from './deprecation.ts'
-import { groupShardedModels } from './shards.ts'
+import { activeEntries, groupRegistryRows } from './grouping.ts'
 import type { CollectOptions, ProcessedModel } from './types.ts'
 
 // Re-export for back-compat with code that previously imported these from `registry.ts`
@@ -17,13 +16,9 @@ type FindModelsWithDeprecated = (
 
 export async function collectModels(options: CollectOptions = {}): Promise<ProcessedModel[]> {
   const { showDuplicates = false, noDedup = false, published = [] } = options
-  const models = await fetchRegistryModels()
-  const activeCatalog = buildActiveCatalog(
-    models.filter((m) => !m.deprecated),
-    showDuplicates,
-    noDedup
-  )
-  const retained = keepPublishedDeprecated(models, activeCatalog, published)
+  const entries = groupRegistryRows(await fetchRegistryModels())
+  const activeCatalog = buildActiveCatalog(activeEntries(entries), showDuplicates, noDedup)
+  const retained = keepPublishedDeprecated(entries, activeCatalog, published)
   if (retained.length > 0) {
     console.log(`🕰️  Kept ${retained.length} deprecated model(s) with a published constant`)
   }
@@ -50,14 +45,12 @@ function buildActiveCatalog(
   showDuplicates: boolean,
   noDedup: boolean
 ): ProcessedModel[] {
-  const withCompanions = groupCompanionSets(groupShardedModels(models))
-
   if (noDedup) {
     console.log(`\n⏭️  Skipping deduplication (--no-dedup flag set)`)
-    return withCompanions
+    return models
   }
 
-  return deduplicateModels(withCompanions, showDuplicates)
+  return deduplicateModels(models, showDuplicates)
 }
 
 /**
