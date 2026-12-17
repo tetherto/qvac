@@ -18,9 +18,11 @@ export interface HostSuspensionEvents {
  * suspension the operating system imposed. A runtime its owner suspended
  * stays suspended until the owner resumes it.
  *
- * @returns Stops following the host.
+ * @returns Stops following the host. Its promise settles once a transition
+ * the host started has finished, so a shutdown that follows does not run
+ * beside it.
  */
-export function followHostSuspension(host: HostSuspensionEvents): () => void {
+export function followHostSuspension(host: HostSuspensionEvents): () => Promise<void> {
   let suspendedByHost = false
   // Host events run one after another, so a suspend that arrives while an
   // earlier transition is still running is applied after it, not dropped.
@@ -59,5 +61,6 @@ export function followHostSuspension(host: HostSuspensionEvents): () => void {
     stopped = true
     host.off('suspend', onSuspend)
     host.off('resume', onResume)
+    return pending
   }
 }

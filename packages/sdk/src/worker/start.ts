@@ -31,7 +31,7 @@ export function startWorker(ipc: Duplex, ready: () => void, options: WorkerOptio
   ready()
 
   return async () => {
-    stopFollowingHost()
+    await stopFollowingHost()
     await closeEngine()
   }
 }

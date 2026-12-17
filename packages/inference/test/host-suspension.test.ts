@@ -21,7 +21,7 @@ function follow(t: { teardown: (fn: () => unknown) => void }) {
   const host = new EventEmitter()
   const stop = followHostSuspension(host)
   t.teardown(async () => {
-    stop()
+    await stop()
     await resumeRuntime()
     await close()
   })
@@ -133,8 +133,11 @@ test('a host suspend queued behind a running resume is dropped once following st
   host.emit('resume')
   await settled('resuming')
   host.emit('suspend')
-  stop()
-  await new Promise<void>((resolve) => setTimeout(resolve, 150))
+  await stop()
 
-  t.is(getLifecycleState(), 'active')
+  t.is(
+    getLifecycleState(),
+    'active',
+    'stopping waits for the running resume and drops the queued suspend'
+  )
 })
