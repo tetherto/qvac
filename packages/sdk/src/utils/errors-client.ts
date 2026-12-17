@@ -1,4 +1,5 @@
 import { QvacErrorBase } from '@qvac/error'
+import { SessionInvalidatedError as InferenceSessionInvalidatedError } from '@qvac/inference/surface'
 import { SDK_CLIENT_ERROR_CODES } from '@/schemas/sdk-errors-client'
 import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
 import { createErrorOptions } from './errors-base'
@@ -187,23 +188,11 @@ export class WorkerShutdownError extends QvacErrorBase {
  * The session handle can no longer reach its worker-side session: the caller
  * closed it, the owner shut the runtime down, the worker exited, or the
  * connection to a runtime in another process ended (`disconnected`). Raised
- * locally, before any wire traffic.
+ * locally, before any wire traffic. A subclass of the `@qvac/inference` class
+ * that keeps the SDK's code.
  */
-export class SessionInvalidatedError extends QvacErrorBase {
-  readonly sessionId: string
-  readonly reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected'
-
-  constructor(
-    sessionId: string,
-    reason: 'closed' | 'shutdown' | 'crashed' | 'disconnected',
-    cause?: unknown
-  ) {
-    super(
-      createErrorOptions(SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED, [sessionId, reason], cause)
-    )
-    this.sessionId = sessionId
-    this.reason = reason
-  }
+export class SessionInvalidatedError extends InferenceSessionInvalidatedError {
+  protected static override readonly errorCode: number = SDK_CLIENT_ERROR_CODES.SESSION_INVALIDATED
 }
 
 /**
