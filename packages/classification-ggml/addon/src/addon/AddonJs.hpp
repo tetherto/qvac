@@ -16,9 +16,11 @@
 #include <utility>
 #include <vector>
 
+#include <ggml.h>
 #include <inference-addon-cpp/Errors.hpp>
 #include <inference-addon-cpp/JsInterface.hpp>
 #include <inference-addon-cpp/JsUtils.hpp>
+#include <inference-addon-cpp/Logger.hpp>
 #include <inference-addon-cpp/ModelInterfaces.hpp>
 #include <inference-addon-cpp/addon/AddonJs.hpp>
 #include <inference-addon-cpp/handlers/JsOutputHandlerImplementations.hpp>
@@ -38,6 +40,7 @@
 #include "model-interface/cleanpose/CleanPoseRgb.hpp"
 #include "model-interface/megaloc/MegaLocModel.hpp"
 #include "model-interface/mobilenet/ClassificationModel.hpp"
+#include "model-interface/mobilenet/MobileNetGraph.hpp"
 #include "model-interface/rtmdet/RtmDetModel.hpp"
 #include "model-interface/worldground3d/WorldGround3DModel.hpp"
 
@@ -305,6 +308,10 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     auto classifier =
         std::make_unique<FabricModel<ClassificationModel>>(modelPath);
     classifier->load();
+    QLOG(
+        addon_cpp::logger::Priority::INFO,
+        std::string("ClassificationModel loaded (") +
+            std::to_string(graph::NUM_CLASSES) + " classes)");
     model = std::move(classifier);
   } else if (modelType == "megaloc") {
     megaConfig.backendsDir = backendsDir;
@@ -776,8 +783,7 @@ JSCATCH
 
 namespace fit_binding {
 
-// measureFootprint takes the input sides as int; it rejects sizes
-// inference would not run.
+// Fit requests carry image dimensions as positive signed integers.
 constexpr double MIN_SIDE = 1;
 constexpr auto MAX_SIDE = static_cast<double>(std::numeric_limits<int>::max());
 

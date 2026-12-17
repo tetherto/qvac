@@ -79,7 +79,7 @@ export interface ClassificationFitResult {
   stats: ClassificationFitStats;
 }
 
-// Matches the `threads` bound createInstance enforces in the native addon.
+// Keep in sync with GGML_MAX_N_THREADS in ggml.h and the ggml-model.ts limit.
 const MAX_THREADS = 512;
 
 // An optional string the native side reads as a C string, which stops at the

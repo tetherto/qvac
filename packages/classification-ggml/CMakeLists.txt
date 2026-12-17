@@ -14,9 +14,9 @@ find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
 include(cmake/FabricVision.cmake)
 
 # Fuzz-only configure (BUILD_FUZZING without BUILD_TESTING): build just the fuzz
-# targets, which compile the addon TUs under test directly and skip the .bare
-# module + the @qvac/fabric runtime entirely, so fuzz drivers over pure
-# parse/transform code keep full ASan + LSan. See docs/architecture/ADDON-FUZZING.md.
+# target. It compiles Fabric's ImagePreprocessor.cpp directly, skipping the
+# .bare module and @qvac/fabric runtime to keep full ASan and LSan coverage.
+# See docs/architecture/ADDON-FUZZING.md.
 if(BUILD_FUZZING AND NOT BUILD_TESTING)
   enable_testing()
   add_subdirectory(test/fuzz)
