@@ -297,6 +297,47 @@ Use distinct files when setting both recording paths. The capture file contains
 accepted user turns. The reply file contains audio submitted for playback. Stop
 the session to finalize both files.
 
+#### Conversation settings, tools and AmphionLive
+
+Both `runConversationTurn()` and `openLiveConversation()` accept these optional
+settings:
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `systemPrompt` | Fabric's voice-assistant prompt | Replaces the system prompt |
+| `asrLanguage` | `auto` | Recognition language |
+| `ttsLanguage`, `ttsVoice` | `en`, model default | Synthesis language and voice |
+| `llmTemperature`, `llmTopP`, `llmTopK`, `llmRepeatPenalty`, `llmSeed` | Fabric defaults | Sampling |
+| `llmMaxTokens`, `llmContextTokens` | 768, 4096 | Spoken-reply and context limits |
+| `llmReasoning` | `false` | Bounded private reasoning on templates that support it |
+
+A live session also accepts:
+
+- `tools`: up to 32 `{ name, description, parameters, readOnly }` entries, where
+  `parameters` is a JSON object schema as a string. Fabric validates the
+  schema and the model's arguments. When the model calls a tool, the session
+  emits `{"type":"tool_call","id","name","arguments"}` with the arguments as a
+  JSON string. Answer it with
+  `respondLiveConversationTool(session, id, result)`, where `result` is a
+  string of at most 24 KiB. Generation waits for the answer. An interruption
+  or `stopLiveConversation()` ends the wait without a result. The verb returns
+  `false` for an id that is not waiting.
+- `amphionLiveEncoderModelPath` and `amphionLiveYieldModelPath`: the
+  Fabric-converted Nemotron streaming encoder and AmphionLive yield head. With
+  both set, a learned barge-in model decides whether speech during a reply
+  interrupts it, so coughs, humming and backchannels do not. See the Fabric
+  conversation README for the conversion. `amphionLiveBackend` (default `cpu`)
+  and `amphionLiveYieldThreshold` (default 0.005) tune it.
+- `playbackBargeInMs`, `interruptionSpeechMs` (default 200) and
+  `speechVadThreshold` (default 0.6) tune the duration and speech-classifier
+  gates for interruption.
+
+`examples/conversation-mic.js` registers a `get_current_time` tool when
+`QVAC_ASR_CONVERSATION_TOOLS=1`, enables AmphionLive when
+`QVAC_ASR_CONVERSATION_AMPHIONLIVE_ENCODER` and
+`QVAC_ASR_CONVERSATION_AMPHIONLIVE_YIELD` are set, and takes a
+`QVAC_ASR_CONVERSATION_SYSTEM_PROMPT`.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

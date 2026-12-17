@@ -17,6 +17,7 @@ const {
   runConversationTurn,
   openLiveConversation,
   pollLiveConversation,
+  respondLiveConversationTool,
   stopLiveConversation,
   testLiveConversationInterruption,
   testLiveConversationFinished
@@ -165,6 +166,43 @@ async function collectLiveEvents(session, onEvent = () => {}, timeout = 10_000) 
   }
 }
 
+test('conversation validates model settings before loading models', (t) => {
+  const invalid = [
+    [{ llmTemperature: -1 }, /llmTemperature is out of range/],
+    [{ llmTopP: 1.5 }, /llmTopP is out of range/],
+    [{ llmTopK: 2.5 }, /llmTopK must be an integer/],
+    [{ llmMaxTokens: 0 }, /llmMaxTokens is out of range/],
+    [{ llmSeed: NaN }, /llmSeed is out of range/],
+    [{ systemPrompt: 'a\0b' }, /systemPrompt must not contain NUL/]
+  ]
+  for (const [settings, error] of invalid) {
+    const request = { ...requestWithMissingModels(), ...settings }
+    t.exception(() => runConversationTurn(request), error)
+    t.exception(() => openLiveConversation(request), error)
+  }
+})
+
+test('live conversation validates tools, AmphionLive and interruption gates', (t) => {
+  const request = requestWithMissingModels()
+  const tool = { name: 'get_weather', parameters: '{"type":"object","properties":{}}' }
+  const invalid = [
+    [{ tools: ['get_weather'] }, /tool must be an object/],
+    [{ tools: [{ description: 'no name' }] }, /tool needs a name/],
+    [{ tools: Array.from({ length: 33 }, () => tool) }, /at most 32 tools/],
+    [{ amphionLiveYieldModelPath: 'yield.gguf' }, /AmphionLive needs both/],
+    [
+      { amphionLiveEncoderModelPath: '', amphionLiveYieldModelPath: 'yield.gguf' },
+      /AmphionLive needs both/
+    ],
+    [{ amphionLiveYieldThreshold: 2 }, /amphionLiveYieldThreshold is out of range/],
+    [{ interruptionSpeechMs: -1 }, /interruptionSpeechMs is out of range/],
+    [{ speechVadThreshold: 1.5 }, /speechVadThreshold is out of range/]
+  ]
+  for (const [settings, error] of invalid) {
+    t.exception(() => openLiveConversation({ ...request, ...settings }), error)
+  }
+})
+
 test('live conversation validates device indices and handles', (t) => {
   t.exception(
     () => openLiveConversation({ ...requestWithMissingModels(), captureDevice: 0.5 }),
@@ -172,6 +210,8 @@ test('live conversation validates device indices and handles', (t) => {
   )
   t.exception(() => pollLiveConversation({}), /live conversation handle/)
   t.exception(() => stopLiveConversation({}), /live conversation handle/)
+  t.exception(() => respondLiveConversationTool({}, '1', '{}'), /live conversation handle/)
+  t.exception(() => respondLiveConversationTool('1', '{}'), /a tool call id and a result/)
 })
 
 test('live conversation emits startup failure and closes', { skip: expectVulkan }, async (t) => {
@@ -238,6 +278,77 @@ test(
     } finally {
       stopLiveConversation(session)
     }
+  }
+)
+
+test(
+  'live conversation routes a tool call through the host and back',
+  { skip: !testLiveConversationFinished },
+  async (t) => {
+    const session = openLiveConversation({
+      ...requestWithMissingModels(),
+      testWaitForStop: true,
+      testToolCall: true
+    })
+    try {
+      t.exception(
+        () => respondLiveConversationTool(session, '1', 'x'.repeat(24 * 1024 + 1)),
+        /limited to 24 KiB/
+      )
+      let call
+      const deadline = Date.now() + 3000
+      const notices = []
+      while (notices.length === 0 && Date.now() < deadline) {
+        for (const line of pollLiveConversation(session).events) {
+          const event = JSON.parse(line)
+          if (event.type === 'tool_call') {
+            call = event
+            t.is(respondLiveConversationTool(session, 'unknown', '{}'), false)
+            t.is(respondLiveConversationTool(session, event.id, '{"weather":"sunny"}'), true)
+            t.is(
+              respondLiveConversationTool(session, event.id, '{}'),
+              false,
+              'a call is answered once'
+            )
+          } else if (event.type === 'notice') {
+            notices.push(event.message)
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      t.alike(call && { name: call.name, arguments: JSON.parse(call.arguments) }, {
+        name: 'test_tool',
+        arguments: { city: 'Paris' }
+      })
+      t.alike(notices, ['result: {"weather":"sunny"}'])
+    } finally {
+      stopLiveConversation(session)
+    }
+  }
+)
+
+test(
+  'stopping a live conversation ends a pending tool call',
+  { skip: !testLiveConversationFinished },
+  async (t) => {
+    const session = openLiveConversation({
+      ...requestWithMissingModels(),
+      testWaitForStop: true,
+      testToolCall: true
+    })
+    let stopped = false
+    const events = await collectLiveEvents(session, (event) => {
+      if (event.type === 'tool_call' && !stopped) {
+        stopped = true
+        stopLiveConversation(session)
+      }
+    })
+    t.ok(stopped, 'the tool call was published')
+    t.ok(
+      events.some((event) => event.type === 'notice' && /^failed: /.test(event.message)),
+      'the pending call failed instead of waiting forever'
+    )
+    t.is(events.at(-1).state, 'stopped')
   }
 )
 

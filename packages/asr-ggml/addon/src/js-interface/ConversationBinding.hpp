@@ -10,6 +10,8 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
 auto pollLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
+auto respondLiveConversationTool(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t*;
 auto stopLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t*;
 auto listLiveConversationDevices(js_env_t* env, js_callback_info_t* info)

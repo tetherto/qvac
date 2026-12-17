@@ -16,6 +16,12 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Added
 
+- The opt-in conversation build takes host tools: a live session publishes
+  `tool_call` events and `respondLiveConversationTool()` returns each result
+  to the model. It also takes AmphionLive barge-in models, interruption
+  thresholds, a system prompt, recognition and synthesis languages, a voice,
+  and language-model sampling and limits.
+
 - TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
   `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
   long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
