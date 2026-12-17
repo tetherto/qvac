@@ -73,6 +73,20 @@ function paragraphs(markdown: string): string[] {
   return lines;
 }
 
+/**
+ * Every string the parsed index holds. Paragraphs are compared against these
+ * decoded values, never the raw file, where quotes and backslashes are
+ * escaped and a paragraph containing them would never match.
+ */
+function stringValues(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringValues);
+  if (value && typeof value === 'object') {
+    return Object.values(value).flatMap(stringValues);
+  }
+  return [];
+}
+
 /** A sentence without its closing period, so a card and its source compare equal. */
 function bare(text: string): string {
   return text.trim().replace(/\.$/, '');
@@ -101,8 +115,7 @@ export async function main(): Promise<void> {
   const stat = await fs.stat(INDEX_FILE).catch(() => null);
   if (!stat) throw new Error(`no search index at ${path.relative(process.cwd(), INDEX_FILE)}`);
 
-  const raw = await fs.readFile(INDEX_FILE, 'utf8');
-  JSON.parse(raw);
+  const indexed = stringValues(JSON.parse(await fs.readFile(INDEX_FILE, 'utf8')));
 
   if (stat.size > BUDGET_BYTES) {
     problems.push(
@@ -123,7 +136,7 @@ export async function main(): Promise<void> {
     for (const paragraph of paragraphs(await fs.readFile(file, 'utf8'))) {
       if (known.has(bare(paragraph))) continue;
       sampled++;
-      if (raw.includes(paragraph)) {
+      if (indexed.some((value) => value.includes(paragraph))) {
         problems.push(
           `the search index holds body text from ${path.relative(OUT_DIR, file)}: "${paragraph.slice(0, 60)}…"`,
         );
