@@ -101,6 +101,28 @@ describe('hfTokenBeforeLoad', () => {
     assert.deepEqual(events, ['token:hf_x', 'load', 'token:hf_x', 'load'])
   })
 
+  it('starts no load when the only client disconnects while the token is being set', async () => {
+    let loads = 0
+    const load: LoadModelFn = () => {
+      loads++
+      return Promise.resolve('model-id')
+    }
+    const client = new AbortController()
+    const beforeLoad = hfTokenBeforeLoad('hf_x', () => {
+      client.abort()
+      return Promise.resolve()
+    })
+    const mgr = createLoadManager(
+      registry(),
+      logger,
+      { concurrency: 1, timeoutMs: null, ...(beforeLoad && { beforeLoad }) },
+      () => load
+    )
+
+    await assert.rejects(() => mgr.load('m', client.signal), /cancelled before start/)
+    assert.equal(loads, 0)
+  })
+
   it('keeps the load cancellable: a timeout cancels the SDK load by its requestId', async () => {
     const load: LoadModelFn = () => {
       const pending = new Promise<string>(() => {}) as Promise<string> & { requestId?: string }

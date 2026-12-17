@@ -9,7 +9,7 @@ import { RequestValidationFailedError } from '@/errors/index'
 export function handleSetHuggingFaceToken(
   request: SetHuggingFaceTokenRequest
 ): SetHuggingFaceTokenResponse {
-  if (request.token !== null) {
+  if (typeof request.token === 'string') {
     throw new RequestValidationFailedError(
       'a Hugging Face access token is not available in the browser yet; gated and private repositories cannot be downloaded there'
     )

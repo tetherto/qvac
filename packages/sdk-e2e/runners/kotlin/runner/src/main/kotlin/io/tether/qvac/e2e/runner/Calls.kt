@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -835,8 +834,7 @@ class Calls(
         },
         "deleteCache" to ::deleteCache,
         "downloadAsset" to ::downloadAsset,
-        // The wire drops a null field, and a null token is the request that clears it.
-        "setHuggingFaceToken" to { p -> wire.send(mapOf("type" to "setHuggingFaceToken", "token" to (p["token"] ?: JsonNull))); null },
+        "setHuggingFaceToken" to { p -> wire.send(buildMap<String, Any?> { put("type", "setHuggingFaceToken"); p["token"]?.let { put("token", it) } }); null },
         "getSystemResources" to { p ->
             val response = wire.send(buildMap<String, Any?> { put("type", "getSystemResources"); p["sample"]?.let { put("sample", it) } })
             buildMap<String, Any?> { put("capabilities", response["capabilities"]); response["sample"]?.let { put("sample", it) } }

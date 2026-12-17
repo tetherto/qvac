@@ -991,7 +991,7 @@ final class Calls: @unchecked Sendable {
         "deleteCache": { [unowned self] in try await deleteCache($0) },
         "downloadAsset": { [unowned self] in try await downloadAsset($0) },
         "setHuggingFaceToken": { [unowned self] p in
-            _ = try await wire.send(["type": "setHuggingFaceToken", "token": p["token"]], keepingNull: "token")
+            _ = try await wire.send(["type": "setHuggingFaceToken", "token": p["token"]])
             return .null
         },
         "getSystemResources": { [unowned self] p in

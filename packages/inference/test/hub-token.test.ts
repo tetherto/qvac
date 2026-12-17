@@ -4,6 +4,7 @@ import { safeFetch } from '@/handlers/load-model/safe-fetch'
 import { downloadModelFromHttp } from '@/handlers/load-model/http'
 import { acceptsHuggingFaceToken } from '@/utils/url-security'
 import { getHuggingFaceToken, setHuggingFaceToken } from '@/runtime/hub-token'
+import { handleSetHuggingFaceToken } from '@/handlers/hub-token'
 import { send, close } from '@/dispatch'
 import { downloadAsset } from '@/api/download-asset'
 import { clearPlugins, registerPlugin } from '@/plugins'
@@ -180,9 +181,29 @@ test('the owner sets, replaces and clears the token, and close forgets it', asyn
   t.alike(cleared, { type: 'setHuggingFaceToken', tokenSet: false })
   t.is(getHuggingFaceToken(), undefined)
 
+  await send({ type: 'setHuggingFaceToken', token: 'hf_absent' })
+  const absent = await send({ type: 'setHuggingFaceToken' })
+  t.alike(
+    absent,
+    { type: 'setHuggingFaceToken', tokenSet: false },
+    'a request with no token clears it'
+  )
+  t.is(getHuggingFaceToken(), undefined)
+
   await send({ type: 'setHuggingFaceToken', token: 'hf_third' })
   await close()
   t.is(getHuggingFaceToken(), undefined, 'the next runtime starts without a token')
+})
+
+test('a set that reaches its handler after close() cleared the token is not kept for the next runtime', async (t) => {
+  await setupRuntime(t)
+  await send({ type: 'setHuggingFaceToken', token: 'hf_before' })
+  await close()
+
+  const late = handleSetHuggingFaceToken({ type: 'setHuggingFaceToken', token: 'hf_late' })
+
+  t.alike(late, { type: 'setHuggingFaceToken', tokenSet: false })
+  t.is(getHuggingFaceToken(), undefined)
 })
 
 test('a session cannot set or clear the token', async (t) => {

@@ -10,14 +10,6 @@ public struct Wire: Sendable {
         Value(json: .object(try await worker.client.raw.call(encode(payload))))
     }
 
-    /// `send`, with `field` on the wire as null when the payload holds none. `encode` drops a
-    /// null field, and for some requests the null is the request.
-    public func send(_ payload: Value, keepingNull field: String) async throws -> Value {
-        var fields = encode(payload)
-        if fields[field] == nil { fields[field] = .null }
-        return Value(json: .object(try await worker.client.raw.call(fields)))
-    }
-
     public func stream(_ payload: Value) -> AsyncThrowingStream<Value, Error> {
         relay { $0.raw.stream(encode(payload)) }
     }

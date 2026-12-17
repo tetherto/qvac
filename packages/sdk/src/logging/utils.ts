@@ -64,7 +64,7 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
   if ('modelId' in request) summary['modelId'] = request['modelId']
 
   if (request.type === 'setHuggingFaceToken') {
-    summary['token'] = request.token === null ? null : '[redacted]'
+    summary['token'] = typeof request.token === 'string' ? '[redacted]' : null
     return summary
   }
 

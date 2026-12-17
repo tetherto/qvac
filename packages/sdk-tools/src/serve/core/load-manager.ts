@@ -202,6 +202,8 @@ export function createLoadManager(
         timedOut === undefined ? work : Promise.race([work, timedOut])
 
       if (options.beforeLoad) await withinTimeout(options.beforeLoad())
+      // The request ended while the setup ran: starting the load now would hold the slot for nobody.
+      if (rec.cancelRequested) throw new Error(`Load of "${alias}" cancelled before start`)
       const loaded = getLoadFn()({
         modelSrc: entry.modelSrc,
         modelType: entry.sdkType,

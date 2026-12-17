@@ -9,9 +9,9 @@ export const setHuggingFaceTokenRequestSchema = z
       // Printable ASCII without spaces: the token becomes an HTTP header value.
       .regex(/^[\x21-\x7e]+$/)
       .max(512)
-      .nullable()
+      .nullish()
       .describe(
-        'Hugging Face access token for gated and private repositories, or `null` to clear it. ' +
+        'Hugging Face access token for gated and private repositories; `null` or no token clears it. ' +
           'Replaces the token set before.'
       )
   })
