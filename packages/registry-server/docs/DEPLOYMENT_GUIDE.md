@@ -661,6 +661,15 @@ pm2 start ecosystem.config.js
 
 This starts the registry server, with metrics on port 9210, loopback by default. For remote Prometheus scraping, edit the `args` field to add `--metrics-host <private-ip|0.0.0.0>` and ensure the port is firewalled to trusted scrapers only.
 
+**Retiring the health-check sidecar:** a node provisioned before the sidecar was removed still runs it, because deployment only reloads the registry process and never reads `ecosystem.config.js`. Removing the app from that file does not stop a process pm2 is already managing. On each such node, once:
+
+```bash
+pm2 delete health-check
+pm2 save
+```
+
+`pm2 save` is what keeps it from returning on the next boot, where the saved process list is used to resurrect apps.
+
 **Process-level metrics:** Install `pm2-prometheus-exporter` for CPU, memory, heap, event loop latency, restarts, and uptime metrics:
 
 ```bash
