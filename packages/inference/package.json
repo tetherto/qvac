@@ -165,6 +165,10 @@
       "types": "./dist/plugins/builtin/ggml-object-pose/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-object-pose/plugin.js"
     },
+    "./ggml-instance-segmentation/plugin": {
+      "types": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.js"
+    },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js"
@@ -191,6 +195,7 @@
     "./dist/handlers/load-model/registry-blobs.js": "./dist/browser/registry-blobs.js",
     "./dist/handlers/load-model/hyperdrive.js": "./dist/browser/hyperdrive.js",
     "./dist/handlers/rpc-server.js": "./dist/browser/rpc-server.js",
+    "./dist/handlers/hub-token.js": "./dist/browser/hub-token.js",
     "./dist/runtime/app-storage.js": "./dist/browser/app-storage.js",
     "./dist/utils/cache/model-links.js": "./dist/browser/model-links.js",
     "./dist/utils/cache/storage-cleanup.js": "./dist/browser/storage-cleanup.js",
@@ -264,11 +269,11 @@
     "@qvac/bci-whispercpp": "^0.21.0",
     "@qvac/classification-ggml": "^0.48.0",
     "@qvac/decision-ggml": "^0.3.0",
-    "@qvac/decoder-audio": "^0.9.0",
+    "@qvac/decoder-audio": "^0.10.0",
     "@qvac/diffusion-cpp": "^0.39.0",
     "@qvac/embed-llamacpp": "^0.65.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "0.80.2",
+    "@qvac/llm-llamacpp": "0.81.0",
     "@qvac/ocr-ggml": "^0.40.0",
     "@qvac/translation-nmtcpp": "^0.33.0",
     "@qvac/tts-ggml": "^0.21.0",
@@ -332,11 +337,11 @@
     "@qvac/bci-whispercpp": "^0.21.0",
     "@qvac/classification-ggml": "^0.48.0",
     "@qvac/decision-ggml": "^0.3.0",
-    "@qvac/decoder-audio": "^0.9.0",
+    "@qvac/decoder-audio": "^0.10.0",
     "@qvac/diffusion-cpp": "^0.39.0",
     "@qvac/embed-llamacpp": "^0.65.0",
     "@qvac/langdetect-text": "^0.1.2",
-    "@qvac/llm-llamacpp": "0.80.2",
+    "@qvac/llm-llamacpp": "0.81.0",
     "@qvac/ocr-ggml": "^0.40.0",
     "@qvac/translation-nmtcpp": "^0.33.0",
     "@qvac/tts-ggml": "^0.21.0",

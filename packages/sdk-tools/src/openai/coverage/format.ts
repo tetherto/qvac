@@ -1,4 +1,5 @@
 import type { CoverageCategory, CoverageReport, CoverageRow } from '@/openai/coverage/types'
+import { sdkCommand } from '@/cli/command-name'
 
 function tagLabel(row: CoverageRow): string {
   const parts = [...row.tags]
@@ -36,7 +37,7 @@ function appendUnknownNotice(lines: string[], report: CoverageReport): void {
   lines.push(
     '  Extend PRIMARY_TAGS / AI_SECONDARY_TAGS / PLATFORM_TAGS or GROUP_CATEGORY in src/openai/coverage/categorize.ts'
   )
-  lines.push('  List affected endpoints: qvac-sdk openai coverage --unknown')
+  lines.push(`  List affected endpoints: ${sdkCommand('openai coverage --unknown')}`)
   lines.push('')
 }
 
@@ -52,7 +53,7 @@ function appendExtensionsNotice(lines: string[], report: CoverageReport): void {
 
 export function formatCoverageReportHuman(report: CoverageReport, rows: CoverageRow[]): string {
   const lines: string[] = []
-  lines.push('qvac-sdk serve --openai — coverage')
+  lines.push(`${sdkCommand('serve --openai')} — coverage`)
   lines.push('')
   appendUnknownNotice(lines, report)
   appendExtensionsNotice(lines, report)
@@ -88,7 +89,7 @@ export function formatCoverageReportHuman(report: CoverageReport, rows: Coverage
   }
   lines.push('')
   lines.push('For per-endpoint behavior notes and caveats:')
-  lines.push('  qvac-sdk serve --openai --docs   # then open http://<host>:<port>/docs')
+  lines.push(`  ${sdkCommand('serve --openai --docs')}   # then open http://<host>:<port>/docs`)
   lines.push('  curl <host>:<port>/openapi.json   # raw spec (always exposed)')
   lines.push('  curl <host>:<port>/docs/json      # spec via swagger-ui (when --docs is set)')
   return lines.join('\n')

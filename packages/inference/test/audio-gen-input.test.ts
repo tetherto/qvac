@@ -175,6 +175,40 @@ test('resolveAudioGenPcm rejects oversized decodable files before invoking the d
   t.ok(Date.now() - started < 1000, 'the file was not read into memory')
 })
 
+test('resolveAudioGenPcm decodes clips past the decoder default cap up to the 600 s limit', async (t) => {
+  const dir = createTempDir()
+  t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))
+  // 400 s decodes to 76.8 MB of 48 kHz mono Float32, past the decoder's 64 MiB
+  // default; 601 s is past the 600 s limit. Silent 8 kHz WAVs keep the files small.
+  const inputRate = 8000
+  const decoderDefaultCap = 64 * 1024 * 1024
+  const longSeconds = 400
+  t.ok(
+    longSeconds * AUDIOGEN_INPUT_SAMPLE_RATE * 4 > decoderDefaultCap,
+    'the clip is past the default cap'
+  )
+
+  const longPath = path.join(dir, 'long.wav')
+  writeWav(longPath, inputRate, 1, new Int16Array(inputRate * longSeconds))
+  const pcm = await resolveAudioGenPcm({ type: 'filePath', value: longPath }, 'sourceAudio')
+  const frames = pcm.length / AUDIOGEN_INPUT_CHANNELS
+  t.ok(
+    Math.abs(frames - longSeconds * AUDIOGEN_INPUT_SAMPLE_RATE) < AUDIOGEN_INPUT_SAMPLE_RATE * 0.05,
+    `the whole ${longSeconds} s clip is decoded (${frames} frames)`
+  )
+
+  const tooLongPath = path.join(dir, 'too-long.wav')
+  writeWav(tooLongPath, inputRate, 1, new Int16Array(inputRate * (AUDIOGEN_INPUT_MAX_SECONDS + 1)))
+  const error = await rejection(
+    resolveAudioGenPcm({ type: 'filePath', value: tooLongPath }, 'sourceAudio')
+  )
+  t.ok(error instanceof InvalidAudioInputError, 'a clip past the limit is rejected')
+  t.ok(
+    new RegExp(`limit of ${AUDIOGEN_INPUT_MAX_SECONDS} s`).test((error as Error).message),
+    `error reports the limit (${(error as Error).message})`
+  )
+})
+
 test('resolveAudioGenPcm reads raw PCM files and reports missing files', async (t) => {
   const dir = createTempDir()
   t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))

@@ -3,6 +3,7 @@ import type {
   AbortableRPCOptions,
   GetReadinessRequest,
   Readiness,
+  RPCOptions,
   WatchReadinessRequest
 } from '@/schemas/index'
 import { InvalidResponseError } from '@/errors/index'
@@ -19,9 +20,9 @@ import { InvalidResponseError } from '@/errors/index'
  *
  * @throws {InvalidResponseError} If the engine returns a different response type.
  */
-export async function getReadiness(): Promise<Readiness> {
+export async function getReadiness(options?: RPCOptions): Promise<Readiness> {
   const request: GetReadinessRequest = { type: 'getReadiness' }
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'getReadiness') {
     throw new InvalidResponseError('getReadiness')
   }

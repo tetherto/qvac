@@ -2,6 +2,8 @@ import test from 'brittle'
 import {
   HyperdriveDownloadFailedError,
   ModelLoadFailedError,
+  PluginNotFoundError,
+  RequestValidationFailedError,
   RpcServerOperationError,
   SessionEndpointUnavailableError,
   TranslationFailedError
@@ -9,9 +11,13 @@ import {
 import * as rpcServer from '@/browser/rpc-server'
 import * as hyperdrive from '@/browser/hyperdrive'
 import * as archive from '@/browser/archive'
+import * as hubToken from '@/browser/hub-token'
 import { translate } from '@/browser/translate'
 import { socketSessionEndpoint } from '@/browser/listener'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
+import { handleLoadModel } from '@/handlers/load-model/handler'
+import { loadModelRequestSchema } from '@/schemas/load-model'
+import { RTMDET_INS_M_COCO_F16 } from '@/models/registry/index'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
 // refuse at the handler, so their native networking never reaches the bundle.
@@ -99,6 +105,26 @@ test('browser translate is refused with a typed error before any work', async (t
   t.ok((error as Error).message.includes('not available in the browser yet'))
 })
 
+test('a runtime in a browser refuses a Hugging Face token instead of storing one it cannot send', async (t) => {
+  const { readFile } = await import('bare-fs/promises')
+  const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  t.is(pkg.browser['./dist/handlers/hub-token.js'], './dist/browser/hub-token.js')
+
+  let error: unknown = null
+  try {
+    hubToken.handleSetHuggingFaceToken({ type: 'setHuggingFaceToken', token: 'hf_any' })
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof RequestValidationFailedError)
+  t.ok((error as Error).message.includes('not available in the browser yet'))
+  t.absent((error as Error).message.includes('hf_any'), 'the message does not hold the token')
+  t.alike(hubToken.handleSetHuggingFaceToken({ type: 'setHuggingFaceToken', token: null }), {
+    type: 'setHuggingFaceToken',
+    tokenSet: false
+  })
+})
+
 test('a runtime in a browser accepts no callers from another process', async (t) => {
   const error = await socketSessionEndpoint.listen().then(
     () => null,
@@ -106,4 +132,17 @@ test('a runtime in a browser accepts no callers from another process', async (t)
   )
   t.ok(error instanceof SessionEndpointUnavailableError)
   await socketSessionEndpoint.close()
+})
+
+test('a runtime without the native segmentation plugin refuses the load before downloading', async (t) => {
+  const load = loadModelRequestSchema.parse({
+    type: 'loadModel',
+    modelSrc: RTMDET_INS_M_COCO_F16.src,
+    modelType: 'ggml-instance-segmentation'
+  })
+  t.alike(await handleLoadModel(load), {
+    type: 'loadModel',
+    success: false,
+    error: new PluginNotFoundError('ggml-instance-segmentation').message
+  })
 })
