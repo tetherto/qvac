@@ -118,3 +118,23 @@ test('host events are ignored once following stopped', async (t) => {
 
   t.is(getLifecycleState(), 'active')
 })
+
+test('a host suspend queued behind a running resume is dropped once following stopped', async (t) => {
+  const { host, stop } = follow(t)
+  const store = {
+    suspend: async () => {},
+    resume: () => new Promise<void>((resolve) => setTimeout(resolve, 30))
+  }
+  registerCorestore(store as never, { label: 'slow-resume-store', createdAt: Date.now() })
+  t.teardown(() => unregisterCorestore(store as never))
+
+  host.emit('suspend')
+  await settled('suspended')
+  host.emit('resume')
+  await settled('resuming')
+  host.emit('suspend')
+  stop()
+  await new Promise<void>((resolve) => setTimeout(resolve, 150))
+
+  t.is(getLifecycleState(), 'active')
+})

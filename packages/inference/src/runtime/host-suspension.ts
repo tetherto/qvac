@@ -25,9 +25,11 @@ export function followHostSuspension(host: HostSuspensionEvents): () => void {
   // Host events run one after another, so a suspend that arrives while an
   // earlier transition is still running is applied after it, not dropped.
   let pending: Promise<void> = Promise.resolve()
+  let stopped = false
 
   const onSuspend = () => {
     pending = pending.then(async () => {
+      if (stopped) return
       const state = getLifecycleState()
       if (!suspendedByHost && (state === 'suspended' || state === 'suspending')) return
       suspendedByHost = true
@@ -39,7 +41,7 @@ export function followHostSuspension(host: HostSuspensionEvents): () => void {
 
   const onResume = () => {
     pending = pending.then(async () => {
-      if (!suspendedByHost) return
+      if (stopped || !suspendedByHost) return
       // The host keeps ownership of a suspension until a resume succeeds, so
       // the next host resume tries again.
       try {
@@ -54,6 +56,7 @@ export function followHostSuspension(host: HostSuspensionEvents): () => void {
   host.on('suspend', onSuspend)
   host.on('resume', onResume)
   return () => {
+    stopped = true
     host.off('suspend', onSuspend)
     host.off('resume', onResume)
   }
