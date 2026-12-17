@@ -419,7 +419,7 @@ runs:
           exit 1
         fi
         xcodebuild -version
-        if ! xcodebuild -showsdks | grep -qi ios; then
+        if ! grep -qi ios <<<"$(xcodebuild -showsdks)"; then
           echo "ERROR: no iOS SDK in xcodebuild -showsdks output."
           exit 1
         fi
