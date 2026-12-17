@@ -1,8 +1,10 @@
-import type {
-  ConversationConfig,
-  ConversationDevices,
-  ConversationTool,
-  RPCOptions
+import {
+  CONVERSATION_MAX_TOOL_RESULT_BYTES,
+  utf8ByteLength,
+  type ConversationConfig,
+  type ConversationDevices,
+  type ConversationTool,
+  type RPCOptions
 } from '@qvac/inference/surface'
 import { invokePlugin, invokePluginStream } from '@/client/api/invoke-plugin'
 
@@ -88,7 +90,9 @@ export interface ConversationToolDefinition<
 > extends ConversationTool {
   /**
    * Runs the tool. Return a string, or a value the SDK sends as JSON. A
-   * thrown error reaches the model as `{"error": message}`.
+   * thrown error reaches the model as `{"error": message}`, and so does a
+   * result over 24 KiB of UTF-8. A handler still running when the
+   * conversation ends is abandoned: its result is discarded.
    */
   handler: (args: TArgs, call: ConversationToolCall) => unknown
 }
@@ -109,20 +113,39 @@ export interface StartConversationParams {
   captureOutputPath?: string
   /** Record the audio sent to playback to this WAV file. */
   replyOutputPath?: string
-  /** Receives each event as it arrives, in addition to the async iterator. */
+  /**
+   * Receives each event as it arrives. With a callback, the async iterator
+   * only buffers events from when it is first requested, so a callback-only
+   * consumer retains nothing. A callback that throws ends the conversation:
+   * the SDK stops it, and `done` and the iterator reject with that error.
+   */
   onEvent?: (event: ConversationEvent) => void
 }
 
+/**
+ * A running conversation. Its events reach `onEvent` and one async iterator.
+ * The iterator buffers at most `CONVERSATION_EVENT_BUFFER_LIMIT` unread
+ * events: a newer `input_level` replaces an unread one, and when the buffer
+ * is full the oldest events are dropped and a `notice` reports how many.
+ * Leaving the `for await` loop stops the buffering.
+ */
 export interface Conversation extends AsyncIterable<ConversationEvent> {
   /** Id of the streaming request; `cancel({ requestId })` also ends the session. */
   readonly requestId: string
   /** Settles when the session ends: rejects when it fails. */
   readonly done: Promise<void>
-  /** Stops listening and speaking. The event stream ends after the final events. */
+  /**
+   * Stops listening and speaking. The event stream ends after the final
+   * events. It only acts on this conversation, never on a later one on the
+   * same model.
+   */
   stop(): Promise<void>
 }
 
 const CONVERSATION_HANDLER = 'conversation'
+
+/** Unread events the iterator of a conversation keeps at most. */
+export const CONVERSATION_EVENT_BUFFER_LIMIT = 1024
 
 function toolResultText(value: unknown): string {
   if (typeof value === 'string') return value
@@ -131,6 +154,18 @@ function toolResultText(value: unknown): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * The text sent for a tool result: the handler's, or a short error when it is
+ * over the native limit, so the waiting call is always answered.
+ */
+export function boundedToolResult(result: string): string {
+  const bytes = utf8ByteLength(result)
+  if (bytes <= CONVERSATION_MAX_TOOL_RESULT_BYTES) return result
+  return JSON.stringify({
+    error: `The tool result is ${bytes} bytes of UTF-8; the limit is ${CONVERSATION_MAX_TOOL_RESULT_BYTES}.`
+  })
 }
 
 function parseArguments(text: unknown): Record<string, unknown> {
@@ -145,14 +180,41 @@ function parseArguments(text: unknown): Record<string, unknown> {
   }
 }
 
-/** A single-consumer queue that ends once and never drops events. */
-class EventQueue {
+/**
+ * The single-consumer buffer between the event stream and the iterator. It
+ * holds events only while it is open, at most `limit` of them: an unread
+ * `input_level` is replaced by a newer one, and when full the oldest event is
+ * dropped. The iterator then receives a `notice` with the count first.
+ */
+export class ConversationEventBuffer {
   private readonly events: ConversationEvent[] = []
+  private readonly limit: number
   private waiter: (() => void) | undefined
+  private buffering: boolean
+  private dropped = 0
   private ended = false
   private failure: { error: unknown } | undefined
 
+  constructor(options: { limit?: number; open?: boolean } = {}) {
+    this.limit = options.limit ?? CONVERSATION_EVENT_BUFFER_LIMIT
+    this.buffering = options.open ?? true
+  }
+
+  /** Unread events held for the iterator. */
+  get size(): number {
+    return this.events.length
+  }
+
   push(event: ConversationEvent) {
+    if (!this.buffering || this.ended) return
+    if (event.type === 'input_level' && this.events.at(-1)?.type === 'input_level') {
+      this.events[this.events.length - 1] = event
+      return
+    }
+    if (this.events.length >= this.limit) {
+      this.events.shift()
+      this.dropped++
+    }
     this.events.push(event)
     this.wake()
   }
@@ -163,20 +225,42 @@ class EventQueue {
     this.wake()
   }
 
+  /** Starts buffering for an iterator, when it was off. */
+  open() {
+    this.buffering = true
+  }
+
+  /** Iterates the buffered events. */
   async *drain(): AsyncGenerator<ConversationEvent> {
-    for (;;) {
-      const event = this.events.shift()
-      if (event) {
-        yield event
-        continue
+    try {
+      for (;;) {
+        if (this.dropped > 0) {
+          const dropped = this.dropped
+          this.dropped = 0
+          yield {
+            type: 'notice',
+            message: `${dropped} conversation events were dropped because the iterator fell behind.`
+          }
+          continue
+        }
+        const event = this.events.shift()
+        if (event) {
+          yield event
+          continue
+        }
+        if (this.ended) {
+          if (this.failure) throw this.failure.error
+          return
+        }
+        await new Promise<void>((resolve) => {
+          this.waiter = resolve
+        })
       }
-      if (this.ended) {
-        if (this.failure) throw this.failure.error
-        return
-      }
-      await new Promise<void>((resolve) => {
-        this.waiter = resolve
-      })
+    } finally {
+      // An iterator that is left early retains nothing more.
+      this.buffering = false
+      this.events.length = 0
+      this.dropped = 0
     }
   }
 
@@ -220,8 +304,11 @@ export function createConversation(
 ): Conversation {
   const { modelId, tools = [], onEvent, ...devices } = params
   const handlers = new Map(tools.map((tool) => [tool.name, tool.handler]))
-  const queue = new EventQueue()
-  const pendingTools = new Set<Promise<void>>()
+  // Without a callback the iterator is the only reader, so it buffers from
+  // the start; with one, only once the iterator is requested.
+  const buffer = new ConversationEventBuffer({ open: onEvent === undefined })
+  let ended = false
+  let callbackFailure: { error: unknown } | undefined
 
   const stream = transport.invokePluginStream<Record<string, unknown>>(
     {
@@ -238,24 +325,54 @@ export function createConversation(
     rpcOptions
   )
 
-  const publish = (event: ConversationEvent) => {
-    queue.push(event)
-    onEvent?.(event)
+  const requestId = stream.requestId
+
+  const stop = async () => {
+    if (ended) return
+    await transport.invokePlugin(
+      { modelId, handler: 'conversationStop', params: { modelId, requestId } },
+      rpcOptions
+    )
   }
 
+  // Every event takes this path, so a throwing callback is handled the same
+  // way for all of them: the first failure stops the session and becomes
+  // the conversation's error. Nothing is published after the stream ends.
+  const publish = (event: ConversationEvent) => {
+    if (ended) return
+    buffer.push(event)
+    if (!onEvent) return
+    try {
+      onEvent(event)
+    } catch (error) {
+      if (callbackFailure) return
+      callbackFailure = { error }
+      stop().catch(() => {
+        // The session already ended; the stream reports the rest.
+      })
+    }
+  }
+
+  // Never rejects: handler, size and transport failures all become a result,
+  // and a handler that outlives the session is abandoned.
   const answer = async (call: ConversationToolCall, args: Record<string, unknown>) => {
     const handler = handlers.get(call.name)
     let result: string
     try {
       if (!handler) throw new Error(`No handler is registered for tool ${call.name}`)
-      result = toolResultText(await handler(args, call))
+      result = boundedToolResult(toolResultText(await handler(args, call)))
     } catch (error) {
-      result = JSON.stringify({ error: errorMessage(error) })
+      result = boundedToolResult(JSON.stringify({ error: errorMessage(error) }))
     }
+    if (ended) return
     let accepted = false
     try {
       const reply = await transport.invokePlugin<{ accepted: boolean }>(
-        { modelId, handler: 'conversationToolResult', params: { modelId, id: call.id, result } },
+        {
+          modelId,
+          handler: 'conversationToolResult',
+          params: { modelId, requestId, id: call.id, result }
+        },
         rpcOptions
       )
       accepted = reply.accepted
@@ -266,24 +383,31 @@ export function createConversation(
   }
 
   const pump = async () => {
-    for await (const raw of stream) {
-      if (raw['type'] === 'tool_call') {
-        const call = { id: String(raw['id']), name: String(raw['name']) }
-        const args = parseArguments(raw['arguments'])
-        publish({ type: 'tool_call', ...call, arguments: args })
-        const pending = answer(call, args).finally(() => pendingTools.delete(pending))
-        pendingTools.add(pending)
-        continue
+    let failure: { error: unknown } | undefined
+    try {
+      for await (const raw of stream) {
+        if (raw['type'] === 'tool_call') {
+          const call = { id: String(raw['id']), name: String(raw['name']) }
+          const args = parseArguments(raw['arguments'])
+          publish({ type: 'tool_call', ...call, arguments: args })
+          void answer(call, args)
+          continue
+        }
+        publish(raw as ConversationEvent)
       }
-      publish(raw as ConversationEvent)
+    } catch (error) {
+      failure = { error }
+    } finally {
+      ended = true
     }
-    await Promise.all(pendingTools)
+    const error = callbackFailure ?? failure
+    if (error) throw error.error
   }
 
   const done = pump().then(
-    () => queue.end(),
+    () => buffer.end(),
     (error: unknown) => {
-      queue.end({ error })
+      buffer.end({ error })
       throw error
     }
   )
@@ -292,15 +416,13 @@ export function createConversation(
   done.catch(() => {})
 
   return {
-    requestId: stream.requestId,
+    requestId,
     done,
-    async stop() {
-      await transport.invokePlugin(
-        { modelId, handler: 'conversationStop', params: { modelId } },
-        rpcOptions
-      )
-    },
-    [Symbol.asyncIterator]: () => queue.drain()
+    stop,
+    [Symbol.asyncIterator]: () => {
+      buffer.open()
+      return buffer.drain()
+    }
   }
 }
 

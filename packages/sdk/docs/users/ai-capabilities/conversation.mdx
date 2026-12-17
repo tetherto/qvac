@@ -44,15 +44,25 @@ Other `modelConfig` settings:
 - LLM sampling: `llmTemperature`, `llmTopP`, `llmTopK`, `llmRepeatPenalty`, `llmSeed`, `llmMaxTokens`, `llmContextTokens`, `llmReasoning`
 - Interruption gates: `interruptionSpeechMs`, `speechVadThreshold`, `playbackBargeInMs`, `amphionLiveYieldThreshold`, `amphionLiveBackend`
 
+`loadModel()` rejects settings the engine would refuse, and the error names the setting:
+
+- `llmMaxTokens` must be below `llmContextTokens`. They default to 768 and 4096, and the context takes at least 128 tokens. With `llmReasoning`, `llmMaxTokens` plus 80 must be below `llmContextTokens`.
+- `llmTopP` is above 0 and at most 1, `llmTopK` is 1 to 1000, `llmRepeatPenalty` is 1 to 2 and `llmTemperature` is 0 to 2.
+- `useGpu` cannot be combined with `llmGpuLayers: 0`.
+- `speechVadThreshold` and `amphionLiveYieldThreshold` lie strictly between 0 and 1. `playbackBargeInMs` is at most 5000, and `interruptionSpeechMs` is at least 1.
+- Text settings cannot contain a NUL character.
+
 ## Tools
 
 Each tool has a `name`, a `description`, a JSON Schema `parameters` object and a `handler`.
 
+- **Tool limits:** at most 16 tools. A name is 1 to 64 letters, digits, `_` or `-`, and names are unique. The names, descriptions and serialized `parameters` of all tools together take at most 32 KiB of UTF-8.
 - **Schema limits:** a closed object schema with at most 16 properties and 6 required.
-- **Handler result:** return a string or a JSON-serializable value. A thrown error reaches the model as `{"error": message}`.
+- **Handler result:** return a string or a JSON-serializable value. A thrown error reaches the model as `{"error": message}`. A result over 24 KiB of UTF-8 reaches the model as an error that gives its size.
 - **Read-only tools:** mark tools that change nothing with `readOnly: true`.
 - **Per-turn limits:** the model makes one call per response and at most 12 calls per turn.
 - **Interruption:** a call ends when the user interrupts. Its `tool_result` event then has `accepted: false`.
+- **Ending:** the conversation does not wait for handlers. A handler still running when it ends is abandoned, and its result is discarded.
 
 ## Events
 
@@ -68,6 +78,15 @@ The conversation yields engine events:
 | `tool_call`, `tool_result` | A tool call with parsed `arguments`, and the result sent back |
 | `notice` | A recoverable notice. Show it when `actionable` is true |
 | `input_level` | Microphone level from 0 to 1, when `emitInputLevel` is set |
+
+Read events in one of two ways:
+
+- **`onEvent` callback:** called for every event as it arrives. With a callback, the conversation keeps no events unless you also iterate it. A callback that throws stops the conversation, and `done` rejects with that error.
+- **`for await`:** the conversation keeps events from the moment you start iterating, up to 1024 unread. When the loop falls behind, the oldest events are dropped, and the next event the loop receives is a `notice` that counts them. An unread `input_level` event is replaced by the next one when nothing arrived between them. Leaving the loop stops the buffering.
+
+`done` resolves when the conversation ends. When the engine fails, the final events arrive first, ending with `state` `error` and `stopped`, and then `done` and the loop reject with the engine's message.
+
+`stop()` ends only the conversation it belongs to. After that conversation has ended, `stop()` does nothing, so it never stops a later conversation on the same model.
 
 ## Example
 

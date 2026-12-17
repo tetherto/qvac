@@ -9,6 +9,7 @@ import {
   conversationEventSchema,
   conversationRequestSchema,
   conversationModelRequestSchema,
+  conversationStopRequestSchema,
   conversationStopResponseSchema,
   conversationToolResultRequestSchema,
   conversationToolResultResponseSchema,
@@ -101,21 +102,30 @@ export const conversationPlugin = definePlugin({
       streaming: true,
       cancel: { scope: 'request' },
       handler: (request, _inputStream, context) =>
-        conversationModel(request.modelId).run(request, context?.signal)
+        conversationModel(request.modelId).run(request, {
+          signal: context?.signal,
+          requestId: context?.requestId
+        })
     }),
     conversationToolResult: defineHandler({
       requestSchema: conversationToolResultRequestSchema,
       responseSchema: conversationToolResultResponseSchema,
       streaming: false,
       handler: async (request) => ({
-        accepted: conversationModel(request.modelId).respondToTool(request.id, request.result)
+        accepted: conversationModel(request.modelId).respondToTool(
+          request.requestId,
+          request.id,
+          request.result
+        )
       })
     }),
     conversationStop: defineHandler({
-      requestSchema: conversationModelRequestSchema,
+      requestSchema: conversationStopRequestSchema,
       responseSchema: conversationStopResponseSchema,
       streaming: false,
-      handler: async (request) => ({ stopped: conversationModel(request.modelId).stop() })
+      handler: async (request) => ({
+        stopped: conversationModel(request.modelId).stop(request.requestId)
+      })
     }),
     conversationDevices: defineHandler({
       requestSchema: conversationModelRequestSchema,

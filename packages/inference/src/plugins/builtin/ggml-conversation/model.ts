@@ -3,6 +3,7 @@ import type { PluginModel } from '@/schemas/plugin'
 import type { AbortSignalLike } from '@/schemas/abort-signal'
 import {
   conversationDevicesResponseSchema,
+  conversationToolParameters,
   type ConversationDevices,
   type ConversationEventPayload,
   type ConversationRequest,
@@ -16,8 +17,6 @@ import {
 } from './binding'
 
 export const CONVERSATION_POLL_INTERVAL_MS = 25
-
-const NO_ARGUMENTS_SCHEMA = { type: 'object', properties: {} }
 
 export interface ConversationModelFiles {
   llmModelPath: string
@@ -36,7 +35,7 @@ function nativeTool(tool: ConversationTool): Record<string, unknown> {
   return definedEntries({
     name: tool.name,
     description: tool.description,
-    parameters: JSON.stringify(tool.parameters ?? NO_ARGUMENTS_SCHEMA),
+    parameters: conversationToolParameters(tool),
     readOnly: tool.readOnly
   })
 }
@@ -61,6 +60,22 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** The `message` of a `state: error` event, the engine's terminal failure. */
+function failureOf(event: ConversationEventPayload): string | undefined {
+  if (event.type !== 'state' || event['state'] !== 'error') return undefined
+  const message = event['message']
+  return typeof message === 'string' && message !== '' ? message : 'The conversation failed.'
+}
+
+/** Identifies the stream that owns a session; replies and stops must name it. */
+export interface ConversationRunOptions {
+  signal?: AbortSignalLike | undefined
+  /** The conversation stream's `requestId`. */
+  requestId?: string | undefined
+}
+
+let anonymousRuns = 0
+
 /**
  * A loaded conversation: model files and settings for Fabric's live
  * ASR → LLM → TTS session. The native session loads the three models when
@@ -72,6 +87,8 @@ export class ConversationModel implements PluginModel {
   private readonly loader: ConversationBindingLoader
   private binding: ConversationBinding | undefined
   private session: LiveConversationHandle | undefined
+  /** The `requestId` of the stream that opened `session`. */
+  private owner: string | undefined
 
   constructor(
     files: ConversationModelFiles,
@@ -97,12 +114,17 @@ export class ConversationModel implements PluginModel {
 
   /**
    * Opens a live microphone session and yields its events until it stops.
-   * Aborting the signal stops the session.
+   * Aborting the signal stops the session. Tool replies and stops reach the
+   * session only when they name `requestId`, so a late reply or stop from an
+   * earlier conversation cannot act on the next one. When the engine reports
+   * `state: error`, the final events are yielded and the run then throws
+   * with the engine's message.
    */
   async *run(
     request: ConversationRequest,
-    signal?: AbortSignalLike
+    options: ConversationRunOptions = {}
   ): AsyncGenerator<ConversationEventPayload> {
+    const { signal } = options
     const binding = this.requireBinding()
     if (this.session) {
       throw new Error('A conversation is already running on this model. Stop it first.')
@@ -128,33 +150,52 @@ export class ConversationModel implements PluginModel {
       })
     )
     this.session = session
+    this.owner = options.requestId ?? `conversation-run-${++anonymousRuns}`
     const stop = () => binding.stopLiveConversation(session)
     signal?.addEventListener('abort', stop, { once: true })
+    let failure: string | undefined
     try {
       for (;;) {
         const { events, done } = binding.pollLiveConversation(session)
-        for (const line of events) yield parseEvent(line)
-        if (done) return
+        for (const line of events) {
+          const event = parseEvent(line)
+          failure ??= failureOf(event)
+          yield event
+        }
+        if (done) break
         await delay(CONVERSATION_POLL_INTERVAL_MS)
       }
     } finally {
       signal?.removeEventListener('abort', stop)
       binding.stopLiveConversation(session)
-      if (this.session === session) this.session = undefined
+      if (this.session === session) {
+        this.session = undefined
+        this.owner = undefined
+      }
     }
+    if (failure !== undefined) throw new Error(failure)
   }
 
-  /** Answers a `tool_call` event. False when that call is no longer waiting. */
-  respondToTool(id: string, result: string): boolean {
+  /**
+   * Answers a `tool_call` event of the conversation that `requestId` names.
+   * False when that conversation is not the running one or the call is no
+   * longer waiting.
+   */
+  respondToTool(requestId: string, id: string, result: string): boolean {
     const binding = this.requireBinding()
-    if (!this.session || typeof binding.respondLiveConversationTool !== 'function') return false
+    if (!this.session || this.owner !== requestId) return false
+    if (typeof binding.respondLiveConversationTool !== 'function') return false
     return binding.respondLiveConversationTool(this.session, id, result)
   }
 
-  /** Stops the running session; its event stream ends after the final events. */
-  stop(): boolean {
+  /**
+   * Stops the running session; its event stream ends after the final events.
+   * With `requestId`, only when that conversation is the running one.
+   */
+  stop(requestId?: string): boolean {
     const session = this.session
     if (!session || !this.binding) return false
+    if (requestId !== undefined && this.owner !== requestId) return false
     this.binding.stopLiveConversation(session)
     return true
   }

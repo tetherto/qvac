@@ -1,5 +1,8 @@
 import test from 'brittle'
 import {
+  CONVERSATION_EVENT_BUFFER_LIMIT,
+  ConversationEventBuffer,
+  boundedToolResult,
   createConversation,
   type ConversationEvent,
   type ConversationTransport
@@ -13,7 +16,8 @@ interface Invoke {
 /**
  * Stands in for the worker: `invokePluginStream` replays the scripted events,
  * pausing on `gate` until the test releases it, and `invokePlugin` records
- * tool results and stops.
+ * tool results and stops. A stop releases the gate, as the native session
+ * ends its stream after a stop.
  */
 function scriptedTransport(script: (Record<string, unknown> | 'gate')[]) {
   const invokes: Invoke[] = []
@@ -36,6 +40,7 @@ function scriptedTransport(script: (Record<string, unknown> | 'gate')[]) {
     },
     invokePlugin: (options: Invoke) => {
       invokes.push(options)
+      if (options.handler === 'conversationStop') release()
       const result = options.handler === 'conversationToolResult' ? { accepted } : { stopped: true }
       if (options.handler === 'conversationToolResult') accepted = false
       return Object.assign(Promise.resolve(result), { requestId: 'invoke' })
@@ -44,7 +49,7 @@ function scriptedTransport(script: (Record<string, unknown> | 'gate')[]) {
   return { transport, invokes, streams, release }
 }
 
-async function collect(events: AsyncIterable<ConversationEvent>) {
+async function collectEvents(events: AsyncIterable<ConversationEvent>) {
   const collected: ConversationEvent[] = []
   for await (const event of events) collected.push(event)
   return collected
@@ -81,7 +86,7 @@ test('conversation sends tool definitions without handlers and answers each call
     transport
   )
   t.is(conversation.requestId, 'conversation-request')
-  const events = collect(conversation)
+  const events = collectEvents(conversation)
   setTimeout(release, 10)
   await conversation.done
   const all = await events
@@ -101,8 +106,13 @@ test('conversation sends tool definitions without handlers and answers each call
   t.alike(
     invokes.map((invoke) => invoke.params),
     [
-      { modelId: 'conv', id: '1', result: '{"city":"Paris","sky":"clear"}' },
-      { modelId: 'conv', id: '2', result: '{"error":"no city"}' }
+      {
+        modelId: 'conv',
+        requestId: 'conversation-request',
+        id: '1',
+        result: '{"city":"Paris","sky":"clear"}'
+      },
+      { modelId: 'conv', requestId: 'conversation-request', id: '2', result: '{"error":"no city"}' }
     ]
   )
   t.alike(
@@ -157,7 +167,7 @@ test('conversation answers an unknown tool with an error and stops on request', 
   t.alike(invokes.at(-1), {
     modelId: 'conv',
     handler: 'conversationStop',
-    params: { modelId: 'conv' }
+    params: { modelId: 'conv', requestId: 'conversation-request' }
   })
   release()
   await conversation.done
@@ -178,5 +188,207 @@ test('conversation rejects done and the iterator when the stream fails', async (
   } as unknown as ConversationTransport
   const conversation = createConversation({ modelId: 'conv' }, undefined, transport)
   await t.exception(conversation.done, /model load failed/)
-  await t.exception(collect(conversation), /model load failed/)
+  await t.exception(collectEvents(conversation), /model load failed/)
+})
+
+const SETTLE_TIMEOUT = Symbol('timeout')
+
+function settles(promise: Promise<unknown>, ms = 1000) {
+  return Promise.race([
+    promise.then(
+      () => 'resolved',
+      () => 'rejected'
+    ),
+    new Promise((resolve) => setTimeout(() => resolve(SETTLE_TIMEOUT), ms))
+  ])
+}
+
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 10))
+}
+
+test('conversation ends when stopped while a tool handler is still running', async (t) => {
+  const { transport, invokes } = scriptedTransport([
+    { type: 'tool_call', id: '1', name: 'ask_user', arguments: '{}' },
+    'gate',
+    { type: 'state', state: 'stopped', turn: 0 }
+  ])
+  let finishTool: (value: string) => void = () => {}
+  const seen: ConversationEvent[] = []
+  const conversation = createConversation(
+    {
+      modelId: 'conv',
+      onEvent: (event) => seen.push(event),
+      tools: [
+        {
+          name: 'ask_user',
+          handler: () =>
+            new Promise<string>((resolve) => {
+              finishTool = resolve
+            })
+        }
+      ]
+    },
+    undefined,
+    transport
+  )
+  const events = collectEvents(conversation)
+  await tick()
+  await conversation.stop()
+  t.is(await settles(conversation.done), 'resolved', 'done settles without the handler')
+  t.alike(
+    (await events).map((event) => event.type),
+    ['tool_call', 'state'],
+    'the iterator ends too'
+  )
+
+  finishTool('{"answer":"late"}')
+  await tick()
+  t.absent(
+    invokes.some((invoke) => invoke.handler === 'conversationToolResult'),
+    'the late result is not sent'
+  )
+  t.alike(
+    seen.map((event) => event.type),
+    ['tool_call', 'state'],
+    'and not published'
+  )
+})
+
+test('conversation replaces a tool result over 24 KiB of UTF-8 with a bounded error', async (t) => {
+  t.is(boundedToolResult('€'.repeat(8192)), '€'.repeat(8192), 'exactly 24 KiB is sent as is')
+  const { transport, invokes, release } = scriptedTransport([
+    { type: 'tool_call', id: '1', name: 'dump', arguments: '{}' },
+    'gate'
+  ])
+  const conversation = createConversation(
+    { modelId: 'conv', tools: [{ name: 'dump', handler: () => '€'.repeat(8193) }] },
+    undefined,
+    transport
+  )
+  const iterator = conversation[Symbol.asyncIterator]()
+  t.is((await iterator.next()).value?.type, 'tool_call')
+  const resultEvent = (await iterator.next()).value
+  const expected = '{"error":"The tool result is 24579 bytes of UTF-8; the limit is 24576."}'
+  t.alike(invokes[0]?.params, {
+    modelId: 'conv',
+    requestId: 'conversation-request',
+    id: '1',
+    result: expected
+  })
+  t.alike(resultEvent, {
+    type: 'tool_result',
+    id: '1',
+    name: 'dump',
+    result: expected,
+    accepted: true
+  })
+  release()
+  await conversation.done
+})
+
+test('conversation stops and fails when the event callback throws', async (t) => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  t.teardown(() => {
+    process.off('unhandledRejection', onUnhandled)
+  })
+
+  for (const failingType of ['tool_result', 'transcript']) {
+    const { transport, invokes } = scriptedTransport([
+      { type: 'transcript', text: 'Roll a die.', turn: 1 },
+      { type: 'tool_call', id: '1', name: 'roll', arguments: '{}' },
+      'gate',
+      { type: 'state', state: 'stopped', turn: 0 }
+    ])
+    const conversation = createConversation(
+      {
+        modelId: 'conv',
+        tools: [{ name: 'roll', handler: () => 4 }],
+        onEvent: (event) => {
+          if (event.type === failingType) throw new Error(`render failed on ${event.type}`)
+        }
+      },
+      undefined,
+      transport
+    )
+    await t.exception(conversation.done, new RegExp(`render failed on ${failingType}`), failingType)
+    t.alike(
+      invokes.filter((invoke) => invoke.handler === 'conversationStop').map((i) => i.params),
+      [{ modelId: 'conv', requestId: 'conversation-request' }],
+      `a throw on ${failingType} stops the session once`
+    )
+  }
+  await tick()
+  t.alike(unhandled, [], 'no unhandled rejection')
+})
+
+test('conversation retains nothing for a callback-only consumer', async (t) => {
+  const levels = Array.from({ length: 3000 }, (_, index) => ({
+    type: 'input_level',
+    level: (index % 10) / 10
+  }))
+  const { transport } = scriptedTransport([...levels, { type: 'state', state: 'stopped', turn: 0 }])
+  let received = 0
+  const conversation = createConversation(
+    { modelId: 'conv', onEvent: () => received++ },
+    undefined,
+    transport
+  )
+  await conversation.done
+  t.is(received, 3001, 'the callback sees every event')
+  t.alike(await collectEvents(conversation), [], 'the iterator held none of them')
+})
+
+test('conversation bounds the backlog of an iterator that falls behind', async (t) => {
+  const transcripts = Array.from({ length: 3000 }, (_, turn) => ({
+    type: 'transcript',
+    text: 'hi',
+    turn
+  }))
+  const { transport } = scriptedTransport(transcripts)
+  const conversation = createConversation({ modelId: 'conv' }, undefined, transport)
+  await conversation.done
+  const events = await collectEvents(conversation)
+  t.is(events.length, 1 + CONVERSATION_EVENT_BUFFER_LIMIT)
+  t.alike(events[0], {
+    type: 'notice',
+    message: `${3000 - CONVERSATION_EVENT_BUFFER_LIMIT} conversation events were dropped because the iterator fell behind.`
+  })
+  t.alike(events[1], {
+    type: 'transcript',
+    text: 'hi',
+    turn: 3000 - CONVERSATION_EVENT_BUFFER_LIMIT
+  })
+  t.alike(events.at(-1), { type: 'transcript', text: 'hi', turn: 2999 })
+})
+
+test('conversation event buffer keeps the latest input level and stops when abandoned', async (t) => {
+  const level = (value: number): ConversationEvent => ({ type: 'input_level', level: value })
+  const turn = (value: number): ConversationEvent => ({
+    type: 'transcript',
+    text: 't',
+    turn: value
+  })
+
+  const buffer = new ConversationEventBuffer({ limit: 4 })
+  for (let index = 0; index < 1000; index++) buffer.push(level(index))
+  t.is(buffer.size, 1, 'unread levels collapse into the newest')
+  buffer.push(turn(1))
+  buffer.push(level(1))
+  buffer.push(level(2))
+  t.is(buffer.size, 3)
+
+  const closed = new ConversationEventBuffer({ open: false })
+  closed.push(turn(1))
+  t.is(closed.size, 0, 'a closed buffer retains nothing')
+
+  const abandoned = new ConversationEventBuffer()
+  abandoned.push(turn(1))
+  abandoned.push(turn(2))
+  for await (const _event of abandoned.drain()) break
+  t.is(abandoned.size, 0, 'leaving the loop releases the backlog')
+  abandoned.push(turn(3))
+  t.is(abandoned.size, 0, 'and stops the buffering')
 })
