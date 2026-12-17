@@ -904,10 +904,11 @@ function streamTask(handle, job, task) {
   })
 }
 
-// Audio a Parakeet session queues before an append waits for the engine to
-// take it: the producer cannot run further ahead, and nothing is dropped
-// (natively the session queues without a bound). One engine step takes at
-// most this much, so the module never holds more of the backlog.
+// Audio a Parakeet session copies and queues for the engine: an append that
+// does not fit waits until the engine has taken enough, so the producer
+// cannot run further ahead, and nothing is dropped (natively the session
+// queues without a bound). One engine step takes at most this much, so the
+// module never holds more of the backlog.
 const PARAKEET_QUEUED_SAMPLES = 30 * SAMPLE_RATE
 
 // The session options as JSON for the engine, which reads them as the Bare
@@ -936,11 +937,12 @@ function startParakeetStream(handle, config) {
     resolveStart = resolve
     rejectStart = reject
   })
-  const job = openStreamJob(handle, handle.nextJobId++, { parakeet: true, waiters: [] })
+  const job = openStreamJob(handle, handle.nextJobId++, { parakeet: true, unread: [] })
   // A session that ends before it starts (cancelled, or its engine died)
-  // still settles the start; its terminal event reports why.
+  // still settles the start; its terminal event reports why. Appends still
+  // waiting settle too; their audio is not needed any more.
   job.release = () => {
-    for (const resume of job.waiters.splice(0)) resume()
+    for (const append of job.unread.splice(0)) append.resolve?.(true)
     resolveStart(true)
   }
   streamTask(handle, job, async () => {
@@ -963,22 +965,38 @@ function startParakeetStream(handle, config) {
   return started
 }
 
-// Hands the engine up to PARAKEET_QUEUED_SAMPLES of the queued audio. The
+// Copies appended audio, oldest first, until the session queues
+// PARAKEET_QUEUED_SAMPLES; an append settles once all of its audio is copied.
+function fillParakeet(job) {
+  while (job.unread.length > 0 && job.pendingSamples < PARAKEET_QUEUED_SAMPLES) {
+    const append = job.unread[0]
+    const count = Math.min(
+      append.input.length - append.offset,
+      PARAKEET_QUEUED_SAMPLES - job.pendingSamples
+    )
+    job.pending.push(append.input.slice(append.offset, append.offset + count))
+    job.pendingSamples += count
+    append.offset += count
+    if (append.offset === append.input.length) {
+      job.unread.shift()
+      append.resolve?.(true)
+    }
+  }
+}
+
+// Hands the engine the queued audio, at most PARAKEET_QUEUED_SAMPLES. The
 // engine feeds it one decode window at a time, checking for a cancel between
 // windows. Returns whether this was the session's last step.
 async function stepParakeet(handle, job, end) {
-  const take = Math.min(job.pendingSamples, PARAKEET_QUEUED_SAMPLES)
-  const samples = new Float32Array(take)
-  for (let offset = 0; offset < take;) {
-    const chunk = job.pending[0]
-    const count = Math.min(chunk.length, take - offset)
-    samples.set(chunk.subarray(0, count), offset)
-    offset += count
-    if (count === chunk.length) job.pending.shift()
-    else job.pending[0] = chunk.subarray(count)
+  const samples = new Float32Array(job.pendingSamples)
+  let offset = 0
+  for (const chunk of job.pending) {
+    samples.set(chunk, offset)
+    offset += chunk.length
   }
-  job.pendingSamples -= take
-  const last = end && job.pendingSamples === 0
+  job.pending = []
+  job.pendingSamples = 0
+  const last = end && job.unread.length === 0
   await call(
     handle,
     'qvac_web_stream_step',
@@ -986,10 +1004,8 @@ async function stepParakeet(handle, job, end) {
     [handle.native, job.id, 0, last ? 1 : 0],
     (module) => stageAudio(module, handle, job.id, new Uint8Array(samples.buffer))
   )
-  // Appends waiting for room continue once the backlog is under the bound.
-  if (job.pendingSamples <= PARAKEET_QUEUED_SAMPLES) {
-    for (const resume of job.waiters.splice(0)) resume()
-  }
+  // Appends waiting for room continue now that the engine has taken this.
+  fillParakeet(job)
   return last
 }
 
@@ -1016,9 +1032,10 @@ async function finishParakeet(handle, job) {
   }
 }
 
-// Takes a copy of the samples, as the Bare binding does. Returns true, or,
-// while the session already queues more than PARAKEET_QUEUED_SAMPLES, a
-// promise of true that settles once the engine has taken enough of them.
+// Copies the samples, as the Bare binding does, as far as the session has
+// room. Returns true, or, when the rest must wait for the engine, a promise of
+// true that settles once all of them are copied. The caller keeps the view
+// unchanged until then, as the driver does by awaiting the append.
 function appendParakeetAudio(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   if (!(data.input instanceof Float32Array)) {
@@ -1027,13 +1044,15 @@ function appendParakeetAudio(handle, data) {
   if (data.input.length === 0) return false
   const job = streamSession(handle)
   if (!job) throw new Error('No active streaming session for this instance')
-  const samples = data.input.slice()
-  job.totalSamples += samples.length
-  job.pending.push(samples)
-  job.pendingSamples += samples.length
+  const append = { input: data.input, offset: 0 }
+  job.totalSamples += data.input.length
+  job.unread.push(append)
+  fillParakeet(job)
   queueParakeetStep(handle, job)
-  if (job.pendingSamples <= PARAKEET_QUEUED_SAMPLES) return true
-  return new Promise((resolve) => job.waiters.push(() => resolve(true)))
+  if (job.unread.at(-1) !== append) return true
+  return new Promise((resolve) => {
+    append.resolve = resolve
+  })
 }
 
 // Hands the audio appended since the last step to the engine.

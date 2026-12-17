@@ -71,6 +71,7 @@ function streamingEngines({ failStart = false, failStep = false } = {}) {
       return -1
     }
     const staged = engine.staged.splice(session.staged)
+    engine.fed = (engine.fed ?? []).concat(staged)
     const samples = staged.reduce((sum, bytes) => sum + bytes.byteLength / 4, 0)
     session.total += samples
     engine.maxStep = Math.max(engine.maxStep ?? 0, samples)
@@ -171,9 +172,119 @@ test('a fast source is held to the queued bound and loses nothing', async (t) =>
     120 * 16000,
     'nothing dropped'
   )
-  t.ok(maxQueued <= QUEUED + 16000, `queued ${maxQueued} stays within the bound plus one chunk`)
+  t.ok(maxQueued <= QUEUED, `queued ${maxQueued} stays within the bound`)
   t.ok(engine.maxStep <= QUEUED, 'no step hands the engine more than the bound')
   t.is(response.stats.totalSamples, 120 * 16000)
+  await asr.destroy()
+})
+
+// Samples the session holds in JavaScript: the count it queues, and the bytes
+// its copies own (a view would keep its whole buffer alive).
+function queued(job) {
+  const owned = new Set((job?.pending ?? []).map((chunk) => chunk.buffer))
+  let bytes = 0
+  for (const buffer of owned) bytes += buffer.byteLength
+  return { samples: job?.pendingSamples ?? 0, bytes }
+}
+
+test('one oversized chunk is copied in bounded pieces and loses nothing', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const [engine] = engines
+  engine.hold = null
+  const handle = asr._driver.addon._handle
+  let peak = { samples: 0, bytes: 0 }
+  const measure = () => {
+    const now = queued(handle.job)
+    peak = { samples: Math.max(peak.samples, now.samples), bytes: Math.max(peak.bytes, now.bytes) }
+  }
+  const slow = engine.ccall
+  engine.ccall = (name, ...rest) => {
+    const result = slow(name, ...rest)
+    return name === 'qvac_web_stream_step' ? wait(5).then(() => result) : result
+  }
+  const sampler = setInterval(measure, 1)
+  const audio = new Float32Array(120 * 16000).map((_, i) => i)
+  const response = await asr.runStreaming(
+    (async function* () {
+      yield audio
+    })()
+  )
+  await collect(response)
+  clearInterval(sampler)
+  t.ok(peak.samples <= QUEUED, `queued ${peak.samples} samples stays within the bound`)
+  t.ok(peak.bytes <= QUEUED * 4, `owned ${peak.bytes} bytes stays within the bound`)
+  t.ok(engine.maxStep <= QUEUED, 'no step hands the engine more than the bound')
+  const fed = Float32Array.from(engine.fed.flatMap((bytes) => [...new Float32Array(bytes.buffer)]))
+  t.is(fed.length, audio.length, 'every sample fed')
+  t.ok(
+    fed.every((value, i) => value === audio[i]),
+    'in order'
+  )
+  t.is(response.stats.totalSamples, 120 * 16000)
+  await asr.destroy()
+})
+
+test('ending while an oversized append waits still feeds all of it', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const handle = asr._driver.addon._handle
+  await binding.startStreaming(handle, {})
+  const [engine] = engines
+  engine.hold = new Promise(() => {})
+  const waiting = binding.appendStreamingAudio(handle, {
+    type: 'audio',
+    input: new Float32Array(4 * QUEUED + 5)
+  })
+  t.ok(typeof waiting?.then === 'function', 'the rest waits for the engine')
+  t.is(queued(handle.job).samples, QUEUED, 'only the bound is copied')
+  t.is(binding.endStreaming(handle).totalSamples, 4 * QUEUED + 5)
+  const job = handle.job
+  engine.hold = null
+  t.is(await waiting, true)
+  await job.done
+  t.is(
+    engine.steps.reduce((sum, step) => sum + step.samples, 0),
+    4 * QUEUED + 5,
+    'every sample fed'
+  )
+  t.ok(engine.steps.at(-1).end, 'then the session ended')
+  t.is(engine.steps.filter((step) => step.end).length, 1, 'once')
+  t.ok(engine.maxStep <= QUEUED)
+  await asr.destroy()
+})
+
+test('a cancel while an oversized append waits releases it and the model streams again', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const handle = asr._driver.addon._handle
+  const [engine] = engines
+  engine.hold = new Promise(() => {})
+  const response = await asr.runStreaming(
+    (async function* () {
+      yield new Float32Array(4 * QUEUED)
+    })()
+  )
+  const outputs = collect(response).catch(() => {})
+  await wait(5)
+  const job = handle.job
+  t.is(job.unread.length, 1, 'the rest of the chunk waits')
+  await asr.cancel()
+  await job.done
+  t.is(job.unread.length, 0, 'the uncopied rest is dropped')
+  await outputs
+  t.ok(
+    engine.steps.reduce((sum, step) => sum + step.samples, 0) <= QUEUED,
+    'at most the copied piece reached the engine'
+  )
+  t.is(engine.steps.filter((step) => step.end).length, 0)
+  engine.hold = null
+  const next = await asr.runStreaming(chunks(2, 160))
+  await collect(next)
+  t.is(next.stats.totalSamples, 320, 'the model streams again')
   await asr.destroy()
 })
 

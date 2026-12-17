@@ -166,9 +166,9 @@ Supported, with the same behaviour as native:
   The browser build has no worker thread, so the engine decodes between
   appends, one batch of appended audio per step and one decode window at a
   time. Natively the session queues appended audio without a bound; in the
-  browser an append that finds more than 30 s of audio queued waits until the
-  engine has taken enough of it, so a source cannot run further ahead and
-  nothing is dropped. A session the engine refuses rejects `runStreaming()`,
+  browser the session holds at most 30 s of copied audio, and an append whose
+  audio does not fit (a long chunk included) waits until the engine has taken
+  enough of it, so a source cannot run further ahead and nothing is dropped. A session the engine refuses rejects `runStreaming()`,
   as natively.
   - Stopping a live session: `cancel()` ends it with `Job cancelled`. The
     stream's response then ends as it does natively: it resolves with zero
