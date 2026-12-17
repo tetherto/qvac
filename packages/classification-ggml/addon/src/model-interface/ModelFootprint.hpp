@@ -47,7 +47,14 @@ struct MeasuredBuffers {
   bool deviceIsCpu = true;
 };
 
-enum class ModelKind { MobileNet, MegaLoc, BridgeDepth, CleanPose, RtmDetIns };
+enum class ModelKind {
+  MobileNet,
+  MegaLoc,
+  BridgeDepth,
+  CleanPose,
+  RtmDetIns,
+  WorldGround3D
+};
 
 // Every byte is in exactly one field. When the selected device is the CPU
 // (deviceIsCpu) the device fields are 0 and the weight and compute buffers are
@@ -65,6 +72,11 @@ struct ModelFootprint {
   uint64_t hostComputeBytes = 0;
   // CPU backend op workspace, see BufferFootprint::cpuWorkBytes.
   uint64_t hostWorkBytes = 0;
+  // WorldGround3D: the text context's KV cache and recurrent state, on the
+  // selected device, or on the host when that is the CPU or for the layers
+  // llama keeps there.
+  uint64_t deviceContextBytes = 0;
+  uint64_t hostContextBytes = 0;
   // Largest host memory the addon allocates itself at one time, the larger of
   // the load and the inference phase plus what stays allocated between them.
   // It does not count allocations inside a backend, or ggml's tensor and
@@ -92,6 +104,21 @@ struct ModelFootprint {
   //     returned disparity, at the size the model runs at); the resize back
   //     of the disparity to the input; or the copy of the disparity to JS. A
   //     PNG input larger than its raw RGB is not covered.
+  //   WorldGround3D: what stays allocated between jobs plus one job, which
+  //     is larger than loading the head through its largest tensor. Between
+  //     jobs: llama's output buffer (the layer inputs of one batch and one
+  //     logits row), the image embeddings mtmd keeps, the head's query and
+  //     position tables, and the kept image prefix: the canvas, the text
+  //     before the image and its layer inputs, and a context snapshot,
+  //     counted as the whole context memory, which bounds it. One job of
+  //     backbone::CONTEXT_TOKENS tokens, the longest prompt it accepts,
+  //     holds the image copied from JS (up to 9 B/px, as an uncompressed
+  //     16-bit RGBA PNG) through the larger of two phases: decoding it (43
+  //     B/px and 3 a row, that PNG interlaced in stb_image), or its decoded RGB
+  //     with the canvas three times (the prompt's, mtmd's bitmap and its
+  //     resized copy), the float image the image chunk holds, the layer inputs
+  //     and memory positions of every token, the head's query inputs and
+  //     outputs, and its graph metadata.
   uint64_t hostStagingBytes = 0;
   // ggml device name that a load with the same arguments selects.
   std::string deviceName;
@@ -99,20 +126,24 @@ struct ModelFootprint {
 };
 
 // Reads only GGUF metadata. The model kind comes from the file:
-// general.architecture "megaloc", "bridgedepth", "cleanpose" or "rtmdet-ins",
-// otherwise the MobileNet tensor layout; anything else throws InvalidArgument.
+// general.architecture "megaloc", "bridgedepth", "cleanpose", "rtmdet-ins"
+// or "worldground3d" (a head GGUF), otherwise the MobileNet tensor layout;
+// anything else throws InvalidArgument.
 //
 // `backend` and `backendsDir` follow GgmlBackends. MobileNet always loads on
 // the CPU, so `backend` is ignored for it. `width` and `height` are the
 // BridgeDepth or RTMDet input size, checked against inference limits.
 // BridgeDepth inputs above 1280x720 (720x1280 in portrait) are sized at
-// their downsampled graph size. Only RTMDet uses maxInstances.
+// their downsampled graph size. Only RTMDet uses maxInstances. WorldGround3D
+// takes the source image size and needs the bundle's text and mmproj GGUFs;
+// the other models ignore them.
 // `threads` is the CPU thread count the model will be configured with;
 // MobileNet does not take one.
 ModelFootprint measureFootprint(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height,
     int threads = DEFAULT_THREADS,
-    std::optional<uint32_t> maxInstances = std::nullopt);
+    std::optional<uint32_t> maxInstances = std::nullopt,
+    const std::string& textModelPath = {}, const std::string& mmprojPath = {});
 
 } // namespace classification_ggml
