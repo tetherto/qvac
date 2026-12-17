@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.39.1] - 2026-12-17
+
+### Fixes
+
+- `assessFit()` sizes Core ML loads on macOS and iOS instead of returning
+  `unknown`. It reads the compiled sidecars' file metadata without loading
+  Core ML, counts the FLUX.2 denoiser and text encoder together when resident
+  or their peak when loaded on demand, and accepts the iOS `vae=cpu` backend
+  setting. Missing bundle metadata still gives `unknown`
+  ([#6368](https://github.com/tetherto/qvac/pull/6368)).
+- A FLUX.2 request that the compiled Core ML denoiser cannot run, because of
+  its output size or reference images, falls back to GGML for that request,
+  and a later supported request uses Core ML again. Keep the original model
+  weights available ([#6368](https://github.com/tetherto/qvac/pull/6368)).
+
+### Changed
+
+- Build the diffusion engine from Fabric
+  [`9574a74`](https://github.com/tetherto/qvac-fabric/commit/9574a74c77ac09979c02082d23b9a8e201533ba3),
+  which carries the Core ML memory estimate and the FLUX.2 fallback. The
+  Fabric runtime is unchanged: the addon still requires `@qvac/fabric`
+  `^0.39.0` built from `qvac-fabric` 12429.3.0
+  ([#6368](https://github.com/tetherto/qvac/pull/6368)).
+
 ## [0.39.0] - 2026-12-15
 
 ### Changed
