@@ -1,6 +1,6 @@
 # OpenAI extension
 
-Mount with `qvac-sdk serve --openai`. The extension serves an OpenAI-compatible HTTP API so
+Mount with `qvac sdk serve --openai`. The extension serves an OpenAI-compatible HTTP API so
 tools and SDKs that target OpenAI can run against local QVAC models. Every route below
 lives under `/v1`.
 
@@ -97,7 +97,7 @@ Rows are **catalog entries**, not usable `model` objects:
   "quantization": "q4",
   "params": "600M",
   "size": 382156480,
-  "hint": "Not in serve.models — run `qvac-sdk configure` (or add it there by hand) to make it usable."
+  "hint": "Not in serve.models — run `qvac sdk configure` (or add it there by hand) to make it usable."
 }
 ```
 
@@ -320,12 +320,24 @@ Matching is case-sensitive and runs on the text the SDK returns, so a reasoning
 model's `<think>` text can match when the SDK leaves it in that text. Reasoning
 the SDK removes, such as GPT-OSS's, is not matched.
 
+`logprobs: n` (0 to 5) fills `choices[].logprobs` with `tokens`,
+`token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled
+one) and `text_offset` (offsets into the completion text). They are computed
+from the raw logits, before temperature or any other sampler. Without
+`logprobs`, the field stays `null`. Known limits:
+
+- A model loaded for speculative decoding or with backend sampling cannot score tokens; a request for `logprobs` on it returns `400 invalid_logprobs` with the reason.
+- Content promoted from a thinking block the model never closed carries no scores.
+- Scores of tool-call tokens may land on adjacent content.
+- A token holding part of a multi-byte character has the replacement character as its text.
+- `text_offset` can drift where the server trims text from the reply.
+
 ### Ignored parameters (warning logged)
 
-`logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`,
+`echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`,
 `user`, `response_format`, and `n` when greater than `1`. Legacy OpenAI
-semantics for these (logprob distributions, prompt echo, best-of-N sampling,
-suffix insertion, multi-choice `n`) are not implemented.
+semantics for these (prompt echo, best-of-N sampling, suffix insertion,
+multi-choice `n`) are not implemented.
 `remove_thinking_from_context` is also ignored: it is no longer a parameter,
 and the chat template decides how much earlier reasoning stays in the cache.
 
@@ -404,7 +416,7 @@ curl -sS http://127.0.0.1:11435/v1/responses \
 
 ## `POST /v1/decisions`
 
-`qvac-sdk serve --openai` mounts `POST /v1/decisions`, backed by SDK `decide()`
+`qvac sdk serve --openai` mounts `POST /v1/decisions`, backed by SDK `decide()`
 and a local decision model. The request and response follow the
 [official OpenAI Decisions API reference](https://developers.openai.com/api/reference/resources/decisions/methods/create).
 See the [OpenAI Decisions guide](https://developers.openai.com/api/docs/guides/decisions)
@@ -417,8 +429,8 @@ model in `serve.models` with SDK model type `llamacpp-decision`. An
 embedding-only checkpoint cannot answer decision questions.
 
 ```bash
-qvac-sdk configure --modality decision
-qvac-sdk serve --openai --no-default
+qvac sdk configure --modality decision
+qvac sdk serve --openai --no-default
 ```
 
 `configure` selects `LAYA_MULTILINGUAL_322M_Q8_0` and writes the following entry.
@@ -643,7 +655,7 @@ curl -sS http://127.0.0.1:11435/v1/images/generations \
 **`url` mode (server started with `--public-base-url`):**
 
 ```bash
-qvac-sdk serve --openai --public-base-url "https://api.example.com"
+qvac sdk serve --openai --public-base-url "https://api.example.com"
 ```
 
 ```bash
@@ -994,7 +1006,7 @@ When `voice` is omitted, the configured **`serve.openai.audio.speech.defaultVoic
   - `model` (required) — alias, resolved as described above
   - `input` (required) — non-empty string, capped at **`serve.openai.audio.speech.maxInputChars`** (default **4096**, OpenAI's documented limit; set to `null` to disable)
   - `voice` (optional, defaults to `defaultVoice`) — an OpenAI built-in voice name (`alloy`, `ash`, `ballad`, `coral`, `echo`, `fable`, `onyx`, `nova`, `sage`, `shimmer`, `verse`, `marin`, `cedar`), any other string, or a custom voice reference `{ "id": "voice_1234" }`. The object form routes the same way as its `id` string.
-  - `response_format` (optional) — `wav` (default), `pcm` (raw 16-bit signed little-endian PCM, mono), or `mp3` / `opus` / `aac` / `flac`. The encoded formats are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`; when ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac-sdk doctor`). The default stays `wav` so synthesis works on hosts without ffmpeg.
+  - `response_format` (optional) — `wav` (default), `pcm` (raw 16-bit signed little-endian PCM, mono), or `mp3` / `opus` / `aac` / `flac`. The encoded formats are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`; when ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac sdk doctor`). The default stays `wav` so synthesis works on hosts without ffmpeg.
   - `stream_format` (optional) — `audio` (default, one audio body) or `sse` (see [Streaming](#streaming-stream_format-sse)). Other values return `400 invalid_stream_format`.
   - `instructions` (optional) — forwarded to a CosyVoice3 alias (`ttsEngine: "cosyvoice3"`) as the engine's per-request `instruct` control: a raw natural-language instruction such as a Chinese dialect, emotion or speaking style, applied to this synthesis only. It is forwarded only when the alias configures no conditioning of its own: an alias whose `config` sets `instruct`, `emotion` or a non-moderate `pace` keeps that choice, since a per-request instruction would replace it. Other engines have no free-text voice control. In both of those cases it is an ignored param.
 - **Accepted but ignored:** `speed`, and `instructions` unless the alias is a CosyVoice3 one without configured conditioning (a warning is logged; ignored keys are echoed in the success response via the `X-QVAC-Ignored-Params` header).

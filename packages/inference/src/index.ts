@@ -60,6 +60,7 @@ export {
   classify,
   estimateDisparity,
   estimateObjectPose,
+  segmentImage,
   decide,
   rerank,
   video,

@@ -72,9 +72,9 @@ importers:
       '@ai-sdk/provider-utils':
         specifier: ^5.0.35
         version: 5.0.62(zod@4.6.5)
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../cli
+        version: link:../sdk-tools
     devDependencies:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0
@@ -111,7 +111,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -254,7 +254,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -373,7 +373,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -489,7 +489,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -633,7 +633,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -825,7 +825,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -956,7 +956,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -1135,7 +1135,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       bare-net:
         specifier: ^2.3.2
         version: 2.3.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -1350,7 +1350,7 @@ importers:
         specifier: ^0.3.0
         version: link:../decision-ggml
       '@qvac/decoder-audio':
-        specifier: ^0.9.0
+        specifier: ^0.10.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.39.0
@@ -1365,8 +1365,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: 0.80.2
-        version: 0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: 0.81.0
+        version: link:../llm-llamacpp
       '@qvac/ocr-ggml':
         specifier: ^0.40.0
         version: link:../ocr-ggml
@@ -1457,7 +1457,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -1610,7 +1610,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       bare-fs:
         specifier: ^4.5.1
         version: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
@@ -1723,7 +1723,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2166,7 +2166,7 @@ importers:
         specifier: ^0.3.0
         version: link:../decision-ggml
       '@qvac/decoder-audio':
-        specifier: ^0.9.0
+        specifier: ^0.10.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.39.0
@@ -2187,8 +2187,8 @@ importers:
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
-        specifier: 0.80.2
-        version: 0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+        specifier: 0.81.0
+        version: link:../llm-llamacpp
       '@qvac/logging':
         specifier: ^0.1.0
         version: 0.1.1
@@ -2419,7 +2419,7 @@ importers:
         specifier: ^8.5.2
         version: 8.5.2(@types/node@25.9.5)
       '@qvac/rag':
-        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0 || ^0.14.0
+        specifier: ^0.11.0 || ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0
         version: link:../rag
       '@qvac/sdk':
         specifier: ^0.27.0
@@ -2545,7 +2545,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2670,7 +2670,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -2801,7 +2801,7 @@ importers:
     dependencies:
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
     devDependencies:
       '@qvac/fabric-android-arm64':
         specifier: ^0.39.0
@@ -2917,7 +2917,7 @@ importers:
         version: 0.1.1
       '@qvac/fabric':
         specifier: ^0.39.0
-        version: link:../fabric
+        version: 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
       '@qvac/infer-base':
         specifier: ^0.8.0
         version: 0.8.0
@@ -3034,9 +3034,9 @@ importers:
       '@qvac/ai-sdk-provider':
         specifier: ^0.15.0
         version: link:../../packages/ai-sdk-provider
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../../packages/cli
+        version: link:../../packages/sdk-tools
     devDependencies:
       '@types/node':
         specifier: ^24.2.1
@@ -3068,9 +3068,9 @@ importers:
       '@qvac/ai-sdk-provider':
         specifier: ^0.15.0
         version: link:../../packages/ai-sdk-provider
-      '@qvac/cli':
+      '@qvac/sdk-tools':
         specifier: ^0.23.0
-        version: link:../../packages/cli
+        version: link:../../packages/sdk-tools
       ai:
         specifier: ^7.0.0
         version: 7.0.143(zod@4.4.3)
@@ -5897,18 +5897,6 @@ packages:
 
   '@qvac/langdetect-text@0.1.3':
     resolution: {integrity: sha512-VDvheNdJSmzdeHy/2GyYhPs76y26/n2v7/99sTJgQXJvmUuBIlfy0T4EK52w2eWeQAnmmBW7aQ9nGV/UF8m1Uw==}
-
-  '@qvac/llm-llamacpp@0.80.2':
-    resolution: {integrity: sha512-XtEEKoddBC7c6KjVVv6LVQ0NmLXYlKuw4gEcajVVgoK/+fji56R9eduIe0leuFTST2aNQjRwqQDQmXMPZx+VSg==}
-    engines: {bare: '>=1.24.0'}
-    peerDependencies:
-      '@qvac/fabric-android-arm64': ^0.39.0
-      '@qvac/fabric-ios': ^0.39.0
-    peerDependenciesMeta:
-      '@qvac/fabric-android-arm64':
-        optional: true
-      '@qvac/fabric-ios':
-        optional: true
 
   '@qvac/logging@0.1.1':
     resolution: {integrity: sha512-un8/b8JZBXRW/ljezFj3VGPxALhMvONeD62F/NHaU3TGs4SmdXWDcG65Aot+Bi4rIjaKQS5iY1P4WYGKU6Chew==}
@@ -16767,26 +16755,6 @@ snapshots:
   '@qvac/langdetect-text@0.1.3':
     dependencies:
       tinyld: 1.3.4
-
-  '@qvac/llm-llamacpp@0.80.2(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
-    dependencies:
-      '@qvac/fabric': 0.39.0(@qvac/fabric-android-arm64@0.39.0)(@qvac/fabric-ios@0.39.0)
-      '@qvac/infer-base': 0.8.0
-      '@qvac/logging': 0.1.1
-      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
-      bare-path: 3.1.1
-    optionalDependencies:
-      '@qvac/fabric-android-arm64': 0.39.0
-      '@qvac/fabric-darwin-arm64': 0.39.0
-      '@qvac/fabric-darwin-x64': 0.39.0
-      '@qvac/fabric-ios': 0.39.0
-      '@qvac/fabric-linux-arm64': 0.39.0
-      '@qvac/fabric-linux-x64': 0.39.0
-      '@qvac/fabric-win32-x64': 0.39.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - react-native-b4a
 
   '@qvac/logging@0.1.1':
     dependencies:

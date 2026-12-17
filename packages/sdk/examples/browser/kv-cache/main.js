@@ -122,10 +122,9 @@ function turn2History() {
     // An answer saved by an earlier version of this page, without its source.
   }
   if (!saved || saved.source !== loadedSource) throw new Error('Run turn 1 first')
-  const answer = saved.answer
   return [
     ...TURN_1,
-    { role: 'assistant', content: answer },
+    { role: 'assistant', content: saved.answer, reasoning: saved.reasoning },
     { role: 'user', content: TURN_2_QUESTION }
   ]
 }
@@ -190,13 +189,15 @@ async function load() {
 async function turn1() {
   const source = loadedSource
   const final = await turn('Turn 1, kvCache: true', TURN_1, true)
-  // cacheableAssistantContent is the answer as the cache holds it.
+  // cacheableAssistantContent is the answer as the cache holds it; the
+  // reasoning goes back beside it and does not change the cache key.
   if (!final) return
   localStorage.setItem(
     'qvac-kv-cache-turn-1',
     JSON.stringify({
       source,
-      answer: final.cacheableAssistantContent ?? final.contentText
+      answer: final.cacheableAssistantContent ?? final.contentText,
+      reasoning: final.assistantReasoning
     })
   )
 }

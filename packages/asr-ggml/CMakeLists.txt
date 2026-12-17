@@ -29,10 +29,7 @@ qvac_addon_use_fabric()
 
 option(ASR_BUILD_CONVERSATION "Build the experimental native conversation binding" OFF)
 if(ASR_BUILD_CONVERSATION)
-  qvac_addon_speech_engines(
-    SOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/conversation-source.json"
-    whisper parakeet tts conversation
-  )
+  qvac_addon_speech_engines(whisper parakeet tts conversation)
 else()
   qvac_addon_speech_engines(whisper parakeet)
 endif()

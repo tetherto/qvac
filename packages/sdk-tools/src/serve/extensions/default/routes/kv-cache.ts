@@ -3,13 +3,17 @@ import { z } from 'zod'
 import { deleteCache } from '@qvac/sdk'
 import { HttpError } from '@/serve/lib/http-error'
 import { namedKvCacheRetention } from '@/serve/lib/named-kv-cache'
+import { SDK_TOOLS_APP_NAME } from '@/app-name'
 
 const reclaimResult = z.object({
   object: z.literal('kv_cache.reclaim'),
   deleted: z.literal(true)
 })
 
-const description = `
+// Built when the routes register, so it names the app this server runs as.
+function description(): string {
+  const appName = process.env['QVAC_APP_NAME']?.trim() || SDK_TOOLS_APP_NAME
+  return `
 Reclaim the automatic KV cache on disk.
 
 Chat requests cache their conversation prefix under \`~/.qvac/apps/<app>/kv-cache\` so a
@@ -35,12 +39,13 @@ outside the retention policy and outside this endpoint. Use the SDK's
 \`deleteCache({ kvCacheKey })\` for those, or \`deleteCache({ all: true })\` to
 clear the directory wholesale.
 
-**Scope is the app, not this server.** The server runs as the app \`@qvac/sdk-tools\`
+**Scope is the app, not this server.** The server runs as the app \`${appName}\`
 unless its config sets \`appName\`, and that app's cache directory is shared by
 every process of the app under the same home directory, so their automatic
 caches are reclaimed too — the same scope the automatic sweep acts on. Other
 apps keep their own caches.
 `.trim()
+}
 
 // lunte-disable-next-line require-await
 const plugin: FastifyPluginAsyncZod = async (app) => {
@@ -51,7 +56,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         response: { 200: reclaimResult },
         tags: ['KV Cache'],
         summary: 'Reclaim automatic KV cache',
-        description
+        description: description()
       }
     },
     async () => {
