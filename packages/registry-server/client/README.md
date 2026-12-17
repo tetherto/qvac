@@ -173,7 +173,7 @@ Things to know:
 - Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
 - Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished.
-- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects.
+- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished, unless it is seeding itself.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
@@ -349,6 +349,7 @@ node examples/profile-download.js "model/path"
 
 - `storage`: Path for local storage (defaults to temporary directory in `os.tmpdir()`, removed on `close()`, or `REGISTRY_STORAGE` env var if set). Seeding needs a path of your own, so kept blocks outlive the process.
 - `registryCoreKey`: z-base-32 or hex string of the hypercore key (defaults to `QVAC_REGISTRY_CORE_KEY` env var).
+- `maxSeedPeers`: Most peers served at once while seeding (default: 32). See [Seeding](#seeding).
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
   - `name`: Logger name for identification
@@ -375,16 +376,16 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 
 ### Error Codes
 
-| Code  | Name                 | Description                      | When Thrown                                                                                                              |
-| ----- | -------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                   |
-| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                  |
-| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                              |
-| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength` |
-| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them       |
-| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                     |
-| 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending       |
-| 19008 | INVALID_OPTIONS      | Invalid constructor option       | `maxSeedPeers` is not a positive integer                                                                                 |
+| Code  | Name                 | Description                      | When Thrown                                                                                                                                                                 |
+| ----- | -------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                                                                      |
+| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                                                     |
+| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                                                                 |
+| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob |
+| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                          |
+| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                        |
+| 19007 | CLIENT_CLOSED        | Client is closed or closing      | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` called on a closed client, or `close()` ran while one was pending or while a download was waiting to retry                 |
+| 19008 | INVALID_OPTIONS      | Invalid constructor option       | `maxSeedPeers` is not a positive integer                                                                                                                                    |
 
 ### Error Handling Example
 

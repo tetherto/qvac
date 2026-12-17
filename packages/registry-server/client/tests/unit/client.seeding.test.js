@@ -407,6 +407,37 @@ test('close during downloadBlobBlocks rejects instead of reporting the blocks st
   t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
 })
 
+test('close during a retry wait rejects instead of waiting for peers', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  await writer.close()
+  const client = await createClient(t, bootstrap)
+
+  const waitForPeers = client._waitForPeers
+  const waiting = new Promise((resolve) => {
+    client._waitForPeers = (...args) => {
+      resolve()
+      return waitForPeers.apply(client, args)
+    }
+  })
+
+  const pending = rejection(client.downloadBlobBlocks(binding, { timeout: 300, maxRetries: 3 }))
+  await waiting
+  await client.close()
+  const err = await pending
+  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
+})
+
+test('downloadBlobBlocks treats null options as none', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await client.downloadBlobBlocks(binding, null)
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'every block is stored')
+  t.is(client._activeLookups.size, 0, 'the seeder lookup is released')
+})
+
 test('clearBlob refuses a seeded blob', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -593,6 +624,8 @@ test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
   await writer.close()
 
   const first = await createClient(t, bootstrap)
+  const running = {}
+  first._activeLookups.set(running, 'another download still running')
   t.is(await downloadAndHash(t, first, binding), binding.sha256, 'the first peer is served')
   t.is(seeder._inboundConnections.size, 1)
 
@@ -601,8 +634,29 @@ test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
   t.ok(err, 'a peer over the limit is refused')
   t.is(seeder._inboundConnections.size, 1)
 
-  await first.close()
+  first._activeLookups.delete(running)
+  first._dropSeederConnectionsIfIdle()
   t.is(await downloadAndHash(t, second, binding), binding.sha256, 'served once a slot frees up')
+})
+
+test('a finished download gives its seeder slot back', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap, null, { maxSeedPeers: 1 })
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  const first = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, first, binding), binding.sha256)
+  for (let i = 0; i < 50 && seeder._inboundConnections.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(seeder._inboundConnections.size, 0, 'the downloader disconnected after its download')
+
+  const second = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, second, binding), binding.sha256, 'the next peer is served')
 })
 
 test('maxSeedPeers must be a positive integer', async (t) => {
@@ -618,6 +672,15 @@ test('maxSeedPeers must be a positive integer', async (t) => {
   }
 })
 
+test('a maxSeedPeers above the default leaves room for outbound connections', (t) => {
+  const maxPeers = (maxSeedPeers) =>
+    QVACRegistryClient.prototype._swarmOptions.call({ _maxSeedPeers: maxSeedPeers }).maxPeers
+
+  t.is(maxPeers(32), 64, "the default keeps hyperswarm's own limit")
+  t.is(maxPeers(1), 64, 'a smaller cap does not lower it')
+  t.ok(maxPeers(100) > 100, 'a larger cap raises it past the served peers')
+})
+
 test('the last unseed keeps inbound peers until a running download releases', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -627,11 +690,12 @@ test('the last unseed keeps inbound peers until a running download releases', as
   await seeder.seedBlob(binding)
 
   const receiver = await createClient(t, bootstrap)
+  receiver._activeLookups.set({}, 'another download still running')
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256)
   t.is(seeder._inboundConnections.size, 1, 'the receiver dialled in')
 
   const lookup = {}
-  seeder._activeLookups.add(lookup)
+  seeder._activeLookups.set(lookup, 'topic')
   await seeder.unseedBlob(binding, { clearBlocks: false })
   t.is(seeder._inboundConnections.size, 1, 'kept while a download is running')
 

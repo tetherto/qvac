@@ -31,9 +31,13 @@ const RESUME_WAIT_POLL_MS = 200
 // Changing the namespace or the encoding hides seeders from older clients.
 const SEED_TOPIC_NAMESPACE = b4a.from('qvac-registry-blob-seed')
 
-// Half of hyperswarm's default connection limit, so serving never uses up the
-// connections the device needs for its own downloads.
 const DEFAULT_MAX_SEED_PEERS = 32
+
+// Hyperswarm stops dialling out once its connections, inbound ones included,
+// reach maxPeers: the limit grows with maxSeedPeers so served peers never use
+// up the connections the device needs for its own downloads.
+const SWARM_MAX_PEERS = 64
+const OUTBOUND_HEADROOM = 32
 
 function noop() {}
 
@@ -51,7 +55,8 @@ class QVACRegistryClient extends ReadyResource {
     this._pendingReleases = new Map()
     this._seeds = new Map()
     this._inboundConnections = new Set()
-    this._activeLookups = new Set()
+    this._activeLookups = new Map()
+    this._seederConnections = new Set()
 
     const maxSeedPeers = opts.maxSeedPeers ?? DEFAULT_MAX_SEED_PEERS
     if (!Number.isInteger(maxSeedPeers) || maxSeedPeers < 1) {
@@ -87,6 +92,7 @@ class QVACRegistryClient extends ReadyResource {
     this._connectionHandler = (conn, peerInfo) => {
       this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
       if (!conn.isInitiator && !this._acceptInbound(conn)) return
+      if (conn.isInitiator) this._trackSeederConnection(conn, peerInfo)
       this.corestore.replicate(conn)
     }
     this.hyperswarm.on('connection', this._connectionHandler)
@@ -96,7 +102,28 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   _createSwarm() {
-    return new Hyperswarm()
+    return new Hyperswarm(this._swarmOptions())
+  }
+
+  _swarmOptions() {
+    return { maxPeers: Math.max(SWARM_MAX_PEERS, this._maxSeedPeers + OUTBOUND_HEADROOM) }
+  }
+
+  // A connection to a seeder takes one of its peer slots, so it is closed once
+  // the downloads that needed it have released.
+  _trackSeederConnection(conn, peerInfo) {
+    const topics = (peerInfo && peerInfo.topics) || []
+    const lookedUp = new Set(this._activeLookups.values())
+    if (!topics.some((topic) => lookedUp.has(b4a.toString(topic, 'hex')))) return
+    this._seederConnections.add(conn)
+    conn.once('close', () => this._seederConnections.delete(conn))
+  }
+
+  _dropSeederConnectionsIfIdle() {
+    if (!this._seederConnections || this._seederConnections.size === 0) return
+    if (this._activeLookups.size > 0 || this._seeds.size > 0) return
+    for (const conn of this._seederConnections) conn.destroy()
+    this._seederConnections.clear()
   }
 
   // Peers dial in only while a blob is announced; a peer acting on a stale
@@ -294,7 +321,8 @@ class QVACRegistryClient extends ReadyResource {
     if (!this.hyperswarm || !this.hyperswarm.suspended) return
 
     const start = Date.now()
-    while (this.hyperswarm.suspended) {
+    while (this.hyperswarm && this.hyperswarm.suspended) {
+      this._assertNotClosing()
       if (signal && signal.aborted) throw new Error('Download cancelled')
       if (Date.now() - start > RESUME_WAIT_MAX_MS) {
         this.logger.warn('Swarm still suspended after resume wait; retrying anyway')
@@ -316,6 +344,8 @@ class QVACRegistryClient extends ReadyResource {
 
     const start = Date.now()
     while (core.peers.length === 0) {
+      // A closed client gets no peers: without this the wait runs to its cap.
+      this._assertNotClosing()
       if (signal && signal.aborted) throw new Error('Download cancelled')
       if (Date.now() - start > RESUME_WAIT_MAX_MS) {
         this.logger.warn('No peers after reconnect wait; retrying anyway')
@@ -343,6 +373,7 @@ class QVACRegistryClient extends ReadyResource {
     if (signal && signal.aborted) throw new Error('Download cancelled')
 
     await this._waitForSwarmResumed(signal)
+    this._assertNotClosing()
 
     this.logger.debug('Re-establishing peers before download retry', {
       discoveryKey: IdEnc.normalize(core.discoveryKey)
@@ -367,6 +398,7 @@ class QVACRegistryClient extends ReadyResource {
     if (options && typeof options !== 'object') {
       throw new Error(`Invalid options: ${typeof options}`)
     }
+    options ??= {}
 
     let core, blobs, blockStart, blockEnd, rangeDownload, seedLookup
 
@@ -487,6 +519,7 @@ class QVACRegistryClient extends ReadyResource {
     if (options && typeof options !== 'object') {
       throw new Error(`Invalid options: ${typeof options}`)
     }
+    options ??= {}
 
     let core, blobs, blockStart, blockEnd, rangeDownload, seedLookup
 
@@ -662,6 +695,7 @@ class QVACRegistryClient extends ReadyResource {
       seedLookup.destroy().catch(noop)
       this._activeLookups?.delete(seedLookup)
       this._dropInboundIfIdle()
+      this._dropSeederConnectionsIfIdle()
     }
     if (after) await after.catch(noop)
 
@@ -785,7 +819,7 @@ class QVACRegistryClient extends ReadyResource {
       blobBinding.blockLength
     )
     const lookup = this.hyperswarm.join(topic, { client: true, server: false }) || null
-    if (lookup) this._activeLookups.add(lookup)
+    if (lookup) this._activeLookups.set(lookup, b4a.toString(topic, 'hex'))
     return lookup
   }
 
@@ -860,6 +894,10 @@ class QVACRegistryClient extends ReadyResource {
     if (this.closing || !this.corestore || !this.hyperswarm) {
       throw new QvacErrorRegistryClient({ code: ERR_CODES.CLIENT_CLOSED })
     }
+  }
+
+  _assertNotClosing() {
+    if (this.closing) throw new QvacErrorRegistryClient({ code: ERR_CODES.CLIENT_CLOSED })
   }
 
   /**
@@ -1000,6 +1038,7 @@ class QVACRegistryClient extends ReadyResource {
     if (options && typeof options !== 'object') {
       throw new Error(`Invalid options: ${typeof options}`)
     }
+    options ??= {}
 
     let core, seedLookup, rangeDownload, blockStart
 
@@ -1011,6 +1050,7 @@ class QVACRegistryClient extends ReadyResource {
       this._assertOpen()
       core = this.corestore.get({ key })
       await core.ready()
+      this._assertOpen()
 
       const foundBlobPeers = core.findingPeers()
       this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
@@ -1018,6 +1058,7 @@ class QVACRegistryClient extends ReadyResource {
       this.hyperswarm.flush().then(() => foundBlobPeers())
 
       await core.update()
+      this._assertOpen()
       blockStart = start
       rangeDownload = core.download({ start, end })
 
@@ -1259,6 +1300,7 @@ class QVACRegistryClient extends ReadyResource {
 
     this._seeds?.clear()
     this._activeLookups?.clear()
+    this._seederConnections?.clear()
     this._inboundConnections?.clear()
 
     if (this.hyperswarm) {
