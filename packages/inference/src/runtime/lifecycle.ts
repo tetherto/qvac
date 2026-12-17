@@ -87,6 +87,9 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
   if (cleanupPromise) return cleanupPromise
   if (cleanupRan) return
   cleanupPromise = (async () => {
+    // Before the first await: a handle's close() made once shutdown has begun
+    // is refused, instead of starting a runtime to close a session it never had.
+    endAllInProcessSessions()
     setRegistryShuttingDown(true)
     destroyResourceCollector()
     // Callers in other processes lose their connection before their sessions
@@ -97,7 +100,6 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
-    endAllInProcessSessions()
     clearRegistries()
     const unloaded = unloadAllModels({ keepFailed: keepFailedModels })
     await Promise.allSettled([

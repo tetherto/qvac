@@ -7,6 +7,11 @@ export function trackInProcessSession(record: SessionHandleRecord): void {
   openHandles.add(record)
 }
 
+/** An open that failed: the runtime has no session for the record. */
+export function untrackInProcessSession(record: SessionHandleRecord): void {
+  openHandles.delete(record)
+}
+
 export function endInProcessSession(record: SessionHandleRecord, reason: 'closed'): void {
   openHandles.delete(record)
   endSessionHandle(record, reason)

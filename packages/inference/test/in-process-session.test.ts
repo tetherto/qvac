@@ -52,7 +52,7 @@ import {
   SessionInvalidatedError
 } from '@/errors'
 import { ERROR_CODES } from '@/schemas/errors'
-import { isInitialized } from '@/runtime/lifecycle'
+import { cleanupForTerminate, isInitialized } from '@/runtime/lifecycle'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-test-${os.pid()}`)
 
@@ -278,6 +278,83 @@ test('a second close() throws SessionInvalidatedError (closed)', async (t) => {
       t.is((error as SessionInvalidatedError).reason, 'closed')
       t.is((error as SessionInvalidatedError).code, ERROR_CODES.SESSION_ENDED)
     }
+  } finally {
+    await teardown()
+  }
+})
+
+interface Assert {
+  fail(message: string): void
+  ok(value: unknown): void
+  is(actual: unknown, expected: unknown): void
+}
+
+async function expectShutdown(t: Assert, closing: Promise<unknown>) {
+  try {
+    await closing
+    t.fail('the close resolved')
+  } catch (error) {
+    t.ok(error instanceof SessionInvalidatedError)
+    t.is((error as SessionInvalidatedError).reason, 'shutdown')
+  }
+}
+
+test('a session opening while the engine closes ends with the engine, and its close() does not start the runtime', async (t) => {
+  setup()
+  try {
+    await heartbeat()
+    const opening = openSession()
+    await close()
+    let session
+    try {
+      session = await opening
+    } catch {
+      // The open may be refused by the shutdown instead; then there is no handle.
+    }
+    if (session) await expectShutdown(t, session.close())
+    t.absent(isInitialized(), 'the runtime was not started again')
+  } finally {
+    await teardown()
+  }
+})
+
+test("close() made while the engine's close() is running throws (shutdown) and does not start the runtime", async (t) => {
+  setup()
+  try {
+    const session = await openSession()
+    const closingEngine = close()
+    await expectShutdown(t, session.close())
+    await closingEngine
+    t.absent(isInitialized(), 'the runtime was not started again')
+  } finally {
+    await teardown()
+  }
+})
+
+test('a handle from before an engine restart throws (shutdown) and leaves the new runtime alone', async (t) => {
+  setup()
+  try {
+    const old = await openSession()
+    await close()
+    setup()
+    const current = await openSession()
+    await expectShutdown(t, old.close())
+    await t.execution(
+      heartbeat({ sessionId: current.sessionId }),
+      "the new runtime's session is still open"
+    )
+    await current.close()
+  } finally {
+    await teardown()
+  }
+})
+
+test('close() after cleanupForTerminate() throws (shutdown)', async (t) => {
+  setup()
+  try {
+    const session = await openSession()
+    await cleanupForTerminate()
+    await expectShutdown(t, session.close())
   } finally {
     await teardown()
   }

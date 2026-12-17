@@ -5,7 +5,11 @@ import { generateRandomRequestId } from '@/runtime/request-id'
 import { isModelLoaded } from '@/runtime/model-registry'
 import { stopLoggingStreamForModel } from '@/api/logging-stream-registry'
 import { closeSessionHandle, createSessionHandleRecord } from '@/utils/session-handle'
-import { endInProcessSession, trackInProcessSession } from '@/runtime/in-process-sessions'
+import {
+  endInProcessSession,
+  trackInProcessSession,
+  untrackInProcessSession
+} from '@/runtime/in-process-sessions'
 
 export interface OpenSessionOptions {
   /** Label for runtime logs and diagnostics. */
@@ -59,16 +63,23 @@ export interface InProcessSession {
  */
 export async function openSession(options: OpenSessionOptions = {}): Promise<InProcessSession> {
   const sessionId = generateRandomRequestId()
-  const response = await send({
-    type: 'openSession',
-    sessionId,
-    ...(options.name !== undefined && { name: options.name }),
-    ...(options.grant && { grant: [...options.grant] }),
-    ...(options.limits && { limits: { ...options.limits } })
-  })
-  if (response.type !== 'openSession') throw new InvalidResponseError('openSession')
   const record = createSessionHandleRecord(sessionId, Promise.resolve())
+  // Tracked before the open is sent, so an engine close() during the open ends
+  // this handle too, and its close() is refused instead of starting a runtime.
   trackInProcessSession(record)
+  try {
+    const response = await send({
+      type: 'openSession',
+      sessionId,
+      ...(options.name !== undefined && { name: options.name }),
+      ...(options.grant && { grant: [...options.grant] }),
+      ...(options.limits && { limits: { ...options.limits } })
+    })
+    if (response.type !== 'openSession') throw new InvalidResponseError('openSession')
+  } catch (error) {
+    untrackInProcessSession(record)
+    throw error
+  }
   return {
     sessionId,
     async close() {
