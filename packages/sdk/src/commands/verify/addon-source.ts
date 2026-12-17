@@ -209,10 +209,12 @@ export interface CollectDiagnostics {
   emptyResolutions: boolean
   /** Every readable package the collector visited, in visit order. */
   packages: PackageRecord[]
+  /** Packages the bundle names whose package.json is at none of the paths it resolves to. */
+  missingPackages: string[]
 }
 
 export function createCollectDiagnostics(): CollectDiagnostics {
-  return { invalidPackageJsons: [], emptyResolutions: false, packages: [] }
+  return { invalidPackageJsons: [], emptyResolutions: false, packages: [], missingPackages: [] }
 }
 
 /**

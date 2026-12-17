@@ -6,6 +6,7 @@ export { CONFIG_CANDIDATES } from '@/client/config-loader/resolve-config.node'
 export { checkWorkerAddons } from '@/commands/native/workers'
 export type { CheckWorkerAddonsOptions, CheckWorkerAddonsResult } from '@/commands/native/workers'
 export type { LinkedPackage, NativeConflict, WorkerBundle } from '@/commands/native/packages'
+export { WorkerPackagesNotFoundError } from '@/commands/native/packages'
 export { checkNativeArtifact } from '@/commands/native/artifact'
 export type {
   CheckNativeArtifactOptions,

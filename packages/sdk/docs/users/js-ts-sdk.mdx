@@ -130,7 +130,7 @@ export default ({ config }) => ({
 })
 ```
 
-Two workers that install different copies of a native addon package can overwrite each other's libraries in the app. Pass the bundles of your own workers to the QVAC plugin as `otherWorkers`, a list of `{ name, bundlePath }` with paths relative to the project, and prebuild fails with `NATIVE_DEPENDENCY_CONFLICT` when one of them and the QVAC worker ship a library under one name with different contents.
+Two workers that install different copies of a native addon package can overwrite each other's libraries in the app. Pass the bundles of your own workers to the QVAC plugin as `otherWorkers`, a list of `{ name, bundlePath, root? }` with paths relative to the project, where `root` is the folder a worker was bundled from when it is not the project, and prebuild fails with `NATIVE_DEPENDENCY_CONFLICT` when one of them and the QVAC worker ship a library under one name with different contents.
 
 Prebuild writes the QVAC worker entry to `qvac/`, and expo-bare-kit packs it when Metro starts. Run `npx expo prebuild` again after you change `qvac.config` or reinstall packages.
 

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import { collectAddonsFromBundle } from '@/commands/verify/bundle-source'
-import { formatAddonId } from '@/commands/verify/addon-source'
+import { createCollectDiagnostics, formatAddonId } from '@/commands/verify/addon-source'
 
 /** A worker's bundle, as `bundleSdk` or bare-stow writes it. */
 export interface WorkerBundle {
@@ -10,6 +10,26 @@ export interface WorkerBundle {
   name: string
   /** A relative path resolves against the project root. */
   bundlePath: string
+  /**
+   * The folder the worker was bundled from, where its module paths start.
+   * Defaults to the project root. A relative path resolves against the project root.
+   */
+  root?: string | undefined
+}
+
+/** A worker's bundle names packages that are not installed under the folder it was read from. */
+export class WorkerPackagesNotFoundError extends Error {
+  readonly worker: string
+  readonly packages: string[]
+  constructor(worker: string, root: string, packages: string[]) {
+    super(
+      `The bundle of worker "${worker}" names packages that are not installed under ${root}: ` +
+        `${packages.join(', ')}. Give the folder the worker was bundled from as its root.`
+    )
+    this.name = 'WorkerPackagesNotFoundError'
+    this.worker = worker
+    this.packages = packages
+  }
 }
 
 /** A native addon package that a worker's bundle links for some of the hosts. */
@@ -85,11 +105,18 @@ export async function collectLinkedPackages(
 ): Promise<LinkedPackage[]> {
   const byRoot = new Map<string, LinkedPackage>()
   for (const bundle of bundles) {
+    const root = path.resolve(projectRoot, bundle.root ?? '.')
+    const diagnostics = createCollectDiagnostics()
     const addons = await collectAddonsFromBundle({
       bundlePath: path.resolve(projectRoot, bundle.bundlePath),
-      projectRoot,
-      hosts
+      projectRoot: root,
+      hosts,
+      diagnostics
     })
+    // Read from the wrong folder, a bundle finds no addon and would pass every check unread.
+    if (addons.length === 0 && diagnostics.missingPackages.length > 0) {
+      throw new WorkerPackagesNotFoundError(bundle.name, root, diagnostics.missingPackages)
+    }
     for (const addon of addons) {
       const linkedHosts = (addon.linkedHosts ?? hosts).filter((host) => hosts.includes(host))
       if (linkedHosts.length === 0) continue

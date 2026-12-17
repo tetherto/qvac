@@ -25,6 +25,20 @@ describe('bundle sdk --other-worker', () => {
       refuses('--other-worker', () => otherWorkersFor([value]))
     }
   })
+
+  it('gives a worker the folder --other-worker-root names for it', () => {
+    assert.deepEqual(
+      otherWorkersFor(['sync=workers/sync/index.bundle', 'b=b.bundle'], ['sync=../sync-app']),
+      [
+        { name: 'sync', bundlePath: 'workers/sync/index.bundle', root: '../sync-app' },
+        { name: 'b', bundlePath: 'b.bundle' }
+      ]
+    )
+  })
+
+  it('refuses a root for a worker no --other-worker names', () => {
+    refuses('--other-worker-root', () => otherWorkersFor(['sync=index.bundle'], ['other=../x']))
+  })
 })
 
 describe('bundle sdk --ios-engine', () => {

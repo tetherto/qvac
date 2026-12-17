@@ -45,6 +45,12 @@ export function registerBundleCommand(program: Command): void {
       collect,
       []
     )
+    .option(
+      '--other-worker-root <name=folder>',
+      'Folder another worker was bundled from, when it is not the project root (repeatable)',
+      collect,
+      []
+    )
     .addOption(
       new Option(
         '--ios-engine <engine>',
@@ -68,6 +74,7 @@ export function registerBundleCommand(program: Command): void {
         defer: string[]
         plugin: string[]
         otherWorker: string[]
+        otherWorkerRoot: string[]
         iosEngine?: IosEngine
         install: boolean
         quiet?: boolean
@@ -76,7 +83,7 @@ export function registerBundleCommand(program: Command): void {
       }) => {
         try {
           const iosEngine = iosEngineFor(options.target, options.iosEngine)
-          const otherWorkers = otherWorkersFor(options.otherWorker)
+          const otherWorkers = otherWorkersFor(options.otherWorker, options.otherWorkerRoot)
           const { bundleSdk, HostPrebuildsInstallFailedError, HostPrebuildsInstallRefusedError } =
             await import('@/bundle-sdk/index')
           const bundleOptions = {

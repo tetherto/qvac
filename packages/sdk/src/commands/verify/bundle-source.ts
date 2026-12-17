@@ -98,8 +98,10 @@ export async function collectAddonsFromBundle(
   )
 
   const addons: NativeAddon[] = []
-  for (const [index, { candidate }] of lookups.entries()) {
+  const found = new Set<string>()
+  for (const [index, { pkgName, candidate }] of lookups.entries()) {
     const result = results[index]!
+    if (result.found) found.add(pkgName)
     if (result.record !== undefined && diagnostics !== undefined) {
       diagnostics.packages.push(result.record)
     }
@@ -108,6 +110,11 @@ export async function collectAddonsFromBundle(
       addons.push(result.addon)
     } else if (result.invalid !== undefined && diagnostics !== undefined) {
       diagnostics.invalidPackageJsons.push(result.invalid)
+    }
+  }
+  if (diagnostics !== undefined) {
+    for (const pkgName of pathsByPackage.keys()) {
+      if (!found.has(pkgName)) diagnostics.missingPackages.push(pkgName)
     }
   }
 
