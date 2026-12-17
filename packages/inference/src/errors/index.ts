@@ -6,8 +6,15 @@ import { createErrorOptions } from '@/errors/options'
 // ============== Response / request validation ==============
 
 export class InvalidResponseError extends QvacErrorBase {
+  readonly expected: string
+
   constructor(expected: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.INVALID_RESPONSE_TYPE, [expected], cause))
+    this.expected = expected
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { expected: this.expected }
   }
 }
 
@@ -116,8 +123,15 @@ export class ModelAlreadyRegisteredError extends QvacErrorBase {
 }
 
 export class ModelNotFoundError extends QvacErrorBase {
+  readonly modelId: string
+
   constructor(modelId: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.MODEL_NOT_FOUND, [modelId], cause))
+    this.modelId = modelId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { modelId: this.modelId }
   }
 }
 
@@ -637,6 +651,11 @@ export class ModelOperationNotSupportedError extends QvacErrorBase {
     this.operation = operation
     this.supportedOperations = supportedOperations
     this.suggestedModelTypes = suggestedModelTypes
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    const { modelId, modelType, operation, supportedOperations, suggestedModelTypes } = this
+    return { modelId, modelType, operation, supportedOperations, suggestedModelTypes }
   }
 }
 

@@ -450,6 +450,8 @@ export type { InferenceCancelledPartial } from './utils/errors-server'
 export {
   ContextOverflowError,
   type ContextOverflowErrorSizes,
+  ModelNotFoundError,
+  ModelOperationNotSupportedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
   RequestIdConflictError,
@@ -496,6 +498,7 @@ export {
   WorkerCrashedError,
   WorkerShutdownError,
   WorkerStartupError,
+  InvalidResponseError,
   RequestValidationFailedError,
   StreamEndedError,
   TextToSpeechStreamFailedError,

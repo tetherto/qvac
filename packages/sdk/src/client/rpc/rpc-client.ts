@@ -40,6 +40,7 @@ import {
 import {
   WorkerCrashedError,
   WorkerShutdownError,
+  InvalidResponseError,
   RequestValidationFailedError
 } from '@/utils/errors-client'
 import {
@@ -558,6 +559,23 @@ export async function send<T extends Request>(
   return sendProfiled(request, ctx.rpc, options)
 }
 
+function decodeReply(type: Request['type'], response: Buffer | string | null): object {
+  let payload: unknown
+  try {
+    payload = JSON.parse(response?.toString() ?? '')
+  } catch (error) {
+    throw new InvalidResponseError(type, error)
+  }
+  if (typeof payload !== 'object' || payload === null) throw new InvalidResponseError(type)
+  return payload
+}
+
+function validateReply(type: Request['type'], payload: unknown): Response {
+  const result = responseSchema.safeParse(payload)
+  if (!result.success) throw new InvalidResponseError(type, result.error)
+  return result.data
+}
+
 async function sendBase<T extends Request>(
   request: T,
   rpc: RPC,
@@ -575,7 +593,7 @@ async function sendBase<T extends Request>(
 
   const response = await awaitTransport(replyWithin(req, options?.timeout), options)
 
-  const resPayload = responseSchema.parse(JSON.parse(response?.toString() || '{}'))
+  const resPayload = validateReply(request.type, decodeReply(request.type, response))
   logger.debug('ResPayload', { type: resPayload.type })
 
   checkAndThrowError(resPayload)
@@ -616,14 +634,14 @@ async function sendProfiled<T extends Request>(
     timings.firstResponseAt = nowMs()
 
     const parseStart = nowMs()
-    const rawParsed = JSON.parse(response?.toString() || '{}') as Record<string, unknown>
+    const rawParsed = decodeReply(requestType, response)
     timings.responseJsonParseMs = nowMs() - parseStart
 
     const responseMeta = extractProfilingMeta(rawParsed)
     const cleanPayload = stripProfilingMeta(rawParsed)
 
     const zodValidateStart = nowMs()
-    const resPayload = responseSchema.parse(cleanPayload)
+    const resPayload = validateReply(requestType, cleanPayload)
     timings.responseZodValidationMs = nowMs() - zodValidateStart
 
     timings.requestEnd = nowMs()
