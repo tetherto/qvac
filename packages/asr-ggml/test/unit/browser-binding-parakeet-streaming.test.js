@@ -485,13 +485,15 @@ test('session options reach the engine as the Bare binding reads them', async (t
     chunkMs: 560,
     energyVadThresholdDb: -Infinity,
     diarizationThreshold: NaN,
-    historyMs: undefined
+    historyMs: undefined,
+    language: 'a\ud800'
   })
   const options = engines[0].session.options
   t.is(options.chunkMs, 560)
   t.alike(options.energyVadThresholdDb, { $number: '-Infinity' })
   t.alike(options.diarizationThreshold, { $number: 'NaN' })
   t.alike(options.historyMs, { $undefined: true })
+  t.is(options.language, 'a\ufffd', 'a lone surrogate becomes U+FFFD')
   t.is(options.jobId, handle.job.id)
   binding.endStreaming(handle)
   await handle.job?.done

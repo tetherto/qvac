@@ -152,7 +152,7 @@ WhisperModel& whisperModel(int handle) {
   if (model.whisper == nullptr) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "Not supported by the parakeet engine");
+        "Not supported by this engine");
   }
   return *model.whisper;
 }
@@ -162,7 +162,7 @@ pk::ParakeetModel& parakeetModel(int handle) {
   if (model.parakeet == nullptr) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "Not supported by the whisper engine");
+        "Not supported by this engine");
   }
   return *model.parakeet;
 }
@@ -409,7 +409,8 @@ pk::ParakeetConfig parseParakeetConfig(const json& params) {
 }
 
 // Mirrors JSAdapter::buildMossTranscribeConfig. The build is single-threaded,
-// so maxThreads is always 1.
+// so a valid maxThreads becomes 1; a negative one is left for the model to
+// reject, as natively.
 moss::MossTranscribeConfig parseMossConfig(const json& params) {
   moss::MossTranscribeConfig config;
   readString(params, "modelPath", config.modelPath);
@@ -417,7 +418,8 @@ moss::MossTranscribeConfig parseMossConfig(const json& params) {
   readBool(params, "useGPU", config.useGPU);
   readString(params, "backend", config.backend);
   readString(params, "backendsDir", config.backendsDir);
-  config.maxThreads = 1;
+  if (config.maxThreads >= 0)
+    config.maxThreads = 1;
   return config;
 }
 
@@ -1395,7 +1397,9 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
       moss::MossTranscribeConfig config;
       config.modelPath = request.at("modelPath").get<std::string>();
       config.maxThreads = static_cast<int>(request.value("threads", 0.0));
-      config.useGPU = request.value("gpuLayers", 0.0) > 0;
+      // As for Whisper: no device memory to project against, so the
+      // projection reads the model on the CPU device.
+      config.useGPU = false;
       config.backend = request.value("backend", config.backend);
       config.backendsDir = request.value("backendsDir", config.backendsDir);
       const moss::MossTranscribeRequest call =

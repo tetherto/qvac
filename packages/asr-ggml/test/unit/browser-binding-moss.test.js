@@ -423,3 +423,94 @@ test('MOSS assessFit validates as parseMossTranscribeFit does', async (t) => {
   t.alike(sent.call, { hotwords: ['Lucía'], maxNewTokens: 8 })
   t.is(sent.marginBytes, 256 * 1024 * 1024, 'the native default margin')
 })
+
+test('MOSS strings reach the engine as the Bare binding converts them', async (t) => {
+  const engines = fakeEngines()
+  mountModel()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'moss-transcribe', modelPath: MODEL_PATH, backend: 'a\ud800' },
+    () => {}
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  const config = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_create')[1])
+  t.is(config.backend, 'a�', 'a lone surrogate becomes U+FFFD')
+  t.ok(
+    binding.runJob(handle, {
+      type: 'audio',
+      input: speech(16),
+      prompt: 'b\udc00',
+      hotwords: ['c\ud800d']
+    })
+  )
+  await handle.job.done
+  t.alike(engine.requests.at(-1), { prompt: 'b�', hotwords: ['c�d'] })
+  await binding.assessFit({
+    engine: 'moss-transcribe',
+    modelPath: MODEL_PATH,
+    audioSeconds: 30,
+    hotwords: ['e\ud800']
+  })
+  const fit = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_fit')[1])
+  t.alike(fit.call.hotwords, ['e�'])
+  await binding.destroyInstance(handle)
+})
+
+test('MOSS assessFit checks every field it reads and forwards the backend', async (t) => {
+  const engines = fakeEngines()
+  mountModel()
+  const fit = (fields) =>
+    binding.assessFit({
+      engine: 'moss-transcribe',
+      modelPath: MODEL_PATH,
+      audioSeconds: 30,
+      ...fields
+    })
+  await t.exception(
+    () => fit({ backendsDir: 5 }),
+    /Expected property backendsDir to be of type string/
+  )
+  await t.exception(() => fit({ threads: 2 ** 31 }), /assessFit: invalid threads/)
+  await t.execution(fit({ threads: 2 ** 31 - 1, backend: 'webgpu' }), 'the largest native int')
+  const sent = JSON.parse(
+    engines.flatMap((engine) => engine.calls).find(([name]) => name === 'qvac_web_fit')[1]
+  )
+  t.is(sent.threads, 2 ** 31 - 1, 'the largest native int is accepted')
+  t.is(sent.backend, 'webgpu', 'the backend is forwarded')
+})
+
+test('a MOSS model path that is not a string is rejected as natively', async (t) => {
+  t.exception.all(
+    () => binding.createInstance({}, { engineType: 'moss-transcribe', modelPath: 5 }, () => {}),
+    /Expected property modelPath to be of type string/
+  )
+})
+
+test('progress the engine reports after a cancel is not delivered', async (t) => {
+  let resume
+  fakeEngines(async (options, [native, jobId]) => {
+    await new Promise((resolve) => {
+      resume = resolve
+    })
+    options.qvacEmit(native, jobId, PROGRESS_EVENT, progress(1))
+    const error = { error: 'transcription cancelled', code: '[ Parakeet :: InferenceFailed ]' }
+    options.qvacEmit(native, jobId, 'Error', JSON.stringify(error))
+    return -1
+  })
+  mountModel()
+  const events = []
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'moss-transcribe', modelPath: MODEL_PATH },
+    (_owner, event) => events.push(event)
+  )
+  await binding.activate(handle)
+  t.ok(binding.runJob(handle, { type: 'audio', input: speech(16), emitProgress: true }))
+  await wait(5)
+  const cancelling = binding.cancel(handle)
+  resume()
+  await cancelling
+  t.alike(events, ['Error'], 'only the terminal event')
+  await binding.destroyInstance(handle)
+})

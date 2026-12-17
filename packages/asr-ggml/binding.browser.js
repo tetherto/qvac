@@ -251,13 +251,19 @@ function checkParams(params, engine) {
   }
 }
 
+// Strings reach the engine as the Bare binding converts them to UTF-8: a lone
+// surrogate becomes U+FFFD. The engine's JSON parser would reject it.
+function wellFormed(value) {
+  return typeof value === 'string' ? value.toWellFormed() : value
+}
+
 // JSON for the engine, keeping what JSON would lose as markers: `undefined`,
 // which the Bare binding rejects, and non-finite numbers, which it reads.
 function markedJson(value) {
   return JSON.stringify(value, (key, item) => {
     if (item === undefined && key !== '') return { $undefined: true }
     if (typeof item === 'number' && !Number.isFinite(item)) return { $number: String(item) }
-    return item
+    return wellFormed(item)
   })
 }
 
@@ -279,7 +285,7 @@ function encodeConfig(params, files, engine) {
   const config = { ...params, contextParams: { ...params.contextParams, model: files.model } }
   if (files.vad) config.whisperConfig = { ...params.whisperConfig, vad_model_path: files.vad }
   return JSON.stringify(config, (key, value) =>
-    value === undefined && key !== '' ? { $undefined: true } : value
+    value === undefined && key !== '' ? { $undefined: true } : wellFormed(value)
   )
 }
 
@@ -527,7 +533,7 @@ function jobRun(handle, data) {
     if (!(data.input instanceof Float32Array)) {
       throw new TypeError('Audio input must be a Float32Array')
     }
-    const request = JSON.stringify(mossRequest(data))
+    const request = markedJson(mossRequest(data))
     const samples = data.input.slice()
     return {
       name: 'qvac_web_run_moss',
@@ -782,15 +788,9 @@ function assessFit(request) {
         if (fit.vadModelPath !== undefined) {
           fit.vadModelPath = await mount(fit.vadModelPath, 'vad-model-unreadable')
         }
-        const status = await module.ccall(
-          'qvac_web_fit',
-          'number',
-          ['string'],
-          [JSON.stringify(fit)],
-          {
-            async: true
-          }
-        )
+        const status = await module.ccall('qvac_web_fit', 'number', ['string'], [markedJson(fit)], {
+          async: true
+        })
         if (engine.failure) throw engine.failure
         check(module, status)
         const { sized, reason } = JSON.parse(module.ccall('qvac_web_result', 'string'))
@@ -951,7 +951,10 @@ function startStreaming(handle, config) {
         handle,
         'qvac_web_stream_start',
         ['number', 'string'],
-        [handle.native, JSON.stringify(streamingConfig(config, mountedVad))]
+        [
+          handle.native,
+          JSON.stringify(streamingConfig(config, mountedVad), (_key, value) => wellFormed(value))
+        ]
       )
       job.started = true
     } finally {
@@ -1012,11 +1015,7 @@ const PARAKEET_QUEUED_SAMPLES = 30 * SAMPLE_RATE
 // binding does (applyStreamingOverrides). JSON loses `undefined` and
 // non-finite numbers, so both are kept as markers.
 function parakeetStreamOptions(config, jobId) {
-  return JSON.stringify({ ...config, jobId }, (key, value) => {
-    if (value === undefined && key !== '') return { $undefined: true }
-    if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) }
-    return value
-  })
+  return markedJson({ ...config, jobId })
 }
 
 // Opens a Parakeet session. The engine starts it on the engine queue; the

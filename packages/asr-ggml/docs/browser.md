@@ -223,9 +223,9 @@ speaker-attributed run), so `cancel()` can take as long as the decode itself;
 natively the engine stops between the windows of a long recording. On the
 CPU the worker does not handle messages until the decode returns.
 
-A Parakeet configuration the engine rejects fails `load()` with
-`FAILED_TO_ACTIVATE`; natively the same configuration fails creating the
-instance, also inside `load()`.
+A Parakeet or MOSS-Transcribe configuration the engine rejects fails
+`load()` with `FAILED_TO_ACTIVATE`; natively the same configuration fails
+creating the instance, also inside `load()`.
 
 | Outside the current binding scope         | Behaviour                                   |
 | ----------------------------------------- | ------------------------------------------- |
