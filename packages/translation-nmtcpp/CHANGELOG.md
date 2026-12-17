@@ -5,6 +5,65 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-17
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)): dense Qwen3.5 GGUFs
+  with merged `attn_qkv_gate` weights no longer abort on the ragged ubatch
+  path; two equal-sized images in one Qwen-VL encoder batch no longer assert;
+  fit measurements match the allocated context and cover Qwen-VL's real
+  encode; the Adreno OpenCL Q8_0 mat-vec kernel honours view offsets and `SUM`
+  runs as `SUM_ROWS`; the CPU backend accepts grouped FP16 outer products;
+  mtmd gains Qwen3-TTS; `LLAMA_MMAP_NORMAL=1` on Android maps models without
+  startup prefetch; and the `gemma4` and `qwen3-coder` chat parsers report
+  their tool markers. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.40.0` with it.
+- `@qvac/fabric` 0.40 adds fields to `common_chat_params`,
+  `common_chat_parser_params`, `common_chat_session_params`, `common_params`
+  and `mtmd_context_params`, and adds ggml tensor flags, so native code built
+  against its headers needs the 0.40 runtime. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. The RPC protocol is unchanged.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.40.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.33.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
+
+### Fixed
+
+- IndicTrans2 top-k sampling no longer overflows its workspace on
+  English-to-Indic models, whose target vocabulary is larger than the source
+  one. The workspace is sized from the target vocabulary
+  ([#5807](https://github.com/tetherto/qvac/pull/5807)).
+
 ## [0.32.0] - 2026-12-08
 
 ### Changed

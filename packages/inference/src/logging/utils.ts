@@ -76,9 +76,25 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
     return summary
   }
 
+  if (request.type === 'estimateObjectPose') {
+    summary['category'] = request.category
+    if (request.image !== undefined) summary['image'] = `[${request.image.length} base64 chars]`
+    if (request.rgb !== undefined) summary['rgb'] = `[${request.rgb.length} base64 chars]`
+    summary['points'] = `[${request.points.length} base64 chars]`
+    summary['pixels'] = `[${request.pixels.length} base64 chars]`
+    return summary
+  }
+
   if (request.type === 'estimateDisparity') {
     summary['left'] = `[${request.left.length} base64 chars]`
     summary['right'] = `[${request.right.length} base64 chars]`
+    if (request.width !== undefined) summary['width'] = request.width
+    if (request.height !== undefined) summary['height'] = request.height
+    return summary
+  }
+
+  if (request.type === 'segmentImage') {
+    summary['image'] = `[${request.image.length} base64 chars]`
     if (request.width !== undefined) summary['width'] = request.width
     if (request.height !== undefined) summary['height'] = request.height
     return summary

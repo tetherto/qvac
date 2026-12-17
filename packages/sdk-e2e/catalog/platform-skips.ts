@@ -19,6 +19,21 @@ type Rule = {
 
 const RULES: Rule[] = [
   {
+    match: /^instance-segmentation-/,
+    skip: {
+      reason: 'The JS executor checks the typed boxes and packed masks returned by segmentImage.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'kotlin-android', 'swift-macos', 'swift-ios']
+    },
+    client: true
+  },
+  {
+    match: ['instance-segmentation-default-backend'],
+    skip: {
+      reason: 'The desktop GPU runners check automatic selection with a second RTMDet load.',
+      platforms: ['mobile', 'electron', 'snap']
+    }
+  },
+  {
     match: /^image-embedding-/,
     skip: {
       reason:
@@ -178,6 +193,15 @@ const RULES: Rule[] = [
       reason: 'The forced tool call reasons past the Device Farm test timeout',
       platforms: ['mobile']
     }
+  },
+  {
+    match: /^checksum-/,
+    skip: {
+      reason:
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
   },
   {
     match: ['kv-cache-shared-prefix-default-isolated', 'kv-cache-shared-prefix-opt-in'],

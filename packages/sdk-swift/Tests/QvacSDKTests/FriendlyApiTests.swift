@@ -16,6 +16,7 @@ import os
                 "type": .string("loadModel"),
                 "modelSrc": .string(Models.QWEN3_600M_INST_Q4.src),
                 "modelName": .string("QWEN3_600M_INST_Q4"),
+                "sha256Checksum": .string(Models.QWEN3_600M_INST_Q4.sha256Checksum),
                 "modelType": .string("llamacpp-completion"),
             ]])
     }
@@ -72,6 +73,20 @@ import os
             ("The header is <|message_model|>.", "The header is <|message_model|>."),
         ]
         for (raw, expected) in cases { #expect(cacheableContent(raw) == expected) }
+    }
+
+    @Test func readsReasoningFromRawText() {
+        #expect(assistantReasoning("<think>\nplan\n</think>\n\nParis.") == "plan")
+        #expect(assistantReasoning("<think>a</think>\n<THINK> b </THINK>y") == "a\n\nb")
+        #expect(assistantReasoning("<think>a</think>Wrap it in <think>b</think>.") == "a")
+        #expect(assistantReasoning("<think>cut off") == "cut off")
+        #expect(assistantReasoning("<think>cut off", closedOnly: true) == "")
+        #expect(assistantReasoning("Paris.") == "")
+        #expect(assistantReasoning(
+            "<|message_model|><|content_thinking|>Recall.<|end_message|><|message_model|><|content_text|>Paris<|end_message|>")
+            == "Recall.")
+        #expect(QvacMessage.assistant("Paris.", reasoning: "plan").wire.reasoning == "plan")
+        #expect(QvacMessage.assistant("Paris.").wire.reasoning == nil)
     }
 
     @Test func sendsAPromptAsTheOnlyUserTurn() async throws {

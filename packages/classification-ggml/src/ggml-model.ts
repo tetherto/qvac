@@ -7,8 +7,10 @@ import {
   ClassificationInterface,
   mapAddonEvent,
   type ClassificationBinding,
+  type Ground3DJob,
   type ImageEmbeddingJob,
   type PoseJob,
+  type SegmentationJob,
   type StereoDepthJob,
 } from "./addon";
 import type { ImageClassifierLogger } from "./index";
@@ -41,7 +43,11 @@ export interface GgmlRuntimeStats {
   compute_bytes?: number;
 }
 
-const STAT_KEYS = ["total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes"] as const;
+// The last four are WorldGround3D's; other models do not report them.
+const STAT_KEYS = [
+  "total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes",
+  "prompt_tokens", "head_weight_bytes", "image_reused", "kept_image_bytes",
+] as const;
 /** Upper bound for the `threads` option. */
 const MAX_THREADS = 1024;
 
@@ -55,15 +61,22 @@ export abstract class GgmlModel {
   private addon: ClassificationInterface | null = null;
   private readonly job = createJobHandler({ cancel: () => this.addon?.cancel() });
   private readonly exclusive = exclusiveRunQueue();
+  /** Settles once every cancel() issued so far has reached the native model. */
+  private cancelling: Promise<void> | null = null;
   private destroyed = false;
-  private stats: GgmlRuntimeStats = {};
+  private stats: Partial<Record<(typeof STAT_KEYS)[number], number>> = {};
   private readonly options: GgmlModelOptions;
 
-  /** `name` starts every error message; `modelType` selects the native model. */
+  /**
+   * `name` starts every error message; `modelType` selects the native model;
+   * `companionPaths` names the other GGUFs of a multi-file model, each passed
+   * to the addon under its key.
+   */
   protected constructor(
     private readonly name: string,
-    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose",
+    private readonly modelType: "megaloc" | "bridgedepth" | "cleanpose" | "rtmdet-ins" | "worldground3d",
     options: GgmlModelOptions,
+    private readonly companionPaths: Readonly<Record<string, string>> = {},
   ) {
     if (!options || typeof options.modelPath !== "string" || !options.modelPath) {
       throw new TypeError(`${name} modelPath is required`);
@@ -80,7 +93,7 @@ export abstract class GgmlModel {
     return { configLoaded: this.addon !== null, destroyed: this.destroyed };
   }
 
-  getRuntimeStats() {
+  getRuntimeStats(): GgmlRuntimeStats {
     return { ...this.stats };
   }
 
@@ -88,8 +101,10 @@ export abstract class GgmlModel {
     return this.exclusive(async () => {
       if (this.destroyed) throw new Error(`${this.name} has been destroyed`);
       if (this.addon) return;
-      if (!fs.existsSync(this.options.modelPath)) {
-        throw new Error(`${this.name} GGUF weights not found at: ${this.options.modelPath}`);
+      for (const path of [this.options.modelPath, ...Object.values(this.companionPaths)]) {
+        if (!fs.existsSync(path)) {
+          throw new Error(`${this.name} GGUF weights not found at: ${path}`);
+        }
       }
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- native binding is loaded lazily.
       const binding = require("./binding") as ClassificationBinding;
@@ -97,7 +112,7 @@ export abstract class GgmlModel {
       try {
         addon = new ClassificationInterface(
           binding,
-          { path: this.options.modelPath, modelType: this.modelType, config: {
+          { path: this.options.modelPath, modelType: this.modelType, ...this.companionPaths, config: {
             backend: this.options.backend,
             threads: this.options.threads,
             backendsDir: this.options.backendsDir,
@@ -121,13 +136,18 @@ export abstract class GgmlModel {
    * for an output of the wrong shape, which rejects with `invalidMessage`.
    */
   protected runJob<T>(
-    input: ImageEmbeddingJob | StereoDepthJob | PoseJob,
+    input: ImageEmbeddingJob | StereoDepthJob | PoseJob | SegmentationJob | Ground3DJob,
     jobName: string,
     extract: (collected: unknown) => T | null,
     invalidMessage: string,
   ): Promise<T> {
     return this.exclusive(async () => {
       if (!this.addon) throw new Error(`${this.name} is not loaded. Call load() first.`);
+      // The native cancel targets the job slot, not a job: one still in
+      // flight when this job is admitted would cancel it instead.
+      while (this.cancelling) {
+        await this.cancelling;
+      }
       this.stats = {};
       const response = this.job.start();
       const pending = response.await();
@@ -141,6 +161,28 @@ export abstract class GgmlModel {
       if (result === null) throw new Error(invalidMessage);
       return result;
     });
+  }
+
+  /**
+   * Asks the native model to stop the job it is running; the job's promise
+   * then rejects. Runs outside the job queue, so it is not held up by the
+   * job it cancels; the next queued job starts only after the cancel has
+   * reached the native model. A no-op when nothing is loaded or running.
+   */
+  protected cancelNative(): Promise<void> {
+    if (!this.addon) {
+      return Promise.resolve();
+    }
+    const cancel = this.addon.cancel();
+    const settled = cancel.then(() => undefined, () => undefined);
+    const all = this.cancelling ? Promise.all([this.cancelling, settled]).then(() => undefined) : settled;
+    this.cancelling = all;
+    void all.then(() => {
+      if (this.cancelling === all) {
+        this.cancelling = null;
+      }
+    });
+    return cancel;
   }
 
   private onEvent(event: unknown, data: unknown, error: unknown) {
@@ -184,7 +226,7 @@ export abstract class GgmlModel {
 }
 
 /** Copies the raw RGB dimensions onto a job; JPEG/PNG input passes none. */
-export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob>(input: J, options?: RawRgbOptions): J {
+export function withRawRgb<J extends ImageEmbeddingJob | StereoDepthJob | SegmentationJob | Ground3DJob>(input: J, options?: RawRgbOptions): J {
   if (options) {
     if (options.width !== undefined) input.width = options.width;
     if (options.height !== undefined) input.height = options.height;

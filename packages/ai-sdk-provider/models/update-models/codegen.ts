@@ -1,5 +1,5 @@
 import { isCoremlBundleComponent } from './companions.ts'
-import { getEndpointCategoryFromAddon, type EndpointCategory } from './schemas.ts'
+import { getEndpointCategory, type EndpointCategory } from './schemas.ts'
 import { addDistinguishingTags, addFilenameTokens, baseExportName } from './naming.ts'
 import type { ProcessedModel } from './types.ts'
 
@@ -155,10 +155,10 @@ function assertDistinctNames(
 export function generateModelsFileContent(models: ProcessedModel[]): string {
   const named = new Map(nameCatalogModels(models).map((m, i) => [models[i]!, m.name]))
 
-  // Derive endpointCategory for every model. Models whose addon has no
-  // OpenAI-shaped endpoint (currently `vad` and `other`) are excluded from
-  // the generated file so consumers can't accidentally pass them to a chat
-  // / embedding / transcription / etc. factory. They still exist in the
+  // Derive endpointCategory for every model. Models whose engine has no
+  // OpenAI-shaped endpoint in this provider (vad, bci, rerank, …) are excluded
+  // from the generated file so consumers can't accidentally pass them to a
+  // chat / embedding / transcription / etc. factory. They still exist in the
   // P2P registry and remain reachable via the SDK directly.
   const withCategory: (ProcessedModel & { name: string; endpointCategory: EndpointCategory })[] = []
   const dropped: { name: string; addon: string }[] = []
@@ -169,7 +169,7 @@ export function generateModelsFileContent(models: ProcessedModel[]): string {
       skippedBundleComponents += 1
       continue
     }
-    const endpointCategory = getEndpointCategoryFromAddon(m.addon)
+    const endpointCategory = getEndpointCategory(m.engine)
     if (endpointCategory === null) {
       dropped.push({ name, addon: m.addon })
       continue

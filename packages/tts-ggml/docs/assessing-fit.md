@@ -54,7 +54,7 @@ Everything else comes from the load config: `nGpuLayers` and `useGPU` carry the 
 
 The LavaSR enhancer and denoiser have no fitter, and the request takes no LavaSR paths. The estimate for a load with LavaSR stages leaves those stages out.
 
-A model the engine cannot read, a workload it cannot project, a voice with no fitter, or a broken request rejects with an `InvalidArgument` error, and a host with no native binding rejects as well. MOSS-TTS, MOSS-TTSD and MOSS-SoundEffect are supported. MOSS-Speech has no fitter.
+A model the engine cannot read, a workload it cannot project, a voice with no fitter, or a broken request rejects with an `InvalidArgument` error, and a host with no native binding rejects as well. MOSS-TTS, MOSS-TTSD and MOSS-SoundEffect are supported. MOSS-Speech and Qwen3-TTS have no fitter.
 
 Engine-specific requests are covered in [MOSS](moss.md#assessing-fit),
 [MOSS-SoundEffect](moss-soundeffect.md#assessing-fit) and

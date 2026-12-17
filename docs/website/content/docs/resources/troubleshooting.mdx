@@ -9,7 +9,7 @@ tocMaxDepth: 2
 
 ### Situation
 
-You ran a `qvac` command (e.g., `qvac doctor`) and the shell responded with:
+You ran a CLI command (e.g., `qvac sdk doctor`) and the shell responded with:
 
 ```
 zsh: command not found: qvac
@@ -19,7 +19,7 @@ zsh: command not found: qvac
 
 ### Cause
 
-The `qvac` binary is shipped by the `@qvac/cli` npm package. It is only added to your shell `PATH` when `@qvac/cli` is installed globally. Without a global install, the binary is not discoverable by name from your shell.
+The `qvac` command is shipped by the `@qvac/cli` npm package. It is only added to your shell `PATH` when `@qvac/cli` is installed globally. Without a global install, the command is not discoverable by name from your shell. The same holds for `qvac-sdk`, which the `@qvac/sdk-tools` package ships.
 
 ### Solution
 
@@ -32,15 +32,19 @@ npm install -g @qvac/cli
 Then re-run your command. For example:
 
 ```bash
-qvac doctor
+qvac sdk doctor
 ```
 
 <Callout type="success">
-**Tip:** If you cannot install the CLI globally, you can run it with `npx` instead:
+**Tip:** If you cannot install the CLI globally, run the tools with `npx` instead:
 
 ```bash
-npx --package "@qvac/cli" qvac doctor
+npx @qvac/sdk-tools doctor
 ```
+</Callout>
+
+<Callout type="info">
+`@qvac/cli` 0.23 and earlier ran the SDK tools at the top level, as `qvac doctor`. Later releases no longer do: run `qvac sdk <command>`.
 </Callout>
 
 See [CLI → Usage](/cli#usage) for the full setup, including installing `@qvac/sdk` in your project.
@@ -102,7 +106,7 @@ Omit `sudo` as root. If you must keep an older runtime, installing `libibverbs1`
 
 ### Situation
 
-You ran `qvac bundle sdk`, started your app, and then the worklet crashed with:
+You ran `qvac sdk bundle`, started your app, and then the worklet crashed with:
 
 <WrapCode>
 
@@ -113,20 +117,21 @@ SyntaxError: The requested module '@qvac/sdk/tts-ggml/plugin' does not provide a
 
 ### Cause
 
-This usually means there is version skew between `@qvac/cli` and `@qvac/sdk`.
+This usually means there is version skew between the CLI (`@qvac/cli` and the `@qvac/sdk-tools` it runs) and `@qvac/sdk`.
 
-An older CLI version may generate a bundle using outdated built-in plugin metadata, while a newer SDK version exports the renamed plugin only through its current named export shape. Starting with `@qvac/cli` 0.6.0, `qvac bundle sdk` delegates to `@qvac/sdk/commands`, which keeps the bundling logic aligned with the SDK.
+An older CLI version may generate a bundle using outdated built-in plugin metadata, while a newer SDK version exports the renamed plugin only through its current named export shape. Starting with `@qvac/cli` 0.6.0, the bundler delegates to `@qvac/sdk/commands`, which keeps the bundling logic aligned with the SDK.
 
 ### Solution
 
-Upgrade `@qvac/cli`, then rebuild the SDK bundle:
+Upgrade the CLI, then rebuild the SDK bundle:
 
 ```bash
 npm install -g @qvac/cli@latest
-qvac bundle sdk
+qvac sdk bundle
 ```
 
-If you do not install the CLI globally, run the latest version with `npx` instead.
+If you do not install the CLI globally, run the latest version with `npx @qvac/sdk-tools bundle` instead.
+
 ## SDK fails to load on GCC-10-era embedded Linux
 
 ### Situation

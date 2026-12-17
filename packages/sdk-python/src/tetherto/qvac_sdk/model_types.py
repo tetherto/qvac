@@ -123,6 +123,19 @@ def model_src_to_wire(model_src: Any) -> Any:
     return model_src
 
 
+def model_src_checksum(model_src: Any) -> str | None:
+    """A descriptor's SHA-256, which the wire carries beside `modelSrc` so the
+    worker checks the resolved file against it. An empty value counts as none."""
+    descriptor = _descriptor_fields(model_src)
+    if descriptor is None:
+        return None
+    for key in ("sha256Checksum", "sha256_checksum"):
+        value = descriptor.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def model_src_to_fit_wire(model_src: Any) -> Any:
     """The `assessModelFit` wire takes the whole descriptor, so a ModelConstant
     becomes its field dict and a dict or string passes through."""

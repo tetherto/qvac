@@ -15,6 +15,7 @@ const moss_1 = require("./engines/moss");
 const mossSoundEffect_1 = require("./engines/mossSoundEffect");
 const mossSpeech_1 = require("./engines/mossSpeech");
 const parler_1 = require("./engines/parler");
+const qwen3tts_1 = require("./engines/qwen3tts");
 const options_1 = require("./options");
 const streamingSupport_1 = require("./streamingSupport");
 function validateEngineOptions(setup) {
@@ -30,6 +31,7 @@ function validateEngineOptions(setup) {
     (0, moss_1.assertMossOptions)(setup);
     (0, mossSoundEffect_1.assertMossSoundEffectOptions)(setup);
     (0, mossSpeech_1.assertMossSpeechOptions)(setup);
+    (0, qwen3tts_1.assertQwen3TtsOptions)(setup);
     (0, conditioning_1.assertConditioningConsistency)(setup, "constructor");
     (0, streamingSupport_1.assertDenoiserBatchOnly)(setup);
 }
@@ -50,7 +52,8 @@ function assertSamplerOptionSupport(setup) {
     });
     if (sampling.length === 0)
         return;
-    throw new Error(`tts-ggml: ${sampling.join(", ")} are parler/audio8-only options ` +
+    throw new Error(`tts-ggml: ${sampling.join(", ")} are ${engineIds_1.SAMPLING_ENGINES.join("/")}-only ` +
+        "options " +
         `(engine is ${setup.engineType})`);
 }
 /**
@@ -66,11 +69,14 @@ function assertEngineScopedOptions(setup) {
                 nPredict: setup.settings.nPredict,
                 maxSentenceChars: setup.settings.maxSentenceChars,
                 crossfadeMs: setup.settings.crossfadeMs,
-                repeatPenalty: setup.settings.repeatPenalty,
                 exaggeration: setup.settings.exaggeration,
                 cfgWeight: setup.settings.cfgWeight,
                 minP: setup.settings.minP,
             },
+        ],
+        [
+            [engineIds_1.ENGINE_CHATTERBOX, engineIds_1.ENGINE_QWEN3_TTS],
+            { repeatPenalty: setup.settings.repeatPenalty },
         ],
         [
             [engineIds_1.ENGINE_CHATTERBOX, engineIds_1.ENGINE_COSYVOICE3],

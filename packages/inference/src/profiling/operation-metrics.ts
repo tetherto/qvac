@@ -9,7 +9,7 @@ import {
   type TranslationStats,
   type TranscribeStats,
   type EmbedStats,
-  type StereoDepthStats,
+  type ObjectPoseStats,
   type TtsStats,
   type DiffusionStats,
   type VideoStats,
@@ -326,8 +326,23 @@ for (const op of ['embed', 'embedBatch']) {
   })
 }
 
-registerOperationMetrics<{ modelId?: string }, { stats?: StereoDepthStats }>({
-  op: 'estimateDisparity',
+for (const op of ['estimateDisparity', 'segmentImage'] as const) {
+  registerOperationMetrics<{ modelId?: string }, { stats?: { totalTime?: number } }>({
+    op,
+    kind: 'handler',
+    getTags: (req) => (req.modelId ? { modelId: req.modelId } : {}),
+    fromResult: (res) => {
+      const gauges: Record<string, number> = {}
+      const modelExecMs = readModelExecutionMs(res)
+      if (modelExecMs !== undefined) gauges['modelExecutionTime'] = modelExecMs
+      if (res.stats?.totalTime !== undefined) gauges['totalTime'] = res.stats.totalTime
+      return Object.keys(gauges).length > 0 ? gauges : undefined
+    }
+  })
+}
+
+registerOperationMetrics<{ modelId?: string }, { stats?: ObjectPoseStats }>({
+  op: 'estimateObjectPose',
   kind: 'handler',
   getTags: (req) => (req.modelId ? { modelId: req.modelId } : {}),
   fromResult: (res) => {

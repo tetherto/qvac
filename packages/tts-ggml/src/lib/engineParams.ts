@@ -6,6 +6,7 @@ import {
   ENGINE_MOSS_SFX,
   ENGINE_MOSS_SPEECH,
   ENGINE_PARLER,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
 } from "./engineIds";
 import type { EngineSetup } from "./engineSetup";
@@ -16,6 +17,7 @@ import { buildMossParams } from "./engines/moss";
 import { buildMossSoundEffectParams } from "./engines/mossSoundEffect";
 import { buildMossSpeechParams } from "./engines/mossSpeech";
 import { buildParlerParams } from "./engines/parler";
+import { buildQwen3TtsParams } from "./engines/qwen3tts";
 import { buildSupertonicParams } from "./engines/supertonic";
 import { assignFabricOptions } from "./fabricOptions";
 
@@ -49,6 +51,8 @@ function buildEngineParams(setup: EngineSetup): TTSConfigurationParams {
       return buildMossSoundEffectParams(setup);
     case ENGINE_MOSS_SPEECH:
       return buildMossSpeechParams(setup);
+    case ENGINE_QWEN3_TTS:
+      return buildQwen3TtsParams(setup);
     default:
       return buildChatterboxParams(setup);
   }

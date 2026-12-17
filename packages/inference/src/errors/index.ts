@@ -720,8 +720,35 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
-  constructor(fileName: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_VALIDATION_FAILED, [fileName], cause))
+  readonly expected: string | undefined
+
+  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
+        mismatch ? [source, mismatch.expected, mismatch.actual] : [source],
+        cause
+      )
+    )
+    this.expected = mismatch?.expected
+  }
+}
+
+export class ChecksumInvalidError extends QvacErrorBase {
+  constructor(source: string, value: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_INVALID, [source, value], cause))
+  }
+}
+
+export class ChecksumConflictError extends QvacErrorBase {
+  constructor(source: string, given: string, catalog: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_CONFLICT, [source, given, catalog], cause))
+  }
+}
+
+export class ChecksumUnsupportedSourceError extends QvacErrorBase {
+  constructor(source: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE, [source], cause))
   }
 }
 
@@ -1091,6 +1118,28 @@ export class SessionNotOpenError extends QvacErrorBase {
 
   toErrorResponseFields(): Record<string, unknown> {
     return { sessionId: this.sessionId }
+  }
+}
+
+export type SessionEndReason = 'closed' | 'shutdown' | 'crashed' | 'disconnected'
+
+/**
+ * A call on a session handle after the session ended: it was closed
+ * (`closed`), the runtime shut down (`shutdown`), the worker running it
+ * crashed (`crashed`), or the connection to a runtime in another process
+ * ended (`disconnected`). Raised locally, before any request is sent.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  // A subclass sets its own code; `@qvac/sdk` keeps the code it shipped with.
+  protected static readonly errorCode: number = ERROR_CODES.SESSION_ENDED
+
+  readonly sessionId: string
+  readonly reason: SessionEndReason
+
+  constructor(sessionId: string, reason: SessionEndReason, cause?: unknown) {
+    super(createErrorOptions(new.target.errorCode, [sessionId, reason], cause))
+    this.sessionId = sessionId
+    this.reason = reason
   }
 }
 

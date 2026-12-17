@@ -38,6 +38,8 @@ namespace {
 constexpr float ADDON_DIARIZATION_THRESHOLD = 0.641F;
 constexpr int ADDON_DIARIZATION_MIN_SEGMENT_MS = 510;
 constexpr int SAMPLE_RATE_HZ = 16000;
+constexpr char DIARIZER_GGUF_ENV[] = "QVAC_TEST_DIARIZER_GGUF";
+constexpr char CLEAN_MODE_GGUF_ENV[] = "QVAC_TEST_CLEAN_MODE_GGUF";
 
 bool hasStat(
     const qvac_lib_inference_addon_cpp::RuntimeStats& stats,
@@ -69,11 +71,14 @@ void checkTurnSequence(const std::vector<StreamUpdate>& updates) {
   const Transcript* lastSegment = nullptr;
   int turns = 0;
   std::string text;
+  size_t nextId = 0;
   for (const auto& update : updates) {
     if (const auto* segment = std::get_if<Transcript>(&update)) {
       lastSegment = segment;
       text += segment->text;
       EXPECT_FALSE(segment->text.starts_with("[")) << segment->text;
+      EXPECT_EQ(segment->id, nextId) << segment->text;
+      ++nextId;
     } else {
       const auto& boundary = std::get<EndOfTurnEvent>(update);
       ASSERT_NE(lastSegment, nullptr);
@@ -134,6 +139,7 @@ TEST(ParakeetEngineOptions, DefaultsMatchSpeechCpp) {
   EXPECT_FLOAT_EQ(built.prewarm_audio_seconds, fabric.prewarm_audio_seconds);
   EXPECT_EQ(built.long_form_window_frames, fabric.long_form_window_frames);
   EXPECT_EQ(built.long_form_context_frames, fabric.long_form_context_frames);
+  EXPECT_EQ(built.clean_mode, fabric.clean_mode);
   EXPECT_EQ(built.backend, fabric.backend);
 }
 
@@ -434,8 +440,25 @@ TEST(ParakeetAttribution, AnAsrModelCannotBeUsedAsTheDiarizer) {
   EXPECT_FALSE(model.isLoaded());
 }
 
+TEST(ParakeetAttribution, CleanModeAsrLoadsWithItsDiarizer) {
+  const char* cleanModeAsr = std::getenv(CLEAN_MODE_GGUF_ENV);
+  const char* diarizer = std::getenv(DIARIZER_GGUF_ENV);
+  if (cleanModeAsr == nullptr || diarizer == nullptr) {
+    GTEST_SKIP() << "Set " << CLEAN_MODE_GGUF_ENV << " and "
+                 << DIARIZER_GGUF_ENV;
+  }
+  ParakeetConfig config;
+  config.modelPath = cleanModeAsr;
+  config.backend = "cpu";
+  config.cleanMode = true;
+  config.speakerAttribution = SpeakerAttributionConfig{diarizer};
+  ParakeetModel model(config);
+  EXPECT_NO_THROW(model.load());
+  EXPECT_TRUE(model.isLoaded());
+}
+
 TEST(ParakeetAttribution, RealPipelineMatchesNativeAttributedTranscription) {
-  const char* diarizer = std::getenv("QVAC_TEST_DIARIZER_GGUF");
+  const char* diarizer = std::getenv(DIARIZER_GGUF_ENV);
   const char* audioPath = std::getenv("QVAC_TEST_AUDIO_PCM");
   if (ggufTestPath().empty() || diarizer == nullptr || audioPath == nullptr) {
     GTEST_SKIP() << "Set QVAC_TEST_GGUF, QVAC_TEST_DIARIZER_GGUF and "
@@ -449,7 +472,7 @@ TEST(ParakeetAttribution, RealPipelineMatchesNativeAttributedTranscription) {
   pkt::Engine nativeAsr(
       ParakeetModel::buildEngineOptions(config, config.modelPath));
   pkt::Engine nativeDiarizer(
-      ParakeetModel::buildEngineOptions(config, diarizer));
+      ParakeetModel::buildAttributionEngineOptions(config, diarizer));
   const auto native = pkt::transcribe_samples_with_speakers(
       nativeDiarizer,
       nativeAsr,
@@ -553,6 +576,24 @@ TEST(ParakeetEngineOptions, ForwardPrewarmAndLongForm) {
   EXPECT_EQ(built.long_form_window_frames, 750);
   EXPECT_EQ(built.long_form_context_frames, -1);
   EXPECT_EQ(built.model_gguf_path, "model.gguf");
+}
+
+TEST(ParakeetEngineOptions, ForwardCleanMode) {
+  ParakeetConfig cfg;
+  EXPECT_FALSE(ParakeetModel::buildEngineOptions(cfg, "model.gguf").clean_mode);
+  cfg.cleanMode = true;
+  EXPECT_TRUE(ParakeetModel::buildEngineOptions(cfg, "model.gguf").clean_mode);
+}
+
+TEST(ParakeetEngineOptions, AttributionDiarizerNeverRunsCleanMode) {
+  ParakeetConfig cfg;
+  cfg.cleanMode = true;
+  cfg.prewarm = true;
+  const pkt::EngineOptions built =
+      ParakeetModel::buildAttributionEngineOptions(cfg, "diarizer.gguf");
+  EXPECT_FALSE(built.clean_mode);
+  EXPECT_TRUE(built.prewarm);
+  EXPECT_EQ(built.model_gguf_path, "diarizer.gguf");
 }
 
 // ── Streaming options ──────────────────────────────────────────────────────
@@ -704,6 +745,7 @@ TEST(ParakeetFabricConfig, EqualityCoversNewFields) {
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.prewarmAudioSeconds = 2.0F; }));
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.longFormWindowFrames = 1; }));
   EXPECT_TRUE(differs([](ParakeetConfig& c) { c.longFormContextFrames = 1; }));
+  EXPECT_TRUE(differs([](ParakeetConfig& c) { c.cleanMode = true; }));
   EXPECT_TRUE(
       differs([](ParakeetConfig& c) { c.diarizationThreshold = 0.5F; }));
   EXPECT_TRUE(
@@ -953,7 +995,7 @@ TEST(ParakeetDetailedOutput, PreservesFractionalStreamingTimesAndEmptyFinals) {
 
 TEST(ParakeetDetailedOutput, BatchTokensAndProbabilityOptInArePerRequest) {
   const auto modelPath = ggufTestPath();
-  const char* diarizer = std::getenv("QVAC_TEST_DIARIZER_GGUF");
+  const char* diarizer = std::getenv(DIARIZER_GGUF_ENV);
   if (modelPath.empty() || !diarizer)
     GTEST_SKIP();
   ParakeetConfig config(modelPath);

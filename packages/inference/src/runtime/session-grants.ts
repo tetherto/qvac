@@ -48,6 +48,8 @@ const GRANT_RULES = {
   textToSpeechStream: 'capability',
   ocrStream: 'capability',
   estimateDisparity: 'capability',
+  estimateObjectPose: 'capability',
+  segmentImage: 'capability',
   diffusionStream: 'capability',
   upscaleStream: 'capability',
   videoStream: 'capability',

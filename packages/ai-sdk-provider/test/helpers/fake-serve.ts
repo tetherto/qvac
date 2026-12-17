@@ -6,7 +6,7 @@ import { isProcessAlive, readAllRecords, removeRecord } from '../../src/managed/
 
 // A stand-in for `qvac serve --openai`: parses its managed launch options, then behaves
 // per FAKE_SERVE_BEHAVIOR. Lets the managed-mode tests drive every supervisor
-// path (healthy, timeout, crash, SIGKILL escalation) without @qvac/cli or real
+// path (healthy, timeout, crash, SIGKILL escalation) without @qvac/sdk-tools or real
 // models. Spawned verbatim through `serveBinPath`, so it relies on a POSIX
 // shebang + exec bit — callers must skip on Windows.
 const FAKE_SERVE = `#!/usr/bin/env node
@@ -21,6 +21,9 @@ const behavior = process.env.FAKE_SERVE_BEHAVIOR || 'healthy'
 
 if (process.env.FAKE_SERVE_ARGV_FILE) {
   require('node:fs').writeFileSync(process.env.FAKE_SERVE_ARGV_FILE, JSON.stringify(args))
+}
+if (process.env.FAKE_SERVE_APP_NAME_FILE) {
+  require('node:fs').writeFileSync(process.env.FAKE_SERVE_APP_NAME_FILE, process.env.QVAC_APP_NAME || '')
 }
 
 if (behavior === 'exit-immediately') { console.error('fake serve boom'); process.exit(3) }
@@ -112,6 +115,12 @@ const BEHAVIOR_KEY = 'FAKE_SERVE_BEHAVIOR'
 export function setBehavior(value: string | undefined): void {
   if (value === undefined) delete process.env[BEHAVIOR_KEY]
   else process.env[BEHAVIOR_KEY] = value
+}
+
+const APP_NAME_FILE_KEY = 'FAKE_SERVE_APP_NAME_FILE'
+export function setAppNameFile(path: string | undefined): void {
+  if (path === undefined) delete process.env[APP_NAME_FILE_KEY]
+  else process.env[APP_NAME_FILE_KEY] = path
 }
 
 const ARGV_FILE_KEY = 'FAKE_SERVE_ARGV_FILE'

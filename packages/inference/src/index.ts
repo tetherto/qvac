@@ -59,6 +59,8 @@ export {
   audioUnderstand,
   classify,
   estimateDisparity,
+  estimateObjectPose,
+  segmentImage,
   decide,
   rerank,
   video,
@@ -82,12 +84,19 @@ export {
   type SessionAccess,
   getSessionUsage,
   type SessionUsageReport,
+  openSession,
+  type OpenSessionOptions,
+  type InProcessSession,
+  type SessionCloseReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaPadState,
   VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE,
   type FinetuneHandle
 } from '@/api/index'
 

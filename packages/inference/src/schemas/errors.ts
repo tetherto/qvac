@@ -97,6 +97,9 @@ export const ERROR_CODES = {
   REGISTRY_DOWNLOAD_FAILED: 53015,
   INSECURE_MODEL_SOURCE: 53016,
   CHECKSUM_UNAVAILABLE: 53017,
+  CHECKSUM_INVALID: 53018,
+  CHECKSUM_CONFLICT: 53019,
+  CHECKSUM_UNSUPPORTED_SOURCE: 53020,
 
   // Cache operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -130,6 +133,7 @@ export const ERROR_CODES = {
   ENDPOINT_CONNECTION_LOST: 53630,
   ENDPOINT_CONNECT_FAILED: 53631,
   SESSION_LIMIT_EXCEEDED: 53632,
+  SESSION_ENDED: 53633,
 
   // System / runtime (53,500-53,699)
   FFMPEG_NOT_AVAILABLE: 53500,
@@ -492,7 +496,10 @@ const errorDefinitions: ErrorCodesMap = {
   },
   [ERROR_CODES.CHECKSUM_VALIDATION_FAILED]: {
     name: 'CHECKSUM_VALIDATION_FAILED',
-    message: (fileName: string) => `Checksum validation failed for ${fileName}`
+    message: (source: string, expected?: string, actual?: string) =>
+      expected === undefined
+        ? `Checksum validation failed for ${source}`
+        : `Checksum validation failed for ${source}: expected ${expected}, got ${actual}`
   },
   [ERROR_CODES.HTTP_ERROR]: {
     name: 'HTTP_ERROR',
@@ -536,6 +543,21 @@ const errorDefinitions: ErrorCodesMap = {
     message: (url: string) =>
       `Model download from ${url} could not be verified against a trusted checksum ` +
       `and requireHttpChecksum is enabled`
+  },
+  [ERROR_CODES.CHECKSUM_INVALID]: {
+    name: 'CHECKSUM_INVALID',
+    message: (source: string, value: string) =>
+      `sha256Checksum for ${source} must be 64 hex characters, got "${value}"`
+  },
+  [ERROR_CODES.CHECKSUM_CONFLICT]: {
+    name: 'CHECKSUM_CONFLICT',
+    message: (source: string, given: string, catalog: string) =>
+      `sha256Checksum for ${source} is ${given}, but the catalog lists ${catalog} for this model`
+  },
+  [ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE]: {
+    name: 'CHECKSUM_UNSUPPORTED_SOURCE',
+    message: (source: string) =>
+      `sha256Checksum cannot verify ${source}: the model is made of several files`
   },
   [ERROR_CODES.INVALID_SHARD_URL_PATTERN]: {
     name: 'INVALID_SHARD_URL_PATTERN',
@@ -679,6 +701,11 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'SESSION_LIMIT_EXCEEDED',
     message: (sessionId: string, details: string) =>
       `Session "${sessionId}" cannot start another request now: ${details}`
+  },
+  [ERROR_CODES.SESSION_ENDED]: {
+    name: 'SESSION_ENDED',
+    message: (sessionId: string, reason: string) =>
+      `Session "${sessionId}" is no longer usable (${reason}); open a new session`
   },
 
   // System / runtime

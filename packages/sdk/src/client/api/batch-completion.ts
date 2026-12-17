@@ -3,6 +3,7 @@ import { generateClientRequestId } from '@/client/api/client-request-id'
 import { getClientLogger } from '@/logging'
 import {
   batchCompletionStreamResponseSchema,
+  withWireToolCalls,
   type BatchCompletionClientParams,
   type BatchCompletionEvent,
   type BatchCompletionResult,
@@ -13,10 +14,8 @@ import {
   type CompletionStats,
   type McpClientInput,
   type RPCOptions,
-  type Tool,
-  renameLegacyCompletionParams
+  type Tool
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { buildFinalFromEvents } from '@/utils/aggregate-events'
 import { CompletionFailedError, InferenceCancelledError } from '@/utils/errors-server'
 import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
@@ -91,8 +90,7 @@ async function resolveBatchPrompts(prompts: BatchPromptParams[]): Promise<Resolv
   const resolvedPrompts: BatchCompletionStreamRequest['prompts'] = []
   const resolvedHandlers: ToolHandlerMap[] = []
 
-  for (const legacyPrompt of prompts) {
-    const prompt = renameLegacyCompletionParams(legacyPrompt, warnLegacyKey)
+  for (const prompt of prompts) {
     let allTools: Tool[] = []
     const handlers: ToolHandlerMap = new Map()
 
@@ -112,7 +110,10 @@ async function resolveBatchPrompts(prompts: BatchPromptParams[]): Promise<Resolv
 
     resolvedPrompts.push({
       ...(prompt.id !== undefined && { id: prompt.id }),
-      history: prompt.history.map((message) => ({ ...message, content: message.content ?? '' })),
+      history: prompt.history.map((message) => ({
+        ...withWireToolCalls(message),
+        content: message.content ?? ''
+      })),
       ...(prompt.generationParams && {
         generationParams: prompt.generationParams
       }),

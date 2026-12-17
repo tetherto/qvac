@@ -19,6 +19,7 @@ const readyFd = arg('--ready-fd')
 const apiKey = arg('--api-key') || (arg('--api-key-file') && fs.readFileSync(arg('--api-key-file'), 'utf8').trim())
 
 if (process.env.FAKE_QVAC_ARGV_FILE) fs.writeFileSync(process.env.FAKE_QVAC_ARGV_FILE, JSON.stringify(args))
+if (process.env.FAKE_QVAC_APP_NAME_FILE) fs.writeFileSync(process.env.FAKE_QVAC_APP_NAME_FILE, process.env.QVAC_APP_NAME || '')
 if (behavior === 'no-ready-fd' && readyFd !== undefined) {
   console.error("error: unknown option '--ready-fd'")
   process.exit(1)
@@ -73,7 +74,10 @@ export function makeFakeQvac(): { command: string; cleanup: () => void } {
   return { command, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-export function setFakeQvacEnv(name: 'BEHAVIOR' | 'ARGV_FILE', value: string | undefined): void {
+export function setFakeQvacEnv(
+  name: 'BEHAVIOR' | 'ARGV_FILE' | 'APP_NAME_FILE',
+  value: string | undefined
+): void {
   const key = `FAKE_QVAC_${name}`
   if (value === undefined) delete process.env[key]
   else process.env[key] = value

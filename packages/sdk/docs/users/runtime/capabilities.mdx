@@ -30,23 +30,25 @@ A contract groups the operations whose schemas share a core. QVAC defines these 
 | ID | Major | Operations | Optional operations |
 | --- | --- | --- | --- |
 | `completion` | 2 | `completionStream` | `batchCompletionStream`, `calcTokens` |
-| `fine-tuning` | 2 | `finetune` | |
+| `fine-tuning` | 3 | `finetune` | |
 | `translation` | 1 | `translate` | |
 | `embedding` | 1 | `embed`, `embedBatch` | |
 | `reranking` | 1 | `rerank` | |
-| `decision` | 1 | `decide` | |
+| `decision` | 2 | `decide` | |
 | `classification` | 1 | `classify` | |
 | `transcription` | 1 | `transcribe` | `transcribeStream` |
 | `bci-transcription` | 1 | `bciTranscribe` | `bciTranscribeStream` |
 | `text-to-speech` | 1 | `textToSpeech` | `textToSpeechStream` |
 | `ocr` | 1 | `ocrStream` | |
 | `stereo-depth-estimation` | 1 | `estimateDisparity` | |
+| `object-pose-estimation` | 1 | `estimateObjectPose` | |
+| `instance-segmentation` | 1 | `segmentImage` | |
 | `image-generation` | 1 | `diffusionStream` | |
 | `image-upscaling` | 1 | `upscaleStream` | |
 | `video-generation` | 1 | `videoStream` | |
 | `world-simulation` | 1 | `worldStepStream`, `worldSceneStream` | |
-| `audio-generation` | 1 | `audioGenStream` | `audioEditStream` |
-| `audio-understanding` | 1 | `audioUnderstand` | |
+| `audio-generation` | 2 | `audioGenStream` | `audioEditStream` |
+| `audio-understanding` | 2 | `audioUnderstand` | |
 | `vision-language-action` | 1 | `vlaRun`, `vlaHparams`, `vlaSetEmbodiment` | |
 
 A contract with a dotted ID, such as `acme.diarization`, is defined by a third-party plugin rather than by QVAC. A third-party plugin can also provide a QVAC contract.

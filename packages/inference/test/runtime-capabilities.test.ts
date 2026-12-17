@@ -109,20 +109,20 @@ test('every built-in handler belongs to exactly one capability contract', functi
   }
 })
 
-test('the default plugin set reports every QVAC contract at major 1', function (t) {
+test('the default plugin set reports every QVAC contract at its current major', function (t) {
   clearPlugins()
   try {
     registerPlugins(BUILTIN_PLUGINS)
     t.alike(getProvidedCapabilities(), [
       {
         id: 'audio-generation',
-        version: 1,
+        version: 2,
         operations: ['audioEditStream', 'audioGenStream'],
         partialOperations: []
       },
       {
         id: 'audio-understanding',
-        version: 1,
+        version: 2,
         operations: ['audioUnderstand'],
         partialOperations: []
       },
@@ -141,7 +141,7 @@ test('the default plugin set reports every QVAC contract at major 1', function (
       },
       { id: 'decision', version: 2, operations: ['decide'], partialOperations: [] },
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
-      { id: 'fine-tuning', version: 2, operations: ['finetune'], partialOperations: [] },
+      { id: 'fine-tuning', version: 3, operations: ['finetune'], partialOperations: [] },
       {
         id: 'image-generation',
         version: 1,
@@ -149,6 +149,18 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         partialOperations: []
       },
       { id: 'image-upscaling', version: 1, operations: ['upscaleStream'], partialOperations: [] },
+      {
+        id: 'instance-segmentation',
+        version: 1,
+        operations: ['segmentImage'],
+        partialOperations: []
+      },
+      {
+        id: 'object-pose-estimation',
+        version: 1,
+        operations: ['estimateObjectPose'],
+        partialOperations: []
+      },
       { id: 'ocr', version: 1, operations: ['ocrStream'], partialOperations: [] },
       { id: 'reranking', version: 1, operations: ['rerank'], partialOperations: [] },
       {

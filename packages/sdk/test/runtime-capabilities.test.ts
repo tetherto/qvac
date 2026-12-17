@@ -24,7 +24,7 @@ test('the default worker reports every QVAC contract, to the owner and to a sess
   })
 
   const capabilities = await getRuntimeCapabilities()
-  t.is(capabilities.length, 19, 'one entry per QVAC contract')
+  t.is(capabilities.length, 21, 'one entry per QVAC contract')
   t.alike(
     capabilities.map(({ id, version }) => [id, version]).sort(),
     Object.values(CAPABILITY_CONTRACTS)
@@ -34,8 +34,8 @@ test('the default worker reports every QVAC contract, to the owner and to a sess
   )
   t.is(
     capabilities.find((capability) => capability.id === 'fine-tuning')?.version,
-    2,
-    'fine-tuning is at major 2'
+    3,
+    'fine-tuning is at major 3'
   )
   t.alike(
     capabilities.find((capability) => capability.id === 'transcription'),

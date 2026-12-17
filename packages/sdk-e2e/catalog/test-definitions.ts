@@ -2,6 +2,7 @@ import { embeddingGemma2Tests } from './embeddinggemma2-tests.js'
 import { speakerAwareTests } from './speaker-aware-tests.js'
 import { decisionTests } from './decision-tests.js'
 import { imageEmbeddingTests } from './image-embedding-tests.js'
+import { instanceSegmentationTests } from './instance-segmentation-tests.js'
 import { rerankTests } from './rerank-tests.js'
 import { rpcServerTests } from './rpc-server-tests.js'
 // Real SDK tests
@@ -51,6 +52,7 @@ import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
+import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
 import { sessionTests } from './session-tests.js'
 import { sharedRuntimeTests } from './shared-runtime-tests.js'
@@ -647,6 +649,7 @@ const catalog: TestDefinition[] = [
   ...decisionTests,
   ...rerankTests,
   ...imageEmbeddingTests,
+  ...instanceSegmentationTests,
 
   // TTS tests
   ...ttsTests,
@@ -695,6 +698,9 @@ const catalog: TestDefinition[] = [
 
   // Wrong-model error tests
   ...wrongModelTests,
+
+  // A model descriptor's sha256Checksum is enforced or refused
+  ...checksumTests,
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,
