@@ -489,6 +489,54 @@ test('FFmpegDecoder - decodes the audio track of a video', { skip: isMobile }, a
   }
 })
 
+async function decodeSamples(filePath) {
+  const decoder = new FFmpegDecoder({ config: { audioFormat: 'f32le', sampleRate: 48000 } })
+  await decoder.load()
+  try {
+    const response = decoder.run(fs.createReadStream(filePath), { retainOutput: false })
+    const chunks = []
+    response.onUpdate(({ outputArray }) => {
+      chunks.push(Buffer.from(outputArray))
+    })
+    await response.await()
+    const pcm = Buffer.concat(chunks)
+    return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4)
+  } finally {
+    await decoder.unload()
+  }
+}
+
+// Each opening-burst fixture is 1 s of mono audio: an 80 ms 1 kHz tone at 0.5
+// amplitude, then silence. Generated with
+//   ffmpeg -f lavfi -i "aevalsrc=exprs=if(lt(t\,0.08)\,0.5*sin(2*PI*1000*t)\,0):s=48000:d=1"
+//     -ac 1 -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a <codec> opening-burst.<ext>
+// with libopus 32k (WebM, Ogg Opus), libmp3lame 64k, aac 64k (M4A) and libvorbis -q:a 2.
+test('FFmpegDecoder - keeps the opening audio of lossy codecs', { skip: isMobile }, async (t) => {
+  const rate = 48000
+  const toneEnergy = 0.5 * 0.5 * 0.5 * rate * 0.08 // mean square of the tone x its samples
+  for (const [name, codec] of [
+    ['opening-burst.webm', 'opus'],
+    ['opening-burst.opus', 'opus'],
+    ['opening-burst.mp3', 'mp3'],
+    ['opening-burst.m4a', 'aac'],
+    ['opening-burst.ogg', 'vorbis']
+  ]) {
+    const pcm = await decodeSamples(fixture(name))
+    const onset = pcm.findIndex((sample) => Math.abs(sample) > 0.05)
+    let energy = 0
+    for (let i = 0; i < Math.min(pcm.length, rate * 0.12); i++) energy += pcm[i] * pcm[i]
+    t.ok(onset >= 0 && onset < rate * 0.005, `${name}: the tone starts in the first 5 ms`)
+    t.ok(
+      energy > toneEnergy * 0.8,
+      `${name}: the opening 80 ms tone survives (energy ${energy.toFixed(1)} of ${toneEnergy})`
+    )
+    t.ok(
+      Math.abs(pcm.length - rate) < rate * 0.01,
+      `${name} (${codec}): decodes the full second (${pcm.length} samples)`
+    )
+  }
+})
+
 test(
   'FFmpegDecoder - an explicit streamIndex is decoded as given',
   { skip: isMobile },
