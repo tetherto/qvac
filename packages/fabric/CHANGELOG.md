@@ -1,5 +1,89 @@
 # Changelog
 
+## [0.40.0] - 2026-12-17
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.3.0` -> `12429.4.0`
+  ([qvac-registry-vcpkg#542](https://github.com/tetherto/qvac-registry-vcpkg/pull/542)),
+  built with the port recipe of `12429.3.0#1`
+  ([qvac-registry-vcpkg#539](https://github.com/tetherto/qvac-registry-vcpkg/pull/539)).
+  Consumers must rebuild against this release's headers. The RPC protocol and
+  op numbering are unchanged.
+- `common_chat_params` gains `tool_markers`, `common_chat_parser_params` gains
+  `strict`, `common_chat_session_params` gains `require_complete_tool_calls`
+  and `track_content_source`, and `common_chat_parse` / `common_chat_peg_parse`
+  take an optional `content_source` output parameter
+  ([qvac-fabric#750](https://github.com/tetherto/qvac-fabric/pull/750)).
+- `common_params` gains `tts_instruct`, `tts_interleave_text` and
+  `tts_speaker_text`, and `mtmd_context_params` gains
+  `audio_code_predictor_coreml_model` and
+  `audio_code_predictor_coreml_required`
+  ([qvac-fabric#715](https://github.com/tetherto/qvac-fabric/pull/715)).
+- ggml adds the tensor flags `GGML_TENSOR_FLAG_SPLIT_COPY_PREFIX` and
+  `GGML_TENSOR_FLAG_DEFER_WEIGHT_COPY` and
+  `ggml_backend_sched_set_stream_pack()`
+  ([qvac-fabric#719](https://github.com/tetherto/qvac-fabric/pull/719)).
+
+### Fixed
+
+- Dense Qwen3.5 GGUFs with merged `attn_qkv_gate` weights no longer abort at
+  context creation on the ragged ubatch path, so `LLAMA_RS_RAGGED=0` is no
+  longer needed for them; the Metal `GDN_GATES` fusion also checks the merged
+  layout
+  ([qvac-fabric#745](https://github.com/tetherto/qvac-fabric/pull/745)).
+- Two equal-sized still images in one Qwen-VL encoder batch no longer hit the
+  output buffer-size assertion
+  ([qvac-fabric#765](https://github.com/tetherto/qvac-fabric/pull/765)).
+- The graph allocator keeps the buffer of an empty tensor instead of asserting
+  on it
+  ([qvac-fabric#774](https://github.com/tetherto/qvac-fabric/pull/774)).
+- A no-alloc fit measurement no longer counts a shared compute buffer twice and
+  includes enabled layer inputs, so it matches the allocated context
+  ([qvac-fabric#748](https://github.com/tetherto/qvac-fabric/pull/748)).
+- Qwen-VL warm-up runs at the caller's image bound instead of the tile size, so
+  the compute reserve and `mtmd_get_memory_usage()` cover the real encode
+  ([qvac-fabric#747](https://github.com/tetherto/qvac-fabric/pull/747)).
+- On Adreno OpenCL, the Q8_0 flat mat-vec kernel honours a view's offset into
+  the weight, and `SUM` runs as `SUM_ROWS`
+  ([qvac-fabric#753](https://github.com/tetherto/qvac-fabric/pull/753)).
+- The CPU backend accepts grouped FP16 outer products, which LoRA training on
+  grouped-query attention models needs
+  ([qvac-fabric#771](https://github.com/tetherto/qvac-fabric/pull/771)).
+
+### Added
+
+- Qwen3-TTS in mtmd: speaker encoder, code predictor and waveform decoder,
+  tiled Metal convolutions for the decoder, and an optional Core ML code
+  predictor
+  ([qvac-fabric#715](https://github.com/tetherto/qvac-fabric/pull/715)).
+- `LLAMA_MMAP_NORMAL=1` on Android maps model files with normal advice and no
+  startup prefetch; the default is unchanged. Hexagon Qwen4 changes in the same
+  PR apply only to Hexagon builds, which these packages do not include
+  ([qvac-fabric#719](https://github.com/tetherto/qvac-fabric/pull/719)).
+
+### Changed
+
+- The `gemma4` and `qwen3-coder` chat parsers report their tool markers
+  ([qvac-fabric#750](https://github.com/tetherto/qvac-fabric/pull/750)).
+- No change to these packages from the speech engines, built only with
+  `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric#634](https://github.com/tetherto/qvac-fabric/pull/634),
+  [qvac-fabric#635](https://github.com/tetherto/qvac-fabric/pull/635),
+  [qvac-fabric#636](https://github.com/tetherto/qvac-fabric/pull/636),
+  [qvac-fabric#637](https://github.com/tetherto/qvac-fabric/pull/637),
+  [qvac-fabric#752](https://github.com/tetherto/qvac-fabric/pull/752),
+  [qvac-fabric#764](https://github.com/tetherto/qvac-fabric/pull/764)),
+  the translation engines, built only with `FABRIC_BUILD_TRANSLATION`
+  ([qvac-fabric#711](https://github.com/tetherto/qvac-fabric/pull/711),
+  [qvac-fabric#716](https://github.com/tetherto/qvac-fabric/pull/716)),
+  the diffusion engine, built only with `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric#769](https://github.com/tetherto/qvac-fabric/pull/769)),
+  or CI, documentation and the repository rename to `tetherto/qvac-fabric`
+  ([qvac-fabric#717](https://github.com/tetherto/qvac-fabric/pull/717),
+  [qvac-fabric#768](https://github.com/tetherto/qvac-fabric/pull/768),
+  [qvac-fabric#773](https://github.com/tetherto/qvac-fabric/pull/773)).
+
 ## [0.39.0] - 2026-12-11
 
 ### Breaking
