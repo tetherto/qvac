@@ -78,13 +78,21 @@ function paragraphs(markdown: string): string[] {
  * decoded values, never the raw file, where quotes and backslashes are
  * escaped and a paragraph containing them would never match.
  */
-function stringValues(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) return value.flatMap(stringValues);
-  if (value && typeof value === 'object') {
-    return Object.values(value).flatMap(stringValues);
+function stringValues(root: unknown): string[] {
+  // Walked with a stack rather than recursion: the index's search tree is
+  // deep, and collecting level by level would copy every subtree's strings
+  // once per level above it.
+  const found: string[] = [];
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === 'string') {
+      found.push(value);
+    } else if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) pending.push(child);
+    }
   }
-  return [];
+  return found;
 }
 
 /** A sentence without its closing period, so a card and its source compare equal. */
@@ -115,7 +123,11 @@ export async function main(): Promise<void> {
   const stat = await fs.stat(INDEX_FILE).catch(() => null);
   if (!stat) throw new Error(`no search index at ${path.relative(process.cwd(), INDEX_FILE)}`);
 
-  const indexed = stringValues(JSON.parse(await fs.readFile(INDEX_FILE, 'utf8')));
+  // Joined once, so each paragraph costs one search, not one per string.
+  // The separator cannot occur in prose, so no match spans two values.
+  const indexed = stringValues(
+    JSON.parse(await fs.readFile(INDEX_FILE, 'utf8')),
+  ).join('\u0000');
 
   if (stat.size > BUDGET_BYTES) {
     problems.push(
@@ -136,7 +148,7 @@ export async function main(): Promise<void> {
     for (const paragraph of paragraphs(await fs.readFile(file, 'utf8'))) {
       if (known.has(bare(paragraph))) continue;
       sampled++;
-      if (indexed.some((value) => value.includes(paragraph))) {
+      if (indexed.includes(paragraph)) {
         problems.push(
           `the search index holds body text from ${path.relative(OUT_DIR, file)}: "${paragraph.slice(0, 60)}…"`,
         );
