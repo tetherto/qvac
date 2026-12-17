@@ -90,7 +90,7 @@ On a MacBook Air M4 (16 GB) with Q4_K_M models, one batch `run()` of N prompts o
 | 32 | 707.5 → 707.4 | 395.8 → 448.1 (+13%) | 180.5 → 216.7 (+20%) | 99.5 → 116.2 (+17%) |
 | 64 | 745.5 → 797.7 (+7%) | 418.7 → 554.5 (+32%) | out of memory | not measured |
 
-With 32 sequences, 0.8B stays on Metal, which is faster there. The sidecar keeps its own copy of the FFN weights it runs, from about 180 MB on 0.8B to 3 GB on 9B, and the first load compiles it into `coreml-ffn-cache`. On a 16 GB Mac, 9B with 32 sequences left about 4% of memory free, 4B with 64 sequences ran out of memory on Metal alone, and 0.8B and 2B with 128 sequences did not load; size `parallel` and `ctx_size` to the memory you have.
+With 32 sequences, 0.8B stays on Metal, which is faster there. The first load compiles the sidecar into `coreml-ffn-cache`. It keeps its own copy of the FFN weights it runs: on the same Mac it added about 0.57 GB of memory on 0.8B, 1.4 GB on 2B, 1.0 GB on 4B and 1.6-3.0 GB on 9B. With `coreml-ffn-min-tokens` above 128, 0.8B and 2B load only their 512-row program, which saves about 220 MB and 670 MB. `assessFit` does not count this memory. On a 16 GB Mac, 9B with 32 sequences left about 4% of memory free, 4B with 64 sequences ran out of memory on Metal alone, and 0.8B and 2B with 128 sequences did not load; size `parallel` and `ctx_size` to the memory you have.
 
 ---
 

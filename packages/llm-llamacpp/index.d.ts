@@ -316,13 +316,15 @@ declare namespace LlmLlamacpp {
          * `parallel` with that many active sequences, so continuous batching gains
          * as well as prompt processing. Qwen3.8-27B uses it for batches of 256 or
          * more tokens. The first load exports and compiles the programs into
-         * `coreml-ffn-cache`; later loads reuse them.
+         * `coreml-ffn-cache`; later loads reuse them. `assessFit` does not count
+         * the sidecar's memory.
          */
         "coreml-ffn"?: string;
         /**
-         * Writable directory for the compiled Core ML FFN programs, private to the
-         * app: programs already in it are loaded without verification. Defaults to
-         * `$LLAMA_CACHE/coreml-ffn`, else `~/Library/Caches/llama.cpp/coreml-ffn`.
+         * Writable directory for the compiled programs of `coreml-ffn` and
+         * `coreml-ffn-vision`, private to the app: programs already in it are
+         * loaded without verification. Defaults to `$LLAMA_CACHE/coreml-ffn`,
+         * else `~/Library/Caches/llama.cpp/coreml-ffn`.
          */
         "coreml-ffn-cache"?: string;
         /**

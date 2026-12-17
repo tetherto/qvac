@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `coreml-ffn`, `coreml-ffn-cache` and `coreml-ffn-min-tokens` are typed, and
+  `coreml-ffn` and `coreml-ffn-min-tokens` gain README rows. With a
+  `qvac-fabric` that includes
+  [qvac-fabric#713](https://github.com/tetherto/qvac-fabric/pull/713),
+  Qwen3.5 batches of 32 or more tokens (64 on 0.8B) run part of each FFN
+  through Core ML, including decode steps under `parallel` with that many
+  active sequences: on a MacBook Air M4, decoding 32 sequences rose 13% on 2B
+  and 20% on 4B, and 64 sequences 32% on 2B (docs/continuous-batching.md)
+  ([#6267](https://github.com/tetherto/qvac/pull/6267)).
+
 ## [0.82.0] - 2026-12-17
 
 ### Changed
@@ -114,15 +128,6 @@
 - `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
   backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
 - The browser build compiles the fabric from the `v12429.3.0` tag.
-
-### Added
-
-- `coreml-ffn`, `coreml-ffn-cache` and `coreml-ffn-min-tokens` are typed and
-  documented load options. With the matching `qvac-fabric`, Qwen3.5 batches of
-  32 or more tokens (64 on 0.8B) run part of each FFN through Core ML, which
-  includes decode steps under `parallel` with that many active sequences: on a
-  MacBook Air M4, decoding 32 sequences rose 13% on 2B and 20% on 4B, and 64
-  sequences 32% on 2B (docs/continuous-batching.md).
 
 ### Fixed
 
