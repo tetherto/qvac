@@ -35,8 +35,9 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
   for the GPU path; without a compatible adapter the engine runs on the CPU.
   Check `getBackendInfo().backendName === 'WebGPU'` (`backendId` 5) after
   `load()` when GPU execution is required.
-- The engine is single-threaded: `n_threads` is always 1. CPU transcription is
-  therefore much slower than native; use WebGPU.
+- The engine is single-threaded: `n_threads` runs as 1, and a negative value is
+  rejected at `load()` as natively. CPU transcription is therefore much slower
+  than native; use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
 - No cross-origin isolation is needed. The build uses no threads or
@@ -100,7 +101,12 @@ Supported, with the same behaviour as native:
 - The Whisper engine with GGML `.bin` models
 - `run()` on whole recordings, with per-segment output and runtime stats
 - `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
-  fails with `Job cancelled` before `cancel()` resolves, as natively.
+  fails with `Job cancelled` before `cancel()` resolves, as natively. A job
+  still waiting for another model's call in the same worker ends at once.
+- Config types and audio are checked where the Bare binding checks them: an
+  invalid config value rejects `load()` with the native error, and audio that
+  is misaligned, non-finite or in an unknown `audio_format` fails the run with
+  `FAILED_TO_APPEND`.
 - `reload()`, including `initial_prompt`. Only a change to a context key
   (model, GPU or flash attention) reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`

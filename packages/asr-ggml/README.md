@@ -1,7 +1,8 @@
 # @qvac/asr-ggml
 
 Speech-to-text addon for the [Bare](https://docs.pears.com/bare-reference/overview)
-runtime: it turns 16 kHz mono audio into timestamped transcript segments, with
+runtime, with a WebAssembly build for browsers: it turns 16 kHz mono audio into
+timestamped transcript segments, with
 optional speaker labels. One `ASRGgml` class runs three ggml-based engines:
 Whisper, NVIDIA Parakeet (with Sortformer and Nemotron 3 diarization) and
 MOSS-Transcribe-Diarize, on macOS, iOS, Linux, Android and Windows, on the CPU
@@ -54,8 +55,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **GPU and Core ML:** Metal, Vulkan, CUDA and OpenCL come with the shared
   `@qvac/fabric` runtime, and optional Core ML sidecars run encoders on the
   Apple Neural Engine. See [GPU and backends](docs/gpu-and-backends.md).
-- **Memory preflight:** `assessFit()` projects whether a load fits in the
-  memory free right now, before the model is downloaded.
+- **Memory preflight:** on native, `assessFit()` projects whether a load fits
+  in the memory free right now, before the model is downloaded. In a browser,
+  WebGPU reports no device memory, so it returns `unknown`.
   See [Assessing fit](docs/assessing-fit.md).
 
 ## Models
@@ -98,9 +100,15 @@ desktop host, and the ggml runtime and its GPU backends through `@qvac/fabric`;
 Android and iOS apps declare their platform packages directly. See
 [Installation](docs/installation.md).
 
+In a browser, bundlers pick the WebAssembly build through the package's
+`browser` field. It runs Whisper in a Dedicated Worker on WebGPU, reads models
+from the origin private file system and needs its `prebuilds/web` assets
+served with the app. See [Browser](docs/browser.md).
+
 ## Quickstart
 
-Transcribe a raw 16 kHz mono `s16le` file with Whisper. The example assumes:
+Transcribe a raw 16 kHz mono `s16le` file with Whisper on Bare. The browser
+equivalent is in [Browser](docs/browser.md). The example assumes:
 
 ```javascript
 const fs = require('bare-fs')
