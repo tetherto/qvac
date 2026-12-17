@@ -328,9 +328,31 @@ function checkParams(params, engine) {
 }
 
 // Strings reach the engine as the Bare binding converts them to UTF-8: a lone
-// surrogate becomes U+FFFD. The engine's JSON parser would reject it.
+// surrogate becomes U+FFFD. The engine's JSON parser would reject it. Object
+// keys are not converted; nothing the API reads takes a surrogate key.
 function wellFormed(value) {
-  return typeof value === 'string' ? value.toWellFormed() : value
+  if (typeof value !== 'string') return value
+  if (typeof value.toWellFormed === 'function') return value.toWellFormed()
+  // Browsers before String.prototype.toWellFormed (Chrome 111, Firefox 119,
+  // Safari 16.4).
+  let out = ''
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += value[i] + value[i + 1]
+        i++
+        continue
+      }
+      out += '\ufffd'
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      out += '\ufffd'
+    } else {
+      out += value[i]
+    }
+  }
+  return out
 }
 
 // JSON for the engine, keeping what JSON would lose as markers: `undefined`,

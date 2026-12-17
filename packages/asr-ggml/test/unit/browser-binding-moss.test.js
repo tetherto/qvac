@@ -210,6 +210,62 @@ test('a throwing onProgress fails its run with its own error, 20 times', async (
   await model.destroy()
 })
 
+test('a user cancel overlapping a throwing onProgress keeps its error and the model runs again, in both orders', async (t) => {
+  const engines = fakeEngines(mossRun({ tokenMs: 20 }))
+  const model = mossModel()
+  await model.load()
+  const [engine] = engines
+  for (const order of ['cancel then throw', 'throw then cancel']) {
+    for (let round = 0; round < 10; round++) {
+      engine.sawCancel = false
+      const thrown = new Error(`callback broke ${round}`)
+      let userCancel = null
+      const response = await model.run(speech(), {
+        onProgress: () => {
+          if (order === 'cancel then throw') userCancel ??= model.cancel()
+          else setTimeout(() => (userCancel ??= model.cancel()), 0)
+          throw thrown
+        }
+      })
+      const error = await response.await().then(
+        () => null,
+        (e) => e
+      )
+      t.is(error, thrown, `${order}: the callback error itself`)
+      await wait(5)
+      await userCancel
+      t.pass(`${order}: the user cancel resolves`)
+      const next = await Promise.race([
+        transcribe(model).then(({ segments }) => segments),
+        wait(3000).then(() => 'hung')
+      ])
+      t.alike(next, SEGMENTS, `${order}: the next run transcribes`)
+    }
+  }
+  await model.destroy()
+})
+
+test('two overlapping cancels of a MOSS run both resolve, and the model runs again', async (t) => {
+  fakeEngines(mossRun({ tokenMs: 20 }))
+  const model = mossModel()
+  await model.load()
+  const response = await model.run(speech())
+  const settled = response.await().then(
+    () => 'resolved',
+    (e) => e.message
+  )
+  await wait(30)
+  const both = await Promise.race([
+    Promise.all([model.cancel(), model.cancel()]).then(() => 'resolved'),
+    wait(3000).then(() => 'hung')
+  ])
+  t.is(both, 'resolved')
+  t.is(await settled, 'Job cancelled')
+  const { segments } = await transcribe(model)
+  t.alike(segments, SEGMENTS)
+  await model.destroy()
+})
+
 test('cancel during a MOSS decode fails the run with Job cancelled, as natively, and the model runs again, 20 times', async (t) => {
   const engines = fakeEngines(mossRun({ tokenMs: 10 }))
   const model = mossModel()
@@ -455,6 +511,36 @@ test('MOSS strings reach the engine as the Bare binding converts them', async (t
   const fit = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_fit')[1])
   t.alike(fit.call.hotwords, ['e�'])
   await binding.destroyInstance(handle)
+})
+
+test('strings are made well-formed without String.prototype.toWellFormed too', async (t) => {
+  const engines = fakeEngines()
+  mountModel()
+  const original = String.prototype.toWellFormed
+  const input = 'a\ud800 \udc00b \ud83d\ude00 \ud800\ud800\udc00 z\ud800'
+  delete String.prototype.toWellFormed
+  try {
+    const handle = binding.createInstance(
+      {},
+      {
+        engineType: 'moss-transcribe',
+        modelPath: MODEL_PATH,
+        backend: input
+      },
+      () => {}
+    )
+    await binding.activate(handle)
+    const config = JSON.parse(engines[0].calls.find(([name]) => name === 'qvac_web_create')[1])
+    t.is(
+      config.backend,
+      'a\ufffd \ufffdb \ud83d\ude00 \ufffd\ud800\udc00 z\ufffd',
+      'lone surrogates become U+FFFD and pairs stay, as toWellFormed() does'
+    )
+    t.is(config.backend, original.call(input), 'the same result as toWellFormed()')
+    await binding.destroyInstance(handle)
+  } finally {
+    String.prototype.toWellFormed = original // eslint-disable-line no-extend-native
+  }
 })
 
 test('MOSS assessFit checks every field it reads and forwards the backend', async (t) => {

@@ -40,6 +40,10 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   session copies at most 30 s of appended audio ahead of the engine; an append
   that does not fit waits instead of dropping audio.
 
+- The browser build runs MOSS-Transcribe-Diarize on whole recordings, with
+  `hotwords`, `prompt`, `maxNewTokens`, `onProgress` and speaker labels, and
+  `assessFit()` checks MOSS-Transcribe requests and models.
+
 ### Changed
 
 - Parakeet reads a run's audio in place instead of copying the whole recording
@@ -54,6 +58,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   fails with `Job cancelled`. Before, an append made during the cancel could
   fail a Whisper response with "No active streaming session", or end a
   Parakeet response as a success with zero stats.
+- Two overlapping `cancel()` calls on a Parakeet or MOSS-Transcribe run now
+  both resolve, including one made from inside `onProgress`, and the model
+  runs again. Before, the second cancel replaced the first one's wait, so one
+  never resolved and the next run could hang. A run whose `onProgress` threw
+  fails with that error even when a cancel overlaps it.
 
 ## [0.19.0] - 2026-12-17
 

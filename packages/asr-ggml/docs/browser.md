@@ -42,7 +42,8 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
   execution is required.
 - The engine is single-threaded: Whisper's `n_threads` and the Parakeet and
   MOSS-Transcribe `maxThreads` run as 1. A negative or non-numeric Whisper
-  `n_threads` is rejected at `load()` as natively. CPU transcription is
+  `n_threads`, and a MOSS-Transcribe `maxThreads` outside 0 to 1024, are
+  rejected at `load()` as natively. CPU transcription is
   therefore much slower than native (MOSS-Transcribe takes about 3 minutes for
   a 13 s clip on the CPU); use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
@@ -211,13 +212,16 @@ Supported, with the same behaviour as native:
   NVIDIA GPU (native 40 s). The F16 checkpoint loads and transcribes the 6-minute
   clip within the engine's memory.
   - `cancel()` stops the decode at the next generated token (within 40 ms on
-    WebGPU) and fails the run with `Job cancelled`, as natively. The audio
-    encoder and the prompt prefill run before decoding starts and check for no
-    cancel, so a stop during them waits until they finish: about 12 s on a
-    6-minute clip.
-  - `assessFit()` with `engine: 'moss-transcribe'` validates the request and
-    reads the model as natively; a valid request resolves to `unknown` with
-    reason `backend-memory-unavailable`.
+    WebGPU) and fails the run with `Job cancelled`, as natively. A stop during
+    the audio encoder or the prompt prefill, which run before decoding starts,
+    waits until they finish in the browser: about 12 s on a 6-minute clip.
+    Natively the encoder also stops between its audio chunks.
+  - Overlapping cancels, including one made from inside `onProgress`, settle
+    together; a run whose `onProgress` threw fails with that error.
+  - `assessFit()` with `engine: 'moss-transcribe'` validates the request as
+    natively and reads the model's metadata on the CPU, whatever `backend` or
+    `gpuLayers` asks for; a valid request resolves to `unknown` with reason
+    `backend-memory-unavailable`.
   - `reload()` and `runStreaming()` are rejected as natively: the engine
     transcribes whole recordings only.
 

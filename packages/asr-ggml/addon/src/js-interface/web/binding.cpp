@@ -419,8 +419,8 @@ pk::ParakeetConfig parseParakeetConfig(const json& params) {
 }
 
 // Mirrors JSAdapter::buildMossTranscribeConfig. The build is single-threaded,
-// so a valid maxThreads becomes 1; a negative one is left for the model to
-// reject, as natively.
+// so a valid maxThreads (0 to 1024) becomes 1; any other is left for the model
+// to reject at load, as natively.
 moss::MossTranscribeConfig parseMossConfig(const json& params) {
   moss::MossTranscribeConfig config;
   readString(params, "modelPath", config.modelPath);
@@ -428,7 +428,7 @@ moss::MossTranscribeConfig parseMossConfig(const json& params) {
   readBool(params, "useGPU", config.useGPU);
   readString(params, "backend", config.backend);
   readString(params, "backendsDir", config.backendsDir);
-  if (config.maxThreads >= 0)
+  if (config.maxThreads >= 0 && config.maxThreads <= 1024)
     config.maxThreads = 1;
   return config;
 }
@@ -1452,9 +1452,12 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
       config.modelPath = request.at("modelPath").get<std::string>();
       config.maxThreads = static_cast<int>(request.value("threads", 0.0));
       // As for Whisper: no device memory to project against, so the
-      // projection reads the model on the CPU device.
+      // projection reads the model on the CPU device. An explicit backend
+      // would override useGPU, so the CPU is selected by name too: a worker
+      // with no compatible GPU adapter still reads a valid model, and the
+      // measurement never runs on WebGPU.
       config.useGPU = false;
-      config.backend = request.value("backend", config.backend);
+      config.backend = "cpu";
       config.backendsDir = request.value("backendsDir", config.backendsDir);
       const moss::MossTranscribeRequest call =
           parseMossRequest(request.at("call"));
