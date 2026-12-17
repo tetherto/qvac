@@ -13,7 +13,7 @@ import {
 import { getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { getModelByPath, type RegistryItem } from '@/models/registry/index'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   createRegistryCacheKey,
@@ -79,8 +79,8 @@ export async function findModelShards(
 
   logger.info(`🔍 Finding shards with prefix: ${basePath}`)
 
-  const client = await getRegistryClient({ signal })
-  const shards: QVACModelEntry[] = await client.findModels({
+  await using lease = await acquireRegistryClient({ signal })
+  const shards: QVACModelEntry[] = await lease.client.findModels({
     gte: { path: basePath },
     lte: { path: basePath + '\uffff' }
   })
@@ -105,6 +105,15 @@ export async function findModelShards(
 
   logger.info(`📦 Found ${sortedShards.length} shards`)
   return sortedShards
+}
+
+async function findLiveCoremlCompanionSet(
+  model: RegistryItem,
+  platform: string | undefined,
+  signal: AbortSignal
+): ReturnType<typeof findCoremlCompanionSet> {
+  await using lease = await acquireRegistryClient({ signal })
+  return await findCoremlCompanionSet(lease.client, model, platform)
 }
 
 /**
@@ -329,8 +338,8 @@ export async function downloadModelFromRegistry(
           bundle: coremlBundle,
           downloadKey,
           findInRegistry: async () => {
-            const client = await getRegistryClient({ signal: ctx.signal })
-            return await findRegistryCoremlBundleSet(client, coremlBundle)
+            await using lease = await acquireRegistryClient({ signal: ctx.signal })
+            return await findRegistryCoremlBundleSet(lease.client, coremlBundle)
           },
           progressCallback: ctx.broadcastProgress,
           signal: ctx.signal,
@@ -457,8 +466,7 @@ export async function downloadModelFromRegistry(
             })
           }
 
-          const client = await getRegistryClient({ signal: ctx.signal })
-          const coremlSet = await findCoremlCompanionSet(client, modelMetadata, platform)
+          const coremlSet = await findLiveCoremlCompanionSet(modelMetadata, platform, ctx.signal)
           if (coremlSet) {
             const modelPath = await downloadCompanionSetFromRegistry({
               companionSet: coremlSet,

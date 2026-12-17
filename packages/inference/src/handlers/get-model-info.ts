@@ -20,7 +20,7 @@ import {
   getCoremlSidecarSpec,
   getCoremlSetKey
 } from '@/handlers/load-model/coreml-sidecars'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 
 type CacheStatusResult = {
@@ -130,6 +130,14 @@ function findCatalogEntry(name: string): RegistryItem | undefined {
   )
 }
 
+async function findLiveCoremlCompanionSet(
+  model: RegistryItem,
+  platform: string | undefined
+): ReturnType<typeof findCoremlCompanionSet> {
+  await using lease = await acquireRegistryClient()
+  return await findCoremlCompanionSet(lease.client, model, platform)
+}
+
 async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStatusResult> {
   const platform = getRuntimeContext().platform
   const spec = getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)
@@ -149,8 +157,7 @@ async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStat
         filename
       )
       await fsPromises.access(primaryPath)
-      const client = await getRegistryClient()
-      const set = await findCoremlCompanionSet(client, model, platform)
+      const set = await findLiveCoremlCompanionSet(model, platform)
       if (set) {
         const status = await handleCompanionSetModel(set, model.registryPath, model.addon)
         if (status.isCached) return status

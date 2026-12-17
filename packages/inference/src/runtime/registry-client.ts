@@ -16,13 +16,21 @@ import '@/runtime/dispose-symbols'
 
 const logger = getEngineLogger()
 
-// Each process opens its own registry store in its run folder and keeps it open
-// until the engine closes, so no process waits on another's registry work.
+// Each process opens its own registry store in its run folder, so no process
+// waits on another's registry work. The store and its swarm stay open while a
+// lease is held and close a grace period after the last one ends: an app that
+// is not using the registry keeps no peer connections and no DHT node.
 
-export interface GetRegistryClientOptions {
+export interface AcquireRegistryClientOptions {
   signal?: AbortSignal | undefined
   /** The error a cancelled call rejects with. Defaults to `DownloadCancelledError`. */
   cancelled?: () => Error
+}
+
+// The registry client, held open until disposed. Hold one lease for as long as
+// the client or anything it returned is in use, a download included.
+export interface RegistryClientLease extends AsyncDisposable {
+  readonly client: QVACRegistryClient
 }
 
 interface OpenStore {
@@ -30,9 +38,18 @@ interface OpenStore {
   lifecycle: SuspendableStore
 }
 
+// Long enough that the steps of one operation, or a user paging through
+// results, reuse the open store instead of joining the swarm again.
+const DEFAULT_IDLE_CLOSE_MS = 30_000
+
+let idleCloseMs = DEFAULT_IDLE_CLOSE_MS
 let store: OpenStore | null = null
 let opening: Promise<OpenStore> | null = null
 let closing: Promise<void> | null = null
+let refs = 0
+// Bumped on every close, so a lease from an earlier store cannot release a later one.
+let generation = 0
+let idleTimer: ReturnType<typeof setTimeout> | null = null
 // Set while the engine shuts down: a store opened then would outlive the run folder's lock.
 let shuttingDown = false
 
@@ -41,20 +58,69 @@ export function setRegistryShuttingDown(value: boolean): void {
   shuttingDown = value
 }
 
-/** This process's registry client, opening its store on first use. */
-export async function getRegistryClient(
-  options: GetRegistryClientOptions = {}
-): Promise<QVACRegistryClient> {
+// Test seam: shorten the idle close. Called without an argument, restores the default.
+export function setRegistryIdleCloseForTest(ms: number = DEFAULT_IDLE_CLOSE_MS): void {
+  idleCloseMs = ms
+}
+
+/** Lease this process's registry client, opening its store if it is closed. */
+export async function acquireRegistryClient(
+  options: AcquireRegistryClientOptions = {}
+): Promise<RegistryClientLease> {
   const cancelled = options.cancelled ?? (() => new DownloadCancelledError())
-  if (options.signal?.aborted) throw cancelled()
-  if (closing) await closing
-  if (shuttingDown) throw cancelled()
-  if (store) return store.client
-  opening ??= openStore().finally(() => {
-    opening = null
-  })
-  const opened = await untilAborted(opening, options.signal, cancelled)
-  return opened.client
+  for (;;) {
+    if (options.signal?.aborted) throw cancelled()
+    if (closing) await untilAborted(closing, options.signal, cancelled)
+    if (shuttingDown) throw cancelled()
+    if (store) return takeLease(store)
+    opening ??= openStore().finally(() => {
+      opening = null
+    })
+    const opened = await untilAborted(opening, options.signal, cancelled)
+    // Closed again before this caller ran: by shutdown, or by the idle timer.
+    if (store === opened) return takeLease(opened)
+  }
+}
+
+function takeLease(open: OpenStore): RegistryClientLease {
+  refs++
+  cancelIdleClose()
+  const leaseGeneration = generation
+  let released = false
+  return {
+    client: open.client,
+    [Symbol.asyncDispose]: async () => {
+      if (released) return
+      released = true
+      if (leaseGeneration !== generation) return
+      refs--
+      if (refs === 0) scheduleIdleClose()
+    }
+  }
+}
+
+function cancelIdleClose(): void {
+  if (idleTimer) clearTimeout(idleTimer)
+  idleTimer = null
+}
+
+function scheduleIdleClose(): void {
+  cancelIdleClose()
+  const timer = setTimeout(closeIfIdle, idleCloseMs)
+  // The wait alone must not keep the process running.
+  ;(timer as { unref?: () => void }).unref?.()
+  idleTimer = timer
+}
+
+function closeIfIdle(): void {
+  idleTimer = null
+  if (!store || refs > 0) return
+  // A suspended store is left as the runtime put it; look again once it is back.
+  if (getLifecycleState() !== 'active') {
+    scheduleIdleClose()
+    return
+  }
+  void closeStore('idle')
 }
 
 // A cancelled caller stops waiting; the open carries on for the others.
@@ -95,7 +161,7 @@ async function openStore(): Promise<OpenStore> {
   try {
     await client.ready()
   } catch (error) {
-    await discardFailedOpen(client)
+    await releaseHandles(client)
     throw error
   }
 
@@ -112,6 +178,8 @@ async function openStore(): Promise<OpenStore> {
     throw error
   }
   store = { client, lifecycle }
+  // Every caller may have been cancelled during the open, leaving no lease to end.
+  scheduleIdleClose()
   logger.info('✅ Registry client ready')
   return store
 }
@@ -134,9 +202,10 @@ async function matchLifecycle(client: QVACRegistryClient): Promise<void> {
   }
 }
 
-// A failed open never reaches the client's own close, so release what it had
-// opened: the store with its file lock, and the swarm.
-async function discardFailedOpen(client: QVACRegistryClient): Promise<void> {
+// A failed open never reaches the client's own close, and a failed close stops
+// part way, so release what is still open: the store with its file lock, and
+// the swarm. The next open of this run folder needs that lock.
+async function releaseHandles(client: QVACRegistryClient): Promise<void> {
   const opened = client as unknown as {
     hyperswarm: { destroy(): Promise<void> } | null
     corestore: { close(): Promise<void> } | null
@@ -149,13 +218,13 @@ async function discardFailedOpen(client: QVACRegistryClient): Promise<void> {
   } catch {}
 }
 
-/** Close the store. Used by engine shutdown. */
-export async function closeRegistryClient(): Promise<void> {
-  if (opening) await opening.catch(() => {})
-  const open = store
-  if (!open) return
+function closeStore(reason: 'idle' | 'shutdown'): Promise<void> {
+  const open = store!
   store = null
-  logger.info('🔌 Closing registry client...')
+  refs = 0
+  generation++
+  cancelIdleClose()
+  logger.info(`🔌 Closing registry client (${reason})...`)
   closing = (async () => {
     try {
       await open.client.close()
@@ -165,13 +234,21 @@ export async function closeRegistryClient(): Promise<void> {
         '❌ Error closing registry client:',
         error instanceof Error ? error.message : String(error)
       )
+      await releaseHandles(open.client)
     } finally {
       unregisterCorestore(open.lifecycle)
     }
   })().finally(() => {
     closing = null
   })
-  await closing
+  return closing
+}
+
+/** Close the store, releasing every lease still held. Used by engine shutdown. */
+export async function closeRegistryClient(): Promise<void> {
+  if (opening) await opening.catch(() => {})
+  if (store) await closeStore('shutdown')
+  else if (closing) await closing
 }
 
 export function hasActiveRegistryClient(): boolean {

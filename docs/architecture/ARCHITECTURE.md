@@ -205,7 +205,7 @@ Applications that need document ingestion, chunking, and scoped search use the s
 
 ## Model Registry (Online Catalog)
 
-The engine owns the `@qvac/registry-client` integration. The SDK exposes catalog listing, search, and lookup, and returned descriptors can be passed to `loadModel()` or `downloadAsset()`. Each process opens its own registry Corestore in its run folder and keeps it open until the engine closes, so no process waits on another's registry work.
+The engine owns the `@qvac/registry-client` integration. The SDK exposes catalog listing, search, and lookup, and returned descriptors can be passed to `loadModel()` or `downloadAsset()`. Each process opens its own registry Corestore in its run folder, so no process waits on another's registry work. The store and its swarm close 30 seconds after the last registry operation ends and open again on the next one, so an app that is not using the registry holds no peer connections.
 
 ## Native GGML RPC
 
