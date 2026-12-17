@@ -29,6 +29,7 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
       staged: [],
       mounts: new Set(),
       result: '{}',
+      nextNative: 7,
       FS: {
         filesystems: { WORKERFS: { stream_ops: { read: () => 0 } } },
         mkdirTree() {},
@@ -46,13 +47,14 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
         engine.calls.push([name, ...args])
         const status = answer(name, args, engine)
         if (status !== undefined) return status
-        if (name === 'qvac_web_create') return 7
+        // Unique per model, as the engine's handles are.
+        if (name === 'qvac_web_create') return engine.nextNative++
         if (name === 'qvac_web_result') return engine.result
         if (name === 'qvac_web_backend_info') {
           engine.result = JSON.stringify(backendInfo)
           return 0
         }
-        if (name === 'qvac_web_stage_audio') {
+        if (name === 'qvac_web_stage_audio' || name === 'qvac_web_stage_floats') {
           engine.staged.push(Uint8Array.from(args[2]))
           return 0
         }

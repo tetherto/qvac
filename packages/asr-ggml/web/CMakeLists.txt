@@ -63,7 +63,7 @@ target_link_options(asr-ggml PRIVATE
   -sSTACK_SIZE=8388608
   -sMAXIMUM_MEMORY=4294967296
   -lworkerfs.js
-  "-sEXPORTED_FUNCTIONS=_qvac_web_create,_qvac_web_activate,_qvac_web_reload,_qvac_web_stage_audio,_qvac_web_run,_qvac_web_run_parakeet,_qvac_web_stream_start,_qvac_web_stream_step,_qvac_web_stream_cancel,_qvac_web_backend_info,_qvac_web_fit,_qvac_web_destroy,_qvac_web_result,_malloc,_free"
+  "-sEXPORTED_FUNCTIONS=_qvac_web_create,_qvac_web_activate,_qvac_web_reload,_qvac_web_stage_audio,_qvac_web_stage_floats,_qvac_web_run,_qvac_web_run_parakeet,_qvac_web_stream_start,_qvac_web_stream_step,_qvac_web_stream_cancel,_qvac_web_backend_info,_qvac_web_fit,_qvac_web_destroy,_qvac_web_result,_malloc,_free"
   "-sEXPORTED_RUNTIME_METHODS=ccall,FS"
   -sASYNCIFY=1
   -sASYNCIFY_STACK_SIZE=1048576)

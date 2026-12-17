@@ -39,8 +39,9 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
   `getBackendInfo().backendId === 5` (WebGPU) after `load()` when GPU
   execution is required.
 - The engine is single-threaded: Whisper's `n_threads` and Parakeet's
-  `maxThreads` are always 1. CPU transcription is therefore much slower than
-  native; use WebGPU.
+  `maxThreads` run as 1. A negative or non-numeric Whisper `n_threads` is
+  rejected at `load()` as natively. CPU transcription is therefore much slower
+  than native; use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
 - No cross-origin isolation is needed. The build uses no threads or
@@ -59,13 +60,13 @@ The model path is an absolute path in the origin private file system (OPFS).
 through `globalThis[Symbol.for('qvac.browser.mountedFiles')]`, a `Map` from
 path to `File`. The file is mounted read-only into the engine and read on
 demand. Whether it exists is checked at `load()`, so a missing model fails
-there with `FAILED_TO_ACTIVATE`.
+there with `FAILED_TO_ACTIVATE`, naming the file.
 
 A VAD model (`files.vadModel`, `config.vadModelPath` or
 `whisperConfig.vad_model_path`, for example `ggml-silero-v5.1.2.bin`) follows
 the same path rules and is mounted read-only the same way. A missing VAD model
-also fails `load()` with `FAILED_TO_ACTIVATE`; natively the constructor rejects
-it with `VAD_MODEL_NOT_FOUND`.
+also fails `load()` with `FAILED_TO_ACTIVATE` and a message naming the VAD file;
+natively the constructor rejects it with `VAD_MODEL_NOT_FOUND`.
 
 Parakeet GGUFs, and the diarization model in
 `parakeetConfig.speakerAttribution.modelPath`, follow the same rules. Both
@@ -76,9 +77,11 @@ mount or the engine rejects them, neither stays mounted.
 
 Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
 `Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`;
-Whisper only). The addon does not decode or resample. In a page, decode a
-file with Web Audio and resample it to 16 kHz mono before sending it to the
-worker:
+Whisper only). The addon does not decode or resample. The audio is read when
+the engine starts the job, which can be after another model's call in the same
+worker, where native copies it at once: do not change or transfer the buffer
+until the run ends. In a page, decode a file with Web Audio and resample it to
+16 kHz mono before sending it to the worker:
 
 ```js
 const encoded = await file.arrayBuffer()
@@ -118,7 +121,9 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ.
+  tens of milliseconds and punctuation can differ. A `reload()` that changes
+  the VAD model reloads the Whisper model, so the next run uses the new VAD
+  model; native does the same.
 - `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
   and `vad_params`. Each utterance is transcribed as it completes, timestamps
   are on the session clock, and the session ends with its runtime stats. The
@@ -133,7 +138,12 @@ Supported, with the same behaviour as native:
   session with an error, where natively `runStreaming()` rejects at start.
 - `cancel()` and the model-wide `addon.cancel()`. A job or streaming session
   cancelled while it runs fails with `Job cancelled` before `cancel()`
-  resolves, as natively.
+  resolves, as natively. A job still waiting for another model's call in the
+  same worker ends at once.
+- Config types and audio are checked where the Bare binding checks them: an
+  invalid config value rejects `load()` with the native error, and audio that
+  is misaligned, non-finite or in an unknown `audio_format` fails the run with
+  `FAILED_TO_APPEND`.
 - `reload()`, including `initial_prompt`. Only a change to a context key
   (model, GPU or flash attention) reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
@@ -194,9 +204,10 @@ as native CPU and Vulkan runs differ from each other.
 Cancelling a Parakeet job: the engine cannot be stopped from JavaScript while
 a decode runs, because the browser build cannot call into the engine while it
 is suspended on the GPU. A cancelled job fails with `Job cancelled` once the
-current engine call returns (a whole-recording decode, or one slice of a
-speaker-attributed run), so `cancel()` can take as long as the decode itself;
-natively the engine stops between the windows of a long recording. On the
+current engine call returns (a whole-recording decode, a whole chunked run
+with `streaming: true`, or one slice of a speaker-attributed run), so
+`cancel()` can take as long as the decode itself; natively the engine stops
+between the windows or chunks of a long recording. On the
 CPU the worker does not handle messages until the decode returns.
 
 A Parakeet configuration the engine rejects fails `load()` with
@@ -207,6 +218,6 @@ instance, also inside `load()`.
 | ----------------------------------------- | ------------------------------------------- |
 | MOSS-Transcribe-Diarize                   | Rejected at load and by `assessFit()`       |
 | `n_threads` or `maxThreads` above 1       | Runs with 1 thread                          |
-| Whisper `NaN` or `Infinity` config values | Rejected at load as an invalid type         |
+| Whisper `NaN` or `Infinity` config values | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`   | Rejected at load (natively every run fails) |
 | Core ML encoder sidecars                  | Not available (no Core ML in the browser)   |

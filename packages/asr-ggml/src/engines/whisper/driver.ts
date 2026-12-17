@@ -182,6 +182,10 @@ export class WhisperDriver implements AsrDriver {
   private readonly _config: WhisperEngineConfig;
   private _byteFormat: ByteFormat;
   private _pendingJobId: number | null;
+  // The response a cancel() is ending. Its streaming source may still yield
+  // while the cancel is in flight, and an append then fails because the
+  // session is already gone: that failure must not replace "Job cancelled".
+  private _cancelling: unknown = null;
 
   constructor(
     ctx: DriverContext,
@@ -254,7 +258,13 @@ export class WhisperDriver implements AsrDriver {
 
   async cancelActive(jobId?: number): Promise<void> {
     const target = jobId ?? this._pendingJobId ?? undefined;
-    if (this.addon?.cancel) await this.addon.cancel(target);
+    const cancelling = this.ctx.job.active;
+    this._cancelling = cancelling;
+    try {
+      if (this.addon?.cancel) await this.addon.cancel(target);
+    } finally {
+      if (this._cancelling === cancelling) this._cancelling = null;
+    }
     this._pendingJobId = null;
     if (this.ctx.job.active) {
       this.ctx.job.fail(new Error("Job cancelled"));
@@ -370,8 +380,8 @@ export class WhisperDriver implements AsrDriver {
       closing = true;
     }).catch((error: unknown) => {
       // A source that fails after its session was cancelled must not fail
-      // a session opened since.
-      if (!this._owns(response)) return;
+      // a session opened since, nor replace the cancel's own failure.
+      if (!this._owns(response) || this._cancelling === response) return;
       closing = true;
       this._pendingJobId = null;
       // The native session outlives the JS response: close it before the
@@ -452,7 +462,7 @@ export class WhisperDriver implements AsrDriver {
     const addon = this._requiredAddon();
     for await (const chunk of audio) {
       // A cancelled session's source must not feed, or end, the next one.
-      if (!this._owns(response)) return;
+      if (!this._owns(response) || this._cancelling === response) return;
       addon.appendStreamingAudio({ type: "audio", input: bytesOf(chunk) });
     }
     markClosing();

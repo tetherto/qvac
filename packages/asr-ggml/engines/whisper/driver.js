@@ -94,6 +94,10 @@ class WhisperDriver {
     _config;
     _byteFormat;
     _pendingJobId;
+    // The response a cancel() is ending. Its streaming source may still yield
+    // while the cancel is in flight, and an append then fails because the
+    // session is already gone: that failure must not replace "Job cancelled".
+    _cancelling = null;
     constructor(ctx, files, config) {
         this.ctx = ctx;
         const vadModel = typeof files.vadModel === "string" && files.vadModel.length > 0
@@ -151,8 +155,16 @@ class WhisperDriver {
     }
     async cancelActive(jobId) {
         const target = jobId ?? this._pendingJobId ?? undefined;
-        if (this.addon?.cancel)
-            await this.addon.cancel(target);
+        const cancelling = this.ctx.job.active;
+        this._cancelling = cancelling;
+        try {
+            if (this.addon?.cancel)
+                await this.addon.cancel(target);
+        }
+        finally {
+            if (this._cancelling === cancelling)
+                this._cancelling = null;
+        }
         this._pendingJobId = null;
         if (this.ctx.job.active) {
             this.ctx.job.fail(new Error("Job cancelled"));
@@ -246,8 +258,8 @@ class WhisperDriver {
             closing = true;
         }).catch((error) => {
             // A source that fails after its session was cancelled must not fail
-            // a session opened since.
-            if (!this._owns(response))
+            // a session opened since, nor replace the cancel's own failure.
+            if (!this._owns(response) || this._cancelling === response)
                 return;
             closing = true;
             this._pendingJobId = null;
@@ -312,7 +324,7 @@ class WhisperDriver {
         const addon = this._requiredAddon();
         for await (const chunk of audio) {
             // A cancelled session's source must not feed, or end, the next one.
-            if (!this._owns(response))
+            if (!this._owns(response) || this._cancelling === response)
                 return;
             addon.appendStreamingAudio({ type: "audio", input: bytesOf(chunk) });
         }

@@ -1,21 +1,10 @@
-import { Bot, FileText, Files, Plug, type LucideIcon } from 'lucide-react';
+import { Bot, FileText, Files, type LucideIcon } from 'lucide-react';
 import { AGENT_DOCS_URL } from '@/lib/agent-docs';
-
-/**
- * Where an agent connects to this documentation's knowledge base.
- *
- * A public endpoint of the provider that also backs search and the assistant,
- * so the corpus behind it is the one this site already feeds. Held as a
- * constant because no build check can verify a third party's endpoint without
- * calling it, and a build that called it would fail on their outage.
- */
-export const MCP_SERVER_URL = 'https://mcp.inkeep.com/tetherio/mcp';
 
 export interface ForAiEntry {
   text: string;
   icon: LucideIcon;
-  /** Absent on the entry that copies an address rather than navigating. */
-  url?: string;
+  url: string;
   external?: boolean;
 }
 
@@ -35,13 +24,8 @@ export interface ForAiEntry {
  * that lengthens with every documentation line cut. For the same reason the
  * entries do not follow the reader's position: choosing a line for an agent
  * is the job of the resolver index and of the page the last entry leads to.
- *
- * The first entry carries no `url` because it copies rather than navigates;
- * the layout renders it as the menu's one custom child. See
- * `components/for-ai-menu.tsx`.
  */
 export const FOR_AI_ENTRIES: ForAiEntry[] = [
-  { text: 'Connect the MCP server', icon: Plug },
   { text: 'Open /llms.txt', url: '/llms.txt', icon: FileText, external: true },
   {
     text: 'Open /llms-full.txt',

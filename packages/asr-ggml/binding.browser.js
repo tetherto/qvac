@@ -117,13 +117,20 @@ function check(module, status) {
 // paths) before the model reload failed.
 const RELOAD_FAILED_AFTER_APPLY = -2
 
+// A dead engine outranks anything an unfinished job recorded before it died,
+// including a JobEnded: the model is gone, so the job must not succeed.
 function poison(engine, error) {
   if (!engine.failure) {
     engine.failure = new Error(
       'The WebAssembly engine terminated and this model must be loaded again'
     )
     engine.failure.cause = error
-    for (const handle of engine.handles) handle.failure = engine.failure
+    for (const handle of engine.handles) {
+      handle.failure = engine.failure
+      if (handle.job && !handle.job.delivered && !handle.job.finished) {
+        handle.job.terminal = { event: 'Error', data: undefined, error: engine.failure.message }
+      }
+    }
     engine.instances.clear()
   }
   retire(engine)
@@ -201,6 +208,74 @@ function unsupported(feature) {
   return new Error(`${feature} is not supported in the browser build`)
 }
 
+// JSAdapter::loadMap's type rules for the Whisper config, applied where the
+// Bare binding applies them: synchronously, when the config is read. Objects,
+// arrays and functions are skipped; null, undefined and other types are
+// rejected.
+function checkConfigTypes(params) {
+  const whisperConfig = params?.whisperConfig
+  const sections = [
+    whisperConfig,
+    whisperConfig?.vadParams,
+    params?.miscConfig,
+    params?.contextParams
+  ]
+  for (const section of sections) {
+    if (typeof section !== 'object' || section === null) continue
+    for (const key of Object.keys(section)) {
+      const type = typeof section[key]
+      const mainGpu = key === 'main-gpu' || key === 'main_gpu'
+      // Native rejects a non-finite main-gpu with its own message too.
+      if (mainGpu && (type === 'number' ? !Number.isFinite(section[key]) : type !== 'string')) {
+        throw invalidArgument(
+          "main-gpu must be a 32-bit integer registry index, 'dedicated', or 'integrated'"
+        )
+      }
+      // JSON cannot carry NaN or Infinity to the engine, which would read null.
+      if (type === 'number' && !Number.isFinite(section[key])) {
+        throw invalidArgument(
+          `${key} must be a finite number in the browser build, got ${section[key]}`
+        )
+      }
+      if (['boolean', 'number', 'string', 'function'].includes(type)) continue
+      if (type === 'object' && section[key] !== null) continue
+      throw invalidArgument(`Invalid type for key: ${key} is not supported`)
+    }
+  }
+}
+
+// WhisperModel::preprocessAudioData's checks, applied where the Bare binding
+// applies them: in runJob, before the job is accepted.
+function checkAudio(bytes, audioFormat) {
+  if (bytes.byteLength === 0) return
+  if (audioFormat === 'f32le' || audioFormat === 'decoded') {
+    if (bytes.byteLength % 4 !== 0) {
+      throw invalidArgument(
+        'f32le buffer length must be a multiple of 4',
+        '[ Whisper :: MisalignedBuffer ]'
+      )
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    for (let offset = 0; offset < bytes.byteLength; offset += 4) {
+      if (!Number.isFinite(view.getFloat32(offset, true))) {
+        throw invalidArgument('Encountered non-finite f32 sample', '[ Whisper :: NonFiniteSample ]')
+      }
+    }
+  } else if (audioFormat === 's16le') {
+    if (bytes.byteLength % 2 !== 0) {
+      throw invalidArgument(
+        's16le buffer length must be a multiple of 2',
+        '[ Whisper :: MisalignedBuffer ]'
+      )
+    }
+  } else {
+    throw invalidArgument(
+      `Unsupported audio_format: ${audioFormat}`,
+      '[ Whisper :: UnsupportedAudioFormat ]'
+    )
+  }
+}
+
 // Reads one optional string as the Bare binding does: absent or null is
 // unset, any other non-string is rejected.
 function optionalString(object, name) {
@@ -243,6 +318,7 @@ function fileSources(params, engine) {
 
 // Rejects what the browser build does not ship before the engine starts.
 function checkParams(params, engine) {
+  if (engine === 'whisper') checkConfigTypes(params)
   const { model, ...others } = fileSources(params, engine)
   parseModelPath(model)
   for (const path of Object.values(others)) {
@@ -294,7 +370,20 @@ async function mountFiles(module, handle, params) {
         continue
       }
       const mounts = []
-      const mounted = await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
+      const mounted = await mountModelFiles(
+        module,
+        mounts,
+        `/qvac-files/${++mountCount}`,
+        path
+      ).catch((error) => {
+        // Name the file that failed, as the native errors do; OPFS reports a
+        // bare NotFoundError.
+        if (isFatalWasmError(error)) throw error
+        const label = role === 'vad' ? 'VAD model' : 'Model'
+        throw new Error(`${label} file not found: ${path} (${error?.message ?? error})`, {
+          cause: error
+        })
+      })
       next[role] = { source: path, path: mounted, mounts }
       added.push(next[role])
     }
@@ -342,20 +431,27 @@ function readBackendInfo(handle) {
   return JSON.parse(handle.engine.module.ccall('qvac_web_result', 'string'))
 }
 
-function stageAudio(module, handle, jobId, bytes) {
+// Float jobs (`floats`) are staged straight into the sample vector the model
+// runs on, reserved at its full length up front.
+function stageAudio(module, handle, jobId, bytes, floats = false) {
   // ccall's `array` conversion uses the 8 MiB Wasm stack, so audio is staged
   // in bounded chunks.
   for (let start = 0; start < bytes.byteLength; start += AUDIO_STAGE_CHUNK_BYTES) {
     const chunk = bytes.subarray(start, Math.min(start + AUDIO_STAGE_CHUNK_BYTES, bytes.byteLength))
-    check(
-      module,
-      module.ccall(
-        'qvac_web_stage_audio',
-        'number',
-        ['number', 'number', 'array', 'number'],
-        [handle.native, jobId, chunk, chunk.byteLength]
-      )
-    )
+    const status = floats
+      ? module.ccall(
+          'qvac_web_stage_floats',
+          'number',
+          ['number', 'number', 'array', 'number', 'number'],
+          [handle.native, jobId, chunk, chunk.byteLength, bytes.byteLength / 4]
+        )
+      : module.ccall(
+          'qvac_web_stage_audio',
+          'number',
+          ['number', 'number', 'array', 'number'],
+          [handle.native, jobId, chunk, chunk.byteLength]
+        )
+    check(module, status)
   }
 }
 
@@ -439,6 +535,18 @@ function activate(handle) {
   })
 }
 
+// The engine already holds the new files, so a failure to unmount the replaced
+// ones does not fail the reload; a fatal one retires the engine and fails it.
+function commitReplacedFiles(engine, files) {
+  try {
+    files.commit()
+  } catch (error) {
+    if (!isFatalWasmError(error)) return
+    poison(engine, error)
+    throw error
+  }
+}
+
 function reload(handle, configurationParams) {
   if (handle.engineType === 'parakeet') {
     // As the Bare binding: at once, whatever the handle's state.
@@ -468,13 +576,11 @@ function reload(handle, configurationParams) {
         throw error
       }
       handle.params = configurationParams
-      try {
-        files.commit()
-      } catch {}
+      commitReplacedFiles(engine, files)
       throw error
     }
     handle.params = configurationParams
-    files.commit()
+    commitReplacedFiles(engine, files)
   })
 }
 
@@ -498,11 +604,13 @@ function jobRun(handle, data) {
       name: 'qvac_web_run_parakeet',
       types: ['number', 'number', 'number'],
       args: (id) => [handle.native, id, probabilities === true ? 1 : 0],
-      bytes: new Uint8Array(samples.buffer)
+      bytes: new Uint8Array(samples.buffer),
+      floats: true
     }
   }
   if (!(data.input instanceof Uint8Array)) throw new TypeError('Audio input must be a Uint8Array')
-  const audioFormat = data.audio_format || 's16le'
+  const audioFormat = data.audio_format ?? 's16le'
+  checkAudio(data.input, audioFormat)
   return {
     name: 'qvac_web_run',
     types: ['number', 'number', 'string'],
@@ -515,42 +623,67 @@ function jobRun(handle, data) {
 // later through outputCb. Returns false while another job is running.
 function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
-  if (handle.job) return false
   usableEngine(handle)
   const run = jobRun(handle, data)
-  const job = { id: handle.nextJobId++, cancelled: false, terminal: null, done: null, values: [] }
+  if (handle.job) return false
+  const job = {
+    id: handle.nextJobId++,
+    // Dropped once staged (or once the job ends), so the JS heap does not hold
+    // the recording through inference.
+    audio: run.bytes,
+    cancelled: false,
+    started: false,
+    delivered: false,
+    terminal: null,
+    done: null,
+    values: []
+  }
   handle.job = job
   job.done = enqueue(async () => {
     // The caller registers the job after runJob returns.
     await nextMacrotask()
     if (job.cancelled) return
+    job.started = true
     try {
-      await call(handle, run.name, run.types, run.args(job.id), (module) =>
-        stageAudio(module, handle, job.id, run.bytes)
-      )
+      await call(handle, run.name, run.types, run.args(job.id), (module) => {
+        const audio = job.audio
+        job.audio = null
+        stageAudio(module, handle, job.id, audio, run.floats)
+      })
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.
       job.terminal ??= { event: 'Error', data: undefined, error: error.message }
     }
-  }).finally(() => {
-    handle.job = null
-    // Delivered before cancel() resolves: as on the Bare binding, a job
-    // cancelled mid-run fails with "Job cancelled" while it is still active.
-    const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
-    try {
-      handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
-    } catch {}
-  })
+  }).finally(() => deliver(handle, job))
   return true
 }
 
+// Delivered before cancel() resolves: as on the Bare binding, a job cancelled
+// mid-run fails with "Job cancelled" while it is still active.
+function deliver(handle, job) {
+  if (job.delivered) return
+  job.delivered = true
+  job.audio = null
+  if (handle.job === job) handle.job = null
+  const terminal = job.terminal ?? { event: 'Error', data: undefined, error: 'Job cancelled' }
+  try {
+    handle.outputCb(handle.owner, terminal.event, terminal.data, terminal.error)
+  } catch {}
+}
+
 // Stops the running job or streaming session and resolves once the engine is
-// done with it.
+// done with it. A batch job still waiting behind another model's work ends at
+// once; its queued task then does nothing.
 async function cancel(handle) {
   const job = handle.job
   if (!job) return
   job.cancelled = true
-  if (job.stream) finishStream(handle, job)
+  if (job.stream) {
+    finishStream(handle, job)
+  } else if (!job.started) {
+    deliver(handle, job)
+    return
+  }
   await job.done.catch(() => {})
 }
 
@@ -645,7 +778,8 @@ function parseFitRequest(request) {
     }
     fitField(request, 'backendsDir', 'string')
   }
-  parseModelPath(request.modelPath)
+  // An empty model path goes to the fitter, which rejects it as natively.
+  if (request.modelPath !== '') parseModelPath(request.modelPath)
   // An empty VAD path means no VAD model, as in the native assessFit.
   if (fit.vadModelPath === '') delete fit.vadModelPath
   if (fit.vadModelPath !== undefined) parseModelPath(fit.vadModelPath)
@@ -678,17 +812,21 @@ function assessFit(request) {
       const { module } = engine
       const mounts = []
       try {
-        const mount = async (path, reason) => {
+        // A file that cannot be mounted reaches the fitter as a path that does
+        // not exist, so the fitter checks its arguments first and reports the
+        // unreadable file in the same order as natively.
+        const mount = async (path) => {
+          if (path === '') return path
           try {
             return await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
           } catch (error) {
             if (isFatalWasmError(error)) throw error
-            throw Object.assign(invalidArgument(`assessFit: ${reason}`), { cause: error })
+            return `/qvac-files/unreadable-${++mountCount}`
           }
         }
-        fit.modelPath = await mount(modelPath, 'model-unreadable')
+        fit.modelPath = await mount(modelPath)
         if (fit.vadModelPath !== undefined) {
-          fit.vadModelPath = await mount(fit.vadModelPath, 'vad-model-unreadable')
+          fit.vadModelPath = await mount(fit.vadModelPath)
         }
         const status = await module.ccall(
           'qvac_web_fit',
@@ -839,7 +977,13 @@ function startStreaming(handle, config) {
   parseModelPath(vadModelPath)
   if (handle.job) throw new Error('Streaming session already active for this instance')
 
-  const job = openStreamJob(handle, Math.trunc(config.jobId), { cap })
+  const job = openStreamJob(handle, Math.trunc(config.jobId), {
+    cap,
+    // The backlog: a ring of up to `cap` samples, grown as audio arrives, so
+    // appending and dropping the oldest audio never copy what stays queued.
+    ring: new Float32Array(0),
+    ringStart: 0
+  })
   streamTask(handle, job, async () => {
     if (job.cancelled) return
     const { module } = usableEngine(handle)
@@ -1055,16 +1199,46 @@ function appendParakeetAudio(handle, data) {
   })
 }
 
+// The first `count` queued samples, in order, in storage of their own.
+function readRing(job, count) {
+  const out = new Float32Array(count)
+  const { ring, ringStart } = job
+  const head = Math.min(count, ring.length - ringStart)
+  out.set(ring.subarray(ringStart, ringStart + head), 0)
+  if (head < count) out.set(ring.subarray(0, count - head), head)
+  return out
+}
+
+// Queues `samples` (at most `cap` of them), dropping the oldest queued audio
+// past the cap, as StreamingProcessor::appendAudio does.
+function pushRing(job, samples) {
+  const needed = job.pendingSamples + samples.length
+  if (needed > job.ring.length && job.ring.length < job.cap) {
+    const size = Math.min(job.cap, Math.max(needed, job.ring.length * 2))
+    const grown = new Float32Array(size)
+    grown.set(readRing(job, job.pendingSamples))
+    job.ring = grown
+    job.ringStart = 0
+  }
+  const excess = needed - job.cap
+  if (excess > 0) {
+    job.ringStart = (job.ringStart + excess) % job.ring.length
+    job.pendingSamples -= excess
+    job.droppedSamples += excess
+  }
+  const { ring } = job
+  const write = (job.ringStart + job.pendingSamples) % ring.length
+  const head = Math.min(samples.length, ring.length - write)
+  ring.set(samples.subarray(0, head), write)
+  if (head < samples.length) ring.set(samples.subarray(head), 0)
+  job.pendingSamples += samples.length
+}
+
 // Hands the audio appended since the last step to the engine.
 async function stepStream(handle, job, end) {
-  const samples = new Float32Array(job.pendingSamples)
-  let offset = 0
-  for (const chunk of job.pending) {
-    samples.set(chunk, offset)
-    offset += chunk.length
-  }
+  const samples = readRing(job, job.pendingSamples)
   const dropped = job.droppedSamples
-  job.pending = []
+  job.ringStart = 0
   job.pendingSamples = 0
   job.droppedSamples = 0
   const bytes = new Uint8Array(samples.buffer)
@@ -1108,22 +1282,11 @@ function appendStreamingAudio(handle, data) {
   const { samples, count } = decodeSamples(data.input, data.audio_format || 's16le', job?.cap ?? 0)
   if (count === 0) return false
   if (!job) throw new Error('No active streaming session for this instance')
-  // Drops the oldest audio past the cap, as StreamingProcessor::appendAudio
-  // does, and counts it so the engine keeps it on the session clock. What is
-  // kept is copied, so the cap bounds the memory held as well.
+  // Audio past the cap is dropped oldest first and counted, so the engine
+  // keeps it on the session clock. The ring bounds the memory held as well.
   job.totalSamples += count
   job.droppedSamples += count - samples.length
-  job.pending.push(samples)
-  job.pendingSamples += samples.length
-  while (job.pendingSamples > job.cap) {
-    const excess = job.pendingSamples - job.cap
-    const oldest = job.pending[0]
-    const dropped = Math.min(excess, oldest.length)
-    if (dropped === oldest.length) job.pending.shift()
-    else job.pending[0] = oldest.slice(dropped)
-    job.pendingSamples -= dropped
-    job.droppedSamples += dropped
-  }
+  pushRing(job, samples)
   if (!job.stepQueued) {
     job.stepQueued = true
     streamTask(handle, job, async () => {

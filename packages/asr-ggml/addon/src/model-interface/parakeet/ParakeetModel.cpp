@@ -333,6 +333,7 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
   eopts.prewarm_audio_seconds = cfg.prewarmAudioSeconds;
   eopts.long_form_window_frames = cfg.longFormWindowFrames;
   eopts.long_form_context_frames = cfg.longFormContextFrames;
+  eopts.clean_mode = cfg.cleanMode;
   return eopts;
 }
 
@@ -943,10 +944,18 @@ ParakeetModel::buildAttributionOptions(const ParakeetConfig& config) {
   return options;
 }
 
+pkt::EngineOptions ParakeetModel::buildAttributionEngineOptions(
+    const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath) {
+  pkt::EngineOptions options = buildEngineOptions(cfg, diarizerPath);
+  options.clean_mode = false;
+  return options;
+}
+
 std::unique_ptr<pkt::Engine> ParakeetModel::createAttributionEngine() const {
   if (!cfg_.speakerAttribution)
     return nullptr;
-  auto options = buildEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
+  const auto options =
+      buildAttributionEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
   auto engine = std::make_unique<pkt::Engine>(options);
   if (!engine->is_diarization_model()) {
     throwInvalidConfig(
@@ -1459,11 +1468,15 @@ ParakeetModel::Output ParakeetModel::process(
 }
 
 std::any ParakeetModel::process(const std::any& input) {
-  AnyInput modelInput;
+  // Read in place: a whole recording is large, so it is not copied out of the
+  // std::any.
+  const Input* samples = nullptr;
+  bool includeSpeakerProbabilities = false;
   if (const auto* anyInput = std::any_cast<AnyInput>(&input)) {
-    modelInput = *anyInput;
+    samples = &anyInput->input;
+    includeSpeakerProbabilities = anyInput->includeSpeakerProbabilities;
   } else if (const auto* inputVector = std::any_cast<Input>(&input)) {
-    modelInput.input = *inputVector;
+    samples = inputVector;
   } else {
     throw std::invalid_argument(
         std::string("Invalid input type for ParakeetModel::process: ") +
@@ -1475,7 +1488,7 @@ std::any ParakeetModel::process(const std::any& input) {
   reset();
   activeGeneration_.store(generation, std::memory_order_relaxed);
   try {
-    processInput(modelInput.input, modelInput.includeSpeakerProbabilities);
+    processInput(*samples, includeSpeakerProbabilities);
   } catch (...) {
     activeGeneration_.store(0, std::memory_order_relaxed);
     throw;
