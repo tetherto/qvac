@@ -19,6 +19,8 @@ flowchart LR
 
 Each stage maps to a QVAC capability — [Transcription](/sdk/ai-capabilities/transcription) (ASR), [Text generation](/sdk/ai-capabilities/text-generation) (LLM), and [Text-to-Speech](/sdk/ai-capabilities/text-to-speech) (TTS).
 
+To run the whole loop natively, with interruption and tool calls, use [Conversation mode](/sdk/ai-capabilities/conversation) instead.
+
 Compared to using each capability individually, the key differences are:
 - You need to coordinate **three model loads** simultaneously (Whisper + VAD, LLM, and TTS bundle) — they all stay loaded for the duration of the session.
 - VAD parameters need **conservative tuning** to avoid the assistant transcribing its own TTS output (self-hearing feedback loop).

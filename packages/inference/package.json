@@ -165,6 +165,10 @@
       "types": "./dist/plugins/builtin/ggml-object-pose/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-object-pose/plugin.js"
     },
+    "./ggml-conversation/plugin": {
+      "types": "./dist/plugins/builtin/ggml-conversation/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-conversation/plugin.js"
+    },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js"
