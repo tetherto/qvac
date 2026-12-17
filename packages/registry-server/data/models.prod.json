@@ -12877,7 +12877,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "q4_k_m",
     "params": "1.7B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF. Use the Q8_0 projector for the compact pair.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   },
@@ -12888,7 +12888,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "q8_0",
     "params": "1.7B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   },
@@ -12899,7 +12899,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
     "params": "1.7B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   },
@@ -12909,8 +12909,8 @@
     "description": "Q8_0 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 1.7B Base",
     "licenseId": "Apache-2.0",
     "quantization": "q8_0",
-    "tags": ["tts", "qwen3-tts", "mmproj", "gguf"],
-    "notes": "Pair with a Qwen3-TTS 12Hz 1.7B Base talker GGUF.",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-base", "gguf"],
+    "notes": "Pair with a Qwen3-TTS 12Hz 1.7B Base talker GGUF. Optional Core ML bundles accelerate the speaker encoder and waveform decoder.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   },
   {
@@ -12919,7 +12919,7 @@
     "description": "BF16 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 1.7B Base",
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
-    "tags": ["tts", "qwen3-tts", "mmproj", "gguf"],
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-base", "gguf"],
     "notes": "Pair with a Qwen3-TTS 12Hz 1.7B Base talker GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   },
@@ -12930,7 +12930,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
     "params": "0.6B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-0.6b-base", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 0.6B Base BF16 mmproj GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
   },
@@ -12940,7 +12940,7 @@
     "description": "BF16 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 0.6B Base",
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
-    "tags": ["tts", "qwen3-tts", "mmproj", "gguf"],
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-0.6b-base", "gguf"],
     "notes": "Pair with the Qwen3-TTS 12Hz 0.6B Base BF16 talker GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
   },
@@ -12951,7 +12951,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
     "params": "1.7B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-customvoice", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B CustomVoice BF16 mmproj GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
   },
@@ -12961,7 +12961,7 @@
     "description": "BF16 projector with the acoustic code predictor, waveform decoder, and preset voice conditioning for Qwen3-TTS 12Hz 1.7B CustomVoice",
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
-    "tags": ["tts", "qwen3-tts", "mmproj", "gguf"],
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-customvoice", "gguf"],
     "notes": "Pair with the Qwen3-TTS 12Hz 1.7B CustomVoice BF16 talker GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
   },
@@ -12972,7 +12972,7 @@
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
     "params": "1.7B",
-    "tags": ["tts", "qwen3-tts", "talker", "multilingual", "gguf"],
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-voicedesign", "multilingual", "gguf"],
     "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 mmproj GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
   },
@@ -12982,8 +12982,80 @@
     "description": "BF16 projector with the acoustic code predictor and waveform decoder for Qwen3-TTS 12Hz 1.7B VoiceDesign",
     "licenseId": "Apache-2.0",
     "quantization": "bf16",
-    "tags": ["tts", "qwen3-tts", "mmproj", "gguf"],
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-voicedesign", "gguf"],
     "notes": "Pair with the Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 talker GGUF.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (analytics/coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/model.mil",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (model.mil)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/weights/weight.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (weights/weight.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/analytics/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (analytics/coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/model.mil",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (model.mil)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/weights/weight.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (weights/weight.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
   }
 ]
