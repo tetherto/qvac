@@ -204,7 +204,7 @@ const STUB_NAME = 'stub.gguf'
 
 // One directory per fetch, so two assessments of the same model never share a
 // file that one of them is about to remove.
-async function makeStagingDir(options: FitStubOptions): Promise<string> {
+export async function makeStagingDir(options: FitStubOptions): Promise<string> {
   const root = options.cacheDir ?? getCacheDir('fit-stubs')
   await fsPromises.mkdir(root, { recursive: true })
   // On Windows `mkdtemp` returns the `\\?\` namespaced form of the path, and

@@ -343,7 +343,7 @@ test('imageFilesFor: hands the sidecars and tiny autoencoder to the addon', (t) 
   )
 })
 
-test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t) => {
+test('sdcppFitRequest: passes every Core ML component to the native fitter', (t) => {
   for (const artifacts of [
     { coremlUnetModelPath: '/models/unet.mlmodelc' },
     { coremlDiffusionModelPath: '/models/klein4b_512' },
@@ -356,8 +356,9 @@ test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t)
       artifacts,
       isShardedModel: false
     })
-    t.ok('unknown' in plan, JSON.stringify(artifacts))
-    t.ok('unknown' in plan && /Core ML/.test(plan.unknown))
+    t.ok('request' in plan, JSON.stringify(artifacts))
+    const request = 'request' in plan ? (plan.request as DiffusionFitRequest) : undefined
+    t.alike(request?.files, imageFilesFor('/models/sd21.gguf', artifacts))
   }
 })
 

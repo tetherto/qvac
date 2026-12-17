@@ -364,6 +364,22 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: ['model-fit-diffusion-flux2-coreml'],
+    skip: {
+      reason:
+        'The FLUX.2 Core ML sidecars load only on macOS and iOS, where the fitter sizes them from their registry file lists',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
     match: /^parakeet-transcribepsy-eu-coreml-/,
     skip: {
       reason:

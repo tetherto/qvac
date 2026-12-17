@@ -476,3 +476,54 @@ test('resolve load: a translation source on disk is read directly', async (t) =>
   t.is(resolved.modelPath, model)
   await resolved.release()
 })
+
+test('resolve load: diffusion can size every catalog Core ML bundle from metadata alone', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const model = scratchFile('model.gguf')
+  const cacheDir = path.dirname(model)
+  t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+  const directories = new Set<string>()
+  const weights = (models as readonly RegistryItem[]).filter(
+    (m) => m.addon === 'diffusion' && m.registryPath.endsWith('.mlmodelc/weights/weight.bin')
+  )
+  t.ok(weights.length > 0)
+  for (const weight of weights) {
+    const bundle = weight.registryPath.slice(0, -'/weights/weight.bin'.length)
+    const dir = bundle.replace(/[^/]*chunk\d+\.mlmodelc$/i, '')
+    if (directories.has(dir)) continue
+    directories.add(dir)
+    const resolved = await resolveLoadFromStubs(
+      {
+        modelSrc: model,
+        modelType: ModelType.sdcppGeneration,
+        modelConfig: { companionSrc: `registry://${weight.registrySource}/${dir}` }
+      },
+      { cacheDir }
+    )
+    t.is(resolved.status, 'resolved', dir)
+    if (resolved.status !== 'resolved') continue
+    const staged = resolved.artifacts['companionPath']!
+    t.ok(path.isAbsolute(staged))
+    const prefix = dir.replace(/\/$/, '') + '/'
+    const components = weights.filter((w) => w.registryPath.startsWith(prefix))
+    if (dir.endsWith('/')) {
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(staged, '.coreml-bundle.json'), 'utf8')
+      ) as {
+        files: { key: string; expectedSize: number }[]
+      }
+      const sizes = new Map(manifest.files.map((f) => [f.key, f.expectedSize]))
+      for (const entry of components) {
+        t.is(sizes.get(entry.registryPath.slice(prefix.length)), entry.expectedSize)
+      }
+    }
+    for (const entry of components) {
+      const file = path.join(staged, entry.registryPath.slice(prefix.length))
+      t.is(fs.statSync(file).size, entry.expectedSize)
+    }
+    await resolved.release()
+    t.absent(fs.existsSync(staged))
+  }
+})
