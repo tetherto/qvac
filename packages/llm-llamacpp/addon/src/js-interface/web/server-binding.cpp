@@ -159,10 +159,13 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
         sizeof(error)));
     if (instance.server)
       return 0;
+    // An invalid load option is refused as on the native route.
     return fail(
-        error, status == QVAC_FABRIC_SERVER_MODEL_LOAD_FAILED
-                   ? "[ LLM :: UnableToLoadModel ]"
-                   : nullptr);
+        error,
+        status == QVAC_FABRIC_SERVER_MODEL_LOAD_FAILED
+            ? "[ LLM :: UnableToLoadModel ]"
+        : status == -2 ? kInvalidArgument
+                       : nullptr);
   });
 }
 
