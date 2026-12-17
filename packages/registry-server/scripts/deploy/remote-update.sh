@@ -110,8 +110,8 @@ pm2 reload "$PM2_PROCESS" --update-env
 
 log "Waiting up to ${HEALTH_TIMEOUT_SECONDS}s for indexer status on 127.0.0.1:${METRICS_PORT}"
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECONDS ))
-until grep -qE '^qvac_registry_is_indexer 1$' \
-  <<<"$(curl -fsS "http://127.0.0.1:${METRICS_PORT}/metrics" 2>/dev/null || true)"; do
+until metrics="$(curl -fsS "http://127.0.0.1:${METRICS_PORT}/metrics" 2>/dev/null)" \
+  && grep -qE '^qvac_registry_is_indexer 1$' <<<"$metrics"; do
   if [ "$(date +%s)" -ge "$deadline" ]; then
     log "process status:"
     pm2 describe "$PM2_PROCESS" || true
