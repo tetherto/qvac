@@ -41,6 +41,11 @@ const OUTBOUND_HEADROOM = 32
 
 function noop() {}
 
+// An empty range still names its first block.
+function rangesOverlap(startA, endA, startB, endB) {
+  return startA < Math.max(endB, startB + 1) && startB < Math.max(endA, startA + 1)
+}
+
 class QVACRegistryClient extends ReadyResource {
   constructor(opts = {}) {
     super()
@@ -121,7 +126,7 @@ class QVACRegistryClient extends ReadyResource {
 
   _dropSeederConnectionsIfIdle() {
     if (!this._seederConnections || this._seederConnections.size === 0) return
-    if (this._activeLookups.size > 0 || this._seeds.size > 0) return
+    if (this._activeLookups?.size > 0 || this._seeds?.size > 0) return
     for (const conn of this._seederConnections) conn.destroy()
     this._seederConnections.clear()
   }
@@ -701,12 +706,14 @@ class QVACRegistryClient extends ReadyResource {
 
     if (blockStart !== undefined && this._isSeeded(core, blockStart, blockEnd)) {
       this.logger.info('Keeping blocks of a seeded blob', { start: blockStart, end: blockEnd })
+      // An explicit clear must not report blocks cleared that a seed now holds.
+      if (strict) clearError = new QvacErrorRegistryClient({ code: ERR_CODES.BLOB_SEEDED })
     } else if (!clearBlocks && blockStart !== undefined) {
       this.logger.info('Keeping blob blocks', { start: blockStart, end: blockEnd })
     } else if (core && blockStart !== undefined) {
       if (rangeDownload) await this._waitForInflightBlocks(core)
       try {
-        await this._clearBlobBlocks(core, blockStart, blockEnd, { strict })
+        await this._clearUnlessSeeded(core, blockStart, blockEnd, strict)
       } catch (err) {
         clearError = err
       }
@@ -728,6 +735,39 @@ class QVACRegistryClient extends ReadyResource {
 
     this.logger.debug('Blob resources released')
     if (clearError) throw clearError
+  }
+
+  // A seed of an overlapping range can register while the caller waited, and
+  // seedBlob waits for the clears listed here before it checks its blocks.
+  async _clearUnlessSeeded(core, start, end, strict) {
+    if (this._isSeeded(core, start, end)) {
+      this.logger.info('Keeping blocks of a seeded blob', { start, end })
+      if (strict) throw new QvacErrorRegistryClient({ code: ERR_CODES.BLOB_SEEDED })
+      return
+    }
+    if (!core.key) return this._clearBlobBlocks(core, start, end, { strict })
+
+    const clear = { prefix: `${IdEnc.normalize(core.key)}:`, start, end, done: null }
+    clear.done = this._clearBlobBlocks(core, start, end, { strict })
+    this._clears ??= new Set()
+    this._clears.add(clear)
+    try {
+      await clear.done
+    } finally {
+      this._clears.delete(clear)
+    }
+  }
+
+  _overlappingClears(coreKey, start, end) {
+    if (!this._clears || this._clears.size === 0) return []
+    const prefix = `${IdEnc.normalize(coreKey)}:`
+    const overlapping = []
+    for (const clear of this._clears) {
+      if (clear.prefix === prefix && rangesOverlap(start, end, clear.start, clear.end)) {
+        overlapping.push(clear.done.catch(noop))
+      }
+    }
+    return overlapping
   }
 
   async _waitForInflightBlocks(core) {
@@ -819,7 +859,10 @@ class QVACRegistryClient extends ReadyResource {
       blobBinding.blockLength
     )
     const lookup = this.hyperswarm.join(topic, { client: true, server: false }) || null
-    if (lookup) this._activeLookups.set(lookup, b4a.toString(topic, 'hex'))
+    if (lookup) {
+      this._activeLookups ??= new Map()
+      this._activeLookups.set(lookup, b4a.toString(topic, 'hex'))
+    }
     return lookup
   }
 
@@ -832,9 +875,8 @@ class QVACRegistryClient extends ReadyResource {
   _overlapsSeed(coreKey, start, end) {
     if (!this._seeds || this._seeds.size === 0) return false
     const prefix = `${IdEnc.normalize(coreKey)}:`
-    const last = end > start ? end : start + 1
     for (const [id, seed] of this._seeds) {
-      if (id.startsWith(prefix) && start < seed.end && seed.start < last) return true
+      if (id.startsWith(prefix) && rangesOverlap(start, end, seed.start, seed.end)) return true
     }
     return false
   }
@@ -925,7 +967,13 @@ class QVACRegistryClient extends ReadyResource {
     let seed = null
     try {
       await core.ready()
-      if (!(await core.has(start, end))) {
+      // A clear that began during the check may have removed blocks it reported.
+      let stored = false
+      do {
+        await Promise.all(this._overlappingClears(key, start, end))
+        stored = await core.has(start, end)
+      } while (this._overlappingClears(key, start, end).length > 0)
+      if (!stored) {
         throw new QvacErrorRegistryClient({
           code: ERR_CODES.BLOB_BLOCKS_MISSING,
           adds: `blocks ${start}-${end - 1}`
@@ -957,6 +1005,7 @@ class QVACRegistryClient extends ReadyResource {
       if (seed && this._seeds.get(id) === seed) {
         this._seeds.delete(id)
         this._dropInboundIfIdle()
+        this._dropSeederConnectionsIfIdle()
       }
       if (seed) await seed.discovery.destroy().catch(noop)
       await core.close().catch(noop)
@@ -998,6 +1047,7 @@ class QVACRegistryClient extends ReadyResource {
         end
       })
       this._dropInboundIfIdle()
+      this._dropSeederConnectionsIfIdle()
       await seed.discovery.destroy().catch(noop)
       await seed.core.close().catch(noop)
     }

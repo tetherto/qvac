@@ -505,6 +505,77 @@ test('a download and an unseed of the same blob at once both settle', async (t) 
   t.is(await storedBlocks(seeder, binding), 0, 'no blocks are left behind')
 })
 
+test('a clear that waited does not clear a blob seeded meanwhile from another offset', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+
+  let release = null
+  const waiting = new Promise((resolve) => {
+    release = resolve
+  })
+  let reached = null
+  const draining = new Promise((resolve) => {
+    reached = resolve
+  })
+  const drain = client._waitForInflightBlocks.bind(client)
+  client._waitForInflightBlocks = async (core) => {
+    reached()
+    await waiting
+    return drain(core)
+  }
+
+  const inside = { ...binding, blockOffset: binding.blockOffset + 1, blockLength: 2 }
+  const clearing = rejection(client.clearBlob(inside))
+  await draining
+  client._waitForInflightBlocks = drain
+  await client.seedBlob(binding)
+  release()
+
+  const clearError = await clearing
+  t.is(clearError && clearError.code, ERR_CODES.BLOB_SEEDED, 'the clear reports the seed')
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'the seeded blob keeps its blocks')
+})
+
+test('a seed waits for a running clear of an overlapping range', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+
+  let release = null
+  const waiting = new Promise((resolve) => {
+    release = resolve
+  })
+  let reached = null
+  const started = new Promise((resolve) => {
+    reached = resolve
+  })
+  const clearBlocks = client._clearBlobBlocks.bind(client)
+  client._clearBlobBlocks = async (...args) => {
+    reached()
+    await waiting
+    return clearBlocks(...args)
+  }
+
+  const inside = { ...binding, blockOffset: binding.blockOffset + 1, blockLength: 2 }
+  const clearing = client.clearBlob(inside)
+  await started
+  const seeding = rejection(client.seedBlob(binding))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  release()
+  await clearing
+
+  const seedError = await seeding
+  t.is(
+    seedError && seedError.code,
+    ERR_CODES.BLOB_BLOCKS_MISSING,
+    'the seed sees the cleared blocks'
+  )
+  t.alike(client.getSeededBlobs(), [], 'and nothing is announced')
+})
+
 test('a seed racing a download release never seeds cleared blocks', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -657,6 +728,28 @@ test('a finished download gives its seeder slot back', async (t) => {
 
   const second = await createClient(t, bootstrap)
   t.is(await downloadAndHash(t, second, binding), binding.sha256, 'the next peer is served')
+})
+
+test('removing the last seed gives a seeder slot back', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [served, own] = bindings
+  const seeder = await createClient(t, bootstrap, null, { maxSeedPeers: 1 })
+  await downloadAndHash(t, seeder, served, { keepBlocks: true })
+  await seeder.seedBlob(served)
+
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, own, { keepBlocks: true })
+  await client.seedBlob(own)
+  await writer.close()
+
+  t.is(await downloadAndHash(t, client, served), served.sha256)
+  t.is(seeder._inboundConnections.size, 1, 'a client that seeds keeps its connection')
+
+  await client.unseedBlob(own)
+  for (let i = 0; i < 50 && seeder._inboundConnections.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(seeder._inboundConnections.size, 0, 'and releases the slot with its last seed')
 })
 
 test('maxSeedPeers must be a positive integer', async (t) => {
