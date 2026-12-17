@@ -1,13 +1,13 @@
 ## 1. Remove the Ask AI chat
 
-- [ ] 1.1 Remove `AskAIProvider` and its comment from `src/app/layout.tsx`, and the safe-area comment that only served the Ask AI shell
-- [ ] 1.2 Remove `AskAIShell`, the commented-out `AskAITextSelection`, and the `AskAISearchToggleLarge`/`AskAISearchToggleSmall` `searchTrigger` override from `src/app/(docs)/layout.tsx`, so Fumadocs renders its own search triggers
-- [ ] 1.3 Remove the "Ask our AI assistant" button and menu item, and the `useAskAI` import, from `src/components/page-actions.tsx`; keep Copy page and the open-in-ChatGPT/Claude entries, and restyle the remaining control so it no longer renders as half of a split button
-- [ ] 1.4 Remove the commented-out `AskAICodeBlock` import from `src/mdx-components.tsx`
-- [ ] 1.5 Remove the `--qvac-askai-*` variables and every rule that uses them from `src/app/global.css`
-- [ ] 1.6 Delete `src/components/ask-ai/` and `src/components/ask-ai-legacy/`
-- [ ] 1.7 Switch `src/components/inkeep-search.tsx` to Inkeep's search-only modal (`InkeepModalSearch`) and drop its chat hand-off, so the search that stays until group 3 no longer depends on the chat
-- [ ] 1.8 Confirm no reference to `ask-ai`, `AskAI`, `useAskAI`, or `?assistant=` remains under `src/`, `scripts/`, or `tests/`; run `npm test` and a type check
+- [x] 1.1 Remove `AskAIProvider` and its comment from `src/app/layout.tsx`, and the safe-area comment that only served the Ask AI shell
+- [x] 1.2 Remove `AskAIShell`, the commented-out `AskAITextSelection`, and the `AskAISearchToggleLarge`/`AskAISearchToggleSmall` `searchTrigger` override from `src/app/(docs)/layout.tsx`, so Fumadocs renders its own search triggers
+- [x] 1.3 Remove the "Ask our AI assistant" button and menu item, and the `useAskAI` import, from `src/components/page-actions.tsx`; keep Copy page and the open-in-ChatGPT/Claude entries, and restyle the remaining control so it no longer renders as half of a split button
+- [x] 1.4 Remove the commented-out `AskAICodeBlock` import from `src/mdx-components.tsx`
+- [x] 1.5 Remove the `--qvac-askai-*` variables and every rule that uses them from `src/app/global.css`
+- [x] 1.6 Delete `src/components/ask-ai/` and `src/components/ask-ai-legacy/`
+- [x] 1.7 Switch `src/components/inkeep-search.tsx` to Inkeep's search-only modal (`InkeepModalSearch`) and drop its chat hand-off, so the search that stays until group 3 no longer depends on the chat
+- [x] 1.8 Confirm no reference to `ask-ai`, `AskAI`, `useAskAI`, or `?assistant=` remains under `src/`, `scripts/`, or `tests/`; run `npm test` and a type check
 
 ## 2. Remove the MCP server surface
 

@@ -17,12 +17,6 @@ import { buildCustomTree, collectionTabs } from '@/lib/custom-tree';
 import { collectionLines } from '@/lib/lines';
 import { LineSwitcher } from '@/components/line-switcher';
 import { source } from '@/lib/source';
-import {
-  AskAISearchToggleLarge,
-  AskAISearchToggleSmall,
-  AskAIShell,
-  // AskAITextSelection,  // disabled while we sort out the legacy fallback
-} from '@/components/ask-ai';
 
 export default function Layout({ children }: LayoutProps<'/'>) {
   // The bar is icon-only, so an entry's `label` is the anchor's `aria-label`
@@ -36,9 +30,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
   // people who make it.
   //
   // The For AI menu leads the bar because it is the only entry that leads
-  // further into this documentation rather than away from it, and because it
-  // belongs beside the assistant: the assistant answers a question here, the
-  // menu hands the documentation elsewhere.
+  // further into this documentation rather than away from it.
   //
   // It names only the site-wide artifacts. Each is the top of a cascade that
   // resolves downward, so one entry point is offered rather than a list that
@@ -142,31 +134,10 @@ export default function Layout({ children }: LayoutProps<'/'>) {
           $id: 'latest',
           children: buildCustomTree(source.pageTree),
         }}
-        slots={{
-          searchTrigger: {
-            full: AskAISearchToggleLarge,
-            sm: AskAISearchToggleSmall,
-          },
-        }}
       >
         {children}
       </DocsLayout>
-      {/*
-       * Custom Mintlify-style assistant. The unified `AskAIShell`
-       * mounts ONE persistent fixed container: a bottom-anchored
-       * composer bar that morphs into the chat modal, driven by the
-       * same `AskAIProvider` state every existing trigger feeds
-       * (top-nav button, hotkey, deep link, Cmd/Ctrl+K search hijack).
-       * It is `position: fixed`, so it sits as a sibling of
-       * `<DocsLayout>` and doesn't interact with its grid template.
-       *
-       * The legacy Inkeep modal (`AskAILegacyShell` + `AskAIPill`) is
-       * preserved under `@/components/ask-ai-legacy` as an unmounted
-       * fallback should the custom shell need to be parked again.
-       */}
-      <AskAIShell />
       <KeetRoomModalMount />
-      {/* AskAITextSelection disabled — re-enable by uncommenting the import above and rendering <AskAITextSelection /> here. */}
     </>
   );
 }

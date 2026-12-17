@@ -2,23 +2,19 @@
 
 import type { SharedProps } from 'fumadocs-ui/components/dialog/search';
 import {
-  InkeepModalSearchAndChat,
-  type InkeepModalSearchAndChatProps,
+  InkeepModalSearch,
+  type InkeepModalSearchProps,
 } from '@inkeep/cxkit-react';
 import { usePathname } from 'fumadocs-core/framework';
 import { useEffect, useMemo, useState } from 'react';
 
-import { useAskAI } from '@/components/ask-ai';
 import { lineLabelOf, retrievalFilter } from '@/lib/retrieval-filter';
 
 /**
  * Fumadocs's `RootProvider` mounts this as the `Cmd/Ctrl+K` search
- * dialog. It stays a search-first modal on every breakpoint; the
- * in-modal "Ask AI" tab is hijacked and forwarded to our own chat
- * shell so the docs site has exactly one chat conversation surface.
+ * dialog: Inkeep's search-only modal, with no chat view.
  */
 export default function CustomDialog(props: SharedProps) {
-  const askAI = useAskAI();
   const [syncTarget, setSyncTarget] = useState<HTMLElement | null>(null);
   const { open, onOpenChange } = props;
 
@@ -36,10 +32,8 @@ export default function CustomDialog(props: SharedProps) {
   // modal is open. Inkeep's modal does not apply `overflow: hidden` /
   // padding compensation on `<html>` (verified at runtime: only
   // `body { pointer-events: none }` is added), so without this hook
-  // the page body and any `position: fixed` children (e.g. the
-  // `AskAIPill`) shift horizontally by the scrollbar width when the
-  // scrollbar disappears. This mirrors the lock the `AskAIProvider`
-  // applies for the assistant modal so both paths look identical.
+  // the page body and any `position: fixed` children shift horizontally
+  // by the scrollbar width when the scrollbar disappears.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (!open) return;
@@ -51,15 +45,13 @@ export default function CustomDialog(props: SharedProps) {
       root.style.paddingRight = `${scrollbarWidth}px`;
     }
     root.style.overflow = 'hidden';
-    root.style.setProperty('--ask-ai-scrollbar-gutter', `${scrollbarWidth}px`);
     return () => {
       root.style.overflow = previousOverflow;
       root.style.paddingRight = previousPaddingRight;
-      root.style.removeProperty('--ask-ai-scrollbar-gutter');
     };
   }, [open]);
 
-  // Lazy-mount: see comment in `ask-ai-legacy-shell.tsx`. Fumadocs's
+  // Lazy-mount. Fumadocs's
   // `RootProvider` always mounts this `SearchDialog`, which means the
   // Inkeep tree (and its inline `<script>`) was being added to every
   // page render. Holding the modal out of the tree until the user
@@ -71,7 +63,7 @@ export default function CustomDialog(props: SharedProps) {
     setHasOpenedOnce(true);
   }
 
-  const config: InkeepModalSearchAndChatProps = {
+  const config: InkeepModalSearchProps = {
     baseSettings: {
       apiKey: process.env.NEXT_PUBLIC_INKEEP_API_KEY!,
       primaryBrandColor: '#16E3C1',
@@ -94,38 +86,13 @@ export default function CustomDialog(props: SharedProps) {
       isOpen: open,
       onOpenChange,
       // Avoid reacting to the default `[data-inkeep-modal-trigger]` custom
-      // trigger, since the site also has a chat trigger and we don't want
-      // both modals opening.
+      // trigger; Fumadocs opens this dialog itself.
       triggerSelector: '[data-inkeep-modal-trigger="search"]',
     },
     searchSettings: { filters },
-    defaultView: 'search',
-    aiChatSettings: {
-      aiAssistantAvatar: '/qvac-icon.svg',
-      exampleQuestions: [
-        'What is QVAC?',
-        'Why Tether built QVAC?',
-        'How to use QVAC?',
-      ],
-    },
-    onToggleView: ({ view, query, autoSubmit }) => {
-      // Only hijack switching INTO the chat view; switching back to
-      // search should be left to the modal.
-      if (view !== 'chat') return;
-
-      // Route into our own chat shell so the conversation lives in
-      // one place no matter how the user got there.
-      onOpenChange(false);
-      const trimmed = query?.trim();
-      if (trimmed && autoSubmit !== false) {
-        askAI.openWith(trimmed);
-      } else {
-        askAI.open();
-      }
-    },
   };
 
   if (!hasOpenedOnce) return null;
 
-  return <InkeepModalSearchAndChat {...config} />;
+  return <InkeepModalSearch {...config} />;
 }
