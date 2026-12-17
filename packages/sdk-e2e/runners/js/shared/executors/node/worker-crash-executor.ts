@@ -65,26 +65,65 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
     const crashed = workers[0]!
 
     const session = openSession({ name: 'e2e-worker-crash' })
+    const stream = loggingStream({ id: 'e2e-worker-crash' })
+    let watchEnded = false
+    let finished = false
+    try {
+      return await this.crashWorker(params, before, crashed, session, stream, {
+        ended: () => watchEnded || finished,
+        markEnded: () => {
+          watchEnded = true
+        }
+      })
+    } finally {
+      finished = true
+      await session.close().catch(() => {})
+      await stream.return?.(undefined).catch(() => {})
+    }
+  }
+
+  private async crashWorker(
+    params: Params,
+    before: Readiness,
+    crashed: number,
+    session: ReturnType<typeof openSession>,
+    stream: ReturnType<typeof loggingStream>,
+    watchState: { ended: () => boolean; markEnded: () => void }
+  ): Promise<TestResult> {
     await session.opened
-    const streamEnd = loggingStream({ id: 'e2e-worker-crash' })
-      .next()
-      .then(
-        () => undefined,
-        (error: unknown) => error
-      )
+    const streamEnd = stream.next().then(
+      () => undefined,
+      (error: unknown) => error
+    )
     const states: Readiness[] = []
     const watch = (async () => {
-      for await (const readiness of watchReadiness()) states.push(readiness)
+      try {
+        for await (const readiness of watchReadiness()) states.push(readiness)
+      } finally {
+        watchState.markEnded()
+      }
     })()
     watch.catch(() => {})
     // The worker has opened the stream and the watch once it answers a later request.
     await session.heartbeat()
     await within(
       (async () => {
-        while (states.length === 0) await new Promise<void>((resolve) => setTimeout(resolve, 50))
+        while (states.length === 0 && !watchState.ended()) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 50))
+        }
       })(),
       'the first readiness state'
     )
+    if (states.length === 0) {
+      const error = await watch.then(
+        () => undefined,
+        (failure: unknown) => failure
+      )
+      return {
+        passed: false,
+        output: `the readiness watch ended before its first state: ${error === undefined ? 'no error' : describeError(error)}`
+      }
+    }
 
     process.kill(crashed, params.signal)
     // Every model the consumer had loaded went with the worker.
