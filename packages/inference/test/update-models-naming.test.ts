@@ -13,7 +13,7 @@ import {
   generateExportName
 } from '@/models/update-models/naming'
 import { groupShardedModels } from '@/models/update-models/shards'
-import { generateModelsFileContent } from '@/models/update-models/codegen'
+import { generateModelsFileContent, nameCatalogModels } from '@/models/update-models/codegen'
 import {
   assertNamesKeepTheirFiles,
   loadCurrentModels,
@@ -2154,6 +2154,41 @@ test('parakeet: TranscribePsy GGUF names the model and keeps the Core ML build d
 
   t.is(plain.exportName, 'PARAKEET_TRANSCRIBEPSY_250M_Q8_0')
   t.is(coreml.exportName, 'PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0')
+})
+
+test('parakeet: TranscribePsy2 preserves the published first-generation name', (t) => {
+  const models = [
+    'qvac/TranscribePsy-250M-EU-sub-gguf/resolve/92460e0a8e7dc20f2fb126198bdd9eebb9ba2dc7/transcribepsy-250m-eu-sub.gguf',
+    'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf'
+  ].map((path) => {
+    const model = processRegistryModel({
+      path,
+      source: 'hf',
+      engine: 'parakeet-transcription',
+      license: 'Apache-2.0',
+      name: '',
+      sizeBytes: 300000000,
+      sha256: '',
+      quantization: 'q8_0',
+      params: '250M',
+      tags: ['transcription', 'parakeet', 'transcribepsy', 'ggml', 'multilingual'],
+      blobBinding: {
+        coreKey: '',
+        blockOffset: 0,
+        blockLength: 0,
+        byteOffset: 0,
+        byteLength: 300000000,
+        sha256: ''
+      }
+    })
+    if (!model) throw new Error(`Could not process ${path}`)
+    return model
+  })
+
+  t.alike(
+    nameCatalogModels(models).map((model) => model.name),
+    ['PARAKEET_TRANSCRIBEPSY_250M_Q8_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0']
+  )
 })
 
 test('parakeet: the full TranscribePsy EU GGUF is named apart from the EU-sub distillation', (t) => {

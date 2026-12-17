@@ -601,7 +601,7 @@ function runR2(pages: Page[], files: ChangedFile[]) {
 // R4 — CLI command router (exact)
 //
 // packages/sdk-tools/src/ has one folder per command area, and each command has its
-// own `### `qvac <command>`` heading in the CLI collection's index page, in the
+// own `### `qvac sdk <command>`` heading in the CLI collection's index page, in the
 // line being written.
 // ---------------------------------------------------------------------------
 
@@ -610,12 +610,12 @@ const CLI_HTTP_SERVER = `${CLI_LINE}/http-server/`;
 
 /** Command folder -> the command line as written in the docs heading. */
 const CLI_COMMANDS: Record<string, string> = {
-  "bundle-sdk": "qvac bundle sdk",
-  serve: "qvac serve",
-  configure: "qvac configure",
-  openai: "qvac openai spec",
-  doctor: "qvac doctor",
-  verify: "qvac verify",
+  "bundle-sdk": "qvac sdk bundle",
+  serve: "qvac sdk serve",
+  configure: "qvac sdk configure",
+  openai: "qvac sdk openai spec",
+  doctor: "qvac sdk doctor",
+  verify: "qvac sdk verify",
 };
 
 /**
@@ -647,13 +647,13 @@ function runR4(pages: Page[], files: ChangedFile[]) {
     // A folder absent from CLI_COMMANDS is, in practice, a command added after
     // that map was written: every folder under src/ is a command today, and the
     // framework folder (src/cli/) is bucketed `cli-infra` before it gets here.
-    // The convention is `qvac <folder>`, so fall back to it and keep the new
+    // The convention is `qvac sdk <folder>`, so fall back to it and keep the new
     // command inside R4 (acceptance scenario Q). The map still earns its keep
     // for the commands whose name does not follow the folder — `bundle-sdk` is
-    // `qvac bundle sdk`, `openai` is `qvac openai spec`. If a non-command
+    // `qvac sdk bundle`, `openai` is `qvac sdk openai spec`. If a non-command
     // folder ever appears, it routes to `## Reference` and the Phase 4 filter
     // drops it: no claim there went stale.
-    const command = CLI_COMMANDS[folder] ?? `qvac ${folder}`;
+    const command = CLI_COMMANDS[folder] ?? `qvac sdk ${folder}`;
     const representative = folderFiles[0]!.path;
 
     if (!cliIndex) continue;
@@ -725,7 +725,7 @@ function runR4(pages: Page[], files: ChangedFile[]) {
     if (folder === "serve") {
       for (const page of pages) {
         if (!page.rel.startsWith(CLI_HTTP_SERVER)) continue;
-        record(page, -1, "R4", representative, `${CLI_HTTP_SERVER}** owned by \`qvac serve\``);
+        record(page, -1, "R4", representative, `${CLI_HTTP_SERVER}** owned by \`qvac sdk serve\``);
       }
     }
   }

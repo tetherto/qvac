@@ -18,6 +18,7 @@ import { applyMossReload, assertMossReloadKeepsVoice, assertMossDurationTokens }
 import { resolveFabricOptions, validateBackendOption } from "./fabricOptions";
 import { ENGINE_MOSS, ENGINE_COSYVOICE3 } from "./engineIds";
 import { applyParlerReload } from "./engines/parler";
+import { applyQwen3TtsReload } from "./engines/qwen3tts";
 import { validateOutputSampleRate } from "./setup";
 
 /** Everything reload() may overwrite, so a rejected reload can undo itself. */
@@ -83,6 +84,7 @@ function applyReloadableRuntimeConfig(
   }
   applyAudio8Reload(setup, newConfig);
   applyMossReload(setup, newConfig);
+  applyQwen3TtsReload(setup, newConfig);
   if (setup.engineType === ENGINE_MOSS) {
     assertMossDurationTokens(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
   }
