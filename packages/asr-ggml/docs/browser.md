@@ -3,10 +3,10 @@
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
 Whisper transcription of whole recordings and VAD streaming, and Parakeet
 transcription, diarization and speaker-attributed transcription of whole
-recordings, and live Parakeet streaming. The Whisper and Parakeet engine sources the Bare addon uses are
-compiled with Emscripten, with both engines from the same speech engine pin,
-and linked against Fabric's WebGPU backend. The engines are exposed through the
-same `ASRGgml` class.
+recordings, and live Parakeet streaming. The Whisper and Parakeet engine
+sources the Bare addon uses are compiled with Emscripten, with both engines
+from the same speech engine pin, and linked against Fabric's WebGPU backend.
+The engines are exposed through the same `ASRGgml` class.
 
 ## How it is selected
 
@@ -170,8 +170,8 @@ Supported, with the same behaviour as native:
   engine. An append whose audio does not fit (a long chunk included) waits
   until the engine has taken enough of it, and keeps the caller's buffer
   until then; `runStreaming()` reads the next chunk only once the append is
-  done, so a source cannot run further ahead and nothing is dropped. A session the engine refuses rejects `runStreaming()`,
-  as natively.
+  done, so a source cannot run further ahead and nothing is dropped. A
+  session the engine refuses rejects `runStreaming()`, as natively.
   - Stopping a live session: `cancel()` ends it with `Job cancelled`. The
     stream's response then ends as it does natively: it resolves with zero
     stats when the source still sends audio (its next append finds no
