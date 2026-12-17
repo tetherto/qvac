@@ -111,6 +111,7 @@ if(ASR_BUILD_CONVERSATION)
     qvac-conversation-audio
     qvac-conversation-live-input
     qvac-conversation-speech-classifier
+    qvac-conversation-amphionlive
   )
 endif()
 qvac_addon_finalize(${asr-ggml})

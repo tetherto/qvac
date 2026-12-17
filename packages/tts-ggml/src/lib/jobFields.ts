@@ -4,7 +4,12 @@ import {
   pickConditioningFields,
   validateConditioning,
 } from "./conditioning";
-import { ENGINE_COSYVOICE3, ENGINE_MOSS_SPEECH, ENGINE_PARLER } from "./engineIds";
+import {
+  ENGINE_COSYVOICE3,
+  ENGINE_MOSS_SPEECH,
+  ENGINE_PARLER,
+  ENGINE_QWEN3_TTS,
+} from "./engineIds";
 import type { EngineSetup } from "./engineSetup";
 import {
   resolveAudio8JobFields,
@@ -29,6 +34,10 @@ import {
   type ParlerDescFields,
   type ParlerJobSource,
 } from "./engines/parler";
+import {
+  resolveQwen3TtsJobFields,
+  type Qwen3TtsVoiceFields,
+} from "./engines/qwen3tts";
 import { keysPresent } from "./options";
 
 /** Per-call engine fields forwarded verbatim onto the native job object. */
@@ -54,7 +63,10 @@ function resolveConditioningJobFields(
   where: string,
   instruct: string | undefined,
 ): ParlerDescFields | undefined {
-  const parlerOnly = keysPresent(source, PARLER_ONLY_KEYS);
+  // Qwen3-TTS reads `voice` too, as a preset speaker.
+  const parlerOnly = keysPresent(source, PARLER_ONLY_KEYS).filter(
+    (key) => !(setup.engineType === ENGINE_QWEN3_TTS && key === "voice"),
+  );
   if (parlerOnly.length > 0) {
     throw new Error(
       `tts-ggml: ${where}: per-call description/voice-template options ` +
@@ -98,9 +110,28 @@ function assertNoOtherEngineFields(
 }
 
 /**
+ * Qwen3-TTS takes its voice fields (`voice`, `instruct`, `referenceAudio`,
+ * `referenceText`) and no conditioning, so the other engines' rules would
+ * reject what it reads.
+ */
+function resolveQwen3TtsEngineJobFields(
+  setup: EngineSetup,
+  source: JobFieldSource | null | undefined,
+  where: string,
+): JobFields | undefined {
+  const conditioning = resolveConditioningJobFields(setup, source, where, undefined);
+  resolveSoundEffectJobFields(setup, source, where);
+  assertNoSpeechFields(setup, source, where);
+  const voice = resolveQwen3TtsJobFields(setup, source as Qwen3TtsVoiceFields, where);
+  if (!conditioning && !voice) return undefined;
+  return { ...(conditioning ?? {}), ...(voice ?? {}) };
+}
+
+/**
  * The per-call fields of whichever engine is loaded, if any are set. Parler
- * takes the full description/template surface, Audio8 its voice override,
- * and every engine the cross-engine conditioning it supports.
+ * takes the full description/template surface, Audio8 and Qwen3-TTS their
+ * voice overrides, and every engine the cross-engine conditioning it
+ * supports.
  */
 export function resolveJobFields(
   setup: EngineSetup,
@@ -111,6 +142,9 @@ export function resolveJobFields(
   if (setup.engineType === ENGINE_MOSS_SPEECH) {
     assertNoOtherEngineFields(setup, source, where);
     return resolveSpeechJobFields(source, where);
+  }
+  if (setup.engineType === ENGINE_QWEN3_TTS) {
+    return resolveQwen3TtsEngineJobFields(setup, source, where);
   }
   const instruct = resolveJobInstruct(setup, source, where);
   const engineFields =

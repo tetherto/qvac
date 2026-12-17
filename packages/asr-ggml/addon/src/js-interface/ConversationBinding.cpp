@@ -2,11 +2,15 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 
 #include <conversation/adapters.h>
@@ -25,6 +29,19 @@ namespace fs = std::filesystem;
 
 constexpr int MAXIMUM_REPLY_SECONDS = 120;
 constexpr int DEFAULT_GPU_LAYERS = 999;
+// Fabric's tool registry limits (conversation/src/tool_registry.cpp): 16
+// tools, 64-character names, 32 KiB of names, descriptions and schemas
+// together, and 24 KiB per result. A definition past them would otherwise
+// fail during startup, after the recognizer has loaded.
+constexpr size_t MAXIMUM_TOOLS = 16;
+constexpr size_t MAXIMUM_TOOL_NAME_LENGTH = 64;
+constexpr size_t MAXIMUM_TOOL_DEFINITION_BYTES = 32 * 1024;
+constexpr size_t MAXIMUM_TOOL_RESULT_BYTES = 24 * 1024;
+// Fabric's language model limits (conversation/src/adapters_llm.cpp).
+constexpr int MINIMUM_CONTEXT_TOKENS = 128;
+constexpr double MAXIMUM_REPEAT_PENALTY = 2.0;
+// Fabric's capture limits (conversation/app/turn_detector.cpp).
+constexpr int MAXIMUM_PLAYBACK_BARGE_IN_MS = 5000;
 std::atomic_flag g_recordedTurnActive;
 constexpr js_type_tag_t LIVE_CONVERSATION_TAG{
     0xdb29dd19bac046c5, 0x8f2e2d9f8c080c49};
@@ -171,6 +188,107 @@ auto readOptions(js_env_t* env, js_callback_info_t* info) -> js::Object {
   return js::Object::fromValue(args.front());
 }
 
+auto readOptionalString(js_env_t* env, js::Object& options, const char* name)
+    -> std::optional<std::string> {
+  auto value =
+      options.getOptionalPropertyAs<js::String, std::string>(env, name);
+  if (value && value->find('\0') != std::string::npos) {
+    invalidTurnRequest(std::string(name) + " must not contain NUL");
+  }
+  return value;
+}
+
+auto readOptionalNumber(
+    js_env_t* env, js::Object& options, const char* name, double minimum,
+    double maximum) -> std::optional<double> {
+  const auto value =
+      options.getOptionalPropertyAs<js::Number, double>(env, name);
+  if (value &&
+      (!std::isfinite(*value) || *value < minimum || *value > maximum)) {
+    invalidTurnRequest(std::string(name) + " is out of range");
+  }
+  return value;
+}
+
+// A float strictly between 0 and 1, as Fabric's probability thresholds. The
+// check uses the float Fabric receives: 0.99999999 rounds to 1.
+auto readOptionalFraction(js_env_t* env, js::Object& options, const char* name)
+    -> std::optional<float> {
+  const auto value = readOptionalNumber(env, options, name, 0, 1);
+  if (!value)
+    return std::nullopt;
+  const auto fraction = static_cast<float>(*value);
+  if (fraction <= 0 || fraction >= 1) {
+    invalidTurnRequest(std::string(name) + " is out of range");
+  }
+  return fraction;
+}
+
+auto readOptionalInteger(
+    js_env_t* env, js::Object& options, const char* name, int minimum,
+    int maximum) -> std::optional<int> {
+  const auto value = readOptionalNumber(env, options, name, minimum, maximum);
+  if (!value)
+    return std::nullopt;
+  if (std::floor(*value) != *value) {
+    invalidTurnRequest(std::string(name) + " must be an integer");
+  }
+  return static_cast<int>(*value);
+}
+
+// Fabric checks these on the effective values, defaults included, when it
+// creates the language model: after the recognizer has loaded.
+void validateTokenBudget(const conversation::LanguageModelConfig& llm) {
+  const auto context = std::to_string(llm.context_tokens);
+  if (llm.max_tokens >= llm.context_tokens) {
+    invalidTurnRequest(
+        "llmMaxTokens must be less than llmContextTokens (" + context + ")");
+  }
+  const auto reserved = static_cast<std::int64_t>(llm.reasoning_tokens) +
+                        conversation::reasoning_context_reserve;
+  if (llm.reasoning && llm.max_tokens + reserved >= llm.context_tokens) {
+    invalidTurnRequest(
+        "With llmReasoning, llmMaxTokens plus " + std::to_string(reserved) +
+        " reasoning tokens must be less than llmContextTokens (" + context +
+        ")");
+  }
+}
+
+void readLanguageModelSettings(
+    js_env_t* env, js::Object& options,
+    conversation::LanguageModelConfig& llm) {
+  constexpr int maximumTokens = 1 << 20;
+  if (auto value = readOptionalNumber(env, options, "llmTemperature", 0, 2))
+    llm.temperature = static_cast<float>(*value);
+  if (auto value = readOptionalNumber(env, options, "llmTopP", 0, 1)) {
+    llm.top_p = static_cast<float>(*value);
+    if (llm.top_p <= 0)
+      invalidTurnRequest("llmTopP is out of range");
+  }
+  if (auto value = readOptionalInteger(env, options, "llmTopK", 1, 1000))
+    llm.top_k = *value;
+  if (auto value = readOptionalNumber(
+          env, options, "llmRepeatPenalty", 1, MAXIMUM_REPEAT_PENALTY))
+    llm.repeat_penalty = static_cast<float>(*value);
+  if (auto value =
+          readOptionalInteger(env, options, "llmMaxTokens", 1, maximumTokens))
+    llm.max_tokens = *value;
+  if (auto value = readOptionalInteger(
+          env,
+          options,
+          "llmContextTokens",
+          MINIMUM_CONTEXT_TOKENS,
+          maximumTokens))
+    llm.context_tokens = *value;
+  if (auto value = readOptionalInteger(
+          env, options, "llmSeed", 0, std::numeric_limits<int>::max()))
+    llm.seed = static_cast<uint32_t>(*value);
+  if (auto value =
+          options.getOptionalPropertyAs<js::Boolean, bool>(env, "llmReasoning"))
+    llm.reasoning = *value;
+  validateTokenBudget(llm);
+}
+
 auto readLlmGpuLayers(js_env_t* env, js::Object& options, int defaultLayers)
     -> int {
   const auto value =
@@ -202,7 +320,101 @@ auto readModels(js_env_t* env, js::Object& options) -> ConversationModels {
   models.tts.pace =
       options.getOptionalPropertyAs<js::String, std::string>(env, "ttsPace")
           .value_or("");
+  if (auto language = readOptionalString(env, options, "asrLanguage"))
+    models.asr.language = *language;
+  if (auto language = readOptionalString(env, options, "ttsLanguage"))
+    models.tts.language = *language;
+  if (auto voice = readOptionalString(env, options, "ttsVoice"))
+    models.tts.voice = *voice;
+  readLanguageModelSettings(env, options, models.llm);
+  models.systemPrompt =
+      readOptionalString(env, options, "systemPrompt").value_or("");
   return models;
+}
+
+auto validToolName(std::string_view name) -> bool {
+  constexpr std::string_view allowed =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  return name.size() <= MAXIMUM_TOOL_NAME_LENGTH &&
+         name.find_first_not_of(allowed) == std::string_view::npos;
+}
+
+auto readTools(js_env_t* env, js::Object& options)
+    -> std::vector<ConversationToolSpec> {
+  auto list = options.getOptionalProperty<js::Array>(env, "tools");
+  if (!list)
+    return {};
+  // Check the length before copying the elements out of the array.
+  if (list->size(env) > MAXIMUM_TOOLS) {
+    invalidTurnRequest("A conversation accepts at most 16 tools");
+  }
+  const auto values = list->as<std::vector<js_value_t*>>(env);
+  std::vector<ConversationToolSpec> tools;
+  tools.reserve(values.size());
+  std::unordered_set<std::string> names;
+  size_t definitionBytes = 0;
+  for (auto* value : values) {
+    if (!js::is<js::Object>(env, value)) {
+      invalidTurnRequest("Each conversation tool must be an object");
+    }
+    auto tool = js::Object::fromValue(value);
+    ConversationToolSpec spec;
+    spec.name = readOptionalString(env, tool, "name").value_or("");
+    if (spec.name.empty()) {
+      invalidTurnRequest("Each conversation tool needs a name");
+    }
+    if (!validToolName(spec.name)) {
+      invalidTurnRequest(
+          "A conversation tool name uses at most 64 letters, digits, _ or -");
+    }
+    if (!names.insert(spec.name).second) {
+      invalidTurnRequest("Conversation tool names must be unique");
+    }
+    spec.description =
+        readOptionalString(env, tool, "description").value_or("");
+    spec.parametersJson = readOptionalString(env, tool, "parameters")
+                              .value_or(R"({"type":"object","properties":{}})");
+    definitionBytes +=
+        spec.name.size() + spec.description.size() + spec.parametersJson.size();
+    if (definitionBytes > MAXIMUM_TOOL_DEFINITION_BYTES) {
+      invalidTurnRequest(
+          "Conversation tool names, descriptions and parameters are limited "
+          "to 32 KiB together");
+    }
+    spec.readOnly =
+        tool.getOptionalPropertyAs<js::Boolean, bool>(env, "readOnly")
+            .value_or(false);
+    tools.push_back(std::move(spec));
+  }
+  return tools;
+}
+
+auto readAmphionLive(js_env_t* env, js::Object& options)
+    -> conversation::AmphionLiveConfig {
+  conversation::AmphionLiveConfig config;
+  auto encoder =
+      readOptionalString(env, options, "amphionLiveEncoderModelPath");
+  auto yield = readOptionalString(env, options, "amphionLiveYieldModelPath");
+  if (encoder.has_value() != yield.has_value() ||
+      (encoder && (encoder->empty() || yield->empty()))) {
+    invalidTurnRequest(
+        "AmphionLive needs both amphionLiveEncoderModelPath and "
+        "amphionLiveYieldModelPath");
+  }
+  // Validate the tuning options even without the models, so a bad value is
+  // reported instead of ignored.
+  auto backend = readOptionalString(env, options, "amphionLiveBackend");
+  auto threshold =
+      readOptionalFraction(env, options, "amphionLiveYieldThreshold");
+  if (!encoder)
+    return config;
+  config.encoder_path = *encoder;
+  config.yield_path = *yield;
+  if (backend)
+    config.backend = *backend;
+  if (threshold)
+    config.threshold = *threshold;
+  return config;
 }
 
 auto readDevice(js_env_t* env, js::Object& options, const char* name) -> int {
@@ -216,9 +428,8 @@ auto readDevice(js_env_t* env, js::Object& options, const char* name) -> int {
   return static_cast<int>(*value);
 }
 
-auto unwrapLiveConversation(js_env_t* env, js_callback_info_t* info)
+auto liveConversationFromValue(js_env_t* env, js_value_t* value)
     -> LiveConversation& {
-  const auto value = readOptions(env, info);
   bool tagged = false;
   JS(js_check_type_tag(env, value, &LIVE_CONVERSATION_TAG, &tagged));
   if (!tagged)
@@ -226,6 +437,11 @@ auto unwrapLiveConversation(js_env_t* env, js_callback_info_t* info)
   void* native = nullptr;
   JS(js_unwrap(env, value, &native));
   return static_cast<LiveConversationHandle*>(native)->session;
+}
+
+auto unwrapLiveConversation(js_env_t* env, js_callback_info_t* info)
+    -> LiveConversation& {
+  return liveConversationFromValue(env, readOptions(env, info));
 }
 
 auto appendAudio(
@@ -304,7 +520,10 @@ auto runRecordedTurn(const TurnRequest& request) -> RecordedTurn {
   auto recognizer = conversation::make_recognizer(models.asr);
   auto model = conversation::make_language_model(models.llm);
   auto synthesizer = conversation::make_synthesizer(models.tts);
-  conversation::Pipeline pipeline(*recognizer, *model, *synthesizer);
+  conversation::PipelineConfig config;
+  if (!models.systemPrompt.empty())
+    config.system_prompt = models.systemPrompt;
+  conversation::Pipeline pipeline(*recognizer, *model, *synthesizer, config);
   conversation::Cancellation cancellation;
   RecordedTurn output;
   bool audioRejected = false;
@@ -368,24 +587,38 @@ JSCATCH
 auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t* try {
   auto options = readOptions(env, info);
-  LiveConversationOptions config{
-      readModels(env, options),
+  LiveConversationOptions config;
+  config.models = readModels(env, options);
+  config.speechVadModelPath =
       options
           .getOptionalPropertyAs<js::String, std::string>(
               env, "speechVadModelPath")
-          .value_or(""),
-      readDevice(env, options, "captureDevice"),
-      readDevice(env, options, "playbackDevice"),
+          .value_or("");
+  config.captureDevice = readDevice(env, options, "captureDevice");
+  config.playbackDevice = readDevice(env, options, "playbackDevice");
+  config.captureOutputPath =
       options
           .getOptionalPropertyAs<js::String, std::string>(
               env, "captureOutputPath")
-          .value_or(""),
-      options
-          .getOptionalPropertyAs<js::String, std::string>(
-              env, "replyOutputPath")
-          .value_or(""),
+          .value_or("");
+  config.replyOutputPath = options
+                               .getOptionalPropertyAs<js::String, std::string>(
+                                   env, "replyOutputPath")
+                               .value_or("");
+  config.emitInputLevel =
       options.getOptionalPropertyAs<js::Boolean, bool>(env, "emitInputLevel")
-          .value_or(false)};
+          .value_or(false);
+  config.tools = readTools(env, options);
+  config.amphionLive = readAmphionLive(env, options);
+  constexpr int maximumMilliseconds = 60000;
+  if (auto value = readOptionalInteger(
+          env, options, "playbackBargeInMs", 0, MAXIMUM_PLAYBACK_BARGE_IN_MS))
+    config.playbackBargeInMs = *value;
+  if (auto value = readOptionalInteger(
+          env, options, "interruptionSpeechMs", 1, maximumMilliseconds))
+    config.interruptionSpeechMs = *value;
+  if (auto value = readOptionalFraction(env, options, "speechVadThreshold"))
+    config.speechVadThreshold = *value;
   validateRecordingPaths(config.captureOutputPath, config.replyOutputPath);
 #ifdef QVAC_ASR_CONVERSATION_TEST_HOOKS
   config.delayModelLoad =
@@ -398,6 +631,9 @@ auto openLiveConversation(js_env_t* env, js_callback_info_t* info)
   config.overflowEvents =
       options
           .getOptionalPropertyAs<js::Boolean, bool>(env, "testOverflowEvents")
+          .value_or(false);
+  config.toolCall =
+      options.getOptionalPropertyAs<js::Boolean, bool>(env, "testToolCall")
           .value_or(false);
 #endif
   const auto handle = js::Object::create(env);
@@ -444,6 +680,24 @@ auto pollLiveConversation(js_env_t* env, js_callback_info_t* info)
 }
 JSCATCH
 
+auto respondLiveConversationTool(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t* try {
+  auto args = js::getArguments(env, info);
+  if (args.size() != 3 || !js::is<js::Object>(env, args[0]) ||
+      !js::is<js::String>(env, args[1]) || !js::is<js::String>(env, args[2])) {
+    invalidTurnRequest(
+        "Expected a live conversation handle, a tool call id and a result");
+  }
+  auto& session = liveConversationFromValue(env, args[0]);
+  const auto id = js::String::fromValue(args[1]).as<std::string>(env);
+  auto result = js::String::fromValue(args[2]).as<std::string>(env);
+  if (result.size() > MAXIMUM_TOOL_RESULT_BYTES) {
+    invalidTurnRequest("A tool result is limited to 24 KiB");
+  }
+  return js::Boolean::create(env, session.respondToTool(id, std::move(result)));
+}
+JSCATCH
+
 auto stopLiveConversation(js_env_t* env, js_callback_info_t* info)
     -> js_value_t* try {
   unwrapLiveConversation(env, info).stop();
@@ -458,6 +712,15 @@ auto testLiveConversationFinished(js_env_t* env, js_callback_info_t* info)
     -> js_value_t* try {
   return js::Boolean::create(
       env, unwrapLiveConversation(env, info).finishedForTest());
+}
+JSCATCH
+
+auto testLiveConversationPendingTools(js_env_t* env, js_callback_info_t* info)
+    -> js_value_t* try {
+  return js::Number::create(
+      env,
+      static_cast<double>(
+          unwrapLiveConversation(env, info).pendingToolCallsForTest()));
 }
 JSCATCH
 #endif

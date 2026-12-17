@@ -18,7 +18,7 @@ QVAC CLI is the `qvac` command from the `@qvac/cli` npm package. Run the SDK too
 The same commands also run directly as `qvac-sdk <command>` from the `@qvac/sdk-tools` package, for CI or `npx`, with the same options, output and exit codes.
 
 <Callout type="warn">
-`@qvac/cli` 0.23 and earlier ran these commands at the top level, as `qvac serve`, `qvac bundle sdk` and so on. Those spellings still run, with a deprecation warning on stderr, and a later release removes them, so switch your scripts to `qvac sdk <command>`.
+`@qvac/cli` 0.23 and earlier ran these commands at the top level, as `qvac serve`, `qvac bundle sdk` and so on. Later releases no longer do, and exit with an error that names the `qvac sdk` command to run instead, so switch your scripts to `qvac sdk <command>`.
 
 `qvac sdk` runs as the app `@qvac/cli`, as `qvac` always has, so it keeps the model links and KV caches `qvac` saved. `qvac-sdk` runs as the app `@qvac/sdk-tools` and keeps its own. To use the ones `qvac` saved with `qvac-sdk`, set `QVAC_APP_NAME=@qvac/cli`:
 
