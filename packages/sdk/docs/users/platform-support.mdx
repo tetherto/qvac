@@ -42,6 +42,10 @@ On x64, most capabilities pick the fastest code path your processor supports, so
 - Free RAM when loading a model: 2 GB.
 - Free disk: 5 GB. A single model is often several GB.
 
+<Callout type="info">
+  Installing the JS/TS SDK with npm takes 2 to 3 GB, counting the npm cache, before you download any model. Models need disk space on top of that. The install always includes every built-in plugin: [selecting plugins](/sdk/configuration/plugins) reduces the bundle your application ships, not the install.
+</Callout>
+
 To check whether a specific model fits a device, use [`assessModelFit`](/sdk/models/assess-model-fit).
 
 ### GPU
@@ -217,4 +221,4 @@ QVAC's native runtime ships as one package per host, such as `@qvac/fabric-linux
 
 ## Check your setup
 
-Run `qvac-sdk doctor` to check the current host, the toolchains for your deploy targets, and the `@qvac/sdk` install in your project. See [`qvac-sdk doctor`](/cli#qvac-sdk-doctor) for every check and its output.
+Run `qvac sdk doctor` to check the current host, the toolchains for your deploy targets, and the `@qvac/sdk` install in your project. See [`qvac sdk doctor`](/cli#qvac-sdk-doctor) for every check and its output.

@@ -1,6 +1,6 @@
 ---
 name: qv-agent-stack-sync
-description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/sdk-tools, the deprecated @qvac/cli, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing SDK tools to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
+description: Plan and prepare the QVAC agent-stack release cascade across @qvac/inference, @qvac/sdk, @qvac/sdk-tools, @qvac/cli, @qvac/ai-sdk-provider, @qvac/opencode-plugin, and @qvac/openclaw-plugin. Use for /qv-agent-stack-sync --plan, --prepare-cascade, or --promote; syncing SDK tools to a newer SDK; or checking OpenCode/OpenClaw/provider compatibility.
 ---
 
 # QVAC Agent Stack Sync
@@ -11,10 +11,10 @@ Orchestrate the published dependency cascade:
 @qvac/inference
   -> @qvac/sdk
     -> @qvac/sdk-tools
-      -> @qvac/cli (deprecated, forwards the old qvac commands to sdk-tools)
-        -> @qvac/ai-sdk-provider
-          -> @qvac/opencode-plugin
-          -> @qvac/openclaw-plugin
+      -> @qvac/cli (runs the SDK tools as `qvac sdk <command>`)
+      -> @qvac/ai-sdk-provider
+        -> @qvac/opencode-plugin
+        -> @qvac/openclaw-plugin
 ```
 
 Goal: know which packages need a release, prepare draft release + backmerge PRs when asked, never auto-publish. SDK releases run `qv-sdk-inference-version` for the `@qvac/inference` range and the sdk-kotlin pin.
@@ -147,20 +147,20 @@ Backmerge keeps `main` in sync with the cut.
 - NOTICE via `qv-notice-generate sdk-tools`
 - README committed SDK range if documented
 
-### CLI (deprecated)
+### CLI
 
 - `packages/cli/package.json` — version + `dependencies["@qvac/sdk-tools"]`, released after sdk-tools
 - changelog via `qv-sdk-changelog --package=cli`
 
 ### AI SDK Provider
 
-- `packages/ai-sdk-provider/package.json` — version + extend `peerDependencies["@qvac/cli"]` (published releases only)
+- `packages/ai-sdk-provider/package.json` — version + extend `peerDependencies["@qvac/sdk-tools"]` (published releases only)
 - changelog + NOTICE via SDK pod tools
 
 ### OpenCode / OpenClaw plugins
 
 - `plugins/opencode/package.json` or `plugins/openclaw/package.json` (+ `openclaw.plugin.json` version when present)
-- bump `@qvac/ai-sdk-provider` to its planned minor; keep `@qvac/cli` on a published range
+- bump `@qvac/ai-sdk-provider` to its planned minor; keep `@qvac/sdk-tools` on a published range
 - OpenCode may also need `ai` / `@ai-sdk/openai-compatible` majors to match the provider — if not aligned, plan marks **blocked**
 - changelog: `qv-sdk-changelog --package=opencode-plugin` or `--package=openclaw-plugin` (path map resolves `plugins/*`)
 - NOTICE + README compatibility lines
@@ -180,7 +180,7 @@ tmp=$(mktemp -d)
 cd "$tmp"
 npm init -y
 npm install --no-fund --no-audit @qvac/opencode-plugin@latest
-npm ls @qvac/opencode-plugin @qvac/ai-sdk-provider @qvac/cli @qvac/sdk
+npm ls @qvac/opencode-plugin @qvac/ai-sdk-provider @qvac/sdk-tools @qvac/sdk
 ```
 
 Repeat with `@qvac/openclaw-plugin@latest` when promoting OpenClaw.

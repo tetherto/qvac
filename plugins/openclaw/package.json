@@ -61,7 +61,7 @@
   },
   "dependencies": {
     "@qvac/ai-sdk-provider": "^0.15.0",
-    "@qvac/cli": "^0.23.0"
+    "@qvac/sdk-tools": "^0.23.0"
   },
   "devDependencies": {
     "@types/node": "^24.2.1",

@@ -2,6 +2,7 @@ import type { Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
 import { DEFAULT_EXTENSION, EXTENSIONS } from '@/serve/extensions'
+import { sdkCommand } from '@/cli/command-name'
 
 interface ServeOptions {
   config?: string
@@ -47,11 +48,11 @@ export function registerServeCommand(program: Command): void {
     serveCmd
       .command('openai')
       .description(
-        'Deprecated: start the OpenAI-compatible REST API server with `qvac-sdk serve --openai --no-default`'
+        `Deprecated: start the OpenAI-compatible REST API server with \`${sdkCommand('serve --openai --no-default')}\``
       )
   ).action(async (_options: ServeOptions, command: Command) => {
     console.warn(
-      '`qvac-sdk serve openai` is deprecated. Use `qvac-sdk serve --openai --no-default`.'
+      `\`${sdkCommand('serve openai')}\` is deprecated. Use \`${sdkCommand('serve --openai --no-default')}\`.`
     )
     const merged = command.optsWithGlobals() as ServeOptions
     await runServe({ ...merged, openai: true, [DEFAULT_EXTENSION]: false })

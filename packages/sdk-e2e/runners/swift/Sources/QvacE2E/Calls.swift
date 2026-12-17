@@ -137,7 +137,15 @@ final class Calls: @unchecked Sendable {
     }
 
     private func withContent(_ history: Value) -> Value {
-        .array(history.list.map { $0.merging(["content": $0["content"].or("")]) })
+        .array(history.list.map { message in
+            let wire = message.merging(["content": message["content"].or("")])
+            guard let calls = message["toolCalls"].array else { return wire }
+            return wire.merging(["toolCalls": .array(calls.map(wireToolCall))])
+        })
+    }
+
+    private func wireToolCall(_ call: Value) -> Value {
+        .object(call.fields.filter { ["id", "name", "arguments"].contains($0.key) })
     }
 
     private func completion(_ params: Value, _ collect: String) async throws -> Value {

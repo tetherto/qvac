@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -20,7 +20,7 @@ import {
   ServeStartTimeoutError
 } from './errors.js'
 
-// Low-level lifecycle of a single `qvac serve --openai` child: resolve the
+// Low-level lifecycle of a single `qvac-sdk serve --openai` child: resolve the
 // command, spawn, learn its port, wait until healthy, and stop. Deliberately
 // free of any registry/process-handler coupling — the detached runner owns
 // those concerns and uses these primitives.
@@ -39,60 +39,30 @@ interface ServeCommand {
   readonly baseArgs: readonly string[]
 }
 
-// First `@qvac/cli` able to take the key from a file instead of argv.
-const MIN_CLI_VERSION_API_KEY_FILE = '0.11.0'
+// The package that ships the serve, and the bin it is run through.
+const SERVE_PACKAGE = '@qvac/sdk-tools'
+const SERVE_BIN = 'qvac-sdk'
 
-function isAtLeast(version: string, minimum: string): boolean {
-  const parts = (value: string): number[] =>
-    (value.split('-')[0] ?? '').split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const actual = parts(version)
-  const wanted = parts(minimum)
-  for (let i = 0; i < 3; i += 1) {
-    const left = actual[i] ?? 0
-    const right = wanted[i] ?? 0
-    if (left !== right) return left > right
-  }
-  return true
+// The model links and KV caches the managed serve used while it ran through
+// `@qvac/cli`. Keeping the name means upgrading users keep them.
+export const MANAGED_SERVE_APP_NAME = '@qvac/cli'
+
+// Every published `@qvac/sdk-tools` takes `--api-key-file`. A custom
+// `serveBinPath` is unknowable, so it keeps the key on argv rather than risk a
+// binary that rejects the flag and never starts.
+export function serveSupportsApiKeyFile(serveBinPath?: string): boolean {
+  return serveBinPath === undefined || serveBinPath.length === 0
 }
 
-export function resolveCliVersion(): string | undefined {
-  const require = createRequire(import.meta.url)
-  try {
-    const pkg = require(require.resolve('@qvac/cli/package.json')) as { version?: string }
-    if (typeof pkg.version === 'string') return pkg.version
-  } catch {
-    // Same `exports` restriction as resolveServeCommand: walk up from the main
-    // entry instead of asking the resolver for a subpath it refuses to expose.
-  }
-  try {
-    let dir = dirname(require.resolve('@qvac/cli'))
-    for (let depth = 0; depth < 8; depth += 1) {
-      try {
-        const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
-          name?: string
-          version?: string
-        }
-        if (pkg.name === '@qvac/cli' && typeof pkg.version === 'string') return pkg.version
-      } catch {
-        // Not this level; keep walking.
-      }
-      const parent = dirname(dir)
-      if (parent === dir) break
-      dir = parent
-    }
-  } catch {
-    // CLI not installed at all; the caller already handles that.
-  }
-  return undefined
+// A blank value counts as unset, as the serve itself reads it.
+export function serveAppName(env: NodeJS.ProcessEnv = process.env): string {
+  const name = env['QVAC_APP_NAME']
+  return name?.trim() ? name : MANAGED_SERVE_APP_NAME
 }
 
-// An older CLI would reject `--api-key-file` outright and never start, so the
-// argv form stays the fallback. A custom `serveBinPath` is unknowable, so it is
-// treated as unsupported rather than optimistically broken.
-export function cliSupportsApiKeyFile(serveBinPath?: string): boolean {
-  if (serveBinPath !== undefined && serveBinPath.length > 0) return false
-  const version = resolveCliVersion()
-  return version !== undefined && isAtLeast(version, MIN_CLI_VERSION_API_KEY_FILE)
+export function serveEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const name = serveAppName(env)
+  return name === env['QVAC_APP_NAME'] ? env : { ...env, QVAC_APP_NAME: name }
 }
 
 // Keeps the credential out of argv, which /proc publishes to every local account
@@ -107,10 +77,9 @@ export function writeApiKeyFile(configPath: string, apiKey: string): string {
 }
 
 // Resolve how to launch the serve. An explicit `serveBinPath` is spawned
-// verbatim; otherwise the optional `@qvac/cli` peer dependency is resolved and
-// run through the current Node/Bun executable (`process.execPath`) so we don't
-// depend on the bin's exec bit or shebang — keeping it portable across Node 20+
-// and Bun, per the task's "no Bun-specific APIs" requirement.
+// verbatim; otherwise the optional `@qvac/sdk-tools` peer dependency is resolved
+// and run through the current Node/Bun executable (`process.execPath`), so the
+// bin's exec bit and shebang don't matter.
 export function resolveServeCommand(serveBinPath?: string): ServeCommand {
   if (serveBinPath !== undefined && serveBinPath.length > 0) {
     return { command: serveBinPath, baseArgs: [] }
@@ -118,26 +87,23 @@ export function resolveServeCommand(serveBinPath?: string): ServeCommand {
 
   const require = createRequire(import.meta.url)
 
-  // Preferred: read the `qvac` bin path from @qvac/cli's package.json. But the
-  // published CLI ships a *string* `exports` ("./dist/index.js"), which makes
-  // the `./package.json` subpath non-resolvable (ERR_PACKAGE_PATH_NOT_EXPORTED).
-  // So this is best-effort; we fall back to resolving the package's main entry,
-  // which for @qvac/cli is the same file as the `qvac` bin.
+  // The package ships a string `exports`, which makes `./package.json`
+  // unresolvable (ERR_PACKAGE_PATH_NOT_EXPORTED). Fall back to the main entry,
+  // which is the same file as the bin.
   try {
-    const pkgJsonPath = require.resolve('@qvac/cli/package.json')
+    const pkgJsonPath = require.resolve(`${SERVE_PACKAGE}/package.json`)
     const pkg = require(pkgJsonPath) as { bin?: string | Record<string, string> }
     const binField = pkg.bin
-    const binRel = typeof binField === 'string' ? binField : binField?.['qvac']
+    const binRel = typeof binField === 'string' ? binField : binField?.[SERVE_BIN]
     if (binRel !== undefined) {
       return { command: process.execPath, baseArgs: [join(dirname(pkgJsonPath), binRel)] }
     }
   } catch {
-    // package.json not exported (or CLI absent) — fall through to main-entry
-    // resolution, which throws a clean CliNotFoundError if the CLI is missing.
+    // Not exported, or not installed: the main-entry lookup below tells them apart.
   }
 
   try {
-    const entry = require.resolve('@qvac/cli')
+    const entry = require.resolve(SERVE_PACKAGE)
     return { command: process.execPath, baseArgs: [entry] }
   } catch (err) {
     throw new CliNotFoundError(err)
@@ -188,7 +154,7 @@ async function waitForHealth(params: {
   while (true) {
     if (state.spawnError !== null) {
       throw new ServeSpawnFailedError(
-        `Failed to spawn qvac serve: ${String(state.spawnError)}`,
+        `Failed to spawn qvac-sdk serve: ${String(state.spawnError)}`,
         state.spawnError
       )
     }
@@ -220,7 +186,7 @@ async function waitForHealth(params: {
 }
 
 // Resolves with the port the child bound. Rejects if it exits or errors first,
-// mapping an older CLI's rejection of `--ready-fd` to an actionable error.
+// mapping a `serveBinPath` binary's rejection of `--ready-fd` to an actionable error.
 function waitForReady(params: {
   child: ChildProcess
   timeoutMs: number
@@ -231,7 +197,7 @@ function waitForReady(params: {
   const channel = child.stdio[READY_FD] as Readable | null | undefined
   return new Promise((resolve, reject) => {
     if (channel === null || channel === undefined) {
-      reject(new ServeSpawnFailedError('qvac serve has no ready channel'))
+      reject(new ServeSpawnFailedError('qvac-sdk serve has no ready channel'))
       return
     }
     const lines = createInterface({ input: channel })
@@ -257,10 +223,10 @@ function waitForReady(params: {
     }
     function onError(err: unknown): void {
       settle(() =>
-        reject(new ServeSpawnFailedError(`Failed to spawn qvac serve: ${String(err)}`, err))
+        reject(new ServeSpawnFailedError(`Failed to spawn qvac-sdk serve: ${String(err)}`, err))
       )
     }
-    // `close`, not `exit`: the CLI's rejection message must be in the tail first.
+    // `close`, not `exit`: the binary's rejection message must be in the tail first.
     child.once('close', onExit)
     child.once('error', onError)
     lines.on('line', (line) => {
@@ -286,6 +252,8 @@ export interface SpawnServeOptions {
   readonly host?: string
   readonly startTimeoutMs?: number
   readonly serveBinPath?: string
+  // Pinned by the caller so every launch for one fleet key uses one app's data.
+  readonly appName?: string
   readonly fetchImpl?: typeof fetch
 }
 
@@ -297,7 +265,7 @@ export interface SpawnedServe {
   readonly baseURL: string
 }
 
-// Spawn `qvac serve --openai`, learn its port from the ready pipe, and resolve
+// Spawn `qvac-sdk serve --openai`, learn its port from the ready pipe, and resolve
 // once it answers a health check. The bearer key is only ever sent to that port.
 // On any failure the child is killed and a structured error is thrown, so the
 // caller never leaks a half-started process.
@@ -308,7 +276,7 @@ export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedSer
   const { command, baseArgs } = resolveServeCommand(options.serveBinPath)
   const requestedPort = options.port ?? 0
 
-  const credentialArgs = cliSupportsApiKeyFile(options.serveBinPath)
+  const credentialArgs = serveSupportsApiKeyFile(options.serveBinPath)
     ? ['--api-key-file', writeApiKeyFile(options.configPath, options.apiKey)]
     : ['--api-key', options.apiKey]
 
@@ -338,7 +306,10 @@ export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedSer
   // still owns the serve and must observe its 'exit'.
   const child = spawn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-    env: process.env,
+    env:
+      options.appName === undefined
+        ? serveEnv()
+        : { ...process.env, QVAC_APP_NAME: options.appName },
     detached: true
   })
   const getTail = attachOutputTail(child)

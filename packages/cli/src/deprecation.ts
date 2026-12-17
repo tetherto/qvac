@@ -12,13 +12,16 @@ const COMMANDS = new Set([
 
 // Names only a known subcommand, so a mistyped key or other argument never reaches the terminal.
 export function deprecationNotice(args: readonly string[]): string {
-  const first = args[0]
-  const command = first !== undefined && COMMANDS.has(first) ? ` ${first}` : ''
+  const [first, second] = args
+  // `qvac help` alone is not deprecated, so name the command `help` was asked about.
+  const known = [first, first === 'help' ? second : undefined].filter(
+    (arg): arg is string => arg !== undefined && COMMANDS.has(arg)
+  )
+  const command = known.length > 0 ? ` ${known.join(' ')}` : ''
   return (
-    `warning: \`qvac${command}\` is deprecated and will be removed from @qvac/cli. ` +
-    `Install @qvac/sdk-tools and run \`qvac-sdk${command}\` instead.\n`
+    (command
+      ? `warning: \`qvac${command}\` is deprecated and will be removed from @qvac/cli. `
+      : 'warning: running the SDK tools as `qvac` is deprecated and will be removed from @qvac/cli. ') +
+    `Run \`qvac sdk${command}\` instead.\n`
   )
 }
-
-// The commands ran as the app @qvac/cli, so its model links and KV caches stay in use.
-export const LEGACY_APP_NAME = '@qvac/cli'

@@ -51,7 +51,8 @@ test('new parakeetConfig keys are accepted and forwarded verbatim', (t) => {
     prewarm: true,
     prewarmAudioSeconds: 2,
     longFormWindowFrames: 750,
-    longFormContextFrames: -1
+    longFormContextFrames: -1,
+    cleanMode: true
   })
 
   t.is(params.streamingEnergyVad, true)
@@ -65,6 +66,7 @@ test('new parakeetConfig keys are accepted and forwarded verbatim', (t) => {
   t.is(params.prewarmAudioSeconds, 2)
   t.is(params.longFormWindowFrames, 750)
   t.is(params.longFormContextFrames, -1)
+  t.is(params.cleanMode, true)
 })
 
 test('unset numeric keys stay undefined so the native config owns the defaults', (t) => {
@@ -79,6 +81,7 @@ test('unset numeric keys stay undefined so the native config owns the defaults',
   t.is(params.longFormWindowFrames, undefined)
   t.is(params.longFormContextFrames, undefined)
   t.is(params.prewarm, false, 'prewarm is off by default')
+  t.is(params.cleanMode, false, 'Clean Mode is off by default')
   t.is(params.streamingSpeakerVad, false, 'speaker VAD is off by default')
 })
 
