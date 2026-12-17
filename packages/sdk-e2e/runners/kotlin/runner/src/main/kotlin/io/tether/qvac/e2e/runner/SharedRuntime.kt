@@ -132,6 +132,8 @@ internal suspend fun sharedRuntimeTwoCallers(context: BodyContext, params: Map<S
 internal suspend fun sharedRuntimeReplaced(context: BodyContext): StepResult {
     val client = context.client
     val callers = mutableListOf<CallerProcess>()
+    var workerEnded = false
+    var workerRestarted = false
     try {
         val first = client.mintSessionToken(MintSessionTokenRequest(name = "e2e-first-runtime", grant = emptyList()))
         val unused = client.mintSessionToken(MintSessionTokenRequest(name = "e2e-first-runtime-unused", grant = emptyList()))
@@ -144,6 +146,7 @@ internal suspend fun sharedRuntimeReplaced(context: BodyContext): StepResult {
         caller.send(buildJsonObject { put("watch", true) })
         caller.next("watching")
 
+        workerEnded = true
         context.worker.end()
         // Every model the owner had loaded went with the runtime.
         context.resources.forgetLoaded()
@@ -157,6 +160,7 @@ internal suspend fun sharedRuntimeReplaced(context: BodyContext): StepResult {
         }
         // The owner starts the replacement, after a failed check too, so later tests get a live worker.
         context.worker.restart()
+        workerRestarted = true
         lossFailure?.let { return it }
         val second = client.mintSessionToken(MintSessionTokenRequest(name = "e2e-second-runtime", grant = emptyList()))
         if (second.runtimeId == first.runtimeId) {
@@ -192,7 +196,11 @@ internal suspend fun sharedRuntimeReplaced(context: BodyContext): StepResult {
                 "with a new one",
         )
     } finally {
-        withContext(NonCancellable) { callers.forEach { it.end() } }
+        withContext(NonCancellable) {
+            callers.forEach { it.end() }
+            // A timeout between end() and restart() would leave later tests a closed worker.
+            if (workerEnded && !workerRestarted) context.worker.restart()
+        }
     }
 }
 
