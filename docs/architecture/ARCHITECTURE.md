@@ -53,7 +53,7 @@ The worker bridge adapts the language-neutral RPC contract to the engine's `send
 
 The SDK's `bundleSdk` function reads the plugin list and optional RPC server provider from `qvac.config.{json,js,ts}`. It writes `qvac/worker.entry.mjs`, which imports the selected plugins and calls `startWorker` from `@qvac/sdk/worker`. Bare-stow packages the entry with a launcher and harness for the selected target and host language.
 
-`qvac-sdk bundle sdk` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`, and the Swift SDK's with `target: 'bare-kit'` and `language: 'swift'`. A Swift app with its own plugin list calls `bundleSdk` the same way.
+`qvac sdk bundle` accepts `bare-sidecar`, `react-native`, and `pear-runtime` for `--target`, and `javascript` and `python` for `--language`. The Kotlin runtime build scripts call `bundleSdk` directly with `target: 'bare-kit'` and `language: 'kotlin'`, and the Swift SDK's with `target: 'bare-kit'` and `language: 'swift'`. A Swift app with its own plugin list calls `bundleSdk` the same way.
 
 | Target | Host and launcher | Native addon packaging |
 |---|---|---|
@@ -157,6 +157,7 @@ The optional `provides` field declares the capability contracts a plugin impleme
 | Reranking | `llamacpp-rerank` | `@qvac/embed-llamacpp` |
 | Image embeddings | `ggml-image-embedding` | `@qvac/classification-ggml` |
 | Stereo depth | `ggml-stereo-depth` | `@qvac/classification-ggml` |
+| Object pose | `ggml-object-pose` | `@qvac/classification-ggml` |
 | Whisper | `whispercpp-transcription` | `@qvac/asr-ggml` |
 | Parakeet | `parakeet-transcription` | `@qvac/asr-ggml` |
 | MOSS transcription | `moss-transcribe` | `@qvac/asr-ggml` |
@@ -179,7 +180,7 @@ Custom plugin packages expose their manifest through a `/plugin` subpath. Built-
 
 A plugin operation inherits the calling session and abort signal. The plugin can pass that context to nested engine operations so cancellation follows the whole request.
 
-`qvac-sdk serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/sdk-tools/src/serve/extensions/default/routes/plugins.ts).
+`qvac sdk serve` can also invoke registered custom handlers over HTTP through `/qvac/v1/plugins/:name/invoke`. The route requires `--enable-admin` and uses the worker's plugin invocation API. See the [plugin invocation route](../../packages/sdk-tools/src/serve/extensions/default/routes/plugins.ts).
 
 ## Model Loading Flow
 
@@ -193,13 +194,13 @@ The loader accepts local paths, source URIs, descriptors, and generated model co
 
 Model files are shared by every app on a machine under `<home>/.qvac/models`. Each app, named by `appName`, hard links the files it uses into `<home>/.qvac/apps/<app>/` and loads through those links, so a file leaves the disk only when no app links it. KV caches are kept per app, and registry and Hyperdrive stores per running process under `apps/<app>/run/<n>/`. Deletion, `unloadModel({ clearStorage: true })` and the `cleanupStorage` call share one removal path, which drops only the calling app's link and never removes a model any process of that app has loaded. See [Model Cache](../../packages/inference/docs/model-cache.md#storage-layout). The runtime serializes loads by model ID. Reloading can change the loaded configuration while preserving the ID. If the loaded configuration differs from the original, a caller without a lease who requests the original configuration receives `ModelReconfiguredError`.
 
-`assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/contributors/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
+`assessModelFit` runs each supported addon's fitter in the engine process using a local file or a weightless registry description. It sums estimated allocations by memory pool, accounts for devices sharing memory even for a single model, and reports why a result is unknown. `qvac sdk fit` and the HTTP model-fit endpoint use the same assessment. At load time the fitter uses the resolved files. `modelFitPolicy` can log the verdict, refuse an oversized load, or skip the check. See [Model Fit Assessment](../../packages/sdk/docs/contributors/assess-model-fit.md) and [Model Cache](../../packages/inference/docs/model-cache.md).
 
 ## Vector Indexes and Retrieval
 
 The SDK provides embeddings and a session-owned vector index API. TurboVec runs index operations asynchronously on addon-owned threads. The engine serializes operations on each index and disposes that session's indexes when it closes.
 
-Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac-sdk serve --openai` uses that library directly for `/v1/vector_stores`. `@qvac/sdk-tools` owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
+Applications that need document ingestion, chunking, and scoped search use the standalone [`@qvac/rag`](../../packages/rag/README.md) library with a caller-owned Corestore and an embeddings port. `qvac sdk serve --openai` uses that library directly for `/v1/vector_stores`. `@qvac/sdk-tools` owns the vector stores and calls the SDK for embeddings. See [Migrate from the SDK RAG API](<../website/content/docs/rag/(v0.12)/migration.mdx>).
 
 ## Model Registry (Online Catalog)
 

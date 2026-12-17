@@ -91,17 +91,27 @@ FitDevice fitDevice(
 FitResult assessModelFit(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height, int threads,
-    uint64_t marginBytes, std::optional<uint32_t> maxInstances) {
+    uint64_t marginBytes, std::optional<uint32_t> maxInstances,
+    const std::string& textModelPath, const std::string& mmprojPath) {
   // The measurement registers the backends and selects the device the same
   // way a load does, under backendRegistryMutex. ggml keeps registered
   // backends for the process lifetime, so the device can be looked up by name
   // once the measurement has returned.
   const ModelFootprint footprint = measureFootprint(
-      path, backend, backendsDir, width, height, threads, maxInstances);
+      path,
+      backend,
+      backendsDir,
+      width,
+      height,
+      threads,
+      maxInstances,
+      textModelPath,
+      mmprojPath);
   const uint64_t hostBytes = checkedSum(
       {footprint.hostWeightBytes,
        footprint.hostComputeBytes,
        footprint.hostWorkBytes,
+       footprint.hostContextBytes,
        footprint.hostStagingBytes});
 
   // The selected device first, then the host CPU. A CPU load is one row that
@@ -129,7 +139,9 @@ FitResult assessModelFit(
         device,
         host,
         checkedSum(
-            {footprint.deviceWeightBytes, footprint.deviceComputeBytes})));
+            {footprint.deviceWeightBytes,
+             footprint.deviceComputeBytes,
+             footprint.deviceContextBytes})));
   }
   rows.push_back(fitDevice(host, host, hostBytes));
   if (!memoryIsReadable(rows))

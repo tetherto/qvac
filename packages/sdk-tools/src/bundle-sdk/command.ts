@@ -2,14 +2,17 @@ import { Option, type Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
 import { IOS_ENGINES, iosEngineFor, type IosEngine } from '@/bundle-sdk/options'
+import { sdkCommand } from '@/cli/command-name'
 
 export function registerBundleCommand(program: Command): void {
   const bundleCmd = program
     .command('bundle')
-    .description('Bundle QVAC artifacts for different runtimes')
+    .description('Bundle QVAC artifacts; with none named, bundles the SDK')
+    .addHelpText('after', () => `\nSDK bundle options: ${sdkCommand('bundle sdk --help')}`)
 
+  // `sdk` is the default, so `bundle` alone bundles the SDK and `bundle sdk` keeps working.
   bundleCmd
-    .command('sdk')
+    .command('sdk', { isDefault: true })
     .description('Generate a tree-shaken Bare worker bundle with selected plugins')
     .option('-c, --config <path>', 'Config file path (default: auto-detect qvac.config.*)')
     .option('--sdk-path <path>', 'Path to SDK package (default: auto-detect in node_modules)')

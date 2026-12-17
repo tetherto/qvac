@@ -12,7 +12,43 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+
+- TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
+  `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
+  long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
+  take Neural Engine encoder and decoder sidecars.
+- `parakeetConfig.cleanMode` (and `cleanMode` in a Parakeet `assessFit`
+  request) selects TranscribePsy 2 Clean Mode on a GGUF that carries the
+  adapter: transcripts without fillers, repeated words and false starts. It is
+  off by default and the load fails on a GGUF without the adapter. With
+  `speakerAttribution` it applies to the transcription model only.
+  `examples/parakeet-clean-mode.js` shows both modes side by side.
+
+### Changed
+
+- The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
+  (was `cbba0e2e`).
+- The optional conversation build uses the updated Fabric conversation engine,
+  is built from the same source revision as the rest of the addon, and
+  requires a Fabric runtime built from that revision.
+
+### Fixed
+
+- The live demo displays actionable playback and capture warnings.
+- Live sessions reject capture and reply paths that refer to the same file.
+
 ## [0.18.0] - 2026-12-11
+
+### Added
+
+- The optional conversation build supports GPU inference for speech recognition,
+  language generation, and speech synthesis.
+- The conversation binding accepts a speaking pace for Supertonic replies.
+- Live conversation hosts can list devices, request input levels, and record
+  accepted microphone turns and synthesized replies as WAV files.
 
 ### Changed
 
@@ -43,6 +79,12 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Fixed
 
+- Whisper `no_timestamps` no longer drops text from audio longer than 30 s.
+  It now only omits the times from the output (segment `start` and `end` are
+  `0`, and caption mode adds no `<|start|>`/`<|end|>` tags); before, it
+  switched whisper.cpp into its no-timestamp decoding mode, which skips the
+  rest of a 30 s window whenever the decoder ends early, and reported negative
+  segment start times.
 - Parakeet streaming segments now carry an `id` that numbers them from 0 in
   emission order within each streaming session, partials included, on both
   the duplex (`createStreamingSession`) and `streaming: true` paths;

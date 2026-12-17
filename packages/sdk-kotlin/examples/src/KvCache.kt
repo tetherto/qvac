@@ -65,7 +65,12 @@ fun main(): Unit = runBlocking {
             QvacMessage.user("What is the capital of France?"),
             // The cacheable form drops any thinking block, so the history sent
             // back matches what the cache was keyed on.
-            QvacMessage.assistant(final1.cacheableAssistantContent.orEmpty().ifEmpty { final1.text }),
+            // Templates that keep past reasoning (such as Qwen 4's) render it; the
+            // cache key ignores it.
+            QvacMessage.assistant(
+                final1.cacheableAssistantContent.orEmpty().ifEmpty { final1.text },
+                reasoning = final1.reasoning,
+            ),
             QvacMessage.user("What about Germany?"),
         )
 
