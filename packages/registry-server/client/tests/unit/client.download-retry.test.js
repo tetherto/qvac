@@ -5,6 +5,7 @@ const tmp = require('test-tmp')
 const fs = require('#fs')
 const path = require('#path')
 const { withRetry } = require('../../utils/retry')
+const { ERR_CODES } = require('../../utils/error')
 
 // Forwards the client's own log lines into TAP output when a test passes `t`,
 // so the run shows which production branches actually executed.
@@ -319,6 +320,31 @@ test('downloadModel aborts the reconnect wait when the signal is cancelled', asy
     'cancel during the reconnect wait rejects promptly instead of blocking on the swarm'
   )
   t.is(attempt, 1, 'no second attempt started after the cancel')
+})
+
+test('downloadModel reports a closed client when a retry starts after close', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  let attempt = 0
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async () => {
+    attempt++
+    // close() has finished: the swarm is gone by the time the retry starts.
+    client.closing = Promise.resolve()
+    client.hyperswarm = null
+    throw requestTimeout()
+  }
+
+  let err = null
+  try {
+    await client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 3 })
+  } catch (e) {
+    err = e
+  }
+  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED, 'the closed client is reported')
+  t.is(attempt, 1, 'no attempt runs against the closed core')
 })
 
 test('downloadModel clears cached blocks when the download is cancelled', async (t) => {

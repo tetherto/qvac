@@ -404,6 +404,9 @@ class QVACRegistryClient extends ReadyResource {
    * until peers return or the cap elapses.
    */
   async _reconnectCore(core, signal, seedLookup) {
+    // Before the swarm check: a client that finished closing has no swarm, and
+    // returning would send the retry against a closed core.
+    this._assertNotClosing()
     if (!core || !this.hyperswarm) return
     if (signal && signal.aborted) throw new Error('Download cancelled')
 
@@ -460,9 +463,12 @@ class QVACRegistryClient extends ReadyResource {
       this.logger.debug('Model metadata retrieved', { model })
 
       await this._awaitPendingRelease(model.blobBinding.coreKey, model.blobBinding.blockOffset)
+      // close() can run during any wait above; the store and the swarm are then gone.
+      this._assertNotClosing()
       const blobsCore = await this._getBlobsCore(model.blobBinding.coreKey)
       core = blobsCore.core
       blobs = blobsCore.blobs
+      this._assertNotClosing()
 
       this.logger.debug('Joining swarm for blobs core', {
         discoveryKey: IdEnc.normalize(core.discoveryKey)
@@ -474,6 +480,7 @@ class QVACRegistryClient extends ReadyResource {
       this.hyperswarm.flush().then(() => foundBlobPeers())
 
       await core.update()
+      this._assertNotClosing()
       this.logger.debug('Blobs core updated')
 
       const totalSize = model.blobBinding.byteLength
@@ -574,9 +581,12 @@ class QVACRegistryClient extends ReadyResource {
       this._assertNotClosing()
 
       await this._awaitPendingRelease(blobBinding.coreKey, blobBinding.blockOffset)
+      // close() can run during the wait above; the store and the swarm are then gone.
+      this._assertNotClosing()
       const blobsCore = await this._getBlobsCore(blobBinding.coreKey)
       core = blobsCore.core
       blobs = blobsCore.blobs
+      this._assertNotClosing()
 
       this.logger.debug('Joining swarm for blobs core (direct)', {
         discoveryKey: IdEnc.normalize(core.discoveryKey)
@@ -588,6 +598,7 @@ class QVACRegistryClient extends ReadyResource {
       this.hyperswarm.flush().then(() => foundBlobPeers())
 
       await core.update()
+      this._assertNotClosing()
       this.logger.debug('Blobs core updated (direct)')
 
       const pointer = {
@@ -1150,6 +1161,12 @@ class QVACRegistryClient extends ReadyResource {
       core = this.corestore.get({ key })
       await core.ready()
       this._assertOpen()
+
+      // A stored blob needs no peer, and the lookups below hold an offline call for seconds.
+      if (await core.has(start, end)) {
+        await this._releaseDownload(core, null, null, start, end, { clearBlocks: false })
+        return
+      }
 
       const foundBlobPeers = core.findingPeers()
       this.hyperswarm.join(core.discoveryKey, { client: true, server: false })

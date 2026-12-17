@@ -337,8 +337,15 @@ test('downloadBlobBlocks fetches the blocks of a blob whose file already exists'
   t.is(progress[progress.length - 1].downloaded, binding.byteLength, 'up to the blob size')
   t.absent(announcesAsServer(seeder), 'fetching blocks does not announce them')
 
+  let lookups = 0
+  const lookupSeeders = seeder._lookupSeeders
+  seeder._lookupSeeders = (...args) => {
+    lookups++
+    return lookupSeeders.apply(seeder, args)
+  }
   await seeder.downloadBlobBlocks(binding)
-  t.pass('a second call finds the blocks and returns')
+  seeder._lookupSeeders = lookupSeeders
+  t.is(lookups, 0, 'a second call finds the blocks without looking for peers')
 
   await seeder.seedBlob(binding)
   await writer.close()
@@ -424,6 +431,37 @@ test('close during a retry wait rejects instead of waiting for peers', async (t)
   const pending = rejection(client.downloadBlobBlocks(binding, { timeout: 300, maxRetries: 3 }))
   await waiting
   await client.close()
+  const err = await pending
+  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
+})
+
+test('close while a download waits for an earlier release reports a closed client', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  const outputFile = path.join(await tmp(t), 'blob.bin')
+
+  let release = null
+  const earlier = new Promise((resolve) => {
+    release = resolve
+  })
+  client._trackRelease(
+    client._releaseId(IdEnc.decode(binding.coreKey), binding.blockOffset),
+    earlier
+  )
+
+  const awaitPendingRelease = client._awaitPendingRelease
+  const waiting = new Promise((resolve) => {
+    client._awaitPendingRelease = (...args) => {
+      resolve()
+      return awaitPendingRelease.apply(client, args)
+    }
+  })
+
+  const pending = rejection(client.downloadBlob(binding, { outputFile }))
+  await waiting
+  await client.close()
+  release()
   const err = await pending
   t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
 })
