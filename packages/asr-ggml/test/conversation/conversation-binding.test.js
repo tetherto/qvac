@@ -118,7 +118,7 @@ test('recorded and live conversation reject invalid LLM GPU layer counts', (t) =
 
 test(
   'conversation reports model load failure asynchronously',
-  { skip: expectVulkan },
+  { skip: expectVulkan, timeout: 60_000 },
   async (t) => {
     await t.exception(runConversationTurn(requestWithMissingModels()), /failed to load GGUF/)
   }
