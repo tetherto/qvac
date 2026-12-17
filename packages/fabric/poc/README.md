@@ -14,7 +14,7 @@ QVAC base: main at `e970b048017e0989e0a0736683d8df6f0ae20bbe`.
 Native source: [poc/llama-server-service-temp-12429](https://github.com/tetherto/qvac-fabric/tree/poc/llama-server-service-temp-12429),
 based on `temp-12429` at `09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`.
 The overlay uses the registry's `12429.3.0` build recipe and pins the service
-commit `13f68e22284e001494751a4f7ab0e47ca4e4f7f4` and archive SHA512.
+commit `2001f99d61a28d0534e567c7baed773211430e9a` and archive SHA512.
 The opt-in browser proof builds wasm32 and Memory64 from the same Fabric commit.
 The historical results below retain their original source and package pins.
 
@@ -219,6 +219,16 @@ extended KV suite still has the same three thinking-history exact-output
 failures as the published baseline; no test is weakened or skipped to hide
 these failures. The candidate returns an error and recovers from a truncated
 cache file where the published baseline aborts.
+
+Fabric `2001f99d6` adds `top_logprobs`, `continue_final_message`,
+`spec-draft-n-short` and `spec-draft-long-cost` from LLM 0.81.0. On Linux CPU,
+built from the same tree, both conformance fixtures and all 17 integration
+suites pass apart from one opt-in DFlash case, 230 of 231 tests;
+`generation-params` passes 7/7. The failing case expects a repeated greedy run
+to match the first. Fabric `13f68e222` already drifts the same way on a
+keyless repeat, with and without speculation; the published addon does not.
+The cause is open. The `spec-draft-n-short` load case needs the DSpark opt-in
+and has not run.
 
 ## Android phone validation
 
@@ -579,6 +589,14 @@ extended statistics buffer retains compatibility with the original ABI 2
 wrapper. The published baseline and current PoC matched the omitted,
 rejected, zero and batch counts, including the required-tool error. Both
 passed all 11 tool-prefill tests on CPU.
+
+### Error codes for generation refusals
+
+Refusals for `top_logprobs` and `continue_final_message`, and a
+`spec-draft-n-short` load failure, carry the same messages as the published
+addon. Their `error.code` can differ. The published addon raises them in the
+llm engine as `[ LLM :: InvalidArgument ]`. On the PoC route the shared Fabric
+engine raises them, so `[ General :: InvalidArgument ]` is the intended code.
 
 ### Auto-fit context floor
 

@@ -52,6 +52,8 @@ struct Prompt {
   std::string json;
   std::vector<std::vector<uint8_t>> media;
   std::function<void(const std::string&)> output;
+  // Fabric's token_logprobs JSON, delivered in order with the text.
+  std::function<void(const std::string&)> logprobs;
   bool finetune = false;
 };
 
@@ -276,7 +278,7 @@ public:
       return JsonOutput{std::move(output.terminal), true};
     }
     check(
-        qvac_fabric_server_run(
+        qvac_fabric_server_run_ex(
             server_,
             id,
             prompt.json.data(),
@@ -284,6 +286,15 @@ public:
             media.data(),
             media.size(),
             callback,
+            [](const char* data, size_t size, void* user) noexcept {
+              auto& out = *static_cast<Output*>(user);
+              try {
+                if (out.prompt.logprobs)
+                  out.prompt.logprobs(std::string(data, size));
+              } catch (...) {
+                out.error = std::current_exception();
+              }
+            },
             &output,
             &stats,
             error,
@@ -415,6 +426,9 @@ js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
   } else {
     prompt = readPrompt(env, messages);
     prompt.output = makeQueueCallback<std::string>(addon->outputQueue, future);
+    auto logprobs = makeQueueCallback<JsonOutput>(addon->outputQueue, future);
+    prompt.logprobs = [logprobs = std::move(logprobs)](
+                          const std::string& json) { logprobs({json}); };
   }
   auto id = addon->runJob(std::move(prompt));
   if (id)
