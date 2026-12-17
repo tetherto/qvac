@@ -14,6 +14,12 @@ const DEFAULT_METRICS_PORT = 9211
 const DEFAULT_METRICS_HOST = '127.0.0.1'
 const MAX_LOGGED_REJECTED_PEERS = 1000
 
+// parseInt accepts '1.5' and '1e6' as 1, so the whole value must be digits.
+function parseWholeNumber(value) {
+  const text = String(value).trim()
+  return /^\d+$/.test(text) ? Number(text) : NaN
+}
+
 function formatBytes(bytes) {
   if (bytes === 0) return '0 B'
   const k = 1024
@@ -57,17 +63,21 @@ const cli = command(
       throw new Error('At least one --trusted key (the registry RPC public key) is required')
     }
 
-    const maxStorageMb = parseInt(flags.maxStorage || DEFAULT_MAX_STORAGE_MB, 10)
-    // A NaN limit never triggers GC, so the cap would silently disappear.
-    if (!Number.isInteger(maxStorageMb) || maxStorageMb <= 0) {
-      throw new Error('--max-storage must be a positive integer (MB)')
-    }
+    const maxStorageMb =
+      flags.maxStorage !== undefined ? parseWholeNumber(flags.maxStorage) : DEFAULT_MAX_STORAGE_MB
     const maxBytes = maxStorageMb * 1_000_000
-    const port = flags.port ? parseInt(flags.port, 10) : undefined
+    // A NaN limit never triggers GC, so the cap would silently disappear.
+    if (!(maxStorageMb > 0) || !Number.isSafeInteger(maxBytes)) {
+      throw new Error('--max-storage must be a positive whole number of MB')
+    }
+    const port = flags.port !== undefined ? parseWholeNumber(flags.port) : undefined
+    if (port !== undefined && !(port >= 0 && port <= 65535)) {
+      throw new Error('--port must be an integer from 0 to 65535 (0 for any)')
+    }
 
     const metricsPort =
-      flags.metricsPort !== undefined ? parseInt(flags.metricsPort, 10) : DEFAULT_METRICS_PORT
-    if (!Number.isInteger(metricsPort) || metricsPort < 0 || metricsPort > 65535) {
+      flags.metricsPort !== undefined ? parseWholeNumber(flags.metricsPort) : DEFAULT_METRICS_PORT
+    if (!(metricsPort >= 0 && metricsPort <= 65535)) {
       throw new Error('--metrics-port must be an integer from 0 to 65535 (0 to disable)')
     }
 
@@ -118,7 +128,7 @@ const cli = command(
 
     const gcRuns = new promClient.Counter({
       name: 'qvac_blind_peer_gc_runs_total',
-      help: 'Garbage collections run because storage reached --max-storage'
+      help: 'Garbage collections that evicted stored cores because storage reached --max-storage'
     })
     const addCoreRejected = new promClient.Counter({
       name: 'qvac_blind_peer_add_core_rejected_total',
@@ -143,15 +153,12 @@ const cli = command(
     })
 
     // Registry data is only evicted when storage is undersized.
-    blindPeer.on('gc-start', ({ bytesToClear }) => {
-      gcRuns.inc()
-      logger.warn('GC starting, evicting stored cores', {
-        bytesToClear: formatBytes(bytesToClear)
-      })
-    })
-
+    // gc-start also fires every flush while only announced cores, which are
+    // never collected, fill the cap, so count runs that actually evicted data.
     blindPeer.on('gc-done', ({ bytesCleared }) => {
-      logger.warn('GC completed', { bytesCleared: formatBytes(bytesCleared) })
+      if (bytesCleared === 0) return
+      gcRuns.inc()
+      logger.warn('GC evicted stored cores', { bytesCleared: formatBytes(bytesCleared) })
     })
 
     blindPeer.registerMetrics(promClient)

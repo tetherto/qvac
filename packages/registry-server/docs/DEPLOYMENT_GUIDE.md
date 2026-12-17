@@ -566,13 +566,14 @@ node scripts/bin.js run --storage ./new-writer --bootstrap <key> --skip-storage-
 
 ### Blind peer evicted registry data
 
-**Signs:** the blind peer logs `GC starting, evicting stored cores` and `qvac_blind_peer_gc_runs_total` rises; the registry logs `blind peers did not finish initial sync` or `Blind peers did not confirm the blob core` on every start and ingest.
+**Signs:** the blind peer logs `GC evicted stored cores` and `qvac_blind_peer_gc_runs_total` rises; the registry logs `blind peers did not finish initial sync` or `Blind peers did not confirm the blob core` on every start and ingest.
 
-A blind peer never fetches garbage collected blocks again, so raising `--max-storage` alone does not repair it. Replace it:
+A blind peer never fetches garbage collected blocks again, so raising `--max-storage` alone does not repair it. Add a replacement, and keep the old blind peer and its storage until nothing depends on them:
 
-1. Stop the blind peer and delete its storage directory
-2. Restart it with a larger `--max-storage`. It prints a new public key
-3. Swap the old key for the new one in `--blind-peers` / `QVAC_BLIND_PEER_KEYS` and restart the registry
+1. Start a replacement blind peer on new storage with a larger `--max-storage`. Add its key to `--blind-peers` / `QVAC_BLIND_PEER_KEYS` next to the old key and restart the registry. Startup waits while the replacement downloads the blob blocks the registry holds, so expect it to take as long as that copy
+2. The replacement can only download blocks the registry still holds. With `--clear-after-reseed`, blocks the registry has cleared may exist only on the old blind peer, so deleting its storage can lose models it never evicted
+3. Stop the old blind peer, but keep its storage. Download every model and check it (`client/examples/download-all-models.js`, then `client/examples/verify-checksums.js`). If anything fails, restart the old blind peer
+4. Once every model verifies, remove the old key from `--blind-peers`, restart the registry, and only then delete the old storage
 
 ### First-Time Setup vs Subsequent Restarts
 
