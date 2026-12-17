@@ -65,7 +65,8 @@ None.
   - `src/lib/retrieval-filter.ts` becomes the source of index scopes;
   - `src/lib/page-attributes.ts` (drops `inkeepMetaTags`);
   - `src/app/(docs)/[[...slug]]/page.tsx` stops emitting the `inkeep:` meta tags.
-- **New route:** `src/app/api/search/route.ts` exports the static index.
+- **New route:** `src/app/search.json/route.ts` publishes the static index at `/search.json`.
+- **New check:** `scripts/check-search-index.ts`, run by `build`, holds the index to its size budget and to carrying no body text.
 - **Styles:** `src/app/global.css` (drops the `--qvac-askai-*` variables).
 - **Content:** `content/docs/resources/docs-for-ai-agents.mdx`.
 - **Public:** `public/.well-known/mcp/server-card.json` is deleted.

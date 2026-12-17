@@ -86,6 +86,8 @@ The scope moves from request-time filtering at a provider to build-time tagging.
 
 This avoids the full-text index's cost while matching what a keyword search for a page needs. A build check asserts the exported index stays under a declared byte budget, so a later change that re-adds body text fails visibly rather than silently.
 
+The index is published at `/search.json` (`app/search.json/route.ts`), not at Fumadocs' default `/api/search`, so a static host serves it as JSON by its extension. Results are ranked by relevance and never sorted by a property, so the search database is created with sorting disabled. Disabling it drops the per-property sort tables, about a fifth of the exported file.
+
 **Alternative considered:** full text, which is the Fumadocs default. It is rejected for size: about 29 MB measured, and growing with every line cut.
 
 ### Reuse the existing static dialog and Fumadocs' own search triggers
@@ -136,4 +138,4 @@ The gates keep their structure:
 
 ## Open Questions
 
-- The exact index byte budget. Set it at implementation from the measured size of the heading-only index across all published lines, with headroom.
+- None. The byte budget is 3,000,000. The heading-only index across every published line measured 2.1 MB, about 270 KB gzipped, against about 29 MB for the full-text index.

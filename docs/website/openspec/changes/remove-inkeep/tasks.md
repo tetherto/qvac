@@ -20,14 +20,14 @@
 
 ## 3. Replace Inkeep search with a static index
 
-- [ ] 3.1 In `src/lib/retrieval-filter.ts`, add the scope-key functions: the reader's scope key from a pathname (`site`, or `<collection>@<version>`, with a preview line mapped to the current line), every scope key the site publishes, and the scope keys a page may be found from, computed from `allowedLines`; remove `retrievalFilter` and its Inkeep filter types; keep `allowedLines` and `lineLabelOf`
-- [ ] 3.2 Add `src/app/api/search/route.ts` exporting `staticGET` from `createFromSource(source, { buildIndex })`, where each page is indexed with its title, description, and headings only (no body text) and tagged with its scope keys
-- [ ] 3.3 Point `src/app/provider.tsx` at `src/components/search-dialog.tsx` instead of `inkeep-search`
-- [ ] 3.4 In `src/components/search-dialog.tsx`, pass the reader's scope key as the search tag and label results from an older line with `lineLabelOf`
-- [ ] 3.5 Delete `src/components/inkeep-search.tsx`
-- [ ] 3.6 Rewrite `tests/retrieval-filter.test.ts` to assert scope membership: an unversioned page is found from every scope; a current-line page is found from `site`, its own line, and every other collection's lines; an older-line page only from its own line; a preview reader maps to the current line's key
-- [ ] 3.7 Add a build check (in `scripts/check-artifacts.ts` or a new script wired into `build`) that reads the exported index, fails when it exceeds the declared byte budget, and reports the measured size and the budget; set the budget from the measured size with headroom
-- [ ] 3.8 Build the site and verify search in the browser: a query from an SDK older-line page returns only that line, unversioned pages, and other collections' current lines; a query from Resources returns no older line; no request leaves the site's own origin
+- [x] 3.1 In `src/lib/retrieval-filter.ts`, add the scope-key functions: the reader's scope key from a pathname (`site`, or `<collection>@<version>`, with a preview line mapped to the current line), every scope key the site publishes, and the scope keys a page may be found from, computed from `allowedLines`; remove `retrievalFilter` and its Inkeep filter types; keep `allowedLines` and `lineLabelOf`
+- [x] 3.2 Add `src/app/search.json/route.ts` exporting `staticGET` from `createFromSource(source, { buildIndex, sort: { enabled: false } })`, where each page is indexed with its title, description, and headings only (no body text) and tagged with its scope keys
+- [x] 3.3 Point `src/app/provider.tsx` at `src/components/search-dialog.tsx` instead of `inkeep-search`
+- [x] 3.4 In `src/components/search-dialog.tsx`, pass the reader's scope key as the search tag and label results from an older line with `lineLabelOf`
+- [x] 3.5 Delete `src/components/inkeep-search.tsx`
+- [x] 3.6 Rewrite `tests/retrieval-filter.test.ts` to assert scope membership: an unversioned page is found from every scope; a current-line page is found from `site`, its own line, and every other collection's lines; an older-line page only from its own line; a preview reader maps to the current line's key
+- [x] 3.7 Add `scripts/check-search-index.ts`, wired into `build`, that reads the exported index, fails when it exceeds the declared byte budget, reports the measured size and the budget, and finds no body text from sampled Markdown twins; set the budget from the measured size with headroom
+- [x] 3.8 Build the site and verify search in the browser: a query from an SDK older-line page returns only that line, unversioned pages, and other collections' current lines; a query from Resources returns no older line; no request leaves the site's own origin
 
 ## 4. Remove the remaining Inkeep plumbing
 
