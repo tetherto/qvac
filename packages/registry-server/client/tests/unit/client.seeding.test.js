@@ -454,6 +454,56 @@ test('clearBlob refuses a seeded blob', async (t) => {
   t.is(await storedBlocks(client, binding), binding.blockLength, 'the blocks stay')
 })
 
+test('clearBlob of an empty blob at a seeded offset is a no-op', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+
+  // An empty blob shares its offset with the blob stored after it.
+  await client.clearBlob({ ...binding, blockLength: 0, byteLength: 0 })
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'the seeded blocks stay')
+})
+
+test('an unseed that waited reports a blob seeded meanwhile as an overlap', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+
+  let release = null
+  const waiting = new Promise((resolve) => {
+    release = resolve
+  })
+  let reached = null
+  const draining = new Promise((resolve) => {
+    reached = resolve
+  })
+  const drain = client._waitForInflightBlocks.bind(client)
+  client._waitForInflightBlocks = async (core) => {
+    reached()
+    await waiting
+    return drain(core)
+  }
+
+  const inside = { ...binding, blockOffset: binding.blockOffset + 1, blockLength: 2 }
+  const unseeding = rejection(client.unseedBlob(inside))
+  await draining
+  client._waitForInflightBlocks = drain
+  await client.seedBlob(binding)
+  release()
+
+  const unseedError = await unseeding
+  t.is(
+    unseedError && unseedError.code,
+    ERR_CODES.INVALID_BLOB_BINDING,
+    'the same error as an overlap found before the wait'
+  )
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'the seeded blob keeps its blocks')
+})
+
 test('a range that overlaps a seeded blob from another offset does not clear it', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -773,7 +823,7 @@ test('a seeder connection that opens after its download released is closed', asy
   t.is(client._seederConnections.size, 0)
 })
 
-test('removing the last seed gives a seeder slot back', async (t) => {
+test('a client that seeds also gives its seeder slot back', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t, 2)
   const [served, own] = bindings
   const seeder = await createClient(t, bootstrap, null, { maxSeedPeers: 1 })
@@ -786,13 +836,12 @@ test('removing the last seed gives a seeder slot back', async (t) => {
   await writer.close()
 
   t.is(await downloadAndHash(t, client, served), served.sha256)
-  t.is(seeder._inboundConnections.size, 1, 'a client that seeds keeps its connection')
-
-  await client.unseedBlob(own)
   for (let i = 0; i < 50 && seeder._inboundConnections.size > 0; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  t.is(seeder._inboundConnections.size, 0, 'and releases the slot with its last seed')
+  t.is(seeder._inboundConnections.size, 0, 'the slot is free while the client keeps seeding')
+
+  t.is(await downloadAndHash(t, seeder, own), own.sha256, 'and the client still serves its blob')
 })
 
 test('maxSeedPeers must be a positive integer', async (t) => {

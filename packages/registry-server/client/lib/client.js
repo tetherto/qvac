@@ -41,9 +41,9 @@ const OUTBOUND_HEADROOM = 32
 
 function noop() {}
 
-// An empty range still names its first block.
+// An empty range holds no block: an empty blob shares its offset with the blob stored after it.
 function rangesOverlap(startA, endA, startB, endB) {
-  return startA < Math.max(endB, startB + 1) && startB < Math.max(endA, startA + 1)
+  return startA < endA && startB < endB && startA < endB && startB < endA
 }
 
 class QVACRegistryClient extends ReadyResource {
@@ -119,12 +119,13 @@ class QVACRegistryClient extends ReadyResource {
   // the downloads that needed it have released. Hyperswarm can finish dialling
   // a seeder after that, so a seeder is recognised by every topic ever looked
   // up. A peer also found on a core's own topic serves the registry and stays.
+  // A seeder that fetches from this client over the same connection dials again.
   _keepSeederConnection(conn, peerInfo) {
     const topics = (peerInfo && peerInfo.topics) || []
     const seeder =
       topics.length > 0 && topics.every((topic) => this._seedTopics.has(b4a.toString(topic, 'hex')))
     if (!seeder) return true
-    if (this._activeLookups.size === 0 && this._seeds.size === 0) {
+    if (this._activeLookups.size === 0) {
       conn.destroy()
       return false
     }
@@ -135,7 +136,7 @@ class QVACRegistryClient extends ReadyResource {
 
   _dropSeederConnectionsIfIdle() {
     if (!this._seederConnections || this._seederConnections.size === 0) return
-    if (this._activeLookups?.size > 0 || this._seeds?.size > 0) return
+    if (this._activeLookups?.size > 0) return
     for (const conn of this._seederConnections) conn.destroy()
     this._seederConnections.clear()
   }
@@ -945,6 +946,13 @@ class QVACRegistryClient extends ReadyResource {
     })
   }
 
+  _seedOverlapError() {
+    return new QvacErrorRegistryClient({
+      code: ERR_CODES.INVALID_BLOB_BINDING,
+      adds: 'the block range overlaps a seeded blob'
+    })
+  }
+
   _assertOpen() {
     if (this.closing || !this.corestore || !this.hyperswarm) {
       throw new QvacErrorRegistryClient({ code: ERR_CODES.CLIENT_CLOSED })
@@ -995,12 +1003,7 @@ class QVACRegistryClient extends ReadyResource {
       this._assertOpen()
 
       // Two seeds sharing blocks could not be unseeded and cleared one by one.
-      if (this._overlapsSeed(key, start, end)) {
-        throw new QvacErrorRegistryClient({
-          code: ERR_CODES.INVALID_BLOB_BINDING,
-          adds: 'the block range overlaps a seeded blob'
-        })
-      }
+      if (this._overlapsSeed(key, start, end)) throw this._seedOverlapError()
 
       // No await between the block check and the registration: a download
       // finishing in between would otherwise clear the blocks just checked.
@@ -1026,7 +1029,6 @@ class QVACRegistryClient extends ReadyResource {
       if (seed && this._seeds.get(id) === seed) {
         this._seeds.delete(id)
         this._dropInboundIfIdle()
-        this._dropSeederConnectionsIfIdle()
       }
       if (seed) await seed.discovery.destroy().catch(noop)
       await core.close().catch(noop)
@@ -1068,19 +1070,13 @@ class QVACRegistryClient extends ReadyResource {
         end
       })
       this._dropInboundIfIdle()
-      this._dropSeederConnectionsIfIdle()
       await seed.discovery.destroy().catch(noop)
       await seed.core.close().catch(noop)
     }
 
     if (!clearBlocks) return
     this._assertOpen()
-    if (this._overlapsSeed(key, start, end)) {
-      throw new QvacErrorRegistryClient({
-        code: ERR_CODES.INVALID_BLOB_BINDING,
-        adds: 'the block range overlaps a seeded blob'
-      })
-    }
+    if (this._overlapsSeed(key, start, end)) throw this._seedOverlapError()
 
     const core = this.corestore.get({ key })
     try {
@@ -1090,7 +1086,13 @@ class QVACRegistryClient extends ReadyResource {
       await core.close().catch(noop)
       throw err
     }
-    await this._doReleaseDownload(core, null, null, start, end, { strict: true })
+    try {
+      await this._doReleaseDownload(core, null, null, start, end, { strict: true })
+    } catch (err) {
+      // This blob's own seed is gone, so a seed found by the clear is another, overlapping one.
+      if (err && err.code === ERR_CODES.BLOB_SEEDED) throw this._seedOverlapError()
+      throw err
+    }
   }
 
   /** The bindings of the blobs this client currently announces and serves. */

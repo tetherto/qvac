@@ -173,7 +173,7 @@ Things to know:
 - Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
 - Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished.
-- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished, unless it is seeding itself.
+- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
