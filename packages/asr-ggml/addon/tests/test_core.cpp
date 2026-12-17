@@ -517,7 +517,8 @@ TEST_F(WhisperHandlersTest, ToWhisperFullParamsValidConfig) {
   EXPECT_EQ(params.n_threads, 4);
   EXPECT_FLOAT_EQ(params.temperature, 0.5f);
   EXPECT_FALSE(params.translate);
-  EXPECT_TRUE(params.no_timestamps);
+  // no_timestamps is output-only; whisper.cpp's decoding mode stays off.
+  EXPECT_FALSE(params.no_timestamps);
 }
 
 TEST_F(WhisperHandlersTest, ToWhisperFullParamsInvalidStrategy) {
@@ -1256,6 +1257,44 @@ TEST_F(WhisperModelTest, AnyInputCancelHookEndsWithItsRun) {
   second.input = std::vector<float>(16000 * 2, 0.0f);
   EXPECT_NO_THROW(model.process(std::any(std::move(second))));
   EXPECT_EQ(polls, pollsDuringRun);
+}
+
+// Whisper caches the VAD model it first opens, so a reload to another
+// vad_model_path must make the next run open the new file. A path that does not
+// exist shows which file the run opened: the cached model would let it succeed.
+TEST_F(WhisperModelTest, ReloadToAnotherVadModelOpensIt) {
+  if (!hasValidModelPath() || !hasValidVadModelPath()) {
+    GTEST_SKIP() << "Skipping: whisper or VAD model file not available";
+  }
+  auto config = createTestConfig();
+  config.whisperMainCfg["vad_model_path"] = getValidVadModelPath();
+  WhisperModel model(config);
+  model.load();
+
+  WhisperModel::AnyInput first;
+  first.input = std::vector<float>(16000 * 2, 0.0f);
+  EXPECT_NO_THROW(model.process(std::any(std::move(first))));
+
+  auto changed = config;
+  changed.whisperMainCfg["vad_model_path"] =
+      std::string("../../../models/missing-vad-model.bin");
+  bool openedNewModel = false;
+  try {
+    model.setConfig(changed);
+    WhisperModel::AnyInput second;
+    second.input = std::vector<float>(16000 * 2, 0.0f);
+    model.process(std::any(std::move(second)));
+  } catch (const std::exception&) {
+    openedNewModel = true;
+  }
+  EXPECT_TRUE(openedNewModel)
+      << "the run after the reload still used the cached VAD model";
+
+  model.setConfig(config);
+  WhisperModel::AnyInput third;
+  third.input = std::vector<float>(16000 * 2, 0.0f);
+  EXPECT_NO_THROW(model.process(std::any(std::move(third))))
+      << "the original VAD model works again after reloading back to it";
 }
 
 TEST_F(WhisperModelTest, ModelSetWeightsForFile) {
@@ -2158,4 +2197,47 @@ TEST(WhisperStreamingTimeline, CaptionTagsUseSessionClockTimes) {
   plain[0].end = 2.0F;
   StreamingProcessor::rebaseSliceTranscripts(plain, 10.0, nextId);
   EXPECT_EQ(plain[0].text, "hello");
+}
+
+// With no_timestamps the model reports segment times as 0; moving the slice
+// onto the session clock must keep them 0. Token times still move.
+TEST(WhisperStreamingTimeline, OmittedSegmentTimesStayZero) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::TokenData;
+  using qvac::asrggml::whisper::Transcript;
+
+  std::vector<Transcript> slice(1);
+  slice[0].text = "hello";
+  slice[0].start = 0.0F;
+  slice[0].end = 0.0F;
+  slice[0].tokens =
+      std::vector<TokenData>{TokenData{"hello", 0.5F, 1.0F, 0.9F}};
+  std::size_t nextId = 0;
+  StreamingProcessor::rebaseSliceTranscripts(
+      slice, 10.0, nextId, {}, false, true);
+
+  EXPECT_FLOAT_EQ(slice[0].start, 0.0F);
+  EXPECT_FLOAT_EQ(slice[0].end, 0.0F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].start, 10.5F);
+  EXPECT_FLOAT_EQ((*slice[0].tokens)[0].end, 11.0F);
+  EXPECT_EQ(slice[0].id, 0U);
+}
+
+// With no_timestamps there are no segment times for caption mode to put in
+// the text, so a streaming segment keeps its text untagged.
+TEST(WhisperStreamingTimeline, OmittedSegmentTimesSkipCaptionTags) {
+  using qvac::asrggml::whisper::StreamingProcessor;
+  using qvac::asrggml::whisper::Transcript;
+
+  std::vector<Transcript> slice(1);
+  slice[0].text = "hello";
+  slice[0].start = 0.0F;
+  slice[0].end = 0.0F;
+  std::size_t nextId = 0;
+  StreamingProcessor::rebaseSliceTranscripts(
+      slice, 10.0, nextId, {}, true, true);
+
+  EXPECT_EQ(slice[0].text, "hello");
+  EXPECT_FLOAT_EQ(slice[0].start, 0.0F);
+  EXPECT_FLOAT_EQ(slice[0].end, 0.0F);
 }

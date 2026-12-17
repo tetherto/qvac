@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-// diffusion's C++ test run, with the environment main's C++ test workflow gave it: the SD2 model from the manifest at its
-// absolute path, main's sanitizer options and bash as npm's script shell.
+// Run the C++ tests with the models staged by the CI manifest.
 
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const PKG = fileURLToPath(new URL('..', import.meta.url))
+const MODELS = join(PKG, 'test/model')
 
 export function environment(base = process.env) {
   return {
     ...base,
-    SD_TEST_MODEL_PATH: join(PKG, 'test/model/stable-diffusion-v2-1-Q8_0.gguf'),
+    SD_TEST_MODEL_PATH: join(MODELS, 'stable-diffusion-v2-1-Q8_0.gguf'),
+    ...(process.platform === 'darwin' && process.arch === 'arm64'
+      ? { SD_TEST_FLUX2_DIR: join(MODELS, 'flux2-fit') }
+      : {}),
     ASAN_OPTIONS: 'alloc_dealloc_mismatch=0:detect_leaks=0:abort_on_error=1',
     LSAN_OPTIONS: `suppressions=${join(PKG, '.lsan-suppressions.txt')}`,
     npm_config_script_shell: 'bash'

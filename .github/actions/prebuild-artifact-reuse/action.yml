@@ -52,7 +52,7 @@ runs:
         for rid in $RUNS; do
           NAMES=$(gh api "repos/$REPO/actions/runs/$rid/artifacts" \
                     --jq '.artifacts[] | select(.expired==false) | .name' 2>/dev/null || true)
-          if echo "$NAMES" | grep -qx "$WANT" && echo "$NAMES" | grep -qx "$ARTIFACT_NAME"; then
+          if grep -qx "$WANT" <<<"$NAMES" && grep -qx "$ARTIFACT_NAME" <<<"$NAMES"; then
             echo "Match in run $rid — downloading its '$ARTIFACT_NAME' artifact"
             if gh run download "$rid" --repo "$REPO" --name "$ARTIFACT_NAME" --dir cached-prebuilds; then
               HIT=true

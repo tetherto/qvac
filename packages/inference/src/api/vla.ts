@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   type VlaClientRunParams,
   type VlaClientRunResult,
@@ -144,7 +145,10 @@ function depthResult(
  * });
  * ```
  */
-export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResult> {
+export async function vla(
+  params: VlaClientRunParams,
+  options?: RPCOptions
+): Promise<VlaClientRunResult> {
   const depthFrame = params.depthImage && snapshotRgb(params.depthImage)
   const wireRequest: VlaRunRequest = {
     type: 'vlaRun',
@@ -170,11 +174,14 @@ export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResul
       })
   }
 
-  const result = await invokePlugin<VlaRunResponse, VlaRunRequest>({
-    modelId: params.modelId,
-    handler: VLA_RUN_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaRunResponse, VlaRunRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_RUN_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
 
   const parsed = vlaRunResponseSchema.parse(result)
   return {
@@ -195,18 +202,24 @@ export async function vla(params: VlaClientRunParams): Promise<VlaClientRunResul
  *   (`"CPU"` / `"Vulkan"` / `"Metal"` / `"OpenCL"` / `null` if the addon
  *   has not surfaced one).
  */
-export async function vlaHparams(params: {
-  modelId: string
-}): Promise<{ hparams: VlaHparams; backendName: string | null }> {
+export async function vlaHparams(
+  params: {
+    modelId: string
+  },
+  options?: RPCOptions
+): Promise<{ hparams: VlaHparams; backendName: string | null }> {
   const wireRequest: VlaHparamsRequest = {
     type: 'vlaHparams',
     modelId: params.modelId
   }
-  const result = await invokePlugin<VlaHparamsResponse, VlaHparamsRequest>({
-    modelId: params.modelId,
-    handler: VLA_HPARAMS_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaHparamsResponse, VlaHparamsRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_HPARAMS_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
   return vlaHparamsResponseSchema.parse(result)
 }
 
@@ -248,19 +261,25 @@ export async function vlaHparams(params: {
  * console.log(hparams.selectedEmbodimentTag, hparams.numCameras);
  * ```
  */
-export async function vlaSetEmbodiment(params: {
-  modelId: string
-  embodiment: VlaEmbodimentSelection
-}): Promise<{ hparams: VlaHparams }> {
+export async function vlaSetEmbodiment(
+  params: {
+    modelId: string
+    embodiment: VlaEmbodimentSelection
+  },
+  options?: RPCOptions
+): Promise<{ hparams: VlaHparams }> {
   const wireRequest: VlaSetEmbodimentRequest = {
     type: 'vlaSetEmbodiment',
     modelId: params.modelId,
     embodiment: params.embodiment
   }
-  const result = await invokePlugin<VlaSetEmbodimentResponse, VlaSetEmbodimentRequest>({
-    modelId: params.modelId,
-    handler: VLA_SET_EMBODIMENT_HANDLER,
-    params: wireRequest
-  })
+  const result = await invokePlugin<VlaSetEmbodimentResponse, VlaSetEmbodimentRequest>(
+    {
+      modelId: params.modelId,
+      handler: VLA_SET_EMBODIMENT_HANDLER,
+      params: wireRequest
+    },
+    options
+  )
   return vlaSetEmbodimentResponseSchema.parse(result)
 }

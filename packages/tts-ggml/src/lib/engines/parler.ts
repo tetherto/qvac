@@ -11,7 +11,7 @@ import {
   type Pace,
   type TTSConditioningFields,
 } from "../conditioning";
-import { ENGINE_PARLER } from "../engineIds";
+import { ENGINE_PARLER, ENGINE_QWEN3_TTS } from "../engineIds";
 import type { EngineSetup, ModelPaths, SynthesisSettings } from "../engineSetup";
 import { firstNonEmpty, type NormalizedFiles } from "../modelFiles";
 import { assignBackendParams, assignSamplingParams } from "../nativeParams";
@@ -90,11 +90,19 @@ export function assertParlerCoremlOptions(
 ): void {
   if (!source) return;
   const values = source as Record<string, unknown>;
-  const keys = PARLER_COREML_KEYS.filter((key) => values[key] !== undefined);
+  // Qwen3-TTS reads coremlStrict for its own Core ML code predictor.
+  const keys = PARLER_COREML_KEYS.filter(
+    (key) =>
+      values[key] !== undefined &&
+      !(engine === ENGINE_QWEN3_TTS && key === "coremlStrict"),
+  );
   if (keys.length === 0) return;
   if (engine !== ENGINE_PARLER) {
+    const owners = keys.every((key) => key === "coremlStrict")
+      ? "parler/qwen3-tts"
+      : "parler";
     throw new Error(
-      `tts-ggml: ${where}: ${keys.join(", ")} are parler-only options ` +
+      `tts-ggml: ${where}: ${keys.join(", ")} are ${owners}-only options ` +
         `(engine is ${engine})`,
     );
   }

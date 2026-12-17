@@ -35,7 +35,8 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
   for the GPU path; without a compatible adapter the engine runs on the CPU.
   Check `getBackendInfo().backendName === 'WebGPU'` (`backendId` 5) after
   `load()` when GPU execution is required.
-- The engine is single-threaded: `n_threads` is always 1. CPU transcription is
+- The engine is single-threaded: `n_threads` runs as 1, and a negative or
+  non-numeric value is rejected at `load()` as natively. CPU transcription is
   therefore much slower than native; use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
@@ -55,13 +56,13 @@ The model path is an absolute path in the origin private file system (OPFS).
 through `globalThis[Symbol.for('qvac.browser.mountedFiles')]`, a `Map` from
 path to `File`. The file is mounted read-only into the engine and read on
 demand. Whether it exists is checked at `load()`, so a missing model fails
-there with `FAILED_TO_ACTIVATE`.
+there with `FAILED_TO_ACTIVATE`, naming the file.
 
 A VAD model (`files.vadModel`, `config.vadModelPath` or
 `whisperConfig.vad_model_path`, for example `ggml-silero-v5.1.2.bin`) follows
 the same path rules and is mounted read-only the same way. A missing VAD model
-also fails `load()` with `FAILED_TO_ACTIVATE`; natively the constructor rejects
-it with `VAD_MODEL_NOT_FOUND`.
+also fails `load()` with `FAILED_TO_ACTIVATE` and a message naming the VAD file;
+natively the constructor rejects it with `VAD_MODEL_NOT_FOUND`.
 
 ## Audio input
 
@@ -108,7 +109,9 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ.
+  tens of milliseconds and punctuation can differ. A `reload()` that changes
+  the VAD model reloads the Whisper model, so the next run uses the new VAD
+  model; native does the same.
 - `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
   and `vad_params`. Each utterance is transcribed as it completes, timestamps
   are on the session clock, and the session ends with its runtime stats. The
@@ -123,7 +126,12 @@ Supported, with the same behaviour as native:
   session with an error, where natively `runStreaming()` rejects at start.
 - `cancel()` and the model-wide `addon.cancel()`. A job or streaming session
   cancelled while it runs fails with `Job cancelled` before `cancel()`
-  resolves, as natively.
+  resolves, as natively. A job still waiting for another model's call in the
+  same worker ends at once.
+- Config types and audio are checked where the Bare binding checks them: an
+  invalid config value rejects `load()` with the native error, and audio that
+  is misaligned, non-finite or in an unknown `audio_format` fails the run with
+  `FAILED_TO_APPEND`.
 - `reload()`, including `initial_prompt`. Only a change to a context key
   (model, GPU or flash attention) reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
@@ -135,6 +143,6 @@ Supported, with the same behaviour as native:
 | ---------------------------------------- | ------------------------------------------- |
 | Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
 | `n_threads` above 1                      | Runs with 1 thread                          |
-| `NaN` or `Infinity` config values        | Rejected at load as an invalid type         |
+| `NaN` or `Infinity` config values        | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |
 | Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |
