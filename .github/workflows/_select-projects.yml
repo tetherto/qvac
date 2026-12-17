@@ -68,10 +68,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      matrices: ${{ steps.select.outputs.matrices }}
-      projects: ${{ steps.select.outputs.projects }}
+      matrices: ${{ steps.present.outputs.matrices }}
+      projects: ${{ steps.present.outputs.projects }}
       runners: ${{ steps.select.outputs.runners }}
-      any: ${{ steps.select.outputs.any }}
+      any: ${{ steps.present.outputs.any }}
       base: ${{ steps.select.outputs.base }}
       head: ${{ steps.select.outputs.head }}
     steps:
@@ -104,4 +104,55 @@ jobs:
           PR_EVENT: ${{ inputs.event }}
           NX_DAEMON: "false"
           NX_NO_CLOUD: "true"
-        run: node .github/scripts/select-projects.mjs
+        run: |
+          node .github/scripts/select-projects.mjs
+          selection_file=$(mktemp "$RUNNER_TEMP/project-selection.XXXXXX")
+          cat "$GITHUB_OUTPUT" > "$selection_file"
+          printf 'selection_file=%s\n' "$selection_file" >> "$GITHUB_OUTPUT"
+      # The trusted graph still contains a package this head deletes. Read only
+      # Git metadata: keep partial directories and malformed manifests selected.
+      - id: present
+        shell: bash
+        env:
+          SELECTION_FILE: ${{ steps.select.outputs.selection_file }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { appendFileSync, readFileSync } from 'node:fs'
+          const { SELECTION_FILE, GITHUB_OUTPUT } = process.env
+          // select-projects.mjs appends exactly these six compact, one-line fields.
+          const lines = readFileSync(SELECTION_FILE, 'utf8').split('\n')
+          if (lines.pop() !== '') throw new Error('unterminated selector output')
+          const fields = new Map(lines.map((line) => {
+            const equals = line.indexOf('=')
+            if (equals < 1) throw new Error('invalid selector output line')
+            return [line.slice(0, equals), line.slice(equals + 1)]
+          }))
+          const keys = ['matrices', 'projects', 'runners', 'any', 'base', 'head']
+          if (lines.length !== keys.length || fields.size !== keys.length || keys.some((key) => !fields.has(key)))
+            throw new Error('missing, duplicate or unknown selector output field')
+          const BASE = fields.get('base')
+          const HEAD = fields.get('head')
+          const projects = JSON.parse(fields.get('projects'))
+          const matrices = JSON.parse(fields.get('matrices'))
+          JSON.parse(fields.get('runners'))
+          if (!Array.isArray(projects) || !matrices || Array.isArray(matrices) || typeof matrices !== 'object')
+            throw new Error('invalid project selection')
+          if (fields.get('any') !== String(projects.length > 0)) throw new Error('inconsistent selector any output')
+          const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)
+          let deleted = new Set()
+          let paths = []
+          if (BASE || HEAD) {
+            if (![BASE, HEAD].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
+              throw new Error('comparison requires exact base and head commits')
+            deleted = new Set(git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', '--diff-filter=D', BASE, HEAD, '--'))
+            paths = git('ls-tree', '-rz', '--name-only', HEAD)
+          }
+          const keep = (row) => {
+            if (typeof row.dir !== 'string' || !row.dir) throw new Error('selection row has no directory')
+            return !deleted.has(`${row.dir}/package.json`) || paths.some((path) => path === row.dir || path.startsWith(`${row.dir}/`))
+          }
+          const present = projects.filter(keep)
+          const filtered = Object.fromEntries(Object.entries(matrices).map(([target, rows]) => [target, rows.filter(keep)]))
+          appendFileSync(GITHUB_OUTPUT, `projects=${JSON.stringify(present)}\nmatrices=${JSON.stringify(filtered)}\nany=${present.length > 0}\n`)
+          NODE

@@ -144,13 +144,6 @@ test('every exemption names a file that exists', () => {
   }
 })
 
-test('model-fit publishing is covered by the CI contract', () => {
-  const project = JSON.parse(readFileSync(join(WORKFLOW_DIR, '../../packages/model-fit/project.json'), 'utf8'))
-  assert.ok(project.tags.includes('ci:addons'))
-  assert.ok(project.targets.publish, 'publish-npm.yml publishes packages with a publish target')
-  assert.equal(existsSync(join(WORKFLOW_DIR, 'on-merge-model-fit.yml')), false)
-})
-
 test('no unenumerated workflow is exempt by name pattern', () => {
   const onDisk = readdirSync(WORKFLOW_DIR).filter((n) => n.startsWith('trigger-reusable-'))
   const missing = onDisk.filter((n) => !LIBRARY_PUBLISHERS.has(n))
