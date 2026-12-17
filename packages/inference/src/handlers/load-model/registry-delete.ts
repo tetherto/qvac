@@ -1,4 +1,3 @@
-import type { QVACBlobBinding } from '@qvac/registry-client'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
 import { getRegistryClient } from '@/runtime/registry-client'
@@ -9,7 +8,7 @@ import {
   unitsForSharedPaths
 } from '@/utils/cache/model-links'
 import { getRuntimeContext } from '@/runtime/state'
-import { detectShardedModel, generateShortHash } from '@/utils/index'
+import { detectShardedModel, generateShardFilenames, generateShortHash } from '@/utils/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import {
   getClearStorageTarget,
@@ -19,7 +18,11 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
-import { clearRegistryBlobs, findRegistryBlobBinding } from '@/handlers/load-model/registry-blobs'
+import {
+  clearRegistryBlobs,
+  findRegistryBlobRecord,
+  type RegistryBlobRange
+} from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   tryAcquireDownloadLocks,
@@ -54,8 +57,7 @@ const logger = getEngineLogger()
 // How long a deletion waits for a download this process cancelled to finish its cleanup.
 const CANCELLED_DOWNLOAD_STOP_MS = 10_000
 
-type BlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
-type DeletePlan = { targets: string[]; bindings: BlobRange[]; registryPaths: string[] }
+type DeletePlan = { targets: string[]; bindings: RegistryBlobRange[]; registryPaths: string[] }
 
 /**
  * Deletes a registry model's cached files and the corestore blocks a cancelled
@@ -82,7 +84,11 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
         : await planUncatalogued(registryPath, registrySource)
 
     // Companion files are shared: clearing one would erase another model's download.
-    const sharedKeys = getModelsSharingFiles(plan.registryPaths)
+    // A download by content address reads the same blocks under a key of its own.
+    const addresses = plan.bindings.flatMap(({ sha256 }) =>
+      sha256 ? [`sha256/${sha256.toLowerCase()}`] : []
+    )
+    const sharedKeys = getModelsSharingFiles([...plan.registryPaths, ...addresses])
       .map(createRegistryCacheKey)
       .filter((key) => key !== cacheKey)
     assertNotDownloading(modelSrc, sharedKeys)
@@ -142,18 +148,27 @@ async function lockOutOtherProcesses(
   }
 }
 
-// Every catalogued model whose own download writes one of these registry paths.
+// Every path whose own download writes one of these registry paths.
 function getModelsSharingFiles(registryPaths: string[]): string[] {
   const paths = new Set(registryPaths)
-  const sharing = new Set(registryPaths)
+  // A sharded model downloads under whichever of its shards the app named.
+  const sharing = new Set(registryPaths.flatMap(shardPathsOf))
   for (const model of models as readonly RegistryItem[]) {
     const files = [
       model.registryPath,
-      ...(model.companionSet?.files ?? []).map((f) => f.registryPath)
+      ...(model.companionSet?.files ?? []).map((f) => f.registryPath),
+      ...(model.shardMetadata?.length ? shardPathsOf(model.registryPath) : [])
     ]
     if (files.some((file) => paths.has(file))) sharing.add(model.registryPath)
   }
   return [...sharing]
+}
+
+function shardPathsOf(registryPath: string): string[] {
+  const directory = registryPath.slice(0, registryPath.lastIndexOf('/') + 1)
+  const filename = registryPath.slice(directory.length)
+  if (!detectShardedModel(filename).isSharded) return [registryPath]
+  return generateShardFilenames(filename).map((name) => directory + name)
 }
 
 // Loaded by any process of this app, this one included.
@@ -246,11 +261,12 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  const binding = await findRegistryBlobBinding(registryPath, registrySource)
+  const record = await findRegistryBlobRecord(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
-    bindings: binding ? [binding] : [],
-    registryPaths: [registryPath]
+    bindings: record ? [record.blobBinding] : [],
+    // A content address names another path's record, whose blocks these are.
+    registryPaths: record ? [registryPath, record.path] : [registryPath]
   }
 }
 

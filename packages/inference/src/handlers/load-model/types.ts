@@ -62,6 +62,8 @@ export interface DownloadHooks {
   markSharedTransfer?: () => void
   /** Called when the caller joins a download another caller started. */
   onJoinedDownload?: () => void
+  /** The download this caller joined succeeded; what fails next is the caller's own check. */
+  onJoinedDownloadDone?: (() => void) | undefined
   addChecksumValidationTimeMs?: (durationMs: number) => void
   /**
    * When set, `startOrJoinDownload` attaches a per-subscriber cancel

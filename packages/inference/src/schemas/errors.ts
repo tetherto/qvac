@@ -539,9 +539,11 @@ const errorDefinitions: ErrorCodesMap = {
   },
   [ERROR_CODES.CHECKSUM_UNAVAILABLE]: {
     name: 'CHECKSUM_UNAVAILABLE',
-    message: (url: string) =>
-      `Model download from ${url} could not be verified against a trusted checksum ` +
-      `and requireHttpChecksum is enabled`
+    message: (source: string, origin: string) =>
+      origin === 'registry'
+        ? `The registry record for ${source} has no valid SHA-256; pass sha256Checksum to load it`
+        : `Model download from ${source} could not be verified against a trusted checksum ` +
+          `and requireHttpChecksum is enabled`
   },
   [ERROR_CODES.CHECKSUM_INVALID]: {
     name: 'CHECKSUM_INVALID',
@@ -551,7 +553,7 @@ const errorDefinitions: ErrorCodesMap = {
   [ERROR_CODES.CHECKSUM_CONFLICT]: {
     name: 'CHECKSUM_CONFLICT',
     message: (source: string, given: string, catalog: string) =>
-      `sha256Checksum for ${source} is ${given}, but the catalog lists ${catalog} for this model`
+      `sha256Checksum for ${source} is ${given}, but its listed SHA-256 is ${catalog}`
   },
   [ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE]: {
     name: 'CHECKSUM_UNSUPPORTED_SOURCE',

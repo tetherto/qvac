@@ -23,6 +23,7 @@ import path from 'bare-path'
 import { downloadModelFromHttp } from '@/handlers/load-model/http'
 import { downloadModelFromHyperdrive } from '@/handlers/load-model/hyperdrive'
 import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
+import { contentAddressOf } from '@/handlers/load-model/accept-rule'
 import { getExplicitRegistryMetadata } from '@/handlers/load-model/registry-metadata'
 import {
   downloadModelFromHttpWithStats,
@@ -239,8 +240,8 @@ function isMultiFileSource(src: string): boolean {
 /**
  * The app's own `sha256Checksum` for this load, or `undefined` when it set none.
  * An empty string counts as none: registry listings report a missing hash that way.
- * A catalog model's hash must equal the catalog's. Without a catalog entry, the hash
- * must describe a single file.
+ * A catalog model's hash must equal the catalog's, and a content address's the address.
+ * Otherwise the hash must describe a single file.
  */
 export function readPinnedChecksum(params: {
   checksum: string | undefined
@@ -261,33 +262,49 @@ export function readPinnedChecksum(params: {
 }
 
 /**
- * Runs a download that callers of one source share. The shared download checks the
- * hash of the caller that started it, so a caller that joined it and saw it fail
- * against a hash other than its own downloads once more for itself. So does a
- * pinned caller that joined a download refused for having no checksum to verify.
+ * Runs a download that callers of one source share. The shared download is checked
+ * as the caller that started it asked, so a caller that joined it and saw it fail a
+ * check other than its own downloads again. It may then join another caller, so
+ * this repeats until its own check decides.
  */
 export async function downloadForOwnChecksum(
   ownChecksum: string | undefined,
   hooks: DownloadHooks | undefined,
   download: (hooks: DownloadHooks | undefined) => Promise<string | DownloadResult>
 ): Promise<string | DownloadResult> {
-  let joined = false
-  try {
-    return await download({
-      ...hooks,
-      onJoinedDownload: () => {
-        joined = true
-        hooks?.onJoinedDownload?.()
+  const failedAgainst = new Set<string | undefined>()
+  for (;;) {
+    let joined = false
+    try {
+      return await download({
+        ...hooks,
+        onJoinedDownload: () => {
+          joined = true
+          hooks?.onJoinedDownload?.()
+        },
+        onJoinedDownloadDone: () => {
+          joined = false
+          hooks?.onJoinedDownloadDone?.()
+        }
+      })
+    } catch (error) {
+      if (!joined || !failedOthersCheck(error, ownChecksum)) throw error
+      // Another file of a set fails the same way for every caller, so it is tried once more only.
+      if (error instanceof ChecksumValidationFailedError && !error.byRecord) {
+        if (failedAgainst.has(error.expected)) throw error
+        failedAgainst.add(error.expected)
       }
-    })
-  } catch (error) {
-    const failedOtherChecksum =
-      error instanceof ChecksumValidationFailedError && error.expected !== ownChecksum
-    const lackedChecksum = error instanceof ChecksumUnavailableError && ownChecksum !== undefined
-    if (!joined || !(failedOtherChecksum || lackedChecksum)) throw error
-    logger.info(`A joined download failed on another caller's checksum; downloading again`)
-    return await download(hooks)
+      logger.info(`A joined download failed on another caller's checksum; downloading again`)
+    }
   }
+}
+
+/** Whether a joined download failed a check that this caller did not ask for. */
+function failedOthersCheck(error: unknown, ownChecksum: string | undefined): boolean {
+  // A caller with no hash of its own is judged by the record.
+  if (error instanceof ChecksumUnavailableError) return ownChecksum !== undefined
+  if (!(error instanceof ChecksumValidationFailedError)) return false
+  return ownChecksum === undefined ? !error.byRecord : error.expected !== ownChecksum
 }
 
 async function resolveModelPathInner(
@@ -337,6 +354,7 @@ async function resolveModelPathInner(
   // Registry source
   if (srcString.startsWith('registry://')) {
     const { registryPath, registrySource } = registryUrlSchema.parse(srcString)
+    const address = contentAddressOf(registryPath)
     logger.info(`Loading from registry: ${registryPath}`)
 
     const modelMetadata = getModelByPath(registryPath)
@@ -344,15 +362,17 @@ async function resolveModelPathInner(
     const pinned = readPinnedChecksum({
       checksum: ownChecksum,
       source: srcString,
-      catalogChecksum: modelMetadata?.sha256Checksum,
+      // A content address is a listed hash too, so an app hash that differs is refused up front.
+      catalogChecksum: modelMetadata?.sha256Checksum ?? address,
       multiFile: isMultiFileSource(registryPath)
     })
-    const expectedChecksum = pinned ?? modelMetadata?.sha256Checksum
+    const expectedChecksum = pinned ?? modelMetadata?.sha256Checksum ?? address
     // A caller that joins another's download of the path gets a file checked against
     // the first caller's hash, so each caller's own pin is checked on its linked file.
     // A catalog pin equals the catalog hash, which every download of the path checks.
-    const pin =
-      pinned !== undefined && !modelMetadata ? { checksum: pinned, source: srcString } : undefined
+    // A content address is the caller's pin too: without hard links, the app loads its own copy.
+    const ownPin = address ?? (modelMetadata ? undefined : pinned)
+    const pin = ownPin !== undefined ? { checksum: ownPin, source: srcString } : undefined
 
     // An uncatalogued registry path carries no checksum to validate a fallback against.
     if (fallbackSrc !== undefined && !modelMetadata) {

@@ -57,6 +57,7 @@ export interface Transfer {
   lastProgress?: ModelProgressUpdate | undefined
   clearCache: boolean
   cacheHit?: boolean
+  recordChecksum?: string | undefined
 }
 
 export interface DownloadContext {
@@ -64,12 +65,15 @@ export interface DownloadContext {
   signal: AbortSignal
   shouldClearCache: () => boolean
   setCacheHit: (cacheHit: boolean) => void
+  setRecordChecksum: (checksum: string | undefined) => void
 }
 
 export interface StartOrJoinResult {
   promise: Promise<string>
   joined: boolean
   getCacheHit: () => boolean | undefined
+  /** The SHA-256 in the registry record the file was downloaded through, if any. */
+  getRecordChecksum: () => string | undefined
 }
 
 const activeTransfers = new Map<string, Transfer>()
@@ -222,7 +226,8 @@ export function startOrJoinDownload(
         new ModelLoadFailedError(`The cache for ${downloadKey} is being deleted`)
       ),
       joined: false,
-      getCacheHit: () => undefined
+      getCacheHit: () => undefined,
+      getRecordChecksum: () => undefined
     }
   }
 
@@ -242,7 +247,8 @@ export function startOrJoinDownload(
     return {
       promise: subscriber.promise,
       joined: true,
-      getCacheHit: () => existing.cacheHit
+      getCacheHit: () => existing.cacheHit,
+      getRecordChecksum: () => existing.recordChecksum
     }
   }
 
@@ -269,6 +275,9 @@ export function startOrJoinDownload(
     shouldClearCache: () => transfer.clearCache,
     setCacheHit: (cacheHit: boolean) => {
       transfer.cacheHit = cacheHit
+    },
+    setRecordChecksum: (checksum) => {
+      transfer.recordChecksum = checksum
     }
   })
   runningDownloads.add(downloadPromise)
@@ -296,7 +305,8 @@ export function startOrJoinDownload(
   return {
     promise: initialSubscriber.promise,
     joined: false,
-    getCacheHit: () => transfer.cacheHit
+    getCacheHit: () => transfer.cacheHit,
+    getRecordChecksum: () => transfer.recordChecksum
   }
 }
 

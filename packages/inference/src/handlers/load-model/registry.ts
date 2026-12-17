@@ -8,7 +8,8 @@ import {
   getShardedModelCacheDir,
   getShardPath,
   generateShardFilenames,
-  calculatePercentage
+  calculatePercentage,
+  verifyFile
 } from '@/utils/index'
 import { getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
@@ -26,7 +27,8 @@ import {
   buildBlobBinding,
   downloadSingleFileFromRegistry
 } from '@/handlers/load-model/registry-download-utils'
-import { validateCachedFile } from '@/handlers/load-model/cached-file'
+import { validateCachedContentAddress, validateCachedFile } from '@/handlers/load-model/cached-file'
+import { contentAddressOf } from '@/handlers/load-model/accept-rule'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
 import {
   findCoremlCompanionSet,
@@ -525,13 +527,17 @@ export async function downloadModelFromRegistry(
 
       // An app's own hash is checked once the cached file is linked, so a wrong hash
       // fails there instead of downloading the file again.
-      const cachedPath = await validateCachedFile(
-        modelPath,
-        filename,
-        expectedSize,
-        modelMetadata?.sha256Checksum,
-        hooks
-      )
+      const address = contentAddressOf(registryPath)
+      const cachedPath =
+        address !== undefined
+          ? await validateCachedContentAddress(modelPath, filename, address, hooks)
+          : await validateCachedFile(
+              modelPath,
+              filename,
+              expectedSize,
+              modelMetadata?.sha256Checksum,
+              hooks
+            )
 
       if (cachedPath) {
         logger.info(`✅ Using cached model: ${cachedPath}`)
@@ -554,7 +560,7 @@ export async function downloadModelFromRegistry(
       hooks?.markCacheMiss?.()
       ctx.setCacheHit(false)
       try {
-        await downloadSingleFileFromRegistry(
+        const recordChecksum = await downloadSingleFileFromRegistry(
           registryPath,
           registrySource,
           modelPath,
@@ -568,6 +574,7 @@ export async function downloadModelFromRegistry(
           hooks,
           ctx.shouldClearCache
         )
+        ctx.setRecordChecksum(recordChecksum)
       } catch (error) {
         if (error instanceof DownloadCancelledError && ctx.shouldClearCache()) {
           const partialPath = partialDownloadPath(modelPath)
@@ -589,5 +596,25 @@ export async function downloadModelFromRegistry(
     hooks?.requestBinding
   )
 
-  return applyJoinedDownloadStats(result, hooks)
+  const modelPath = await applyJoinedDownloadStats(result, hooks)
+  // The shared download checks the hash of the caller that started it. A caller with
+  // no hash of its own is owed the record's check, as if it had downloaded alone.
+  if (result.joined && !expectedChecksum) {
+    // Alone, it would not have used the cached file that the other caller's fields allowed.
+    const singleFile = !modelMetadata && contentAddressOf(registryPath) === undefined
+    if (singleFile && result.getCacheHit()) {
+      return downloadModelFromRegistry(
+        registryPath,
+        registrySource,
+        progressCallback,
+        expectedChecksum,
+        hooks,
+        explicitMetadata
+      )
+    }
+    hooks?.onJoinedDownloadDone?.()
+    const recordChecksum = result.getRecordChecksum()
+    if (recordChecksum) await verifyFile(modelPath, recordChecksum, filename, hooks)
+  }
+  return modelPath
 }

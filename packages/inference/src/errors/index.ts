@@ -721,8 +721,14 @@ export class DownloadCancelledError extends QvacErrorBase {
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
   readonly expected: string | undefined
+  /** The file differed from its registry record, not from a value the app passed. */
+  readonly byRecord: boolean
 
-  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+  constructor(
+    source: string,
+    mismatch?: { expected: string; actual: string; byRecord?: boolean },
+    cause?: unknown
+  ) {
     super(
       createErrorOptions(
         ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
@@ -731,6 +737,7 @@ export class ChecksumValidationFailedError extends QvacErrorBase {
       )
     )
     this.expected = mismatch?.expected
+    this.byRecord = mismatch?.byRecord ?? false
   }
 }
 
@@ -759,8 +766,8 @@ export class InsecureModelSourceError extends QvacErrorBase {
 }
 
 export class ChecksumUnavailableError extends QvacErrorBase {
-  constructor(url: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNAVAILABLE, [url], cause))
+  constructor(source: string, origin: 'http' | 'registry' = 'http', cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNAVAILABLE, [source, origin], cause))
   }
 }
 
