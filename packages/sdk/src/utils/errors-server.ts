@@ -737,6 +737,72 @@ export class SeedingNotSupportedError extends QvacErrorBase {
   }
 }
 
+export class SeedOptionRemovedError extends QvacErrorBase {
+  readonly operation: 'loadModel' | 'downloadAsset'
+
+  constructor(operation: 'loadModel' | 'downloadAsset', cause?: unknown) {
+    super(createErrorOptions(SDK_SERVER_ERROR_CODES.SEED_OPTION_REMOVED, [operation], cause))
+    this.operation = operation
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { operation: this.operation }
+  }
+}
+
+export class SeedingOwnedByAnotherProcessError extends QvacErrorBase {
+  readonly ownerPid: number | undefined
+
+  constructor(ownerPid?: number, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.SEEDING_OWNED_BY_ANOTHER_PROCESS,
+        [ownerPid === undefined ? '' : ` (pid ${ownerPid})`],
+        cause
+      )
+    )
+    this.ownerPid = ownerPid
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return this.ownerPid === undefined ? {} : { ownerPid: this.ownerPid }
+  }
+}
+
+export class SeedingFailedError extends QvacErrorBase {
+  readonly details: string
+
+  constructor(details: string, cause?: unknown) {
+    super(createErrorOptions(SDK_SERVER_ERROR_CODES.SEEDING_FAILED, [details], cause))
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { details: this.details }
+  }
+}
+
+export class SeedingSourceNotSupportedError extends QvacErrorBase {
+  readonly source: string
+  readonly reason: string
+
+  constructor(source: string, reason: string, cause?: unknown) {
+    super(
+      createErrorOptions(
+        SDK_SERVER_ERROR_CODES.SEEDING_SOURCE_NOT_SUPPORTED,
+        [source, reason],
+        cause
+      )
+    )
+    this.source = source
+    this.reason = reason
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { source: this.source, reason: this.reason }
+  }
+}
+
 export class HyperdriveDownloadFailedError extends QvacErrorBase {
   constructor(details: string, cause?: unknown) {
     super(createErrorOptions(SDK_SERVER_ERROR_CODES.HYPERDRIVE_DOWNLOAD_FAILED, [details], cause))

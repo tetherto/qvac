@@ -83,6 +83,10 @@ export const SDK_SERVER_ERROR_CODES = {
   CHECKSUM_UNSUPPORTED_SOURCE: 53020,
   HF_TOKEN_REQUIRED: 53021,
   HF_TOKEN_REJECTED: 53022,
+  SEED_OPTION_REMOVED: 53023,
+  SEEDING_OWNED_BY_ANOTHER_PROCESS: 53024,
+  SEEDING_FAILED: 53025,
+  SEEDING_SOURCE_NOT_SUPPORTED: 53026,
 
   // Cache Operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -440,7 +444,26 @@ const serverErrorDefinitions: ErrorCodesMap = {
   },
   [SDK_SERVER_ERROR_CODES.SEEDING_NOT_SUPPORTED]: {
     name: 'SEEDING_NOT_SUPPORTED',
-    message: 'Seeding is only supported for hyperdrive models'
+    message:
+      'Seeding is not supported on this platform: it runs on desktop and server runtimes only'
+  },
+  [SDK_SERVER_ERROR_CODES.SEED_OPTION_REMOVED]: {
+    name: 'SEED_OPTION_REMOVED',
+    message: (operation: string) =>
+      `The seed option was removed from ${operation}(). Call seedModel() to seed a model`
+  },
+  [SDK_SERVER_ERROR_CODES.SEEDING_OWNED_BY_ANOTHER_PROCESS]: {
+    name: 'SEEDING_OWNED_BY_ANOTHER_PROCESS',
+    message: (owner: string) =>
+      `Another process of this app owns seeding${owner}. Call it there, or retry once that process exits`
+  },
+  [SDK_SERVER_ERROR_CODES.SEEDING_FAILED]: {
+    name: 'SEEDING_FAILED',
+    message: (details: string) => `Seeding failed: ${details}`
+  },
+  [SDK_SERVER_ERROR_CODES.SEEDING_SOURCE_NOT_SUPPORTED]: {
+    name: 'SEEDING_SOURCE_NOT_SUPPORTED',
+    message: (source: string, reason: string) => `${source} cannot be seeded: ${reason}`
   },
   [SDK_SERVER_ERROR_CODES.HYPERDRIVE_DOWNLOAD_FAILED]: {
     name: 'HYPERDRIVE_DOWNLOAD_FAILED',

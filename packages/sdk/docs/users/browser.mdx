@@ -64,6 +64,7 @@ Every page of an origin shares one OPFS, so `appName` does not isolate apps in a
 This storage is best-effort: unless the app calls `navigator.storage.persist()` and the browser grants it, the browser can evict the origin's models and KV caches under storage pressure. The SDK does not ask for it; an app with multi-GB models likely should.
 
 - `cleanupStorage()` rejects with `CleanupStorageFailedError`, since there is no per-app storage to list or clean up.
+- `seedModel()`, `stopSeeding()` and `getSeedingStatus()` reject with `SeedingNotSupportedError`: a page cannot [seed](/sdk/p2p-capabilities/seeding) models.
 - `deleteCache({ modelSrc })` removes a registry model's files, partial downloads included. It refuses a model loaded in any tab or worker of the origin.
 - `unloadModel({ clearStorage: true })` removes a downloaded model's files unless a model loaded in any tab or worker of the origin uses them, and leaves partial downloads. For a model loaded from an OPFS path the app passed, it removes that file even when another tab has it loaded.
 - A downloaded model is protected only once it is loaded. If another tab removes its files while it is still downloading or being prepared to load, the load downloads them once more, and fails if they are removed again. Files the user picked are mounted in their own worker and not affected.

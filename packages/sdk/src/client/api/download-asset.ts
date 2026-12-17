@@ -11,6 +11,7 @@ import {
 } from '@/utils/errors-client'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { parseClientInput } from '@/client/parse-input'
+import { assertNoSeedOption } from '@/client/api/seed-option'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 
 export type DownloadAssetOptions = BaseDownloadAssetOptions
@@ -24,7 +25,6 @@ export type DownloadAssetOptions = BaseDownloadAssetOptions
  *
  * @param options - Download configuration including:
  *   - assetSrc: The location from which the asset is downloaded (local path, remote URL, or Hyperdrive URL)
- *   - seed: Optional boolean for hyperdrive seeding
  *   - requireHttpChecksum: Per-call override — reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no `sha256Checksum` instead of downloading it unverified. Defaults to the engine config (false).
  *   - requireSecureTransport: Per-call override — reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source (loopback exempt); when unset, only Hugging Face transport is hardened. Defaults to the engine config (false).
  *   - onProgress: Optional callback for download progress
@@ -42,8 +42,7 @@ export type DownloadAssetOptions = BaseDownloadAssetOptions
  * ```typescript
  * // Download model without loading
  * const assetId = await downloadAsset({
- *   assetSrc: "/path/to/model.gguf",
- *   seed: true
+ *   assetSrc: "/path/to/model.gguf"
  * });
  *
  * // Download with progress tracking
@@ -75,6 +74,7 @@ async function runDownloadAsset(
   requestId: string,
   rpcOptions?: RPCOptions
 ): Promise<string> {
+  assertNoSeedOption(options, 'downloadAsset')
   const request = parseClientInput(downloadAssetOptionsToRequestSchema, {
     ...options,
     requestId

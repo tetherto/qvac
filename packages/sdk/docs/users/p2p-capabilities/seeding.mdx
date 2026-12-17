@@ -1,0 +1,156 @@
+---
+title: Seeding
+icon: Sprout
+description: Serve models this device holds to other devices, at the registry's address or at an address your app owns.
+schemaType: HowTo
+---
+
+## Overview
+
+A device that holds a model can give it to other devices. `seedModel()` keeps a servable copy of the model and serves it to peers that ask. The app's seed list is saved, so seeding resumes on every start of the app, with no new download and no call, until `stopSeeding()` or a removal of the model ends it.
+
+Seeding is available on desktop and server runtimes. On mobile and in the browser the three seeding calls reject with `SeedingNotSupportedError`; loading and downloading models is unaffected there.
+
+<Callout type="warn">
+Seeding has costs your users should agree to:
+
+- **Disk.** A seeded model takes about twice its size: the blocks that are served are stored next to the model file. Each app keeps its own blocks, so two apps seeding one model hold them twice.
+- **Privacy.** Peers that look for a model you seed learn this device's IP address and that it holds the model.
+- **Bandwidth.** Uploads are limited, by default to 1 MiB per second for all peers together. See [Configuration](#configuration).
+- **Availability.** A model is served only while the app runs.
+</Callout>
+
+## Functions
+
+1. [`seedModel()`](/sdk/reference/api#seedmodel) — start seeding a model; returns the source another device loads.
+2. [`stopSeeding()`](/sdk/reference/api#stopseeding) — stop seeding one model or all of them, keeping the model files.
+3. [`getSeedingStatus()`](/sdk/reference/api#getseedingstatus) — list what is seeded, at which address and in which state.
+
+## Seed a registry model
+
+A registry model is served at the registry address it came from. Any device downloading that model with an SDK that has seeding finds this one, and verifies every block against the registry's signature, so a seeder cannot alter the model.
+
+```ts
+import { seedModel, QWEN3_600M_INST_Q4 } from "@qvac/sdk";
+
+const { modelSrc, address, state } = await seedModel({ modelSrc: QWEN3_600M_INST_Q4 });
+// modelSrc is the constant you passed; address.type is "registry"; state is "seeding"
+```
+
+`seedModel()` downloads the model first when it is not cached. A model that was downloaded before seeding was asked for is already on disk as a file, but its blocks were not kept, so the first `seedModel()` for it fetches them again.
+
+## Seed at an address your app owns
+
+A model that is not from the registry, such as a fine-tune, is served at a dedicated address: a Hyperdrive your app owns. The call returns a `pear://` descriptor with the file's SHA-256 and size. Give it to the devices that should load the model.
+
+```ts
+import { seedModel, loadModel } from "@qvac/sdk";
+
+// On the device that has the model
+const { modelSrc } = await seedModel({
+  modelSrc: "/models/my-finetune.gguf",
+  address: { name: "my-finetune" },
+});
+// { src: "pear://<key>/my-finetune.gguf", sha256Checksum: "...", expectedSize: 123456 }
+
+// On another device
+const modelId = await loadModel({ modelSrc, modelType: "llamacpp-completion" });
+```
+
+- `address.name` names the address. The same app and name always give the same address, and calling `seedModel()` again with the same arguments returns the same source. Without `address`, the name is the file name.
+- Seeding another file under the same name keeps the address and replaces what it serves. Receivers get the new file with the new descriptor. The old descriptor stops loading, because its checksum no longer matches.
+- Pass `address` for a registry model to serve it at a dedicated address instead of the registry's.
+- A dedicated address serves one file. A split model, an archive or a model with companion files is refused with `SeedingSourceNotSupportedError`; seed a registry model of that kind at its registry address.
+- The address belongs to this app's storage on this device. Removing the app's storage, or reinstalling, gives a new one.
+- A receiver has no registry signature to rely on: it trusts whoever gave it the source, and the SDK checks the file against the descriptor's `sha256Checksum` before it enters the cache.
+
+A `pear://` source is re-served at the Hyperdrive it came from: `seedModel({ modelSrc: "pear://<key>/model.gguf" })` fetches the file's blocks and serves them, and returns the same source.
+
+## Stop seeding
+
+```ts
+import { stopSeeding } from "@qvac/sdk";
+
+await stopSeeding({ modelSrc: QWEN3_600M_INST_Q4 }); // one model
+await stopSeeding({ address: { name: "my-finetune" } }); // one dedicated address
+await stopSeeding({ all: true }); // everything this app seeds
+```
+
+`stopSeeding()` frees the blocks kept for seeding and takes the model off the seed list. The model file stays, so the model still loads. It returns how many models stopped.
+
+Removing a model also stops seeding it and frees its blocks: [`deleteCache({ modelSrc })`](/sdk/reference/api#deletecache), [`unloadModel({ clearStorage: true })`](/sdk/reference/api#unloadmodel) and [`cleanupStorage()`](/sdk/reference/api#cleanupstorage).
+
+## Check what is seeded
+
+```ts
+import { getSeedingStatus } from "@qvac/sdk";
+
+const { enabled, owner, uploadLimitBytesPerSecond, seeds } = await getSeedingStatus();
+for (const seed of seeds) {
+  console.log(seed.source.src, seed.address.type, seed.state);
+}
+```
+
+| State | Meaning |
+| --- | --- |
+| `seeding` | Announced and served by this process. |
+| `paused` | Seeding is disabled in the config. The model stays listed and its blocks stay on disk. |
+| `pending` | Not served yet: it is resuming, or `error` says why it could not be served. It is retried. |
+| `external` | Served by another process of this app. |
+
+## Several processes of one app
+
+One process of an app owns its seed store at a time. In any other process, `seedModel()` and `stopSeeding()` reject with `SeedingOwnedByAnotherProcessError`, which carries the owner's `ownerPid`, and `getSeedingStatus()` reports the models as `external`. Loading and downloading work in every process. When the owner exits, another running process of the app takes over within a few seconds and serves the same models at the same addresses.
+
+## Configuration
+
+Seeding is configured in the QVAC config file, and read once when the app starts. No call changes it while the app runs.
+
+```json
+{
+  "seeding": {
+    "enabled": true,
+    "uploadLimitBytesPerSecond": 1048576
+  }
+}
+```
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `enabled` | While `false`, nothing is announced or uploaded. The seed list and the kept blocks stay, `seedModel()` still registers a model, and the status reports it as `paused`. Set it back to `true` to resume on the next start. | `true` |
+| `uploadLimitBytesPerSecond` | The most bytes per second this app uploads to all peers together while seeding. At least `65536`. | `1048576` |
+
+The limit holds over time. An answer to a peer's requests goes out whole and the limiter waits for it afterwards, so uploads come in bursts.
+
+## Moving from the `seed` option
+
+`loadModel()` and `downloadAsset()` no longer take `seed`. A call that still passes it, with any value, rejects with `SeedOptionRemovedError`. The option had no effect on registry models, and for `pear://` sources it lasted only until the process exited.
+
+```ts
+// Before
+await downloadAsset({ assetSrc: "pear://<key>/model.gguf", seed: true });
+
+// After
+await downloadAsset({ assetSrc: "pear://<key>/model.gguf" });
+await seedModel({ modelSrc: "pear://<key>/model.gguf" });
+```
+
+## Example
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/seed-p2p.js title="seed-p2p.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/seed-p2p.ts title="seed-p2p.ts" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>

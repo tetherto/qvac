@@ -5,6 +5,15 @@ export { batchCompletion } from './batch-completion'
 export { completion } from './completion-stream'
 export { deleteCache } from './delete-cache'
 export { cleanupStorage, type CleanupStorageParams } from './cleanup-storage'
+export {
+  seedModel,
+  stopSeeding,
+  getSeedingStatus,
+  type SeedModelParams,
+  type SeedModelResult,
+  type StopSeedingParams,
+  type SeedingStatus
+} from './seeding'
 export { calcTokens, type CalcTokensClientParams } from './calc-tokens'
 export { unloadModel, type UnloadModelResult } from './unload-model'
 export { loggingStream } from './logging-stream'

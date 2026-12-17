@@ -114,7 +114,7 @@ await loadModel({
 
 `downloadAsset()` takes the same descriptor in `assetSrc`. The SDK checks the file on every call, from any source: HTTP downloads and cached HTTP files, `pear://` files, local paths, and `registry://` files outside the catalog. Each call is checked against its own value, even when it shares another call's download. Within one process an unchanged file is hashed once. A mismatch fails the call, and the error message names the expected and actual hashes.
 
-A fresh HTTP or `registry://` download that fails the check is discarded, so the next call downloads it again. A file already in the cache that fails it is kept, since other apps may share it; clear the cache to download it again. On an HTTP download the value counts as a verified checksum: `requireHttpChecksum` accepts a Hugging Face file that has no Hub SHA-256, and no unverified-download warning is logged.
+A fresh HTTP, `registry://` or `pear://` download that fails the check is discarded, so the next call downloads it again. A file already in the cache that fails it is kept, since other apps may share it; clear the cache to download it again. On an HTTP download the value counts as a verified checksum: `requireHttpChecksum` accepts a Hugging Face file that has no Hub SHA-256, and no unverified-download warning is logged.
 
 A call also fails before any download when:
 

@@ -28,7 +28,12 @@ import {
   SessionEndpointUnavailableError,
   SessionLimitExceededError,
   HuggingFaceTokenRequiredError,
-  HuggingFaceTokenRejectedError
+  HuggingFaceTokenRejectedError,
+  SeedOptionRemovedError,
+  SeedingNotSupportedError,
+  SeedingOwnedByAnotherProcessError,
+  SeedingFailedError,
+  SeedingSourceNotSupportedError
 } from '@/utils/errors-server'
 import { RequestValidationFailedError } from '@/utils/errors-client'
 
@@ -152,6 +157,30 @@ const DEADLINE_BOUNDARIES: ReadonlySet<string> = new Set(['queue', 'load', 'run'
  * errors support both paths.
  */
 const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
+  SEED_OPTION_REMOVED: (response) =>
+    new SeedOptionRemovedError(
+      readStringField(response.typedFields, 'operation', '') === 'downloadAsset'
+        ? 'downloadAsset'
+        : 'loadModel',
+      response.cause
+    ),
+  SEEDING_NOT_SUPPORTED: (response) => new SeedingNotSupportedError(response.cause),
+  SEEDING_OWNED_BY_ANOTHER_PROCESS: (response) =>
+    new SeedingOwnedByAnotherProcessError(
+      readOptionalNumberField(response.typedFields, 'ownerPid'),
+      response.cause
+    ),
+  SEEDING_FAILED: (response) =>
+    new SeedingFailedError(
+      readStringField(response.typedFields, 'details', response.message),
+      response.cause
+    ),
+  SEEDING_SOURCE_NOT_SUPPORTED: (response) =>
+    new SeedingSourceNotSupportedError(
+      readStringField(response.typedFields, 'source', ''),
+      readStringField(response.typedFields, 'reason', response.message),
+      response.cause
+    ),
   INVALID_SEED_FROM_PARAMS: (response) => new InvalidSeedFromParamsError(response.cause),
   KV_CACHE_SEED_SOURCE_NOT_FOUND: (response) =>
     new KvCacheSeedSourceNotFoundError(

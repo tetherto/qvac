@@ -1,26 +1,40 @@
-import { LLAMA_3_2_1B_INST_Q4_0, downloadAsset } from '@qvac/sdk'
+import { LLAMA_3_2_1B_INST_Q4_0, getSeedingStatus, seedModel, stopSeeding } from '@qvac/sdk'
 
-await downloadAsset({
-  assetSrc: LLAMA_3_2_1B_INST_Q4_0,
-  seed: true,
-  onProgress: (p) => {
-    const mb = (n: number) => (n / 1e6).toFixed(1)
-    const line = `▸ Downloading ${p.percentage.toFixed(0)}% (${mb(p.downloaded)}/${mb(p.total)} MB)`
-    process.stderr.write(process.stderr.isTTY ? `\r${line}` : `${line}\n`)
-    if (p.percentage >= 100) process.stderr.write('\n')
-  }
-})
-  .then(() => {
-    console.log('▸ Model loaded and seeding started!')
-    console.log('▸ Seeding service is running... Press Ctrl+C to stop')
-  })
-  .catch((error) => {
-    console.error('✖', error)
-    process.exit(1)
-  })
+// Seeding keeps a second copy of the model on disk, and peers learn this
+// device's IP address and that it holds the model. It runs only while the app runs.
+
+try {
+  // Downloads the model when it is not cached, then serves it at its registry
+  // address: any device downloading this model can get it from this one.
+  const seeded = await seedModel({ modelSrc: LLAMA_3_2_1B_INST_Q4_0 })
+  console.log(`▸ Seeding at the ${seeded.address.type} address (${seeded.state})`)
+
+  // A model that is not from the registry gets an address this app owns. Give the
+  // returned source to the devices that should load it:
+  //
+  //   const { modelSrc } = await seedModel({
+  //     modelSrc: '/models/my-finetune.gguf',
+  //     address: { name: 'my-finetune' }
+  //   })
+  //   await loadModel({ modelSrc, modelType: 'llm' }) // on the other device
+
+  const { seeds } = await getSeedingStatus()
+  for (const seed of seeds) console.log(`▸ ${seed.source.src} [${seed.state}]`)
+  console.log('▸ Seeding resumes on every start of this app. Press Ctrl+C to exit')
+  console.log('▸ Run with --stop to stop seeding and free the kept blocks')
+} catch (error) {
+  console.error('✖', error)
+  process.exit(1)
+}
+
+if (process.argv.includes('--stop')) {
+  const { stopped } = await stopSeeding({ all: true })
+  console.log(`▸ Stopped seeding ${stopped} model(s); the model files stay`)
+  process.exit(0)
+}
 
 process.on('SIGINT', () => {
-  console.log('\n▸ Seeding service stopped')
+  console.log('\n▸ Exiting; seeding resumes on the next start')
   process.exit(0)
 })
 

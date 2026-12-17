@@ -26,6 +26,7 @@ import {
 } from '@/utils/errors-client'
 import { assertModelSrcMatchesModelType } from '@/utils/load-model-validation'
 import { parseClientInput } from '@/client/parse-input'
+import { assertNoSeedOption } from '@/client/api/seed-option'
 import { getClientLogger } from '@/logging'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { generateClientRequestId } from '@/client/api/client-request-id'
@@ -321,6 +322,7 @@ async function runLoadModel(
   // `cancel({ requestId: op.requestId })` a no-op when no match exists
   // and a precise abort when it does.
   resolvedOptions = { ...resolvedOptions, requestId }
+  assertNoSeedOption(resolvedOptions, 'loadModel')
 
   const request = isReloadConfig
     ? parseClientInput(reloadConfigOptionsToRequestSchema, resolvedOptions)

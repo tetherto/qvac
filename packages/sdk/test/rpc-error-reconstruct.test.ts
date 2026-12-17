@@ -400,3 +400,35 @@ test('reconstructError: an engine validation failure becomes the SDK RequestVali
   t.is((rebuilt as Error).message, 'Invalid request:\nMedia file /a.wav is too large')
   t.is((rebuilt as RequestValidationFailedError).code, response.code, 'the same code')
 })
+
+test('reconstructError: the seeding errors round-trip as their SDK classes', async (t) => {
+  const engine = await import('@qvac/inference/surface')
+  const sdk = await import('@/utils/errors-server')
+
+  const owned = reconstructError(
+    createErrorResponse(new engine.SeedingOwnedByAnotherProcessError(4242))
+  )
+  t.ok(owned instanceof sdk.SeedingOwnedByAnotherProcessError)
+  t.is((owned as InstanceType<typeof sdk.SeedingOwnedByAnotherProcessError>).ownerPid, 4242)
+  t.ok(owned.message.includes('pid 4242'))
+
+  const removed = reconstructError(
+    createErrorResponse(new engine.SeedOptionRemovedError('downloadAsset'))
+  )
+  t.ok(removed instanceof sdk.SeedOptionRemovedError)
+  t.ok(removed.message.includes('downloadAsset()') && removed.message.includes('seedModel()'))
+
+  const unsupported = reconstructError(createErrorResponse(new engine.SeedingNotSupportedError()))
+  t.ok(unsupported instanceof sdk.SeedingNotSupportedError)
+  t.is((unsupported as { code?: number }).code, 53008)
+
+  const failed = reconstructError(createErrorResponse(new engine.SeedingFailedError('no peer')))
+  t.ok(failed instanceof sdk.SeedingFailedError)
+  t.is(failed.message, 'Seeding failed: no peer')
+
+  const source = reconstructError(
+    createErrorResponse(new engine.SeedingSourceNotSupportedError('/m/a.tar.gz', 'several files'))
+  )
+  t.ok(source instanceof sdk.SeedingSourceNotSupportedError)
+  t.is(source.message, '/m/a.tar.gz cannot be seeded: several files')
+})
