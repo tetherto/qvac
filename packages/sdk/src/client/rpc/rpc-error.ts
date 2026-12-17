@@ -26,7 +26,9 @@ import {
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
-  SessionLimitExceededError
+  SessionLimitExceededError,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from '@/utils/errors-server'
 import { RequestValidationFailedError } from '@/utils/errors-client'
 
@@ -306,6 +308,18 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
     )
   },
   SESSION_TOKEN_REJECTED: (response) => new SessionTokenRejectedError(response.cause),
+  HF_TOKEN_REQUIRED: (response) =>
+    new HuggingFaceTokenRequiredError(
+      readStringField(response.typedFields, 'url', ''),
+      readOptionalNumberField(response.typedFields, 'httpStatus') ?? 0,
+      response.cause
+    ),
+  HF_TOKEN_REJECTED: (response) =>
+    new HuggingFaceTokenRejectedError(
+      readStringField(response.typedFields, 'url', ''),
+      readOptionalNumberField(response.typedFields, 'httpStatus') ?? 0,
+      response.cause
+    ),
   SESSION_ENDPOINT_UNAVAILABLE: (response) =>
     new SessionEndpointUnavailableError(
       readStringField(response.typedFields, 'details', response.message),
