@@ -381,7 +381,7 @@ class MiniAssistantScreen(
         config: JsonObject?,
     ): String {
         showModelProgress("Downloading", model.name, 0)
-        requireNotNull(client).models.downloadWithProgress(model.src, seed = false).collect { event ->
+        requireNotNull(client).models.downloadWithProgress(model.src).collect { event ->
             updateModelProgress(event, "Downloading", model.name)
         }
         showModelProgress("Loading", model.name, 0)

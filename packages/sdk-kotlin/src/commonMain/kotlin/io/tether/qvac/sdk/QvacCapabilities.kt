@@ -74,13 +74,11 @@ class QvacModels internal constructor(
     suspend fun download(
         source: String,
         requestId: String? = null,
-        seed: Boolean? = null,
     ): DownloadAssetResponse {
         return client.downloadAsset(
             DownloadAssetRequest(
                 assetSrc = source,
                 requestId = requestId,
-                seed = seed,
             ),
         )
     }
@@ -88,13 +86,11 @@ class QvacModels internal constructor(
     fun downloadWithProgress(
         source: String,
         requestId: String? = null,
-        seed: Boolean? = null,
     ): Flow<QvacProgressEvent<ModelProgressResponse, DownloadAssetResponse>> {
         return client.downloadAssetWithProgress(
             DownloadAssetRequest(
                 assetSrc = source,
                 requestId = requestId,
-                seed = seed,
                 withProgress = true,
             ),
         )

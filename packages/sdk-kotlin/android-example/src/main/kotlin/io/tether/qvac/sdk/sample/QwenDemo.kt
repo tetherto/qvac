@@ -48,7 +48,6 @@ class QwenDemo(
         var completed = false
         client.models.downloadWithProgress(
             source = QwenModel.SOURCE,
-            seed = false,
         ).collect { event ->
             when (event) {
                 is QvacProgressEvent.Progress -> onProgress(event.value.toModelProgress())

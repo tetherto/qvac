@@ -139,7 +139,16 @@ async def test_runtime_wide_operations_are_refused_on_a_session_before_the_wire(
     owner = FakeTransport()
     session = await open_session(owner)
 
-    for kind in ("suspend", "resume", "deleteCache", "startRpcServer", "stopRpcServer"):
+    for kind in (
+        "suspend",
+        "resume",
+        "deleteCache",
+        "seedModel",
+        "stopSeeding",
+        "getSeedingStatus",
+        "startRpcServer",
+        "stopRpcServer",
+    ):
         with pytest.raises(OwnerOnlyError) as info:
             await session.transport.call({"type": kind})
         assert info.value.operation == kind

@@ -142,7 +142,6 @@ class AndroidContractInstrumentationTest {
         try {
             client.models.downloadWithProgress(
                 source = Models.QWEN3_600M_INST_Q4.src,
-                seed = false,
             ).collect()
             var modelId: String? = null
             client.models.loadWithProgress(
@@ -192,7 +191,6 @@ class AndroidContractInstrumentationTest {
         try {
             client.models.downloadWithProgress(
                 source = Models.PARAKEET_CTC_0_6B_Q4_0.src,
-                seed = false,
             ).collect()
             var modelId: String? = null
             client.models.loadWithProgress(
@@ -239,7 +237,6 @@ class AndroidContractInstrumentationTest {
         try {
             client.models.downloadWithProgress(
                 source = Models.SMOLVLM2_500M_MULTIMODAL_Q8_0.src,
-                seed = false,
             ).collect()
             var modelId: String? = null
             client.models.loadWithProgress(

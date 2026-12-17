@@ -151,17 +151,17 @@ public struct QvacModels: Sendable {
         try await client.assessModelFit(request)
     }
 
-    public func download(source: String, requestId: String? = nil, seed: Bool? = nil) async throws
+    public func download(source: String, requestId: String? = nil) async throws
         -> DownloadAssetResponse
     {
-        try await client.downloadAsset(DownloadAssetRequest(assetSrc: source, seed: seed, requestId: requestId))
+        try await client.downloadAsset(DownloadAssetRequest(assetSrc: source, requestId: requestId))
     }
 
-    public func downloadWithProgress(source: String, requestId: String? = nil, seed: Bool? = nil)
+    public func downloadWithProgress(source: String, requestId: String? = nil)
         -> AsyncThrowingStream<QvacProgressEvent<ModelProgressResponse, DownloadAssetResponse>, Error>
     {
         client.downloadAssetWithProgress(
-            DownloadAssetRequest(assetSrc: source, withProgress: true, seed: seed, requestId: requestId))
+            DownloadAssetRequest(assetSrc: source, withProgress: true, requestId: requestId))
     }
 }
 
