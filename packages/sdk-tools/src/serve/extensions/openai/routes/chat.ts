@@ -229,7 +229,9 @@ is ruled out.
 **Reasoning**: models that emit \`<think>\` blocks (e.g. Qwen3.5) have their
 reasoning routed to \`reasoning_content\` (a \`message.reasoning_content\` field
 on blocking responses, \`delta.reasoning_content\` chunks when streaming) so it
-never appears in \`content\`.
+never appears in \`content\`. Send it back as \`reasoning_content\` on the
+assistant message in the next request: models whose chat templates keep past
+reasoning (e.g. Qwen 4) render it, others drop it, and the KV cache key ignores it.
 
 **Token accounting**: \`usage.prompt_tokens\` comes from \`CompletionStats\`
 when the SDK provides it. \`completion_tokens\` prefers \`stats.emittedTokens\` (non-empty

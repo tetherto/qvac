@@ -2,7 +2,7 @@
 import path = require("bare-path");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-/** The input a BridgeDepth or RTMDet inference would be given. */
+/** The input a BridgeDepth, RTMDet or WorldGround3D inference would be given. */
 export interface ClassificationFitWorkload {
   /** Input width in pixels. Default 1280. */
   width?: number;
@@ -17,6 +17,14 @@ export interface ClassificationFitRequest {
   /** Absolute path to the GGUF. The model kind is read from the file. */
   modelPath: string;
   /**
+   * WorldGround3D: absolute path to the bundle's text GGUF, as the
+   * `WorldGround3D` constructor takes it. Required with a WorldGround3D head
+   * GGUF; other models ignore it.
+   */
+  textModelPath?: string;
+  /** WorldGround3D: absolute path to the bundle's mmproj GGUF, like `textModelPath`. */
+  mmprojPath?: string;
+  /**
    * Exact ggml device name, as the model's constructor takes it. Omitted picks
    * a GPU, then an integrated GPU, then the CPU. MobileNet always runs on the
    * CPU and ignores it.
@@ -29,11 +37,14 @@ export interface ClassificationFitRequest {
   /** Bytes to leave free on every memory pool the load uses. Default 256 MiB. */
   marginBytes?: number;
   /**
-   * BridgeDepth or RTMDet input size, defaulting to 1280x720.
+   * BridgeDepth, RTMDet or WorldGround3D input size, defaulting to 1280x720.
    * BridgeDepth counts the downsampled graph, host buffers at the input size
    * and the slot this size keeps between calls. It can keep up to four slots.
    * RTMDet sizes its fixed 640x640 graph and the host buffers for the image
-   * and up to maxInstances masks.
+   * and up to maxInstances masks. WorldGround3D sizes the host buffers for a
+   * source image of this size; its graphs and per-token buffers are sized for
+   * the longest prompt it accepts, 4096 tokens, and it counts the image
+   * prefix it keeps between calls.
    */
   workload?: ClassificationFitWorkload;
 }
@@ -107,6 +118,13 @@ export async function assessFit(request: ClassificationFitRequest): Promise<Clas
     throw new TypeError("modelPath must be an absolute path");
   }
   checkOptionalString(request.modelPath, "modelPath");
+  for (const name of ["textModelPath", "mmprojPath"] as const) {
+    const value = request[name];
+    checkOptionalString(value, name);
+    if (typeof value === "string" && !path.isAbsolute(value)) {
+      throw new TypeError(`${name} must be an absolute path`);
+    }
+  }
   checkOptionalString(request.backend, "backend");
   checkOptionalString(request.backendsDir, "backendsDir");
   if (request.workload !== undefined && request.workload !== null && typeof request.workload !== "object") {

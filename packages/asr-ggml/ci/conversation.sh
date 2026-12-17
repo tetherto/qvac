@@ -3,6 +3,7 @@ set -euo pipefail
 
 package_dir=$(cd "$(dirname "$0")/.." && pwd)
 fabric_dir=$(cd "$package_dir/../fabric" && pwd)
+speech_source=$(cd "$package_dir/../../cmake/qvac-addon" && pwd)/speech-source.json
 build_dir="$package_dir/build/conversation-ci"
 fabric_prebuilds="$fabric_dir/prebuilds"
 staged_fabric="$build_dir/fabric-prebuilds"
@@ -20,7 +21,7 @@ prepare_fabric_port() {
   git -C "$registry" init -q
   git -C "$registry" fetch -q --depth 1 "$registry_url" "$registry_revision"
   git -C "$registry" archive FETCH_HEAD:ports qvac-fabric | tar -xf - -C "$overlay"
-  node --input-type=module - "$package_dir/conversation-source.json" "$overlay/qvac-fabric/portfile.cmake" <<'JS'
+  node --input-type=module - "$speech_source" "$overlay/qvac-fabric/portfile.cmake" <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const [, , manifestFile, portFile] = process.argv
@@ -28,7 +29,7 @@ const { repository, revision, sha512 } = JSON.parse(readFileSync(manifestFile, '
 const port = readFileSync(portFile, 'utf8')
 const source = /(^[ \t]*REPO[ \t]+)(\S+)(\s+REF[ \t]+)\S+(\s+SHA512[ \t]+)\S+/m
 const match = port.match(source)
-if (!match || match[2] !== repository) throw new Error('Fabric overlay source does not match the conversation manifest')
+if (!match || match[2] !== repository) throw new Error('Fabric overlay source does not match the speech source manifest')
 writeFileSync(portFile, port.replace(source, (_, repo, name, ref, hash) =>
   repo + name + ref + revision + hash + sha512
 ))
