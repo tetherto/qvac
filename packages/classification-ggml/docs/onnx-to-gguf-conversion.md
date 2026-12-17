@@ -132,7 +132,7 @@ compare logits to the ONNX reference:
 ```
 
 `test/integration/classify.test.js` and
-`test/unit/classification_model_test.cpp` cover the shape contract and
+Fabric's `engines/vision/test/unit/classification_model_test.cpp` cover the shape contract and
 the per-image argmax on the 6 public sample images shipped in
 `test/images/`. The per-image logit-diff check against ONNX is done
 with an external script during development (not bundled in this

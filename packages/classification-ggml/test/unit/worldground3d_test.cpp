@@ -23,8 +23,8 @@
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#include "addon/VisionFit.hpp"
 #include "model-interface/GgmlBackend.hpp"
-#include "model-interface/ModelFootprint.hpp"
 #include "model-interface/worldground3d/WorldGround3DConfig.hpp"
 #include "model-interface/worldground3d/WorldGround3DHead.hpp"
 #include "model-interface/worldground3d/WorldGround3DHeadGraph.hpp"
@@ -735,8 +735,8 @@ TEST_F(WorldGround3DBundleTest, MeasuringNeedsTheWholeBundle) {
       "images must have");
   expectInvalid(
       [&] {
-        (void)classification_ggml::measureFootprint(
-            head(), "CPU", "", 1280, 720);
+        (void)classification_ggml::fit::assessVisionFit(
+            head(), "CPU", "", 1280, 720, 4, 0);
       },
       "needs textModelPath");
 }
