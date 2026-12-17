@@ -14,6 +14,10 @@ adapts it to client/worker environments.
 - Name every public schema key in camelCase: requests, responses, model configs,
   and plugin handler inputs and outputs. `test/camel-case-key-guard.test.ts`
   enforces it. Map keys to an addon's native names inside the plugin.
+- Give every Hyperswarm, DHT node, and Corestore an owner that closes it. Destroy a
+  swarm opened for one request when that request ends, failures included; close a
+  shared one once no work holds it, as the registry client's leases and idle close
+  do. An app that is not using P2P should hold no peer connections.
 - Use structured errors, preserve causes, and keep cancellation outcomes consistent
   between event streams and aggregate promises.
 - Update the relevant file under `docs/` in place when these contracts change:
