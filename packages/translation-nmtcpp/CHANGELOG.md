@@ -21,7 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that starts in lower case, and then a period separated by a space from an
   abbreviation (the IndicTrans2 preprocessing writes `Mt. Everest` as
   `Mt . Everest`), are used as boundaries only when a piece is too long
-  without them.
+  without them. A quotation that spans several sentences, in double or
+  single quotes, keeps its closing quote with the sentence it ends. A period
+  attached to a single capital letter (`appendix A. See`) is used as a
+  boundary only as a last resort, and never inside a run of initials
+  (`J. K. Rowling`), so such text no longer fails with "no sentence
+  boundary".
 - Inputs longer than the encoder context are no longer cut into token chunks
   that skipped one token at each boundary and lost the language tags.
 - A failed translation pass now throws instead of returning an empty string,

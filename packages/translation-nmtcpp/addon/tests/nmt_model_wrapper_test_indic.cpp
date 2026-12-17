@@ -774,6 +774,142 @@ TEST(NmtIndicLongInput, SplitIntoSentencesBeforeLowercase) {
           "e.g. this one"}));
 }
 
+// The preprocessing keeps a period attached to a single letter, which is
+// usually an initial (J. K. Rowling) but can end a sentence. Such a period is
+// a boundary only at the last level, after a capital letter that is not next
+// to another initial and before a word that does not start in lower case.
+TEST(NmtIndicLongInput, SplitIntoSentencesInitialAtLastLevel) {
+  using Sentences = std::vector<std::string>;
+  using Boundaries = TranslationModel::SentenceBoundaries;
+  // The preprocessed form of: Refer to appendix A. See appendix B. Read
+  // appendix C. (the preprocessing leaves it unchanged)
+  const std::string text =
+      "Refer to appendix A. See appendix B. Read appendix C.";
+  EXPECT_EQ(TranslationModel::splitIntoSentences(text), (Sentences{text}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kBeforeLowercase),
+      (Sentences{text}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kAll),
+      (Sentences{
+          "Refer to appendix A.", "See appendix B.", "Read appendix C."}));
+  // Initials next to each other, a lower-case letter, and a letter before a
+  // lower-case word are never boundaries; nor is an attached abbreviation.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Dr. Rao met J. K. Singh at 3.5 km . They talked .",
+          Boundaries::kAll),
+      (Sentences{"Dr. Rao met J. K. Singh at 3.5 km .", "They talked ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Item a. was fine . Item b. was not .", Boundaries::kAll),
+      (Sentences{"Item a. was fine .", "Item b. was not ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Fruits , e.g. apples , are healthy . Eat them .", Boundaries::kAll),
+      (Sentences{"Fruits , e.g. apples , are healthy .", "Eat them ."}));
+}
+
+// A quotation can span several sentences. Its closing quote stays with the
+// sentence it ends, and a stray quote affects only the sentences up to the
+// next one with a double quote of its own.
+TEST(NmtIndicLongInput, SplitIntoSentencesQuotationSpansSentences) {
+  using Sentences = std::vector<std::string>;
+  using Boundaries = TranslationModel::SentenceBoundaries;
+  // The preprocessed form of: She said "Wait. Come back." He ran.
+  const std::string text = "She said \" Wait . Come back . \" He ran .";
+  const Sentences expected{"She said \" Wait .", "Come back . \"", "He ran ."};
+  EXPECT_EQ(TranslationModel::splitIntoSentences(text), expected);
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kBeforeLowercase),
+      expected);
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(text, Boundaries::kAll), expected);
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "She said \"Wait. Come back.\" He ran."),
+      (Sentences{"She said \"Wait.", "Come back.\"", "He ran."}));
+  // She said "Wait. Come back," he cried. "Now!" He ran.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "She said \" Wait . Come back , \" he cried . \" Now ! \" He ran ."),
+      (Sentences{
+          "She said \" Wait .",
+          "Come back , \" he cried .",
+          "\" Now ! \"",
+          "He ran ."}));
+  // An unclosed quote: The sign said "Closed. He ran. Then she said "Go." He
+  // left.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "The sign said \" Closed . He ran . Then she said \" Go . \" He "
+          "left ."),
+      (Sentences{
+          "The sign said \" Closed .",
+          "He ran .",
+          "Then she said \" Go . \"",
+          "He left ."}));
+  // A quote after a number: In 2012 "Gangnam Style" was big. She said "Hi."
+  // He left.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "In 2012 \" Gangnam Style \" was big . "
+          "She said \" Hi . \" He left ."),
+      (Sentences{
+          "In 2012 \" Gangnam Style \" was big .",
+          "She said \" Hi . \"",
+          "He left ."}));
+  // Single quotes: She said, 'Wait. Come back.' He ran. and 'Wait. Come
+  // back,' he cried. 'Now!' He ran.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "She said , ' Wait . Come back . ' He ran ."),
+      (Sentences{"She said , ' Wait .", "Come back . '", "He ran ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "She said, 'Wait. Come back.' He ran."),
+      (Sentences{"She said, 'Wait.", "Come back.'", "He ran."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "'Wait . Come back , ' he cried . ' Now ! ' He ran ."),
+      (Sentences{
+          "'Wait .", "Come back , ' he cried .", "' Now ! '", "He ran ."}));
+  // An apostrophe inside a sentence never opens a passage: He was talkin'
+  // Bill round. Then he left. 'Go on,' said Bill.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "He was talkin ' Bill round . Then he left . "
+          "' Go on , ' said Bill ."),
+      (Sentences{
+          "He was talkin ' Bill round .",
+          "Then he left .",
+          "' Go on , ' said Bill ."}));
+  // Apostrophes that look like quotes do not open a passage: In the '90s we
+  // lived in Leeds. We moved. 'Stop!' he said. / Teachers' Day is today. The
+  // school was closed. 'Thank you!' they said.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "In the ' 90s we lived in Leeds . We moved . ' Stop ! ' he said ."),
+      (Sentences{
+          "In the ' 90s we lived in Leeds .",
+          "We moved .",
+          "' Stop ! ' he said ."}));
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Teachers ' Day is today . The school was closed . ' Thank you ! ' "
+          "they said ."),
+      (Sentences{
+          "Teachers ' Day is today .",
+          "The school was closed .",
+          "' Thank you ! ' they said ."}));
+  // A piece that ends a quotation, split again because it is still too long:
+  // the closing quote at the end stays with its sentence.
+  EXPECT_EQ(
+      TranslationModel::splitIntoSentences(
+          "Come back . you fool . \"", Boundaries::kBeforeLowercase),
+      (Sentences{"Come back .", "you fool . \""}));
+}
+
 class NmtIndicLongInputDecoding : public ::testing::TestWithParam<int64_t> {};
 
 INSTANTIATE_TEST_SUITE_P(

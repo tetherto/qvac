@@ -643,9 +643,21 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     return boundaries != SentenceBoundaries::kStrong || next >= text.size() ||
            !std::islower(static_cast<unsigned char>(text[next]));
   };
+  // Whether an initial, a capital letter with a '.' attached (J. K.), starts
+  // at pos.
+  auto initialAt = [&](size_t pos) {
+    return pos + 1 < text.size() &&
+           std::isupper(static_cast<unsigned char>(text[pos])) != 0 &&
+           text[pos + 1] == '.' &&
+           (pos + 2 >= text.size() || isSpace(text[pos + 2]));
+  };
   // Whether the terminator at `terminator`, followed by whitespace and then
   // `next`, ends a sentence at the given boundaries. A '.' attached to an
-  // abbreviation or to a single letter (an initial) never does.
+  // abbreviation never does. A '.' attached to a single letter is usually an
+  // initial (J. K. Rowling), but can end a sentence (Refer to appendix A. See
+  // appendix B.), so it is a boundary only at the last level, and only for a
+  // capital letter that is not next to another initial and is followed by a
+  // word that does not start in lower case.
   auto endsSentence = [&](size_t terminator, size_t next) {
     if (text[terminator] == '.') {
       size_t wordEnd = terminator;
@@ -659,7 +671,18 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
       const std::string word = text.substr(wordBegin, wordEnd - wordBegin);
       if (wordEnd == terminator && word.size() == 1 &&
           std::isalpha(static_cast<unsigned char>(word[0]))) {
-        return false;
+        size_t before = wordBegin;
+        while (before > 0 && isSpace(text[before - 1])) {
+          --before;
+        }
+        const bool initialBefore = before >= 2 &&
+                                   (before == 2 || isSpace(text[before - 3])) &&
+                                   initialAt(before - 2);
+        return boundaries == SentenceBoundaries::kAll &&
+               std::isupper(static_cast<unsigned char>(word[0])) != 0 &&
+               !initialBefore && !initialAt(next) &&
+               (next >= text.size() ||
+                std::islower(static_cast<unsigned char>(text[next])) == 0);
       }
       if (std::find(kAbbreviations.begin(), kAbbreviations.end(), word) !=
           kAbbreviations.end()) {
@@ -702,9 +725,21 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
   // letters (don't). A plural possessive (boys ' dog, boys' dog) looks like a
   // quote; a quote after a word that ends in 's' and before a lower-case word
   // is taken as one only when it closes an open quote (' yes ' and).
+  // A quoted passage can span several sentences
+  // (She said " Wait . Come back . " He ran .), so a sentence that has no
+  // quote of its own before a sentence end continues the passage the
+  // sentence before it left open; a sentence with its own quotes is judged
+  // by them alone, so that a stray quote affects at most the sentences up to
+  // the next quote. A single-quoted passage is carried only when its quote
+  // opens a sentence or follows ',' or ':' (see opensQuotation), since
+  // apostrophes look like single quotes (' 90s, talkin ' Bill, boys ' dog).
   size_t textBegin = 0;
   while (textBegin < text.size() && isSpace(text[textBegin])) {
     ++textBegin;
+  }
+  size_t textEnd = text.size();
+  while (textEnd > textBegin && isSpace(text[textEnd - 1])) {
+    --textEnd;
   }
   struct QuoteCounts {
     size_t from = 0;
@@ -712,14 +747,96 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     size_t doubleQuotes = 0;
     size_t paddedSingleQuotes = 0;
     size_t unpaddedSingleQuotes = 0;
+    // The sentence began inside a double-quoted passage, and its first
+    // double quote closed that passage, at a sentence end (Come back . ")
+    // or before a lower-case word (Come back , " he said).
+    bool passageOpen = false;
+    bool passageClosed = false;
+    // The last double quote cannot open a quotation: it is followed by a
+    // lower-case word and comes after , . ! or ? (, " he said) or after a
+    // number (6 " tall).
+    bool lastQuoteCloses = false;
+    // The same for straight single quotes, counted padded and unpadded; for
+    // them the last counted quote must look like an opening one to carry.
+    bool paddedPassageOpen = false;
+    bool paddedPassageClosed = false;
+    bool lastPaddedOpens = false;
+    bool unpaddedPassageOpen = false;
+    bool unpaddedPassageClosed = false;
+    bool lastUnpaddedOpens = false;
   } counts;
+  auto doubleQuoteOpen = [&] {
+    return counts.doubleQuotes == 0
+               ? counts.passageOpen
+               : (counts.doubleQuotes + (counts.passageClosed ? 1 : 0)) % 2 ==
+                     1;
+  };
+  auto singleQuoteOpen = [&](bool padded) {
+    const size_t quotes =
+        padded ? counts.paddedSingleQuotes : counts.unpaddedSingleQuotes;
+    const bool passageOpen =
+        padded ? counts.paddedPassageOpen : counts.unpaddedPassageOpen;
+    const bool passageClosed =
+        padded ? counts.paddedPassageClosed : counts.unpaddedPassageClosed;
+    return quotes == 0 ? passageOpen
+                       : (quotes + (passageClosed ? 1 : 0)) % 2 == 1;
+  };
+  // Whether the single quote at q opens a quotation that can span sentences:
+  // it starts the text or a sentence, or follows ',' or ':', and the next
+  // non-space character is a capital letter. An apostrophe inside a sentence
+  // (talkin ' Bill, Guns N ' Roses, Marx ' Capital) never does.
+  auto opensQuotation = [&](size_t q) {
+    size_t next = q + 1;
+    while (next < text.size() && isSpace(text[next])) {
+      ++next;
+    }
+    size_t before = q;
+    while (before > 0 && isSpace(text[before - 1])) {
+      --before;
+    }
+    const char prev = before > 0 ? text[before - 1] : '\0';
+    return next < text.size() &&
+           std::isupper(static_cast<unsigned char>(text[next])) != 0 &&
+           (prev == '\0' || prev == ',' || prev == ':' || prev == '.' ||
+            prev == '!' || prev == '?');
+  };
+  // Counts the quotes of the sentence that begins at sentenceBegin up to pos.
+  // Called with every sentence end, so a new sentence starts right after the
+  // one counted before it.
   auto countQuotes = [&](size_t sentenceBegin, size_t pos) {
-    if (counts.from != sentenceBegin || counts.countedTo > pos) {
+    if (counts.from != sentenceBegin) {
+      const bool passageOpen = doubleQuoteOpen() && !counts.lastQuoteCloses;
+      const bool paddedOpen =
+          singleQuoteOpen(true) &&
+          (counts.paddedSingleQuotes == 0 || counts.lastPaddedOpens);
+      const bool unpaddedOpen =
+          singleQuoteOpen(false) &&
+          (counts.unpaddedSingleQuotes == 0 || counts.lastUnpaddedOpens);
       counts = QuoteCounts{sentenceBegin, sentenceBegin};
+      counts.passageOpen = passageOpen;
+      counts.paddedPassageOpen = paddedOpen;
+      counts.unpaddedPassageOpen = unpaddedOpen;
     }
     for (; counts.countedTo < pos; ++counts.countedTo) {
       const size_t q = counts.countedTo;
       if (text[q] == '"') {
+        const size_t before = q > 0 && isSpace(text[q - 1]) ? q - 1 : q;
+        const char prev = before > 0 ? text[before - 1] : '\0';
+        const bool beforeLowerCase =
+            q + 2 < text.size() && isSpace(text[q + 1]) &&
+            std::islower(static_cast<unsigned char>(text[q + 2])) != 0;
+        const bool afterPunctuation =
+            prev == ',' || prev == '.' || prev == '!' || prev == '?';
+        counts.lastQuoteCloses =
+            beforeLowerCase &&
+            (afterPunctuation ||
+             std::isdigit(static_cast<unsigned char>(prev)) != 0);
+        // Come back , " he said : the first double quote of a sentence that
+        // began inside a passage closes it.
+        if (counts.doubleQuotes == 0 && counts.passageOpen && beforeLowerCase &&
+            afterPunctuation) {
+          counts.passageClosed = true;
+        }
         ++counts.doubleQuotes;
       } else if (text[q] == '\'') {
         // s' or s ' followed by a space and a lower-case word.
@@ -729,15 +846,32 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
             (text[wordEnd - 1] == 's' || text[wordEnd - 1] == 'S') &&
             q + 2 < text.size() && isSpace(text[q + 1]) &&
             std::islower(static_cast<unsigned char>(text[q + 2])) != 0;
+        // Come back , ' he said : the first single quote of a sentence that
+        // began inside a passage closes it.
+        const char prev = wordEnd > 0 ? text[wordEnd - 1] : '\0';
+        const bool closesBeforeLowerCase =
+            (prev == ',' || prev == '.' || prev == '!' || prev == '?') &&
+            q + 2 < text.size() && isSpace(text[q + 1]) &&
+            std::islower(static_cast<unsigned char>(text[q + 2])) != 0;
         if (q == textBegin ||
             (q > 0 && isSpace(text[q - 1]) && isSpaceOrEdge(q + 1))) {
-          if (!possessiveShape || counts.paddedSingleQuotes % 2 == 1) {
+          if (!possessiveShape || singleQuoteOpen(true)) {
+            if (counts.paddedSingleQuotes == 0 && counts.paddedPassageOpen &&
+                closesBeforeLowerCase) {
+              counts.paddedPassageClosed = true;
+            }
             ++counts.paddedSingleQuotes;
+            counts.lastPaddedOpens = opensQuotation(q);
           }
         }
         if (!(q > 0 && isAlnumAt(q - 1) && isAlnumAt(q + 1))) {
-          if (!possessiveShape || counts.unpaddedSingleQuotes % 2 == 1) {
+          if (!possessiveShape || singleQuoteOpen(false)) {
+            if (counts.unpaddedSingleQuotes == 0 &&
+                counts.unpaddedPassageOpen && closesBeforeLowerCase) {
+              counts.unpaddedPassageClosed = true;
+            }
             ++counts.unpaddedSingleQuotes;
+            counts.lastUnpaddedOpens = opensQuotation(q);
           }
         }
       }
@@ -747,7 +881,7 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
   // If another terminator, or a closing quote or bracket, follows pos,
   // possibly after spaces, returns the position just past it, else 0. A
   // straight quote closes only when the sentence that begins at
-  // sentenceBegin has an open one.
+  // sentenceBegin has an open one, or ends the text.
   auto sentenceEndContinues = [&](size_t sentenceBegin, size_t pos) -> size_t {
     const size_t afterEnd = pos;
     while (pos < text.size() && isSpace(text[pos])) {
@@ -759,15 +893,38 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
     if (const size_t end = terminatorEndAt(pos); end != 0) {
       return end;
     }
+    // A quote that ends the text cannot open a quotation.
+    if ((text[pos] == '"' || text[pos] == '\'') && pos + 1 == textEnd) {
+      return pos + 1;
+    }
     if (text[pos] == '"') {
+      // In unpadded text a quote after a space and attached to the next word
+      // opens one: tired. "Then.
+      if (pos > afterEnd && !isSpaceOrEdge(pos + 1)) {
+        return 0;
+      }
       countQuotes(sentenceBegin, pos);
-      return counts.doubleQuotes % 2 == 1 ? pos + 1 : 0;
+      if (!doubleQuoteOpen()) {
+        return 0;
+      }
+      if (counts.doubleQuotes == 0) {
+        counts.passageClosed = true;
+      }
+      return pos + 1;
     }
     if (text[pos] == '\'' && isSpaceOrEdge(pos + 1)) {
       countQuotes(sentenceBegin, pos);
-      const size_t quotes = pos > afterEnd ? counts.paddedSingleQuotes
-                                           : counts.unpaddedSingleQuotes;
-      return quotes % 2 == 1 ? pos + 1 : 0;
+      const bool padded = pos > afterEnd;
+      if (!singleQuoteOpen(padded)) {
+        return 0;
+      }
+      const size_t quotes =
+          padded ? counts.paddedSingleQuotes : counts.unpaddedSingleQuotes;
+      if (quotes == 0) {
+        (padded ? counts.paddedPassageClosed : counts.unpaddedPassageClosed) =
+            true;
+      }
+      return pos + 1;
     }
     if (text[pos] == ')' || text[pos] == ']' || text[pos] == '}') {
       return pos + 1;
@@ -825,6 +982,7 @@ std::vector<std::string> TranslationModel::splitIntoSentences(
       i = sentenceEnd - 1;
       continue;
     }
+    countQuotes(start, sentenceEnd);
     push(start, sentenceEnd);
     start = sentenceEnd;
     i = sentenceEnd - 1;
