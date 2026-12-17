@@ -435,7 +435,8 @@ for (const modelType of [
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
-  ModelType.ggmlObjectPose
+  ModelType.ggmlObjectPose,
+  ModelType.ggmlInstanceSegmentation
 ]) {
   test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {
     clearPlugins()
