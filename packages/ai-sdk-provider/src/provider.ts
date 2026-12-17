@@ -82,7 +82,7 @@ export function createQvac(options: QvacManagedOptions): Promise<ManagedQvacProv
 export function createQvac(options: QvacOptions = {}): QvacProvider | Promise<ManagedQvacProvider> {
   if (options.mode === 'managed') {
     // Lazy import keeps the supervisor (and its `node:child_process` /
-    // `node:net` / `@qvac/cli` resolution) out of the module graph for the
+    // `node:net` / `@qvac/sdk-tools` resolution) out of the module graph for the
     // common external-mode path, so those users pay no startup or install cost.
     return import('./managed/index.js').then((m) => m.startManagedQvac(options))
   }
