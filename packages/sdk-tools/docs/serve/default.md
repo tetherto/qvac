@@ -1,6 +1,6 @@
 # Default extension
 
-The QVAC surface, mounted by `qvac-sdk serve` unless `--no-default` is passed. Its routes live
+The QVAC surface, mounted by `qvac sdk serve` unless `--no-default` is passed. Its routes live
 under `/qvac/v1`.
 
 Server-wide behavior — authentication, CORS, model loading and `serve.models` — is
@@ -195,14 +195,14 @@ curl -X DELETE http://localhost:11435/qvac/v1/kv_cache
 { "object": "kv_cache.reclaim", "deleted": true }
 ```
 
-> **Scope is the app, not this server.** The server runs as the app `@qvac/sdk-tools` unless
-> `QVAC_APP_NAME` or its config's `appName` names another, and that app's KV cache
-> (`~/.qvac/apps/qvac+sdk-tools/kv-cache` by default) is shared by every process of the app
+> **Scope is the app, not this server.** `qvac sdk serve` runs as the app `@qvac/cli` and
+> `qvac-sdk serve` as `@qvac/sdk-tools`, unless `QVAC_APP_NAME` or the config's `appName` names
+> another, and that app's KV cache (such as `~/.qvac/apps/qvac+cli/kv-cache`) is shared by every process of the app
 > under the same home directory. This reclaims their automatic caches too, the same scope the
 > automatic sweep acts on. Other apps keep their own caches.
 
 This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore
-under the deprecated `qvac-sdk serve openai`, which implies it.
+under the deprecated `qvac sdk serve openai`, which implies it.
 
 ### Errors
 
@@ -382,7 +382,7 @@ llama.cpp load with a verdict, empty otherwise. An `unknown` entry carries a `re
 it has no verdict, and so does a `does-not-fit` from a shared pool, naming the pool. A row's `id`
 is the PCI bus ID where the backend reports one, so the same GPU matches across engines.
 
-`qvac-sdk fit` answers the same question from the terminal, with the same answer for the same input.
+`qvac sdk fit` answers the same question from the terminal, with the same answer for the same input.
 
 ```bash
 curl -sS http://localhost:11435/qvac/v1/models/fit \
@@ -1516,7 +1516,7 @@ Call a handler of a custom plugin, backed by the SDK's `invokePlugin()`, or
 [runtime routes](#runtime-qvacv1runtime).
 
 The plugin must be registered in the worker that serve runs. List it under `plugins` in
-`qvac.config.*` and run `qvac-sdk bundle sdk`, which writes `qvac/worker.entry.mjs`; serve uses
+`qvac.config.*` and run `qvac sdk bundle`, which writes `qvac/worker.entry.mjs`; serve uses
 that entry when started from the project directory, or the file `QVAC_WORKER_PATH` names.
 Then give the plugin an alias whose `type` is its model type:
 

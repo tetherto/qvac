@@ -2,6 +2,7 @@ import type { ModelConstant } from '@qvac/sdk'
 import { normalizeEndpointCategory } from '@/serve/core/config/endpoint-category'
 import type { ModelRegistry, ModelState } from '@/serve/core/model-registry'
 import type { ServeConfig } from '@/serve/core/config/types'
+import { sdkCommand } from '@/cli/command-name'
 
 /** A discovery-listing row. Deliberately NOT an OpenAI `model` object: a
  * `not_configured` entry is browsable but not callable on this server. */
@@ -32,8 +33,9 @@ export interface CatalogQuery {
   configured?: boolean | undefined
 }
 
-const CATALOG_HINT =
-  'Not in serve.models — run `qvac-sdk configure` (or add it there by hand) to make it usable.'
+function catalogHint(): string {
+  return `Not in serve.models — run \`${sdkCommand('configure')}\` (or add it there by hand) to make it usable.`
+}
 
 export function roleForAddon(addon: string): string {
   return normalizeEndpointCategory(addon)
@@ -110,7 +112,7 @@ export function buildBuiltinCatalog(constants: Map<string, ModelConstant>): Mode
       quantization: model.quantization || null,
       params: model.params || null,
       size: typeof model.expectedSize === 'number' ? model.expectedSize : null,
-      hint: CATALOG_HINT
+      hint: catalogHint()
     })
   }
   return entries
