@@ -11,6 +11,11 @@ import {
   DeleteCacheFailedError,
   ModelNotFoundError
 } from '@/errors/index'
+import {
+  createRegistryDownloadKey,
+  startOrJoinDownload
+} from '@/handlers/load-model/download-manager'
+import { models, type RegistryItem } from '@/models/registry/index'
 import { resetModelLinksForTest } from '@/utils/cache/model-links'
 import { sleep, useTempHome } from './fixtures/app-home'
 import { stubClient } from './fixtures/registry-client-stub'
@@ -322,5 +327,41 @@ test('checksum path: a download of the same file blocks deletion, by path and by
     t.ok(error instanceof DeleteCacheFailedError, (error as Error)?.message)
     t.is(cleared, 0, 'no block of the running download is cleared')
     t.is(sha256Of(await load), CONTENT_SHA)
+  }
+})
+
+test('checksum path: deleting one shard by address is refused while its model downloads', async (t) => {
+  const catalogued = (models as readonly RegistryItem[]).find(
+    (model) => (model.shardMetadata?.length ?? 0) > 1
+  )!
+  const directory = catalogued.registryPath.slice(0, catalogued.registryPath.lastIndexOf('/') + 1)
+  const cases: Array<[string, string, string]> = [
+    ['catalogued', catalogued.registryPath, directory + catalogued.shardMetadata![1]!.filename],
+    ['uncatalogued', 'a-org/split-00001-of-00003.gguf', 'a-org/split-00002-of-00003.gguf'],
+    ['uncatalogued, named by its last shard', 'b/m-00003-of-00003.gguf', 'b/m-00002-of-00003.gguf']
+  ]
+  let held = ''
+  let cleared = 0
+  stubClient(t, {
+    findBy: async () => [
+      { ...HELD, path: held, blobBinding: { sha256: CONTENT_SHA, byteLength: CONTENT.length } }
+    ],
+    clearBlob: async () => void cleared++
+  })
+  for (const [name, downloading, shard] of cases) {
+    held = shard
+    cleared = 0
+    let finish = () => {}
+    const running = startOrJoinDownload(
+      createRegistryDownloadKey(HELD.source, downloading),
+      () => new Promise<string>((resolve) => (finish = () => resolve('done')))
+    )
+    const error = await rejection(deleteRegistryModelCache(BY_SHA256))
+    t.ok(error instanceof DeleteCacheFailedError, `${name}: ${(error as Error)?.message}`)
+    t.is(cleared, 0, `${name}: no block of the running download is cleared`)
+    finish()
+    await running.promise
+    await deleteRegistryModelCache(BY_SHA256)
+    t.is(cleared, 1, `${name}: the shard can be deleted afterwards`)
   }
 })

@@ -138,7 +138,7 @@ The SDK finds the registry record of that source whose SHA-256 equals the addres
 
 A cached file is hashed again before it is used. Unlike a pinned path, a cached file that no longer matches its address is downloaded again: the address is the file's name in the cache, so no app can expect other bytes there. On a filesystem without hard links, where each app loads its own copy, a copy that no longer matches is refused until it is deleted.
 
-A content address names one file. It carries none of the catalog's knowledge of shards or companion files. It does not work in the browser build yet.
+A content address names one file. It carries none of the catalog's knowledge of shards or companion files. The browser build refuses it with a `ModelLoadFailedError`.
 
 ## Cancel a specific call by `requestId`
 

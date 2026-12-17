@@ -8,7 +8,7 @@ import {
   unitsForSharedPaths
 } from '@/utils/cache/model-links'
 import { getRuntimeContext } from '@/runtime/state'
-import { detectShardedModel, generateShortHash } from '@/utils/index'
+import { detectShardedModel, generateShardFilenames, generateShortHash } from '@/utils/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import {
   getClearStorageTarget,
@@ -148,18 +148,27 @@ async function lockOutOtherProcesses(
   }
 }
 
-// Every catalogued model whose own download writes one of these registry paths.
+// Every path whose own download writes one of these registry paths.
 function getModelsSharingFiles(registryPaths: string[]): string[] {
   const paths = new Set(registryPaths)
-  const sharing = new Set(registryPaths)
+  // A sharded model downloads under whichever of its shards the app named.
+  const sharing = new Set(registryPaths.flatMap(shardPathsOf))
   for (const model of models as readonly RegistryItem[]) {
     const files = [
       model.registryPath,
-      ...(model.companionSet?.files ?? []).map((f) => f.registryPath)
+      ...(model.companionSet?.files ?? []).map((f) => f.registryPath),
+      ...(model.shardMetadata?.length ? shardPathsOf(model.registryPath) : [])
     ]
     if (files.some((file) => paths.has(file))) sharing.add(model.registryPath)
   }
   return [...sharing]
+}
+
+function shardPathsOf(registryPath: string): string[] {
+  const directory = registryPath.slice(0, registryPath.lastIndexOf('/') + 1)
+  const filename = registryPath.slice(directory.length)
+  if (!detectShardedModel(filename).isSharded) return [registryPath]
+  return generateShardFilenames(filename).map((name) => directory + name)
 }
 
 // Loaded by any process of this app, this one included.

@@ -116,3 +116,19 @@ test('downloadModelFromRegistry: an uncatalogued sharded path is refused before 
   t.ok(error instanceof ModelLoadFailedError)
   t.ok((error as Error).message.includes('outside the registry catalog'))
 })
+
+test('downloadModelFromRegistry: a content address is refused before any download', async (t) => {
+  useTempHome(t)
+  let started = false
+  let error: unknown = null
+  try {
+    await downloadModelFromRegistry(`sha256/${'ab'.repeat(32)}`, 'hf', undefined, undefined, {
+      onDownloadKey: () => void (started = true)
+    })
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof ModelLoadFailedError)
+  t.ok((error as Error).message.includes('content address'))
+  t.absent(started, 'no download was started or joined')
+})

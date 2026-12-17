@@ -14,6 +14,7 @@ import {
   getShardPath,
   getSingleFileCachePath
 } from '@/utils/index'
+import { contentAddressOf } from '@/handlers/load-model/accept-rule'
 import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { downloadHttpFileToPath } from '@/handlers/load-model/http'
 import {
@@ -295,6 +296,11 @@ export async function downloadModelFromRegistry(
   hooks?: DownloadHooks,
   explicitMetadata?: ExplicitRegistryMetadata
 ): Promise<string> {
+  if (contentAddressOf(registryPath) !== undefined) {
+    throw new ModelLoadFailedError(
+      `${registryPath} is a content address, which is not available in the browser yet. Load the model by its registry path instead.`
+    )
+  }
   const metadata = getModelByPath(registryPath)
   if (
     detectShardedModel(registryPath.split('/').pop() || '').isSharded &&
