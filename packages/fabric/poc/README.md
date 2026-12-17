@@ -622,6 +622,29 @@ addon. Their `error.code` can differ. The published addon raises them in the
 llm engine as `[ LLM :: InvalidArgument ]`. On the PoC route the shared Fabric
 engine raises them, so `[ General :: InvalidArgument ]` is the intended code.
 
+### Slot state after a cancelled prefill
+
+A prefill request, and with cooperative caching any keyed request, snapshots
+its slot before it starts. If the request is cancelled, the slot gets that
+snapshot back. When a keyless conversation occupied the slot, it is still
+there afterwards, so a following keyless request can reuse its prompt. The
+published addon has one context: loading the keyed session evicts the keyless
+state, and a cancel rolls back only within that session. This difference is
+intended. Output is unchanged, and keyless requests already reuse a shared
+prefix on both implementations.
+
+With Qwen3.5 0.8B on CPU, a keyless prompt that followed a cancelled keyed
+prefill reported 7 prompt tokens on the PoC and 25 on the published addon. The
+cancelled request reported `CacheTokens` 0 and 8 respectively. Back-to-back
+keyless requests reported 25 and then 7 on both. The opt-in
+`qwen3-5-multimodal-cache-stress` suite checks that this keyless request
+prefills its whole prompt. It fails that one assertion on the PoC (71 of 72)
+for the 0.8B and 2B models, on CUDA and CPU.
+
+Each snapshot holds one slot's state and is freed when its request ends, so
+at most `parallel` snapshots exist at once. Snapshots are not counted against
+`cache-ram-mib`.
+
 ### Auto-fit context floor
 
 When `ctx-size` is zero, Fabric restores the explicit `fit-ctx` or the
