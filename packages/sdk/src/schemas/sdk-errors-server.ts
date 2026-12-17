@@ -157,7 +157,8 @@ const serverErrorDefinitions: ErrorCodesMap = {
   },
   [SDK_SERVER_ERROR_CODES.MODEL_NOT_FOUND]: {
     name: 'MODEL_NOT_FOUND',
-    message: (modelId: string) => `Model with ID "${modelId}" not found`
+    message: (modelId: string, details?: string) =>
+      `Model with ID "${modelId}" not found${details ? `. ${details}` : ''}`
   },
   [SDK_SERVER_ERROR_CODES.MODEL_NOT_LOADED]: {
     name: 'MODEL_NOT_LOADED',

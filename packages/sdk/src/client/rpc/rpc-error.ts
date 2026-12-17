@@ -163,9 +163,12 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
     return new InvalidResponseError(expected, response.cause)
   },
   MODEL_NOT_FOUND: (response) => {
-    const modelId = readOptionalStringField(response.typedFields, 'modelId')
-    if (modelId === undefined) return undefined
-    return new ModelNotFoundError(modelId, response.cause)
+    const { modelId, details } = response.typedFields ?? {}
+    if (typeof modelId !== 'string') return undefined
+    return new ModelNotFoundError(
+      typeof details === 'string' ? { modelId, details } : modelId,
+      response.cause
+    )
   },
   MODEL_OPERATION_NOT_SUPPORTED: (response) => {
     const { modelId, modelType, operation, supportedOperations, suggestedModelTypes } =
