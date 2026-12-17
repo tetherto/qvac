@@ -30,6 +30,7 @@ export { audioGen, audioEdit, audioUnderstand } from '@/api/audio-gen'
 export { classify } from '@/api/classify'
 export { estimateDisparity } from '@/api/estimate-disparity'
 export { estimateObjectPose } from '@/api/estimate-object-pose'
+export { segmentImage } from '@/api/segment-image'
 export { video, type VideoProgressTick } from '@/api/video'
 export { upscale } from '@/api/upscale'
 export { worldCreateScene, worldStep } from '@/api/world'
@@ -54,6 +55,12 @@ export {
   type SessionAccess
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
+export {
+  openSession,
+  type OpenSessionOptions,
+  type InProcessSession,
+  type SessionCloseReport
+} from '@/api/session'
 export { vla, vlaHparams, vlaSetEmbodiment } from '@/api/vla'
 export {
   vlaPreprocessImage,

@@ -1,9 +1,9 @@
-import type {
-  CloseSessionRequest,
-  OpenSessionRequest,
-  RPCOptions,
-  AbortableRPCOptions,
-  SessionLimits
+import {
+  closeSessionHandle,
+  type OpenSessionRequest,
+  type RPCOptions,
+  type AbortableRPCOptions,
+  type SessionLimits
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
@@ -14,7 +14,6 @@ import {
   createSessionRecord,
   endSession,
   isModelHeldBySession,
-  isSessionEnded,
   type SessionRecord
 } from '@/client/session-registry'
 import { InvalidResponseError, SessionInvalidatedError } from '@/utils/errors-client'
@@ -106,6 +105,7 @@ export interface QvacSession {
   classify: Api['classify']
   estimateDisparity: Api['estimateDisparity']
   estimateObjectPose: Api['estimateObjectPose']
+  segmentImage: Api['segmentImage']
   diffusion: Api['diffusion']
   upscale: Api['upscale']
   video: Api['video']
@@ -190,34 +190,22 @@ export async function closeSessionRecord(
   options?: RPCOptions,
   sendRequest: typeof send = send
 ): Promise<void> {
-  const assertNotEnded = () => {
-    if (isSessionEnded(record)) {
-      throw new SessionInvalidatedError(record.sessionId, record.ended ?? 'closed')
-    }
-  }
-  assertNotEnded()
   // A session on another process's runtime ends with its connection: the
   // runtime closes it when the connection ends. Waiting for the close means a
   // connect made right after `close()` finds the connection's slot free.
   if (record.connection) {
+    if (record.ended !== undefined) {
+      throw new SessionInvalidatedError(record.sessionId, record.ended)
+    }
     endSession(record, 'closed')
     await record.connection.end()
     return
   }
-  await record.opened
-  // The owner's close can end the session during the wait. Sending then
-  // would start a new worker only to close a session it never had.
-  assertNotEnded()
-  const request: CloseSessionRequest = { type: 'closeSession', sessionId: record.sessionId }
-  try {
-    const response = await sendRequest(request, options)
-    if (response.type !== 'closeSession') throw new InvalidResponseError('closeSession')
-  } finally {
-    // The worker stops accepting the session as soon as the close reaches
-    // it, so a close whose reply was lost (a timeout, a transport error)
-    // still ends it there, and a retry could only get SessionNotOpenError.
-    endSession(record, 'closed')
-  }
+  await closeSessionHandle(record, {
+    send: (request) => sendRequest(request, options),
+    end: endSession,
+    invalidated: SessionInvalidatedError
+  })
 }
 
 export function createSessionHandle(
@@ -303,6 +291,7 @@ export function createSessionHandle(
     classify: (params, options) => api.classify(params, withSession(options)),
     estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
     estimateObjectPose: (params, options) => api.estimateObjectPose(params, withSession(options)),
+    segmentImage: (params, options) => api.segmentImage(params, withSession(options)),
     diffusion: (params, options) => api.diffusion(params, withSession(options)),
     upscale: (params, options) => api.upscale(params, withSession(options)),
     video: (params, options) => api.video(params, withSession(options)),

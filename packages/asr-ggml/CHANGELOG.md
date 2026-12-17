@@ -16,6 +16,23 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Added
 
+- The opt-in conversation build takes host tools: a live session publishes
+  `tool_call` events and `respondLiveConversationTool()` returns each result
+  to the model. It also takes AmphionLive barge-in models, interruption
+  thresholds, a system prompt, recognition and synthesis languages, a voice,
+  and language-model sampling and limits. The binding applies Fabric's limits
+  to all of them before any model loads: at most 16 tools with 32 KiB of
+  definitions, `llmTopP` above 0, `llmTopK` from 1, `llmRepeatPenalty` from 1
+  to 2, `llmMaxTokens` below `llmContextTokens`, `playbackBargeInMs` up to
+  5000, `interruptionSpeechMs` from 1, and thresholds strictly between 0 and 1.
+  A tool call that an interruption or stop ends before the host polls it is
+  not delivered, and a reply to it is refused.
+- Desktop prebuilds include the conversation binding (`ASR_BUILD_CONVERSATION`
+  now defaults to ON outside Android and iOS), so `openLiveConversation()` and
+  `runConversationTurn()` work from the npm package. The conversation engine
+  needs an `@qvac/fabric` whose `common/chat.h` matches its own, which 0.40.0
+  does.
+
 - TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
   `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
   long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
@@ -29,6 +46,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Changed
 
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)), whose `common/chat.h`
+  matches the conversation engine. Native code built against its headers needs
+  the 0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
 - The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
   (was `cbba0e2e`).
 - The optional conversation build uses the updated Fabric conversation engine,

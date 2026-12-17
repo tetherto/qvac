@@ -59,7 +59,7 @@ otherwise drive your local model.
   the inbound `Authorization` header with that key, read fresh per request so a
   serve that was respawned after a crash is never sent a stale credential.
 - Neither secret is written to stdout, `QVAC_HOST_LOG`, or debug traces.
-- With `serveBinPath` set, the serve key goes on the command line
+- With `serveBinPath` set to anything but `qvac`, the serve key goes on the command line
   (`--api-key`), since a custom executable may not support `--api-key-file`.
   Other local users can read it, so use it only on single-user machines such as
   CI runners.
