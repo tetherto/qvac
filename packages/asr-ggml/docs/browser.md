@@ -62,8 +62,11 @@ there with `FAILED_TO_ACTIVATE`.
 
 Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
 `Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`). The
-addon does not decode or resample. In a page, decode a file with Web Audio and
-resample it to 16 kHz mono before sending it to the worker:
+addon does not decode or resample. The audio is read when the engine starts the
+job, which can be after another model's call in the same worker, where native
+copies it at once: do not change or transfer the buffer until the run ends. In a
+page, decode a file with Web Audio and resample it to 16 kHz mono before sending
+it to the worker:
 
 ```js
 const encoded = await file.arrayBuffer()
