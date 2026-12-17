@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -15,7 +15,6 @@ import {
   resolveServeCommand,
   serveAppName,
   serveEnv,
-  serveSupportsApiKeyFile,
   spawnServe,
   stopServe,
   writeApiKeyFile
@@ -252,8 +251,9 @@ test('the serve credential is kept out of argv when the CLI can read it from a f
 test('a serve binary we cannot version keeps the argv credential form', () => {
   // An older binary rejects `--api-key-file` outright and would never start, so
   // an unversionable binary must not be handed the newer flag.
-  assert.equal(serveSupportsApiKeyFile('/opt/custom/qvac-sdk'), false)
-  assert.equal(serveSupportsApiKeyFile(undefined), true)
+  for (const bin of ['/opt/custom/qvac-sdk', '/opt/custom/qvac-serve']) {
+    assert.deepEqual(resolveServeCommand(bin), { command: bin, baseArgs: [], apiKeyFile: false })
+  }
 })
 
 test('the resolved serve runs the @qvac/sdk-tools bin through the current runtime', () => {
@@ -270,6 +270,39 @@ test('the resolved serve runs the @qvac/sdk-tools bin through the current runtim
   assert.equal(command, process.execPath)
   assert.equal(baseArgs.length, 1)
   assert.match(String(baseArgs[0]), /sdk-tools[/\\]dist[/\\]index\.js$/)
+})
+
+test('the @qvac/sdk-tools peer stands in for a serveBinPath naming the @qvac/cli bin', async () => {
+  // Resolution follows symlinks, and tmpdir() is one on macOS.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'qvac-cli-bin-')))
+  try {
+    const tools = join(root, 'provider', 'node_modules', '@qvac', 'sdk-tools')
+    await mkdir(join(tools, 'dist'), { recursive: true })
+    await writeFile(join(tools, 'dist', 'index.js'), '')
+    await writeFile(
+      join(tools, 'package.json'),
+      JSON.stringify({ name: '@qvac/sdk-tools', bin: { 'qvac-sdk': './dist/index.js' } })
+    )
+    const withPeer = join(root, 'provider', 'index.js')
+    for (const bin of ['qvac', '/usr/local/bin/qvac', 'C:\\npm\\qvac.cmd']) {
+      assert.deepEqual(resolveServeCommand(bin, withPeer), {
+        command: process.execPath,
+        baseArgs: [join(tools, 'dist', 'index.js')],
+        apiKeyFile: true
+      })
+    }
+
+    // Without the peer, the `qvac` bin runs as given.
+    const withoutPeer = join(root, 'empty', 'index.js')
+    assert.deepEqual(resolveServeCommand('/usr/local/bin/qvac', withoutPeer), {
+      command: '/usr/local/bin/qvac',
+      baseArgs: [],
+      apiKeyFile: false
+    })
+    assert.throws(() => resolveServeCommand(undefined, withoutPeer), CliNotFoundError)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('the serve keeps the @qvac/cli app name unless the caller sets one', () => {

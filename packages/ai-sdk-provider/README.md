@@ -163,7 +163,7 @@ Custom `fetch` wrappers receive requests after managed authorization has been ap
 npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/sdk-tools
 ```
 
-Earlier releases ran the serve from `@qvac/cli`; install `@qvac/sdk-tools` when upgrading, or managed mode fails with `CliNotFoundError`.
+Earlier releases ran the serve from `@qvac/cli`; install `@qvac/sdk-tools` when upgrading, or managed mode fails with `CliNotFoundError`. A `serveBinPath` that names the `qvac` bin from `@qvac/cli` runs the `@qvac/sdk-tools` peer instead when it is installed.
 
 The managed serve runs with `QVAC_APP_NAME=@qvac/cli`, the app name it used when it ran through `@qvac/cli`, so the model links and KV caches it already has carry over. Set `QVAC_APP_NAME` yourself to run it under another name; the provider then starts its own serve rather than reuse one under the default name.
 
@@ -237,7 +237,7 @@ const res = await fetch(`${qvac.baseURL}/models`, {
 
 Treat it as secret material. The property is non-enumerable, so `{ ...provider }`, `Object.keys(provider)`, and object dumps never carry it; never log it or hand it to an untrusted process.
 
-Neither the detached runner nor the `qvac-sdk serve` it starts receives the key through argv: both read it from a one-shot `0600` file, so it cannot be recovered from `ps` or `/proc/<pid>/cmdline`. Every `@qvac/sdk-tools` release takes `--api-key-file`, so the argv fallback is reached only behind a `serveBinPath` override, whose version cannot be determined.
+Neither the detached runner nor the `qvac-sdk serve` it starts receives the key through argv: both read it from a one-shot `0600` file, so it cannot be recovered from `ps` or `/proc/<pid>/cmdline`. Every `@qvac/sdk-tools` release takes `--api-key-file`, so the argv fallback is reached only behind a `serveBinPath` override that the peer does not replace, whose version cannot be determined.
 
 ### Per-model configuration
 

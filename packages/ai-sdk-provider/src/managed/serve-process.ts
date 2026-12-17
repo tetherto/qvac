@@ -37,6 +37,10 @@ const READY_PREFIX = 'QVAC_SERVE_READY '
 interface ServeCommand {
   readonly command: string
   readonly baseArgs: readonly string[]
+  // Every published `@qvac/sdk-tools` takes `--api-key-file`. Any other binary is
+  // unknowable, so it keeps the key on argv rather than risk one that rejects the
+  // flag and never starts.
+  readonly apiKeyFile: boolean
 }
 
 // The package that ships the serve, and the bin it is run through.
@@ -47,11 +51,11 @@ const SERVE_BIN = 'qvac-sdk'
 // `@qvac/cli`. Keeping the name means upgrading users keep them.
 export const MANAGED_SERVE_APP_NAME = '@qvac/cli'
 
-// Every published `@qvac/sdk-tools` takes `--api-key-file`. A custom
-// `serveBinPath` is unknowable, so it keeps the key on argv rather than risk a
-// binary that rejects the flag and never starts.
-export function serveSupportsApiKeyFile(serveBinPath?: string): boolean {
-  return serveBinPath === undefined || serveBinPath.length === 0
+// `qvac` from `@qvac/cli` was the `serveBinPath` to set before the serve moved to
+// `@qvac/sdk-tools`. Releases after 0.23 no longer run `serve` at the top level.
+function isCliBin(serveBinPath: string): boolean {
+  const base = serveBinPath.split(/[\\/]/).pop() ?? ''
+  return /^qvac(\.(cmd|exe|ps1))?$/i.test(base)
 }
 
 // A blank value counts as unset, as the serve itself reads it.
@@ -76,16 +80,16 @@ export function writeApiKeyFile(configPath: string, apiKey: string): string {
   return path
 }
 
-// Resolve how to launch the serve. An explicit `serveBinPath` is spawned
-// verbatim; otherwise the optional `@qvac/sdk-tools` peer dependency is resolved
-// and run through the current Node/Bun executable (`process.execPath`), so the
-// bin's exec bit and shebang don't matter.
-export function resolveServeCommand(serveBinPath?: string): ServeCommand {
-  if (serveBinPath !== undefined && serveBinPath.length > 0) {
-    return { command: serveBinPath, baseArgs: [] }
+// Runs the `@qvac/sdk-tools` that resolves from `base` through the current
+// Node/Bun executable (`process.execPath`), so the bin's exec bit and shebang
+// don't matter.
+function sdkToolsFrom(base: string): ServeCommand | { error: unknown } {
+  let require: NodeJS.Require
+  try {
+    require = createRequire(base)
+  } catch (error) {
+    return { error }
   }
-
-  const require = createRequire(import.meta.url)
 
   // The package ships a string `exports`, which makes `./package.json`
   // unresolvable (ERR_PACKAGE_PATH_NOT_EXPORTED). Fall back to the main entry,
@@ -96,18 +100,43 @@ export function resolveServeCommand(serveBinPath?: string): ServeCommand {
     const binField = pkg.bin
     const binRel = typeof binField === 'string' ? binField : binField?.[SERVE_BIN]
     if (binRel !== undefined) {
-      return { command: process.execPath, baseArgs: [join(dirname(pkgJsonPath), binRel)] }
+      return {
+        command: process.execPath,
+        baseArgs: [join(dirname(pkgJsonPath), binRel)],
+        apiKeyFile: true
+      }
     }
   } catch {
     // Not exported, or not installed: the main-entry lookup below tells them apart.
   }
 
   try {
-    const entry = require.resolve(SERVE_PACKAGE)
-    return { command: process.execPath, baseArgs: [entry] }
-  } catch (err) {
-    throw new CliNotFoundError(err)
+    return {
+      command: process.execPath,
+      baseArgs: [require.resolve(SERVE_PACKAGE)],
+      apiKeyFile: true
+    }
+  } catch (error) {
+    return { error }
   }
+}
+
+// Resolve how to launch the serve. A `serveBinPath` is spawned verbatim;
+// otherwise the optional `@qvac/sdk-tools` peer dependency runs. That peer also
+// stands in for a `qvac` `serveBinPath` when it resolves.
+export function resolveServeCommand(
+  serveBinPath?: string,
+  ownBase: string = import.meta.url
+): ServeCommand {
+  const custom = serveBinPath
+    ? { command: serveBinPath, baseArgs: [], apiKeyFile: false }
+    : undefined
+  if (custom && !isCliBin(custom.command)) return custom
+
+  const tools = sdkToolsFrom(ownBase)
+  if (!('error' in tools)) return tools
+  if (custom) return custom
+  throw new CliNotFoundError(tools.error)
 }
 
 // Bounded ring buffer of the child's combined stdout/stderr so a startup
@@ -273,10 +302,10 @@ export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedSer
   const host = options.host ?? DEFAULT_SERVE_HOST
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_SERVE_START_TIMEOUT_MS
   const fetchImpl = options.fetchImpl ?? fetch
-  const { command, baseArgs } = resolveServeCommand(options.serveBinPath)
+  const { command, baseArgs, apiKeyFile } = resolveServeCommand(options.serveBinPath)
   const requestedPort = options.port ?? 0
 
-  const credentialArgs = serveSupportsApiKeyFile(options.serveBinPath)
+  const credentialArgs = apiKeyFile
     ? ['--api-key-file', writeApiKeyFile(options.configPath, options.apiKey)]
     : ['--api-key', options.apiKey]
 
