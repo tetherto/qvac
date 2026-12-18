@@ -8,7 +8,7 @@ const ReadyResource = require('ready-resource')
 const Logger = require('./logger')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
-const { resolveSwarmOpts, createSwarm, liftPeerCap } = require('./swarm')
+const { resolveSwarmOpts, createSwarm, liftPeerCap, forgetSuspendedQueue } = require('./swarm')
 const IdEnc = require('hypercore-id-encoding')
 const path = require('#path')
 const fs = require('#fs')
@@ -23,6 +23,8 @@ const INFLIGHT_DRAIN_POLL_MS = 10
 // swarm. Bounded so a never-resumed runtime still fails instead of hanging.
 const RESUME_WAIT_MAX_MS = 5 * 60 * 1000
 const RESUME_WAIT_POLL_MS = 200
+// Right after a resume, connected peers take a moment to reattach to the blob core.
+const LIFT_GRACE_MS = 3000
 
 // Hypercore reports a block it could not store as a 'verification-error' whose
 // cause is the storage error, and leaves the block request waiting until it
@@ -67,7 +69,9 @@ function readTimeout(options) {
   return typeof timeout === 'number' ? Math.min(timeout, TIMER_MAX_DELAY_MS) : timeout
 }
 
-// Signal-like objects with only addEventListener are accepted as before.
+function noop() {}
+
+// Signal-like objects with only addEventListener are accepted.
 function removeAbortListener(signal, listener) {
   if (typeof signal.removeEventListener === 'function') {
     signal.removeEventListener('abort', listener)
@@ -91,6 +95,7 @@ class QVACRegistryClient extends ReadyResource {
     this._tempStorage = this.registryConfig.tempStoragePath || null
     this.registryCoreKey = this.registryConfig.getRegistryCoreKey(opts.registryCoreKey)
     this._swarmOpts = resolveSwarmOpts(opts.swarm)
+    this._liftGraceMs = LIFT_GRACE_MS
     this.corestore = new Corestore(this.storage, opts.corestoreOpts || {})
 
     this.logger.debug('Initializing QVAC Registry Client', {
@@ -98,30 +103,55 @@ class QVACRegistryClient extends ReadyResource {
       registryCoreKey: opts.registryCoreKey ? '***' : 'not provided'
     })
 
-    this.ready()
+    // Callers see a failed open from their own ready() or call; unhandled here it would crash Node.
+    this.ready().catch(noop)
   }
 
   async _open() {
     this.logger.debug('_open called')
 
-    this.logger.debug('Opening corestore')
-    await this.corestore.ready()
+    try {
+      this.logger.debug('Opening corestore')
+      await this.corestore.ready()
 
-    this.logger.debug('Creating Hyperswarm for open')
-    this.hyperswarm = this._createSwarm()
+      this.logger.debug('Creating Hyperswarm for open')
+      this.hyperswarm = this._createSwarm()
 
-    this._connectionHandler = (conn, peerInfo) => {
-      this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
-      this.corestore.replicate(conn)
+      this._connectionHandler = (conn, peerInfo) => {
+        this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
+        this.corestore.replicate(conn)
+      }
+      this.hyperswarm.on('connection', this._connectionHandler)
+
+      this._metadataReady = this._connectMetadataCore()
+      await this._metadataReady
+    } catch (err) {
+      // ReadyResource never runs _close after a failed open, so a later close()
+      // would leave the swarm, the corestore and any temp storage behind.
+      const logger = this.logger
+      await this._teardown().catch(function onCleanupError(e) {
+        logger.warn('Cleanup after a failed open failed', { error: e.message })
+      })
+      throw err
     }
-    this.hyperswarm.on('connection', this._connectionHandler)
-
-    this._metadataReady = this._connectMetadataCore()
-    await this._metadataReady
   }
 
   _createSwarm() {
     return createSwarm(this._swarmOpts)
+  }
+
+  // A suspend during flush() never settles it; without the bound, update() waits on findingPeers forever.
+  _releaseAfterFlush(done) {
+    let released = false
+    function release() {
+      if (released) return
+      released = true
+      clearTimeout(timer)
+      done()
+    }
+    const timer = setTimeout(release, RESUME_WAIT_MAX_MS)
+    if (timer.unref) timer.unref()
+    this.hyperswarm.flush().then(release, release)
   }
 
   async _connectMetadataCore() {
@@ -144,10 +174,17 @@ class QVACRegistryClient extends ReadyResource {
 
     const foundPeers = viewCore.findingPeers()
     this.hyperswarm.join(viewCore.discoveryKey, { client: true, server: false })
-    this.hyperswarm.flush().then(() => foundPeers())
+    this._releaseAfterFlush(foundPeers)
 
     this.logger.debug('Waiting for view core sync')
-    await viewCore.update()
+    const storage = this._watchStorageFull(viewCore)
+    try {
+      await this._updateCore(viewCore, storage, null)
+    } catch (err) {
+      throw storageFullError(err) || err
+    } finally {
+      storage.stop()
+    }
 
     this.logger.debug('Creating RegistryDatabase from view core')
     this.db = new RegistryDatabase(viewCore, { extension: false })
@@ -158,8 +195,17 @@ class QVACRegistryClient extends ReadyResource {
     })
   }
 
+  _closedError() {
+    return new QvacErrorRegistryClient({
+      code: ERR_CODES.FAILED_TO_CONNECT,
+      adds: 'The client is closed'
+    })
+  }
+
   async _ensureMetadata() {
+    // After ready(), so a failed open reports its own error.
     await this.ready()
+    if (this.closing) throw this._closedError()
     await this._metadataReady
     if (!this.db) {
       throw new QvacErrorRegistryClient({
@@ -307,8 +353,9 @@ class QVACRegistryClient extends ReadyResource {
     if (!this.hyperswarm || !this.hyperswarm.suspended) return
 
     const start = Date.now()
-    while (this.hyperswarm.suspended) {
+    while (this.hyperswarm && this.hyperswarm.suspended) {
       if (signal && signal.aborted) throw new Error('Download cancelled')
+      if (this.closing) throw this._closedError()
       if (Date.now() - start > RESUME_WAIT_MAX_MS) {
         this.logger.warn('Swarm still suspended after resume wait; retrying anyway')
         return
@@ -323,26 +370,41 @@ class QVACRegistryClient extends ReadyResource {
    * (and timing out) against zero peers and burning the retry budget. Bounded
    * by RESUME_WAIT_MAX_MS. No-op when peer info is unavailable.
    */
-  async _waitForPeers(core, signal) {
-    if (!core || !Array.isArray(core.peers)) return
-    if (core.peers.length > 0) return
+  async _waitForPeers(core, signal, { maxWaitMs = RESUME_WAIT_MAX_MS, warn = true } = {}) {
+    if (!core || !Array.isArray(core.peers)) return true
+    if (core.peers.length > 0) return true
 
     const start = Date.now()
     while (core.peers.length === 0) {
       if (signal && signal.aborted) throw new Error('Download cancelled')
-      if (Date.now() - start > RESUME_WAIT_MAX_MS) {
-        this.logger.warn('No peers after reconnect wait; retrying anyway')
-        return
+      if (this.closing) throw this._closedError()
+      if (Date.now() - start > maxWaitMs) {
+        if (warn) this.logger.warn('No peers after reconnect wait; retrying anyway')
+        return false
       }
       await new Promise((resolve) => setTimeout(resolve, RESUME_WAIT_POLL_MS))
     }
+    return true
+  }
+
+  // A closing client's swarm is about to be destroyed.
+  _liftPeerCap() {
+    if (this.closing) return null
+    return liftPeerCap(this.hyperswarm)
+  }
+
+  // Blocks since the previous timeout: earlier blocks may have come from a peer that has since gone.
+  _receivedSinceCheck(lift) {
+    const received = lift.received - lift.checked
+    lift.checked = lift.received
+    return received
   }
 
   // A timeout before the download got any block of this blob (not just this core)
-  // means the connected peers may all lack it: lift the cap for one more try, even
-  // with no retries left. One lift per download; it holds until the caller releases
-  // `lift` when the download ends.
-  async _widenOnTimeout(core, blobPointer, options, lift, attempt) {
+  // since the last check means the connected peers may all lack it: lift the cap
+  // for one more try, even with no retries left. One lift per download; it holds
+  // until the caller releases `lift` when the download ends.
+  async _widenOnTimeout(core, blobPointer, options, lift, storage, attempt) {
     if (lift.release) return attempt()
     // Counts from the first attempt until the download ends, so blocks that land
     // between attempts (e.g. while reconnecting) count too.
@@ -360,8 +422,9 @@ class QVACRegistryClient extends ReadyResource {
     try {
       return await attempt()
     } catch (err) {
-      if (err && RETRIABLE_DOWNLOAD_CODES.includes(err.code) && lift.received === 0) {
-        lift.release = liftPeerCap(this.hyperswarm)
+      const retriable = err && RETRIABLE_DOWNLOAD_CODES.includes(err.code)
+      if (retriable && this._receivedSinceCheck(lift) === 0) {
+        lift.release = this._liftPeerCap()
       }
       if (!lift.release) throw err
       lift.stopCounting()
@@ -371,14 +434,15 @@ class QVACRegistryClient extends ReadyResource {
     }
     // The held-back peers are known, so no topic lookup or wait for a peer on
     // the core, unlike _reconnectCore.
-    await this._flushSwarm(options.signal, readTimeout(options))
+    await this._flushSwarm(options.signal, readTimeout(options), storage)
     return attempt()
   }
 
   // Bounded and cancellable: a suspend during flush() drops the queue without
-  // resolving it.
-  async _flushSwarm(signal, maxWaitMs) {
+  // resolving it. With `storage`, a block that fails to store ends it too.
+  async _flushSwarm(signal, maxWaitMs, storage = null) {
     if (signal && signal.aborted) throw new Error('Download cancelled')
+    if (storage && storage.error) throw storage.error
     if (!this.hyperswarm) return
     let timer = null
     let onAbort = null
@@ -389,16 +453,20 @@ class QVACRegistryClient extends ReadyResource {
           timer = setTimeout(resolve, Math.min(maxWaitMs, TIMER_MAX_DELAY_MS))
         }),
         new Promise((resolve, reject) => {
-          if (!signal) return
+          if (!signal || typeof signal.addEventListener !== 'function') return
           onAbort = function onAbort() {
             reject(new Error('Download cancelled'))
           }
           signal.addEventListener('abort', onAbort, { once: true })
+        }),
+        new Promise((resolve, reject) => {
+          if (storage) storage.onFull = reject
         })
       ])
     } finally {
       clearTimeout(timer)
       if (onAbort) removeAbortListener(signal, onAbort)
+      if (storage) storage.onFull = null
     }
   }
 
@@ -416,10 +484,13 @@ class QVACRegistryClient extends ReadyResource {
    * until peers return or the cap elapses.
    */
   async _reconnectCore(core, signal, lift = null) {
+    if (this.closing) throw this._closedError()
     if (!core || !this.hyperswarm) return
     if (signal && signal.aborted) throw new Error('Download cancelled')
 
     await this._waitForSwarmResumed(signal)
+    // close() may have run during the wait.
+    if (this.closing || !this.hyperswarm) throw this._closedError()
 
     this.logger.debug('Re-establishing peers before download retry', {
       discoveryKey: IdEnc.normalize(core.discoveryKey)
@@ -437,18 +508,23 @@ class QVACRegistryClient extends ReadyResource {
     if (
       lift &&
       !lift.release &&
-      lift.received === 0 &&
       Array.isArray(core.peers) &&
-      core.peers.length === 0
+      core.peers.length === 0 &&
+      lift.received === lift.checked &&
+      !(await this._waitForPeers(core, signal, {
+        maxWaitMs: this._liftGraceMs ?? LIFT_GRACE_MS,
+        warn: false
+      }))
     ) {
-      lift.release = liftPeerCap(this.hyperswarm)
+      lift.release = this._liftPeerCap()
       if (lift.release) {
         if (lift.stopCounting) lift.stopCounting()
         this.logger.info('No connected peer has the blob core; lifting the peer cap')
       }
     }
     await this._waitForPeers(core, signal)
-    await core.update()
+    // The caller watches the disk for this reconnect; only the cancel is raced here.
+    await this._updateCore(core, null, signal)
   }
 
   async downloadModel(path, source, options = {}) {
@@ -491,31 +567,34 @@ class QVACRegistryClient extends ReadyResource {
         discoveryKey: IdEnc.normalize(core.discoveryKey)
       })
 
+      // close() may have run during the awaits above.
+      if (this.closing) throw this._closedError()
       const foundBlobPeers = core.findingPeers()
       this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
-      this.hyperswarm.flush().then(() => foundBlobPeers())
+      this._releaseAfterFlush(foundBlobPeers)
 
-      await core.update()
+      // Set before the sync, so a cancel during it clears blocks like any other cancel.
+      blockStart = model.blobBinding.blockOffset
+      blockEnd = blockStart + model.blobBinding.blockLength
+
+      storage = this._watchStorageFull(core)
+      await this._updateCore(core, storage, options.signal)
       this.logger.debug('Blobs core updated')
 
       const totalSize = model.blobBinding.byteLength
 
-      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: model.blobBinding.blockOffset,
         length: model.blobBinding.blockLength
       })
 
-      blockStart = model.blobBinding.blockOffset
-      blockEnd = blockStart + model.blobBinding.blockLength
-
       let artifact
       if (options.outputFile) {
-        const lift = { release: null, received: 0, stopCounting: null }
+        const lift = { release: null, received: 0, checked: 0, stopCounting: null }
         try {
           await withRetry(
             () =>
-              this._widenOnTimeout(core, model.blobBinding, options, lift, () =>
+              this._widenOnTimeout(core, model.blobBinding, options, lift, storage, () =>
                 this._streamBlobToFile(
                   blobs,
                   core,
@@ -546,6 +625,7 @@ class QVACRegistryClient extends ReadyResource {
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
       } else {
         const timeout = readTimeout(options)
+        if (options.signal?.aborted) throw new Error('Download cancelled')
         const stream = blobs.createReadStream(model.blobBinding, { wait: true, timeout })
         artifact = { stream, totalSize }
 
@@ -608,6 +688,7 @@ class QVACRegistryClient extends ReadyResource {
       })
 
       await this.ready()
+      if (this.closing) throw this._closedError()
 
       await this._awaitPendingRelease(blobBinding.coreKey, blobBinding.blockOffset)
       const blobsCore = await this._getBlobsCore(blobBinding.coreKey)
@@ -618,11 +699,17 @@ class QVACRegistryClient extends ReadyResource {
         discoveryKey: IdEnc.normalize(core.discoveryKey)
       })
 
+      // close() may have run during the awaits above.
+      if (this.closing) throw this._closedError()
       const foundBlobPeers = core.findingPeers()
       this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
-      this.hyperswarm.flush().then(() => foundBlobPeers())
+      this._releaseAfterFlush(foundBlobPeers)
 
-      await core.update()
+      blockStart = blobBinding.blockOffset
+      blockEnd = blockStart + blobBinding.blockLength
+
+      storage = this._watchStorageFull(core)
+      await this._updateCore(core, storage, options.signal)
       this.logger.debug('Blobs core updated (direct)')
 
       const pointer = {
@@ -633,10 +720,6 @@ class QVACRegistryClient extends ReadyResource {
       }
       const totalSize = blobBinding.byteLength
 
-      blockStart = pointer.blockOffset
-      blockEnd = blockStart + pointer.blockLength
-
-      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: pointer.blockOffset,
         length: pointer.blockLength
@@ -644,11 +727,11 @@ class QVACRegistryClient extends ReadyResource {
 
       let artifact
       if (options.outputFile) {
-        const lift = { release: null, received: 0, stopCounting: null }
+        const lift = { release: null, received: 0, checked: 0, stopCounting: null }
         try {
           await withRetry(
             () =>
-              this._widenOnTimeout(core, pointer, options, lift, () =>
+              this._widenOnTimeout(core, pointer, options, lift, storage, () =>
                 this._streamBlobToFile(blobs, core, pointer, options.outputFile, options, storage)
               ),
             {
@@ -670,6 +753,7 @@ class QVACRegistryClient extends ReadyResource {
         await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
       } else {
         const timeout = readTimeout(options)
+        if (options.signal?.aborted) throw new Error('Download cancelled')
         const stream = blobs.createReadStream(pointer, { wait: true, timeout })
         artifact = { stream, totalSize }
 
@@ -694,6 +778,28 @@ class QVACRegistryClient extends ReadyResource {
       })
 
       throw error
+    }
+  }
+
+  // Hypercore swallows a failed upgrade write, so a full disk would leave update() pending.
+  // An already-aborted signal skips the sync; the code after it reports the cancel.
+  async _updateCore(core, storage, signal) {
+    if (signal && signal.aborted) return
+    let onAbort = null
+    try {
+      await new Promise((resolve, reject) => {
+        if (storage) storage.onFull = reject
+        if (signal && typeof signal.addEventListener === 'function') {
+          onAbort = function onAbort() {
+            reject(new Error('Download cancelled'))
+          }
+          signal.addEventListener('abort', onAbort, { once: true })
+        }
+        core.update().then(resolve, reject)
+      })
+    } finally {
+      if (storage) storage.onFull = null
+      if (onAbort) removeAbortListener(signal, onAbort)
     }
   }
 
@@ -791,7 +897,7 @@ class QVACRegistryClient extends ReadyResource {
   _widenWhenStreamStalls(stream, core, blobPointer, timeoutMs) {
     const delay = timeoutMs / 2
     if (!(delay > 0)) return
-    const swarm = this.hyperswarm
+    const client = this
     const logger = this.logger
     const start = blobPointer.blockOffset
     const end = start + blobPointer.blockLength
@@ -807,7 +913,7 @@ class QVACRegistryClient extends ReadyResource {
       if (received > 0 || closed) return
       try {
         if ((await core.has(start, end)) || closed) return
-        release = liftPeerCap(swarm)
+        release = client._liftPeerCap()
       } catch {
         return
       }
@@ -960,6 +1066,7 @@ class QVACRegistryClient extends ReadyResource {
   async _clearBlobNow(blobBinding, previous) {
     if (previous) await previous.catch(() => {})
     await this.ready()
+    if (this.closing) throw this._closedError()
     const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
     // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
     await this._waitForInflightBlocks(core)
@@ -1028,12 +1135,17 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
+    if (storage.error && !options.signal?.aborted) throw storage.error
+    // Opening the writer would truncate a file the caller already has.
+    if (options.signal?.aborted) throw new Error('Download cancelled')
     try {
       await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
     } catch (err) {
       throw storageFullError(err) || err
     }
+    // Again: either can land while mkdir runs.
     if (storage.error && !options.signal?.aborted) throw storage.error
+    if (options.signal?.aborted) throw new Error('Download cancelled')
 
     core.on('download', progressHandler)
 
@@ -1110,6 +1222,7 @@ class QVACRegistryClient extends ReadyResource {
 
     if (this.hyperswarm && !this.hyperswarm.suspended) {
       await this.hyperswarm.suspend(opts)
+      forgetSuspendedQueue(this.hyperswarm)
     }
     if (this.corestore) {
       await this.corestore.suspend(opts)
@@ -1129,8 +1242,13 @@ class QVACRegistryClient extends ReadyResource {
     if (this.corestore) {
       await this.corestore.resume()
     }
+    // The swarm may have been suspended, or suspended and resumed, through the
+    // exposed handle rather than suspend().
+    forgetSuspendedQueue(this.hyperswarm)
     if (this.hyperswarm && this.hyperswarm.suspended) {
       await this.hyperswarm.resume(opts)
+      // A suspend still running through the handle may have dropped its queue since.
+      forgetSuspendedQueue(this.hyperswarm)
     }
 
     this.logger.debug('QVACRegistryClient resumed')
@@ -1144,10 +1262,23 @@ class QVACRegistryClient extends ReadyResource {
       this._metadataReady = null
     }
 
+    await this._teardown()
+    this.logger.debug('QVACRegistryClient closed')
+  }
+
+  // Runs every step and rethrows the first failure. A handle that fails to close stays
+  // set for callers that release it themselves; temp storage needs the corestore closed.
+  async _teardown() {
+    let failure = null
+
     if (this.db) {
       this.logger.debug('Closing database')
-      await this.db.close()
-      this.db = null
+      try {
+        await this.db.close()
+        this.db = null
+      } catch (e) {
+        failure ??= e
+      }
     }
 
     if (this.hyperswarm) {
@@ -1156,17 +1287,27 @@ class QVACRegistryClient extends ReadyResource {
         this._connectionHandler = null
       }
       this.logger.debug('Destroying hyperswarm')
-      await this.hyperswarm.destroy()
-      this.hyperswarm = null
+      try {
+        await this.hyperswarm.destroy()
+        this.hyperswarm = null
+      } catch (e) {
+        failure ??= e
+      }
     }
 
+    let storeClosed = true
     if (this.corestore) {
       this.logger.debug('Closing corestore')
-      await this.corestore.close()
-      this.corestore = null
+      try {
+        await this.corestore.close()
+        this.corestore = null
+      } catch (e) {
+        storeClosed = false
+        failure ??= e
+      }
     }
 
-    if (this._tempStorage) {
+    if (this._tempStorage && storeClosed) {
       this.logger.debug('Removing temp storage', { storage: this._tempStorage })
       try {
         await fs.promises.rm(this._tempStorage, { recursive: true, force: true })
@@ -1176,7 +1317,13 @@ class QVACRegistryClient extends ReadyResource {
       this._tempStorage = null
     }
 
-    this.logger.debug('QVACRegistryClient closed')
+    if (failure) {
+      throw new QvacErrorRegistryClient({
+        code: ERR_CODES.FAILED_TO_CLOSE,
+        adds: failure.message,
+        cause: failure
+      })
+    }
   }
 }
 
