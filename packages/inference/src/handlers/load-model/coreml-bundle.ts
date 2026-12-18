@@ -13,6 +13,7 @@ import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import { ModelNotFoundError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 
 // A compiled Core ML bundle named by its registry directory, for addons that
 // take a `.mlmodelc` path of their own rather than finding it beside a GGUF.
@@ -236,6 +237,15 @@ export async function findRegistryCoremlBundleSet(
     })
   }
   return createBundleSet(bundle, files)
+}
+
+// `findRegistryCoremlBundleSet` against this process's registry client.
+export async function findLiveCoremlBundleSet(
+  bundle: CoremlBundle,
+  signal?: AbortSignal
+): Promise<CompanionSet | undefined> {
+  await using lease = await acquireRegistryClient({ signal })
+  return await findRegistryCoremlBundleSet(lease.client, bundle)
 }
 
 function getCachedSetMetadataPath(bundle: CoremlBundle, cacheDir: string): string {

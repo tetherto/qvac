@@ -13,7 +13,8 @@ import {
 import { getCompanionSetPath, getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { getModelByPath, type RegistryItem } from '@/models/registry/index'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
+import { createDisposableScope } from '@/runtime/disposable-scope'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   createRegistryCacheKey,
@@ -38,7 +39,7 @@ import {
 } from '@/handlers/load-model/coreml-sidecars'
 import {
   downloadCoremlBundleFromRegistry,
-  findRegistryCoremlBundleSet,
+  findLiveCoremlBundleSet,
   getCoremlBundle
 } from '@/handlers/load-model/coreml-bundle'
 import {
@@ -81,8 +82,8 @@ export async function findModelShards(
 
   logger.info(`🔍 Finding shards with prefix: ${basePath}`)
 
-  const client = await getRegistryClient({ signal })
-  const shards: QVACModelEntry[] = await client.findModels({
+  await using lease = await acquireRegistryClient({ signal })
+  const shards: QVACModelEntry[] = await lease.client.findModels({
     gte: { path: basePath },
     lte: { path: basePath + '\uffff' }
   })
@@ -151,6 +152,17 @@ async function downloadShardedFilesFromRegistry(
     throw new DownloadCancelledError()
   }
 
+  // One lease from the lookup through the last shard: hashing shards between
+  // two registry calls can outlast the registry's idle close.
+  await using registryHold = createDisposableScope()
+  let leased = false
+  async function holdRegistry(): Promise<void> {
+    if (leased) return
+    const lease = await acquireRegistryClient({ signal })
+    registryHold.defer(async () => await lease[Symbol.asyncDispose]())
+    leased = true
+  }
+
   type ShardEntry = {
     filename: string
     size: number
@@ -177,6 +189,7 @@ async function downloadShardedFilesFromRegistry(
       throw new RegistryDownloadFailedError(`Not a sharded model: ${filename}`)
     }
 
+    await holdRegistry()
     const remoteShards = await findModelShards(registryPath, signal)
 
     if (remoteShards.length === 0) {
@@ -258,6 +271,7 @@ async function downloadShardedFilesFromRegistry(
         }
       : undefined
 
+    await holdRegistry()
     await downloadSingleFileFromRegistry(
       shard.path,
       shard.source,
@@ -330,10 +344,7 @@ export async function downloadModelFromRegistry(
         return await downloadCoremlBundleFromRegistry({
           bundle: coremlBundle,
           downloadKey,
-          findInRegistry: async () => {
-            const client = await getRegistryClient({ signal: ctx.signal })
-            return await findRegistryCoremlBundleSet(client, coremlBundle)
-          },
+          findInRegistry: () => findLiveCoremlBundleSet(coremlBundle, ctx.signal),
           progressCallback: ctx.broadcastProgress,
           signal: ctx.signal,
           hooks: {
@@ -462,8 +473,10 @@ export async function downloadModelFromRegistry(
             })
           }
 
-          const client = await getRegistryClient({ signal: ctx.signal })
-          const coremlSet = await findCoremlCompanionSet(client, modelMetadata, platform)
+          // One lease across the lookup and the download: validating cached files
+          // between them can outlast the registry's idle close.
+          await using lease = await acquireRegistryClient({ signal: ctx.signal })
+          const coremlSet = await findCoremlCompanionSet(lease.client, modelMetadata, platform)
           if (coremlSet) {
             sidecarSetGguf = companionSetPrimaryPath(coremlSet)
             const modelPath = await downloadCompanionSetFromRegistry({
