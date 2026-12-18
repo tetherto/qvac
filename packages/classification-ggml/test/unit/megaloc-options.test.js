@@ -6,7 +6,7 @@ const { MegaLoc } = require('../../index')
 test('MegaLoc validates required path and CPU thread configuration', async function (t) {
   await t.exception.all(() => new MegaLoc(), /modelPath is required/)
   await t.exception.all(() => new MegaLoc({ modelPath: '' }), /modelPath is required/)
-  for (const threads of [0, -1, 1.5, NaN, Infinity, 1025]) {
+  for (const threads of [0, -1, 1.5, NaN, Infinity, 513, 1025]) {
     await t.exception.all(() => new MegaLoc({ modelPath: 'missing.gguf', threads }), /threads/)
   }
 })
