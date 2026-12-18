@@ -700,8 +700,55 @@ test('a job does not keep its audio in JavaScript while the engine runs it', asy
     const output = result.stdout.toString().trim().split('\n').at(-1)
     t.alike(
       JSON.parse(output),
-      { mode, event: 'JobEnded', alive: false },
-      `${mode}: the staged audio is collectable during the run`
+      { mode, event: 'JobEnded', alive: false, inputAlive: false },
+      `${mode}: the staged audio and the caller's input are collectable during the run`
     )
   }
+})
+
+// The browser engine reads the Parakeet config in C++ of its own
+// (parseParakeetConfig), mirroring JSAdapter::buildParakeetConfig. A key added
+// natively and not mirrored would be ignored silently in the browser.
+test('the browser engine reads every Parakeet config key the Bare binding reads', (t) => {
+  const fs = require('bare-fs')
+  const path = require('bare-path')
+  const root = path.join(__dirname, '..', '..', 'addon', 'src', 'js-interface')
+  const body = (file, start) => {
+    const text = fs.readFileSync(path.join(root, file), 'utf8')
+    const from = text.indexOf(start)
+    t.ok(from >= 0, `${start} is in ${file}`)
+    return text.slice(from, text.indexOf('\n}\n', from))
+  }
+  const keys = (text, pattern) => new Set([...text.matchAll(pattern)].map((match) => match[1]))
+  const native = keys(
+    body('JSAdapter.cpp', 'JSAdapter::buildParakeetConfig'),
+    /read\w+\(\s*\w+,\s*env,\s*"(\w+)"/g
+  )
+  const web = keys(
+    body('web/binding.cpp', 'parseParakeetConfig('),
+    /read\w+\(\s*\*?\w+,\s*"(\w+)"/g
+  )
+  t.ok(native.size > 30, 'the native reader was found')
+  t.alike([...web].sort(), [...native].sort())
+})
+
+test('cleanMode reaches the engine at load and in assessFit, as natively', async (t) => {
+  const engines = fakeEngines()
+  mountModels()
+  const handle = binding.createInstance(
+    {},
+    { engineType: 'parakeet', modelPath: MODEL_PATH, cleanMode: true },
+    () => {}
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  t.is(createConfig(engine).cleanMode, true, 'the load config carries cleanMode')
+  await binding.assessFit({ modelPath: MODEL_PATH, cleanMode: true, audioSeconds: 10 })
+  const fit = JSON.parse(calls(engine, 'qvac_web_fit').at(-1)[1])
+  t.is(fit.cleanMode, true, 'the fit request carries cleanMode')
+  const error = await binding
+    .assessFit({ modelPath: MODEL_PATH, cleanMode: 'yes' })
+    .catch((err) => err)
+  t.is(error?.message, 'Expected property cleanMode to be of type boolean')
+  await binding.destroyInstance(handle)
 })

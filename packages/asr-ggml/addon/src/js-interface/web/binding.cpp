@@ -389,6 +389,7 @@ pk::ParakeetConfig parseParakeetConfig(const json& params) {
   readFloat(params, "prewarmAudioSeconds", config.prewarmAudioSeconds);
   readInt(params, "longFormWindowFrames", config.longFormWindowFrames);
   readInt(params, "longFormContextFrames", config.longFormContextFrames);
+  readBool(params, "cleanMode", config.cleanMode);
   readString(params, "backendsDir", config.backendsDir);
   readString(params, "openclCacheDir", config.openclCacheDir);
   if (const json* inner = property(params, "config", json::value_t::object)) {
@@ -935,7 +936,8 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
   }
 }
 
-// Mirrors the Bare reload: the model reloads only when a context key changes.
+// Mirrors the Bare reload: the model reloads only when a context key or the
+// VAD model changes.
 // setConfig stores the new config before it reloads the model, so a failure
 // there returns -2: the engine then holds the new file paths. Any other failure
 // (-1) leaves the previous config in place (barring allocation failure).
@@ -1327,6 +1329,8 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
       if (has("longFormWindowFrames"))
         options.long_form_window_frames =
             static_cast<int>(count("longFormWindowFrames", intMax));
+      if (has("cleanMode"))
+        options.clean_mode = request.at("cleanMode").get<bool>();
       if (has("longFormContextFrames"))
         options.long_form_context_frames =
             static_cast<int>(count("longFormContextFrames", intMax));

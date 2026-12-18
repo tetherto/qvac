@@ -52,9 +52,9 @@ Notes:
 - **GPU is opt-in.** `use_gpu` defaults to `false`; set it in `contextParams`.
 - **Four context keys force a full reload** — `model`, `use_gpu`,
   `flash_attn`, `gpu_device`, `main-gpu`, `main_gpu`. Changing any of them destroys and rebuilds the
-  whisper context (seconds, depending on model size). Adding, removing or
-  changing `whisperConfig.vad_model_path` rebuilds it too, because Whisper keeps
-  the VAD model it first opened until the context is rebuilt. Everything else
+  whisper context (seconds, depending on model size). Changing
+  `whisperConfig.vad_model_path` rebuilds it too, because Whisper keeps the VAD
+  model it first opened until the context is rebuilt. Everything else
   in `whisperConfig` is applied in place.
 - `backendsDir` (in `whisperConfig`) is deprecated and ignored. Backend
   discovery is automatic. See
