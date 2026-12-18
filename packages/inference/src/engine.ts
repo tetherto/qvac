@@ -30,6 +30,7 @@ export {
   type CloseOptions,
   type InitializeOptions
 } from '@/runtime/lifecycle'
+export { followHostSuspension, type HostSuspensionEvents } from '@/runtime/host-suspension'
 export { dispatchTransport } from '@/dispatch-transport'
 export { createWorkerRpc } from '@/endpoint/rpc-utils'
 export { handleRequest } from '@/endpoint/serve-request'

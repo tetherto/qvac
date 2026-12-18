@@ -17,10 +17,12 @@ public final class Runner: @unchecked Sendable {
         /// The executable and arguments that start a `SharedRuntimeCaller` process, to which the
         /// model id is appended. Nil on a host that cannot start processes.
         public var callerCommand: [String]?
+        /// Ends the running worker without warning, as a crash does. Nil on a host that cannot.
+        public var endRuntime: (@Sendable () -> Void)?
 
         public init(
             resourcePlatform: String, resourceTable: Value, platformPolicy: Value, assetRoot: URL, scratchRoot: URL,
-            callerCommand: [String]? = nil
+            callerCommand: [String]? = nil, endRuntime: (@Sendable () -> Void)? = nil
         ) {
             self.resourcePlatform = resourcePlatform
             self.resourceTable = resourceTable
@@ -28,6 +30,7 @@ public final class Runner: @unchecked Sendable {
             self.assetRoot = assetRoot
             self.scratchRoot = scratchRoot
             self.callerCommand = callerCommand
+            self.endRuntime = endRuntime
         }
     }
 
@@ -42,6 +45,7 @@ public final class Runner: @unchecked Sendable {
     public let worker: Worker
     public let resources: Resources
     let callerCommand: [String]?
+    let endRuntime: (@Sendable () -> Void)?
     private let calls: Calls
     private let interpreter: Interpreter
 
@@ -61,6 +65,7 @@ public final class Runner: @unchecked Sendable {
         }
         self.worker = worker
         self.callerCommand = settings.callerCommand
+        self.endRuntime = settings.endRuntime
         self.resources = Resources(
             worker: worker, table: settings.resourceTable, platform: settings.resourcePlatform,
             host: Host(assetRoot: settings.assetRoot), log: log, unloadSettleMs: unloadSettleMs,
@@ -168,6 +173,7 @@ public final class Runner: @unchecked Sendable {
 
     /// The bodies of the catalog's imperative tests that this client runs.
     private static let bodies: [String: (Runner) -> (Value) async throws -> StepResult] = [
-        "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers
+        "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers,
+        "shared-runtime-replaced": Runner.sharedRuntimeReplaced,
     ]
 }
