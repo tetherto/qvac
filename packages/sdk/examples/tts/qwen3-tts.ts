@@ -1,4 +1,5 @@
 import {
+  close,
   loadModel,
   textToSpeech,
   unloadModel,
@@ -47,7 +48,7 @@ const modelConfig: TtsQwen3TtsLoadConfig = {
   seed: 1234
 }
 
-try {
+async function main(): Promise<void> {
   const modelId = await loadModel({
     modelSrc: talker,
     modelType: 'tts',
@@ -59,43 +60,55 @@ try {
       if (p.percentage >= 100) process.stderr.write('\n')
     }
   })
-
   console.log(`▸ Model loaded: ${modelId}`)
 
-  // Every sentence job streams its PCM as the engine decodes it.
-  console.log('▸ Streaming Qwen3-TTS Text-to-Speech...')
-  const started = Date.now()
-  const result = textToSpeech({
-    modelId,
-    text: 'Hello! This voice was synthesized on this device. The second sentence starts while you listen to the first.',
-    stream: true
-  })
+  try {
+    // Every sentence job streams its PCM as the engine decodes it.
+    console.log('▸ Streaming Qwen3-TTS Text-to-Speech...')
+    const started = Date.now()
+    const result = textToSpeech({
+      modelId,
+      text: 'Hello! This voice was synthesized on this device. The second sentence starts while you listen to the first.',
+      stream: true
+    })
 
-  const samples: number[] = []
-  for await (const sample of result.bufferStream) {
-    if (samples.length === 0) console.log(`▸ First audio after ${Date.now() - started} ms`)
-    samples.push(sample)
+    const samples: number[] = []
+    for await (const sample of result.bufferStream) {
+      if (samples.length === 0) console.log(`▸ First audio after ${Date.now() - started} ms`)
+      samples.push(sample)
+    }
+
+    const sampleRate = (await result.sampleRate) ?? QWEN3_TTS_SAMPLE_RATE
+    const stats = await result.stats
+    console.log(
+      `▸ TTS complete: ${samples.length} samples, ${stats?.generatedFrames ?? '?'} codec frames, RTF ${stats?.realTimeFactor?.toFixed(2) ?? '?'}`
+    )
+
+    createWav(samples, sampleRate, 'qwen3-tts-output.wav')
+    console.log('▸ Audio saved to qwen3-tts-output.wav')
+
+    console.log('▸ Playing audio...')
+    const audioData = int16ArrayToBuffer(samples)
+    const wavBuffer = Buffer.concat([createWavHeader(audioData.length, sampleRate), audioData])
+    playAudio(wavBuffer)
+    console.log('▸ Audio playback complete')
+  } finally {
+    // Runs when synthesis, the file write or playback throws too.
+    await unloadModel({ modelId })
+    console.log('▸ Model unloaded')
   }
+}
 
-  const sampleRate = (await result.sampleRate) ?? QWEN3_TTS_SAMPLE_RATE
-  const stats = await result.stats
-  console.log(
-    `▸ TTS complete: ${samples.length} samples, ${stats?.generatedFrames ?? '?'} codec frames, RTF ${stats?.realTimeFactor?.toFixed(2) ?? '?'}`
-  )
-
-  createWav(samples, sampleRate, 'qwen3-tts-output.wav')
-  console.log('▸ Audio saved to qwen3-tts-output.wav')
-
-  console.log('▸ Playing audio...')
-  const audioData = int16ArrayToBuffer(samples)
-  const wavBuffer = Buffer.concat([createWavHeader(audioData.length, sampleRate), audioData])
-  playAudio(wavBuffer)
-  console.log('▸ Audio playback complete')
-
-  await unloadModel({ modelId })
-  console.log('▸ Model unloaded')
-  process.exit(0)
+try {
+  await main()
 } catch (error) {
   console.error('✖', error)
-  process.exit(1)
+  process.exitCode = 1
+} finally {
+  try {
+    await close()
+  } catch (error) {
+    console.error('✖ Cleanup failed:', error)
+    process.exitCode = 1
+  }
 }
