@@ -210,6 +210,9 @@ export class ParakeetInterface {
   private _nextJobId: number;
   private _activeJobId: number | null;
   private _onCancelComplete: (() => void) | null;
+  // The job id of the last live streaming session. Natively a cancelled live
+  // session queues no terminal event, so cancel() must not wait for one.
+  private _streamingJobId: number | null = null;
   // The cancel of the active job in flight. A second cancel() for the same
   // job waits on it rather than replacing _onCancelComplete, which the one
   // terminal event resolves only once.
@@ -570,7 +573,12 @@ export class ParakeetInterface {
           const cancelComplete = new Promise<void>((resolve) => {
             this._onCancelComplete = resolve;
           });
+          const streaming = this._streamingJobId === targetJobId;
           await this._binding.cancel(this._handle);
+          // A live session's cancel queues no terminal event natively (the
+          // browser binding delivers its own before cancel() returns), so
+          // nothing more will come for it.
+          if (streaming) this._resolvePendingCancel();
           await cancelComplete;
           this._bufferedAudio = [];
           this._bufferedBytes = 0;
@@ -720,6 +728,7 @@ export class ParakeetInterface {
       const currentJobId = this._nextJobId;
       const previousState = this._state;
       this._activeJobId = currentJobId;
+      this._streamingJobId = currentJobId;
       this._nextJobId = nextSafeId(this._nextJobId);
       let started: boolean | Promise<boolean>;
       try {

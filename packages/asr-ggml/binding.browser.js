@@ -1269,7 +1269,8 @@ function fillParakeet(job) {
 // engine feeds it one decode window at a time, checking for a cancel between
 // windows. Returns whether this was the session's last step.
 async function stepParakeet(handle, job, end) {
-  const samples = new Float32Array(job.pendingSamples)
+  // Dropped once staged, so the JS heap does not hold it through the step.
+  let samples = new Float32Array(job.pendingSamples)
   let offset = 0
   for (const chunk of job.pending) {
     samples.set(chunk, offset)
@@ -1283,7 +1284,11 @@ async function stepParakeet(handle, job, end) {
     'qvac_web_stream_step',
     ['number', 'number', 'number', 'number'],
     [handle.native, job.id, 0, last ? 1 : 0],
-    (module) => stageAudio(module, handle, job.id, new Uint8Array(samples.buffer), true)
+    (module) => {
+      const staged = new Uint8Array(samples.buffer)
+      samples = null
+      stageAudio(module, handle, job.id, staged, true)
+    }
   )
   // Appends waiting for room continue now that the engine has taken this.
   fillParakeet(job)
@@ -1373,18 +1378,22 @@ function pushRing(job, samples) {
 
 // Hands the audio appended since the last step to the engine.
 async function stepStream(handle, job, end) {
-  const samples = readRing(job, job.pendingSamples)
+  // Dropped once staged, so the JS heap does not hold it through the step.
+  let bytes = new Uint8Array(readRing(job, job.pendingSamples).buffer)
   const dropped = job.droppedSamples
   job.ringStart = 0
   job.pendingSamples = 0
   job.droppedSamples = 0
-  const bytes = new Uint8Array(samples.buffer)
   await call(
     handle,
     'qvac_web_stream_step',
     ['number', 'number', 'number', 'number'],
     [handle.native, job.id, dropped, end ? 1 : 0],
-    (module) => stageAudio(module, handle, job.id, bytes)
+    (module) => {
+      const staged = bytes
+      bytes = null
+      stageAudio(module, handle, job.id, staged)
+    }
   )
 }
 

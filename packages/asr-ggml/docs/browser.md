@@ -191,9 +191,7 @@ Supported, with the same behaviour as native:
   session the engine refuses rejects `runStreaming()`, as natively.
   - Stopping a live session: `cancel()` ends it, and the stream's response
     fails with `Job cancelled`, also when the source keeps sending audio
-    while the cancel is in flight. Natively, `cancel()` during a live
-    Parakeet session does not return: the session queues no terminal event
-    for it to wait for.
+    while the cancel is in flight, as natively.
   - A stop that arrives while the engine flushes the end of the session lands
     once the flush returns, and the session then ends with `Job cancelled`
     rather than its flushed output, in the browser.
