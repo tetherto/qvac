@@ -89,7 +89,11 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     assertNoSdkBareKit(projectRoot, config.modRequest.platform)
     await assertDecoderSupported(projectRoot, configPath)
   }
-  if (configPath) {
+  if (options.plugins !== undefined) {
+    console.log(
+      `🕚 QVAC: Bundling the plugins from the plugin options: ${options.plugins.join(', ')}...`
+    )
+  } else if (configPath) {
     console.log(`🕚 QVAC: Found ${path.basename(configPath)}, generating tree-shaken bundle...`)
   } else {
     console.log('🕚 QVAC: No config found, generating default bundle (all plugins)...')
