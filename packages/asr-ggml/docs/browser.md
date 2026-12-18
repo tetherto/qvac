@@ -112,9 +112,10 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ. A `reload()` that adds,
-  removes or changes the VAD model reloads the Whisper model, so the next run
-  uses the new VAD model; native does the same.
+  tens of milliseconds and punctuation can differ. A `reload()` that
+  changes `whisperConfig.vad_model_path` reloads the Whisper model, so the next
+  run uses the new VAD model; native does the same. A VAD model set through
+  `files.vadModel` or `config.vadModelPath` takes precedence over it.
 - `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
   and `vad_params`. Each utterance is transcribed as it completes, timestamps
   are on the session clock, and the session ends with its runtime stats. The
