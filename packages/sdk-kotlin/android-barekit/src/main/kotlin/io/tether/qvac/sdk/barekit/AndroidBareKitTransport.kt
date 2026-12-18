@@ -4,6 +4,7 @@ import android.content.Context
 import io.tether.qvac.sdk.QvacTransport
 import io.tether.qvac.sdk.QvacRuntimeProfile
 import io.tether.qvac.sdk.QvacWorkerStartException
+import io.tether.qvac.sdk.startFailureAfterClose
 import io.tether.qvac.sdk.RpcLimits
 import io.tether.qvac.sdk.WorkerRpc
 import io.tether.qvac.sdk.barekit.worker.start
@@ -100,6 +101,16 @@ class AndroidBareKitTransport private constructor(
             }
         }
 
+        /** Refuses a start once a worker in this process stopped before its cleanup finished. */
+        internal fun refuseAfterUncleanStop(stopped: Boolean = uncleanStop) {
+            if (!stopped) return
+            throw QvacWorkerStartException(
+                "A QVAC worker in this process stopped before its cleanup finished; " +
+                    "restart the process to start a new one",
+                recoverable = false,
+            )
+        }
+
         /**
          * Starts the worker in this process. Refused once a worker in this process was
          * killed or died before its cleanup finished, since a new worker could crash
@@ -113,12 +124,7 @@ class AndroidBareKitTransport private constructor(
             memoryLimitBytes: Int = DEFAULT_MEMORY_LIMIT_BYTES,
             rpcLimits: RpcLimits = RpcLimits(),
         ): AndroidBareKitTransport {
-            if (uncleanStop) {
-                throw QvacWorkerStartException(
-                    "A QVAC worker in this process stopped before its cleanup finished; " +
-                        "restart the process to start a new one",
-                )
-            }
+            refuseAfterUncleanStop()
             val profile = AndroidRuntimeProfile.load(context)
             val launched = TimeSource.Monotonic.markNow()
             val started = try {
@@ -132,8 +138,9 @@ class AndroidBareKitTransport private constructor(
                 if (error is CancellationException) throw error
                 // A start that fails hands back no Ipc to watch, so the error code is the
                 // only sign of whether the worker reported its exit.
-                if (error is WorkerError && error.code in UNREPORTED_EXIT_CODES) uncleanStop = true
-                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error)
+                val unclean = error is WorkerError && error.code in UNREPORTED_EXIT_CODES
+                if (unclean) uncleanStop = true
+                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error, recoverable = !unclean)
             }
             watchExit(started.ipc)
             val rpc = WorkerRpc(data = started.ipc.data, send = started.ipc::write, limits = rpcLimits)
@@ -155,8 +162,7 @@ class AndroidBareKitTransport private constructor(
                 return transport
             } catch (error: Throwable) {
                 transport.close()
-                if (error is CancellationException || error is QvacWorkerStartException) throw error
-                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error)
+                throw startFailureAfterClose(error, uncleanStop)
             }
         }
 
