@@ -25,7 +25,7 @@ interface Invoke {
  */
 function scriptedTransport(
   script: (Record<string, unknown> | 'gate')[],
-  { stopped = true }: { stopped?: boolean } = {}
+  { stopped = true, stopRefused = false }: { stopped?: boolean; stopRefused?: boolean } = {}
 ) {
   const invokes: Invoke[] = []
   const streams: Invoke[] = []
@@ -50,6 +50,11 @@ function scriptedTransport(
     },
     invokePlugin: (options: Invoke) => {
       invokes.push(options)
+      if (options.handler === 'conversationStop' && stopRefused) {
+        return Object.assign(Promise.reject(new Error('SESSION_LIMIT_EXCEEDED')), {
+          requestId: 'invoke'
+        })
+      }
       if (options.handler === 'conversationStop' && stopped) release()
       const result = options.handler === 'conversationToolResult' ? { accepted } : { stopped }
       if (options.handler === 'conversationToolResult') accepted = false
@@ -429,15 +434,46 @@ test('a cancel that the conversation did not ask for still rejects done', async 
 })
 
 test('a stop after the session opened does not cancel', async (t) => {
-  const { transport, cancels } = scriptedTransport([
+  const { transport, cancels, invokes } = scriptedTransport([
     { type: 'state', state: 'listening', turn: 0 },
     'gate',
     { type: 'state', state: 'stopped', turn: 0 }
   ])
   const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  const events = conversation[Symbol.asyncIterator]()
+  await events.next()
   await conversation.stop()
   await conversation.done
   t.alike(cancels, [])
+  t.is(invokes.filter((invoke) => invoke.handler === 'conversationStop').length, 1)
+})
+
+test('a stop of a conversation still queued for a session place cancels it', async (t) => {
+  // Under `maxActiveRequests: 1` behind another request, the stream waits for
+  // the place and a `conversationStop` would need one too; the cancel needs
+  // none, so the queued conversation never opens the microphone.
+  const { transport, cancels, invokes } = scriptedTransport(
+    ['gate', { type: 'state', state: 'listening', turn: 0 }],
+    { stopRefused: true }
+  )
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  await t.execution(conversation.stop())
+  t.alike(cancels, [{ requestId: 'conversation-request' }])
+  t.is(invokes.filter((invoke) => invoke.handler === 'conversationStop').length, 0)
+  await t.execution(conversation.done, 'the end the caller asked for is a clean one')
+})
+
+test('a refused stop of an open conversation falls back to a cancel', async (t) => {
+  const { transport, cancels } = scriptedTransport(
+    [{ type: 'state', state: 'listening', turn: 0 }, 'gate'],
+    { stopRefused: true }
+  )
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  const events = conversation[Symbol.asyncIterator]()
+  await events.next()
+  await t.execution(conversation.stop())
+  t.alike(cancels, [{ requestId: 'conversation-request' }])
+  await t.execution(conversation.done)
 })
 
 test('a conversation has one async iterator', async (t) => {

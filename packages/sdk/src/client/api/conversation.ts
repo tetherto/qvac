@@ -318,6 +318,9 @@ export function createConversation(
   const buffer = new ConversationEventBuffer({ open: onEvent === undefined })
   let ended = false
   let stopRequested = false
+  // Set by the stream's first event: the native session is open, so the
+  // stream is the running request that `conversationStop` acts on.
+  let opened = false
   let iterated = false
   let callbackFailure: { error: unknown } | undefined
 
@@ -341,14 +344,26 @@ export function createConversation(
   const stop = async () => {
     if (ended) return
     stopRequested = true
-    const reply = await transport.invokePlugin<{ stopped: boolean }>(
-      { modelId, handler: 'conversationStop', params: { modelId, requestId } },
-      rpcOptions
-    )
-    // The worker matches a stop to the stream only once the stream has opened
-    // the native session. Before that, cancelling the stream's request keeps
-    // the session from opening, and the stream then ends.
-    if (!reply.stopped && !ended) await transport.cancel({ requestId }, rpcOptions)
+    // Before the session opens, the stream may still wait for a place of the
+    // caller's session, and a `conversationStop` would then need a place of
+    // its own: it would wait behind the conversation or be refused. A cancel
+    // needs none. It drops a queued stream and keeps an opening one from
+    // starting its session, and the stream then ends.
+    if (!opened) {
+      await transport.cancel({ requestId }, rpcOptions)
+      return
+    }
+    let stopped = false
+    try {
+      const reply = await transport.invokePlugin<{ stopped: boolean }>(
+        { modelId, handler: 'conversationStop', params: { modelId, requestId } },
+        rpcOptions
+      )
+      stopped = reply.stopped
+    } catch {
+      // Refused or lost: the cancel below still ends the conversation.
+    }
+    if (!stopped && !ended) await transport.cancel({ requestId }, rpcOptions)
   }
 
   // Every event takes this path, so a throwing callback is handled the same
@@ -402,6 +417,7 @@ export function createConversation(
     let failure: { error: unknown } | undefined
     try {
       for await (const raw of stream) {
+        opened = true
         if (raw['type'] === 'toolCall') {
           const call = { id: String(raw['id']), name: String(raw['name']) }
           const args = parseArguments(raw['arguments'])
