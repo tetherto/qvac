@@ -15,12 +15,11 @@ import { validateAndJoinPath } from '@/utils/path-security'
 import { sharedPathForLink } from '@/utils/cache/model-links'
 import { ModelNotFoundError } from '@/errors/index'
 import {
-  findCoremlCompanionSet,
+  findLiveCoremlCompanionSet,
   findLocallyCachedCoremlCompanionSet,
   getCoremlSidecarSpec,
   getCoremlSetKey
 } from '@/handlers/load-model/coreml-sidecars'
-import { acquireRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 
 type CacheStatusResult = {
@@ -128,14 +127,6 @@ function findCatalogEntry(name: string): RegistryItem | undefined {
   return models.find(
     (m) => m.registrySource === match.registrySource && m.registryPath === match.registryPath
   )
-}
-
-async function findLiveCoremlCompanionSet(
-  model: RegistryItem,
-  platform: string | undefined
-): ReturnType<typeof findCoremlCompanionSet> {
-  await using lease = await acquireRegistryClient()
-  return await findCoremlCompanionSet(lease.client, model, platform)
 }
 
 async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStatusResult> {

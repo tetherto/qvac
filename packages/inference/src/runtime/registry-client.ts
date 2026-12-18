@@ -77,7 +77,7 @@ export async function acquireRegistryClient(
       opening = null
     })
     const opened = await untilAborted(opening, options.signal, cancelled)
-    // Closed again before this caller ran: by shutdown, or by the idle timer.
+    // Closed by engine shutdown before this caller resumed.
     if (store === opened) return takeLease(opened)
   }
 }
@@ -89,7 +89,7 @@ function takeLease(open: OpenStore): RegistryClientLease {
   let released = false
   return {
     client: open.client,
-    [Symbol.asyncDispose]: async () => {
+    async [Symbol.asyncDispose]() {
       if (released) return
       released = true
       if (leaseGeneration !== generation) return

@@ -1,4 +1,5 @@
 import type { QVACModelEntry, QVACRegistryClient } from '@qvac/registry-client'
+import type { AbortSignal } from 'bare-abort-controller'
 import type { RegistryItem } from '@/models/registry/models'
 import { generateShortHash } from '@/utils/formatting'
 import {
@@ -13,6 +14,7 @@ import {
   type CoremlSidecarSpec
 } from '@/utils/cache/layout'
 import { getDarwinMajor } from '@/utils/darwin-version'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import { getModelsCacheDir, hasFileOfSize } from '@/utils/cache/paths'
 import { SHA256_HEX } from '@/utils/checksum'
 import { validateAndJoinPath } from '@/utils/path-security'
@@ -381,6 +383,16 @@ export async function findCoremlCompanionSet(
   }
 
   return createCompanionSet(model, spec, sidecarFiles)
+}
+
+// `findCoremlCompanionSet` against this process's registry client.
+export async function findLiveCoremlCompanionSet(
+  model: RegistryItem,
+  platform: string | undefined,
+  signal?: AbortSignal
+): Promise<CompanionSet | undefined> {
+  await using lease = await acquireRegistryClient({ signal })
+  return await findCoremlCompanionSet(lease.client, model, platform)
 }
 
 function commonPrefix(names: readonly string[]): string {

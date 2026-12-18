@@ -1,7 +1,6 @@
 import type { QVACBlobBinding } from '@qvac/registry-client'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
-import { acquireRegistryClient } from '@/runtime/registry-client'
 import {
   claimModelsForCleanup,
   isUnitInUse,
@@ -35,7 +34,7 @@ import {
 import { findModelShards } from '@/handlers/load-model/registry'
 import {
   findCatalogCoremlBundleSet,
-  findRegistryCoremlBundleSet,
+  findLiveCoremlBundleSet,
   getCoremlBundle,
   getCoremlBundleSetKey,
   readCachedCoremlBundleSet,
@@ -222,13 +221,6 @@ async function planCoremlBundle(bundle: CoremlBundle): Promise<DeletePlan> {
     bindings: files.filter((file) => file.blobCoreKey).map(buildBlobBinding),
     registryPaths: files.map((file) => file.registryPath)
   }
-}
-
-async function findLiveCoremlBundleSet(
-  bundle: CoremlBundle
-): ReturnType<typeof findRegistryCoremlBundleSet> {
-  await using lease = await acquireRegistryClient()
-  return await findRegistryCoremlBundleSet(lease.client, bundle)
 }
 
 async function planUncatalogued(registryPath: string, registrySource: string): Promise<DeletePlan> {
