@@ -875,7 +875,8 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_stage_floats(
     const std::size_t offset = staged.size();
     staged.resize(offset + static_cast<std::size_t>(size) / sizeof(float));
     if (size > 0)
-      std::memcpy(staged.data() + offset, bytes, static_cast<std::size_t>(size));
+      std::memcpy(
+          staged.data() + offset, bytes, static_cast<std::size_t>(size));
     return 0;
   } catch (const std::exception& error) {
     // The job never runs, so nothing else would free what it staged so far.
