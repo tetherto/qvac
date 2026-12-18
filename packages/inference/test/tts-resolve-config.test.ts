@@ -1331,6 +1331,23 @@ test('ttsPlugin createModel: wires the Qwen3-TTS constructor surface', async (t)
   t.alike(model._setup.config, { language: 'english', useGPU: true, backend: 'MTL0' })
 })
 
+test('ttsPlugin createModel: Qwen3-TTS drops backend auto so useGpu picks the device', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+
+  // Fabric's Qwen3-TTS looks for a device literally named "auto" and fails
+  // the load, so the selector must not reach the addon.
+  for (const backend of ['auto', 'AUTO']) {
+    const result = ttsPlugin.createModel({
+      modelId: `tts-qwen3-tts-${backend}`,
+      modelPath: '/tmp/qwen3-tts-base-q4_k_m.gguf',
+      artifacts: { qwen3TtsCodecPath: '/tmp/mmproj-qwen3-tts-base-q8_0.gguf' },
+      modelConfig: { ttsEngine: 'qwen3-tts', useGpu: true, backend }
+    })
+    const model = result.model as unknown as TtsGgmlDebugModel
+    t.alike(model._setup.config, { useGPU: true }, `backend ${backend} is left out`)
+  }
+})
+
 test('ttsPlugin createModel: a Qwen3-TTS preset voice and instruct reach the addon', async (t) => {
   const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
 

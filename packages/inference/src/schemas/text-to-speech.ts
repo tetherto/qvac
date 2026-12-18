@@ -253,6 +253,12 @@ const TTS_OPENCL_CACHE_DIR_DESC =
 const TTS_BACKEND_DESC =
   'Explicit native backend: `auto`, `cpu`, `opencl`, `webgpu`, or an exact registered device name such as `MTL0`, `CUDA0` or `Vulkan0` (device names depend on the host). An unavailable explicit backend fails the load; unset keeps the `useGpu` policy. WebGPU is available to Supertonic 3, Parler, CosyVoice3 and Audio8 only.'
 
+// Qwen3-TTS picks its device itself instead of through the shared TTS backend
+// selection: `cpu` or an exact device name. `auto` is dropped before the load
+// (see the tts-ggml plugin), so it means the same as leaving `backend` unset.
+const TTS_QWEN3_TTS_BACKEND_DESC =
+  'Explicit native backend: `cpu`, or an exact registered device name such as `MTL0`, `CUDA0` or `Vulkan0` (device names depend on the host). `auto` is the same as leaving it unset, which keeps the `useGpu` policy. Family selectors such as `opencl` or `webgpu` are not supported for Qwen3-TTS. An unavailable explicit backend fails the load.'
+
 const ttsBackendFieldsShape = {
   backend: z.string().trim().min(1).optional().describe(TTS_BACKEND_DESC),
   backendsDir: ignoredBackendsDirField
@@ -1062,12 +1068,13 @@ const ttsQwen3TtsRuntimeConfigShape = {
   nGpuLayers: ttsInt32Schema
     .optional()
     .describe(
-      'Talker layers to offload to the GPU (99 = all, 0 = CPU). Like `useGpu`, a non-zero value fails the load when no GPU is usable.'
+      'A GPU switch, not a layer count: 0 runs the talker and the projector on CPU, and any other value offloads all of both to the GPU, so 1 offloads as much as 99. When both are set it must agree with `useGpu`. An explicit `backend` takes precedence over both. Like `useGpu`, a non-zero value fails the load when no GPU is usable.'
     ),
   seed: ttsNonNegativeInt32Schema
     .optional()
     .describe('RNG seed for sampling (engine default 1234).'),
-  ...ttsBackendFieldsShape
+  ...ttsBackendFieldsShape,
+  backend: z.string().trim().min(1).optional().describe(TTS_QWEN3_TTS_BACKEND_DESC)
 }
 
 function refineQwen3TtsRuntimeConfig(

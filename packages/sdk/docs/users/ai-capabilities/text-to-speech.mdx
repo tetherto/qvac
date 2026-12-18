@@ -880,13 +880,30 @@ The voice can also change per request: `textToSpeech()` and
 loaded speaker together with its transcript, a request-level `referenceText`
 alone corrects the loaded recording's transcript, and a request-level
 `instruct` replaces the loaded one. Unlike Audio8, a request-level recording
-does not need a transcript.
+does not need a transcript. A Base checkpoint rejects `voice` and `instruct`,
+so a preset speaker with a delivery style needs a CustomVoice checkpoint:
 
 ```ts
+import {
+  loadModel,
+  textToSpeech,
+  TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16,
+  TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16,
+} from "@qvac/sdk";
+
+const customVoiceId = await loadModel({
+  modelSrc: TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16,
+  modelType: "tts",
+  modelConfig: {
+    ttsEngine: "qwen3-tts",
+    qwen3TtsCodecModelSrc: TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16,
+  },
+});
+
 const result = textToSpeech({
-  modelId,
+  modelId: customVoiceId,
   text: "Good evening, and welcome back.",
-  voice: "Vivian", // a preset speaker of the loaded CustomVoice projector
+  voice: "Vivian", // a preset speaker of the CustomVoice projector
   instruct: "Warm and unhurried.",
   stream: false,
 });
@@ -904,6 +921,14 @@ With `stream: true`, `sentenceStream: true` and `textToSpeechStream()`, each
 sentence streams its PCM as the codec frames decode: the first four frames
 arrive as one chunk, then eight at a time. The engine sizes its own chunks, so
 `streamChunkTokens` and `streamFirstChunkTokens` are not offered.
+
+`nGpuLayers` is a GPU switch, not a layer count: `0` keeps the talker and the
+projector on CPU, and any other value offloads all of both, so `1` offloads as
+much as `99`. When `useGpu` is also set, the two must agree. `backend` takes
+`cpu` or an exact device name such as `MTL0`, `CUDA0` or `Vulkan0`, and an
+explicit `backend` takes precedence over `useGpu` and `nGpuLayers`. `auto` is
+the same as leaving `backend` unset, and the family selectors `opencl` and
+`webgpu` are not supported.
 
 <Callout type="warn">
   Qwen3-TTS does not fall back to CPU. It runs on CPU by default; with

@@ -413,6 +413,15 @@ function ggmlBackendConfig(config: {
   }
 }
 
+// Qwen3-TTS resolves `backend` as `cpu` or an exact device name: Fabric looks
+// for a device literally named `auto` and fails the load. `auto` therefore
+// becomes an omitted selector, so `useGpu` and `nGpuLayers` pick the device.
+function qwen3TtsBackendConfig(config: { backend?: string | undefined }) {
+  return config.backend !== undefined && config.backend.toLowerCase() !== 'auto'
+    ? { backend: config.backend }
+    : {}
+}
+
 // Build the optional LavaSR `files` entries from resolved artifacts. Supplying
 // a path is what enables the stage in @qvac/tts-ggml — there is no on/off flag.
 function lavasrFiles(artifacts: Record<string, string | undefined>) {
@@ -840,7 +849,7 @@ function createQwen3TtsModel(
     config: {
       ...(config.language !== undefined ? { language: config.language } : {}),
       ...(config.useGpu !== undefined ? { useGPU: config.useGpu } : {}),
-      ...ggmlBackendConfig(config)
+      ...qwen3TtsBackendConfig(config)
     },
     logger,
     opts: { stats: true },
