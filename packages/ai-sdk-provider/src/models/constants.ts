@@ -20237,6 +20237,139 @@ export const allModels = [
     endpointCategory: 'transcription'
   } as const,
   {
+    name: 'PARAKEET_TRANSCRIBEPSY2_0_6B_F16',
+    src: `registry://hf/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-f16.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-f16.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6780011,
+    blobBlockLength: 21478,
+    blobByteOffset: 444333564572,
+    modelId: 'transcribepsy2-0.6b-f16.gguf',
+    addon: 'parakeet',
+    expectedSize: 1407570464,
+    sha256Checksum: '1a0bebd50dc11797cb18c86d1bf6cc10ae1b12a51cfd4f3c7ddd4fc84fabe218',
+    engine: 'parakeet-transcription',
+    quantization: 'f16',
+    params: '0.6B',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0',
+    src: `registry://hf/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q4_0-imat.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q4_0-imat.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6801490,
+    blobBlockLength: 6574,
+    blobByteOffset: 445741181788,
+    modelId: 'transcribepsy2-0.6b-q4_0-imat.gguf',
+    addon: 'parakeet',
+    expectedSize: 430821920,
+    sha256Checksum: 'f3e3ca0a7fe1945880eef86dad17ec64f3f19d193a33b7879da7bfb081ea7b86',
+    engine: 'parakeet-transcription',
+    quantization: 'q4_0',
+    params: '0.6B',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0',
+    src: `registry://hf/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q5_0-imat.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q5_0-imat.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6808065,
+    blobBlockLength: 7870,
+    blobByteOffset: 446172050460,
+    modelId: 'transcribepsy2-0.6b-q5_0-imat.gguf',
+    addon: 'parakeet',
+    expectedSize: 515756576,
+    sha256Checksum: 'cfdcd8fc43fe3266d62c81600b7eca37e47ac31b0ba0456377555cb6a211e142',
+    engine: 'parakeet-transcription',
+    quantization: 'q5_0',
+    params: '0.6B',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0',
+    src: `registry://hf/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q8_0.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q8_0.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6815936,
+    blobBlockLength: 11439,
+    blobByteOffset: 446687853788,
+    modelId: 'transcribepsy2-0.6b-q8_0.gguf',
+    addon: 'parakeet',
+    expectedSize: 749639392,
+    sha256Checksum: 'e214ad8a0ffbb3001d9e8148b925cf39590f5ae680b37a2a1a0e85aae50c65f4',
+    engine: 'parakeet-transcription',
+    quantization: 'q8_0',
+    params: '0.6B',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_250M_Q4_0',
+    src: `registry://hf/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q4_0-imat.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q4_0-imat.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6827376,
+    blobBlockLength: 2874,
+    blobByteOffset: 447437539932,
+    modelId: 'transcribepsy2-250m-eu-sub-q4_0-imat.gguf',
+    addon: 'parakeet',
+    expectedSize: 188327616,
+    sha256Checksum: '0f1036572d50b611f516eccf1de3cd6d575099112888f8439d3afc87f9b45363',
+    engine: 'parakeet-transcription',
+    quantization: 'q4_0',
+    params: '250M',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_250M_Q5_0',
+    src: `registry://hf/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q5_0-imat.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q5_0-imat.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6830251,
+    blobBlockLength: 3380,
+    blobByteOffset: 447625931324,
+    modelId: 'transcribepsy2-250m-eu-sub-q5_0-imat.gguf',
+    addon: 'parakeet',
+    expectedSize: 221505216,
+    sha256Checksum: 'a176517cae2ca659a5967fc6be2cbcef3713f7df712eb6e8c50facc065e1911b',
+    engine: 'parakeet-transcription',
+    quantization: 'q5_0',
+    params: '250M',
+    endpointCategory: 'transcription'
+  } as const,
+  {
+    name: 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0',
+    src: `registry://hf/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf`,
+    registryPath:
+      'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf',
+    registrySource: 'hf',
+    blobCoreKey: '697eb7497a7c50c97cab209689dbccae9acd801993cb180f5ebe5ce875c8fe0b',
+    blobBlockOffset: 6833632,
+    blobBlockLength: 4653,
+    blobByteOffset: 447847500316,
+    modelId: 'transcribepsy2-250m-eu-sub-q8_0.gguf',
+    addon: 'parakeet',
+    expectedSize: 304893824,
+    sha256Checksum: '83192e316b0049561715e7793ae457454b271c4aa768ac374200a357bfcea15f',
+    engine: 'parakeet-transcription',
+    quantization: 'q8_0',
+    params: '250M',
+    endpointCategory: 'transcription'
+  } as const,
+  {
     name: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX',
     src: `registry://s3/qvac_models_compiled/chatterbox/2026-05-08/chatterbox-s3gen-mtl.gguf`,
     registryPath: 'qvac_models_compiled/chatterbox/2026-05-08/chatterbox-s3gen-mtl.gguf',
@@ -22886,121 +23019,128 @@ export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0: ModelConstant<'transcription'>
 export const PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0: ModelConstant<'transcription'> =
   allModels[706]
 export const PARAKEET_TRANSCRIBEPSY_250M_Q8_0: ModelConstant<'transcription'> = allModels[707]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[708]
-export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[709]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[710]
-export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[711]
-export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[712]
-export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[718]
-export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[719]
-export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[720]
-export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[721]
-export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[722]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[723]
-export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[724]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[725]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[726]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[727]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[728]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[729]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[730]
-export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[731]
-export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[732]
-export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[733]
-export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[734]
-export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[735]
-export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[736]
-export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[737]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[738]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[739]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[740]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[741]
-export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[742]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[743]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[744]
-export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[745]
-export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[746]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[747]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[748]
-export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[749]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[750]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[751]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[752]
-export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[753]
-export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[754]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[755]
-export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[756]
-export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[757]
-export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[758]
-export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[759]
-export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[760]
-export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[761]
-export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[762]
-export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[763]
-export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[764]
-export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[765]
-export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[766]
-export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[767]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[768]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[769]
-export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[770]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[771]
-export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[772]
-export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[773]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[774]
-export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[775]
-export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[776]
-export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[777]
-export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[778]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[779]
-export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[780]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[781]
-export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[782]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[783]
-export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[784]
-export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[785]
-export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[786]
-export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[787]
-export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[788]
-export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[789]
-export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[790]
-export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[791]
-export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[792]
-export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[793]
-export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[794]
-export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[795]
-export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[796]
-export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[797]
-export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[798]
-export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[799]
-export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[800]
-export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[801]
-export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[802]
-export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[803]
-export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[804]
-export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[805]
-export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[806]
-export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[807]
-export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[808]
-export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[809]
-export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[810]
-export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[811]
-export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[812]
-export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[813]
-export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[814]
-export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[815]
-export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[816]
-export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[817]
-export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[818]
-export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[819]
-export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[820]
-export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[821]
-export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[822]
-export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[823]
-export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[824]
-export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[825]
-export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[826]
-export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[827]
+export const PARAKEET_TRANSCRIBEPSY2_0_6B_F16: ModelConstant<'transcription'> = allModels[708]
+export const PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0: ModelConstant<'transcription'> = allModels[709]
+export const PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0: ModelConstant<'transcription'> = allModels[710]
+export const PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0: ModelConstant<'transcription'> = allModels[711]
+export const PARAKEET_TRANSCRIBEPSY2_250M_Q4_0: ModelConstant<'transcription'> = allModels[712]
+export const PARAKEET_TRANSCRIBEPSY2_250M_Q5_0: ModelConstant<'transcription'> = allModels[713]
+export const PARAKEET_TRANSCRIBEPSY2_250M_Q8_0: ModelConstant<'transcription'> = allModels[714]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX: ModelConstant<'speech'> = allModels[715]
+export const TTS_S3GEN_EN_CHATTERBOX: ModelConstant<'speech'> = allModels[716]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[717]
+export const TTS_T3_TURBO_EN_CHATTERBOX_FP16: ModelConstant<'speech'> = allModels[718]
+export const TTS_MECAB_IPADIC_CHATTERBOX: ModelConstant<'speech'> = allModels[719]
+export const TTS_CODEC_DECODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[725]
+export const TTS_CODEC_DECODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[726]
+export const TTS_CODEC_ENCODER_AUDIO8_FP16: ModelConstant<'speech'> = allModels[727]
+export const TTS_CODEC_ENCODER_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[728]
+export const TTS_LM_MULTILINGUAL_AUDIO8_FP16: ModelConstant<'speech'> = allModels[729]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q8_0: ModelConstant<'speech'> = allModels[730]
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0: ModelConstant<'speech'> = allModels[731]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[732]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[733]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[734]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[735]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[736]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[737]
+export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[738]
+export const TTS_S3GEN_EN_CHATTERBOX_Q4_0: ModelConstant<'speech'> = allModels[739]
+export const TTS_S3GEN_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[740]
+export const TTS_S3GEN_EN_CHATTERBOX_Q8_0: ModelConstant<'speech'> = allModels[741]
+export const TTS_T3_MULTILINGUAL_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[742]
+export const TTS_T3_TURBO_EN_CHATTERBOX_Q5_0: ModelConstant<'speech'> = allModels[743]
+export const TTS_CANGJIE_ZH_CHATTERBOX: ModelConstant<'speech'> = allModels[744]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[745]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[746]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[747]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES: ModelConstant<'speech'> = allModels[748]
+export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB: ModelConstant<'speech'> = allModels[749]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_EN: ModelConstant<'speech'> = allModels[750]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH: ModelConstant<'speech'> = allModels[751]
+export const TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE: ModelConstant<'speech'> = allModels[752]
+export const TTS_COSYVOICE3_CAMPPLUS_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[753]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[754]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_FP32: ModelConstant<'speech'> = allModels[755]
+export const TTS_COSYVOICE3_S3TOK_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[756]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_BF16: ModelConstant<'speech'> = allModels[757]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[758]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[759]
+export const TTS_COSYVOICE3_FLOW_COSYVOICE_Q8_0: ModelConstant<'speech'> = allModels[760]
+export const TTS_COSYVOICE3_HIFT_COSYVOICE_FP16: ModelConstant<'speech'> = allModels[761]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0: ModelConstant<'speech'> = allModels[762]
+export const TTS_COSYVOICE3_LLM_COSYVOICE_FUSED_Q8_0: ModelConstant<'speech'> = allModels[763]
+export const TTS_ENHANCER_LAVASR_FP16: ModelConstant<'speech'> = allModels[764]
+export const TTS_ENHANCER_LAVASR_FP32: ModelConstant<'speech'> = allModels[765]
+export const TTS_DENOISER_LAVASR_FP16: ModelConstant<'speech'> = allModels[766]
+export const TTS_DENOISER_LAVASR_FP32: ModelConstant<'speech'> = allModels[767]
+export const TTS_CODEC_DECODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[768]
+export const TTS_CODEC_ENCODER_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[769]
+export const TTS_DELAY_LLM_MOSS_TTS_F16: ModelConstant<'speech'> = allModels[770]
+export const TTS_MOSS_SPEECH_BF16: ModelConstant<'speech'> = allModels[771]
+export const TTS_CODEC_MOSS_SPEECH_F16: ModelConstant<'speech'> = allModels[772]
+export const TTS_MOSS_SPEECH_Q8_0: ModelConstant<'speech'> = allModels[773]
+export const TTS_DIALOGUE_MULTILINGUAL_MOSS_TTSD_F16: ModelConstant<'speech'> = allModels[774]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[775]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[776]
+export const TTS_INDIC_MULTILINGUAL_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[777]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[778]
+export const TTS_LARGE_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[779]
+export const TTS_LARGE_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[780]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP16: ModelConstant<'speech'> = allModels[781]
+export const TTS_MINI_V1_EN_PARLER_TTS_FP32: ModelConstant<'speech'> = allModels[782]
+export const TTS_MINI_V1_EN_PARLER_TTS_Q8_0: ModelConstant<'speech'> = allModels[783]
+export const TTS_EN_SUPERTONIC_Q4_0: ModelConstant<'speech'> = allModels[784]
+export const TTS_EN_SUPERTONIC_Q8_0: ModelConstant<'speech'> = allModels[785]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q4_0: ModelConstant<'speech'> = allModels[786]
+export const TTS_MULTILINGUAL_SUPERTONIC2_Q8_0: ModelConstant<'speech'> = allModels[787]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP16: ModelConstant<'speech'> = allModels[788]
+export const TTS_MULTILINGUAL_SUPERTONIC3_FP32: ModelConstant<'speech'> = allModels[789]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q8_0: ModelConstant<'speech'> = allModels[790]
+export const TTS_MULTILINGUAL_SUPERTONIC3_Q4_0: ModelConstant<'speech'> = allModels[791]
+export const WHISPER_BASE_Q8_0: ModelConstant<'transcription'> = allModels[792]
+export const WHISPER_BASE_Q0F16: ModelConstant<'transcription'> = allModels[793]
+export const WHISPER_EN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[794]
+export const WHISPER_EN_BASE_Q0F16: ModelConstant<'transcription'> = allModels[795]
+export const WHISPER_LARGE_V3_TURBO: ModelConstant<'transcription'> = allModels[796]
+export const WHISPER_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[797]
+export const WHISPER_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[798]
+export const WHISPER_EN_SMALL_Q8_0: ModelConstant<'transcription'> = allModels[799]
+export const WHISPER_EN_SMALL_Q0F16: ModelConstant<'transcription'> = allModels[800]
+export const WHISPER_TINY_Q8_0: ModelConstant<'transcription'> = allModels[801]
+export const WHISPER_TINY: ModelConstant<'transcription'> = allModels[802]
+export const WHISPER_EN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[803]
+export const WHISPER_EN_TINY_Q0F16: ModelConstant<'transcription'> = allModels[804]
+export const VAD_SILERO_5_1_2: ModelConstant<'transcription'> = allModels[805]
+export const WHISPER_FRENCH_BASE_F16: ModelConstant<'transcription'> = allModels[806]
+export const WHISPER_FRENCH_BASE_Q8_0: ModelConstant<'transcription'> = allModels[807]
+export const WHISPER_FRENCH_TINY_F16: ModelConstant<'transcription'> = allModels[808]
+export const WHISPER_FRENCH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[809]
+export const WHISPER_GERMAN_BASE_F16: ModelConstant<'transcription'> = allModels[810]
+export const WHISPER_GERMAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[811]
+export const WHISPER_GERMAN_TINY_F16: ModelConstant<'transcription'> = allModels[812]
+export const WHISPER_GERMAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[813]
+export const WHISPER_ITALIAN_BASE_F16: ModelConstant<'transcription'> = allModels[814]
+export const WHISPER_ITALIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[815]
+export const WHISPER_ITALIAN_TINY_F16: ModelConstant<'transcription'> = allModels[816]
+export const WHISPER_ITALIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[817]
+export const WHISPER_JAPANESE_BASE_F16: ModelConstant<'transcription'> = allModels[818]
+export const WHISPER_JAPANESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[819]
+export const WHISPER_JAPANESE_TINY_F16: ModelConstant<'transcription'> = allModels[820]
+export const WHISPER_JAPANESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[821]
+export const WHISPER_NORWEGIAN_TINY: ModelConstant<'transcription'> = allModels[822]
+export const WHISPER_PORTUGUESE_BASE_F16: ModelConstant<'transcription'> = allModels[823]
+export const WHISPER_PORTUGUESE_BASE_Q8_0: ModelConstant<'transcription'> = allModels[824]
+export const WHISPER_PORTUGUESE_TINY_F16: ModelConstant<'transcription'> = allModels[825]
+export const WHISPER_PORTUGUESE_TINY_Q8_0: ModelConstant<'transcription'> = allModels[826]
+export const WHISPER_RUSSIAN_BASE_F16: ModelConstant<'transcription'> = allModels[827]
+export const WHISPER_RUSSIAN_BASE_Q8_0: ModelConstant<'transcription'> = allModels[828]
+export const WHISPER_RUSSIAN_TINY_F16: ModelConstant<'transcription'> = allModels[829]
+export const WHISPER_RUSSIAN_TINY_Q8_0: ModelConstant<'transcription'> = allModels[830]
+export const WHISPER_SPANISH_TINY_F16: ModelConstant<'transcription'> = allModels[831]
+export const WHISPER_SPANISH_TINY_Q8_0: ModelConstant<'transcription'> = allModels[832]
+export const WHISPER_TINY_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[833]
+export const WHISPER_TINY_EN_ACFT_Q8_0: ModelConstant<'transcription'> = allModels[834]
 
 /** @deprecated Use `WAN2_1_I2V_14B_480P_Q4_K_M`. Loads the same model. */
 export const WAN2_1_I2V_14B_Q4_K_M: ModelConstant<'image'> = {
@@ -23058,72 +23198,72 @@ export const OCR_DOCTR_1: ModelConstant<'ocr'> = { ...allModels[672], name: 'OCR
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[741],
+  ...allModels[748],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`. Loads the same model. */
 export const TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[742],
+  ...allModels[749],
   name: 'TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE: ModelConstant<'speech'> = {
-  ...allModels[743],
+  ...allModels[750],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_1: ModelConstant<'speech'> = {
-  ...allModels[744],
+  ...allModels[751],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_1'
 }
 
 /** @deprecated Use `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`. Loads the same model. */
 export const TTS_COSYVOICE3_VOICE_COSYVOICE_2: ModelConstant<'speech'> = {
-  ...allModels[745],
+  ...allModels[752],
   name: 'TTS_COSYVOICE3_VOICE_COSYVOICE_2'
 }
 
 /** @deprecated Use `WHISPER_TINY_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0: ModelConstant<'transcription'> = {
-  ...allModels[826],
+  ...allModels[833],
   name: 'WHISPER_Q8_0'
 }
 
 /** @deprecated Use `WHISPER_TINY_EN_ACFT_Q8_0`. Loads the same model. */
 export const WHISPER_Q8_0_1: ModelConstant<'transcription'> = {
-  ...allModels[827],
+  ...allModels[834],
   name: 'WHISPER_Q8_0_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_1: ModelConstant<'speech'> = {
-  ...allModels[713],
+  ...allModels[720],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_1'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_2: ModelConstant<'speech'> = {
-  ...allModels[714],
+  ...allModels[721],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_2'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_3: ModelConstant<'speech'> = {
-  ...allModels[715],
+  ...allModels[722],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_3'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_4: ModelConstant<'speech'> = {
-  ...allModels[716],
+  ...allModels[723],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_4'
 }
 
 /** @deprecated This file loads as part of a model set, not on its own. */
 export const TTS_MECAB_IPADIC_CHATTERBOX_5: ModelConstant<'speech'> = {
-  ...allModels[717],
+  ...allModels[724],
   name: 'TTS_MECAB_IPADIC_CHATTERBOX_5'
 }

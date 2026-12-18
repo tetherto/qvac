@@ -500,6 +500,14 @@ export const parakeetRuntimeConfigSchema = z.object({
     .describe(
       'Encoder frames of context shared with each neighbouring long-form window. `0` lets the engine choose; `-1` runs the windows without context.'
     ),
+  // === TranscribePsy 2 Clean Mode ======================================
+  // Part of the load: another value loads a separate model.
+  cleanMode: z
+    .boolean()
+    .optional()
+    .describe(
+      'TranscribePsy 2 Clean Mode: transcripts without fillers, repeated words and false starts. Needs a GGUF that carries the Clean Mode adapter, and the load fails on one without it; the published TranscribePsy 2 GGUFs transcribe verbatim. With `speakerAttribution` it applies to the transcription model only. Default false.'
+    ),
   backendsDir: ignoredBackendsDirField,
   openclCacheDir: z
     .string()
