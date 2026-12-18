@@ -1,7 +1,13 @@
 import { Option, type Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
-import { IOS_ENGINES, iosEngineFor, otherWorkersFor, type IosEngine } from '@/bundle-sdk/options'
+import {
+  IOS_ENGINES,
+  backendSelectionFor,
+  iosEngineFor,
+  otherWorkersFor,
+  type IosEngine
+} from '@/bundle-sdk/options'
 import { sdkCommand } from '@/cli/command-name'
 
 export function registerBundleCommand(program: Command): void {
@@ -40,6 +46,12 @@ export function registerBundleCommand(program: Command): void {
       []
     )
     .option(
+      '--backends <host=backends>',
+      'Backends to keep for a host, such as android-arm64=cpu,vulkan (repeatable)',
+      collect,
+      []
+    )
+    .option(
       '--other-worker <name=bundle>',
       "Bundle of another worker of the app, checked against the SDK worker's native libraries (repeatable)",
       collect,
@@ -73,6 +85,7 @@ export function registerBundleCommand(program: Command): void {
         host: string[]
         defer: string[]
         plugin: string[]
+        backends: string[]
         otherWorker: string[]
         otherWorkerRoot: string[]
         iosEngine?: IosEngine
@@ -83,6 +96,7 @@ export function registerBundleCommand(program: Command): void {
       }) => {
         try {
           const iosEngine = iosEngineFor(options.target, options.iosEngine)
+          const backends = backendSelectionFor(options.backends)
           const otherWorkers = otherWorkersFor(options.otherWorker, options.otherWorkerRoot)
           const { bundleSdk, HostPrebuildsInstallFailedError, HostPrebuildsInstallRefusedError } =
             await import('@/bundle-sdk/index')
@@ -95,6 +109,7 @@ export function registerBundleCommand(program: Command): void {
             hosts: options.host.length > 0 ? options.host : undefined,
             defer: options.defer.length > 0 ? options.defer : undefined,
             plugins: options.plugin.length > 0 ? options.plugin : undefined,
+            backends,
             otherWorkers,
             iosEngine,
             quiet: options.quiet,

@@ -307,6 +307,13 @@ export class UnknownCapabilityError extends QvacErrorBase {
   }
 }
 
+export class BackendSelectionRejectedError extends QvacErrorBase {
+  constructor(reasons: string[], cause?: unknown) {
+    const list = reasons.map((reason) => `  - ${reason}`).join('\n')
+    super(createErrorOptions(SDK_CLIENT_ERROR_CODES.BACKEND_SELECTION_REJECTED, [list], cause))
+  }
+}
+
 export class NativeDependencyConflictError extends QvacErrorBase {
   constructor(conflicts: string[], cause?: unknown) {
     const list = conflicts.map((conflict) => `  - ${conflict}`).join('\n')

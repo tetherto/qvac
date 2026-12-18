@@ -268,8 +268,8 @@ expo-bare-kit links its addons in the module that holds the SDK worker's; the SD
 
 **Checking the built mobile app.** After `qvac-test build:consumer:android` or `build:consumer:ios`,
 `node scripts/check-mobile-artifact.mjs <android|ios>` reads `consumer.apk` or `consumer.ipa` with
-`checkNativeArtifact` and fails when a native addon a worker links, or a library such an addon ships beside it, has
-no file in the app. With `QVAC_E2E_EXPO_BARE_KIT=1` it also fails when the second worker shares no addon package
+`checkNativeArtifact` and fails when a native addon a worker links, or a backend such an addon declares, has no
+library in the app. With `QVAC_E2E_EXPO_BARE_KIT=1` it also fails when the second worker shares no addon package
 with the SDK worker or the two ship one library with different contents. The `test:mobile` build phase runs it
 before the app goes to a device.
 

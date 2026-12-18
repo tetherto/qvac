@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the mobile consumer app that `qvac-test build:consumer:<platform>` built: the APK or IPA
-// must hold a library for every native addon its Bare workers link, and the libraries those addons
-// ship beside them. An app built with expo-bare-kit (QVAC_E2E_EXPO_BARE_KIT=1) also holds the second worker,
+// must hold a library for every native addon its Bare workers link, and every backend those addons
+// declare. An app built with expo-bare-kit (QVAC_E2E_EXPO_BARE_KIT=1) also holds the second worker,
 // which must share a native addon package with the SDK worker without a conflicting library.
 //
 // Usage: node scripts/check-mobile-artifact.mjs <android|ios> [--artifact <path>] [--host <host>]...
@@ -31,6 +31,8 @@ function bundleIn(dir) {
   if (bundle === undefined) throw new Error(`No worker bundle in ${dir}`)
   return path.join(dir, bundle)
 }
+
+const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -62,6 +64,16 @@ async function main() {
   }
 
   const result = await checkNativeArtifact({ projectRoot: appDir, artifactPath, bundles, hosts })
+  console.log(
+    `${path.basename(artifactPath)}: ${megabytes(result.artifactBytes)}, ` +
+      `${result.nativeFiles.length} native files of ${megabytes(result.nativeBytes)} unpacked`
+  )
+  for (const [host, { present, missing }] of Object.entries(result.backends)) {
+    console.log(
+      `${host} backends: ${present.join(', ') || '(none declared)'}` +
+        (missing.length > 0 ? `; missing ${missing.join(', ')}` : '')
+    )
+  }
   failures.push(...result.issues.map((issue) => `${issue.code}: ${issue.message}`))
 
   if (failures.length > 0) throw new Error(failures.join('\n'))

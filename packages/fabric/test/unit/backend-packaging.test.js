@@ -162,6 +162,48 @@ test('Linux x64 is split into version-locked base and CUDA packages', async (t) 
   assert.equal(meta.optionalDependencies['@qvac/fabric-linux-x64-cuda'], undefined)
 })
 
+test('a platform package declares the files of each backend and none of the runtime', async (t) => {
+  const f = await fixture(t)
+  const base = path.join(f.workdir, 'prebuilds/linux-x64/qvac__fabric-linux-x64')
+  fs.writeFileSync(path.join(base, 'libqvac-ggml-base-1.so'), 'runtime')
+  fs.writeFileSync(path.join(base, 'libqvac-ggml-cpu-haswell.so'), 'backend')
+  f.slicePlatformPackages(f)
+  const declared = (suffix) =>
+    json(path.join(f.outDir, 'qvac-fabric-' + suffix, 'package.json')).qvac.backends
+  assert.deepEqual(declared('linux-x64'), {
+    cpu: [
+      'prebuilds/linux-x64/qvac__fabric-linux-x64/libqvac-ggml-cpu-haswell.so',
+      'prebuilds/linux-x64/qvac__fabric-linux-x64/libqvac-ggml-cpu-x64.so'
+    ],
+    hip: ['prebuilds/linux-x64/qvac__fabric-linux-x64/libqvac-ggml-hip.so']
+  })
+  assert.deepEqual(declared('linux-x64-cuda'), {
+    cuda: ['prebuilds/linux-x64/qvac__fabric-linux-x64-cuda/libqvac-ggml-cuda.so']
+  })
+})
+
+test('a host that ships no backend library declares no backend', async (t) => {
+  const f = await fixture(t)
+  fs.rmSync(path.join(f.workdir, 'prebuilds/darwin-arm64/qvac__fabric-darwin-arm64'), {
+    recursive: true
+  })
+  f.slicePlatformPackages(f)
+  const manifest = json(path.join(f.outDir, 'qvac-fabric-darwin-arm64/package.json'))
+  assert.deepEqual(manifest.qvac.backends, {})
+})
+
+test('a library of a backend the slicer does not know fails the release', async (t) => {
+  const f = await fixture(t)
+  fs.writeFileSync(
+    path.join(
+      f.workdir,
+      'prebuilds/android-arm64/qvac__fabric-android-arm64/libqvac-ggml-newgpu.so'
+    ),
+    'backend'
+  )
+  assert.throws(() => f.slicePlatformPackages(f), /libqvac-ggml-newgpu\.so belongs to no known/)
+})
+
 test('the platform entry loads the runtime and the CUDA carrier before returning its unchanged exports', async (t) => {
   const f = await fixture(t)
   f.slicePlatformPackages(f)

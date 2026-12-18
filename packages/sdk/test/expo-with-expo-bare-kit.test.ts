@@ -15,7 +15,7 @@ import withExpoBareKit, {
   findExpoBareKit
 } from '@/expo/plugins/withExpoBareKit'
 import { installFakePackageManager, withPath } from './fixtures/fake-package-manager'
-import { createSplitAddonProject } from './fixtures/split-addon-project'
+import { createSplitAddonProject, declareAndroidBackends } from './fixtures/split-addon-project'
 
 const posixOnly = { skip: process.platform === 'win32' }
 
@@ -81,19 +81,25 @@ function appConfig(projectRoot: string): ExpoConfig {
   return { name: 'app', slug: 'app', _internal: { projectRoot } }
 }
 
+/** Runs the Android dangerous mods and then the finalized ones, in the order a prebuild does. */
 async function runAndroidMods(config: ExportedConfig, projectRoot: string) {
-  const dangerous = config.mods!.android!.dangerous!
-  return (await dangerous({
-    ...config,
-    modResults: null,
-    modRequest: {
-      projectRoot,
-      platformProjectRoot: path.join(projectRoot, 'android'),
-      platform: 'android',
-      modName: 'dangerous',
-      introspect: false
-    }
-  } as never)) as ExpoConfig
+  let result = config as ExpoConfig
+  for (const modName of ['dangerous', 'finalized'] as const) {
+    const mod = config.mods!.android![modName]
+    if (mod === undefined) continue
+    result = (await mod({
+      ...result,
+      modResults: null,
+      modRequest: {
+        projectRoot,
+        platformProjectRoot: path.join(projectRoot, 'android'),
+        platform: 'android',
+        modName,
+        introspect: false
+      }
+    } as never)) as ExpoConfig
+  }
+  return result
 }
 
 test('qvacWorkerOptions: the phone hosts, the SDK import map and its deferred modules', (t) => {
@@ -288,6 +294,54 @@ for (const iosEngine of [undefined, 'v8'] as const) {
     }
   )
 }
+
+test(
+  'withExpoBareKit: applies the backend selection to the module expo-bare-kit links',
+  posixOnly,
+  async (t) => {
+    const project = createSplitAddonProject(path.join('node_modules', '@qvac', 'sdk'))
+    t.teardown(project.cleanup)
+    const pm = installFakePackageManager(project.projectRoot, 'pnpm')
+    const expoBareKitDir = useExpoBareKit(project.projectRoot, '0.4.1')
+    const prebuild = (backends?: Record<string, string[]>) =>
+      withPath(pm.binDir, () =>
+        runAndroidMods(
+          withExpoBareKit(appConfig(project.projectRoot), {
+            projectRoot: project.projectRoot,
+            expoBareKitDir,
+            installMissingPrebuilds: true,
+            ...(backends !== undefined && { backends })
+          }),
+          project.projectRoot
+        )
+      )
+    await prebuild()
+    const libraries = declareAndroidBackends(project.projectRoot, ['cpu', 'vulkan'])
+    // The fake expo-bare-kit links nothing, so the test writes what its link would.
+    const abiDir = path.join(
+      project.projectRoot,
+      'android',
+      'bare-kit-addons',
+      'src',
+      'main',
+      'addons',
+      'arm64-v8a'
+    )
+    fs.mkdirSync(abiDir, { recursive: true })
+    for (const library of Object.values(libraries)) fs.writeFileSync(path.join(abiDir, library), '')
+
+    await t.exception(
+      prebuild({ 'android-arm64': ['metal'] }),
+      /no linked package declares metal/,
+      'a backend no package declares fails the prebuild'
+    )
+    t.ok(fs.existsSync(path.join(abiDir, libraries['vulkan']!)), 'and removes nothing')
+
+    await prebuild({ 'android-arm64': ['cpu'] })
+    t.ok(fs.existsSync(path.join(abiDir, libraries['cpu']!)), 'the selected backend stays')
+    t.absent(fs.existsSync(path.join(abiDir, libraries['vulkan']!)), 'the other is left out')
+  }
+)
 
 test('withExpoBareKit: asks for a clean prebuild over the SDK Bare Kit module', async (t) => {
   const project = createSplitAddonProject(path.join('node_modules', '@qvac', 'sdk'))

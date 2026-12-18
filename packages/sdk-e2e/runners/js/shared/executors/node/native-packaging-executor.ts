@@ -3,7 +3,12 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { heartbeat } from '@qvac/sdk'
-import { checkNativeArtifact, checkWorkerAddons, findBuiltinPlugins } from '@qvac/sdk/commands'
+import {
+  checkNativeArtifact,
+  checkWorkerAddons,
+  findBuiltinPlugins,
+  selectBackends
+} from '@qvac/sdk/commands'
 import {
   BaseExecutor,
   ValidationHelpers,
@@ -11,6 +16,7 @@ import {
   type TestResult
 } from '@qvac/test-suite'
 import {
+  nativePackagingBackendRejected,
   nativePackagingCapabilityLookup,
   nativePackagingSecondWorker,
   nativePackagingTests
@@ -93,7 +99,8 @@ export class NativePackagingExecutor extends BaseExecutor<typeof nativePackaging
 
   protected handlers = {
     [nativePackagingSecondWorker.testId]: this.secondWorker.bind(this),
-    [nativePackagingCapabilityLookup.testId]: this.capabilityLookup.bind(this)
+    [nativePackagingCapabilityLookup.testId]: this.capabilityLookup.bind(this),
+    [nativePackagingBackendRejected.testId]: this.backendRejected.bind(this)
   }
 
   private async secondWorker(_params: unknown, expectation: Expectation): Promise<TestResult> {
@@ -141,5 +148,25 @@ export class NativePackagingExecutor extends BaseExecutor<typeof nativePackaging
   ): Promise<TestResult> {
     const specifiers = findBuiltinPlugins(params.capabilityIds).map((plugin) => plugin.specifier)
     return ValidationHelpers.validate(specifiers.join('\n'), expectation)
+  }
+
+  private async backendRejected(
+    params: { backends: string[] },
+    expectation: Expectation
+  ): Promise<TestResult> {
+    try {
+      await selectBackends({
+        projectRoot: process.cwd(),
+        bundles: [{ name: SDK_WORKER.name, bundlePath: bundleIn(SDK_WORKER.dir) }],
+        roots: [SDK_WORKER.dir],
+        selection: { [HOST]: params.backends }
+      })
+    } catch (error) {
+      return ValidationHelpers.validate(
+        error instanceof Error ? error.message : String(error),
+        expectation
+      )
+    }
+    return { passed: false, output: 'The selection was applied; it must be rejected' }
   }
 }

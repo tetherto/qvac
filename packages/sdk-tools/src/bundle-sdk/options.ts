@@ -1,6 +1,7 @@
 import type { BundleSdkOptions } from '@qvac/sdk/commands'
 
 export type IosEngine = NonNullable<BundleSdkOptions['iosEngine']>
+export type BackendSelection = NonNullable<BundleSdkOptions['backends']>
 export type OtherWorker = NonNullable<BundleSdkOptions['otherWorkers']>[number]
 
 /** The engines Bare Kit can run an iOS worker with. */
@@ -32,6 +33,32 @@ export function iosEngineFor(
     )
   }
   return iosEngine
+}
+
+/** The backends to keep per host from `--backends <host>=<backend>,...` values, or undefined without any. */
+export function backendSelectionFor(values: string[]): BackendSelection | undefined {
+  if (values.length === 0) return undefined
+  const selection: BackendSelection = {}
+  for (const value of values) {
+    const separator = value.indexOf('=')
+    const host = value.slice(0, separator).trim()
+    const backends = value
+      .slice(separator + 1)
+      .split(',')
+      .map((backend) => backend.trim())
+      .filter((backend) => backend !== '')
+    if (separator < 1 || host === '' || backends.length === 0) {
+      throw new BundleOptionsError(
+        '--backends',
+        `--backends takes <host>=<backend>[,<backend>...], such as android-arm64=cpu,vulkan; got "${value}".`
+      )
+    }
+    if (host in selection) {
+      throw new BundleOptionsError('--backends', `--backends names ${host} more than once.`)
+    }
+    selection[host] = backends
+  }
+  return selection
 }
 
 function namedPath(option: string, example: string, value: string): [string, string] {

@@ -2,7 +2,12 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { Command, CommanderError } from 'commander'
 import { registerBundleCommand } from '@/bundle-sdk/command'
-import { BundleOptionsError, iosEngineFor, otherWorkersFor } from '@/bundle-sdk/options'
+import {
+  BundleOptionsError,
+  backendSelectionFor,
+  iosEngineFor,
+  otherWorkersFor
+} from '@/bundle-sdk/options'
 
 function refuses(option: string, run: () => unknown) {
   assert.throws(
@@ -10,6 +15,29 @@ function refuses(option: string, run: () => unknown) {
     (error: unknown) => error instanceof BundleOptionsError && error.option === option
   )
 }
+
+describe('bundle sdk --backends', () => {
+  it('reads the backends to keep for each host', () => {
+    assert.deepEqual(backendSelectionFor(['android-arm64=cpu,vulkan', 'linux-x64= cpu ']), {
+      'android-arm64': ['cpu', 'vulkan'],
+      'linux-x64': ['cpu']
+    })
+  })
+
+  it('leaves every backend in place without the flag', () => {
+    assert.equal(backendSelectionFor([]), undefined)
+  })
+
+  it('refuses a value that names no host or no backend', () => {
+    for (const value of ['cpu,vulkan', '=cpu', 'android-arm64=', 'android-arm64=,']) {
+      refuses('--backends', () => backendSelectionFor([value]))
+    }
+  })
+
+  it('refuses a host named twice, whose selections would replace each other', () => {
+    refuses('--backends', () => backendSelectionFor(['android-arm64=cpu', 'android-arm64=vulkan']))
+  })
+})
 
 describe('bundle sdk --other-worker', () => {
   it('reads the name and the bundle path of each worker', () => {

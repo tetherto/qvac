@@ -134,6 +134,16 @@ CUDA and HIP retain their registration priority ahead of the remaining backends.
 `require('@qvac/fabric')` exposes the same two calls as `backendsDir()` and
 `loadBackends()`.
 
+Each platform package and backend package lists the backend libraries it ships
+in its `package.json` under `qvac.backends`: a backend name mapped to the files
+of that backend, relative to the package. A build tool reads the list to leave
+a backend out of an app, so the runtime's own libraries, which every backend
+needs, are not in it. A package for a host
+that links its backends into the runtime declares an empty object.
+`scripts/ci/slice-platform-packages.mjs` writes the list from the staged
+prebuilds and fails on a backend library it cannot name, so a new backend is
+added to `FABRIC_BACKENDS` there.
+
 The npm release workflow stages the backend packages alongside the platform
 packages and checks every compressed tarball against a 190 MB budget before
 publishing any of them. The meta package publishes after all staged packages.

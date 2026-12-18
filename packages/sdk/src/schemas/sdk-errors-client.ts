@@ -51,6 +51,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   BUNDLE_TARGET_NOT_INSTALLED: 50622,
   BUNDLE_TARGET_UNSUPPORTED: 50623,
   UNKNOWN_CAPABILITY: 50624,
+  BACKEND_SELECTION_REJECTED: 50625,
   NATIVE_DEPENDENCY_CONFLICT: 50626,
 
   // Profiler Errors (50,800-50,899)
@@ -262,6 +263,10 @@ const clientErrorDefinitions: ErrorCodesMap = {
     name: 'UNKNOWN_CAPABILITY',
     message: (unknown: string, known: string) =>
       `No built-in plugin provides ${unknown}. Built-in capability IDs: ${known}`
+  },
+  [SDK_CLIENT_ERROR_CODES.BACKEND_SELECTION_REJECTED]: {
+    name: 'BACKEND_SELECTION_REJECTED',
+    message: (reasons: string) => `The backend selection cannot be applied:\n${reasons}`
   },
   [SDK_CLIENT_ERROR_CODES.NATIVE_DEPENDENCY_CONFLICT]: {
     name: 'NATIVE_DEPENDENCY_CONFLICT',

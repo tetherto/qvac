@@ -41,6 +41,11 @@ export interface LinkedPackage {
   hosts: string[]
   /** The workers whose bundles link the addon. */
   workers: string[]
+  /**
+   * `qvac.backends` of the package: each backend's files, relative to the
+   * package. Undefined when the package declares none.
+   */
+  backends?: Record<string, string[]>
 }
 
 const ANDROID_ABIS: Record<string, string> = {
@@ -59,6 +64,12 @@ export function addonName(packageName: string) {
 
 export function describePackage(pkg: LinkedPackage) {
   return `${formatAddonId(pkg)} (${pkg.workers.join(', ')})`
+}
+
+/** The host a declared backend file belongs to: `prebuilds/<host>/...`. */
+export function hostOfDeclaredFile(file: string): string | null {
+  const [root, host] = file.split('/')
+  return root === 'prebuilds' && host !== undefined ? host : null
 }
 
 /**
@@ -94,9 +105,20 @@ export function isAddonLibrary(file: string, pkg: LinkedPackage, host: string) {
   return `/${file}`.endsWith(`/${pkg.name}/prebuilds/${host}/${name}.bare`)
 }
 
+function readDeclaredBackends(manifest: unknown): Record<string, string[]> | undefined {
+  const declared = (manifest as { qvac?: { backends?: unknown } } | null)?.qvac?.backends
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) return undefined
+  const backends: Record<string, string[]> = {}
+  for (const [backend, files] of Object.entries(declared)) {
+    if (!Array.isArray(files)) continue
+    backends[backend] = files.filter((file): file is string => typeof file === 'string')
+  }
+  return backends
+}
+
 /**
  * The native addon packages the workers' bundles link for `hosts`, one entry
- * per installed copy.
+ * per installed copy, with the backends each declares.
  */
 export async function collectLinkedPackages(
   projectRoot: string,
@@ -124,6 +146,10 @@ export async function collectLinkedPackages(
       if (pkg === undefined) {
         pkg = { name: addon.name, packageRoot: addon.packageRoot, hosts: [], workers: [] }
         if (addon.version !== undefined) pkg.version = addon.version
+        const backends = readDeclaredBackends(
+          JSON.parse(await fsp.readFile(addon.packageJsonPath, 'utf8'))
+        )
+        if (backends !== undefined) pkg.backends = backends
         byRoot.set(addon.packageRoot, pkg)
       }
       pkg.hosts = [...new Set([...pkg.hosts, ...linkedHosts])].sort()

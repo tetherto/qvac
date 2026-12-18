@@ -5,6 +5,11 @@ import * as path from 'path'
 import { bundleSdk, type BundleSdkOptions } from '@/commands'
 import { bundleSdkWithBareStow } from '@/commands/bundle/index'
 import { IOS_ENGINES, NATIVE_MODULES, type IosEngine } from '@/commands/bundle/link'
+import {
+  selectBackends,
+  type BackendSelection,
+  type SelectBackendsResult
+} from '@/commands/native/backends'
 import type { WorkerBundle } from '@/commands/native/packages'
 import { discardStaged, replaceAll, scratchFolderFor } from '@/commands/bundle/scratch'
 import {
@@ -47,6 +52,14 @@ type MobileBundleOptions = {
    * list this replaces.
    */
   plugins?: string[]
+  /**
+   * The backends to keep per phone host, such as
+   * `{ "android-arm64": ["cpu", "vulkan"] }`, from those the linked addon
+   * packages declare in `qvac.backends`. A host it does not name keeps every
+   * backend. Prebuild fails with `BackendSelectionRejectedError` when the
+   * selection of a host of the platform being built cannot be applied.
+   */
+  backends?: BackendSelection
   /**
    * The bundles of the app's other Bare workers, with paths relative to the
    * project. Prebuild fails with `NativeDependencyConflictError` when one of
@@ -96,6 +109,12 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
   }
 
   const deferredModules = mobileDeferredModules(sdkPackage.name)
+  // The SDK removes backend files from the modules it links itself;
+  // expo-bare-kit links after this mod, so `selectLinkedBackends` runs then.
+  const backends =
+    linker.name === 'sdk'
+      ? backendsForPlatform(options.backends, config.modRequest.platform)
+      : undefined
   // The bundle is one shared artifact both platforms import, so it is built
   // for every mobile host: a dual-platform `expo prebuild` runs this mod twice
   // and the second run would otherwise overwrite the first platform's bundle
@@ -112,7 +131,8 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     link: linker.name === 'sdk' ? platformHosts : false,
     iosEngine: iosEngineOf(options),
     ...(options.plugins !== undefined && { plugins: options.plugins }),
-    ...(options.otherWorkers !== undefined && { otherWorkers: options.otherWorkers })
+    ...(options.otherWorkers !== undefined && { otherWorkers: options.otherWorkers }),
+    ...(backends !== undefined && { backends })
   }
   const result =
     linker.name === 'sdk'
@@ -122,6 +142,8 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     const names = result.installedPrebuilds.map((pkg) => `${pkg.name}@${pkg.version}`).join(', ')
     console.log(`📦 QVAC: Installed addon platform packages: ${names}`)
   }
+  builtWorkers.set(projectRoot, { name: sdkPackage.name, bundlePath: result.bundlePath })
+  if (result.backends !== null) logBackends(result.backends)
 
   const workerMobileDir = path.join(sdkPackage.dir, 'dist', 'worker-mobile')
   if (linker.name === 'expo-bare-kit') {
@@ -146,6 +168,65 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     }
   })
   console.log('🫡 QVAC: Mobile bundle generated, verified and linked')
+  return config
+}
+
+/** The QVAC worker bundle `buildMobileBundle` last wrote for a project, for the mods that run after it. */
+const builtWorkers = new Map<string, WorkerBundle>()
+
+/**
+ * The part of `selection` a prebuild of `platform` applies: the hosts of the
+ * other phone platform are linked by that platform's prebuild. A host that is
+ * no phone host stays, so that it is rejected.
+ */
+function backendsForPlatform(
+  selection: BackendSelection | undefined,
+  platform: string
+): BackendSelection | undefined {
+  if (selection === undefined) return undefined
+  const built = mobileHostsForPlatform(platform)
+  const entries = Object.entries(selection).filter(
+    ([host]) => built.includes(host) || !MOBILE_HOSTS.includes(host)
+  )
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined
+}
+
+function logBackends({ backends }: SelectBackendsResult) {
+  for (const [host, { kept, removed }] of Object.entries(backends)) {
+    console.log(
+      `🧩 QVAC: Backends for ${host}: kept ${kept.join(', ')}; left out ${removed.join(', ') || '(none)'}`
+    )
+  }
+}
+
+/**
+ * Leaves the backends `options.backends` does not name out of `moduleDir`,
+ * the native module another linker wrote for the platform being built from
+ * the QVAC worker and `options.otherWorkers`.
+ */
+async function selectLinkedBackends<T extends configPlugins.ExportedConfigWithProps<unknown>>(
+  config: T,
+  options: MobileBundleOptions,
+  moduleDir: string
+) {
+  const projectRoot = getProjectRootFromMod(config)
+  const selection = backendsForPlatform(options.backends, config.modRequest.platform)
+  if (selection === undefined) return config
+  const worker = builtWorkers.get(projectRoot)
+  if (worker === undefined || !fs.existsSync(moduleDir)) {
+    throw new Error(
+      `QVAC: cannot apply the backend selection: ${path.relative(projectRoot, moduleDir)} ` +
+        'was not linked in this prebuild.'
+    )
+  }
+  logBackends(
+    await selectBackends({
+      projectRoot,
+      bundles: [worker, ...(options.otherWorkers ?? [])],
+      roots: [moduleDir],
+      selection
+    })
+  )
   return config
 }
 
@@ -224,7 +305,8 @@ export {
   MOBILE_HOSTS_BY_PLATFORM,
   buildMobileBundle,
   iosEngineOf,
-  mobileHostsForPlatform
+  mobileHostsForPlatform,
+  selectLinkedBackends
 }
 export type { MobileBundleOptions, MobileLinker, MobilePlatform }
 
