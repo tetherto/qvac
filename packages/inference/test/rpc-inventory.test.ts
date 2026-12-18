@@ -17,6 +17,9 @@ function captureWarnings() {
     if (level === 'warn') warnings.push(message)
   }
   registerLoggingStream(LOG_ID, collect)
+  // Registering replays, synchronously, any engine logs buffered while nothing
+  // subscribed, including warnings earlier test files logged in this process.
+  warnings.length = 0
   return {
     warnings,
     [Symbol.dispose]() {
