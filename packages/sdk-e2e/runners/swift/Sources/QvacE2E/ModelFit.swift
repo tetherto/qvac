@@ -17,6 +17,14 @@ private var hostOs: String {
     #endif
 }
 
+/// Whether the fitter may answer `unknown` for a case on this host: the host OS is in its
+/// `unsizedOn`, or the OS major version is below its `unsizedBelow` entry for the host OS.
+private func unsizedHere(_ params: Value) -> Bool {
+    if params["unsizedOn"].list.map(jsString).contains(hostOs) { return true }
+    guard let floor = params["unsizedBelow"][hostOs].number else { return false }
+    return Double(ProcessInfo.processInfo.operatingSystemVersion.majorVersion) < floor
+}
+
 extension Runner {
     /// An `assessCase` of catalog/model-fit-tests.ts: assesses the load the resource table runs for
     /// `dep`, without running it, and checks the result as `assess` in
@@ -37,7 +45,7 @@ extension Runner {
         // host places llama loads on the CPU by default.
         let device = args.config?["device"].string?.lowercased()
         let cpu = llamaModelTypes.contains(args.type) && device == "cpu"
-        let unsized = params["unsizedOn"].list.map(jsString).contains(hostOs)
+        let unsized = unsizedHere(params)
         let status = jsString(model["status"])
         let verdictMatches: Bool
         if !params["measured"].isTrue || cpu {
