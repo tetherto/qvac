@@ -850,6 +850,33 @@
     "type": "parakeet-transcription",
     "config": {}
   },
+  "conversation": {
+    "on": [
+      "desktop-macos",
+      "desktop-linux",
+      "desktop-windows"
+    ],
+    "constant": {
+      "$const": "QWEN3_1_7B_INST_Q4"
+    },
+    "type": "ggml-conversation",
+    "config": {
+      "asrModelSrc": {
+        "$const": "PARAKEET_TRANSCRIBEPSY_250M_Q8_0"
+      },
+      "ttsModelSrc": {
+        "$const": "TTS_MULTILINGUAL_SUPERTONIC3_Q4_0"
+      },
+      "speechVadModelSrc": {
+        "$const": "VAD_SILERO_5_1_2"
+      }
+    },
+    "configOn": {
+      "desktop-windows": {
+        "useGpu": true
+      }
+    }
+  },
   "bci": {
     "skipPreDownloadOn": [
       "mobile"
