@@ -24,6 +24,39 @@ const INFLIGHT_DRAIN_POLL_MS = 10
 const RESUME_WAIT_MAX_MS = 5 * 60 * 1000
 const RESUME_WAIT_POLL_MS = 200
 
+// Hypercore reports a block it could not store as a 'verification-error' whose
+// cause is the storage error, and leaves the block request waiting until it
+// times out. Without this check a full disk looks like a dropped connection.
+const STORAGE_FULL_CODES = ['ENOSPC', 'EDQUOT']
+// The rocksdb status text, for a storage error whose code is not the errno;
+// macOS spells it "Disc quota" and Windows reports "not enough space on the disk".
+const STORAGE_FULL_MESSAGE =
+  /No space left on device|Dis[ck] quota exceeded|not enough space on the disk/i
+
+function findStorageFullError(err, depth = 0) {
+  if (!err || depth > 8) return null
+  if (STORAGE_FULL_CODES.includes(err.code)) return err
+  if (typeof err.message === 'string' && STORAGE_FULL_MESSAGE.test(err.message)) return err
+  if (Array.isArray(err.errors)) {
+    for (const inner of err.errors) {
+      const found = findStorageFullError(inner, depth + 1)
+      if (found) return found
+    }
+  }
+  return findStorageFullError(err.cause, depth + 1)
+}
+
+function storageFullError(err) {
+  if (err && err.code === ERR_CODES.STORAGE_FULL) return err
+  const full = findStorageFullError(err)
+  if (!full) return null
+  return new QvacErrorRegistryClient({
+    code: ERR_CODES.STORAGE_FULL,
+    adds: full.message,
+    cause: err
+  })
+}
+
 // setTimeout stores its delay as a signed 32-bit integer; a longer delay, or
 // Infinity, fires after 1 ms instead. Hypercore's block requests use setTimeout,
 // so an unclamped `timeout: Infinity` read times out at once.
@@ -426,7 +459,7 @@ class QVACRegistryClient extends ReadyResource {
       throw new Error(`Invalid options: ${typeof options}`)
     }
 
-    let core, blobs, blockStart, blockEnd, rangeDownload
+    let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
     try {
       this.logger.info('Downloading model', { path, source })
@@ -467,6 +500,7 @@ class QVACRegistryClient extends ReadyResource {
 
       const totalSize = model.blobBinding.byteLength
 
+      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: model.blobBinding.blockOffset,
         length: model.blobBinding.blockLength
@@ -482,7 +516,14 @@ class QVACRegistryClient extends ReadyResource {
           await withRetry(
             () =>
               this._widenOnTimeout(core, model.blobBinding, options, lift, () =>
-                this._streamBlobToFile(blobs, core, model.blobBinding, options.outputFile, options)
+                this._streamBlobToFile(
+                  blobs,
+                  core,
+                  model.blobBinding,
+                  options.outputFile,
+                  options,
+                  storage
+                )
               ),
             {
               maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
@@ -491,10 +532,11 @@ class QVACRegistryClient extends ReadyResource {
               // so the retry doesn't immediately time out again against a dead
               // swarm (e.g. after the app backgrounded). The core's cached blocks
               // are not cleared until success, so the retry re-streams cheaply.
-              beforeRetry: () => this._reconnectCore(core, options.signal, lift),
+              beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal, lift),
               logger: this.logger
             }
           )
+          storage.stop()
         } finally {
           if (lift.stopCounting) lift.stopCounting()
           if (lift.release) lift.release()
@@ -507,6 +549,7 @@ class QVACRegistryClient extends ReadyResource {
         const stream = blobs.createReadStream(model.blobBinding, { wait: true, timeout })
         artifact = { stream, totalSize }
 
+        this._failStreamOnStorageFull(stream, storage)
         this._widenWhenStreamStalls(stream, core, model.blobBinding, timeout)
 
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
@@ -518,8 +561,12 @@ class QVACRegistryClient extends ReadyResource {
         model,
         artifact
       }
-    } catch (error) {
+    } catch (err) {
+      // Opening or updating the core on a full disk fails outside the watched blocks.
+      const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading model', error)
+      if (storage) storage.stop()
+      await this._removePartialOnStorageFull(error, options, storage)
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
         clearBlocks: this._shouldClearBlocksAfterError(options)
@@ -547,7 +594,7 @@ class QVACRegistryClient extends ReadyResource {
       throw new Error(`Invalid options: ${typeof options}`)
     }
 
-    let core, blobs, blockStart, blockEnd, rangeDownload
+    let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
     try {
       this.logger.info('Downloading blob directly', {
@@ -589,6 +636,7 @@ class QVACRegistryClient extends ReadyResource {
       blockStart = pointer.blockOffset
       blockEnd = blockStart + pointer.blockLength
 
+      storage = this._watchStorageFull(core)
       rangeDownload = core.download({
         start: pointer.blockOffset,
         length: pointer.blockLength
@@ -601,17 +649,18 @@ class QVACRegistryClient extends ReadyResource {
           await withRetry(
             () =>
               this._widenOnTimeout(core, pointer, options, lift, () =>
-                this._streamBlobToFile(blobs, core, pointer, options.outputFile, options)
+                this._streamBlobToFile(blobs, core, pointer, options.outputFile, options, storage)
               ),
             {
               maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
               retryCodes: RETRIABLE_DOWNLOAD_CODES,
               // Wait for swarm resume + peer reconnect before retrying (see
               // downloadModel). Cached blocks are reused; the file is re-streamed.
-              beforeRetry: () => this._reconnectCore(core, options.signal, lift),
+              beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal, lift),
               logger: this.logger
             }
           )
+          storage.stop()
         } finally {
           if (lift.stopCounting) lift.stopCounting()
           if (lift.release) lift.release()
@@ -624,6 +673,7 @@ class QVACRegistryClient extends ReadyResource {
         const stream = blobs.createReadStream(pointer, { wait: true, timeout })
         artifact = { stream, totalSize }
 
+        this._failStreamOnStorageFull(stream, storage)
         this._widenWhenStreamStalls(stream, core, pointer, timeout)
 
         this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
@@ -632,8 +682,12 @@ class QVACRegistryClient extends ReadyResource {
       this.logger.info('Blob download complete (direct)')
 
       return { artifact }
-    } catch (error) {
+    } catch (err) {
+      // Opening or updating the core on a full disk fails outside the watched blocks.
+      const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading blob directly', error)
+      if (storage) storage.stop()
+      await this._removePartialOnStorageFull(error, options, storage)
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
         clearBlocks: this._shouldClearBlocksAfterError(options)
@@ -641,6 +695,94 @@ class QVACRegistryClient extends ReadyResource {
 
       throw error
     }
+  }
+
+  // Watches the whole download, not one attempt: a block that fails to store
+  // between attempts would otherwise go unseen and the next attempt time out.
+  _watchStorageFull(core) {
+    const watch = {
+      error: null,
+      onFull: null,
+      openedOutput: false,
+      stop() {
+        core.off('verification-error', onVerificationError)
+      }
+    }
+    function onVerificationError(err) {
+      if (watch.error) return
+      watch.error = storageFullError(err)
+      if (watch.error && watch.onFull) watch.onFull(watch.error)
+    }
+    core.on('verification-error', onVerificationError)
+    return watch
+  }
+
+  // A full disk found before or during the reconnect ends it: the reconnect's
+  // waits poll `aborted`, so they stop too instead of running out their cap.
+  // A cancel still reports as a cancel.
+  _reconnectBeforeRetry(core, storage, signal, lift = null) {
+    function cancelled() {
+      return Boolean(signal && signal.aborted)
+    }
+    if (storage.error && !cancelled()) return Promise.reject(storage.error)
+    const listeners = new Set()
+    const reconnectSignal = {
+      get aborted() {
+        return Boolean(storage.error) || cancelled()
+      },
+      addEventListener(event, listener) {
+        if (event === 'abort') listeners.add(listener)
+      },
+      removeEventListener(event, listener) {
+        listeners.delete(listener)
+      }
+    }
+    function abort() {
+      const pending = [...listeners]
+      listeners.clear()
+      for (const listener of pending) listener()
+    }
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', abort, { once: true })
+    }
+    return new Promise((resolve, reject) => {
+      storage.onFull = (error) => {
+        if (!cancelled()) reject(error)
+        abort()
+      }
+      this._reconnectCore(core, reconnectSignal, lift).then(resolve, (err) =>
+        reject((!cancelled() && storage.error) || err)
+      )
+    }).finally(() => {
+      storage.onFull = null
+      if (signal) removeAbortListener(signal, abort)
+    })
+  }
+
+  // Each attempt rewrites the file from the start, so the partial only holds space.
+  // A file no attempt opened is the caller's and stays.
+  async _removePartialOnStorageFull(error, options, storage) {
+    if (!storage || !storage.openedOutput) return
+    if (!options.outputFile || !error || error.code !== ERR_CODES.STORAGE_FULL) return
+    await fs.promises.unlink(options.outputFile).catch(() => {})
+  }
+
+  // An 'error' emitted with no listener throws, and a caller may not have read
+  // the stream yet, so the failure waits for the caller's first 'error' listener.
+  _failStreamOnStorageFull(stream, storage) {
+    function onListener(event) {
+      if (event !== 'error') return
+      stream.off('newListener', onListener)
+      // 'newListener' fires before the listener is added.
+      queueMicrotask(() => stream.destroy(storage.error))
+    }
+    function fail(error) {
+      if (stream.listenerCount('error') > 0) stream.destroy(error)
+      else stream.on('newListener', onListener)
+    }
+    stream.once('close', () => storage.stop())
+    if (storage.error) fail(storage.error)
+    else storage.onFull = fail
   }
 
   // Stream version of _widenOnTimeout, lifting the cap until the stream closes.
@@ -843,7 +985,7 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
-  async _streamBlobToFile(blobs, core, blobPointer, filePath, options) {
+  async _streamBlobToFile(blobs, core, blobPointer, filePath, options, storage) {
     const { cachedBlocks, totalBlocks, totalBytes } = await this._checkBlobProgress(
       core,
       blobPointer
@@ -886,7 +1028,12 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
-    await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
+    try {
+      await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
+    } catch (err) {
+      throw storageFullError(err) || err
+    }
+    if (storage.error && !options.signal?.aborted) throw storage.error
 
     core.on('download', progressHandler)
 
@@ -901,15 +1048,23 @@ class QVACRegistryClient extends ReadyResource {
     })
 
     const writeStream = fs.createWriteStream(filePath)
+    storage.openedOutput = true
     const writerClosed = new Promise((resolve) => writeStream.once('close', resolve))
     let onAbort = null
 
+    let failed = false
+    let failure = null
     try {
       await new Promise((resolve, reject) => {
+        storage.onFull = reject
+        function onError(err) {
+          reject(storage.error || storageFullError(err) || err)
+        }
+
         stream.pipe(writeStream)
         writeStream.on('finish', resolve)
-        writeStream.on('error', reject)
-        stream.on('error', reject)
+        writeStream.on('error', onError)
+        stream.on('error', onError)
 
         if (options.signal) {
           if (options.signal.aborted) {
@@ -926,6 +1081,9 @@ class QVACRegistryClient extends ReadyResource {
           options.signal.addEventListener('abort', onAbort, { once: true })
         }
       })
+    } catch (err) {
+      failed = true
+      failure = err
     } finally {
       if (onAbort) removeAbortListener(options.signal, onAbort)
       // Callers may release a file lock as soon as this settles.
@@ -934,7 +1092,12 @@ class QVACRegistryClient extends ReadyResource {
       await writerClosed
       rangeDownload.destroy()
       core.off('download', progressHandler)
+      storage.onFull = null
     }
+    if (!failed) return
+    // A block that failed to store while the writer closed still means a full disk,
+    // not a timeout worth retrying.
+    throw (!options.signal?.aborted && storage.error) || failure
   }
 
   async suspend(opts = {}) {

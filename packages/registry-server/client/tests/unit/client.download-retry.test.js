@@ -1337,7 +1337,8 @@ test('a stalled stream lifts the cap until it closes', async (t) => {
   await client.downloadModel('models/tiny.gguf', 's3', { timeout: 50 })
   await waitFor(() => client.hyperswarm.maxPeers === 7, 2000)
   t.is(client.hyperswarm.maxPeers, 7)
-  t.is(client._core.listeners.size, 0, 'the block counter is removed')
+  const counters = [...client._core.listeners.values()].filter((event) => event === 'download')
+  t.is(counters.length, 0, 'the block counter is removed')
 
   await client._stream.emit('close')
   t.is(client.hyperswarm.maxPeers, 4)
