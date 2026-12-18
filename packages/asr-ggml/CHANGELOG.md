@@ -58,12 +58,13 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   yielding now fails with `Job cancelled`. Before, an append made during the
   cancel could fail a Whisper response with "No active streaming session", or
   end a Parakeet response as a success with zero stats.
-- `cancel()`, `unload()` and `destroy()` on a live Parakeet session now return
-  natively, and the model runs and streams again. Before, they waited for a
-  terminal event the native session never queues, so they never returned and
-  the instance stayed busy.
-  Overlapping cancels of a Parakeet run now share one cancel, and a run
-  started after a cancelled session no longer waits on its audio source.
+- In the native build, `cancel()`, `unload()` and `destroy()` on a live
+  Parakeet session now return. Before, they waited for a terminal event the
+  session never queues, so they never returned. After a cancel the model runs
+  and streams again, and a run started after a cancelled session no longer
+  waits on its audio source.
+- Overlapping cancels of a Parakeet run now share one cancel, so both
+  return.
 
 ## [0.19.0] - 2026-12-17
 
