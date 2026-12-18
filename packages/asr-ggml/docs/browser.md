@@ -127,7 +127,9 @@ Supported, with the same behaviour as native:
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
 - `assessFit()` for `engine: 'whisper'` returns `unknown` with reason
   `backend-memory-unavailable`. WebGPU does not expose current device memory,
-  so the browser cannot produce a native-style verdict.
+  so the browser cannot produce a native-style verdict. It checks the engine
+  and the model path only: the numeric and boolean request fields that native
+  validates are not checked yet.
 
 | Outside the current binding scope        | Behaviour                                   |
 | ---------------------------------------- | ------------------------------------------- |
