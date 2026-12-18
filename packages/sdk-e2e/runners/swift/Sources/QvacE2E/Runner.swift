@@ -175,5 +175,6 @@ public final class Runner: @unchecked Sendable {
     private static let bodies: [String: (Runner) -> (Value) async throws -> StepResult] = [
         "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers,
         "shared-runtime-replaced": Runner.sharedRuntimeReplaced,
+        "model-fit-diffusion-flux2-coreml": Runner.assessFit,
     ]
 }

@@ -685,6 +685,28 @@ export const RESOURCE_TABLE: ResourceTable = {
     }
   },
 
+  // FLUX.2 [klein] with its denoiser and text encoder on Core ML, for
+  // `model-fit-diffusion-flux2-coreml`. The fitter sizes the sidecars from the
+  // registry's file lists, so nothing downloads it; Core ML sources load only on
+  // macOS and iOS.
+  'diffusion-flux2-coreml': {
+    on: ['desktop-macos', 'mobile-ios'],
+    skipPreDownloadOn: ['desktop', 'mobile'],
+    constant: { $const: 'FLUX_2_KLEIN_4B_Q4_0' },
+    type: 'sdcpp-generation',
+    config: {
+      device: 'gpu',
+      threads: 4,
+      prediction: 'flux2_flow',
+      llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
+      vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
+      coremlDiffusionModelSrc:
+        'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512',
+      coremlTextEncoderModelSrc:
+        'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512'
+    }
+  },
+
   // MOSS-Image pulls about 16 GB, so it runs on the Linux JS leg only.
   'diffusion-moss': {
     on: ['desktop-linux'],
