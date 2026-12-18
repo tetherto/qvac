@@ -825,17 +825,34 @@ holds the speaker encoder, code predictor and waveform decoder) is required as
 `outputSampleRate` and the LavaSR stages are not offered.
 
 ```ts
+import {
+  loadModel,
+  TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
+  TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0,
+} from "@qvac/sdk";
+
 const modelId = await loadModel({
-  modelSrc: "/models/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
+  modelSrc: TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
   modelType: "tts",
   modelConfig: {
     ttsEngine: "qwen3-tts",
-    qwen3TtsCodecModelSrc: "/models/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+    qwen3TtsCodecModelSrc: TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0,
     referenceAudioSrc: "/voices/me.wav",
     language: "en",
   },
 });
 ```
+
+The catalog has these checkpoints. Pair a talker with a projector of the same
+checkpoint; either projector of the 1.7B Base checkpoint fits any of its
+talkers. Local paths and other `modelSrc` forms work as well.
+
+| Checkpoint | Talker (`modelSrc`) | Projector (`qwen3TtsCodecModelSrc`) |
+| --- | --- | --- |
+| 1.7B Base | `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_BF16` | `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16` |
+| 0.6B Base | `TTS_QWEN3_TTS_12HZ_0_6B_BASE_TALKER_BF16` | `TTS_QWEN3_TTS_12HZ_0_6B_BASE_MMPROJ_BF16` |
+| 1.7B CustomVoice | `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16` | `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16` |
+| 1.7B VoiceDesign | `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_TALKER_BF16` | `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_MMPROJ_BF16` |
 
 `language` takes `auto` (the default) or one of `zh`, `en`, `de`, `it`, `pt`,
 `es`, `ja`, `ko`, `fr` and `ru`, or the English name of the language in lower
@@ -1401,7 +1418,7 @@ This example answers a spoken question using MOSS-Speech. It reads the question 
 
 ### Qwen3-TTS
 
-This example streams speech from text using Qwen3-TTS. It loads a talker and its projector from local paths, clones the voice of a reference recording when you pass one (Base checkpoints) or speaks with the first preset speaker (CustomVoice checkpoints), saves the 24 kHz speech to `qwen3-tts-output.wav`, and plays it. Arguments: `<talker-gguf> <projector-gguf> [reference-audio] [reference-transcript]`. Helper (JS/TS): [`utils`](#utils), in the same folder as the script.
+This example streams speech from text using Qwen3-TTS. With a reference recording it clones that voice on the 1.7B Base checkpoint (`TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M` with `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0`); without one it loads the 1.7B CustomVoice checkpoint and speaks with its first preset speaker. It saves the 24 kHz speech to `qwen3-tts-output.wav` and plays it. Arguments: `[reference-audio] [reference-transcript]`. Helper (JS/TS): [`utils`](#utils), in the same folder as the script.
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

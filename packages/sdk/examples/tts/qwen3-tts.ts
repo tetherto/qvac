@@ -3,7 +3,11 @@ import {
   textToSpeech,
   unloadModel,
   type ModelProgressUpdate,
-  type TtsQwen3TtsLoadConfig
+  type TtsQwen3TtsLoadConfig,
+  TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
+  TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0,
+  TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16,
+  TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16
 } from '@qvac/sdk'
 import { createWav, playAudio, int16ArrayToBuffer, createWavHeader } from './utils.js'
 
@@ -18,16 +22,18 @@ import { createWav, playAudio, int16ArrayToBuffer, createWavHeader } from './uti
 //     `instruct` delivery style on 1.7B.
 //   - VoiceDesign (1.7B): `instruct` describes the voice to create.
 //
-// Usage: node qwen3-tts.ts <talker.gguf> <mmproj.gguf> [reference.wav] [reference transcript]
-// Without a reference recording the script loads a CustomVoice checkpoint's
-// first preset speaker; with one it clones that voice on a Base checkpoint.
-const [talker, projector, referenceAudioSrc, referenceText] = process.argv.slice(2)
-if (!talker || !projector) {
-  console.error(
-    'Usage: qwen3-tts <talker.gguf> <mmproj.gguf> [reference.wav] [reference transcript]'
-  )
-  process.exit(1)
-}
+// Usage: node qwen3-tts.ts [reference.wav] [reference transcript]
+// With a reference recording the script clones that voice on the 1.7B Base
+// checkpoint (Q4_K_M talker, Q8_0 projector). Without one it loads the 1.7B
+// CustomVoice checkpoint (BF16, about 4.1 GB) and speaks with its first preset
+// speaker.
+const [referenceAudioSrc, referenceText] = process.argv.slice(2)
+const [talker, projector] = referenceAudioSrc
+  ? [TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M, TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0]
+  : [
+      TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16,
+      TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16
+    ]
 
 // Only a fallback: the engine reports the rate it actually produced.
 const QWEN3_TTS_SAMPLE_RATE = 24000
@@ -48,7 +54,7 @@ try {
     modelConfig,
     onProgress: (p: ModelProgressUpdate) => {
       const mb = (n: number) => (n / 1e6).toFixed(1)
-      const line = `▸ Loading ${p.percentage.toFixed(0)}% (${mb(p.downloaded)}/${mb(p.total)} MB)`
+      const line = `▸ Downloading ${p.percentage.toFixed(0)}% (${mb(p.downloaded)}/${mb(p.total)} MB)`
       process.stderr.write(process.stderr.isTTY ? `\r${line}` : `${line}\n`)
       if (p.percentage >= 100) process.stderr.write('\n')
     }
