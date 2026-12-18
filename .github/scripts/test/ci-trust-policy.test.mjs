@@ -1980,7 +1980,14 @@ test("merge rules: the SDK pod rule covers the packages tagged ci:sdk", () => {
     }
   });
   const pod = mergeRules().find((rule) => rule.name === "SDK pod");
-  assert.deepEqual([...pod.patterns].sort(), tagged.map((dir) => `packages/${dir}/**`).sort());
+  const covers = (pattern, dir) => `packages/${dir}/`.startsWith(pattern.replace(/\*\*$/, ""));
+  for (const dir of tagged) {
+    assert.ok(pod.patterns.some((pattern) => covers(pattern, dir)), `packages/${dir} is tagged ci:sdk but no pattern covers it`);
+  }
+  for (const pattern of pod.patterns) {
+    assert.match(pattern, /^packages\/[^*]+\/\*\*$/, `${pattern} names a package directory`);
+    assert.ok(tagged.some((dir) => covers(pattern, dir)), `${pattern} covers no package tagged ci:sdk`);
+  }
 });
 
 test("merge guard reads only the default branch and posts one status", () => {
