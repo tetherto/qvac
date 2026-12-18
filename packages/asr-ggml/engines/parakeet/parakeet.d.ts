@@ -103,14 +103,14 @@ interface StreamingTeardown {
 export interface ParakeetBinding {
     createInstance(owner: ParakeetInterface, configurationParams: ParakeetConfigurationParams, outputCallback: NativeOutputCallback, stateCallback: ParakeetStateCallback | null): object;
     loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-    activate(handle: object | null): void;
+    activate(handle: object | null): Promise<void> | void;
     getBackendInfo(handle: object): BackendInfo | null;
     runJob(handle: object | null, data: {
         type: "audio";
         input: Float32Array;
     } | Record<string, unknown>): boolean;
     cancel(handle: object | null): Promise<void>;
-    destroyInstance(handle: object): void;
+    destroyInstance(handle: object): Promise<void> | void;
     startStreaming(handle: object | null, config: StreamingConfig): void;
     appendStreamingAudio(handle: object | null, data: {
         type: "audio";
@@ -134,6 +134,7 @@ export declare class ParakeetInterface {
     private _onStreamEndComplete;
     private _endStreamingInFlight;
     private _bufferedAudio;
+    private _destroying;
     private _bufferedBytes;
     private _config;
     constructor(binding: ParakeetBinding, configurationParams: ParakeetConfigurationParams, outputCallback: ParakeetOutputCallback, stateCallback?: ParakeetStateCallback | null);
@@ -167,7 +168,12 @@ export declare class ParakeetInterface {
     unloadWeights(): Promise<never>;
     load(configurationParams: ParakeetConfigurationParams): Promise<void>;
     unload(): Promise<void>;
+    /**
+     * Overlapping calls share one destroy: the binding's may finish
+     * asynchronously, and the handle must reach it once.
+     */
     destroyInstance(): Promise<void>;
+    private _destroyInstance;
     runJob(data: Record<string, unknown>): Promise<boolean>;
     startStreaming(config?: StreamingConfig): Promise<number>;
     appendStreamingAudio(data: AudioInput): Promise<boolean>;

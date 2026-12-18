@@ -81,7 +81,7 @@ with the bundled scripts, from the QVAC model registry, or by hand. See
 | Linux | arm64, x64 | Vulkan, CUDA |
 | Android | arm64 | Vulkan, OpenCL (Adreno) |
 | Windows | x64 | Vulkan, CUDA |
-| Browser | wasm32 | WebGPU (Whisper only, see [Browser](docs/browser.md)) |
+| Browser | wasm32 | WebGPU (Whisper and Parakeet, see [Browser](docs/browser.md)) |
 
 Every engine runs on the CPU by default; set `contextParams.use_gpu`
 (Whisper), `parakeetConfig.useGPU` (Parakeet) or `mossTranscribeConfig.useGPU`
@@ -102,9 +102,9 @@ Android and iOS apps declare their platform packages directly. See
 
 In a browser, bundlers pick the WebAssembly build through the package's
 `browser` field. It runs Whisper, with voice activity detection and live
-streaming, in a Dedicated Worker on WebGPU, reads models from the origin private
-file system and needs its `prebuilds/web` assets served with the app. See
-[Browser](docs/browser.md).
+streaming, and Parakeet, with speaker attribution, in a Dedicated Worker on
+WebGPU. It reads models from the origin private file system and needs its
+`prebuilds/web` assets served with the app. See [Browser](docs/browser.md).
 
 ## Quickstart
 
