@@ -32,6 +32,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   waits in JavaScript while the engine transcribes, capped at
   `max_speech_duration_s` like the native backlog.
 
+### Changed
+
+- Whisper reads a run's audio in place instead of copying the whole recording
+  before transcribing, which lowers peak memory for long recordings.
+
 ### Fixed
 
 - A `reload()` that changes only the Whisper VAD model now makes the next run
@@ -40,11 +45,6 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A Whisper `runStreaming()` cancelled with `cancel()` while its audio source
   keeps yielding now fails with `Job cancelled`. Before, an append made during the cancel
   could fail the response with "No active streaming session" instead.
-
-### Changed
-
-- Whisper reads a run's audio in place instead of copying the whole recording
-  before transcribing, which lowers peak memory for long recordings.
 
 ## [0.19.0] - 2026-12-17
 
