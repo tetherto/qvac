@@ -148,8 +148,8 @@ Branch `chore/fabric-<ver>` from `origin/main`.
      `jq -r '[.dependencies[] | objects | select(.name == "qvac-fabric") | .["version>="]] | first' <manifest>`
      and `jq -r '.qvac["qvac-fabric"]' <package.json>`. The lockstep check never reads nested manifests,
      so this is their only check before CI.
-   - **Translation source.** `packages/fabric/cmake/translation-source.json` pins the fabric tag `@qvac/fabric` builds
-     its translation engines from, and the lockstep check requires its `version` to equal the floor
+   - **Translation source**, only if the branch has `packages/fabric/cmake/translation-source.json`. It pins the
+     fabric tag `@qvac/fabric` builds its translation engines from, and the lockstep check requires its `version` to equal the floor
      without `#<n>`. Unless this is `--rebuild port-version` or `--rebuild ci` (same tag, so the pin
      stays), set `version` to `<VERSION>` and `sha512` to the hash from Phase 2a Step 2. That is also the
      `SHA512` in the registry's `ports/qvac-fabric/portfile.cmake` at `<VERSION>`; under `--bump-only`,
@@ -219,7 +219,7 @@ Branch `chore/fabric-<ver>` from `origin/main`.
 5. **Assert**, before committing, that the staged bump (`git diff --cached --stat HEAD`) is
    `packages/fabric/{package.json,CHANGELOG.md}`, every vcpkg roster manifest, the `package.json` beside
    each roster manifest directly under `packages/<pkg>/`, `packages/fabric/test/regression/README.md`,
-   `packages/fabric/cmake/translation-source.json` (not under `--rebuild port-version` or `--rebuild ci`) and
+   `packages/fabric/cmake/translation-source.json` when it exists (not under `--rebuild port-version` or `--rebuild ci`), and
    `pnpm-lock.yaml` (fewer for `--rebuild ci`; on a patch, also
    `packages/llm-llamacpp/web/source-lock.json` and each server-context package's `package.json` and
    `CHANGELOG.md` from step 3), and that no `vcpkg-configuration.json` changed.
@@ -244,9 +244,11 @@ it resolved the overlay, so it never read the floors. Before citing the run, che
 `cpp-tests / fabric <config>` log installs
 `qvac-fabric[…]:boundary-x64-{linux,windows}@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<git-tree>`,
 with no `vcpkg-overlays` path, and that `<git-tree>` is the registry's `git-tree` for that version and
-port-version (`<n>`, or `0` without one). Also check that no `providers / fabric <config>` log has the
-`Fabric translation source is pinned to v<old>, but the installed port is <new>` warning: on this branch the pin and the port must agree, and this run is the
-first to build the translation engines from `v<VERSION>`. The warning means the pin was not moved.
+port-version (`<n>`, or `0` without one). With the translation pin, also check that no
+`providers / fabric <config>` log has the
+`Fabric translation source is pinned to v<old>, but the installed port is <new>` warning: on this branch
+the pin and the port must agree, and this run is the first to build the translation engines from
+`v<VERSION>`. The warning means the pin was not moved.
 
 ```bash
 gh api repos/tetherto/qvac-registry-vcpkg/contents/versions/q-/qvac-fabric.json -H "Accept: application/vnd.github.raw" --jq '.versions[] | select(.version == "<VERSION>" and .["port-version"] == <n>) | .["git-tree"]'
@@ -334,7 +336,7 @@ runs), hand that gate off the same way, and verify it on npm after approval.
      warnings (200,417,383) are not the cap.
    - Each `providers / fabric <config>` log installs
      `qvac-fabric[…]:<triplet>@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<git-tree>`,
-     the registry `git-tree` from 2b, with no `vcpkg-overlays` path, and no
+     the registry `git-tree` from 2b, with no `vcpkg-overlays` path, and (with the translation pin) no
      `Fabric translation source is pinned to` warning. When the bump PR merged before its own CI
      finished, this is the first proof that the release built the registry's port.
    - The android-arm64 provider log's `Compiler found:` line for `arm64-android` is the Android NDK's

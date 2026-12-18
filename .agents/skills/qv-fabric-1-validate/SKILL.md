@@ -139,9 +139,9 @@ version decision and the Phase 3 changelogs.
 as [references/chat-format-check.md](references/chat-format-check.md) § New chat formats shows. Name every
 new format and the GGUF Step 6b will audit it with; a new format with no GGUF is asked about here.
 
-**Translation engines.** `@qvac/fabric` builds its translation engines from the tag in
-`packages/fabric/cmake/translation-source.json`, not from the overlay, so Phase 1 compiles the last released
-`engines/translation` against the new ggml. Show
+**Translation engines.** Only if `origin/main` has `packages/fabric/cmake/translation-source.json`: `@qvac/fabric`
+builds its translation engines from the tag in that file, not from the overlay, so Phase 1 compiles the
+last released `engines/translation` against the new ggml. Show
 `git -C <fabric-clone> diff --stat v<SHIPPED> <sha> -- engines/translation` (the commits-only clone of
 Step 6b). If it is not empty, the candidate's engine changes are first built after the tag is permanent:
 say so in the PR's ⚠️ section, list it as an open item, and ask how to build them before Phase 2 tags (a
@@ -168,7 +168,7 @@ Phase 1 — confirm before proceeding:
   since v11739.3.0 10 merged fabric PRs: #429 #525 …   (unpublished tags in between: none)
   API/ABI          common_params_speculative_draft gains n_auto (#525); RPC protocol unchanged
   chat formats     new: none; changed: none
-  translation      engines/translation unchanged since v11739.3.0
+  translation      engines/translation unchanged since v11739.3.0   (only with the translation pin)
   overlay on       <each vcpkg roster manifest's directory>   (derived: vcpkg roster)
   CI consumers     <n>: <the npm roster minus excluded>
   excluded         model-fit (default)
@@ -363,8 +363,9 @@ gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <branch> -f package
 
 **Prove provenance before trusting any result** — from the logs first:
 
-- a `Fabric translation source is pinned to v<old>, but the installed port is <new>` warning in the fabric provider log is expected in every Phase 1 and
-  Fabric Nightly run (the pin still names the last release); it is not a failure;
+- with the translation pin, a `Fabric translation source is pinned to v<old>, but the installed port is <new>`
+  warning in the fabric provider log is expected in every Phase 1 and Fabric Nightly run (the pin still
+  names the last release); it is not a failure;
 - the fabric provider log shows `Building qvac-fabric[…]:<triplet>@<VERSION>` (`@<VERSION>#<n>` under
   `--registry-pr`) resolved from the overlay (not `Restored … from the binary cache` for an older
   version). A `providers / reuse fabric <config>` job has no build line: follow it to the run it reused

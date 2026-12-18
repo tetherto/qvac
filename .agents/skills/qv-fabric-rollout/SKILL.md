@@ -104,8 +104,10 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
   previous `qvac-fabric`. For each manifest directly under `packages/<pkg>/`, the
   `qvac-fabric version lockstep` PR check (`.github/actions/verify-qvac-fabric-lockstep`) also requires
   the same string in that package's `package.json` `qvac["qvac-fabric"]`; it never reads nested
-  manifests. It also requires the `version` in `packages/fabric/cmake/translation-source.json` (the tag `@qvac/fabric`
-  builds its translation engines from) to equal the floor without `#<n>`.
+  manifests. If `origin/main` has `packages/fabric/cmake/translation-source.json` (the tag `@qvac/fabric` builds its
+  translation engines from; `git -C <repo> cat-file -e origin/main:packages/fabric/cmake/translation-source.json` succeeds), the check also
+  requires its `version` to equal the floor without `#<n>`, and the phases move and check it. Without
+  the file, skip every translation-pin step.
 - The **npm roster** (second command; the pathspec drops fabric's own test harness) is every addon that loads the
   shared runtime. Phase 1 validates them against the fabric prebuild built in the same CI run; Phase 3
   moves their ranges and releases them.
@@ -116,7 +118,7 @@ git -C <repo> grep -l "\"@qvac/fabric\":" origin/main -- "packages/*/package.jso
 ## THE GOLDEN RULE — never touch the baseline
 
 A rollout bumps `version>=` in each vcpkg roster manifest, the `qvac["qvac-fabric"]` records beside
-them, the Fabric translation source pin, and package versions. It never bumps
+them, the Fabric translation source pin when it exists, and package versions. It never bumps
 `default-registry.baseline` in any `vcpkg-configuration.json` — not even in a separate PR. vcpkg resolves
 `version>=` against the registry's published versions, not the baseline commit; the baseline only floors
 ports with no explicit constraint. The only edit to a `vcpkg-configuration.json` in a whole rollout is
