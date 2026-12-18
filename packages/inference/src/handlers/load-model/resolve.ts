@@ -197,8 +197,9 @@ export async function resolveFallbackModel(
 }
 
 // Registry download with optional fallback. A user-initiated cancel always
-// propagates. On any other primary failure: a fallback is taken when present;
-// otherwise a known model surfaces a neutral error and an unknown one rethrows.
+// propagates. On any other primary failure: a fallback is taken when present, unless
+// the disk is full and the fallback would download to it; otherwise a known model
+// surfaces a neutral error and an unknown one rethrows.
 export async function resolveRegistryModel(params: {
   hasFallback: boolean
   fallbackFillsDisk?: () => Promise<boolean>
