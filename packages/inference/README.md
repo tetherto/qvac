@@ -267,6 +267,22 @@ await session.close()
 
 `mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
 
+## Gated and private Hugging Face repositories
+
+`setHuggingFaceToken(token)` sets the access token the runtime downloads gated and private Hugging Face files with, replaces it on a later call, and clears it with `null`. Only the owner may call it; a session downloads with the token but cannot read or change it.
+
+```js
+import { setHuggingFaceToken, loadModel } from '@qvac/inference'
+
+await setHuggingFaceToken(token)
+await loadModel({
+  modelSrc: 'https://huggingface.co/org/gated-repo/resolve/main/model.gguf',
+  modelType: 'llm'
+})
+```
+
+The runtime keeps the token in memory until `close()`. It sends it only to `https://huggingface.co`, and only after that host answered a request without it with HTTP 401 or 403, so the host a download is redirected to never receives it. A refused file fails with `HuggingFaceTokenRequiredError` when no token is set and with `HuggingFaceTokenRejectedError` when the Hub refused the token. A runtime in a browser refuses a token.
+
 ## Custom plugins
 
 Author an engine with `definePlugin` / `defineHandler` and register it like any built-in:
