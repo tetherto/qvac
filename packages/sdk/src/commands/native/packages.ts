@@ -117,6 +117,10 @@ export async function collectLinkedPackages(
     if (addons.length === 0 && diagnostics.missingPackages.length > 0) {
       throw new WorkerPackagesNotFoundError(bundle.name, root, diagnostics.missingPackages)
     }
+    // An addon the bundle links but the folder lacks would be left out of every check.
+    if (diagnostics.missingAddonPackages.length > 0) {
+      throw new WorkerPackagesNotFoundError(bundle.name, root, diagnostics.missingAddonPackages)
+    }
     // Read from the wrong folder, a bundle usually finds another copy of each
     // package there, which the check would compare in place of the bundled one.
     if (diagnostics.versionMismatches.length > 0) {

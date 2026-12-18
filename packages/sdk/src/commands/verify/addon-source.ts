@@ -211,6 +211,8 @@ export interface CollectDiagnostics {
   packages: PackageRecord[]
   /** Packages the bundle names whose package.json is at none of the paths it resolves to. */
   missingPackages: string[]
+  /** Of `missingPackages`, those whose modules the bundle links an addon from. */
+  missingAddonPackages: string[]
   /**
    * Addon packages installed at a version other than the one the bundle holds
    * the package.json of: the bundle was built against another copy.
@@ -224,6 +226,7 @@ export function createCollectDiagnostics(): CollectDiagnostics {
     emptyResolutions: false,
     packages: [],
     missingPackages: [],
+    missingAddonPackages: [],
     versionMismatches: []
   }
 }

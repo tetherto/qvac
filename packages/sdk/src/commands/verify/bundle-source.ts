@@ -140,6 +140,14 @@ export async function collectAddonsFromBundle(
     for (const pkgName of pathsByPackage.keys()) {
       if (!found.has(pkgName)) diagnostics.missingPackages.push(pkgName)
     }
+    if (analysed !== null) {
+      for (const { pkgName, candidate } of lookups) {
+        if (found.has(pkgName) || (analysed.get(candidate) ?? []).length === 0) continue
+        if (!diagnostics.missingAddonPackages.includes(pkgName)) {
+          diagnostics.missingAddonPackages.push(pkgName)
+        }
+      }
+    }
   }
 
   return deduplicateAddons(addons)

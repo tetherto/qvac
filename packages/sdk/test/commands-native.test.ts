@@ -257,6 +257,35 @@ test('checkWorkerAddons: reads a worker bundled from another folder there, and r
   t.is(conflicts[0]!.library, 'libqvac-ggml-vulkan.so')
 })
 
+test('checkWorkerAddons: refuses a worker whose bundle names a package missing under its root beside an installed addon', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot)
+  const main = '/app/p2p.js'
+  const missing = 'node_modules/@qvac/missing-addon'
+  const bundlePath = join(projectRoot, 'bundles', 'p2p.bundle.cjs')
+  writeBundleFile(bundlePath, {
+    main,
+    resolutions: {
+      [main]: { fabric: `/${fabric.dir}/index.js`, other: `/${missing}/index.js` },
+      [`/${fabric.dir}/index.js`]: {
+        '#package': `/${fabric.dir}/package.json`,
+        '.': `linked:lib${MODULE}.${fabric.version}.so`
+      },
+      [`/${fabric.dir}/package.json`]: {},
+      [`/${missing}/index.js`]: {
+        '#package': `/${missing}/package.json`,
+        '.': 'linked:libqvac__missing-addon.1.0.0.so'
+      },
+      [`/${missing}/package.json`]: {}
+    }
+  })
+
+  await t.exception(
+    checkWorkerAddons({ projectRoot, bundles: [{ name: 'p2p', bundlePath }], hosts: [HOST] }),
+    /The bundle of worker "p2p" names packages that are not installed under .*@qvac\/missing-addon/
+  )
+})
+
 test('checkWorkerAddons: refuses a worker whose bundle was built against another version than the one under its root', async (t) => {
   const projectRoot = createProject(t)
   const fabric = installFabric(projectRoot, { version: '0.39.0' })
