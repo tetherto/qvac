@@ -11,6 +11,8 @@ In a browser, `@qvac/sdk` runs its worker as a Dedicated Worker and the LLM engi
 
 The browser runtime supports the `llamacpp-completion` model type so far. Other model types, `translate()`, model archives (`.tar`, `.tar.gz`, `.tgz`), the peer-to-peer registry, delegated inference and `qvac.config` files are not available in a browser yet. Until then, `translate()` rejects with `TranslationFailedError`, and an archive source fails to load before anything downloads.
 
+Gated and private Hugging Face repositories are not available either. The browser follows a download's redirects itself, so the runtime cannot keep an access token from the host the Hub redirects to. `setHuggingFaceToken()` with a token rejects with `RequestValidationFailedError`, and a gated file fails to download with the Hub's HTTP 401 or 403.
+
 A page cannot connect to a runtime in another process, nor let another process connect to its own: `connectSession()` rejects with `SessionConnectUnavailableError` and `mintSessionToken()` fails with `SessionEndpointUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected, and `getReadiness()` and `watchReadiness()` work as on other platforms.
 
 ## Requirements

@@ -17,6 +17,7 @@ import { endAllInProcessSessions } from '@/runtime/in-process-sessions'
 import { startReadiness, stopReadiness } from '@/runtime/readiness'
 import { closeSessionEndpoint } from '@/runtime/session-endpoint'
 import { clearSessionTokens } from '@/runtime/session-tokens'
+import { setHuggingFaceToken } from '@/runtime/hub-token'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { releaseRunSlot } from '@/runtime/app-storage'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
@@ -95,6 +96,7 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
     // are dropped, and no token of this start opens a session afterwards.
     await closeSessionEndpoint()
     clearSessionTokens()
+    setHuggingFaceToken(undefined)
     // Root shutdown ends every caller session; their models go with
     // `unloadAllModels` below and their requests with the engine.
     clearSessions()
