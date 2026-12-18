@@ -25,10 +25,10 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   for example, the engine runs one thread, and `assessFit()` returns `unknown`,
   because WebGPU reports no device memory.
 - The browser build runs Whisper with voice activity detection (VAD) on whole
-  recordings. The VAD model is read from the origin private file system next to
+  recordings. The VAD model is read from the origin private file system, like
   the Whisper model.
 - The browser build supports live Whisper transcription with `runStreaming()`,
-  with the same VAD segmentation, events and runtime stats as natively. Audio
+  with the same VAD segmentation and runtime stats as natively. Audio
   waits in JavaScript while the engine transcribes, capped at
   `max_speech_duration_s` like the native backlog.
 - The browser build runs Parakeet on whole recordings, with speaker
@@ -51,6 +51,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A Whisper `runStreaming()` cancelled with `cancel()` while its audio source
   keeps yielding now fails with `Job cancelled`. Before, an append made during the cancel
   could fail the response with "No active streaming session" instead.
+
+### Changed
+
+- Whisper reads a run's audio in place instead of copying the whole recording
+  before transcribing, which lowers peak memory for long recordings.
 
 ## [0.19.0] - 2026-12-17
 

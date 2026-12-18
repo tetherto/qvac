@@ -811,7 +811,8 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
   }
 }
 
-// Mirrors the Bare reload: the model reloads only when a context key changes.
+// Mirrors the Bare reload: the model reloads only when a context key or the
+// VAD model changes.
 // setConfig stores the new config before it reloads the model, so a failure
 // there returns -2: the engine then holds the new file paths. Any other failure
 // (-1) leaves the previous config in place (barring allocation failure).
