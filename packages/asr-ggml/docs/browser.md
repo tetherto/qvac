@@ -112,9 +112,9 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ. A `reload()` that changes
-  the VAD model reloads the Whisper model, so the next run uses the new VAD
-  model; native does the same.
+  tens of milliseconds and punctuation can differ. A `reload()` that adds,
+  removes or changes the VAD model reloads the Whisper model, so the next run
+  uses the new VAD model; native does the same.
 - `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
   fails with `Job cancelled` before `cancel()` resolves, as natively. A job
   still waiting for another model's call in the same worker ends at once.
@@ -123,7 +123,7 @@ Supported, with the same behaviour as native:
   is misaligned, non-finite or in an unknown `audio_format` fails the run with
   `FAILED_TO_APPEND`.
 - `reload()`, including `initial_prompt`. Only a change to a context key
-  (model, GPU or flash attention) reloads the weights.
+  (model, GPU or flash attention) or to the VAD model reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
 - `assessFit()` for `engine: 'whisper'` returns `unknown` with reason
   `backend-memory-unavailable`. WebGPU does not expose current device memory,
@@ -138,4 +138,5 @@ Supported, with the same behaviour as native:
 | `n_threads` above 1                      | Runs with 1 thread                          |
 | `NaN` or `Infinity` config values        | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |
+| `reload()` to a VAD model that is missing | Rejected, keeping the loaded files (natively later runs fail) |
 | Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |
