@@ -37,8 +37,8 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A `reload()` that changes only the Whisper VAD model now makes the next run
   use the new VAD model. Before, Whisper kept the VAD model it had first opened
   until a context key changed.
-- A Whisper `runStreaming()` cancelled while its audio source keeps yielding
-  now fails with `Job cancelled`. Before, an append made during the cancel
+- A Whisper `runStreaming()` cancelled with `cancel()` while its audio source
+  keeps yielding now fails with `Job cancelled`. Before, an append made during the cancel
   could fail the response with "No active streaming session" instead.
 
 ## [0.19.0] - 2026-12-17
