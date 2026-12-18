@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1972,13 +1972,14 @@ test("merge rules: the SDK pod rule covers the packages tagged ci:sdk", () => {
         .filter((sub) => sub.isDirectory())
         .map((sub) => `${entry.name}/${sub.name}`),
     ]);
-  const tagged = dirs.filter((dir) => {
-    try {
-      return JSON.parse(readFileSync(join(root, "packages", dir, "project.json"), "utf8")).tags?.includes("ci:sdk");
-    } catch {
-      return false;
-    }
-  });
+  // Nx reads tags from project.json or, without one, from package.json's nx field.
+  const tags = (dir) => {
+    const projectJson = join(root, "packages", dir, "project.json");
+    if (existsSync(projectJson)) return JSON.parse(readFileSync(projectJson, "utf8")).tags ?? [];
+    const manifest = join(root, "packages", dir, "package.json");
+    return existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")).nx?.tags ?? [] : [];
+  };
+  const tagged = dirs.filter((dir) => tags(dir).includes("ci:sdk"));
   const pod = mergeRules().find((rule) => rule.name === "SDK pod");
   const covers = (pattern, dir) => `packages/${dir}/`.startsWith(pattern.replace(/\*\*$/, ""));
   for (const dir of tagged) {
