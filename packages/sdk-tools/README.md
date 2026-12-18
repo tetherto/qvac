@@ -263,21 +263,21 @@ qvac sdk bundle [options]
 
 **Options:**
 
-| Flag                             | Description                                                                                                                                                                                     |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--config, -c <path>`            | Config file path (default: auto-detect `qvac.config.*`)                                                                                                                                         |
-| `--target <target>`              | Where the worker runs: `bare-sidecar` (Node.js, Electron; default), `react-native` (Expo) or `pear-runtime` (Pear)                                                                              |
-| `--language <lang>`              | Language of the app that starts the worker: `javascript` (default) or `python`                                                                                                                  |
-| `--host <host>`                  | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native`                                                                                               |
-| `--defer <module>`               | Defer a module (repeatable)                                                                                                                                                                     |
-| `--plugin <specifier>`           | Plugin to bundle, named as in `plugins` of `qvac.config.*`, whose list the flags replace (repeatable)                                                                                           |
-| `--other-worker <name>=<bundle>` | Bundle of another Bare worker of the app (repeatable). Fails with `NATIVE_DEPENDENCY_CONFLICT` when that worker and the SDK worker ship a native library under one name with different contents |
+| Flag                                  | Description                                                                                                                                                                                              |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--config, -c <path>`                 | Config file path (default: auto-detect `qvac.config.*`)                                                                                                                                                  |
+| `--target <target>`                   | Where the worker runs: `bare-sidecar` (Node.js, Electron; default), `react-native` (Expo) or `pear-runtime` (Pear)                                                                                       |
+| `--language <lang>`                   | Language of the app that starts the worker: `javascript` (default) or `python`                                                                                                                           |
+| `--host <host>`                       | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native`                                                                                                        |
+| `--defer <module>`                    | Defer a module (repeatable)                                                                                                                                                                              |
+| `--plugin <specifier>`                | Plugin to bundle, named as in `plugins` of `qvac.config.*`, whose list the flags replace (repeatable)                                                                                                    |
+| `--other-worker <name>=<bundle>`      | Bundle of another Bare worker of the app (repeatable). Fails with `NATIVE_DEPENDENCY_CONFLICT` when that worker and the SDK worker ship a native library under one name with different contents          |
 | `--other-worker-root <name>=<folder>` | Folder that worker was bundled from, when it is not the project root (repeatable). Without it, a worker whose packages are not installed under the project root fails with `WorkerPackagesNotFoundError` |
-| `--ios-engine <name>`            | Engine for the iOS worker with `react-native`: `javascriptcore` (default) or `v8` (needs an entitlement)                                                                                        |
-| `--no-install`                   | Do not install missing addon platform packages for phone hosts                                                                                                                                  |
-| `--quiet, -q`                    | Minimal output                                                                                                                                                                                  |
-| `--verbose, -v`                  | Detailed output                                                                                                                                                                                 |
-| `--offline`                      | Skip GitHub and npm registry lookups in the `engines.bare` check                                                                                                                                |
+| `--ios-engine <name>`                 | Engine for the iOS worker with `react-native`: `javascriptcore` (default) or `v8` (needs an entitlement)                                                                                                 |
+| `--no-install`                        | Do not install missing addon platform packages for phone hosts                                                                                                                                           |
+| `--quiet, -q`                         | Minimal output                                                                                                                                                                                           |
+| `--verbose, -v`                       | Detailed output                                                                                                                                                                                          |
+| `--offline`                           | Skip GitHub and npm registry lookups in the `engines.bare` check                                                                                                                                         |
 
 **Examples:**
 
