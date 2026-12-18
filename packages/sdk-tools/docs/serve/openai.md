@@ -1204,7 +1204,10 @@ Only `method.type: "supervised"` is accepted. `n_epochs` maps to the SDK;
 `batch_size` and `learning_rate_multiplier` must be `"auto"` (the trainer batches
 by tokens, and there is no base rate to multiply). QVAC extension fields at the top
 level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
-`lora_modules` and `context_length`.
+`lora_modules` and `context_length`. `context_length` also sets the batch and
+micro-batch size to its value so all attention modules, including `attn_k` and
+`attn_v`, train. Memory grows with this value; keep it at or below the model's
+training context.
 
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that

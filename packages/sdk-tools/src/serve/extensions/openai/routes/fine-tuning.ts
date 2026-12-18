@@ -60,6 +60,9 @@ so the uploads may expire while the job runs.
 Only \`method.type: "supervised"\` is supported. \`learning_rate_multiplier\`
 and \`batch_size\` must be \`"auto"\`. QVAC extension fields: \`learning_rate\`
 (absolute), \`lora_rank\`, \`lora_alpha\`, \`lora_modules\` and \`context_length\`.
+\`context_length\` also sets the batch and micro-batch size to its value so all attention
+modules, including \`attn_k\` and \`attn_v\`, train. Memory grows with this value; keep it at
+or below the model's training context.
 
 One job per model at a time: a model with a queued, running or paused job, or
 a cancelled job whose training has not stopped yet, answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
@@ -275,7 +278,7 @@ function resolveHyperparameters(body: FineTuningCreateBody): FineTuningHyperpara
     throw new HttpError(
       400,
       'unsupported_parameter',
-      'batch_size must be "auto": the trainer batches by tokens per sequence, not by examples.'
+      'batch_size must be "auto": the trainer batches by tokens per sequence, not by examples. When context_length is set it also sets the batch size.'
     )
   }
   return {
@@ -377,7 +380,13 @@ function admitJob(
       ...(body.lora_rank !== undefined && { loraRank: body.lora_rank }),
       ...(body.lora_alpha !== undefined && { loraAlpha: body.lora_alpha }),
       ...(body.lora_modules !== undefined && { loraModules: body.lora_modules }),
-      ...(body.context_length !== undefined && { contextLength: body.context_length })
+      // The engine trains K and V only when n_ubatch == n_ctx, and it aborts when n_ctx_train is
+      // not a multiple of n_batch. REST sends no batch option, so tie both to the context length.
+      ...(body.context_length !== undefined && {
+        contextLength: body.context_length,
+        batchSize: body.context_length,
+        microBatchSize: body.context_length
+      })
     }
   })
 }
