@@ -42,7 +42,6 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   CTC and TranscribePsy, with the energy VAD and Sortformer speaker VAD. The
   session copies at most 30 s of appended audio ahead of the engine; an append
   that does not fit waits instead of dropping audio.
-
 - The browser build runs MOSS-Transcribe-Diarize on whole recordings, with
   `hotwords`, `prompt`, `maxNewTokens`, `onProgress` and speaker labels, and
   `assessFit()` checks MOSS-Transcribe requests and models.

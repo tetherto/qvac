@@ -251,7 +251,7 @@ creating the instance, also inside `load()`.
 
 | Outside the current binding scope         | Behaviour                                   |
 | ----------------------------------------- | ------------------------------------------- |
-| `n_threads` or `maxThreads` above 1       | Runs with 1 thread                          |
+| `n_threads` or `maxThreads` above 1 (MOSS-Transcribe: 2 to 1024) | Runs with 1 thread |
 | Whisper `NaN` or `Infinity` config values | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`   | Rejected at load (natively every run fails) |
 | `reload()` to a VAD model that is missing | Rejected, keeping the loaded files (natively later runs fail) |

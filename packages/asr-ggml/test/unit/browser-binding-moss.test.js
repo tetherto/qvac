@@ -563,7 +563,7 @@ test('MOSS assessFit checks every field it reads and forwards the backend', asyn
     engines.flatMap((engine) => engine.calls).find(([name]) => name === 'qvac_web_fit')[1]
   )
   t.is(sent.threads, 2 ** 31 - 1, 'the largest native int is accepted')
-  t.is(sent.backend, 'webgpu', 'the backend is forwarded')
+  t.is(sent.backend, 'webgpu', 'the backend is forwarded, though the engine measures on the CPU')
 })
 
 test('a MOSS model path that is not a string is rejected as natively', async (t) => {
