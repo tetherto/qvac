@@ -102,6 +102,10 @@ function configureAddon(t, { addonPort, runtimePort }) {
   fs.copyFileSync(hostsCmake, path.join(fabricCmake, 'qvac-fabric-hosts.cmake'))
   fs.copyFileSync(portCmake, path.join(fabricCmake, 'qvac-fabric-port.cmake'))
   fs.copyFileSync(sharedCoreCmake, path.join(fabricCmake, 'qvac-fabric-shared-core.cmake'))
+  fs.copyFileSync(
+    path.join(packageRoot, 'cmake/qvac-fabric-translation.cmake'),
+    path.join(fabricCmake, 'qvac-fabric-translation.cmake')
+  )
   fs.writeFileSync(
     path.join(fabricCmake, 'qvac-fabricTargets.cmake'),
     'if(NOT TARGET qvac-fabric::headers)\n' +
