@@ -13,6 +13,7 @@
 #include "JsUtils.hpp"
 #include "ModelInterfaces.hpp"
 #include "Pin.hpp"
+#include "addon/AddonEnvironment.hpp"
 #include "addon/AddonJs.hpp"
 
 namespace qvac_lib_inference_addon_cpp {
@@ -179,19 +180,23 @@ public:
 
 private:
   inline static std::mutex instancesMtx_;
-  inline static std::vector<std::unique_ptr<AddonJs>> instances_;
+  inline static std::unordered_map<js_env_t*, std::shared_ptr<AddonEnvironment>>
+      environments_;
 
 public:
   static auto getInstance(js_env_t* env, js_value_t* val) -> AddonJs& {
     auto handle = js::External(env, val).as<void*>(env);
     std::scoped_lock lockGuard{instancesMtx_};
+    auto environment = environments_.find(env);
+    if (environment == environments_.end()) {
+      throw StatusError(general_error::InvalidArgument, "Invalid handle");
+    }
+    auto& instances = environment->second->instances;
     auto found = std::find_if(
-        instances_.begin(),
-        instances_.end(),
-        [handle](auto& instanceUniquePtr) {
+        instances.begin(), instances.end(), [handle](auto& instanceUniquePtr) {
           return static_cast<void*>(instanceUniquePtr.get()) == handle;
         });
-    if (found == instances_.end()) {
+    if (found == instances.end()) {
       throw StatusError(general_error::InvalidArgument, "Invalid handle");
     }
     return *static_cast<AddonJs*>(handle);
@@ -207,7 +212,16 @@ public:
     // (runs once per loaded addon).
     pinAddon();
     std::scoped_lock lock{instancesMtx_};
-    auto& handle = instances_.emplace_back(std::move(addonJs));
+    auto found = environments_.find(env);
+    if (found == environments_.end()) {
+      auto environment = AddonEnvironment::create(env, [env]() {
+        std::scoped_lock lk{instancesMtx_};
+        environments_.erase(env);
+      });
+      found = environments_.emplace(env, std::move(environment)).first;
+    }
+    found->second->track(*addonJs);
+    auto& handle = found->second->instances.emplace_back(std::move(addonJs));
     return js::External::create(env, handle.get());
   }
   JSCATCH
@@ -302,17 +316,22 @@ public:
     std::unique_ptr<AddonJs> removed;
     {
       std::scoped_lock lockGuard{instancesMtx_};
+      auto environment = environments_.find(env);
+      if (environment == environments_.end()) {
+        throw StatusError(general_error::InvalidArgument, "Invalid handle");
+      }
+      auto& instances = environment->second->instances;
       auto found = std::find_if(
-          instances_.begin(),
-          instances_.end(),
+          instances.begin(),
+          instances.end(),
           [handle](auto& instanceUniquePtr) {
             return static_cast<void*>(instanceUniquePtr.get()) == handle;
           });
-      if (found == instances_.end()) {
+      if (found == instances.end()) {
         throw StatusError(general_error::InvalidArgument, "Invalid handle");
       }
       removed = std::move(*found);
-      instances_.erase(found);
+      instances.erase(found);
     }
     // Destroyed outside instancesMtx_: teardown delivers the remaining output
     // events synchronously, and a callback that re-enters a binding taking

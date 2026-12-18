@@ -249,7 +249,9 @@ namespace qvac_lib_inference_addon_cpp::logger {
         async_initiated_ = false;
         uv_close(
             reinterpret_cast<uv_handle_t*>(logger_async_),
-            [](uv_handle_t* handle) { delete handle; });
+            [](uv_handle_t* handle) {
+              delete reinterpret_cast<uv_async_t*>(handle);
+            });
         logger_async_ = nullptr;
       }
     }
