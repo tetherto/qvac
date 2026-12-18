@@ -11,6 +11,7 @@ interface ServeOptions {
   model: string[]
   apiKey?: string
   apiKeyFile?: string
+  hfTokenFile?: string
   allowUnauthenticated?: boolean
   cors?: boolean
   corsOrigin: string[]
@@ -89,6 +90,10 @@ function addServeOptions(command: Command): Command {
       'Read the Bearer token from a file instead of argv (keeps it out of the process list)'
     )
     .option('--allow-unauthenticated', 'Permit binding to a non-loopback host without an API key')
+    .option(
+      '--hf-token-file <path>',
+      'Read the Hugging Face access token for gated and private repositories from a file (default: the HF_TOKEN environment variable)'
+    )
     .option('--cors', 'Validate that explicit trusted CORS origins are configured')
     .option('--cors-origin <origin>', 'Trusted CORS origin (repeatable)', collect, [])
     .option(
@@ -138,6 +143,7 @@ async function runServe(options: ServeOptions): Promise<void> {
       model: options.model.length > 0 ? options.model : undefined,
       apiKey: options.apiKey,
       apiKeyFile: options.apiKeyFile,
+      hfTokenFile: options.hfTokenFile,
       allowUnauthenticated: options.allowUnauthenticated,
       cors: options.cors,
       corsOrigins: options.corsOrigin.length > 0 ? options.corsOrigin : undefined,

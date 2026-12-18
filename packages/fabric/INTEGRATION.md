@@ -83,7 +83,7 @@ package, so npm 7+, pnpm, bun and Yarn Berry install the right one. Yarn v1 and
 `--omit=optional` install none. `@qvac/fabric-android-arm64` and
 `@qvac/fabric-ios` are cross-built, and no install host selects them, so a mobile
 application declares `@qvac/fabric` and the one it targets as direct dependencies
-at the same exact version. `qvac verify prebuilds` and the SDK Expo plugin name the
+at the same exact version. `qvac sdk verify bundle` and the SDK Expo plugin name the
 missing pin.
 
 A source build of fabric (`npm run build`) runs `npm run link:platform`, which

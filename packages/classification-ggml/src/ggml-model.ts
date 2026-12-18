@@ -48,8 +48,8 @@ const STAT_KEYS = [
   "total_time_ms", "backend_id", "cpu_fallback_nodes", "weight_bytes", "compute_bytes",
   "prompt_tokens", "head_weight_bytes", "image_reused", "kept_image_bytes",
 ] as const;
-/** Upper bound for the `threads` option. */
-const MAX_THREADS = 1024;
+// Keep in sync with GGML_MAX_N_THREADS in ggml.h and the fit.ts limit.
+const MAX_THREADS = 512;
 
 /**
  * Lifecycle shared by MegaLoc and BridgeDepth: option checks, lazy native load,

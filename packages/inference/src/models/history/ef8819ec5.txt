@@ -1,0 +1,7 @@
+commit=ef8819ec58c8b08168fc8387f1590f066af4ac5c
+timestamp=2026-12-11T12:35:28Z
+previous_count=1044
+new_count=1045
+
+[added]
+RTMDET_INS_M_COCO_F16
