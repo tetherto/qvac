@@ -23,7 +23,7 @@ export function groupShardedModels(models: ProcessedModel[]): ProcessedModel[] {
 
   for (const model of models) {
     if (model.isShardPart && model.shardInfo) {
-      const baseKey = `${model.registrySource}:${model.shardInfo.baseFilename}`
+      const baseKey = shardGroupKey(model, model.shardInfo.baseFilename)
       if (!shardGroups.has(baseKey)) {
         shardGroups.set(baseKey, [])
       }
@@ -63,10 +63,26 @@ export function groupShardedModels(models: ProcessedModel[]): ProcessedModel[] {
     void _info
     processedShards.push({
       ...rest,
+      ...deprecationOf(shards),
       expectedSize: totalSize,
       shardMetadata
     })
   }
 
   return [...nonShardedModels, ...processedShards]
+}
+
+function shardGroupKey(model: ProcessedModel, baseFilename: string): string {
+  const directory = model.registryPath.slice(0, model.registryPath.lastIndexOf('/') + 1)
+  return `${model.registrySource}:${directory}${baseFilename}`
+}
+
+function deprecationOf(shards: ProcessedModel[]): Partial<ProcessedModel> {
+  const deprecated = shards.find((s) => s.deprecated)
+  if (!deprecated) return {}
+  return {
+    deprecated: true,
+    ...(deprecated.replacedBy ? { replacedBy: deprecated.replacedBy } : {}),
+    ...(deprecated.deprecationReason ? { deprecationReason: deprecated.deprecationReason } : {})
+  }
 }
