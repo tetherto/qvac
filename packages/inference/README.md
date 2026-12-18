@@ -197,6 +197,52 @@ await close() // release the swarm, registry client, storage-root lock, and regi
 
 If a model fails to unload, for example because its state could not be saved, `close()` still releases everything and then rejects with that error. Pass `close({ keepFailedModels: true })` to keep that model loaded instead, along with the storage-root lock and its RPC servers, and call `close()` again to retry.
 
+## Sessions in this process
+
+A call made without a session runs as the owner. `openSession()` opens a session on the runtime this process owns; a call with the session's id in its `rpcOptions` runs as that session, and a call with `rpcOptions.deadline` runs within that deadline:
+
+```js
+import { openSession, loadModel, completion } from '@qvac/inference'
+
+const session = await openSession({ name: 'chat-assistant', grant, limits })
+const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 120_000 } }
+const modelId = await loadModel({ modelSrc, modelType: 'llm' }, rpcOptions)
+await completion({ modelId, history, rpcOptions }).text
+await session.close()
+```
+
+`loadModel` takes a lease for the session. `unloadModel` with the same `rpcOptions` releases only that lease, and `cancel` with them reaches only the session's requests. `close()` cancels the session's requests, disposes the vector indexes it opened and releases its leases; a model no other holder keeps is unloaded. A second `close()`, or a `close()` after the engine's `close()`, throws `SessionInvalidatedError` and sends nothing. The grant and limits bind only the calls that pass the session's id: a call without `rpcOptions.sessionId` runs as the owner. A session in this process is therefore not a sandbox for code in the same process; run untrusted code in another process and give it a session with `mintSessionToken`. Every call takes `rpcOptions` in the same place as in `@qvac/sdk`, so code that opens a session and passes its id on each call runs against either package.
+
+A call's `deadline` can shorten the runtime configuration's deadline for the same field and never lengthens it. The configuration's `deadlines.capabilities.default` entry applies to every capability that has no entry of its own, including image, video and world generation, so give long-running capabilities their own entry. An entry for one capability replaces `default` field by field, and `null` removes a default for that capability. A `world-simulation` entry that sets only `runMs` still gets the default `idleMs`, and `worldCreateScene` sends no response until the scene is encoded, so set `"idleMs": null` in that entry:
+
+```json
+{
+  "deadlines": {
+    "capabilities": {
+      "default": { "queueMs": 120000, "idleMs": 60000 },
+      "world-simulation": { "runMs": 1800000, "idleMs": null }
+    }
+  }
+}
+```
+
+`idleMs` restarts on each response.
+
+A cancel, a session close or an expired deadline stops the native work on most operations. On these it stops only the delivery of results; the native work runs to completion and holds the model until it ends, so the next request on the model waits for it:
+
+| Operation                                    | Native work after a cancel or deadline |
+| -------------------------------------------- | -------------------------------------- |
+| `translate`                                  | runs to completion                     |
+| `upscale`                                    | runs to completion                     |
+| `worldCreateScene`                           | runs to completion                     |
+| `ocr`                                        | runs to completion                     |
+| `classify`                                   | runs to completion                     |
+| `embed`, `embedBatch` (image embedding only) | runs to completion                     |
+| `estimateDisparity`                          | runs to completion                     |
+| `estimateObjectPose`                         | runs to completion                     |
+| `vlaHparams`                                 | runs to completion                     |
+| `vlaSetEmbodiment`                           | runs to completion                     |
+
 ## Sessions in another process
 
 A process that runs the engine owns its runtime. `mintSessionToken({ grant })` returns a `descriptor` that lets one other process of the same user connect to that runtime as one session, limited to the grant:
@@ -220,6 +266,22 @@ await session.close()
 `connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS, Android or in a browser accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
 `mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
+
+## Gated and private Hugging Face repositories
+
+`setHuggingFaceToken(token)` sets the access token the runtime downloads gated and private Hugging Face files with, replaces it on a later call, and clears it with `null`. Only the owner may call it; a session downloads with the token but cannot read or change it.
+
+```js
+import { setHuggingFaceToken, loadModel } from '@qvac/inference'
+
+await setHuggingFaceToken(token)
+await loadModel({
+  modelSrc: 'https://huggingface.co/org/gated-repo/resolve/main/model.gguf',
+  modelType: 'llm'
+})
+```
+
+The runtime keeps the token in memory until `close()`. It sends it only to `https://huggingface.co`, and only after that host answered a request without it with HTTP 401 or 403, so the host a download is redirected to never receives it. A refused file fails with `HuggingFaceTokenRequiredError` when no token is set and with `HuggingFaceTokenRejectedError` when the Hub refused the token. A runtime in a browser refuses a token.
 
 ## Custom plugins
 

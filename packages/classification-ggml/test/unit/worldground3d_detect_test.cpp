@@ -22,9 +22,9 @@
 #include <gtest/gtest.h>
 #include <inference-addon-cpp/Errors.hpp>
 
+#include "addon/VisionFit.hpp"
 #include "model-interface/GgmlBackend.hpp"
 #include "model-interface/ModelFit.hpp"
-#include "model-interface/ModelFootprint.hpp"
 #include "model-interface/worldground3d/WorldGround3DBackbone.hpp"
 #include "model-interface/worldground3d/WorldGround3DCanvas.hpp"
 #include "model-interface/worldground3d/WorldGround3DHead.hpp"
@@ -481,17 +481,8 @@ TEST(WorldGround3DFit, MeasuresWhatTheLoadedBundleHolds) {
 
   constexpr int width = 1280;
   constexpr int height = 720;
-  const auto footprint = classification_ggml::measureFootprint(
-      bundle.head,
-      backend,
-      "",
-      width,
-      height,
-      8,
-      std::nullopt,
-      bundle.text,
-      bundle.mmproj);
-  EXPECT_EQ(footprint.kind, classification_ggml::ModelKind::WorldGround3D);
+  const auto footprint = wg3d::WorldGround3DModel::measure(
+      {bundle.head, bundle.text, bundle.mmproj, "", backend, 8}, width, height);
   EXPECT_EQ(footprint.deviceIsCpu, onCpu);
   const auto& text = measured.text;
   const uint64_t weights = measureOnly.bytes();
@@ -528,7 +519,7 @@ TEST(WorldGround3DFit, MeasuresWhatTheLoadedBundleHolds) {
           wg3d::Backbone::keptImageBound(config, measured));
 
   namespace fit = classification_ggml::fit;
-  const auto result = fit::assessModelFit(
+  const auto result = fit::assessVisionFit(
       bundle.head,
       backend,
       "",
