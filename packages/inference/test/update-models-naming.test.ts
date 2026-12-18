@@ -2324,7 +2324,12 @@ test('parakeet: TranscribePsy2 GGUFs keep the generation and leave TranscribePsy
     large('transcribepsy2-0.6b-f16.gguf', 'f16'),
     large('transcribepsy2-0.6b-q8_0.gguf', 'q8_0'),
     large('transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0'),
-    large('transcribepsy2-0.6b-q4_0-imat.gguf', 'q4_0')
+    large('transcribepsy2-0.6b-q4_0-imat.gguf', 'q4_0'),
+    {
+      path: 'qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q4_0-imat.gguf',
+      quantization: 'q4_0',
+      params: '0.6B'
+    }
   ]
 
   const usedNames = new Set<string>()
@@ -2348,7 +2353,8 @@ test('parakeet: TranscribePsy2 GGUFs keep the generation and leave TranscribePsy
     'PARAKEET_TRANSCRIBEPSY2_0_6B_F16',
     'PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0',
     'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0',
-    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0'
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0'
   ])
 })
 
