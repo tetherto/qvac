@@ -49,3 +49,26 @@ function(qvac_fabric_import_translation_engines prebuilds host)
       INTERFACE_LINK_LIBRARIES qvac-fabric::headers)
   endforeach()
 endfunction()
+
+function(qvac_fabric_fetch_translation_source source_dir)
+  include(FetchContent)
+  set(pin "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/translation-source.json")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
+  file(READ "${pin}" manifest)
+  string(JSON pinned_version GET "${manifest}" version)
+  string(REGEX REPLACE "#[0-9]+$" "" installed_version "${QVAC_FABRIC_PORT_VERSION}")
+  if(NOT pinned_version STREQUAL installed_version)
+    message(WARNING
+      "Fabric translation source is pinned to v${pinned_version}, but the installed port is ${QVAC_FABRIC_PORT_VERSION}. Using the pinned engine source for overlay validation.")
+  endif()
+  string(JSON checksum GET "${manifest}" sha512)
+  # A non-CMake subdirectory makes FetchContent populate the source without
+  # configuring Fabric's top-level project.
+  FetchContent_Declare(qvac_translation
+    URL "https://codeload.github.com/tetherto/qvac-fabric/tar.gz/refs/tags/v${pinned_version}"
+    URL_HASH "SHA512=${checksum}"
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+    SOURCE_SUBDIR qvac-npm-engine-only)
+  FetchContent_MakeAvailable(qvac_translation)
+  set(${source_dir} "${qvac_translation_SOURCE_DIR}/engines/translation" PARENT_SCOPE)
+endfunction()

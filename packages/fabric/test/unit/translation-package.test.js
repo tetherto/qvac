@@ -145,10 +145,12 @@ test('translation imports validate the consumer dependency versions', (t) => {
   }
 })
 
-test('translation source rejects a different installed port before downloading', (t) => {
+test('translation source keeps the released tag with a newer overlay port', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-translation-source-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const stage = cmakePath(path.join(packageRoot, 'cmake/stage-translation.cmake'))
+  const source = path.join(root, 'staged')
+  fs.mkdirSync(source)
   fs.writeFileSync(
     path.join(root, 'CMakeLists.txt'),
     [
@@ -156,16 +158,23 @@ test('translation source rejects a different installed port before downloading',
       'project(translation_source LANGUAGES NONE)',
       'set(QVAC_FABRIC_PORT_VERSION "999.0.0")',
       `include("${stage}")`,
-      'qvac_fabric_fetch_translation_source(source)'
+      'qvac_fabric_fetch_translation_source(source)',
+      'file(WRITE "${CMAKE_BINARY_DIR}/source.txt" "${source}")'
     ].join('\n')
   )
-  const result = spawnSync('cmake', ['-S', root, '-B', path.join(root, 'build')], {
-    encoding: 'utf8'
-  })
+  const build = path.join(root, 'build')
+  const result = spawnSync(
+    'cmake',
+    ['-S', root, '-B', build, `-DFETCHCONTENT_SOURCE_DIR_QVAC_TRANSLATION=${cmakePath(source)}`],
+    { encoding: 'utf8' }
+  )
   assert.ifError(result.error)
-  assert.notEqual(result.status, 0)
-  assert.match(
-    result.stderr.replace(/\s+/g, ' '),
-    /installed port is 999\.0\.0\. Update translation-source\.json/
+  assert.equal(result.status, 0, result.stderr)
+  const diagnostics = result.stderr.replace(/\s+/g, ' ')
+  assert.match(diagnostics, /CMake Warning .*installed port is 999\.0\.0/)
+  assert.match(diagnostics, /Using the pinned engine source for overlay validation/)
+  assert.equal(
+    fs.readFileSync(path.join(build, 'source.txt'), 'utf8'),
+    cmakePath(path.join(source, 'engines', 'translation'))
   )
 })

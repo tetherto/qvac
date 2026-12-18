@@ -48,7 +48,12 @@ build against the forked llama.cpp + ggml runtime:
   to check a different install. Consumers using a vendored or system library
   must verify the versions and build configuration of the libraries they
   actually link. See [translation-nmtcpp](../translation-nmtcpp) for the addon
-  integration.
+  integration. Tests that need engine source can call
+  `qvac_fabric_fetch_translation_source()` after loading the Fabric SDK.
+  It uses the SDK’s `translation-source.json`, which records the same
+  release tag and checksum used to build the archives. The lockstep PR
+  check validates the tag against the committed vcpkg pin. Rollout overlays
+  can use a newer GGML port while building the pinned translation sources.
 
 ### Platform packages
 

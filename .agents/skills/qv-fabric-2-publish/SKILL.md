@@ -135,6 +135,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
      `jq -r '[.dependencies[] | objects | select(.name == "qvac-fabric") | .["version>="]] | first' <manifest>`
      and `jq -r '.qvac["qvac-fabric"]' <package.json>`. The lockstep check never reads nested manifests,
      so this is their only check before CI.
+   - **Translation source.** If the source tag changes, update the version and SHA512 in
+     `packages/fabric/cmake/translation-source.json` using the canonical codeload archive of
+     `v<VERSION>`. A port-version rebuild of the same tag keeps this pin.
    - **Then review leftovers** with `git -C <wt> grep -n -F "<OLD_FLOOR>" -- packages ":(exclude)*CHANGELOG.md"`.
      Report each hit outside the files this step edits to the user and change none of them without asking. Under
      `--rebuild port-version`, a hit inside `<VERSION>#<n>` is the new floor, not a stale one.
