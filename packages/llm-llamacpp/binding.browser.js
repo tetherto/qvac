@@ -119,7 +119,7 @@ function emit(engine, handle, jobId, event, payload) {
     job.terminals.push({ event, data: JSON.parse(payload), error: null })
   } else if (event === 'Error') {
     job.ended = true
-    job.terminals.push({ event, data: null, error: engineError(payload) })
+    job.terminals.push({ event, data: null, error: engineError(payload, instance) })
   }
   return job.cancelled ? 1 : 0
 }
@@ -184,15 +184,75 @@ function deliverTerminals(handle, id, job) {
   }
 }
 
-function engineError(payload) {
+// Fabric reports a neutral category; this addon chooses the code. As on the
+// native route, only invalid arguments carry one (the General code, since the
+// shared engine raises them); cancellation, context-length and internal failures
+// carry just the message.
+const ENGINE_ERROR_CODES = {
+  invalid_argument: '[ General :: InvalidArgument ]'
+}
+
+const CACHED_OVERFLOW =
+  /^cached tokens (\d+) \((\d+) positions\) plus prompt tokens (\d+) \((\d+) positions\) exceed the max context tokens (\d+)$/
+const PROMPT_OVERFLOW = /^prompt tokens (\d+) \((\d+) positions\), max context tokens (\d+)$/
+
+// Which legacy guard reported the overflow. The text engine checks in its
+// batch prefill; the multimodal one checks in its single-sequence prefill at
+// parallel 1 and in the batch scheduler's otherwise.
+function overflowWording(handle) {
+  const params = handle?.params
+  return {
+    multimodal: Boolean(params?.projectionPath),
+    batch: Number(params?.config?.parallel ?? 1) > 1
+  }
+}
+
+// The SDK classifies this addon's context overflow, and reads its sizes, by the
+// legacy engine's messages, so the engine's neutral detail keeps each guard's form.
+function contextOverflowMessage(detail, { multimodal = false, batch = false } = {}) {
+  const prefix = 'context overflow: '
+  const text = detail.startsWith(prefix) ? detail.slice(prefix.length) : detail
+  const spans = (positions, cells, ctx) =>
+    `[MtmdLlm] context overflow at batch prefill step: prompt spans ${positions} positions / ${cells} KV cells, max context tokens ${ctx}\n`
+  let match = CACHED_OVERFLOW.exec(text)
+  if (match) {
+    const [cached, cachedPos, tokens, positions, ctx] = match.slice(1).map(Number)
+    if (!multimodal) {
+      return `[TextLlm] context overflow at batch prefill step: cached tokens ${cached} plus prompt tokens ${tokens} exceed the max context tokens ${ctx}\n`
+    }
+    if (!batch) {
+      return `[MtmdLlm] context overflow at prefill step: cached ${cachedPos} positions / ${cached} KV cells plus ${positions} positions / ${tokens} KV cells of prompt exceed the max context tokens ${ctx}\n`
+    }
+    return spans(cachedPos + positions, cached + tokens, ctx)
+  }
+  match = PROMPT_OVERFLOW.exec(text)
+  if (match) {
+    const [tokens, positions, ctx] = match.slice(1).map(Number)
+    if (!multimodal) {
+      return `[TextLlm] context overflow at batch prefill step: prompt tokens ${tokens}, max context tokens ${ctx}\n`
+    }
+    if (!batch) {
+      return `[MtmdLlm] context overflow at prefill step (${tokens} tokens, ${positions} positions, max ${ctx})\n`
+    }
+    return spans(positions, tokens, ctx)
+  }
+  return `[TextLlm] context overflow at batch prefill step: ${text}\n`
+}
+
+function engineError(payload, handle) {
   let parsed
   try {
     parsed = JSON.parse(payload)
   } catch {
     return new Error(payload)
   }
-  const error = new Error(parsed.error)
-  if (parsed.code) error.code = parsed.code
+  const error = new Error(
+    parsed.category === 'context_length_exceeded'
+      ? contextOverflowMessage(parsed.error, overflowWording(handle))
+      : parsed.error
+  )
+  const code = parsed.code || ENGINE_ERROR_CODES[parsed.category]
+  if (code) error.code = code
   return error
 }
 
@@ -343,6 +403,8 @@ function activate(handle) {
     const snapshots = fileLifecycle.checkSnapshotDirectory(handle.params)
     const engine = await loadEngine()
     handle.engine = engine
+    handle.serverPoc = typeof engine.module._qvac_web_server_poc === 'function'
+    if (handle.serverPoc) handle.cooperative = true
     engine.handles.add(handle)
     fileLifecycle.attachEngine(handle.files, engine.files, snapshots)
     const { module } = engine
@@ -615,7 +677,7 @@ function runJob(handle, data, rejectWhenBusy = false) {
     return Promise.reject(busyError())
   }
   const isBatch = data.length > 0 && Array.isArray(data[0].messages)
-  if (isBatch && !handle.cooperative) {
+  if (isBatch && (!handle.cooperative || Number(handle.params.config?.parallel ?? 1) < 2)) {
     return Promise.reject(new Error('Batch run() requires the model loaded with parallel >= 2'))
   }
   const prepared = prepareRunData(data)
@@ -673,6 +735,13 @@ function runJob(handle, data, rejectWhenBusy = false) {
   return serializeHandle(handle, () =>
     enqueue(async () => {
       try {
+        if (
+          handle.serverPoc &&
+          rejectWhenBusy &&
+          handle.activeSlots >= Number(handle.params.config?.parallel ?? 1)
+        ) {
+          throw busyError()
+        }
         await withEngine(usableEngine(handle), (module) =>
           fileLifecycle.hydrateRun(module, handle.files, job.files, prepared)
         )

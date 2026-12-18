@@ -244,6 +244,27 @@ async function runWithPrefillCancellation(model, prompt, runOptions, cancelViaRe
   return normalizeStats(response.stats, { _chunkCount: 0, _cancelRequested: cancelRequested })
 }
 
+safeTest(
+  'Keyless single-slot generation reports an empty cache with sharing disabled',
+  { timeout: 600_000 },
+  async (t) => {
+    const { model } = await setupModel(t, {
+      parallel: '1',
+      n_predict: '8',
+      cache_share_across_keys: 'false'
+    })
+    const first = await runAndCollectStats(model, buildPrompt())
+    const second = await runAndCollectStats(model, buildPrompt())
+    t.ok(
+      first.promptTokens > 0 && first.generatedTokens > 0,
+      'the first request did inference work'
+    )
+    t.is(first.CacheTokens, 0, 'the first request leaves no reusable cache')
+    t.is(second.promptTokens, first.promptTokens, 'the second request prefilled the whole prompt')
+    t.is(second.CacheTokens, 0, 'the second request leaves no reusable cache')
+  }
+)
+
 safeTest('A prompt without cacheKey keeps its state in memory', { timeout: 600_000 }, async (t) => {
   const { model } = await setupModel(t)
   const stats = await runAndCollectStats(model, buildPrompt())

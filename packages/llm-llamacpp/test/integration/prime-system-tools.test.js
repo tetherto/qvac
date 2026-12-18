@@ -108,7 +108,7 @@ async function run(model, messages, runOptions) {
     output,
     promptTokens: Number(stats.promptTokens || 0),
     cacheTokens: Number(stats.CacheTokens || 0),
-    toolDefinitionsDropped: Number(stats.toolDefinitionsDropped || 0)
+    toolDefinitionsDropped: stats.toolDefinitionsDropped
   }
 }
 

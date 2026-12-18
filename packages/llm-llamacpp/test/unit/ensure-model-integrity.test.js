@@ -415,12 +415,19 @@ test('integration manifest is well-formed (usable url per entry, unique keys)', 
   )
   t.ok(Number.isInteger(manifest.cacheEpoch) && manifest.cacheEpoch > 0, 'cacheEpoch is positive')
   const names = Object.keys(manifest.models)
+  const targets = new Set(Object.keys(require('../../project.json').targets))
   t.ok(names.length >= 20, `declares the expected model set (${names.length} entries)`)
   t.is(new Set(names).size, names.length, 'no duplicate model keys')
 
   for (const [name, entry] of Object.entries(manifest.models)) {
     const source = entry.s3Path === undefined ? 'urls' : 's3Path'
-    const expectedKeys = ['bytes', 'sha256', source, ...(entry.warm === undefined ? [] : ['warm'])]
+    const expectedKeys = [
+      'bytes',
+      'sha256',
+      source,
+      ...(entry.warm === undefined ? [] : ['warm']),
+      ...(entry.targets === undefined ? [] : ['targets'])
+    ]
       .sort()
       .join(',')
     t.is(
@@ -430,6 +437,15 @@ test('integration manifest is well-formed (usable url per entry, unique keys)', 
     )
     if (entry.warm !== undefined) {
       t.is(entry.warm, false, `${name} only declares warm when explicitly deferred`)
+    }
+    if (entry.targets !== undefined) {
+      t.ok(
+        Array.isArray(entry.targets) &&
+          entry.targets.length > 0 &&
+          entry.targets.every((target) => typeof target === 'string' && targets.has(target)) &&
+          new Set(entry.targets).size === entry.targets.length,
+        `${name} targets is a nonempty, unique list of declared package targets`
+      )
     }
     if (source === 's3Path') {
       t.ok(

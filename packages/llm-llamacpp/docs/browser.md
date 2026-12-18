@@ -164,21 +164,25 @@ Supported:
   As on native, `cancel()` resolves once the cancelled work has stopped, so a
   following `run()` is not refused as busy
 - Runtime stats
+- Speculative decoding with draft and accepted token counts in runtime stats
+  when the model uses a speculative decoder
 - `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
-- `calcTokens` while the engine is idle
+- `calcTokens` for raw text or chat history and tool definitions while the engine is idle
 - `top_logprobs` events and `continue_final_message`
 - `finetune()`, including progress events, pausing to a checkpoint and resuming
   from it, cancellation, and final adapter output persisted in OPFS. Operations
   the WebGPU backend does not implement run on the CPU, single-threaded, so
   browser training is much slower than native GPU training.
-- `assessFit()` returns `unknown`. The request is checked first. A CPU load
-  then returns `cpu-load` without reading the model, as natively. Any other
-  load also validates the complete GGUF metadata and normalized load
-  configuration; the reason is then the native one for a LoRA adapter (not
-  opened, as natively, so it need not be downloaded yet), a projector or `fit`
-  turned off, and `measurement-failed` for any other load:
-  WebGPU does not expose current free or total device memory, so the browser
-  cannot break the load down per device or produce a native-style verdict.
+- `assessFit()` validates the request and returns `unknown` with no device
+  breakdown. A CPU request checks that the model file exists and returns
+  `cpu-load`. GPU requests validate the GGUF metadata and load options. A named
+  LoRA adapter yields `lora-adapter` before budget validation and can be assessed
+  before it is downloaded. Turning fitting off yields `fit-disabled` after
+  validation. A regular WebGPU request yields `measurement-failed` because
+  WebGPU exposes allocation limits rather than current memory availability.
+- Model loading uses the shared auto-fit settings. An unset context can reduce
+  to the `fit-ctx` floor. An explicit context size takes precedence over the
+  floor, and `fit: 'off'` skips fitting.
 - Single-file and sharded GGUF models
 - Mounting and forwarding projection, LoRA and external speculative model files
 - Load and unload
@@ -200,3 +204,109 @@ operation.
 
 The model's `backend` setting also accepts `webgpu`. The browser build ships
 no other GPU backend.
+
+## Opt-in Fabric service proof
+
+Run `npm run build:web -- --server-poc` to use the Fabric commit shared with
+the native PoC. For local Fabric changes, pass the checkout path after
+`--server-poc`. The build writes wasm32 and Memory64 artifacts to
+`build/web-server-poc/prebuilds/web`. The proof worker selects an artifact
+explicitly. Run the standard `npm run build:web` to build the legacy
+artifacts in `prebuilds/web`.
+
+With Playwright and Chromium available, run the same checks against each
+build. Use Qwen3-0.6B Q8_0 for the large-heap case, which loads a 40,960-token
+CPU context, generates text, and verifies that the engine's Wasm memory
+grew past 4 GiB.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf cpu --variant memory64 --large-heap
+```
+
+The GPU check requires a hardware adapter, an actual WebGPU device with
+`shader-f16`, and `backendDevice: 'gpu'` from inference. Use
+`--variant memory64` to exercise the 64-bit artifact with the GPU workload.
+`--nvidia-f16` supplies the Dawn NVIDIA/Vulkan flag for this test and verifies
+the adapter vendor. On a hybrid Windows machine, use
+`--adapter-luid HIGH,LOW` to select the DXGI adapter for the test process.
+
+For a separately installed Playwright or Chromium, set
+`QVAC_PLAYWRIGHT_MODULE` or `QVAC_CHROMIUM_EXECUTABLE`, respectively. To
+run on another machine without the source tree, create the Worker with
+`node test/poc/browser-server.mjs --build-worker worker.mjs`. Copy it with the
+runner and Wasm artifacts, then add `--worker worker.mjs` to the test command.
+
+The proof covers direct text requests, streaming, concurrent requests, per-job
+cancellation, in-memory prompt reuse, token counting, and unload. It uses the
+existing JavaScript interface in a Dedicated Worker and statically links the
+Fabric service into the Wasm module.
+
+Pass the matching Qwen3.5-0.8B projector with `--projector` to run the image
+checks. The Worker mounts the projector from OPFS, rejects a corrupt image,
+and streams answers for both a standalone PNG and ordered PNG and JPEG
+parts. Swapping the order must change the answer.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3.5-0.8B-Q4_0.gguf cpu --projector mmproj-Qwen3.5-0.8B-F16.gguf
+```
+
+Use `--batch` to test explicit batches with `parallel >= 2`. The Worker checks
+per-item streams and ordered results, concurrent groups, slot occupancy,
+cancellation, and recovery after a rejected batch. Combine it with
+`--projector` to test batches containing both text and images.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --batch
+node test/poc/browser-server.mjs PREBUILDS Qwen3.5-0.8B-Q4_0.gguf cpu --variant memory64 --batch --projector mmproj-Qwen3.5-0.8B-F16.gguf
+```
+
+Use `--image-cache` to verify named image caches. The writer saves one cache
+explicitly and another on unload. A fresh reader on the same origin reopens both
+through OPFS. The check measures evaluated prompt tokens and verifies that
+changing the image produces the correct answer and matches cold prompt work.
+
+```sh
+node test/poc/browser-server.mjs LEGACY_PREBUILDS Qwen3.5-0.8B-Q4_0.gguf gpu \
+  --nvidia-f16 --projector mmproj-Qwen3.5-0.8B-F16.gguf --image-cache \
+  --read-engine FABRIC_PREBUILDS
+```
+
+Swap the two prebuild directories to test Fabric writes and legacy reads. Add
+`--variant memory64` to use the 64-bit builds. The optional `--worker` and
+`--read-worker` flags select bundles for the writer and reader, respectively.
+The projector and model must match across both Workers.
+
+Use `--fit assess` to exercise validation and reason codes on a WebGPU Worker.
+Use `--fit load` with Qwen3-0.6B Q8_0 to test auto-fit under a controlled
+allocation budget. The load check reads the final context and offloaded layer
+count and runs seeded inference on the loaded model.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --fit assess
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu --nvidia-f16 --fit load --fit-budget-mib 840
+```
+
+Run both commands with `--variant memory64` for the 64-bit artifacts. The load
+probe calculates a `fit-target` reserve from the adapter's reported limit and
+the specified budget. The 840 MiB value was calibrated for the local RTX 5090
+and this model.
+
+The proof runs LoRA training through Fabric and restores cooperative inference
+when training finishes. The browser host publishes completed adapters and
+checkpoints to OPFS. A new Worker can resume a paused run using the same
+dataset and checkpoint directory.
+
+Use `--training complete` for a two-step training run or `--training pause-resume`
+to pause at step two and continue from OPFS in a fresh Worker. Both checks run
+inference after training and load the saved adapter in another Worker on the
+same origin. The loader compares the saved adapter's size and SHA-256 digest.
+
+```sh
+node test/poc/browser-server.mjs PREBUILDS Qwen3-0.6B-Q8_0.gguf gpu \
+  --nvidia-f16 --training pause-resume --variant memory64
+```
+
+For Wasm CPU training this fixture selects F32 for the K and V caches.
+
+[Architecture and validation](../../fabric/poc/browser-architecture.md)
