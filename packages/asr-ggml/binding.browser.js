@@ -1254,18 +1254,22 @@ function pushRing(job, samples) {
 
 // Hands the audio appended since the last step to the engine.
 async function stepStream(handle, job, end) {
-  const samples = readRing(job, job.pendingSamples)
+  // Dropped once staged, so the JS heap does not hold it through the step.
+  let bytes = new Uint8Array(readRing(job, job.pendingSamples).buffer)
   const dropped = job.droppedSamples
   job.ringStart = 0
   job.pendingSamples = 0
   job.droppedSamples = 0
-  const bytes = new Uint8Array(samples.buffer)
   await call(
     handle,
     'qvac_web_stream_step',
     ['number', 'number', 'number', 'number'],
     [handle.native, job.id, dropped, end ? 1 : 0],
-    (module) => stageAudio(module, handle, job.id, bytes)
+    (module) => {
+      const staged = bytes
+      bytes = null
+      stageAudio(module, handle, job.id, staged)
+    }
   )
 }
 
