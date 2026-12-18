@@ -209,10 +209,26 @@ export interface CollectDiagnostics {
   emptyResolutions: boolean
   /** Every readable package the collector visited, in visit order. */
   packages: PackageRecord[]
+  /** Packages the bundle names whose package.json is at none of the paths it resolves to. */
+  missingPackages: string[]
+  /** Of `missingPackages`, those whose modules the bundle links an addon from. */
+  missingAddonPackages: string[]
+  /**
+   * Addon packages installed at a version other than the one the bundle holds
+   * the package.json of: the bundle was built against another copy.
+   */
+  versionMismatches: Array<{ name: string; bundled: string; installed: string | undefined }>
 }
 
 export function createCollectDiagnostics(): CollectDiagnostics {
-  return { invalidPackageJsons: [], emptyResolutions: false, packages: [] }
+  return {
+    invalidPackageJsons: [],
+    emptyResolutions: false,
+    packages: [],
+    missingPackages: [],
+    missingAddonPackages: [],
+    versionMismatches: []
+  }
 }
 
 /**
