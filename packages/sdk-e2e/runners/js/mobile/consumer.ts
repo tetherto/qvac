@@ -6,6 +6,7 @@ import { RerankExecutor } from '../shared/executors/rerank-executor.js'
 import { MobileSpeakerAwareExecutor } from './executors/speaker-aware-executor.js'
 import { RpcServerExecutor } from '../shared/executors/rpc-server-executor.js'
 import { Platform } from 'react-native'
+import { osMajorFromVersion } from '../shared/utils/host-os-major.js'
 import { createExecutor } from '@qvac/test-suite/mobile'
 import type { TestDefinition } from '@qvac/test-suite'
 import { profiler } from '@qvac/sdk'
@@ -233,7 +234,12 @@ export const executor = createExecutor({
     new RerankExecutor(resources),
     new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
+    new ModelFitExecutor(
+      resources,
+      hostLlamaOnCpu,
+      Platform.OS,
+      Platform.OS === 'ios' ? osMajorFromVersion(Platform.Version) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),

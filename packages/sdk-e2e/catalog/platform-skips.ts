@@ -58,6 +58,14 @@ const RULES: Rule[] = [
       platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
     }
   },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'Qwen3-TTS loads on a desktop GPU, and its 1.5 GiB talker and projector pair is checked on the JS desktop legs: the SDK wiring is the same for every client.',
+      platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
+    }
+  },
   // ── every leg but Snap ───────────────────────────────────────────────────
   {
     match: /^snap-storage-/,
@@ -142,6 +150,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The packaged Electron pass, Snap included, skips MOSS: its 13.5 GiB model set is desktop-only',
+      platforms: ['electron', 'snap']
+    }
+  },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'The packaged Electron pass, Snap included, skips Qwen3-TTS: it loads on a desktop GPU only',
       platforms: ['electron', 'snap']
     }
   },
@@ -379,6 +395,39 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: ['model-fit-diffusion-flux2-coreml'],
+    skip: {
+      reason:
+        'The FLUX.2 Core ML sidecars load only on macOS and iOS, where the fitter sizes them from their registry listings',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
+    match: /^parakeet-transcribepsy2-coreml-/,
+    skip: {
+      reason:
+        'TranscribePsy 2 runs on Core ML only where its Neural Engine bundles can be staged: macOS and iOS',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron-linux',
+        'electron-windows',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
     match: /^parakeet-transcribepsy-eu-coreml-/,
     skip: {
       reason:
@@ -437,6 +486,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         "Asserts on the Bare worker processes the JS client spawns, by reading this process's own child table. The Python client spawns its own worker with its own lifecycle, so a body here would be testing a different thing under the same name; the JS leg is where this claim lives",
+      platforms: ['desktop-python']
+    }
+  },
+  {
+    match: /^worker-crash-/,
+    skip: {
+      reason:
+        "Ends the worker process the JS client spawned and asserts that the JS client's next call starts another. After a crash the Python client keeps raising WorkerCrashedError until the app connects again, which its own unit tests cover, so a body here would be testing a different thing under the same name",
       platforms: ['desktop-python']
     }
   },
@@ -519,6 +576,22 @@ const RULES: Rule[] = [
       reason:
         "Asserts on the Bare worker processes the JS client spawns, by reading this process's own child table. The Kotlin desktop client runs its worker in-process as a BareKit worklet, so there is no child process to check",
       platforms: ['desktop-kotlin']
+    }
+  },
+  {
+    match: /^worker-crash-/,
+    skip: {
+      reason:
+        'The Kotlin desktop and Swift macOS clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer',
+      platforms: ['desktop-kotlin', 'swift-macos']
+    }
+  },
+  {
+    match: ['worker-crash-native-fault'],
+    skip: {
+      reason:
+        'Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a worker that ends without warning there',
+      platforms: ['desktop-windows', 'electron-windows']
     }
   },
   {

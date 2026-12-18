@@ -54,10 +54,11 @@ is its own:
 - **Run folders.** Each process takes the lowest `run/<n>` no other process
   holds, with an OS lock the OS frees when the process exits, so an app with one
   process returns to the same folder and stores on every start. The registry
-  store sits there and stays open until the engine closes, so no process waits
-  on another's registry work. A paused registry or Hyperdrive download resumes
-  from the store that started it. Scene packs a crashed process left in its run
-  folder are cleared when the next process takes it.
+  store sits there, so no process waits on another's registry work. It is open
+  while a lookup, search or download uses it and closes, with its swarm, 30
+  seconds after the last one ends. A paused registry or Hyperdrive download
+  resumes from the store that started it. Scene packs a crashed process left in
+  its run folder are cleared when the next process takes it.
 - **Links.** Downloading or loading a model hard links its files into
   `apps/<app>/models/` at the same relative paths, and the model loads through
   the link. A shard, companion-set or legacy ONNX folder is linked file by file,

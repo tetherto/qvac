@@ -29,6 +29,7 @@ import { deferredToolsTests } from './deferred-tools-tests.js'
 import { ocrTests } from './ocr-tests.js'
 import { classificationTests } from './classification-tests.js'
 import { ttsMossTests } from './tts-moss-tests.js'
+import { ttsQwen3TtsTests } from './tts-qwen3-tts-tests.js'
 import { ttsTests } from './tts-tests.js'
 import { configReloadTests } from './config-reload-tests.js'
 import { loggingTests } from './logging-tests.js'
@@ -51,6 +52,7 @@ import { lifecycleTests } from './lifecycle-tests.js'
 import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
+import { workerCrashTests } from './worker-crash-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
 import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
@@ -654,6 +656,7 @@ const catalog: TestDefinition[] = [
   // TTS tests
   ...ttsTests,
   ...ttsMossTests,
+  ...ttsQwen3TtsTests,
 
   // Config reload tests
   ...configReloadTests,
@@ -704,6 +707,9 @@ const catalog: TestDefinition[] = [
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,
+
+  // A worker process that ends without warning, and the replacement the next call starts
+  ...workerCrashTests,
 
   // Typed cancel outcomes + KvCacheSession rollback e2e
   ...cancellationTests,
