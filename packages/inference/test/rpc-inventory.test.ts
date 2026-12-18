@@ -54,20 +54,19 @@ async function endpoint(
       const responseFrame = Buffer.concat([header, response])
       const frame = options.transformFrame?.(responseFrame) ?? responseFrame
       // Separate writes in time so the tests exercise fragmented headers and payloads.
+      // Each timer starts after the previous write: timers scheduled up front can fire
+      // in one tick on a busy runner, and the client then reads the parts as one chunk.
       const cuts = [
         0,
         ...(options.splitAt ?? [3, 14]).filter((offset) => offset < frame.length),
         frame.length
       ]
-      for (let i = 1; i < cuts.length; i++) {
-        const part = frame.subarray(cuts[i - 1], cuts[i])
-        setTimeout(
-          () => {
-            if (!socket.destroyed) socket.write(part)
-          },
-          (i - 1) * 5
-        )
+      const writePart = (i: number) => {
+        if (i >= cuts.length || socket.destroyed) return
+        socket.write(frame.subarray(cuts[i - 1], cuts[i]))
+        setTimeout(() => writePart(i + 1), 5)
       }
+      writePart(1)
     })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
