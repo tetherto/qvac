@@ -15,7 +15,7 @@ import QvacSDK
 import QvacWorker
 
 let callerFlag = "--shared-runtime-caller"
-// The caller process of shared-runtime-two-callers, which this program starts as itself.
+// The caller process of the shared-runtime tests, which this program starts as itself.
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == callerFlag {
     exit(await SharedRuntimeCaller.run(modelId: CommandLine.arguments[2]))
 }
@@ -60,6 +60,22 @@ let config = configFields.mapValues(\.json)
 // The user's home, as the JS and Python desktop clients give it, so all share `~/.qvac/models`.
 let home = URL(fileURLWithPath: NSHomeDirectory())
 
+/// The worklet of the running worker, which a restart replaces.
+final class RunningWorklet: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: QvacWorker.Started?
+
+    func set(_ started: QvacWorker.Started) {
+        lock.withLock { current = started }
+    }
+
+    func terminate() {
+        lock.withLock { current }?.worklet.terminate()
+    }
+}
+
+let running = RunningWorklet()
+
 let settings = Runner.Settings(
     resourcePlatform: environment["QVAC_RESOURCE_PLATFORM"] ?? "desktop-macos",
     resourceTable: try readJSON(
@@ -67,11 +83,13 @@ let settings = Runner.Settings(
     platformPolicy: try readJSON(e2eRoot.appendingPathComponent("catalog/resources/platform-policy.json")),
     assetRoot: path("QVAC_ASSET_ROOT", default: e2eRoot.appendingPathComponent("assets").path),
     scratchRoot: FileManager.default.temporaryDirectory.appendingPathComponent("qvac-e2e-swift"),
-    callerCommand: [Bundle.main.executablePath ?? CommandLine.arguments[0], callerFlag]
+    callerCommand: [Bundle.main.executablePath ?? CommandLine.arguments[0], callerFlag],
+    endRuntime: { running.terminate() }
 )
 
 let runner = try await Runner.start(settings: settings, log: log) {
     let worker = try await QvacWorker.start(timeout: 60)
+    running.set(worker)
     return try await QvacClient.connect(ipc: worker.ipc, worklet: worker.worklet, homeDirectory: home, config: config)
 }
 

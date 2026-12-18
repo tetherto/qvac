@@ -111,6 +111,20 @@ Core ML distribution, `PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0`, is an
 encoder-less GGUF whose encoder and decoder bundles the loader stages beside it on
 macOS and iOS; on any other platform that load is refused before the download.
 
+TranscribePsy 2 loads the same way, as a TDT model with no language to set:
+`PARAKEET_TRANSCRIBEPSY2_0_6B_{F16,Q8_0,Q5_0,Q4_0}` (25 European languages) and
+`PARAKEET_TRANSCRIBEPSY2_250M_{Q8_0,Q5_0,Q4_0}` (EU-sub, eight). Its GGUFs come
+from Hugging Face and keep every weight, so they run on ggml everywhere. On macOS
+and iOS the loader also stages each model's `-coreml-encoder` and
+`-coreml-decoder` bundles from the registry's
+`qvac_models_compiled/ggml/transcribe-psy/2026-12-16/` beside the GGUF as
+`<stem>-encoder.mlmodelc` and `<stem>-decoder.mlmodelc`; every quantization of a
+model shares the pair, because the addon strips the tier from the GGUF name.
+`cleanMode: true` selects TranscribePsy 2's Clean Mode (edited text without
+fillers, repeated words and false starts). It is part of the load and the fit
+request, and it needs a GGUF that carries the Clean Mode adapter: the published
+GGUFs do not, and loading them with it fails.
+
 Image diffusion (`sdcpp-generation`, `mode: 'diffusion'`) takes optional Apple
 Core ML sidecars: `coremlDiffusionModelSrc` (the denoiser: the FLUX.2 [klein] 4B
 transformer, or the SD 1.x/2.x, SDXS or SDXL UNet; `coremlUnetModelSrc` is its
@@ -138,8 +152,11 @@ are refused before any sidecar download. The primary model's download starts
 alongside these checks, so it may already be under way when they refuse a load;
 the refused load cancels it. The plugin never sets `prediction`, which
 belongs to the UNet export (`'eps'` for the SD 2.1-base sidecar on SD 2.1). A
-diffusion request with a `lora` is refused on a Core ML denoiser, and a load with
-any sidecar gets an `unknown` fit verdict without running the fitter. A FLUX.2
+diffusion request with a `lora` is refused on a Core ML denoiser, and the fitter uses
+compiled bundle metadata to account for Core ML before load. Before download,
+it stages each bundle's root `coremldata.bin` from the registry and placeholders
+of its other files. A missing or incomplete bundle description, or a FLUX.2
+Core ML denoiser before macOS 15 and iOS 18, still yields `unknown`. A FLUX.2
 text-to-image export edits with `initImageMode: 'initial'` (SDEdit); reference
 editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 `cpu_gpu`, `cpu`) and `SD_COREML_LOAD_ON_DEMAND` (`1` loads the FLUX.2 denoiser
