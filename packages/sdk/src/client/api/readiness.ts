@@ -9,6 +9,7 @@ import type {
 import { send, stream } from '@/client/rpc/rpc-client'
 import { InvalidResponseError } from '@/utils/errors-client'
 import { SDK_CLIENT_ERROR_CODES } from '@/schemas/sdk-errors-client'
+import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
 
 /**
  * Report whether the runtime, each capability contract and each model is
@@ -61,8 +62,17 @@ function stopReasonOf(error: unknown): ReadinessReason | undefined {
     const reason = (error as { reason?: unknown }).reason
     if (reason === 'crashed') return 'runtime-crashed'
     if (reason === 'shutdown') return 'runtime-shutdown'
+    if (reason === 'disconnected') return 'runtime-disconnected'
   }
+  if (code === SDK_SERVER_ERROR_CODES.ENDPOINT_CONNECTION_LOST) return 'runtime-disconnected'
   return undefined
+}
+
+// A lost connection is never recoverable for its caller, whichever error
+// reports it: the session is gone and a new one needs a descriptor from the owner.
+function recoverableAfter(error: unknown, reason: ReadinessReason): boolean {
+  if (reason === 'runtime-disconnected') return false
+  return (error as { recoverable?: unknown }).recoverable !== false
 }
 
 /**
@@ -72,12 +82,19 @@ function stopReasonOf(error: unknown): ReadinessReason | undefined {
 export function stoppedReadiness(
   last: Readiness,
   reason: ReadinessReason,
+  recoverable: boolean,
   errorCode?: number
 ): Readiness {
   const withCode = errorCode === undefined ? {} : { errorCode }
   const changedAt = Date.now()
   return {
-    runtime: { runtimeId: last.runtime.runtimeId, state: 'stopped', reason, ...withCode },
+    runtime: {
+      runtimeId: last.runtime.runtimeId,
+      state: 'stopped',
+      reason,
+      ...withCode,
+      recoverable
+    },
     capabilities: last.capabilities.map(({ id, version }) => ({
       id,
       version,
@@ -103,7 +120,11 @@ export function stoppedReadiness(
  * `runtime.state: 'stopped'`, the reason (`runtime-crashed` or
  * `runtime-shutdown`) and every model and capability not ready, then ends.
  * A watch opened on a session handle ends without that state when the
- * session closes, because the runtime is still running.
+ * session closes, because the runtime is still running. A watch on a
+ * `connectSession` handle whose connection ends yields the same last state
+ * with reason `runtime-disconnected`: the runtime may still be running or its
+ * owner may have replaced it, and the caller needs a new descriptor from the
+ * owner to reach it.
  * The SDK does not restart the worker; the next call does.
  *
  * @param options - Call options. Abort `options.signal` to end the watch.
@@ -118,26 +139,49 @@ export function stoppedReadiness(
  * }
  * ```
  */
-export async function* watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Readiness> {
+export function watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Readiness> {
+  return watchReadinessOf(options)
+}
+
+/**
+ * `watchReadiness` for a session handle. `runtimeId` is the runtime a
+ * `connectSession` handle is on: a connection that ends before the first
+ * state arrives still ends the watch with a `stopped` state for it.
+ */
+export async function* watchReadinessOf(
+  options: AbortableRPCOptions | undefined,
+  runtimeId?: string
+): AsyncGenerator<Readiness> {
   const request: WatchReadinessRequest = { type: 'watchReadiness' }
-  let last: Readiness | undefined
+  let last: Readiness | undefined =
+    runtimeId === undefined
+      ? undefined
+      : { runtime: { runtimeId, state: 'active' }, capabilities: [], models: [] }
+  let received = false
   try {
     for await (const response of stream(request, options)) {
       if (response.type !== 'watchReadiness') {
         throw new InvalidResponseError('watchReadiness')
       }
       last = response.readiness
+      received = true
       yield last
     }
   } catch (error) {
     const reason = stopReasonOf(error)
     if (last === undefined || reason === undefined) throw error
-    yield stoppedReadiness(last, reason, errorCodeOf(error))
+    if (!received && reason !== 'runtime-disconnected') throw error
+    yield stoppedReadiness(last, reason, recoverableAfter(error, reason), errorCodeOf(error))
     return
   }
   // The worker ends a root watch only when its runtime closes. A session watch
   // also ends when its session closes, while the runtime keeps running.
-  if (last !== undefined && options?.signal?.aborted !== true && options?.sessionId === undefined) {
-    yield stoppedReadiness(last, 'runtime-shutdown')
+  if (
+    received &&
+    last !== undefined &&
+    options?.signal?.aborted !== true &&
+    options?.sessionId === undefined
+  ) {
+    yield stoppedReadiness(last, 'runtime-shutdown', true)
   }
 }
