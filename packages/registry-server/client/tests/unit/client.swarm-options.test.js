@@ -3,10 +3,16 @@
 const test = require('brittle')
 const tmp = require('test-tmp')
 
-// Runs the real _open up to the swarm; the registry metadata sync is skipped.
+// Runs the real _open up to the swarm; the registry metadata sync is skipped,
+// and the DHT has no bootstrap nodes so the tests stay off the network.
 function makeClient(storage, opts = {}) {
   const QVACRegistryClient = require('../../lib/client')
+  const { createSwarm } = require('../../lib/swarm')
   class SwarmOnlyClient extends QVACRegistryClient {
+    _createSwarm() {
+      return createSwarm(this._swarmOpts, { bootstrap: [] })
+    }
+
     // lunte-disable-next-line require-await
     async _connectMetadataCore() {}
   }
@@ -42,16 +48,24 @@ test('closing the client destroys the DHT it created', async (t) => {
   t.ok(dht.destroyed)
 })
 
-test('invalid swarm limits are rejected', async (t) => {
+test('invalid swarm limits are rejected with INVALID_SWARM_OPTIONS', async (t) => {
+  const { ERR_CODES } = require('../../utils/error')
   const storage = await tmp(t)
   for (const swarm of [
     { maxPeers: 0 },
     { maxParallel: -1 },
     { dhtConcurrency: 1.5 },
     { maxPeers: '8' },
+    5,
     [4]
   ]) {
-    t.exception(() => makeClient(storage, { swarm }), /Invalid swarm[.:]/, JSON.stringify(swarm))
+    let code = null
+    try {
+      makeClient(storage, { swarm })
+    } catch (err) {
+      code = err.code
+    }
+    t.is(code, ERR_CODES.INVALID_SWARM_OPTIONS, JSON.stringify(swarm))
   }
 })
 
@@ -165,10 +179,15 @@ test('liftPeerCap works on a Hyperswarm without the private drain', (t) => {
   t.is(swarm.maxPeers, 7, 'to the peers found')
 })
 
-test('the Hyperswarm in use still drains its queue through _attemptClientConnections', async (t) => {
+// The cap lift reads these Hyperswarm internals; a rename would quietly stop it.
+test('the Hyperswarm in use still has the internals the cap lift reads', async (t) => {
   const client = makeClient(await tmp(t))
   t.teardown(() => client.close())
   await client.ready()
+  const swarm = client.hyperswarm
 
-  t.is(typeof client.hyperswarm._attemptClientConnections, 'function')
+  t.is(typeof swarm.connecting, 'number', 'connecting')
+  t.is(typeof swarm._queue.length, 'number', '_queue.length')
+  t.is(typeof swarm._attemptClientConnections, 'function', '_attemptClientConnections')
+  t.is(typeof swarm._upsertPeer(Buffer.alloc(32, 1), null).queued, 'boolean', 'peer.queued')
 })
