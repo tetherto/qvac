@@ -354,7 +354,7 @@ npm view @qvac/<pkg>@<ver> version dist-tags.latest dependencies
 
 Report it as one sentence stating the checks that passed for every package (`latest`, the
 `^<fabric-ver>` fabric range, the tag, public access), naming only the exceptions, then one `<pkg> <ver>`
-line per released package, in roster order. Name every excluded package and why. Release branches never merge back; offer to delete them.
+line per released package, in roster order. Name every excluded package and why. Leave the release branches in place.
 
 ## Shell discipline
 
