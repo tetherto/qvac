@@ -1,0 +1,51 @@
+// Paired-ratio statistics for the SDK perf A/B: a ratio above 1 always means the candidate is worse.
+
+// Seeded so a re-analysis of the same records gives the same interval.
+function rng(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export function median(xs) {
+  const a = [...xs].sort((x, y) => x - y)
+  const m = a.length >> 1
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2
+}
+
+const quantile = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]
+
+// A metric value is a number or an array of per-request samples, summarised by its median.
+const summarise = (v, draw) =>
+  Array.isArray(v) ? median(draw ? v.map(() => v[Math.floor(draw() * v.length)]) : v) : v
+
+/**
+ * Ratio and 95% CI by hierarchical bootstrap: resample rounds (process pairs), then each process's requests.
+ * @param {Array<[unknown, unknown]>} pairs baseline and candidate values of one metric, one pair per round
+ * @param {boolean} higherIsBetter throughput metrics invert the ratio
+ */
+export function compare(pairs, higherIsBetter = false, resamples = 2000) {
+  const ratio = (a, b) => (higherIsBetter ? a / b : b / a)
+  const point = median(pairs.map(([a, b]) => ratio(summarise(a), summarise(b))))
+  const draw = rng(pairs.length * 7919 + 17)
+  const boot = Array.from({ length: resamples }, () =>
+    median(
+      pairs.map(() => {
+        const [a, b] = pairs[Math.floor(draw() * pairs.length)]
+        return ratio(summarise(a, draw), summarise(b, draw))
+      })
+    )
+  ).sort((x, y) => x - y)
+  return { ratio: point, lo: quantile(boot, 0.025), hi: quantile(boot, 0.975), n: pairs.length }
+}
+
+export function state({ lo, hi }, floor) {
+  if (lo > 1 + floor) return 'regression'
+  if (hi < 1 - floor) return 'improvement'
+  if (lo >= 1 - floor && hi <= 1 + floor) return 'no change'
+  return 'inconclusive'
+}

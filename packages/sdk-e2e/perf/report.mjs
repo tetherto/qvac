@@ -1,0 +1,270 @@
+// Turns <dir>/records.ndjson into <dir>/verdict.json and <dir>/summary.md: per metric a ratio (above 1 = candidate
+// worse), its 95% CI, a state and the layer it points at.
+// Exits 1 when a process failed or on a regression that turns the run red, which needs the metric's floor in --floors.
+// Usage: node perf/report.mjs [--dir perf-out] [--floors floors.json] [--accepted accepted.json] [--all]
+// --floors maps "<runtime> <metric>" to its floor; --accepted maps a baseline version to accepted ratios by
+// "<runtime> <metric>", measured from instead of 1 until that baseline is replaced; --all also uses rounds flagged
+// noisy (for a busy workstation).
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { compare, median, state } from './stats.mjs'
+
+const { values: args } = parseArgs({
+  options: {
+    dir: { type: 'string', default: 'perf-out' },
+    floors: { type: 'string' },
+    accepted: { type: 'string' },
+    all: { type: 'boolean', default: false }
+  }
+})
+const dir = resolve(args.dir)
+const read = (p) => JSON.parse(readFileSync(p, 'utf8'))
+const floors = args.floors ? read(args.floors) : {}
+const setup = read(join(dir, 'setup.json'))
+const accepted = (args.accepted ? read(args.accepted) : {})[setup.baseline.version] ?? {}
+// A floor above this means the metric is too noisy to turn the run red.
+const REPORT_ONLY_FLOOR = 0.15
+// The floor of a metric --floors does not list.
+const FLOOR = 0.05
+const MIN_PAIRS = 5
+const used = args.all ? 'rounds' : 'clean rounds'
+
+// No value: a workload not run, an empty sample list (one token has no inter-token gap) or a non-finite number.
+const absent = (v) => v == null || (Array.isArray(v) ? !v.length : !Number.isFinite(v))
+const p90 = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(0.9 * (xs.length - 1))]
+const metrics = [
+  { name: 'cold start ms', get: (r) => r.coldMs },
+  { name: 'heartbeat p50 ms', get: (r) => r.heartbeatMs },
+  { name: 'heartbeat p90 ms', get: (r) => p90(r.heartbeatMs) },
+  { name: 'embed p50 ms', get: (r) => r.embedMs },
+  { name: 'embed p90 ms', get: (r) => r.embedMs && p90(r.embedMs) },
+  { name: 'null engine us/token', get: (r) => r.nullUsPerToken },
+  ...['llama', 'qwen'].flatMap((m) => [
+    { name: `${m} load ms`, get: (r) => r[m]?.loadMs },
+    { name: `${m} TTFT ms`, get: (r) => r[m]?.ttftMs },
+    { name: `${m} inter-token p50 ms`, get: (r) => r[m]?.itlMs },
+    { name: `${m} inter-token p90 ms`, get: (r) => r[m] && p90(r[m].itlMs) },
+    {
+      name: `${m} tokens/s`,
+      get: (r) => r[m] && (r[m].tokens * 1000) / r[m].totalMs,
+      higherIsBetter: true
+    },
+    { name: `${m} addon TTFT ms`, get: (r) => r[m]?.stats?.timeToFirstToken, addon: m },
+    {
+      name: `${m} addon tokens/s`,
+      get: (r) => r[m]?.stats?.tokensPerSecond,
+      higherIsBetter: true,
+      addon: m
+    }
+  ]),
+  { name: 'peak RSS MB', get: (r, rec) => rec.peakRssMb }
+]
+
+const records = readFileSync(join(dir, 'records.ndjson'), 'utf8')
+  .trim()
+  .split('\n')
+  .map((l) => JSON.parse(l))
+const runtimes = {}
+for (const runtime of [...new Set(records.map((r) => r.runtime))]) {
+  const rounds = records.filter(
+    (r) => r.runtime === runtime && r.round > 0 && (r.clean || args.all)
+  )
+  const pairs = [...new Set(rounds.map((r) => r.round))]
+    .map((round) =>
+      ['baseline', 'candidate'].map((arm) => rounds.find((r) => r.round === round && r.arm === arm))
+    )
+    .filter(([a, b]) => a?.result && b?.result)
+  if (pairs.length < MIN_PAIRS) {
+    runtimes[runtime] = {
+      pairs: pairs.length,
+      inconclusive: `only ${pairs.length} ${used}, need ${MIN_PAIRS}`
+    }
+    continue
+  }
+  // Different token counts make a completion different work: its tokens/s is skipped, and the per-token metrics still
+  // compare.
+  const workChanged = ['llama', 'qwen'].filter((m) =>
+    pairs.some(([a, b]) => a.result[m] && b.result[m] && a.result[m].tokens !== b.result[m].tokens)
+  )
+  const rows = []
+  for (const m of metrics) {
+    const values = pairs.map(([a, b]) => [m.get(a.result, a), m.get(b.result, b)])
+    // A workload only one version runs is skipped; one neither runs (cold start in Bare) is left out.
+    if (values.some(([a, b]) => absent(a) !== absent(b)))
+      rows.push({ name: m.name, state: 'skipped' })
+    if (values.some(([a, b]) => absent(a) || absent(b))) continue
+    if (m.name.endsWith(' tokens/s') && !m.addon && workChanged.includes(m.name.split(' ')[0])) {
+      rows.push({ name: m.name, state: 'skipped' })
+      continue
+    }
+    const key = `${runtime} ${m.name}`
+    const floor = floors[key] ?? FLOOR
+    const ci = compare(values, m.higherIsBetter)
+    // A zero baseline gives no finite ratio.
+    if (![ci.lo, ci.hi].every(Number.isFinite)) {
+      rows.push({ name: m.name, state: 'skipped' })
+      continue
+    }
+    const from = accepted[key] ?? 1
+    const s = state({ lo: ci.lo / from, hi: ci.hi / from }, floor)
+    rows.push({
+      name: m.name,
+      addon: m.addon,
+      ...ci,
+      floor,
+      ...(from !== 1 && { accepted: from }),
+      state: s,
+      red: s === 'regression' && key in floors && floor <= REPORT_ONLY_FLOOR
+    })
+  }
+  // A mark the sampler missed is null; a slope needs the first and the last.
+  const slope = (rec) =>
+    rec.marksMb.length > 1 && rec.marksMb[0] != null && rec.marksMb.at(-1) != null
+      ? (rec.marksMb.at(-1) - rec.marksMb[0]) / (rec.marksMb.length - 1)
+      : null
+  const slopes = (arm) => pairs.map((pair) => slope(pair[arm])).filter((x) => x != null)
+  const memorySlopeMbPerCycle = {
+    baseline: slopes(0).length ? median(slopes(0)) : null,
+    candidate: slopes(1).length ? median(slopes(1)) : null
+  }
+  runtimes[runtime] = { pairs: pairs.length, metrics: rows, workChanged, memorySlopeMbPerCycle }
+}
+
+// Layers, named only from states that settle them: Node regressing where Bare holds (no change or improvement) is
+// the SDK's own cost; Bare regressing where the addon's own stats hold is the inference engine; addon stats regressing
+// is the addon. An inconclusive comparison leaves the layer unclear.
+const stateOf = (runtime, name) => runtimes[runtime]?.metrics?.find((x) => x.name === name)?.state
+const holds = (s) => s === 'no change' || s === 'improvement'
+const layer = (s, cause, shared, other) =>
+  !s || s === 'skipped'
+    ? `no ${other} data`
+    : s === 'regression'
+      ? shared
+      : holds(s)
+        ? cause
+        : `unclear (${other} inconclusive)`
+for (const [runtime, r] of Object.entries(runtimes)) {
+  for (const row of r.metrics ?? []) {
+    if (row.state !== 'regression') continue
+    const model = row.name.split(' ')[0]
+    const addon = ['addon TTFT ms', 'addon tokens/s'].map((name) =>
+      stateOf(runtime, `${model} ${name}`)
+    )
+    if (row.addon) row.layer = 'addon'
+    else if (runtime === 'node')
+      row.layer = layer(stateOf('bare', row.name), 'SDK overhead', 'shared with Bare', 'Bare')
+    // Only the LLMs have addon stats; heartbeat, embeddings and the null engine end in the engine.
+    else if (!['llama', 'qwen'].includes(model)) row.layer = 'inference engine'
+    else if (addon.includes('regression')) row.layer = 'addon'
+    else row.layer = addon.every(holds) ? 'inference engine' : 'unclear (addon stats inconclusive)'
+  }
+}
+
+const lock = (arm) =>
+  Object.fromEntries(
+    Object.entries(read(join(dir, arm, 'package-lock.json')).packages).map(([k, v]) => [
+      k.replace(/^.*node_modules\//, ''),
+      v.version
+    ])
+  )
+const [lockA, lockB] = [lock('baseline'), lock('candidate')]
+const changedPackages = Object.keys({ ...lockA, ...lockB })
+  .filter((k) => k && lockA[k] !== lockB[k])
+  .map((k) => `${k} ${lockA[k] ?? '-'} -> ${lockB[k] ?? '-'}`)
+const configs = (arm) => records.find((r) => r.arm === arm && r.result)?.result
+// A model only one arm runs is skipped, not changed.
+const changedDefaults = ['llama', 'qwen'].filter(
+  (m) =>
+    configs('baseline')?.[m] &&
+    configs('candidate')?.[m] &&
+    JSON.stringify(configs('baseline')[m].config) !== JSON.stringify(configs('candidate')[m].config)
+)
+const size = Object.fromEntries(
+  Object.keys(setup.baseline.size).map((k) => [
+    k,
+    {
+      baseline: setup.baseline.size[k],
+      candidate: setup.candidate.size[k],
+      delta: setup.candidate.size[k] - setup.baseline.size[k]
+    }
+  ])
+)
+const verdict = {
+  baseline: setup.baseline.version,
+  candidate: setup.candidate.version,
+  regression: Object.values(runtimes).some((r) => r.metrics?.some((x) => x.red)),
+  // A failed process leaves its round unmeasured, so the run cannot claim no regression.
+  failed: records.filter((r) => r.code !== 0).length,
+  inconclusive: Object.keys(runtimes).filter((k) => runtimes[k].inconclusive),
+  runtimes,
+  changedDefaults,
+  changedPackages,
+  size
+}
+writeFileSync(join(dir, 'verdict.json'), JSON.stringify(verdict, null, 2))
+
+const pct = (x) => `${((x - 1) * 100).toFixed(1)}%`
+const reportOnly = Object.values(runtimes).some((r) =>
+  r.metrics?.some((x) => x.state === 'regression' && !x.red)
+)
+const outcome = verdict.regression
+  ? 'regression'
+  : verdict.failed
+    ? `${verdict.failed} failed processes (stderr in records.ndjson)`
+    : reportOnly
+      ? 'regression (report only)'
+      : verdict.inconclusive.length
+        ? `inconclusive for ${verdict.inconclusive.join(', ')}`
+        : 'no regression'
+const lines = [`## SDK perf: ${verdict.candidate} vs ${verdict.baseline}: ${outcome}`, '']
+for (const [runtime, r] of Object.entries(runtimes)) {
+  lines.push(`### ${runtime} (${r.pairs} ${used})`, '')
+  if (r.inconclusive) {
+    lines.push(`Inconclusive: ${r.inconclusive}.`, '')
+    continue
+  }
+  lines.push(
+    '| Metric | Change | 95% CI | Floor | State | Layer |',
+    '| --- | --- | --- | --- | --- | --- |'
+  )
+  for (const x of r.metrics) {
+    if (x.state === 'skipped') {
+      lines.push(`| ${x.name} | | | | skipped | |`)
+      continue
+    }
+    lines.push(
+      `| ${x.name} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} | ${(x.floor * 100).toFixed(0)}% | ${x.state}${x.state === 'regression' && !x.red ? ' (report only)' : ''}${x.accepted ? ` (from accepted ${pct(x.accepted)})` : ''} | ${x.layer ?? ''} |`
+    )
+  }
+  const s = r.memorySlopeMbPerCycle
+  lines.push(
+    '',
+    `Memory per load/unload cycle: ${s.baseline?.toFixed(1) ?? '-'} → ${s.candidate?.toFixed(1) ?? '-'} MB.`
+  )
+  if (r.workChanged.length)
+    lines.push(`Work changed (token counts differ): ${r.workChanged.join(', ')}.`)
+  lines.push('')
+}
+lines.push(
+  '### Size (bytes)',
+  '',
+  '| Item | Baseline | Candidate | Delta |',
+  '| --- | --- | --- | --- |'
+)
+for (const [k, v] of Object.entries(size))
+  lines.push(`| ${k} | ${v.baseline} | ${v.candidate} | ${v.delta} |`)
+if (changedDefaults.length)
+  lines.push('', `Changed default model config: ${changedDefaults.join(', ')}.`)
+if (changedPackages.length)
+  lines.push(
+    '',
+    `<details><summary>${changedPackages.length} changed packages</summary>`,
+    '',
+    ...changedPackages.map((p) => `- ${p}`),
+    '',
+    '</details>'
+  )
+writeFileSync(join(dir, 'summary.md'), lines.join('\n') + '\n')
+console.log(lines.join('\n'))
+process.exitCode = verdict.regression || verdict.failed ? 1 : 0
