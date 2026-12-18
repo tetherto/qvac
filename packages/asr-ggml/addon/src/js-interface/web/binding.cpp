@@ -1278,8 +1278,11 @@ qvac_web_stream_step(int handle, int jobId, double droppedBefore, int end) {
         return 0;
       }
       if (!stopped && end != 0) {
-        // A cancel during the flush wins over its result.
+        // A cancel during the flush wins over its result. The flush does not
+        // yield, so a stop posted to the worker meanwhile is still queued:
+        // yield once so it reaches the cancel flag before the result is chosen.
         session.parakeet->finish();
+        emscripten_sleep(0);
         stopped = qvac_web_cancelled(handle, jobId) != 0;
       }
       if (stopped) {

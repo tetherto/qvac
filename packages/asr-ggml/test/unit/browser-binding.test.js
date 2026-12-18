@@ -1548,6 +1548,53 @@ test('an engine that dies after the final step reported JobEnded fails the sessi
   t.ok(/engine terminated/.test(terminals[0][2]), terminals[0][2])
 })
 
+test('cancelling a stream queued behind another model ends it at once', async (t) => {
+  const engines = fakeEngines(async (options, [native, jobId]) => {
+    await wait(300)
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    return 0
+  })
+  mountModelFile()
+  mountVadFile()
+  const params = {
+    engineType: 'whisper',
+    contextParams: { model: MODEL_PATH },
+    whisperConfig: { vad_model_path: VAD_PATH }
+  }
+  const busy = binding.createInstance({}, params, () => {})
+  const events = []
+  const queued = binding.createInstance({}, params, (_owner, event, _data, error) =>
+    events.push([event, error])
+  )
+  await binding.activate(busy)
+  await binding.activate(queued)
+  const [engine] = engines
+  streamingEngine(engine)
+  t.ok(binding.runJob(busy, { type: 'audio', input: new Uint8Array(8) }))
+  binding.startStreaming(queued, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(queued, audio([0.1, 0.2]))
+  await wait(20)
+  const started = Date.now()
+  await binding.cancel(queued)
+  t.ok(Date.now() - started < 150, 'cancel() did not wait for the other model')
+  t.alike(events, [['Error', 'Job cancelled']], 'one terminal, Job cancelled')
+  await busy.job?.done
+  await wait(20)
+  t.absent(
+    engine.calls.some(
+      ([name, native]) => name === 'qvac_web_stream_start' && native === queued.native
+    ),
+    'the session never reached the engine'
+  )
+  binding.startStreaming(queued, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(queued, audio([0.1]))
+  binding.endStreaming(queued)
+  await queued.job.done
+  t.is(events.at(-1)[0], 'JobEnded', 'the next session runs')
+  await binding.destroyInstance(busy)
+  await binding.destroyInstance(queued)
+})
+
 // Makes the next call named `name` trap, as a dead WebAssembly engine does.
 function trapNext(engine, name) {
   const ccall = engine.ccall

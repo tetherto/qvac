@@ -125,9 +125,9 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ. A `reload()` that changes
-  the VAD model reloads the Whisper model, so the next run uses the new VAD
-  model; native does the same.
+  tens of milliseconds and punctuation can differ. A `reload()` that adds,
+  removes or changes the VAD model reloads the Whisper model, so the next run
+  uses the new VAD model; native does the same.
 - `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
   and `vad_params`. Each utterance is transcribed as it completes, timestamps
   are on the session clock, and the session ends with its runtime stats. The
@@ -142,14 +142,16 @@ Supported, with the same behaviour as native:
   session with an error, where natively `runStreaming()` rejects at start.
 - `cancel()` and the model-wide `addon.cancel()`. A job or streaming session
   cancelled while it runs fails with `Job cancelled` before `cancel()`
-  resolves, as natively. A job still waiting for another model's call in the
-  same worker ends at once.
+  resolves, as natively. A job or session still waiting for another model's
+  call in the same worker ends at once. With `cancel()`, a stream whose source
+  keeps sending audio during the cancel still fails with `Job cancelled`; with
+  `addon.cancel()` it can instead fail with the append error, as natively.
 - Config types and audio are checked where the Bare binding checks them: an
   invalid config value rejects `load()` with the native error, and audio that
   is misaligned, non-finite or in an unknown `audio_format` fails the run with
   `FAILED_TO_APPEND`.
 - `reload()`, including `initial_prompt`. Only a change to a context key
-  (model, GPU or flash attention) reloads the weights.
+  (model, GPU or flash attention) or to the VAD model reloads the weights.
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
 - The Parakeet engine with Parakeet GGUFs: TDT (including 1.1B F16), CTC,
   Unified RNN-T, EOU, Nemotron ASR, Indic Conformer with `language`, and
@@ -193,8 +195,8 @@ Supported, with the same behaviour as native:
     Parakeet session does not return: the session queues no terminal event
     for it to wait for.
   - A stop that arrives while the engine flushes the end of the session lands
-    once the flush returns. The flush has then finished, so the session ends
-    with its full output and stats, and `cancel()` resolves at once.
+    once the flush returns, and the session then ends with `Job cancelled`
+    rather than its flushed output, in the browser.
   - A stop lands once the decode window in progress is done. Measured on
     WebGPU: within about 0.2 s during a session, up to 1.6 s when it lands in
     a 30 s TDT window, and 0.1 s (EOU) to 0.5 s (TDT) during the final flush.
@@ -250,4 +252,5 @@ creating the instance, also inside `load()`.
 | `n_threads` or `maxThreads` above 1       | Runs with 1 thread                          |
 | Whisper `NaN` or `Infinity` config values | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`   | Rejected at load (natively every run fails) |
+| `reload()` to a VAD model that is missing | Rejected, keeping the loaded files (natively later runs fail) |
 | Core ML encoder sidecars                  | Not available (no Core ML in the browser)   |

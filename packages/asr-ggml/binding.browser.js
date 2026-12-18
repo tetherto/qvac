@@ -224,7 +224,8 @@ function checkConfigTypes(params) {
     for (const key of Object.keys(section)) {
       const type = typeof section[key]
       const mainGpu = key === 'main-gpu' || key === 'main_gpu'
-      // Native rejects a non-finite main-gpu with its own message too.
+      // A non-finite main-gpu gets the main-gpu message: natively it fails the
+      // same parse later, at load.
       if (mainGpu && (type === 'number' ? !Number.isFinite(section[key]) : type !== 'string')) {
         throw invalidArgument(
           "main-gpu must be a 32-bit integer registry index, 'dedicated', or 'integrated'"
@@ -708,13 +709,15 @@ function jobRun(handle, data) {
 function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   usableEngine(handle)
-  const run = jobRun(handle, data)
+  // Only the call fields are kept for the queued task: the audio lives on the
+  // job alone, so dropping it there frees it once it is staged.
+  const { name, types, args, floats, bytes } = jobRun(handle, data)
   if (handle.job) return false
   const job = {
     id: handle.nextJobId++,
     // Dropped once staged (or once the job ends), so the JS heap does not hold
     // the recording through inference.
-    audio: run.bytes,
+    audio: bytes,
     cancelled: false,
     started: false,
     delivered: false,
@@ -729,10 +732,10 @@ function runJob(handle, data) {
     if (job.cancelled) return
     job.started = true
     try {
-      await call(handle, run.name, run.types, run.args(job.id), (module) => {
+      await call(handle, name, types, args(job.id), (module) => {
         const audio = job.audio
         job.audio = null
-        stageAudio(module, handle, job.id, audio, run.floats)
+        stageAudio(module, handle, job.id, audio, floats)
       })
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.
@@ -762,6 +765,12 @@ async function cancel(handle) {
   const job = handle.job
   if (!job) return
   job.cancelled = true
+  if (job.stream && !job.starting) {
+    // The session has not reached the engine yet (it waits behind another
+    // model's call): it ends now, and its queued tasks do nothing.
+    job.deliver()
+    return
+  }
   if (job.stream) {
     finishStream(handle, job)
   } else if (!job.started) {
@@ -1106,6 +1115,7 @@ function startStreaming(handle, config) {
   })
   streamTask(handle, job, async () => {
     if (job.cancelled) return
+    job.starting = true
     const { module } = usableEngine(handle)
     const vad = handle.files.vad
     const mounts = []
@@ -1217,6 +1227,7 @@ function startParakeetStream(handle, config) {
   }
   streamTask(handle, job, async () => {
     if (job.cancelled) return
+    job.starting = true
     try {
       await call(
         handle,
