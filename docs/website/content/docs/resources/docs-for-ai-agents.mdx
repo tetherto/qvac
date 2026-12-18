@@ -10,9 +10,7 @@ QVAC docs offers AI agents the following:
 
 - `llms.txt` — an index of what is published and where to fetch it
 - `llms-full.txt` — the full text of the documentation in one fetch
-- Ask AI chat — an assistant that answers from these pages
 - Markdown negotiation — any page as plain Markdown
-- MCP server — these docs as a tool your editor can call
 
 The SDK and the CLI publish one copy of their documentation per release, which
 changes how you use most of the above. Read [Versioning](#versioning) before
@@ -60,18 +58,6 @@ that line's index.
 If you are answering about a specific release, fetch that line's corpus. The
 site corpus carries only current lines.
 
-## Ask AI chat
-
-An assistant that answers from this documentation and cites the pages it used.
-Use it when you do not know the term to search for.
-
-Press `Cmd + I` (`Ctrl + I` on Windows and Linux), or click **Ask AI** in the
-header.
-
-It searches the line you are reading, the unversioned collections, and the
-current line of every other versioned collection. It will not answer from a
-line you are not in, so open a page of the line you care about first.
-
 ## Markdown negotiation
 
 Every page is also published as Markdown, without the site around it. Use it to
@@ -91,19 +77,6 @@ Cite the URL without `.md`. That is the one a person can open.
 
 On a page you are reading, **Copy page** copies its Markdown, and the button
 beside it opens the page in ChatGPT or Claude.
-
-## MCP server
-
-A Model Context Protocol server, so an MCP-capable editor or agent can search
-these docs as a tool instead of fetching URLs.
-
-Add this endpoint to your client:
-
-```
-https://mcp.inkeep.com/tetherio/mcp
-```
-
-The **For AI** menu in the header copies that address for you.
 
 ## Versioning
 
