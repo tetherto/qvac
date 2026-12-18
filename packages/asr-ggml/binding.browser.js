@@ -625,13 +625,15 @@ function jobRun(handle, data) {
 function runJob(handle, data) {
   if (data?.type !== 'audio') throw new Error(`Unknown input type: ${data?.type}`)
   usableEngine(handle)
-  const run = jobRun(handle, data)
+  // Only the call fields are kept for the queued task: the audio lives on the
+  // job alone, so dropping it there frees it once it is staged.
+  const { name, types, args, floats, bytes } = jobRun(handle, data)
   if (handle.job) return false
   const job = {
     id: handle.nextJobId++,
     // Dropped once staged (or once the job ends), so the JS heap does not hold
     // the recording through inference.
-    audio: run.bytes,
+    audio: bytes,
     cancelled: false,
     started: false,
     delivered: false,
@@ -646,10 +648,10 @@ function runJob(handle, data) {
     if (job.cancelled) return
     job.started = true
     try {
-      await call(handle, run.name, run.types, run.args(job.id), (module) => {
+      await call(handle, name, types, args(job.id), (module) => {
         const audio = job.audio
         job.audio = null
-        stageAudio(module, handle, job.id, audio, run.floats)
+        stageAudio(module, handle, job.id, audio, floats)
       })
     } catch (error) {
       // The engine reported its own Error event; any other failure is new.

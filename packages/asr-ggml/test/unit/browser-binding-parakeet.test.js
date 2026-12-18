@@ -709,3 +709,18 @@ test('overlapping destroyInstance calls release the handle once', async (t) => {
     t.is(released.length, 1, 'a later call has nothing left to release')
   }
 })
+
+test('a job does not keep its audio in JavaScript while the engine runs it', async (t) => {
+  const { spawnSync } = require('bare-subprocess')
+  const path = require('bare-path')
+  const probe = path.join(__dirname, '..', 'mocks', 'audio-retention-probe.js')
+  for (const kind of ['parakeet', 'whisper']) {
+    const result = spawnSync(Bare.argv[0], ['--expose-gc', probe, kind])
+    const output = result.stdout.toString().trim().split('\n').at(-1)
+    t.alike(
+      JSON.parse(output),
+      { kind, event: 'JobEnded', alive: false },
+      `${kind}: the staged audio is collectable during the run`
+    )
+  }
+})
