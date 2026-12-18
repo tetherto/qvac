@@ -1416,6 +1416,23 @@ test('a streaming VAD model other than the loaded one is mounted for the start o
   globalThis[MOUNTED_FILES_KEY].delete(VAD_B_PATH)
 })
 
+test('vadRunIntervalMs reaches the engine as native reads it', async (t) => {
+  const { handle, engine } = await streamingHandle(t)
+  const sent = async (vadRunIntervalMs) => {
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, vadRunIntervalMs })
+    await wait(20)
+    const starts = engine.calls.filter(([name]) => name === 'qvac_web_stream_start')
+    const config = JSON.parse(starts.at(-1)[2])
+    await binding.cancel(handle)
+    return 'vadRunIntervalMs' in config ? config.vadRunIntervalMs : 'absent'
+  }
+  t.is(await sent(null), 'absent', 'null is absent, as natively')
+  t.is(await sent(0), 'absent', 'a value not above 0 is ignored, as natively')
+  t.is(await sent(-Infinity), 'absent')
+  t.is(await sent(250), 250)
+  t.is(await sent('100'), '100', 'a value that is not a number is left for the engine to reject')
+})
+
 test('a session whose start fails ends with its error and the next one starts', async (t) => {
   const { handle, engine, events } = await streamingHandle(t, { failStart: 1 })
   binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
