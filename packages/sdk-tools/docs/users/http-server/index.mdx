@@ -3291,14 +3291,14 @@ curl http://localhost:11435/v1/fine_tuning/jobs \
 | `validation_file` | Optional; same format. Without it no validation runs. |
 | `method` | `type` must be `supervised`. `supervised.hyperparameters` wins over the legacy top-level `hyperparameters`. |
 | `hyperparameters.n_epochs` | Integer or `"auto"` (the SDK default). |
-| `hyperparameters.batch_size` | Only `"auto"`: the trainer batches by tokens per sequence, not by examples. |
+| `hyperparameters.batch_size` | Only `"auto"`: the trainer batches by tokens per sequence, not by examples. When `context_length` is set, it also sets the batch size. |
 | `hyperparameters.learning_rate_multiplier` | Only `"auto"`: there is no base rate to multiply. Use `learning_rate`. |
 | `seed` | LoRA initialization seed; random when omitted, reported on the job. |
 | `suffix`, `metadata` | Echoed on the job. |
 | `learning_rate` | QVAC extension. Absolute learning rate. |
 | `lora_rank` / `lora_alpha` | QVAC extension. LoRA rank and scaling. |
 | `lora_modules` | QVAC extension. Comma-separated modules to train. |
-| `context_length` | QVAC extension. Training sequence length in tokens. |
+| `context_length` | QVAC extension. Training sequence length in tokens. Sets the batch and micro-batch size to this value so all attention modules, including `attn_k` and `attn_v`, train. Memory grows with this value; keep it at or below the model's training context. On Adreno 800+ with Vulkan the addon caps the micro-batch at 128, so K and V do not train there above 128. |
 
 The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null`: the adapter is not registered as a model. Once the job succeeds, `result_files` holds the adapter's file id.
 
