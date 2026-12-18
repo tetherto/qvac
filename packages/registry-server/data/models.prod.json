@@ -11941,6 +11941,50 @@
     "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
   },
   {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-f16.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode F16 GGUF",
+    "quantization": "f16",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q4_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q4_0 GGUF",
+    "quantization": "q4_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q5_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q5_0 GGUF",
+    "quantization": "q5_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q8_0.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q8_0 GGUF",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
     "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q4_0-imat.gguf",
     "engine": "parakeet-transcription",
     "description": "TranscribePsy2 250M-EU-sub Q4_0 GGUF",
