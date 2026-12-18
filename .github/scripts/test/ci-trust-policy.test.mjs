@@ -1963,7 +1963,16 @@ test("merge rules: shared CI files select every package in PR checks and are gat
 });
 
 test("merge rules: the SDK pod rule covers the packages tagged ci:sdk", () => {
-  const tagged = readdirSync(join(root, "packages")).filter((dir) => {
+  // A package can sit one level down, as packages/registry-server/client does.
+  const dirs = readdirSync(join(root, "packages"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => [
+      entry.name,
+      ...readdirSync(join(root, "packages", entry.name), { withFileTypes: true })
+        .filter((sub) => sub.isDirectory())
+        .map((sub) => `${entry.name}/${sub.name}`),
+    ]);
+  const tagged = dirs.filter((dir) => {
     try {
       return JSON.parse(readFileSync(join(root, "packages", dir, "project.json"), "utf8")).tags?.includes("ci:sdk");
     } catch {

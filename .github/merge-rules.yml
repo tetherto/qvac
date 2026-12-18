@@ -40,6 +40,8 @@
     - "packages/inference/**"
     - "packages/logging/**"
     - "packages/rag/**"
+    - "packages/registry-server/**"
+    - "packages/registry-server/client/**"
     - "packages/sdk/**"
     - "packages/sdk-e2e/**"
     - "packages/sdk-kotlin/**"
