@@ -12,6 +12,24 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+
+- A browser build runs Whisper on WebGPU through the same `ASRGgml` API. It is
+  WebAssembly built from the same speech engine and Fabric revision as the
+  native addon, picked by bundlers through the package's `browser` field, and
+  runs in a Dedicated Worker. Models are read from the origin private file
+  system. `run()`, `cancel()`, `reload()`, `getBackendInfo()` and `assessFit()`
+  behave as natively, except for the differences listed in `docs/browser.md`:
+  for example, the engine runs one thread, and `assessFit()` returns `unknown`,
+  because WebGPU reports no device memory.
+
+### Changed
+
+- Whisper reads a run's audio in place instead of copying the whole recording
+  before transcribing, which lowers peak memory for long recordings.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added

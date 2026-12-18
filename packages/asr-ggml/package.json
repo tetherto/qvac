@@ -31,14 +31,15 @@
   },
   "scripts": {
     "lint": "npm run lint:js && npm run lint:ts && npm run test:types",
-    "lint:js": "prettier --check \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"addon-unavailable.js\" && lunte \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"addon-unavailable.js\"",
+    "lint:js": "prettier --check \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"binding.browser.js\" \"browser/**/*.js\" \"addon-unavailable.js\" && lunte \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"binding.browser.js\" \"browser/**/*.js\" \"addon-unavailable.js\"",
     "lint:ts": "eslint \"src/**/*.ts\" --max-warnings=0",
     "lint:ts:fix": "eslint \"src/**/*.ts\" --fix",
-    "format": "prettier --write \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"addon-unavailable.js\"",
+    "format": "prettier --write \"examples/**/*.js\" \"scripts/**/*.{js,mjs}\" \"test/**/*.js\" \"binding.js\" \"binding.browser.js\" \"browser/**/*.js\" \"addon-unavailable.js\"",
     "build": "npm run build:ts && npm run build:native",
     "build:native": "bare-make generate -D BUILD_FUZZING=OFF && bare-make build && bare-make install && npm run link:platform",
-    "link:platform": "node ../../scripts/ci/slice-platform-packages.mjs --link-local --workdir .",
+    "link:platform": "node ../../scripts/ci/slice-platform-packages.mjs --link-local --workdir . --keep-dirs web",
     "build:ts": "tsc -p tsconfig.build.json",
+    "build:web": "node scripts/build-web.mjs",
     "build:pack": "npm run build:ts && mkdir -p dist && npm pack --pack-destination dist",
     "clean": "rm -rf build/ prebuilds/",
     "check:generated": "node ./scripts/check-generated.mjs",
@@ -139,6 +140,8 @@
     "addonLogging.d.ts",
     "addon-unavailable.js",
     "binding.js",
+    "binding.browser.js",
+    "browser",
     "index.js",
     "index.d.ts",
     "engines",
@@ -191,6 +194,7 @@
     "cmake-bare": "^1.7.5",
     "cmake-npm": "^1.1.0",
     "cmake-vcpkg": "^1.1.0",
+    "esbuild": "0.28.1",
     "eslint": "^9.39.4",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-import": "^2.32.0",
@@ -253,7 +257,13 @@
     "./test-support.js": {
       "types": "./test-support.d.ts",
       "default": "./test-support.js"
-    }
+    },
+    "./prebuilds/web/*": "./prebuilds/web/*"
+  },
+  "browser": {
+    "./binding.js": "./binding.browser.js",
+    "@qvac/infer-base": "./browser/infer-base.js",
+    "bare-fs": "./browser/fs.js"
   },
   "types": "index.d.ts",
   "lint-staged": {
@@ -273,6 +283,10 @@
       "lunte"
     ],
     "addon-unavailable.js": [
+      "prettier --write",
+      "lunte"
+    ],
+    "{binding.browser.js,browser/**/*.js}": [
       "prettier --write",
       "lunte"
     ]

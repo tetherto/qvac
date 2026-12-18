@@ -90,12 +90,12 @@ declare class ASRGgml {
      * the interface object outlives its native instance and reports `IDLE`.
      *
      * This is the escape hatch the SDK's model-wide hard cancel uses
-     * (`packages/sdk/server/bare/ops/transcribe.ts` reads `model.addon` and
-     * calls `addon.cancel()`): unlike `ASRGgml.cancel()`, it stops the native
-     * decode WITHOUT failing the active job, so the op's `for await` loop can
-     * end normally instead of throwing. Both pre-merge packages exposed `addon`
-     * on the instance; keep it exposed. Not otherwise part of the supported
-     * surface — drive the engine through `ASRGgml`.
+     * (`packages/inference/src/plugins/ops/transcribe.ts` reads `model.addon`
+     * and calls `addon.cancel()`): it stops the native decode, and a decode it
+     * interrupts fails the active job with `Job cancelled` before `cancel()`
+     * resolves. Both pre-merge packages exposed `addon` on the instance; keep
+     * it exposed. Not otherwise part of the supported surface — drive the
+     * engine through `ASRGgml`.
      */
     get addon(): AsrNativeInterface | undefined;
     load(): Promise<void>;

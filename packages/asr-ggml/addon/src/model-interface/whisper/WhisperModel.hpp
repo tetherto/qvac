@@ -46,6 +46,10 @@ public:
   struct AnyInput {
     Input input;
     OutputCallback outputCallback = nullptr;
+    // Polled between encode and decode steps in addition to cancel(). The
+    // browser binding uses it to read a cancel flag held in JS, since nothing
+    // can call cancel() while the single-threaded run is suspended.
+    std::function<bool()> cancelRequested = nullptr;
   };
 
   explicit WhisperModel(WhisperConfig config);
@@ -252,7 +256,10 @@ private:
   double whisperBatchdMs_ = 0.0;
   double whisperPromptMs_ = 0.0;
   mutable std::atomic_bool cancelRequested_{false};
+  std::function<bool()> externalCancelRequested_;
   std::atomic_bool captionFormattingDeferred_{false};
+
+  static bool shouldAbort(void* userData);
 };
 
 } // namespace qvac::asrggml::whisper

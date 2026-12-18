@@ -60,6 +60,8 @@ endif()
 
 add_bare_module(asr-ggml NAME ${module_name} EXPORTS)
 
+include(${PROJECT_SOURCE_DIR}/cmake/engine-sources.cmake)
+
 target_sources(
   ${asr-ggml}
   PRIVATE
@@ -67,9 +69,7 @@ target_sources(
     ${PROJECT_SOURCE_DIR}/addon/src/js-interface/JSAdapter.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/StreamingProcessor.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ParakeetStreamingProcessor.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/whisper/WhisperConfig.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/whisper/WhisperModel.cpp
-    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/whisper/WhisperHandlers.cpp
+    ${ASR_WHISPER_ENGINE_SOURCES}
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetConfig.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/moss/MossTranscribeModel.cpp
