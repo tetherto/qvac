@@ -8,7 +8,7 @@ import {
   type Caller,
   type CallerEvent
 } from '../shared-runtime-executor.js'
-import { findBareChildren } from '../../../utils/bare-worker.js'
+import { findBareChildren, waitForBareChildren } from '../../../utils/bare-worker.js'
 
 const callerScriptPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -72,5 +72,19 @@ export class NodeSharedRuntimeExecutor extends SharedRuntimeExecutor {
 
   protected countOwnWorkers(): number {
     return findBareChildren(process.pid).length
+  }
+
+  protected async endOwnRuntime(): Promise<void> {
+    const workers = findBareChildren(process.pid)
+    if (workers.length === 0) throw new Error('this process has no worker to end')
+    for (const pid of workers) process.kill(pid, 'SIGKILL')
+    const left = await waitForBareChildren(
+      process.pid,
+      (pids) => !pids.some((pid) => workers.includes(pid)),
+      15_000
+    )
+    if (left.some((pid) => workers.includes(pid))) {
+      throw new Error(`worker ${workers.join(', ')} outlived SIGKILL`)
+    }
   }
 }

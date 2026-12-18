@@ -266,30 +266,35 @@ export async function findLocallyCachedCoremlCompanionSet(
 }
 
 /**
- * Where the loader keeps a Core ML family's model when the catalog does not
- * list its bundles: the set it staged from live registry metadata, or the GGUF
- * alone when the registry had no bundles for it then. `undefined` when neither
- * is fully on disk, and for every other model.
+ * A Core ML family's model as the loader left it in the models cache: the set
+ * it staged from live registry metadata (`bundles: true`), or the GGUF alone
+ * (`bundles: false`), which the loader caches when no bundles could be staged.
+ * `undefined` when neither is fully on disk, and for every other model.
  */
-export async function findCachedLiveCoremlModelPath(
+export async function findCachedLiveCoremlModel(
   model: RegistryItem,
   platform: string | undefined,
   cacheDir = getModelsCacheDir(),
   darwinMajor = getDarwinMajor(platform)
-): Promise<string | undefined> {
+): Promise<{ path: string; bundles: boolean } | undefined> {
   if (!getCoremlSidecarSpec(model.registryPath, model.registrySource, platform)) return undefined
 
   const set = await findLocallyCachedCoremlCompanionSet(model, platform, cacheDir, darwinMajor)
   const primary = set?.files.find((file) => file.key === set.primaryKey)
   if (set && primary) {
-    return validateAndJoinPath(cacheDir, 'sets', set.setKey, primary.targetName)
+    return {
+      path: validateAndJoinPath(cacheDir, 'sets', set.setKey, primary.targetName),
+      bundles: true
+    }
   }
 
   const single = validateAndJoinPath(
     cacheDir,
     getSingleFileCacheName(model.registryPath, generateShortHash)
   )
-  return (await hasFileOfSize(single, model.expectedSize)) ? single : undefined
+  return (await hasFileOfSize(single, model.expectedSize))
+    ? { path: single, bundles: false }
+    : undefined
 }
 
 function createCompanionSet(

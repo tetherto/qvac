@@ -2243,6 +2243,81 @@ test('parakeet: the full TranscribePsy EU GGUF is named apart from the EU-sub di
   ])
 })
 
+test('parakeet: TranscribePsy2 GGUFs keep the generation and leave TranscribePsy names alone', (t) => {
+  // TranscribePsy2 publishes a 0.6B model and a new 250M EU-sub build whose
+  // stem and quantization match the first generation's EU-sub GGUF.
+  const psy2 = (
+    repo: string,
+    revision: string,
+    file: string,
+    quantization: string,
+    params: string
+  ) => ({
+    path: `qvac/${repo}/resolve/${revision}/${file}`,
+    quantization,
+    params
+  })
+  const small = (file: string, quantization: string) =>
+    psy2(
+      'TranscribePsy2-250M-EU-sub-ggufs',
+      'f1e93df6b578d31f9f48a74b588f3de6c7206cab',
+      file,
+      quantization,
+      '250M'
+    )
+  const large = (file: string, quantization: string) =>
+    psy2(
+      'TranscribePsy2-0.6B-ggufs',
+      '73eabe20227ab95d3bc4610331e62758df8614a0',
+      file,
+      quantization,
+      '0.6B'
+    )
+  const entries = [
+    {
+      path: 'qvac/TranscribePsy-250M-EU-sub-gguf/resolve/92460e0a8e7dc20f2fb126198bdd9eebb9ba2dc7/transcribepsy-250m-eu-sub.gguf',
+      quantization: 'q8_0',
+      params: '250M'
+    },
+    {
+      path: 'qvac_models_compiled/ggml/transcribepsy/2026-11-09/transcribepsy-250m-eu.gguf',
+      quantization: 'q8_0',
+      params: '250M'
+    },
+    small('transcribepsy2-250m-eu-sub-q8_0.gguf', 'q8_0'),
+    small('transcribepsy2-250m-eu-sub-q5_0-imat.gguf', 'q5_0'),
+    small('transcribepsy2-250m-eu-sub-q4_0-imat.gguf', 'q4_0'),
+    large('transcribepsy2-0.6b-f16.gguf', 'f16'),
+    large('transcribepsy2-0.6b-q8_0.gguf', 'q8_0'),
+    large('transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0'),
+    large('transcribepsy2-0.6b-q4_0-imat.gguf', 'q4_0')
+  ]
+
+  const usedNames = new Set<string>()
+  const names = entries.map(({ path, quantization, params }) =>
+    generateExportName({
+      path,
+      engine: 'parakeet-transcription',
+      name: '',
+      quantization,
+      params,
+      tags: ['transcription', 'parakeet', 'transcribepsy', 'ggml', 'multilingual'],
+      usedNames
+    })
+  )
+  t.alike(names, [
+    'PARAKEET_TRANSCRIBEPSY_250M_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q5_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q4_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_F16',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0'
+  ])
+})
+
 test('parakeet: Nemotron GGUF includes NEMOTRON in the name', (t) => {
   const coreKey = Buffer.from('dd'.repeat(32), 'hex')
 
