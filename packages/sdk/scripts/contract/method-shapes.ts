@@ -40,6 +40,7 @@ export const methodShapes = {
   getReadiness: 'reply',
   getRuntimeCapabilities: 'reply',
   getSessionUsage: 'reply',
+  setHuggingFaceToken: 'reply',
   getSystemResources: 'reply',
   heartbeat: 'reply',
   loadModel: 'reply',

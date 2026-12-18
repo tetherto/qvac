@@ -237,6 +237,7 @@ Relevant options are summarized below; run `qvac sdk serve --help` for the exact
 | `--api-key <key>` | Require Bearer token authentication |
 | `--api-key-file <path>` | Read the Bearer token from a file instead of argv |
 | `--allow-unauthenticated` | Permit binding to a non-loopback host without a key |
+| `--hf-token-file <path>` | Read the Hugging Face access token for gated and private repositories from a file (default: the `HF_TOKEN` environment variable) |
 | `--cors` | Validate that an explicit trusted origin is configured |
 | `--cors-origin <origin>` | Add a trusted CORS origin (repeatable; no wildcard) |
 | `--allowed-host <host>` | Accept this `Host` header besides loopback, IP addresses and the bind host (repeatable) |
@@ -246,6 +247,16 @@ Relevant options are summarized below; run `qvac sdk serve --help` for the exact
 | `--docs` | Mount Swagger UI at `/docs` and add same-port loopback CORS origins (requires a fixed `--port`) |
 | `--ready-fd <fd>` | Write `QVAC_SERVE_READY {"port":…,"pid":…}` to this inherited descriptor once listening |
 | `-v, --verbose` | Detailed output |
+
+### Gated and private Hugging Face repositories
+
+A model whose `src` is a file in a gated or private Hugging Face repository downloads with an access token. Serve reads the token from the file `--hf-token-file` names, or from the `HF_TOKEN` environment variable when the option is absent. No option takes the token itself, so it never appears in the process's command line. The file is checked like `--api-key-file`: it must be a regular file, and the CLI warns when it is readable beyond its owner.
+
+```bash
+qvac-sdk serve --hf-token-file ~/.config/qvac/hf-token
+```
+
+The token is sent only to `https://huggingface.co`, and only after a request without it was refused. When the Hub refuses a model's file, the load fails and its error says whether no token was configured or the Hub refused the token. For what the runtime does with the token, see [Gated and private Hugging Face repositories](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories).
 
 ### CORS
 

@@ -243,9 +243,26 @@ function splitProfilingMeta(request: Request): {
  * defaulting are guaranteed for the whole registry — there is no per-operation
  * step to forget. Per-call profiling meta is a field no request schema
  * declares, so it is taken off before the strict parse and put back after.
+ *
+ * `options.sessionId` and `options.deadline` are copied onto the request, as
+ * the SDK transport does before a request reaches the worker, so an in-process
+ * call made with them runs as that session and within that deadline.
  */
-function prepareRequest<T extends Request>(input: T): Request {
-  const { request, profilingMeta } = splitProfilingMeta(input)
+function prepareRequest<T extends Request>(input: T, options?: AbortableRPCOptions): Request {
+  const { request: withoutProfiling, profilingMeta } = splitProfilingMeta(input)
+  // The schema parse below rejects a field the request type does not declare.
+  const request: Record<string, unknown> & Request = { ...withoutProfiling }
+  // `openSession` and `closeSession` carry the id of the session they act on,
+  // so the caller's session must not replace it.
+  const actsOnSessionItself = request.type === 'openSession' || request.type === 'closeSession'
+  if (options?.sessionId !== undefined && !actsOnSessionItself) {
+    request.sessionId = options.sessionId
+  }
+  // Request types that register no work have nothing for a deadline to stop.
+  const registersWork = !UNTRACKED_REQUEST_TYPES.has(request.type)
+  if (options?.deadline !== undefined && registersWork) {
+    request.deadline = options.deadline
+  }
   let validated: Request
   try {
     // Resolving device defaults parses the model config, so a bad value fails here.
@@ -484,7 +501,7 @@ export async function send<T extends Request>(
   )
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(request, options)
   const entry = getHandlerEntry(processed.type)
   const handler = selectHandler(entry)
 
@@ -519,7 +536,7 @@ export async function* stream<T extends Request>(
   await ensureReady(request.type, request.type === 'watchReadiness')
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(request, options)
   const entry = getHandlerEntry(processed.type)
   const handler = selectHandler(entry)
   const signal = entry.endsOnAbort ? options?.signal : undefined
@@ -576,7 +593,7 @@ export async function duplex<T extends Request>(
   await ensureReady(request.type)
   assertLifecycleAllowed(request)
 
-  const processed = prepareRequest(request)
+  const processed = prepareRequest(request, options)
   const entry = registry[processed.type]
   if (!entry || entry.type !== 'duplex') {
     throw new RPCNoHandlerError(processed.type)

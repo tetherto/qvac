@@ -3,6 +3,7 @@ import {
   HyperdriveDownloadFailedError,
   ModelLoadFailedError,
   PluginNotFoundError,
+  RequestValidationFailedError,
   RpcServerOperationError,
   SessionEndpointUnavailableError,
   TranslationFailedError
@@ -10,6 +11,7 @@ import {
 import * as rpcServer from '@/browser/rpc-server'
 import * as hyperdrive from '@/browser/hyperdrive'
 import * as archive from '@/browser/archive'
+import * as hubToken from '@/browser/hub-token'
 import { translate } from '@/browser/translate'
 import { socketSessionEndpoint } from '@/browser/listener'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
@@ -101,6 +103,26 @@ test('browser translate is refused with a typed error before any work', async (t
     )
   t.ok(error instanceof TranslationFailedError)
   t.ok((error as Error).message.includes('not available in the browser yet'))
+})
+
+test('a runtime in a browser refuses a Hugging Face token instead of storing one it cannot send', async (t) => {
+  const { readFile } = await import('bare-fs/promises')
+  const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  t.is(pkg.browser['./dist/handlers/hub-token.js'], './dist/browser/hub-token.js')
+
+  let error: unknown = null
+  try {
+    hubToken.handleSetHuggingFaceToken({ type: 'setHuggingFaceToken', token: 'hf_any' })
+  } catch (caught) {
+    error = caught
+  }
+  t.ok(error instanceof RequestValidationFailedError)
+  t.ok((error as Error).message.includes('not available in the browser yet'))
+  t.absent((error as Error).message.includes('hf_any'), 'the message does not hold the token')
+  t.alike(hubToken.handleSetHuggingFaceToken({ type: 'setHuggingFaceToken', token: null }), {
+    type: 'setHuggingFaceToken',
+    tokenSet: false
+  })
 })
 
 test('a runtime in a browser accepts no callers from another process', async (t) => {
