@@ -716,16 +716,21 @@ test('the browser engine reads every Parakeet config key the Bare binding reads'
   const body = (file, start) => {
     const text = fs.readFileSync(path.join(root, file), 'utf8')
     const from = text.indexOf(start)
-    t.ok(from >= 0, `${start} is in ${file}`)
-    return text.slice(from, text.indexOf('\n}\n', from))
+    const to = text.indexOf('\n}\n', from)
+    t.ok(from >= 0 && to > from, `${start} is in ${file}`)
+    return text.slice(from, to)
   }
-  // Every one-word string literal in each reader: the keys it reads, however
-  // it reads them (read helpers, getOptionalProperty, nested objects).
-  const keys = (text) => new Set([...text.matchAll(/"(\w+)"/g)].map((match) => match[1]))
-  const native = keys(body('JSAdapter.cpp', 'JSAdapter::buildParakeetConfig'))
+  // Every one-word string literal in each reader, counted: the keys it reads,
+  // however it reads them, once per level it reads them at (a key read both at
+  // the top level and in the nested `config` object counts twice).
+  const keys = (text) => [...text.matchAll(/"(\w+)"/g)].map((match) => match[1]).sort()
+  const native = keys(
+    body('JSAdapter.cpp', 'JSAdapter::buildParakeetConfig') +
+      body('JSAdapter.cpp', 'void readInnerModelParams(')
+  )
   const web = keys(body('web/binding.cpp', 'parseParakeetConfig('))
-  t.ok(native.size > 30, 'the native reader was found')
-  t.alike([...web].sort(), [...native].sort())
+  t.ok(native.length > 30, 'the native reader was found')
+  t.alike(web, native)
 })
 
 test('cleanMode reaches the engine at load and in assessFit, as natively', async (t) => {

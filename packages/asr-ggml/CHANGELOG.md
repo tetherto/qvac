@@ -61,13 +61,15 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   yielding now fails with `Job cancelled`. Before, an append made during the
   cancel could fail a Whisper response with "No active streaming session", or
   end a Parakeet response as a success with zero stats.
-- `cancel()`, `unload()` and `destroy()` on a live Parakeet session now return
-  natively, and the model runs and streams again. Before, they waited for a
-  terminal event the native session never queues, so they never returned and
-  the instance stayed busy. Overlapping cancels of a Parakeet or
-  MOSS-Transcribe run now share one cancel, so both return and the model runs
-  again, and a run started after a cancelled session no longer waits on its
-  audio source.
+- In the native build, `cancel()`, `unload()` and `destroy()` on a live
+  Parakeet session now return. Before, they waited for a terminal event the
+  session never queues, so they never returned. After a cancel the model runs
+  and streams again, and a run started after a cancelled session no longer
+  waits on its audio source.
+- Overlapping cancels of a Parakeet or MOSS-Transcribe run now share one
+  cancel, so both return and the model runs again. Before, the second cancel
+  replaced the first one's wait, so one never returned and the next run could
+  hang.
 - A MOSS-Transcribe run whose `onProgress` threw fails with that error even
   when a cancel overlaps it, including one made from inside `onProgress`.
 

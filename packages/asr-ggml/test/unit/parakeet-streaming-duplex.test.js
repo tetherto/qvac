@@ -690,3 +690,16 @@ test('run() and runStreaming() right after an unawaited native live cancel() wai
     await model.unload()
   }
 })
+
+test('destroy() of a stalled native live session returns', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  const response = await model.runStreaming(stalledAfterOne())
+  response.await().catch(() => {})
+  await wait(20)
+  const destroyed = await Promise.race([
+    model.destroy().then(() => 'returned'),
+    wait(1000).then(() => 'still pending')
+  ])
+  t.is(destroyed, 'returned')
+})
