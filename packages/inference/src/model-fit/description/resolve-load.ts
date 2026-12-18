@@ -20,7 +20,10 @@ import {
   getSingleFileCacheName
 } from '@/utils/cache/layout'
 import { hasFileOfSize } from '@/utils/cache/paths'
-import { findCachedLiveCoremlModelPath } from '@/handlers/load-model/coreml-sidecars'
+import {
+  findCachedLiveCoremlModel,
+  getCoremlOnlyAlternative
+} from '@/handlers/load-model/coreml-sidecars'
 import { getDarwinMajor } from '@/utils/darwin-version'
 import { withoutBackendsDir } from '@/utils/backends-dir'
 import { generateShortHash } from '@/utils/formatting'
@@ -106,8 +109,10 @@ function catalogEntryFor(modelSrc: ModelSrcInput): RegistryItem | undefined {
  * companion set in the legacy flat cache is read first, as the loader reads it.
  *
  * A Core ML family whose catalog set is not all on disk is read the way the
- * loader left it: when its bundles fail to stage, the loader caches and loads
- * the GGUF alone, which then describes the load.
+ * loader left it, as `cachedCoremlFamilyPath` describes.
+ *
+ * @throws {NoStubError} When only the GGUF of a Core ML family is on disk and
+ *   it does not describe the next load.
  */
 async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefined> {
   const cacheDir = getConfiguredCacheDir()
@@ -118,12 +123,12 @@ async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefine
   const darwinMajor = getDarwinMajor(platform)
   const layout = getModelCacheLayout(entry, platform, generateShortHash, darwinMajor)
   if (layout === undefined) {
-    return await findCachedLiveCoremlModelPath(entry, platform, cacheDir, darwinMajor)
+    return await cachedCoremlFamilyPath(entry, platform, cacheDir, darwinMajor, false)
   }
 
   for (const file of layout.files) {
     if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) {
-      return await findCachedLiveCoremlModelPath(entry, platform, cacheDir, darwinMajor)
+      return await cachedCoremlFamilyPath(entry, platform, cacheDir, darwinMajor, true)
     }
   }
 
@@ -134,6 +139,48 @@ async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefine
   const primary = companionSet?.files.find((file) => file.key === companionSet.primaryKey)
   const primaryName = primary?.targetName ?? path.basename(entry.registryPath)
   return joinWithinBase(cacheDir, `${layout.path}/${primaryName}`)
+}
+
+/**
+ * A Core ML family's model in the models cache when its catalog set is not all
+ * on disk: the set the loader staged from live registry metadata, or the GGUF
+ * alone where the loader would load it alone again. `undefined` when neither
+ * is on disk, and for every model outside a Core ML family.
+ *
+ * The loader caches the GGUF alone when no bundles could be staged. That file
+ * describes the load only when no bundles are known: once the catalog lists
+ * them, the next online load stages them beside the GGUF, and the fitter would
+ * leave out their memory. An encoder-less GGUF does not run without its
+ * bundles at all.
+ *
+ * @throws {NoStubError} When only the GGUF is on disk and it does not describe
+ *   the next load.
+ */
+async function cachedCoremlFamilyPath(
+  entry: RegistryItem,
+  platform: string | undefined,
+  cacheDir: string,
+  darwinMajor: number | undefined,
+  catalogListsBundles: boolean
+): Promise<string | undefined> {
+  const cached = await findCachedLiveCoremlModel(entry, platform, cacheDir, darwinMajor)
+  if (cached === undefined || cached.bundles) return cached?.path
+
+  const filename = path.basename(entry.registryPath)
+  if (getCoremlOnlyAlternative(entry.registryPath, entry.registrySource) !== undefined) {
+    throw new NoStubError(
+      'coreml-bundles-not-cached',
+      `${filename} has no encoder and loads only with its Core ML bundles, which are not downloaded`
+    )
+  }
+  if (catalogListsBundles) {
+    throw new NoStubError(
+      'coreml-bundles-not-cached',
+      `only ${filename} is downloaded: the next load stages its Core ML bundles beside it, ` +
+        'and their memory cannot be measured until they are on disk'
+    )
+  }
+  return cached.path
 }
 
 /**

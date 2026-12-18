@@ -196,10 +196,18 @@ test('generated Parakeet names match the SDK and work in managed config', () => 
   const sdkModels = Object.entries(inferenceModels)
     .filter(([, value]) => typeof (value as { src?: unknown } | null)?.src === 'string')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, value]) => value as { registryPath: string; name: string })
+    .map(([, value]) => value as { registryPath: string; name: string; addon: string })
   const namesByPath = new Map(sdkModels.map((model) => [model.registryPath, model.name]))
   const parakeetModels = allModels.filter((model) => model.addon === 'parakeet')
   assert.ok(parakeetModels.length > 0)
+
+  // A catalog sync that adds SDK Parakeet models without the provider's copy
+  // leaves managed mode unable to load them.
+  const providerPaths = new Set<string>(parakeetModels.map((model) => model.registryPath))
+  for (const model of sdkModels) {
+    if (model.addon !== 'parakeet' || /(?:^|\/)[^/]+\.mlmodelc\//.test(model.registryPath)) continue
+    assert.ok(providerPaths.has(model.registryPath), `${model.name} is in the provider catalog`)
+  }
 
   for (const model of parakeetModels) {
     const sdkName = namesByPath.get(model.registryPath)

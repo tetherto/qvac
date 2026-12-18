@@ -13,7 +13,7 @@ import {
   getRegistryModelPlatformRefusal,
   readCachedCoremlCompanionSet,
   writeCachedCoremlCompanionSet,
-  findCachedLiveCoremlModelPath,
+  findCachedLiveCoremlModel,
   getCoremlOsSelection
 } from '@/handlers/load-model/coreml-sidecars'
 import { generateShortHash } from '@/utils/formatting'
@@ -739,7 +739,7 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
   }
 
   t.absent(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
     'nothing on disk'
   )
 
@@ -758,13 +758,13 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
     cacheDir,
     getCoremlOsSelection(TRANSCRIBEPSY_EU, 'darwin', 24)
   )
-  t.is(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
-    path.join(cacheDir, 'sets', set!.setKey, `${EU}.gguf`),
+  t.alike(
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
+    { path: path.join(cacheDir, 'sets', set!.setKey, `${EU}.gguf`), bundles: true },
     'the staged set'
   )
   t.absent(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'linux', cacheDir, 24),
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'linux', cacheDir, 24),
     'no Core ML family off Apple'
   )
 
@@ -775,7 +775,10 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
     getSingleFileCacheName(TRANSCRIBEPSY_EU.registryPath, generateShortHash)
   )
   sparse(single, TRANSCRIBEPSY_EU.expectedSize)
-  t.is(await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24), single)
+  t.alike(await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24), {
+    path: single,
+    bundles: false
+  })
 })
 
 // ---------------------------------------------------------------------------
