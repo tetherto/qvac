@@ -433,6 +433,7 @@ export async function downloadModelFromRegistry(
       // before the ordinary single-file path so the GGUF and its complete
       // .mlmodelc directories share the companion-set cache layout.
       const platform = getRuntimeContext().platform
+      let sidecarStorageError: unknown
       if (modelMetadata && getCoremlSidecarSpec(registryPath, registrySource, platform)) {
         const companionHooks: DownloadHooks = {
           ...hooks,
@@ -484,8 +485,8 @@ export async function downloadModelFromRegistry(
           if (ctx.signal.aborted || error instanceof DownloadCancelledError) {
             throw new DownloadCancelledError()
           }
-          // The GGUF would fail on the same full disk.
-          if (isStorageFullError(error)) throw error
+          // A cached GGUF still loads; downloading it would fail on the same full disk.
+          if (isStorageFullError(error)) sidecarStorageError = error
           logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
             registryPath,
             error
@@ -551,6 +552,8 @@ export async function downloadModelFromRegistry(
 
         return cachedPath
       }
+
+      if (sidecarStorageError) throw sidecarStorageError
 
       const blobBinding = modelMetadata ? buildBlobBinding(modelMetadata) : undefined
 

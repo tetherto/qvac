@@ -65,6 +65,8 @@ The model loaded from `fallbackSrc` is validated against the catalog model's che
 
 `fallbackSrc` is supported only when `modelSrc` is a built-in catalog constant — the constant supplies the checksum to validate against. A local-path or URL `modelSrc` has no catalog checksum, so `fallbackSrc` is rejected for those. When a catalog model cannot be downloaded and no `fallbackSrc` was given, the error suggests supplying one.
 
+A full disk is not a network failure: `loadModel` rejects with a `ModelLoadFailedError` whose message reports the full disk, with no `fallbackSrc` advice. A local-path `fallbackSrc`, or an HTTP one already in the cache, still loads; an HTTP `fallbackSrc` that would have to be downloaded is skipped.
+
 ## Source trust and transport
 
 Model sources fall into three trust tiers:

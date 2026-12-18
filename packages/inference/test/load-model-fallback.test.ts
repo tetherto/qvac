@@ -150,6 +150,47 @@ test('resolveRegistryModel: a full disk on a known model is not reported as unre
   }
 })
 
+test('resolveRegistryModel: a full disk skips a fallback that must be downloaded', async (t) => {
+  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
+  try {
+    await resolveRegistryModel({
+      hasFallback: true,
+      fallbackNeedsDownload: async () => true,
+      isKnownModel: true,
+      downloadPrimary: async () => {
+        throw diskFull
+      },
+      resolveFallback: async () => {
+        t.fail('an HTTP fallback would fill the same disk')
+        return { path: '', sourceType: 'http' }
+      },
+      buildUnreachableError: () => {
+        t.fail('a full disk must not be wrapped as a network failure')
+        return new Error('unreachable')
+      }
+    })
+    t.fail('expected the storage error to be thrown')
+  } catch (err) {
+    t.is(err, diskFull)
+  }
+})
+
+test('resolveRegistryModel: a full disk still loads a local fallback file', async (t) => {
+  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
+  const local = { path: '/models/local.gguf', sourceType: 'filesystem' as const }
+  const result = await resolveRegistryModel({
+    hasFallback: true,
+    fallbackNeedsDownload: async () => false,
+    isKnownModel: true,
+    downloadPrimary: async () => {
+      throw diskFull
+    },
+    resolveFallback: async () => local,
+    buildUnreachableError: () => new Error('unreachable')
+  })
+  t.is(result, local)
+})
+
 test('resolveRegistryModel: a cancel propagates and never triggers the fallback', async (t) => {
   for (const cancel of [new InferenceCancelledError('req-1'), new DownloadCancelledError()]) {
     try {

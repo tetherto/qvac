@@ -45,6 +45,7 @@ function findStorageFullError(err, depth = 0) {
 }
 
 function storageFullError(err) {
+  if (err && err.code === ERR_CODES.STORAGE_FULL) return err
   const full = findStorageFullError(err)
   if (!full) return null
   return new QvacErrorRegistryClient({
@@ -449,7 +450,9 @@ class QVACRegistryClient extends ReadyResource {
         model,
         artifact
       }
-    } catch (error) {
+    } catch (err) {
+      // Opening or updating the core on a full disk fails outside the watched blocks.
+      const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading model', error)
       if (storage) storage.stop()
       await this._removePartialOnStorageFull(error, options, storage)
@@ -559,7 +562,9 @@ class QVACRegistryClient extends ReadyResource {
       this.logger.info('Blob download complete (direct)')
 
       return { artifact }
-    } catch (error) {
+    } catch (err) {
+      // Opening or updating the core on a full disk fails outside the watched blocks.
+      const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading blob directly', error)
       if (storage) storage.stop()
       await this._removePartialOnStorageFull(error, options, storage)
@@ -615,10 +620,8 @@ class QVACRegistryClient extends ReadyResource {
     })
   }
 
-  // Each attempt rewrites the file from the start, so on a full disk the partial
-  // only holds space the user needs back. A full disk found during the reconnect
-  // leaves the previous attempt's partial too.
-  // Only a file this download opened: a caller's existing file stays.
+  // Each attempt rewrites the file from the start, so the partial only holds space.
+  // A file no attempt opened is the caller's and stays.
   async _removePartialOnStorageFull(error, options, storage) {
     if (!storage || !storage.openedOutput) return
     if (!options.outputFile || !error || error.code !== ERR_CODES.STORAGE_FULL) return

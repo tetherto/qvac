@@ -158,7 +158,9 @@ test('a full disk fails an unread stream once the caller listens for errors', as
   const { binding, client, verificationErrors } = await setup(t, { fullAfterBlocks: STORED_BLOCKS })
 
   const { artifact } = await client.downloadBlob(binding, { timeout: TIMEOUT_MS })
+  const deadline = Date.now() + TIMEOUT_MS
   while (verificationErrors.length === 0) {
+    if (Date.now() > deadline) throw new Error('hypercore never reported the failed write')
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 
@@ -304,4 +306,20 @@ test('a full disk keeps an output file no attempt opened', async (t) => {
   const error = await state.settled()
   t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
   t.ok(await exists(outputFile), "keeps the caller's file")
+})
+
+test('a full disk while opening the blobs core also rejects with STORAGE_FULL', async (t) => {
+  const client = Object.create(QVACRegistryClient.prototype)
+  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
+  client.ready = () => Promise.resolve()
+  client._getBlobsCore = () =>
+    Promise.reject(new Error('Batch was not applied', { cause: enospc() }))
+
+  const binding = { coreKey: Buffer.alloc(32), blockOffset: 0, blockLength: 4, byteLength: 4096 }
+  const outputFile = path.join(await tmp(t), 'model.bin')
+  const error = await client.downloadBlob(binding, { outputFile }).then(
+    () => null,
+    (err) => err
+  )
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
 })

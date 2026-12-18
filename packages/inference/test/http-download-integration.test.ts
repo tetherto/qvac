@@ -10,7 +10,8 @@ import {
   downloadModelFromHttp,
   transferEndedEarly,
   parseContentRange,
-  isResumableTransferError
+  isResumableTransferError,
+  isStorageFullError
 } from '@/handlers/load-model/http'
 import { partialDownloadPath } from '@/handlers/load-model/download-lock'
 import {
@@ -687,6 +688,10 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
     code: 'ENOSPC'
   })
   t.absent(isResumableTransferError(diskFull), 'a full disk')
+  const rocksdbFull = new Error('Batch was not applied', {
+    cause: new Error('IO error: No space left on device')
+  })
+  t.ok(isStorageFullError(rocksdbFull), 'a full disk in an error cause')
   // OPFS reports a file another writer holds this way; that holder lets go.
   const locked = new Error('locked')
   locked.name = 'NoModificationAllowedError'

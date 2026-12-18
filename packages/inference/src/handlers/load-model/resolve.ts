@@ -20,7 +20,11 @@ import {
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { downloadModelFromHttp, isStorageFullError } from '@/handlers/load-model/http'
+import {
+  downloadModelFromHttp,
+  getHttpModelCachePath,
+  isStorageFullError
+} from '@/handlers/load-model/http'
 import { downloadModelFromHyperdrive } from '@/handlers/load-model/hyperdrive'
 import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
 import { getExplicitRegistryMetadata } from '@/handlers/load-model/registry-metadata'
@@ -196,6 +200,7 @@ export async function resolveFallbackModel(
 // otherwise a known model surfaces a neutral error and an unknown one rethrows.
 export async function resolveRegistryModel(params: {
   hasFallback: boolean
+  fallbackNeedsDownload?: () => Promise<boolean>
   isKnownModel: boolean
   downloadPrimary: () => Promise<ResolveResult>
   resolveFallback: () => Promise<ResolveResult>
@@ -207,7 +212,10 @@ export async function resolveRegistryModel(params: {
     if (error instanceof InferenceCancelledError || error instanceof DownloadCancelledError) {
       throw error
     }
-    if (params.hasFallback) {
+    // Downloading the fallback would fill the same disk; a local fallback file still loads.
+    const fallbackFillsDisk =
+      isStorageFullError(error) && (await params.fallbackNeedsDownload?.()) === true
+    if (params.hasFallback && !fallbackFillsDisk) {
       return params.resolveFallback()
     }
     // A full disk is not a network problem, so it gets no "pass a fallbackSrc" advice.
@@ -225,6 +233,17 @@ export async function resolveRegistryModel(params: {
 
 function isHttpSource(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://')
+}
+
+// An HTTP fallback already in the cache loads without writing to the disk.
+async function fallbackNeedsDownload(fallbackSrc: string): Promise<boolean> {
+  if (!isHttpSource(fallbackSrc)) return false
+  try {
+    await fsPromises.access(getHttpModelCachePath(fallbackSrc))
+    return false
+  } catch {
+    return true
+  }
 }
 
 /** The HTTP downloader fetches any URL, a trailing slash or `.mlmodelc` included, as one file. */
@@ -375,6 +394,8 @@ async function resolveModelPathInner(
 
     const resolved = await resolveRegistryModel({
       hasFallback: fallbackSrc !== undefined,
+      fallbackNeedsDownload: () =>
+        fallbackSrc === undefined ? Promise.resolve(false) : fallbackNeedsDownload(fallbackSrc),
       isKnownModel: modelMetadata !== undefined,
       downloadPrimary: async () => {
         const result = await downloadForOwnChecksum(expectedChecksum, hooks, (downloadHooks) =>
