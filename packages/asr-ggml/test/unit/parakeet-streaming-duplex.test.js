@@ -500,10 +500,11 @@ test('endStreaming terminal JobEnded carries the streamed audio stats', async (t
   await model.unload()
 })
 
-// Natively, cancel() during a live session waits for a terminal event the
-// session never queues, so it does not return. The response must still settle
-// with Job cancelled, whatever the source does next.
-test('a live session cancelled natively fails with Job cancelled even though cancel() does not return', async (t) => {
+// Natively, a cancelled live session queues no terminal event. cancel() must
+// still return, the response must fail with Job cancelled whatever the source
+// does next, and the model must run and stream again, with nothing reported as
+// cancelled that was not.
+test('a live session cancelled natively settles, and the model runs and streams again', async (t) => {
   for (const next of ['yields', 'ends', 'throws']) {
     const model = createMockedModel()
     await model.load()
@@ -521,11 +522,91 @@ test('a live session cancelled natively fails with Job cancelled even though can
       (error) => error.message
     )
     await wait(20)
-    void model.cancel()
+    const cancelled = model.cancel().then(() => 'returned')
     await wait(10)
     release()
     const outcome = await Promise.race([settled, wait(1000).then(() => 'still pending')])
-    t.is(outcome, 'Job cancelled', `source ${next} during the cancel`)
-    await getAddon(model).destroyInstance()
+    t.is(outcome, 'Job cancelled', `source ${next}: the response fails with Job cancelled`)
+    t.is(
+      await Promise.race([cancelled, wait(1000).then(() => 'still pending')]),
+      'returned',
+      `source ${next}: cancel() returns`
+    )
+    const run = await model.run(new Float32Array(16000))
+    t.is(
+      await run.await().then(
+        () => 'ok',
+        (error) => error.message
+      ),
+      'ok',
+      `source ${next}: the next run is not reported as cancelled`
+    )
+    async function* again() {
+      yield new Float32Array(1024)
+    }
+    const stream = await model.runStreaming(again())
+    t.is(
+      await stream.await().then(
+        () => 'ok',
+        (error) => error.message
+      ),
+      'ok',
+      `source ${next}: the model streams again`
+    )
+    await model.unload()
   }
+})
+
+test('after a native live cancel, a source that never yields again does not block the next run', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  async function* stalled() {
+    yield new Float32Array(1024)
+    await new Promise(() => {})
+  }
+  const response = await model.runStreaming(stalled())
+  const settled = response.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  await model.cancel()
+  t.is(await settled, 'Job cancelled')
+  const run = await Promise.race([
+    model.run(new Float32Array(16000)).then((r) => r.await().then(() => 'ok')),
+    wait(1000).then(() => 'blocked')
+  ])
+  t.is(run, 'ok', 'the next run is not held by the stalled source')
+  await model.unload()
+})
+
+test('two overlapping cancels of a native live session both return, and the model runs again', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  async function* source() {
+    yield new Float32Array(1024)
+    await wait(50)
+    yield new Float32Array(1024)
+  }
+  const response = await model.runStreaming(source())
+  const settled = response.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  const both = await Promise.race([
+    Promise.all([model.cancel(), model.cancel()]).then(() => 'returned'),
+    wait(1000).then(() => 'still pending')
+  ])
+  t.is(both, 'returned')
+  t.is(await settled, 'Job cancelled')
+  const run = await model.run(new Float32Array(16000))
+  t.is(
+    await run.await().then(
+      () => 'ok',
+      (error) => error.message
+    ),
+    'ok'
+  )
+  await model.unload()
 })

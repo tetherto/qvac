@@ -132,6 +132,8 @@ export declare class ParakeetInterface {
     private _nextJobId;
     private _activeJobId;
     private _onCancelComplete;
+    private _streamingJobId;
+    private _cancelInFlight;
     private _onStreamEndComplete;
     private _endStreamingInFlight;
     private _bufferedAudio;

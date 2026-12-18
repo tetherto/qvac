@@ -126,6 +126,11 @@ class ParakeetDriver {
     // (natively a live session's cancel() does not return), and it does not
     // end the session, which the cancel is already tearing down.
     _cancelling = null;
+    // For a streaming response: marks its session as closing, so a run started
+    // after its cancel waits for it instead of being refused, and, once the
+    // cancel has torn the session down, abandons it, so that wait does not hang
+    // on a source that never yields again.
+    _closeSession = new WeakMap();
     constructor(ctx, files, config) {
         this.ctx = ctx;
         this._files = { model: files.model };
@@ -182,6 +187,8 @@ class ParakeetDriver {
     async cancelActive(jobId) {
         const cancelling = this.ctx.job.active;
         this._cancelling = cancelling;
+        const session = cancelling ? this._closeSession.get(cancelling) : undefined;
+        session?.close();
         try {
             if (this.addon?.cancel)
                 await this.addon.cancel(jobId);
@@ -190,6 +197,7 @@ class ParakeetDriver {
             if (this._cancelling === cancelling)
                 this._cancelling = null;
         }
+        session?.abandon();
         if (this.ctx.job.active)
             this.ctx.job.fail(jobCancelled());
     }
@@ -262,6 +270,11 @@ class ParakeetDriver {
         const markClosing = () => {
             closing = true;
         };
+        let abandon = () => { };
+        const abandoned = new Promise((resolve) => {
+            abandon = resolve;
+        });
+        this._closeSession.set(response, { close: markClosing, abandon });
         try {
             await addon.startStreaming(streamingOpts);
         }
@@ -284,7 +297,10 @@ class ParakeetDriver {
             await teardown;
         });
         const responseDone = response.await();
-        const done = Promise.allSettled([responseDone, pumpDone]).then(() => { });
+        const done = Promise.race([
+            Promise.allSettled([responseDone, pumpDone]).then(() => { }),
+            abandoned,
+        ]);
         return {
             response,
             done,
@@ -373,6 +389,7 @@ class ParakeetDriver {
             if (!this._owns(response))
                 return;
             if (this._cancelling === response) {
+                markClosing();
                 this.ctx.job.fail(jobCancelled());
                 return;
             }

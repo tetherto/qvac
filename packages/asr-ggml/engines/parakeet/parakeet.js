@@ -45,6 +45,13 @@ class ParakeetInterface {
     _nextJobId;
     _activeJobId;
     _onCancelComplete;
+    // The job id of the last live streaming session. Natively a cancelled live
+    // session queues no terminal event, so cancel() must not wait for one.
+    _streamingJobId = null;
+    // The cancel of the active job in flight. A second cancel() for the same
+    // job waits on it rather than replacing _onCancelComplete, which the one
+    // terminal event resolves only once.
+    _cancelInFlight = null;
     _onStreamEndComplete;
     _endStreamingInFlight;
     _bufferedAudio;
@@ -283,6 +290,8 @@ class ParakeetInterface {
         try {
             this._bufferedAudio = [];
             this._bufferedBytes = 0;
+            if (this._cancelInFlight)
+                await this._cancelInFlight;
             if (this._activeJobId !== null) {
                 const cancelComplete = new Promise((resolve) => {
                     this._onCancelComplete = resolve;
@@ -309,15 +318,26 @@ class ParakeetInterface {
                 return;
             }
             if (this._activeJobId === targetJobId) {
-                const cancelComplete = new Promise((resolve) => {
-                    this._onCancelComplete = resolve;
+                this._cancelInFlight ??= (async () => {
+                    const cancelComplete = new Promise((resolve) => {
+                        this._onCancelComplete = resolve;
+                    });
+                    const streaming = this._streamingJobId === targetJobId;
+                    await this._binding.cancel(this._handle);
+                    // A live session's cancel queues no terminal event natively (the
+                    // browser binding delivers its own before cancel() returns), so
+                    // nothing more will come for it.
+                    if (streaming)
+                        this._resolvePendingCancel();
+                    await cancelComplete;
+                    this._bufferedAudio = [];
+                    this._bufferedBytes = 0;
+                    this._activeJobId = null;
+                    this._setState(state.LISTENING);
+                })().finally(() => {
+                    this._cancelInFlight = null;
                 });
-                await this._binding.cancel(this._handle);
-                await cancelComplete;
-                this._bufferedAudio = [];
-                this._bufferedBytes = 0;
-                this._activeJobId = null;
-                this._setState(state.LISTENING);
+                await this._cancelInFlight;
                 return;
             }
             if (this._activeJobId === null && pendingJobId === targetJobId) {
@@ -425,6 +445,7 @@ class ParakeetInterface {
             const currentJobId = this._nextJobId;
             const previousState = this._state;
             this._activeJobId = currentJobId;
+            this._streamingJobId = currentJobId;
             this._nextJobId = nextSafeId(this._nextJobId);
             let started;
             try {
