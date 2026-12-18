@@ -79,6 +79,11 @@ function variantInDirectory(tag: string, overrides: Partial<ProcessedModel> = {}
   })
 }
 
+function bergamotFiles(entries: ProcessedModel[], root: string): string[] {
+  const model = entries.find((m) => m.registryPath === `${root}model.enit.intgemm.alphas.bin`)!
+  return model.companionSet!.files.map((f) => f.registryPath)
+}
+
 function shard(revision: string, index: number, deprecated = true): ProcessedModel {
   return makeModel({
     registryPath: `org/sd/resolve/${revision}/sd-Q4_0-0000${index}-of-00002.gguf`,
@@ -311,6 +316,44 @@ test('a deprecated ONNX data file does not displace the active companion choice'
     active.find((m) => m.registryPath === activeData)!.isCompanionOnly,
     'the active data file stays a companion'
   )
+})
+
+test('an active translation model keeps a deprecated vocabulary it still needs', () => {
+  const root = 'org/bergamot/rev1/'
+  const vocab = `${root}vocab.enit.spm`
+  const active = activeEntries(
+    groupRegistryRows([
+      makeModel({ registryPath: `${root}model.enit.intgemm.alphas.bin` }),
+      makeModel({ registryPath: `${root}lex.50.50.enit.s2t.bin` }),
+      makeModel({ registryPath: vocab, deprecated: true })
+    ])
+  )
+  const files = bergamotFiles(active, root)
+
+  assert.ok(files.includes(vocab), 'the set keeps the vocabulary')
+  assert.ok(
+    active.find((m) => m.registryPath === vocab)?.isCompanionOnly,
+    'the vocabulary stays a companion'
+  )
+})
+
+test('an active vocabulary pair is not joined by a deprecated shared vocabulary', () => {
+  const root = 'org/bergamot/rev1/'
+  const active = activeEntries(
+    groupRegistryRows([
+      makeModel({ registryPath: `${root}model.enit.intgemm.alphas.bin` }),
+      makeModel({ registryPath: `${root}srcvocab.enit.spm` }),
+      makeModel({ registryPath: `${root}trgvocab.enit.spm` }),
+      makeModel({ registryPath: `${root}vocab.enit.spm`, deprecated: true })
+    ])
+  )
+  const files = bergamotFiles(active, root)
+
+  assert.ok(
+    files.includes(`${root}srcvocab.enit.spm`) && files.includes(`${root}trgvocab.enit.spm`),
+    'the active pair stays'
+  )
+  assert.ok(!files.includes(`${root}vocab.enit.spm`), 'the deprecated shared vocabulary stays out')
 })
 
 test('replacedBy matches the registry source and decoded path', () => {

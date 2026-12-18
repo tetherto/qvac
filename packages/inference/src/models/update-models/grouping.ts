@@ -1,7 +1,7 @@
-import { groupCompanionSets } from './companions'
+import { companionRoleOf, groupCompanionSets } from './companions'
 import { keepNewestCoremlBuilds, parseCoremlComponentPath } from './coreml-builds'
 import { groupShardedModels } from './shards'
-import type { ProcessedModel } from './types'
+import type { CompanionSetMetadata, ProcessedModel } from './types'
 
 export function groupRegistryRows(rows: ProcessedModel[]): ProcessedModel[] {
   const active = keepNewestCoremlBuilds(rows.filter((m) => !m.deprecated))
@@ -24,10 +24,21 @@ function copiesOf(models: ProcessedModel[]): ProcessedModel[] {
 }
 
 function preferActiveSelection(own: ProcessedModel, wider: ProcessedModel): ProcessedModel {
-  const selected = own.companionSet || !wider.companionSet ? own : wider
+  const companionSet = completedSet(own.companionSet, wider.companionSet)
+  const selected = companionSet ? { ...own, companionSet } : own
   return wider.isCompanionOnly && !selected.isCompanionOnly
     ? { ...selected, isCompanionOnly: true }
     : selected
+}
+
+function completedSet(
+  own: CompanionSetMetadata | undefined,
+  wider: CompanionSetMetadata | undefined
+): CompanionSetMetadata | undefined {
+  if (!own || !wider) return own ?? wider
+  const covered = new Set(own.files.map((file) => companionRoleOf(file.key)))
+  const missing = wider.files.filter((file) => !covered.has(companionRoleOf(file.key)))
+  return { ...own, files: [...own.files, ...missing] }
 }
 
 export function activeEntries(entries: ProcessedModel[]): ProcessedModel[] {
