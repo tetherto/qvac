@@ -379,9 +379,10 @@ TEST(MossTranscribeRealGguf, CancelRequestedHookIsCheckedWhenTheEngineReturns) {
     events += 'c';
     return false;
   });
-  ASSERT_FALSE(std::any_cast<MossTranscribeModel::Output>(
-                   model.process(std::any(*input)))
-                   .empty());
+  ASSERT_FALSE(
+      std::any_cast<MossTranscribeModel::Output>(
+          model.process(std::any(*input)))
+          .empty());
   ASSERT_GE(events.size(), 4u);
   EXPECT_EQ(events.substr(events.size() - 4), "cpcc")
       << "the last token polls around its progress, then the job polls once "

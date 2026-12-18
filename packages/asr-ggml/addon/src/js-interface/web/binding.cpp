@@ -438,10 +438,9 @@ moss::MossTranscribeConfig parseMossConfig(const json& params) {
 moss::MossTranscribeRequest parseMossRequest(const json& job) {
   moss::MossTranscribeRequest request;
   readString(job, "prompt", request.prompt);
-  if (const auto it = job.find("hotwords"); it != job.end() &&
-                                            !it->is_null() &&
-                                            !(it->is_object() &&
-                                              it->contains("$undefined"))) {
+  if (const auto it = job.find("hotwords");
+      it != job.end() && !it->is_null() &&
+      !(it->is_object() && it->contains("$undefined"))) {
     if (!it->is_array()) {
       throw qvac_errors::StatusError(
           qvac_errors::general_error::InvalidArgument,
