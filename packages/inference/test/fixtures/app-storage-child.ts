@@ -16,7 +16,7 @@ import { QVACRegistryClient } from '@qvac/registry-client'
 import { initEnv } from '@/runtime/env'
 import { setConfig } from '@/runtime/state'
 import { claimAppForRemoval, getAppDir, getRunDir } from '@/runtime/app-storage'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import { linkModelPath } from '@/utils/cache/model-links'
 import { close, send } from '@/dispatch'
 import { cleanupStorage } from '@/api/cleanup-storage'
@@ -40,7 +40,7 @@ async function run(): Promise<void> {
     proto['_open'] = async function (this: { corestore: { ready(): Promise<void> } }) {
       await this.corestore.ready()
     }
-    await getRegistryClient()
+    await acquireRegistryClient()
     report({ ok: true, runDir: getRunDir() })
   } else if (mode === 'hold') {
     const linked = await linkModelPath(sharedPath!)
