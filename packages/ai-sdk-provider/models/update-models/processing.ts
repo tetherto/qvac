@@ -28,6 +28,12 @@ export function extractModelName(registryPath: string): string {
   )
 }
 
+interface RegistryDeprecationFields {
+  deprecated?: boolean
+  replacedBy?: string
+  deprecationReason?: string
+}
+
 /**
  * A registry row whose engine this generator cannot resolve. `schemas.ts`
  * mirrors every engine `@qvac/inference` knows, so this means the mirror is
@@ -48,27 +54,36 @@ export class UnknownRegistryEngineError extends Error {
   }
 }
 
+function isDeprecated(model: QVACModelEntry): boolean {
+  return (model as QVACModelEntry & RegistryDeprecationFields).deprecated === true
+}
+
+function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
+  const entry = model as QVACModelEntry & RegistryDeprecationFields
+  if (!entry.deprecated) return {}
+  return {
+    deprecated: true,
+    replacedBy: entry.replacedBy || '',
+    deprecationReason: entry.deprecationReason || ''
+  }
+}
+
 /**
  * Turns one registry row into a catalog candidate. Returns null for rows that
- * are not standalone live models (deprecated rows, Core ML bundle components)
- * and throws `UnknownRegistryEngineError` for an engine `schemas.ts` cannot
+ * are not standalone models (Core ML bundle components, and deprecated rows
+ * whose engine no longer resolves) and throws `UnknownRegistryEngineError` for an engine `schemas.ts` cannot
  * resolve. Engines that resolve but have no AI SDK endpoint pass through here
  * and leave the catalog at the endpoint filter.
  */
 export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
-  // Retired models must not re-enter the catalog under a live engine (the
-  // registry client only filters them server-side from 0.6.x on, and the
-  // QVACModelEntry type does not declare the field).
-  if ((model as QVACModelEntry & { deprecated?: boolean }).deprecated) {
-    console.warn(`⚠️  Skipping deprecated model: ${model.path}`)
-    return null
-  }
-
   // Core ML bundle and source-package components are not standalone models.
   if (isCoremlBundleComponent(model.path)) return null
 
   const engine = resolveRegistryEngine(model.engine, model.tags)
-  if (!engine) throw new UnknownRegistryEngineError(model.engine, model.path, model.tags ?? [])
+  if (!engine) {
+    if (isDeprecated(model)) return null
+    throw new UnknownRegistryEngineError(model.engine, model.path, model.tags ?? [])
+  }
 
   const filename = model.path.split('/').pop() || model.path
   const blobBinding = model.blobBinding
@@ -100,7 +115,8 @@ export function processRegistryModel(model: QVACModelEntry): ProcessedModel | nu
     modelName: extractModelName(model.path),
     quantization: model.quantization || '',
     params: model.params || '',
-    tags: model.tags || []
+    tags: model.tags || [],
+    ...deprecationFields(model)
   }
 
   const shardDetection = detectShardedModel(filename)

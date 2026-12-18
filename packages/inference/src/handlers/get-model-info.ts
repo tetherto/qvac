@@ -15,12 +15,11 @@ import { validateAndJoinPath } from '@/utils/path-security'
 import { sharedPathForLink } from '@/utils/cache/model-links'
 import { ModelNotFoundError } from '@/errors/index'
 import {
-  findCoremlCompanionSet,
+  findLiveCoremlCompanionSet,
   findLocallyCachedCoremlCompanionSet,
   getCoremlSidecarSpec,
   getCoremlSetKey
 } from '@/handlers/load-model/coreml-sidecars'
-import { getRegistryClient } from '@/runtime/registry-client'
 import { getRuntimeContext } from '@/runtime/state'
 
 type CacheStatusResult = {
@@ -149,8 +148,7 @@ async function handleOptionalCoremlModel(model: RegistryItem): Promise<CacheStat
         filename
       )
       await fsPromises.access(primaryPath)
-      const client = await getRegistryClient()
-      const set = await findCoremlCompanionSet(client, model, platform)
+      const set = await findLiveCoremlCompanionSet(model, platform)
       if (set) {
         const status = await handleCompanionSetModel(set, model.registryPath, model.addon)
         if (status.isCached) return status
