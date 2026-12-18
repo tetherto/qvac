@@ -7,7 +7,7 @@ const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 // Hyperswarm's defaults open 500+ UDP NAT mappings within seconds, enough to
 // exhaust a phone hotspot's NAT table. Blob cores are not announced, so
 // maxPeers must exceed the registry-topic peers that lack a blob.
-const DEFAULT_SWARM_OPTS = Object.freeze({ maxPeers: 8, maxParallel: 2, dhtConcurrency: 3 })
+const DEFAULT_SWARM_OPTS = Object.freeze({ maxPeers: 8, maxParallel: 3, dhtConcurrency: 3 })
 
 function resolveSwarmOpts(swarm) {
   const resolved = { ...DEFAULT_SWARM_OPTS }

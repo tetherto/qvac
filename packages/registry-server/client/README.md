@@ -320,7 +320,7 @@ node examples/profile-download.js "model/path"
   - `name`: Logger name for identification
 - `swarm`: Hyperswarm limits. The defaults keep the number of UDP NAT mappings low enough for phone hotspots and carrier NATs; raise them for faster downloads on unrestricted networks.
   - `maxPeers`: Most peers to stay connected to (default `8`). A download that receives none of the model at this cap (an `outputFile` download that times out, or a stream with nothing after half its `timeout`) lifts it to the number of registry peers found (at most `64`) until that download ends, in case none of the connected peers holds the model. Connections made meanwhile stay open until they close.
-  - `maxParallel`: Most peer connections attempted at once (default `2`)
+  - `maxParallel`: Most peer connections attempted at once (default `3`)
   - `dhtConcurrency`: Most DHT queries in flight during a lookup (default `3`)
 
 ### Storage Configuration

@@ -25,7 +25,7 @@ test('swarm opens with conservative connection limits by default', async (t) => 
   await client.ready()
 
   t.is(client.hyperswarm.maxPeers, 8)
-  t.is(client.hyperswarm.maxParallel, 2)
+  t.is(client.hyperswarm.maxParallel, 3)
   t.is(client.hyperswarm.dht.concurrency, 3)
 })
 
@@ -35,8 +35,21 @@ test('swarm limits can be overridden one at a time', async (t) => {
   await client.ready()
 
   t.is(client.hyperswarm.maxPeers, 16)
-  t.is(client.hyperswarm.maxParallel, 2, 'the others keep their defaults')
+  t.is(client.hyperswarm.maxParallel, 3, 'the others keep their defaults')
   t.is(client.hyperswarm.dht.concurrency, 3)
+})
+
+// The maxParallel default equals Hyperswarm's, so only a custom value shows it is passed on.
+test('custom swarm limits reach Hyperswarm', async (t) => {
+  const client = makeClient(await tmp(t), {
+    swarm: { maxPeers: 16, maxParallel: 5, dhtConcurrency: 4 }
+  })
+  t.teardown(() => client.close())
+  await client.ready()
+
+  t.is(client.hyperswarm.maxPeers, 16)
+  t.is(client.hyperswarm.maxParallel, 5)
+  t.is(client.hyperswarm.dht.concurrency, 4)
 })
 
 test('closing the client destroys the DHT it created', async (t) => {

@@ -116,7 +116,7 @@ export interface QVACRegistryClientOptions {
 export interface QVACRegistrySwarmOptions {
   /** Most peers to stay connected to (default `8`). */
   maxPeers?: number
-  /** Most peer connections attempted at once (default `2`). */
+  /** Most peer connections attempted at once (default `3`). */
   maxParallel?: number
   /** Most DHT queries in flight during a lookup (default `3`). */
   dhtConcurrency?: number
