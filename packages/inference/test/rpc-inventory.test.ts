@@ -26,6 +26,10 @@ function captureWarnings() {
   }
 }
 
+// TCP does not preserve write boundaries, so a real server cannot make the client
+// read a given sequence of chunks. The replacement socket keeps bare-net's stream
+// and close handling, skips the connection, and delivers each reply as the exact
+// chunks a test names, in one microtask, without timers.
 async function endpoint(
   reply: (command: number, payload: Buffer) => Buffer | undefined,
   options: {
@@ -34,51 +38,41 @@ async function endpoint(
     timeoutMs?: number
   } = {}
 ) {
-  const sockets = new Set<net.Socket>()
-  const server = net.createServer((socket) => {
-    sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
-    socket.on('error', () => {})
-    let pending = Buffer.alloc(0)
-    socket.on('data', (chunk) => {
-      if (!Buffer.isBuffer(chunk)) return
-      pending = Buffer.concat([pending, chunk])
-      if (pending.length < 9) return
-      const size = Number(pending.readBigUInt64LE(1))
-      if (pending.length < size + 9) return
-      const response = reply(pending[0]!, Buffer.from(pending.subarray(9)))
-      pending = Buffer.alloc(0)
-      if (!response) return
+  const sockets = net as { Socket: typeof net.Socket }
+  const RealSocket = sockets.Socket
+  sockets.Socket = class ScriptedSocket extends RealSocket {
+    override connect() {
+      void Promise.resolve().then(() => this.emit('connect'))
+      return this
+    }
+
+    override write(request: Buffer) {
+      const size = Number(request.readBigUInt64LE(1))
+      const response = reply(request[0]!, Buffer.from(request.subarray(9, 9 + size)))
+      if (!response) return true
       const header = Buffer.alloc(8)
       header.writeBigUInt64LE(BigInt(response.length))
       const responseFrame = Buffer.concat([header, response])
       const frame = options.transformFrame?.(responseFrame) ?? responseFrame
-      // Separate writes in time so the tests exercise fragmented headers and payloads.
-      // Each timer starts after the previous write: timers scheduled up front can fire
-      // in one tick on a busy runner, and the client then reads the parts as one chunk.
       const cuts = [
         0,
         ...(options.splitAt ?? [3, 14]).filter((offset) => offset < frame.length),
         frame.length
       ]
-      const writePart = (i: number) => {
-        if (i >= cuts.length || socket.destroyed) return
-        socket.write(frame.subarray(cuts[i - 1], cuts[i]))
-        setTimeout(() => writePart(i + 1), 5)
-      }
-      writePart(1)
-    })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('No TCP address')
+      void Promise.resolve().then(() => {
+        for (let i = 1; i < cuts.length && !this.destroyed; i++) {
+          this.emit('data', frame.subarray(cuts[i - 1], cuts[i]))
+        }
+      })
+      return true
+    }
+  } as typeof net.Socket
   return {
-    url: `127.0.0.1:${address.port}`,
+    url: '127.0.0.1:50052',
     query: (signal = new AbortController().signal) =>
-      queryRpcInventory('127.0.0.1', address.port, options.timeoutMs ?? 5000, signal),
+      queryRpcInventory('127.0.0.1', 50052, options.timeoutMs ?? 5000, signal),
     async [Symbol.asyncDispose]() {
-      for (const socket of sockets) socket.destroy()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
+      sockets.Socket = RealSocket
     }
   }
 }
