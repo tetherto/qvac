@@ -28,8 +28,10 @@ const RESUME_WAIT_POLL_MS = 200
 // cause is the storage error, and leaves the block request waiting until it
 // times out. Without this check a full disk looks like a dropped connection.
 const STORAGE_FULL_CODES = ['ENOSPC', 'EDQUOT']
-// The rocksdb status text, for a storage error whose code is not the errno.
-const STORAGE_FULL_MESSAGE = /No space left on device|Disk quota exceeded/i
+// The rocksdb status text, for a storage error whose code is not the errno;
+// macOS spells it "Disc quota" and Windows reports "not enough space on the disk".
+const STORAGE_FULL_MESSAGE =
+  /No space left on device|Dis[ck] quota exceeded|not enough space on the disk/i
 
 function findStorageFullError(err, depth = 0) {
   if (!err || depth > 8) return null

@@ -692,6 +692,8 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
     cause: new Error('IO error: No space left on device')
   })
   t.ok(isStorageFullError(rocksdbFull), 'a full disk in an error cause')
+  t.ok(isStorageFullError(new Error('There is not enough space on the disk.')), 'Windows wording')
+  t.ok(isStorageFullError(new Error('Disc quota exceeded')), 'BSD quota wording')
   // OPFS reports a file another writer holds this way; that holder lets go.
   const locked = new Error('locked')
   locked.name = 'NoModificationAllowedError'

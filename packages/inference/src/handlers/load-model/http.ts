@@ -564,7 +564,8 @@ const TERMINAL_STORAGE_CODES = new Set<unknown>([
   'EDQUOT',
   REGISTRY_ERROR_CODES.STORAGE_FULL
 ])
-const TERMINAL_STORAGE_MESSAGE = /No space left on device|Disk quota exceeded/i
+const TERMINAL_STORAGE_MESSAGE =
+  /No space left on device|Dis[ck] quota exceeded|not enough space on the disk/i
 
 export function isStorageFullError(error: unknown, depth = 0): boolean {
   if (!error || depth > 8) return false
