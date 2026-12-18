@@ -137,7 +137,7 @@ live in `tetherto.qvac_sdk.models`.
   `ContextOverflowError`, …) for `except`/`isinstance`.
 - **Logging**: `logging_stream`, `subscribe_server_logs`, `SDK_LOG_ID`,
   `SDK_ALL_LOG_ID`. **VLA**: `vla`, `vla_hparams`, `vla_preprocess_image`,
-  `vla_pad_state`.
+  `vla_preprocess_molmoact2_image`, `VlaRgbImage`, `VlaDepthCache`, `vla_pad_state`.
 - **Notebook facade**: `tetherto.qvac_sdk.notebook.SyncClient` — synchronous, numpy/pandas
   returns, live in-cell streaming.
 - **Sessions in another process**: `mint_session_token(client.transport, grant=[...])`
@@ -218,7 +218,7 @@ worker's readiness, errors and exit code, and its termination. The worker is,
 in order:
 
 1. `worker_path` (or `QVAC_WORKER_PATH`): a folder written by
-   `qvac bundle sdk --language python`, started through the bare-stow harness
+   `qvac sdk bundle --language python`, started through the bare-stow harness
    in it, for your own plugin set; or a worker entry file, such as
    `qvac/worker.entry.mjs`, run without a bundle.
 2. The self-contained **bundled wheel** (`tetherto/qvac_sdk/_worker/`, zero

@@ -196,6 +196,9 @@ public:
   historyReasoningTags() const override {
     return historyReasoningTags_;
   }
+  [[nodiscard]] bool samplesOnBackend() const override {
+    return samplesOnBackend_;
+  }
   [[nodiscard]] size_t countChatTokens(
       const std::vector<common_chat_msg>& chatMsgs,
       const std::vector<common_chat_tool>& tools) const override;
@@ -227,6 +230,11 @@ public:
 
   void setRenderOverrides(RenderOverrides overrides) override {
     renderOverrides_ = std::move(overrides);
+  }
+
+  void setTokenLogprobs(int topK, TokenLogprobsCallback callback) override {
+    topLogprobs_ = topK;
+    logprobsCallback_ = std::move(callback);
   }
 
   void setCacheReconciliationEnabled(bool enabled) override {
@@ -514,6 +522,7 @@ private:
   CommonSamplerPtr smpl_;
 
   common_params params_;
+  bool samplesOnBackend_ = false;
   uint64_t maxImagePixels_;
   common_chat_templates_ptr tmpls_;
   qvac_lib_inference_addon_llama::utils::ReasoningEffortLevels
@@ -531,6 +540,8 @@ private:
   int32_t toolDefinitionsDropped_ = 0;
   // Per-request `tool_choice` for the chat-template render.
   RenderOverrides renderOverrides_;
+  int topLogprobs_ = 0;
+  TokenLogprobsCallback logprobsCallback_;
 
   mtmd::bitmaps bitmaps_;
   /// Chunks staged by `preparePrefill` for the batch path; media barriers

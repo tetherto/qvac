@@ -12,6 +12,10 @@ export {
   type ImageEmbeddingConfig as GgmlImageEmbeddingConfig,
   stereoDepthConfigSchema as ggmlStereoDepthConfigSchema,
   type StereoDepthConfig as GgmlStereoDepthConfig,
+  instanceSegmentationConfigSchema as ggmlInstanceSegmentationConfigSchema,
+  type InstanceSegmentationConfig as GgmlInstanceSegmentationConfig,
+  objectPoseConfigSchema as ggmlObjectPoseConfigSchema,
+  type ObjectPoseConfig as GgmlObjectPoseConfig,
   modelSrcInputSchema as modelSourceSchema,
   type LlmConfigInput as LlamacppCompletionConfig,
   type EmbedConfigInput as LlamacppEmbeddingConfig,
@@ -23,7 +27,7 @@ export {
 // Resolve any model's `modelConfig` schema by model type (canonical, alias, or
 // engine string) and read its field descriptions — the map is the single source
 // of truth, so a newly added model type is available here automatically. Lets
-// tools such as the CLI's `qvac configure` document every addon's config
+// tools such as the CLI's `qvac sdk configure` document every addon's config
 // without a hand-maintained per-addon list.
 export { configSchemaForModelType, MODEL_CONFIG_SCHEMA_BY_TYPE } from '@qvac/inference/surface'
 

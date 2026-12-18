@@ -12,6 +12,7 @@
 #include <llama.h>
 
 #include "model-interface/LlamaModel.hpp"
+#include "prime_chat_templates.hpp"
 #include "qwen3_chat_template.hpp"
 #include "test_common.hpp"
 #include "utils/ChatTemplateUtils.hpp"
@@ -703,6 +704,103 @@ TEST_F(ChatTemplateUtilsTest, TemplateResponseFormatExcludesToolCalls) {
       << "a response format must replace the tool-call grammar, not extend it";
 }
 
+namespace {
+
+// Selects fabric's Inkling handler (`<|message_user|>` and
+// `<|content_image|>`): every block, thinking or not, ends with
+// `<|end_message|>`.
+constexpr const char* INKLING_STYLE_TEMPLATE =
+    "{%- for m in messages -%}"
+    "{%- if m.role == 'user' -%}<|message_user|>"
+    "{%- else -%}<|message_model|>{%- endif -%}"
+    "{%- if m.content is string -%}"
+    "<|content_text|>{{ m.content }}<|end_message|>"
+    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
+    "{%- endfor -%}";
+
+} // namespace
+
+constexpr const char* TITLE_SCHEMA =
+    R"({"type":"object","properties":{"title":{"type":"string"}},"required":["title"]})";
+
+TEST_F(ChatTemplateUtilsTest, TemplateFramesResponseFormatOnlyForInkling) {
+  common_chat_templates_ptr inkling =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(inkling, nullptr);
+  EXPECT_TRUE(isInklingTemplate(inkling.get()));
+
+  common_chat_templates_ptr qwen = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(qwen, nullptr);
+  EXPECT_FALSE(isInklingTemplate(qwen.get()));
+  EXPECT_FALSE(isInklingTemplate(nullptr));
+}
+
+// The template's response-format grammar must let the answer open its text
+// block before the JSON, or the JSON lands outside it and fills with junk.
+TEST_F(ChatTemplateUtilsTest, InklingResponseFormatGrammarOpensTextBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_TRUE(rendered.responseFormatRendered);
+  EXPECT_FALSE(rendered.grammarLazy);
+  EXPECT_NE(rendered.grammar.find("<|content_text|>"), std::string::npos)
+      << rendered.grammar;
+  EXPECT_NE(rendered.grammar.find("title"), std::string::npos)
+      << "the schema must still constrain the reply";
+}
+
+// With thinking off fabric's grammar must not admit a thinking block: the
+// Inkling templates ask for thinking anyway, and the model would spend
+// `predict` before it reaches the JSON.
+TEST_F(
+    ChatTemplateUtilsTest,
+    InklingResponseFormatWithoutThinkingHasNoThinkingBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = false;
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_TRUE(rendered.responseFormatRendered);
+  EXPECT_FALSE(rendered.grammarLazy);
+  EXPECT_EQ(rendered.grammar.find("<|content_thinking|>"), std::string::npos)
+      << rendered.grammar;
+  EXPECT_NE(rendered.grammar.find("<|content_text|>"), std::string::npos)
+      << rendered.grammar;
+}
+
+// Other templates keep fabric's render untouched, thinking off or not.
+TEST_F(ChatTemplateUtilsTest, NonInklingResponseFormatGrammarNotReplaced) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = false;
+  inputs.json_schema = TITLE_SCHEMA;
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+
+  EXPECT_EQ(rendered.grammar.find("<|content_text|>"), std::string::npos);
+}
+
+TEST_F(ChatTemplateUtilsTest, RenderWithoutJsonSchemaIsNotResponseFormat) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  EXPECT_FALSE(getPrompt(tmpls.get(), inputs).responseFormatRendered);
+}
+
 TEST_F(ChatTemplateUtilsTest, GetPromptWithoutToolsExportsNoGrammar) {
   common_chat_templates_ptr tmpls = common_chat_templates_init(
       nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
@@ -1276,22 +1374,6 @@ TEST_F(ChatTemplateUtilsTest, HistoryReasoningTagsComeFromTheTemplate) {
   EXPECT_FALSE(historyReasoningTags(harmony.get(), nullptr, true).has_value());
 }
 
-namespace {
-
-// Selects fabric's Inkling handler (`<|message_user|>` and
-// `<|content_image|>`): every block, thinking or not, ends with
-// `<|end_message|>`.
-constexpr const char* INKLING_STYLE_TEMPLATE =
-    "{%- for m in messages -%}"
-    "{%- if m.role == 'user' -%}<|message_user|>"
-    "{%- else -%}<|message_model|>{%- endif -%}"
-    "{%- if m.content is string -%}"
-    "<|content_text|>{{ m.content }}<|end_message|>"
-    "{%- else -%}<|content_image|><|end_message|>{%- endif -%}"
-    "{%- endfor -%}";
-
-} // namespace
-
 // Inkling frames thinking, text and tool calls with special tokens. The
 // render reports them as preserved without tools too, so generation can
 // render them for a request that declares none.
@@ -1410,4 +1492,184 @@ TEST(RendersTokenAsTextTest, RendersPreservedControlTokensOnly) {
   EXPECT_TRUE(rendersTokenAsText(false, preserved, vocab, open));
   EXPECT_FALSE(rendersTokenAsText(false, preserved, vocab, close));
   EXPECT_TRUE(rendersTokenAsText(true, {}, vocab, close));
+}
+
+namespace {
+
+constexpr const char* AGENT_PREFIX = R"({"agent": ")";
+
+common_chat_templates_inputs makeContinueInputs(bool thinking) {
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  inputs.enable_thinking = thinking;
+  inputs.add_generation_prompt = false;
+  common_chat_msg prefix;
+  prefix.role = "assistant";
+  prefix.content = AGENT_PREFIX;
+  inputs.messages.push_back(prefix);
+  return inputs;
+}
+
+} // namespace
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageLeavesTheAssistantTurnOpen) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN3_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  EXPECT_EQ(inputs.messages.size(), 2U);
+  EXPECT_EQ(inputs.continue_final_message, COMMON_CHAT_CONTINUATION_CONTENT);
+
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  EXPECT_TRUE(rendered.renderedByJinja);
+  EXPECT_TRUE(rendered.prompt.ends_with(AGENT_PREFIX)) << rendered.prompt;
+  EXPECT_EQ(
+      rendered.prompt.find(AGENT_PREFIX), rendered.prompt.rfind(AGENT_PREFIX))
+      << "the kept text is rendered once: " << rendered.prompt;
+  EXPECT_EQ(
+      rendered.prompt.find("<|im_end|>", rendered.prompt.rfind("assistant")),
+      std::string::npos)
+      << rendered.prompt;
+}
+
+// Inkling opens a reply with a model header and a text block.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageOpensInklingsTextBlock) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, INKLING_STYLE_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+  EXPECT_TRUE(rendered.prompt.ends_with(
+      std::string("<|end_message|><|message_model|><|content_text|>") +
+      AGENT_PREFIX))
+      << rendered.prompt;
+}
+
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesWhatItCannotContinue) {
+  common_chat_templates_inputs inputs = makeQwenInputs();
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_msg call;
+  call.role = "assistant";
+  call.content = AGENT_PREFIX;
+  call.tool_calls = {{"get_weather", R"({"city":"Paris"})", "call_1"}};
+  inputs.messages.push_back(call);
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_msg empty;
+  empty.role = "assistant";
+  empty.reasoning_content = "thinking";
+  inputs.messages.back() = empty;
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+  inputs.messages.back().content_parts = {{"text", ""}};
+  EXPECT_THROW(continueFinalMessage(inputs), qvac_errors::StatusError);
+
+  common_chat_templates_inputs legacy = makeContinueInputs(false);
+  legacy.use_jinja = false;
+  EXPECT_THROW(continueFinalMessage(legacy), qvac_errors::StatusError);
+  EXPECT_EQ(legacy.continue_final_message, COMMON_CHAT_CONTINUATION_NONE);
+}
+
+// The legacy renderer would drop the open message instead of continuing it.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesTheLegacyFallback) {
+  common_chat_templates_ptr tmpls =
+      common_chat_templates_init(nullptr, ALWAYS_RAISING_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs inputs = makeContinueInputs(false);
+  continueFinalMessage(inputs);
+  // The dedicated type tells the caller nothing was touched yet.
+  EXPECT_THROW(getPrompt(tmpls.get(), inputs), ContinuationRefusal);
+}
+
+// With reasoning on, the kept text goes after a closed reasoning block.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageClosesTheReasoningFirst) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+  for (const bool thinking : {true, false}) {
+    common_chat_templates_inputs inputs = makeContinueInputs(thinking);
+    continueFinalMessage(inputs);
+    const PromptRenderResult rendered = getPrompt(tmpls.get(), inputs);
+    EXPECT_FALSE(rendered.thinkingForcedOpen) << rendered.prompt;
+    EXPECT_TRUE(rendered.prompt.ends_with(AGENT_PREFIX)) << rendered.prompt;
+    EXPECT_EQ(
+        rendered.prompt.find(AGENT_PREFIX), rendered.prompt.rfind(AGENT_PREFIX))
+        << "the kept text is rendered once: " << rendered.prompt;
+    EXPECT_GT(
+        rendered.prompt.rfind("</think>"), rendered.prompt.rfind("<think>"))
+        << rendered.prompt;
+  }
+}
+
+// Content that opens a reasoning block and leaves it open would end the prompt
+// inside a second block, after the one the render closes.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAnOpenReasoningBlock) {
+  const ReasoningTags tags{.open = "<think>", .close = "</think>"};
+  const auto continued = [](const std::string& content) {
+    common_chat_msg message;
+    message.role = "assistant";
+    message.content = content;
+    return std::vector<common_chat_msg>{message};
+  };
+  EXPECT_THROW(
+      requireContinuableMessage(
+          continued("<think>\nThe user wants"), true, tags),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      requireContinuableMessage(continued("Apples. <think>more"), true, tags),
+      qvac_errors::StatusError);
+  EXPECT_NO_THROW(requireContinuableMessage(
+      continued("<think>plan</think>Apples"), true, tags));
+  EXPECT_NO_THROW(
+      requireContinuableMessage(continued(AGENT_PREFIX), true, tags));
+  // Without the template's tags only the render-time check applies.
+  EXPECT_NO_THROW(
+      requireContinuableMessage(continued("<think>\nThe user wants"), true));
+
+  // Text parts count as the content.
+  std::vector<common_chat_msg> parts = continued("");
+  parts.back().content_parts = {{"text", "<think>\nThe user wants"}};
+  EXPECT_THROW(
+      requireContinuableMessage(parts, true, tags), qvac_errors::StatusError);
+  parts.back().content_parts = {{"text", "Apples"}};
+  EXPECT_NO_THROW(requireContinuableMessage(parts, true, tags));
+}
+
+// The render-time check sees the same shape in what fabric rendered.
+TEST_F(
+    ChatTemplateUtilsTest, ContinueFinalMessageRefusesARenderLeftInReasoning) {
+  common_chat_templates_ptr tmpls = common_chat_templates_init(
+      nullptr, qvac_lib_inference_addon_llama::test::QWEN38_CHAT_TEMPLATE);
+  ASSERT_NE(tmpls, nullptr);
+
+  common_chat_templates_inputs open = makeContinueInputs(true);
+  open.messages.back().content = "<think>\nThe user wants";
+  continueFinalMessage(open);
+  const PromptRenderResult openRender = getPrompt(tmpls.get(), open);
+  EXPECT_TRUE(openRender.thinkingForcedOpen) << openRender.prompt;
+  EXPECT_THROW(requireClosedReasoning(openRender), ContinuationRefusal);
+
+  common_chat_templates_inputs closed = makeContinueInputs(true);
+  continueFinalMessage(closed);
+  EXPECT_NO_THROW(requireClosedReasoning(getPrompt(tmpls.get(), closed)));
+}
+
+// A grammar set at load is never given the kept text, so it would restart.
+TEST_F(ChatTemplateUtilsTest, ContinueFinalMessageRefusesAGrammarSetAtLoad) {
+  EXPECT_THROW(
+      requireNoLoadedOutputGrammar(
+          common_grammar(COMMON_GRAMMAR_TYPE_USER, R"(root ::= "ABC")")),
+      qvac_errors::StatusError);
+  EXPECT_THROW(
+      requireNoLoadedOutputGrammar(common_grammar(
+          COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, R"(root ::= "{}")")),
+      qvac_errors::StatusError);
+  // The render sets a tool grammar per request; it is not a load-time one.
+  EXPECT_NO_THROW(requireNoLoadedOutputGrammar(
+      common_grammar(COMMON_GRAMMAR_TYPE_TOOL_CALLS, R"(root ::= "call")")));
+  EXPECT_NO_THROW(requireNoLoadedOutputGrammar(common_grammar()));
 }

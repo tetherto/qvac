@@ -8,7 +8,7 @@ Asyncio-native, matching the rest of this package.
 `Client()` starts the worker with the Bare runtime that the `bare-sidecar`
 wheel ships, and talks to it over bare-stow's IPC. The worker is the first of:
   1. `worker_path` argument or `QVAC_WORKER_PATH` env var (the name the JS SDK
-     uses): a folder written by `qvac bundle sdk --language python`, which is
+     uses): a folder written by `qvac sdk bundle --language python`, which is
      started through the bare-stow harness in it, or a worker entry file, such
      as `qvac/worker.entry.mjs`, which is run without a bundle.
   2. A self-contained bundled wheel: the worker with every built-in plugin,
@@ -208,7 +208,8 @@ def _resolve_worker(
             if harness is None:
                 raise WorkerNotFoundError(
                     f"{worker_path!r} is a folder with no bare-stow Python harness; "
-                    "write one with `qvac bundle sdk --language python`"
+                    "write one with `qvac sdk bundle --language python` from @qvac/cli, "
+                    "or `qvac-sdk bundle --language python`"
                 )
             return BundledWorker(harness, bare)
         sdk_root = Path(sdk_dir).resolve() if sdk_dir else _sdk_root_near(worker.parent)

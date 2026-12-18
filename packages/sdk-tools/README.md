@@ -2,7 +2,7 @@
 
 Command-line tools for building with the QVAC SDK: the OpenAI-compatible HTTP server, the worker bundler, and the `doctor`, `configure` and `verify` checks.
 
-This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. It installs the **`qvac-sdk`** command. Earlier releases shipped these commands as **`@qvac/cli`** with the `qvac` command, which still runs them, deprecated, by forwarding them here; older instructions may also refer to the deprecated **`qvac-cli`** package name.
+This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC monorepo at **`packages/sdk-tools`**. Users run it through **`@qvac/cli`** as **`qvac sdk <command>`**. It also installs the **`qvac-sdk`** command, which runs the same commands directly, for CI or `npx`. `@qvac/cli` 0.23 and earlier also ran them at the top level as `qvac <command>`, which later releases reject; older instructions may also refer to the deprecated **`qvac-cli`** package name.
 
 ## Table of Contents
 
@@ -12,7 +12,7 @@ This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC 
   - [`fit`](#fit)
   - [`storage`](#storage)
   - [`configure`](#configure)
-  - [`bundle sdk`](#bundle-sdk)
+  - [`bundle`](#bundle)
   - [`verify deps`](#verify-deps)
   - [`verify bundle`](#verify-bundle)
   - [`serve`](#serve)
@@ -23,23 +23,23 @@ This package is published to npm as **`@qvac/sdk-tools`** and lives in the QVAC 
 
 ## Installation
 
-Install globally:
+Install `@qvac/cli` globally and run the tools as `qvac sdk`:
+
+```bash
+npm i -g @qvac/cli
+qvac sdk <command>
+```
+
+To run them without `@qvac/cli`, install this package and use `qvac-sdk`, or run it with npx:
 
 ```bash
 npm i -g @qvac/sdk-tools
-```
-
-Once installed, use the `qvac-sdk` command:
-
-```bash
 qvac-sdk <command>
-```
-
-Or run directly via npx:
-
-```bash
 npx @qvac/sdk-tools <command>
 ```
+
+`qvac sdk` runs as the app `@qvac/cli` and `qvac-sdk` as `@qvac/sdk-tools`, so each keeps its own model links and KV
+caches. Set `QVAC_APP_NAME=@qvac/cli` to use the ones `qvac` saved with `qvac-sdk`.
 
 ## Command Reference
 
@@ -50,7 +50,7 @@ hit runtime errors. The command prints a human-readable report by default and
 exits `1` when any required check fails.
 
 ```bash
-qvac-sdk doctor [options]
+qvac sdk doctor [options]
 ```
 
 **Options:**
@@ -100,16 +100,16 @@ thresholds and rationale.
 
 ```bash
 # Human-readable report
-qvac-sdk doctor
+qvac sdk doctor
 
 # Exercise SDK worker startup without loading a model
-qvac-sdk doctor --deep
+qvac sdk doctor --deep
 
 # JSON for CI / scripts
-qvac-sdk doctor --json
+qvac sdk doctor --json
 
 # Fail-fast in a script (exit 1 on any required check)
-qvac-sdk doctor --quiet || exit 1
+qvac sdk doctor --quiet || exit 1
 ```
 
 ### `fit`
@@ -121,7 +121,7 @@ model's own files when it is already downloaded. The answer is the one
 `POST /qvac/v1/models/fit` gives for the same input.
 
 ```bash
-qvac-sdk fit [options] [models...]
+qvac sdk fit [options] [models...]
 ```
 
 Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a
@@ -138,7 +138,7 @@ Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a
 
 A `--set` target is a model, or a model type such as `llamacpp-completion` for
 every model of that type. A model's own setting wins over its type's, and its
-type's over one for every model. A dotted key nests (`contextParams.n_ctx=4096`).
+type's over one for every model. A dotted key nests (`contextParams.useGpu=false`).
 A value is read as JSON when it parses (`8192`, `true`, `["a"]`) and as a string
 otherwise. A companion source, such as `projectionModelSrc`, names an SDK model
 constant.
@@ -170,16 +170,16 @@ mode exits `0` once every model is judged.
 
 ```bash
 # One model at 8K context
-qvac-sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
+qvac sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
 
 # Two models loaded together, the larger at the longest context that fits
-qvac-sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
+qvac sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
 
 # A translation model with its language pair
-qvac-sdk fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
+qvac sdk fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
 
 # Every SDK model, language models at the longest context that fits, as JSON
-qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
+qvac sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 ```
 
 ### `storage`
@@ -187,14 +187,14 @@ qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json
 List the apps that keep QVAC storage on this machine, and remove what is no longer used.
 Model files are shared by every app. Each app links the models it uses, and a model
 leaves the disk only once no app links it. sdk-tools itself runs as the app `@qvac/sdk-tools`.
-`qvac` from `@qvac/cli` runs as the app `@qvac/cli`, and the model links and KV caches it saved
-stay there. Once nothing uses them, remove them with `qvac-sdk storage remove-app @qvac/cli`.
+`qvac sdk` from `@qvac/cli` runs as the app `@qvac/cli`, and the model links and KV caches it saved
+stay there. If you moved to `qvac-sdk`, remove them with `qvac-sdk storage remove-app @qvac/cli`.
 
 ```bash
-qvac-sdk storage                          # every app with its models, then models no app links
-qvac-sdk storage remove-app my-old-app    # its links, KV caches and registry stores
-qvac-sdk storage remove-model <model>     # a model for every app, named as the listing shows it
-qvac-sdk storage remove-partials          # partial downloads nobody is writing
+qvac sdk storage                          # every app with its models, then models no app links
+qvac sdk storage remove-app my-old-app    # its links, KV caches and registry stores
+qvac sdk storage remove-model <model>     # a model for every app, named as the listing shows it
+qvac sdk storage remove-partials          # partial downloads nobody is writing
 ```
 
 | Flag                 | Description                                                                         |
@@ -208,13 +208,13 @@ once the download ends.
 
 Apps on SDK 0.24 and earlier kept their KV caches and registry stores directly
 under `~/.qvac`, in `kv-cache/`, `kv-cache-dir-ids/`, `registry-corestore/` and
-`corestore/`. `qvac-sdk storage` does not list them. Once no app on those versions
+`corestore/`. `qvac sdk storage` does not list them. Once no app on those versions
 is left, delete those four folders by hand.
 
 ### `configure`
 
 Interactively build a `qvac.config.json` with a starter `serve.models`, so you can go
-straight to `qvac-sdk serve --openai`. It searches the models the SDK provides — by name or by
+straight to `qvac sdk serve --openai`. It searches the models the SDK provides — by name or by
 capability (role, addon, quantization) — and on a wide terminal previews, for the
 highlighted result, the exact `serve.models` entry it would produce. Pick a model, rename
 its alias, set config parameters (guided by the SDK's config schema — each field shows its
@@ -224,10 +224,10 @@ result before adding it. Press `Esc` (or choose `Back`) to step back one menu; `
 aborts without writing. Existing entries are preserved; re-running is idempotent per model.
 
 ```bash
-qvac-sdk configure                 # interactive
-qvac-sdk configure --yes           # non-interactive: write a chat + transcription starter
-qvac-sdk configure --modality chat --modality image
-qvac-sdk configure --modality decision
+qvac sdk configure                 # interactive
+qvac sdk configure --yes           # non-interactive: write a chat + transcription starter
+qvac sdk configure --modality chat --modality image
+qvac sdk configure --modality decision
 ```
 
 | Flag                  | Description                                                                                                              |
@@ -243,12 +243,12 @@ Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` pl
 set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for
 non-TTY use `--yes` / `--modality`.
 
-### `bundle sdk`
+### `bundle`
 
-Generate a tree-shaken Bare worker bundle containing the plugins you select (defaults to all built-in plugins).
+Generate a tree-shaken Bare worker bundle containing the plugins you select (defaults to all built-in plugins). `bundle sdk` does the same.
 
 ```bash
-qvac-sdk bundle sdk [options]
+qvac sdk bundle [options]
 ```
 
 **What it does:**
@@ -280,24 +280,24 @@ qvac-sdk bundle sdk [options]
 
 ```bash
 # Bundle for this machine
-qvac-sdk bundle sdk
+qvac sdk bundle
 
 # Bundle for React Native and write Bare Kit and the addons into android/ and ios/
-qvac-sdk bundle sdk --target react-native
+qvac sdk bundle --target react-native
 
 # Run the iOS worker on V8 instead of JavaScriptCore. The app must carry the
 # com.apple.developer.kernel.extended-virtual-addressing entitlement, which free
 # Apple developer accounts cannot sign with.
-qvac-sdk bundle sdk --target react-native --ios-engine v8
+qvac sdk bundle --target react-native --ios-engine v8
 
 # Bundle for a Python app, which starts it with Client(worker_path="qvac/worker")
-qvac-sdk bundle sdk --language python
+qvac sdk bundle --language python
 
 # Use a custom config file
-qvac-sdk bundle sdk --config ./my-config.json
+qvac sdk bundle --config ./my-config.json
 
 # Verbose output for debugging
-qvac-sdk bundle sdk --verbose
+qvac sdk bundle --verbose
 ```
 
 **Output:**
@@ -319,7 +319,7 @@ Detect native Bare addon package changes between two git refs by comparing
 npm `package-lock.json` contents.
 
 ```bash
-qvac-sdk verify deps --base <ref> --head <ref> [options]
+qvac sdk verify deps --base <ref> --head <ref> [options]
 ```
 
 Both `--base` and `--head` are required.
@@ -337,13 +337,13 @@ Both `--base` and `--head` are required.
 
 ```bash
 # Local fork checkout
-qvac-sdk verify deps --base upstream/main --head HEAD
+qvac sdk verify deps --base upstream/main --head HEAD
 
 # Direct clone where origin points at the canonical repo
-qvac-sdk verify deps --base origin/main --head HEAD
+qvac sdk verify deps --base origin/main --head HEAD
 
 # Package with a nested npm lockfile
-qvac-sdk verify deps --base upstream/main --head HEAD --lockfile packages/sdk/package-lock.json
+qvac sdk verify deps --base upstream/main --head HEAD --lockfile packages/sdk/package-lock.json
 ```
 
 **Exit codes:**
@@ -371,17 +371,17 @@ an installed `node_modules` tree has prebuilds for the requested host(s). For
 Android and iOS hosts, it also checks every declared `engines.bare` range
 against the Bare that Bare Kit runs on that platform, as pinned by the SDK's
 bare-stow. Desktop hosts are checked against the Bare of the project's
-`bare-sidecar`. For a bundle that `qvac-sdk bundle sdk` wrote for the
+`bare-sidecar`. For a bundle that `qvac sdk bundle` wrote for the
 `pear-runtime` target, they are checked against the `bare-sidecar` that
 `pear-runtime` resolves, and for the `bare-kit` target, against
 `bare-kit-kotlin` as bare-stow pins it. The target is read from the
 `package.json` next to the bundle.
 
 ```bash
-qvac-sdk verify bundle --addons-source <path> --host <target> [--host <target>...] [options]
+qvac sdk verify bundle --addons-source <path> --host <target> [--host <target>...] [options]
 ```
 
-`--addons-source` may be either the bundle `qvac-sdk bundle sdk` writes to
+`--addons-source` may be either the bundle `qvac sdk bundle` writes to
 `qvac/worker/` (`index.bundle`, or `index.bundle.mjs` for `react-native`) or a
 `node_modules` directory. The source kind is detected automatically: files are
 parsed as bare-pack bundles, directories are walked as `node_modules` trees.
@@ -400,24 +400,24 @@ parsed as bare-pack bundles, directories are walked as `node_modules` trees.
 **Examples:**
 
 ```bash
-# Mobile bundle, after `qvac-sdk bundle sdk --target react-native`
-qvac-sdk verify bundle --addons-source qvac/worker/index.bundle.mjs \
+# Mobile bundle, after `qvac sdk bundle --target react-native`
+qvac sdk verify bundle --addons-source qvac/worker/index.bundle.mjs \
   --host android-arm64 \
   --host ios-arm64 \
   --host ios-arm64-simulator \
   --host ios-x64-simulator
 
 # Desktop / Electron dev tree
-qvac-sdk verify bundle --addons-source ./node_modules \
+qvac sdk verify bundle --addons-source ./node_modules \
   --host darwin-arm64 --host linux-x64 --host win32-x64
 
 # Packaged Electron app's bundle (checks the addons it loads against the project's installed packages)
-qvac-sdk verify bundle \
+qvac sdk verify bundle \
   --addons-source out/MyApp-darwin-arm64/MyApp.app/Contents/Resources/app/qvac/worker/index.bundle \
   --host darwin-arm64
 
 # Structured output for CI consumers
-qvac-sdk verify bundle --addons-source qvac/worker/index.bundle \
+qvac sdk verify bundle --addons-source qvac/worker/index.bundle \
   --host darwin-arm64 --json | jq '.issues[] | select(.level == "error")'
 ```
 
@@ -478,7 +478,7 @@ runs on that platform's Bare and that its dependents accept. Otherwise the fix
 is an `@qvac/sdk` release whose bare-stow pins a Bare Kit with a new enough
 Bare. The override is printed in the syntax of the project's
 package manager, detected the same way as for the addon platform-package
-install in `bundle sdk`: npm `overrides`, pnpm `pnpm.overrides`, yarn
+install in `bundle`: npm `overrides`, pnpm `pnpm.overrides`, yarn
 `resolutions`, or bun `overrides`. It is scoped to the
 accepting dependents when another dependent still requires the current version.
 
@@ -487,13 +487,13 @@ accepting dependents when another dependent still requires the current version.
 Run an HTTP server backed by locally configured QVAC models (`serve.models` in `qvac.config.*`), with an optional **OpenAI-compatible** extension.
 
 ```bash
-qvac-sdk serve --openai [options]
+qvac sdk serve --openai [options]
 ```
 
 The OpenAI extension includes `POST /v1/decisions` for local typed decisions.
 See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request examples.
 
-`--no-default` leaves the QVAC surface out. `qvac-sdk serve openai` is a deprecated alias for `qvac-sdk serve --openai --no-default`.
+`--no-default` leaves the QVAC surface out. `qvac sdk serve openai` is a deprecated alias for `qvac sdk serve --openai --no-default`.
 
 | Flag                             | Description                                                                                                                                                           |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -504,6 +504,7 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 | `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                                               |
 | `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
 | `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
+| `--hf-token-file <path>`         | Read the Hugging Face access token for gated and private repositories from a file. Without it, serve reads the `HF_TOKEN` environment variable.                       |
 | `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
 | `--cors-origin <origin>`         | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed).                                                                            |
 | `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |
@@ -522,7 +523,7 @@ With lazy loading on (the default), the server starts even when some preload mod
 `serve.cors.origins` in `qvac.config.*` and repeatable `--cors-origin` flags are combined. Origins must be exact HTTP(S) origins, or extension and webview origins such as `chrome-extension://<id>`, without credentials, paths, queries, or fragments. `--cors` is only a compatibility validation switch and does not enable CORS itself. It fails without an explicit CLI/config origin, including with `--docs`. Existing `--cors` scripts must add every trusted origin explicitly:
 
 ```bash
-qvac-sdk serve --openai --cors --cors-origin https://app.example.com
+qvac sdk serve --openai --cors --cors-origin https://app.example.com
 ```
 
 Independently, `--docs` enables CORS for same-port `localhost`, `127.0.0.1`, and `[::1]`, plus the bound host when that host is itself loopback. `/openapi.json`, `/docs`, and `/docs/*` are exempt from bearer authentication. Do not expose docs on a non-loopback bind unless public introspection is acceptable.
@@ -533,7 +534,7 @@ Every request, `/openapi.json` included, must carry a `Host` header naming a loo
 
 `--api-key` places the token in the process's command line, which `/proc/<pid>/cmdline` exposes to every local account on Linux. `--api-key-file` reads it from an owner-only file instead; the CLI refuses a path that is not a regular file and warns when the file is readable beyond its owner.
 
-The QVAC surface serves **`POST /qvac/v1/translate`**: text translation through an NMT alias whose `config` carries the `engine` and the `from` / `to` languages. `text` takes one string or an array, and `stream: true` emits Server-Sent Events. **`POST /qvac/v1/ocr`** reads the text in a PNG, JPEG or BMP image through an OCR alias. **`POST /qvac/v1/classifications`** ranks the labels for a PNG or JPEG image through a classification alias. **`/qvac/v1/audio/generations`** and **`/qvac/v1/audio/edits`** generate and edit music as async jobs through an `audiogen` alias, and **`POST /qvac/v1/audio/understandings`** describes a recording. It also serves **`GET /qvac/v1/system`** for the host's CPU, memory and GPU capacity, and **`POST /qvac/v1/models/fit`** to ask whether `serve.models` aliases or SDK model constants fit together before they are loaded. And it serves **`POST /qvac/v1/chat/batch`**: up to 64 chat prompts decoded together on one LLM alias, returned in prompt order. **`POST /qvac/v1/images/upscale`** upscales a PNG or JPEG through an ESRGAN alias loaded with `config.mode: "upscale"` and returns it in the `/v1/images` `b64_json` shape. **`GET /qvac/v1/registry/models`** browses and searches the live model registry, read-only. **`GET /qvac/v1/runtime/state`** and **`GET /qvac/v1/runtime/models`** report the runtime's lifecycle state and loaded models; **`POST /qvac/v1/runtime/suspend`** and **`/resume`** are admin-only and need `--enable-admin`. **`/qvac/v1/vla/*`** (experimental) predicts robot action chunks from a SmolVLA, π₀.₅ or GR00T alias, reports its hyperparameters, and switches GR00T embodiments. **`POST /qvac/v1/bci/transcriptions`** (experimental, admin-only) transcribes a neural-signal recording through a BCI alias, in the `/v1/audio/transcriptions` shape, with an SSE stream option. **`POST /qvac/v1/plugins/:name/invoke`** calls a handler of a custom plugin registered in the worker, admin-only too.
+The QVAC surface serves **`POST /qvac/v1/translate`**: text translation through an NMT alias whose `config` carries the `engine` and the `from` / `to` languages. `text` takes one string or an array, and `stream: true` emits Server-Sent Events. **`POST /qvac/v1/ocr`** reads the text in a PNG, JPEG or BMP image through an OCR alias. **`POST /qvac/v1/classifications`** ranks the labels for a PNG or JPEG image through a classification alias. **`/qvac/v1/audio/generations`** and **`/qvac/v1/audio/edits`** generate and edit music as async jobs through an `audiogen` alias, and **`POST /qvac/v1/audio/understandings`** describes a recording. It also serves **`GET /qvac/v1/system`** for the host's CPU, memory and GPU capacity, and **`POST /qvac/v1/models/fit`** to ask whether `serve.models` aliases or SDK model constants fit together before they are loaded. And it serves **`POST /qvac/v1/chat/batch`**: up to 64 chat prompts decoded together on one LLM alias, returned in prompt order. **`POST /qvac/v1/images/upscale`** upscales a PNG or JPEG through an ESRGAN alias loaded with `config.mode: "upscale"` and returns it in the `/v1/images` `b64_json` shape. **`GET /qvac/v1/registry/models`** browses and searches the live model registry, read-only. **`GET /qvac/v1/runtime/state`** and **`GET /qvac/v1/runtime/models`** report the runtime's lifecycle state and loaded models; **`POST /qvac/v1/runtime/suspend`** and **`/resume`** are admin-only and need `--enable-admin`. **`/qvac/v1/vla/*`** (experimental) predicts robot action chunks from a SmolVLA, π₀.₅, GR00T or Diffusion Policy alias, reports its hyperparameters, and switches GR00T embodiments. **`POST /qvac/v1/bci/transcriptions`** (experimental, admin-only) transcribes a neural-signal recording through a BCI alias, in the `/v1/audio/transcriptions` shape, with an SSE stream option. **`POST /qvac/v1/plugins/:name/invoke`** calls a handler of a custom plugin registered in the worker, admin-only too.
 
 See **[docs/serve/](./docs/serve/README.md)** for the server reference: shared configuration and model loading, the [QVAC surface](./docs/serve/default.md), and the [OpenAI-compatible surface](./docs/serve/openai.md) — supported `/v1/...` routes, multipart request shapes, and how to register models — including **`whispercpp-audio-translation`** for `POST /v1/audio/translations` (Whisper translate-to-English), the volatile **`POST /v1/responses`** Responses API with `previous_response_id` chaining, the diffusion-backed **`POST /v1/images/generations`** / **`POST /v1/images/edits`** routes (use `--public-base-url <origin>` to enable `response_format=url` responses backed by `GET /v1/files/{id}/content`), and **`POST /v1/audio/speech`** (Chatterbox / Supertonic TTS — `wav` + `pcm` natively, plus `mp3` / `opus` / `aac` / `flac` when `ffmpeg` is on the server's `PATH` — with a `serve.openai.audio.speech.voices` map from OpenAI voice → model alias, and the `GET /v1/audio/voices` / `GET /v1/audio/models` discovery endpoints), and **`/v1/vector_stores`** on `@qvac/rag` (attach, list, retrieve and delete files, `chunking_strategy`, search).
 
@@ -545,7 +546,7 @@ If no config file is found, the CLI bundles all built-in plugins.
 
 > **Note:** `qvac.config.ts` is supported via `tsx` internally (no user setup required).
 
-This file is primarily the SDK runtime config, but `qvac-sdk bundle sdk` also reads this **bundler-only** key (ignored by the SDK at runtime):
+This file is primarily the SDK runtime config, but `qvac sdk bundle` also reads this **bundler-only** key (ignored by the SDK at runtime):
 
 | Key       | Type       | Required | Description                                                                      |
 | --------- | ---------- | -------- | -------------------------------------------------------------------------------- |
@@ -593,7 +594,7 @@ required and recommended host dependencies. You can validate your environment
 at any time with:
 
 ```bash
-qvac-sdk doctor
+qvac sdk doctor
 ```
 
 ## Development
@@ -605,7 +606,7 @@ qvac-sdk doctor
 
 ### Agent-stack test ownership
 
-For tests that touch `qvac-sdk serve --openai`, `@qvac/ai-sdk-provider`, or agent-tool plugins, see
+For tests that touch `qvac sdk serve --openai`, `@qvac/ai-sdk-provider`, or agent-tool plugins, see
 [`test/AGENT_STACK_E2E.md`](./test/AGENT_STACK_E2E.md). It defines which layer owns SDK e2e,
 CLI contract tests, CLI in-process HTTP e2e, CLI spawned-binary e2e, provider integration, and plugin integration.
 
@@ -674,7 +675,7 @@ node ./dist/index.js bundle sdk
 
 # Or link globally for testing
 npm link
-qvac-sdk bundle sdk
+qvac-sdk bundle
 ```
 
 ## License

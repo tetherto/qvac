@@ -111,20 +111,17 @@ def test_calc_tokens_generated_model_accepts_media_for_worker_validation() -> No
     )
 
 
-def test_calc_tokens_ignores_completion_only_fields() -> None:
-    request = CalcTokensRequest.model_validate(
-        {
-            "modelId": "llm",
-            "history": [
-                {
-                    "role": "user",
-                    "content": "Hello",
-                    "name": "ignored-by-completion",
-                }
-            ],
-        }
-    )
-
-    history = request.history
-    assert history is not None
-    assert "name" not in history[0].model_dump()
+def test_calc_tokens_rejects_a_history_key_completion_rejects() -> None:
+    with pytest.raises(ValidationError):
+        CalcTokensRequest.model_validate(
+            {
+                "modelId": "llm",
+                "history": [
+                    {
+                        "role": "user",
+                        "content": "Hello",
+                        "name": "unknown-to-completion",
+                    }
+                ],
+            }
+        )

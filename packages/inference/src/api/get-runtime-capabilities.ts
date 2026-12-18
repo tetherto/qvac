@@ -1,4 +1,4 @@
-import type { GetRuntimeCapabilitiesRequest, RuntimeCapability } from '@/schemas/index'
+import type { GetRuntimeCapabilitiesRequest, RPCOptions, RuntimeCapability } from '@/schemas/index'
 import { send } from '@/dispatch'
 import { InvalidResponseError } from '@/errors/index'
 
@@ -10,9 +10,9 @@ import { InvalidResponseError } from '@/errors/index'
  * @returns One entry per contract ID and major, sorted by ID and then version.
  * @throws {InvalidResponseError} If the engine returns a different response type.
  */
-export async function getRuntimeCapabilities(): Promise<RuntimeCapability[]> {
+export async function getRuntimeCapabilities(options?: RPCOptions): Promise<RuntimeCapability[]> {
   const request: GetRuntimeCapabilitiesRequest = { type: 'getRuntimeCapabilities' }
-  const response = await send(request)
+  const response = await send(request, options)
   if (response.type !== 'getRuntimeCapabilities') {
     throw new InvalidResponseError('getRuntimeCapabilities')
   }

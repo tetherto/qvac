@@ -49,6 +49,8 @@ export {
   type DiffusionProgressTick,
   classify,
   estimateDisparity,
+  estimateObjectPose,
+  segmentImage,
   decide,
   rerank,
   video,
@@ -71,13 +73,17 @@ export {
   type SessionTokenOptions,
   type SessionAccess,
   getSessionUsage,
+  setHuggingFaceToken,
   type SessionUsageReport,
   vla,
   vlaHparams,
   vlaSetEmbodiment,
   vlaPreprocessImage,
+  vlaPreprocessMolmoAct2Image,
   vlaPadState,
   VLA_DEFAULT_IMAGE_SIZE,
+  VLA_MOLMOACT2_IMAGE_SIZE,
+  VLA_MOLMOACT2_PATCH_SIZE,
   audioGen,
   audioEdit,
   audioUnderstand,
@@ -102,6 +108,7 @@ export {
   type CompletionFinal,
   type CompletionRun,
   type CompletionStats,
+  type TokenLogprobs,
   type CalcTokensParams,
   type BatchCompletionEvent,
   type BatchCompletionResult,
@@ -287,6 +294,15 @@ export {
   type DisparityMap,
   type StereoDepthConfig,
   type StereoDepthStats,
+  type EstimateObjectPoseClientParams,
+  type ObjectPose,
+  type ObjectPoseConfig,
+  type ObjectPoseStats,
+  type InstanceSegmentationConfig,
+  type InstanceSegmentationResult,
+  type InstanceSegmentationStats,
+  type SegmentedInstance,
+  type SegmentImageClientParams,
   type DiffusionClientParams,
   type DiffusionStreamResponse,
   type DiffusionStats,
@@ -346,9 +362,11 @@ export {
   type VlaConfig,
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaEmbodimentSelection,
   type VlaEmbodimentSelector,
   type VlaHparams,
+  type VlaRgbImage,
   type VlaStats,
   definePlugin,
   defineHandler,
@@ -386,6 +404,8 @@ export {
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -464,7 +484,9 @@ export {
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
-  type EndpointConnectFailure
+  type EndpointConnectFailure,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
@@ -517,38 +539,3 @@ export type {
 export { RpcServerOperationError } from './utils/errors-server'
 
 export { getRpcDeviceMap, type RpcDeviceMapping, type RpcDevice } from '@qvac/inference/surface'
-
-import {
-  createLegacyKeyWarner as inferenceCreateLegacyKeyWarner,
-  renameLegacyModelConfigKeys as inferenceRenameLegacyModelConfigKeys,
-  type LegacyKeyWarn as InferenceLegacyKeyWarn
-} from '@qvac/inference/surface'
-
-/**
- * Receives each deprecated key's path, its replacement's path, and whether the
- * deprecated value was ignored because the replacement was also set.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export type LegacyKeyWarn = InferenceLegacyKeyWarn
-
-/**
- * Creates a warn callback for {@link renameLegacyModelConfigKeys} that reports each
- * deprecated key once per process.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const createLegacyKeyWarner: (log: (message: string) => void) => LegacyKeyWarn =
-  inferenceCreateLegacyKeyWarner
-
-/**
- * Moves each deprecated key of a `modelConfig` to its camelCase name.
- *
- * @deprecated Removed in the next release, together with the deprecated keys.
- */
-export const renameLegacyModelConfigKeys: <T>(
-  modelType: unknown,
-  modelConfig: T,
-  warn: LegacyKeyWarn,
-  path?: string
-) => T = inferenceRenameLegacyModelConfigKeys

@@ -6,6 +6,8 @@
     "packages/sdk-tools/docs/users"
   ],
   "retired": [
+    "v0.21",
+    "v0.20",
     "v0.19",
     "v0.18",
     "v0.17",
@@ -17,15 +19,12 @@
   ],
   "lines": [
     {
+      "version": "v0.23",
+      "ref": "release-train-sdk-0.27.0",
+      "sha": "f8dba2625983d9a1856f4bd3e62c25be5033b113"
+    },
+    {
       "version": "v0.22",
-      "inPlace": true
-    },
-    {
-      "version": "v0.21",
-      "inPlace": true
-    },
-    {
-      "version": "v0.20",
       "inPlace": true
     }
   ]

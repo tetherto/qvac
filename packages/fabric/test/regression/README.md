@@ -81,38 +81,31 @@ SIGABRT, load failures, and other exits fail.
 
 ## Bare coexistence and actual Linux bindings
 
-Run fabric and diffusion in a fresh process for each load order. The worker loads
-explicit prebuild files, initializes both backend sets, checks diffusion's CPU
-selection, and calls each again after co-loading. It downloads no models. This
-is backend initialization and registry stability coverage, not an inference
-comparison or a test of diffusion sharing the new core.
+Run Fabric and diffusion in a fresh process for each load order. Both consumers
+must resolve GGML and C++ runtime symbols from the shared Fabric core. The worker
+checks diffusion's CPU selection and repeated backend loading without downloading
+a model. This supplements the inference suite; it does not compare image quality.
 
 ```sh
 node packages/fabric/test/regression/coexistence.js \
   --fabric "$PWD/packages/fabric/prebuilds/linux-x64/qvac__fabric-linux-x64.bare" \
   --diffusion "$PWD/packages/diffusion-cpp/prebuilds/linux-x64/qvac__diffusion-cpp-linux-x64.bare" \
-  --diffusion-backends "$PWD/packages/diffusion-cpp/prebuilds/linux-x64/qvac__diffusion-cpp-linux-x64" \
   --report-dir /tmp/ggml-coexistence
 ```
 
 Use `--bare /absolute/path/to/bare-sidecar/prebuilds/linux-x64/bare` to repeat
 with the actual sidecar host. The runner uses `LD_DEBUG=bindings,versions` and
 `LD_BIND_NOW=1` and checks observed runtime providers, not just NEEDED entries
-or the presence of version suffixes. It fails if fabric imports runtime symbols
-from the wrong provider, if diffusion imports core/runtime symbols from the
-QVAC provider, or if a requested client was not observed. Private definitions
-bound within the link are not visible in the loader trace and are not claimed
-as verified by this check.
+or the presence of version suffixes. It fails if Fabric or diffusion imports
+runtime symbols from the wrong provider, or if a requested client was not observed.
+Private definitions bound within the link are not visible in the loader trace.
 
 By default, the audit requires C++ runtime bindings to resolve to
-`libqvac-ggml-base-1.so` in Fabric's companion directory. Its diffusion isolation
-check treats that library, `libqvac-ggml-1.so`, `libqvac-ggml-vector-index-1.so`
-and the Fabric module as shared providers, so importing their core/runtime
-symbols is reported as leakage. Use repeatable `--qvac-provider /absolute/path/to/library.so`
-arguments for a different layout or a historical Fabric-owned runtime. Add
-`--qvac-client /absolute/path/to/consumer.bare` for other clients actually loaded
-by the worker; each must have observed runtime bindings. This worker currently
-loads fabric and diffusion, so exercising more addons requires extending it.
+`libqvac-ggml-base-1.so` in Fabric's companion directory. GGML symbols must resolve
+to the shared core libraries. Use repeatable `--qvac-provider /absolute/path/to/library.so`
+arguments for a different layout. Add `--qvac-client /absolute/path/to/consumer.bare`
+for other clients loaded by the worker; each must have observed runtime bindings.
+The worker loads Fabric and diffusion; additional consumers need worker support.
 
 Add `--gnu-client /absolute/path/to/libqvac-ggml-xdna.so` to require observed
 XDNA C++ imports to resolve to `libstdc++.so.6`. Add XRT libraries explicitly
@@ -200,8 +193,8 @@ registry-port CI workflow.
 
 Dynamic-backend builds now use shared ggml core libraries by default. Both the
 Fabric and native regression manifests request registry `qvac-fabric` version
-`12429.3.0`. The port pins tag `v12429.3.0`
-(`3f677392e141ec2f0a97aa5830805d82e94cdd19`), which carries the `v12032.5.0`
+`12429.4.0`. The port pins tag `v12429.4.0`
+(`09065111f3e6d92e326bb07c8e5fab5e6ae9c9a7`), which carries the `v12032.5.0`
 shared core forward
 ([qvac-fabric-llm.cpp#660](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/660)),
 with no source patches or shared-core feature. No temporary qvac-fabric
@@ -386,7 +379,7 @@ from `temp-12032`:
 | Android arm64 | NDK 29 CPU build, allocation/logger/abort probes on a Pixel 10 Pro XL, and two Qwen 3 0.6B CPU requests with clean unload under Bare 1.36.0 over ADB. The shell app loads from local npm tarballs without LD_LIBRARY_PATH; the NDK's libc++_shared.so is included in this test fixture. This does not test APK packaging or its linker namespace. |
 
 That validation used source `b21b1ce813`, including the Android RUNPATH fix.
-The current port uses registry `12429.3.0`, including the logger cleanup,
+The current port uses registry `12429.4.0`, including the logger cleanup,
 the optional Windows nm check and the documented linkage-generation policy. CMake suppresses Android
 INSTALL_RPATH, so the source explicitly emits `$ORIGIN` for core and backend
 libraries, and Fabric emits the companion directory on its `.bare` module.

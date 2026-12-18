@@ -10,6 +10,7 @@ import { trackedRequestSchema } from '@/schemas/request-base'
 import {
   completionParamsSchema,
   generationParamsSchema,
+  refineContinueFinalMessage,
   refineReservedToolNames,
   refineToolChoiceMatchesTools,
   responseFormatSchema,
@@ -17,7 +18,6 @@ import {
 } from '@/schemas/completion-stream'
 import { type McpClientInput } from '@/schemas/mcp-adapter'
 import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
-import type { WithLegacyCompletionParams } from '@/schemas/legacy-keys'
 
 const mcpClientInputSchema = z.custom<McpClientInput>()
 
@@ -59,6 +59,19 @@ function refineNoToolsWithStructuredOutput(
   }
 }
 
+function refineNoTopLogprobs(
+  data: { generationParams?: { topLogprobs?: number | undefined } | undefined },
+  ctx: z.RefinementCtx
+): void {
+  if (data.generationParams?.topLogprobs !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'generationParams.topLogprobs is not supported in batchCompletion.',
+      path: ['generationParams', 'topLogprobs']
+    })
+  }
+}
+
 export const batchPromptSchema = batchPromptBaseSchema
   .extend({
     tools: z.array(toolSchema).optional().describe('Optional per-prompt tools the model can call.'),
@@ -71,6 +84,8 @@ export const batchPromptSchema = batchPromptBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
+  .superRefine(refineNoTopLogprobs)
 
 const batchPromptStreamSchema = batchPromptBaseSchema
   .extend({
@@ -80,6 +95,8 @@ const batchPromptStreamSchema = batchPromptBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
+  .superRefine(refineNoTopLogprobs)
 
 const batchCompletionClientParamsBaseSchema = z
   .object({
@@ -177,11 +194,7 @@ export const batchCompletionStreamResponseSchema = z
 
 export type BatchPrompt = z.infer<typeof batchPromptSchema>
 export type BatchCompletionStreamPrompt = z.infer<typeof batchPromptStreamSchema>
-type BatchCompletionClientParamsInput = z.input<typeof batchCompletionClientParamsSchema>
-
-export type BatchCompletionClientParams = Omit<BatchCompletionClientParamsInput, 'prompts'> & {
-  prompts: WithLegacyCompletionParams<BatchCompletionClientParamsInput['prompts'][number]>[]
-}
+export type BatchCompletionClientParams = z.input<typeof batchCompletionClientParamsSchema>
 export type BatchCompletionStreamRequest = z.infer<typeof batchCompletionStreamRequestSchema>
 export type BatchCompletionEvent = z.infer<typeof batchCompletionEventSchema>
 export type BatchCompletionStreamResponse = z.infer<typeof batchCompletionStreamResponseSchema>

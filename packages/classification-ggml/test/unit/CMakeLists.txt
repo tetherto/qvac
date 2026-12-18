@@ -6,34 +6,18 @@ find_package(GTest CONFIG REQUIRED)
 
 option(ENABLE_COVERAGE "Enable coverage instrumentation for unit tests" OFF)
 
+# Use the tests shipped with the pinned engine. The SDK provides the backend
+# environment so the tests load the same shared runtime as the addon.
+file(GLOB VISION_TEST_SOURCES CONFIGURE_DEPENDS "${vision_dir}/test/unit/*_test.cpp")
 set(TEST_SOURCES
-  classification_model_test.cpp
-  preprocessor_test.cpp
+  ${VISION_TEST_SOURCES}
   backend_env.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/mobilenet/ClassificationModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ImagePreprocessor.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/mobilenet/MobileNetGraph.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/GgmlBackend.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelFootprint.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ModelFit.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseHead.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPosePoints.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/cleanpose/CleanPoseRgb.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetGraph.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetMasks.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/rtmdet/RtmDetModel.cpp
-  megaloc_test.cpp
-  cleanpose_test.cpp
-  rtmdet_masks_test.cpp
-  bridgedepth_test.cpp
-  footprint_test.cpp
-  fit_test.cpp
-  mobilenet_gguf_test.cpp
+  ${VISION_ADDON_SOURCES}
+  worldground3d_test.cpp
+  worldground3d_detect_test.cpp
+  worldground3d_head_test.cpp
+  worldground3d_input_test.cpp
+  worldground3d_decode_test.cpp
 )
 
 add_executable(addon-test ${TEST_SOURCES})
@@ -41,6 +25,7 @@ target_compile_features(addon-test PRIVATE cxx_std_20)
 
 target_compile_options(addon-test PRIVATE -Wall -Wextra -Wfatal-errors -g)
 target_compile_definitions(addon-test PRIVATE GTEST_HAS_POSIX_RE=0
+  QVAC_VISION_DIR="${CMAKE_SOURCE_DIR}"
   QVAC_TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures")
 
 if(NOT WIN32)
@@ -58,6 +43,7 @@ target_include_directories(
 target_link_libraries(
   addon-test
   PRIVATE
+    fabric-vision
     qvac-fabric::headers
     ${qvac_fabric_target}_module
     GTest::gtest

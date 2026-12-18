@@ -29,7 +29,7 @@ export const sessionLimitsSchema = z
   })
   .strict()
 
-export const openSessionRequestSchema = z.object({
+export const openSessionRequestSchema = z.strictObject({
   type: z.literal('openSession'),
   sessionId: sessionIdSchema.describe(
     'Identifier the client minted for the new session. Rejected when a session with this id is already open.'
@@ -51,7 +51,7 @@ export const openSessionResponseSchema = z.object({
   error: z.string().optional()
 })
 
-export const closeSessionRequestSchema = z.object({
+export const closeSessionRequestSchema = z.strictObject({
   type: z.literal('closeSession'),
   sessionId: sessionIdSchema.describe('Identifier of the session to close.')
 })
@@ -90,7 +90,8 @@ export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'startRpcServer',
   'stopRpcServer',
   'mintSessionToken',
-  'getSessionUsage'
+  'getSessionUsage',
+  'setHuggingFaceToken'
 ])
 
 export type SessionLimits = z.infer<typeof sessionLimitsSchema>

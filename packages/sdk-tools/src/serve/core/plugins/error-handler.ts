@@ -165,6 +165,9 @@ const REASONING_EFFORT_REJECTED = 'generationParams.reasoning_effort'
 // short generic message instead.
 const REASONING_EFFORT_RENDER_FAILED =
   'the chat template could not render the request with reasoning_effort:'
+// The add-on refuses scores on a model that cannot give them, such as one
+// loaded for speculative decoding. The message says why and passes through.
+const TOP_LOGPROBS_REJECTED = 'generationParams.top_logprobs'
 
 // SDK errors a client can act on, rather than a server fault.
 export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
@@ -186,6 +189,9 @@ export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
         'invalid_reasoning_effort',
         'The model template could not apply the requested reasoning_effort.'
       )
+    }
+    if (err.message.startsWith(TOP_LOGPROBS_REJECTED)) {
+      return new HttpError(400, 'invalid_logprobs', err.message)
     }
   }
   return undefined

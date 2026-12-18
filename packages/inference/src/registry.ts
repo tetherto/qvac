@@ -34,6 +34,7 @@ import { handleState } from '@/handlers/state'
 import { handleOpenSession, handleCloseSession } from '@/handlers/session'
 import { handleMintSessionToken } from '@/handlers/session-token'
 import { handleGetSessionUsage } from '@/handlers/session-usage'
+import { handleSetHuggingFaceToken } from '@/handlers/hub-token'
 import type {
   HandlerEntry,
   ReplyHandler,
@@ -75,6 +76,7 @@ export const registry: Record<string, HandlerEntry> = {
   closeSession: { type: 'reply', handler: handleCloseSession },
   mintSessionToken: { type: 'reply', handler: handleMintSessionToken },
   getSessionUsage: { type: 'reply', handler: handleGetSessionUsage },
+  setHuggingFaceToken: { type: 'reply', handler: handleSetHuggingFaceToken },
   unloadModel: {
     type: 'reply',
     handler: handleUnloadModel
@@ -89,6 +91,8 @@ export const registry: Record<string, HandlerEntry> = {
     pluginOp: true,
     handler: pluginReply('estimateDisparity')
   },
+  estimateObjectPose: { type: 'reply', pluginOp: true, handler: pluginReply('estimateObjectPose') },
+  segmentImage: { type: 'reply', pluginOp: true, handler: pluginReply('segmentImage') },
   cancel: {
     type: 'reply',
     handler: cancelHandler

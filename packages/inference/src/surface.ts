@@ -96,6 +96,8 @@ export {
   type SessionRequestUsage,
   type SessionModelUsage,
   type GetSessionUsageResponse,
+  type SetHuggingFaceTokenRequest,
+  type SetHuggingFaceTokenResponse,
   type LoadedInstance,
   type CacheFileInfo,
   toolSchema,
@@ -106,6 +108,19 @@ export {
   type OCROptions,
   type ClassifyClientParams,
   type ClassificationResult,
+  decodeSegmentImageResult,
+  encodeSegmentImageRequest,
+  instanceSegmentationConfigSchema,
+  segmentImageClientParamsSchema,
+  segmentImageMetadataSchema,
+  segmentImageResponseSchema,
+  type InstanceSegmentationConfig,
+  type InstanceSegmentationResult,
+  type InstanceSegmentationStats,
+  type SegmentedInstance,
+  type SegmentImageClientParams,
+  type SegmentImageRequest,
+  type SegmentImageResponse,
   stereoDepthConfigSchema,
   estimateDisparityClientParamsSchema,
   estimateDisparityResponseSchema,
@@ -116,6 +131,18 @@ export {
   type EstimateDisparityRequest,
   type EstimateDisparityResponse,
   type DisparityMap,
+  objectPoseConfigSchema,
+  estimateObjectPoseClientParamsSchema,
+  estimateObjectPoseRequestSchema,
+  estimateObjectPoseResponseSchema,
+  encodeObjectPoseRequest,
+  decodeObjectPoseResponse,
+  type EstimateObjectPoseClientParams,
+  type EstimateObjectPoseRequest,
+  type EstimateObjectPoseResponse,
+  type ObjectPose,
+  type ObjectPoseConfig,
+  type ObjectPoseStats,
   type DiffusionStreamResponse,
   type DiffusionStats,
   type VideoStreamResponse,
@@ -126,7 +153,9 @@ export {
   type VlaConfig,
   type VlaClientRunParams,
   type VlaClientRunResult,
+  type VlaDepthCache,
   type VlaHparams,
+  type VlaRgbImage,
   type VlaStats,
   definePlugin,
   defineHandler,
@@ -142,6 +171,8 @@ export {
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_NMT,
@@ -164,33 +195,6 @@ export {
   type FinetuneResult,
   MODEL_TYPES,
   ModelType
-} from '@/schemas/index'
-
-// Public request and config types that also take their deprecated keys. These
-// names win over the camelCase-only types of the same name in the barrel below.
-export type {
-  LegacyDiffusionClientParams as DiffusionClientParams,
-  LegacyVideoClientParams as VideoClientParams,
-  LegacyAudioGenClientParams as AudioGenClientParams,
-  LegacyAudioEditClientParams as AudioEditClientParams,
-  LegacyDecisionConfig as DecisionConfig,
-  LegacyRerankConfig as RerankConfig,
-  LegacyBciPublicConfig as BciConfig,
-  LegacyAudioGenConfig as AudioGenConfig,
-  LegacyTtsParlerLoadConfig as TtsParlerLoadConfig,
-  LegacyTtsChatterboxLoadConfig as TtsChatterboxLoadConfig,
-  LegacyTtsSupertonicLoadConfig as TtsSupertonicLoadConfig,
-  LegacyTtsMossLoadConfig as TtsMossLoadConfig,
-  LegacyTtsMossSoundEffectLoadConfig as TtsMossSoundEffectLoadConfig,
-  LegacyTtsMossSpeechLoadConfig as TtsMossSpeechLoadConfig,
-  LegacyQvacConfig as QvacConfig
-} from '@/schemas/legacy-keys'
-
-// The camelCase-only forms, for code that handles requests and config after the
-// deprecated keys are renamed.
-export type {
-  VideoClientParams as CamelCaseVideoClientParams,
-  QvacConfig as CamelCaseQvacConfig
 } from '@/schemas/index'
 
 export { type ToolInput, type ToolHandler } from '@/utils/tool-helpers'
@@ -261,11 +265,15 @@ export {
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
   SessionLimitExceededError,
+  SessionInvalidatedError,
+  type SessionEndReason,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError,
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
@@ -280,6 +288,16 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
+export {
+  createSessionHandleRecord,
+  endSessionHandle,
+  isSessionHandleEnded,
+  closeSessionHandle,
+  type SessionHandleRecord,
+  type CloseSessionHandleOptions
+} from '@/utils/session-handle'
 
 // The caller's side of the runtime endpoint, for hosts that open the socket
 // themselves.

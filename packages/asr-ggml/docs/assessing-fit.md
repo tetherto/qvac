@@ -50,7 +50,7 @@ On an iOS device every unified row shares the app's own memory limit, `os_proc_a
 | `vadModelPath` | Whisper: projected alongside the model; the VAD model or its weightless copy. Omitted means no VAD. |
 | `decoders` | Whisper: worst-case resident decoders, the `best_of` or `beam_size` the run will use. The KV cache and decode graph grow with it. |
 | `flashAttn`, `gpuDevice` | Whisper: as the load takes them. |
-| `threads`, `longFormWindowFrames`, `longFormContextFrames` | Parakeet: as the load takes them. |
+| `threads`, `longFormWindowFrames`, `longFormContextFrames`, `cleanMode` | Parakeet: as the load takes them. |
 | `nemotronChunkMs` | Nemotron: the streaming operating point the projection must also cover. 0 projects the largest allowed one. |
 
 ## MOSS-Transcribe-Diarize

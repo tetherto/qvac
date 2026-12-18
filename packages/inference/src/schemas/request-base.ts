@@ -73,6 +73,7 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'getReadiness',
   'getRuntimeCapabilities',
   'getSessionUsage',
+  'setHuggingFaceToken',
   'getSystemResources',
   'heartbeat',
   'loggingStream',
@@ -88,3 +89,24 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
 
 export type SessionScopedRequest = z.infer<typeof sessionScopedRequestSchema>
 export type TrackedRequest = z.infer<typeof trackedRequestSchema>
+
+type RequestEnvelopeKey = 'type' | keyof TrackedRequest
+type WithoutEnvelope<T> = T extends unknown ? Omit<T, RequestEnvelopeKey> : never
+
+/**
+ * The method's own fields of a request, for an op that validates them against
+ * its strict params schema. The op takes the request id and session id as
+ * separate arguments.
+ */
+export function requestParams<T extends { type?: string } & TrackedRequest>(
+  request: T
+): WithoutEnvelope<T> {
+  const {
+    type: _type,
+    requestId: _requestId,
+    sessionId: _sessionId,
+    deadline: _deadline,
+    ...params
+  } = request
+  return params as WithoutEnvelope<T>
+}

@@ -20,7 +20,8 @@ const pixelsImage = z.strictObject({
   pixels: base64.describe(
     'Base64 RGB bytes, 8 bits per channel, `width * height * 3` bytes. The server ' +
       "resizes, letterboxes and normalises them to the model's vision size, like the " +
-      "SDK's `vlaPreprocessImage()`."
+      "SDK's `vlaPreprocessImage()`. Diffusion Policy takes them at the vision size " +
+      'only, and the server scales them to [0, 1] without resizing.'
   ),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -34,7 +35,8 @@ const tensorImage = z.strictObject({
   tensor: base64.describe(
     'Base64 little-endian float32 values, passed to the model as-is: a `3 x size x size` ' +
       'CHW plane in [-1, 1] for pixel-input models, or the pre-patchified buffer of ' +
-      '`hparams.imagePatchElems` values for patch-input models (GR00T).'
+      '`hparams.imagePatchElems` values for patch-input models (GR00T). Diffusion ' +
+      'Policy takes a full `3 x size x size` CHW frame in [0, 1], with no letterbox.'
   )
 })
 
@@ -49,21 +51,24 @@ export const vlaActionsBody = z.strictObject({
     .max(MAX_CAMERAS)
     .describe(
       'One frame per camera, in the order the model was trained on. π₀.₅ also takes fewer, ' +
-        'the leading cameras.'
+        'the leading cameras. Diffusion Policy takes one frame per obs step, camera-major ' +
+        'and oldest first.'
     ),
   state: z
     .array(z.number())
     .optional()
     .describe(
       'Robot state. Zero-padded to `hparams.maxStateDim`, like `vlaPadState()`. Ignored by ' +
-        'discrete-state models (π₀.₅). Default empty.'
+        'discrete-state models (π₀.₅). Diffusion Policy takes exactly `hparams.maxStateDim` ' +
+        'unnormalised values, unpadded. Default empty.'
     ),
   tokens: z
     .array(z.number().int().min(0).max(INT32_MAX))
-    .min(1)
+    .optional()
     .describe(
       "The tokenized instruction, from the model's own tokenizer. Zero-padded to " +
-        '`hparams.tokenizerMaxLength`, or sent as is when that is 0 (GR00T).'
+        '`hparams.tokenizerMaxLength`, or sent as is when that is 0 (GR00T). Required, ' +
+        'except for Diffusion Policy, which takes no instruction and refuses it.'
     ),
   attentionMask: z
     .array(z.union([z.literal(0), z.literal(1)]))
@@ -73,8 +78,8 @@ export const vlaActionsBody = z.strictObject({
     .array(z.number())
     .optional()
     .describe(
-      'Noise prior of `hparams.chunkSize * hparams.maxActionDim` values. Required for GR00T ' +
-        'and π₀.₅; SmolVLA samples its own when omitted.'
+      'Noise prior of `hparams.chunkSize * hparams.maxActionDim` values. Required for GR00T, ' +
+        'π₀.₅ and Diffusion Policy; SmolVLA samples its own when omitted.'
     )
 })
 
@@ -115,6 +120,10 @@ export const vlaModelParams = z.strictObject({ model: z.string().min(1) })
 
 // Loose, so a field the SDK adds later still reaches the client.
 const hparams = z.looseObject({
+  architecture: z
+    .string()
+    .optional()
+    .describe('`smolvla`, `pi05`, `groot` or `diffusion_policy`. Older addon builds omit it.'),
   chunkSize: z.number().int(),
   actionDim: z.number().int(),
   maxActionDim: z.number().int(),
@@ -148,7 +157,7 @@ export const vlaActions = z.object({
   actions: z
     .array(z.array(z.number()))
     .describe('`chunk_size` rows of `action_dim` values, in execution order.'),
-  stats: z.looseObject({}).describe("The addon's per-stage timings, verbatim.")
+  stats: z.looseObject({}).describe("The SDK's per-stage timings, verbatim.")
 })
 
 export const VLA_FIELD_CODES: Record<string, string> = {

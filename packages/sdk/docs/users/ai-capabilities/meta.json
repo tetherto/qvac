@@ -23,6 +23,8 @@
     "decisions",
     "reranking",
     "image-embeddings",
-    "stereo-depth"
+    "stereo-depth",
+    "object-pose",
+    "instance-segmentation"
   ]
 }

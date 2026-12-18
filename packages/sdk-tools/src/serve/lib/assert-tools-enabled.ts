@@ -1,7 +1,8 @@
 import { llamacppCompletionConfigSchema } from '@qvac/sdk/schemas'
 import { HttpError } from '@/serve/lib/http-error'
 
-const toolsFlagSchema = llamacppCompletionConfigSchema.pick({ tools: true })
+// Reads one flag out of a full model config, so the other keys pass through.
+const toolsFlagSchema = llamacppCompletionConfigSchema.pick({ tools: true }).loose()
 
 export function toolsRequested(tools: { length: number } | undefined): boolean {
   return Boolean(tools && tools.length > 0)
