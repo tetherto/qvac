@@ -34,6 +34,22 @@ function platformOf(host: string): string {
   return host.split('-')[0] ?? host
 }
 
+/**
+ * The version in the copy of `packageJsonPath` the bundle carries, if it
+ * carries one: the version of the package the bundle was built against.
+ */
+function bundledVersion(bundle: Bundle, root: string, packageJsonPath: string) {
+  const key = '/' + path.relative(root, packageJsonPath).split(path.sep).join('/')
+  const data = bundle.read(key)
+  if (data === null || data === undefined) return undefined
+  try {
+    const version = (JSON.parse(data.toString()) as { version?: unknown }).version
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export class InvalidBundleSourceError extends Error {
   bundlePath: string
   constructor(bundlePath: string, cause: unknown) {
@@ -107,6 +123,14 @@ export async function collectAddonsFromBundle(
     }
     if (result.isAddon && result.addon) {
       if (analysed !== null) result.addon.linkedHosts = analysed.get(candidate) ?? []
+      const bundled = bundledVersion(bundle, root, candidate)
+      if (diagnostics !== undefined && bundled !== undefined && bundled !== result.addon.version) {
+        diagnostics.versionMismatches.push({
+          name: pkgName,
+          bundled,
+          installed: result.addon.version
+        })
+      }
       addons.push(result.addon)
     } else if (result.invalid !== undefined && diagnostics !== undefined) {
       diagnostics.invalidPackageJsons.push(result.invalid)

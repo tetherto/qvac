@@ -65,11 +65,22 @@ function installFabric(projectRoot: string, options: FabricOptions = {}) {
 }
 
 /** A worker bundle that links the Fabric package installed at `packageDir`. */
-function writeWorker(projectRoot: string, name: string, packageDir: string, version: string) {
+function writeWorker(
+  projectRoot: string,
+  name: string,
+  packageDir: string,
+  version: string,
+  bundledVersion?: string
+) {
   const main = `/app/${name}.js`
   const bundlePath = join(projectRoot, 'bundles', `${name}.bundle.cjs`)
   writeBundleFile(bundlePath, {
     main,
+    ...(bundledVersion !== undefined && {
+      files: {
+        [`/${packageDir}/package.json`]: JSON.stringify({ name: FABRIC, version: bundledVersion })
+      }
+    }),
     resolutions: {
       [main]: { fabric: `/${packageDir}/index.js` },
       [`/${packageDir}/index.js`]: {
@@ -244,6 +255,20 @@ test('checkWorkerAddons: reads a worker bundled from another folder there, and r
   })
   t.is(conflicts.length, 1)
   t.is(conflicts[0]!.library, 'libqvac-ggml-vulkan.so')
+})
+
+test('checkWorkerAddons: refuses a worker whose bundle was built against another version than the one under its root', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot, { version: '0.39.0' })
+  const sdk = writeWorker(projectRoot, 'qvac', fabric.dir, fabric.version, fabric.version)
+  // Bundled in its own project against 0.38.0, the worker's paths also exist under the app.
+  const other = writeWorker(projectRoot, 'p2p', fabric.dir, '0.38.0', '0.38.0')
+
+  await t.exception(
+    checkWorkerAddons({ projectRoot, bundles: [sdk, other], hosts: [HOST] }),
+    /The bundle of worker "p2p" names packages that are not installed under .*@qvac\/fabric-android-arm64@0\.38\.0 \(0\.39\.0 installed\)/
+  )
+  await t.execution(checkWorkerAddons({ projectRoot, bundles: [sdk], hosts: [HOST] }))
 })
 
 test('checkWorkerAddons: two builds of one version with different addon binaries conflict', async (t) => {

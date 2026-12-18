@@ -117,6 +117,18 @@ export async function collectLinkedPackages(
     if (addons.length === 0 && diagnostics.missingPackages.length > 0) {
       throw new WorkerPackagesNotFoundError(bundle.name, root, diagnostics.missingPackages)
     }
+    // Read from the wrong folder, a bundle usually finds another copy of each
+    // package there, which the check would compare in place of the bundled one.
+    if (diagnostics.versionMismatches.length > 0) {
+      throw new WorkerPackagesNotFoundError(
+        bundle.name,
+        root,
+        diagnostics.versionMismatches.map(
+          ({ name, bundled, installed }) =>
+            `${name}@${bundled} (${installed === undefined ? 'no version' : installed} installed)`
+        )
+      )
+    }
     for (const addon of addons) {
       const linkedHosts = (addon.linkedHosts ?? hosts).filter((host) => hosts.includes(host))
       if (linkedHosts.length === 0) continue
