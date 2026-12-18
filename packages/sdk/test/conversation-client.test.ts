@@ -1,4 +1,6 @@
 import test from 'brittle'
+import { ConversationAlreadyIteratedError } from '@/utils/errors-client'
+import { InferenceCancelledError } from '@/utils/errors-server'
 import {
   CONVERSATION_EVENT_BUFFER_LIMIT,
   ConversationEventBuffer,
@@ -17,11 +19,18 @@ interface Invoke {
  * Stands in for the worker: `invokePluginStream` replays the scripted events,
  * pausing on `gate` until the test releases it, and `invokePlugin` records
  * tool results and stops. A stop releases the gate, as the native session
- * ends its stream after a stop.
+ * ends its stream after a stop. With `stopped: false` the worker has not
+ * opened the session yet, so a stop finds nothing; a cancel then ends the
+ * stream as cancelled.
  */
-function scriptedTransport(script: (Record<string, unknown> | 'gate')[]) {
+function scriptedTransport(
+  script: (Record<string, unknown> | 'gate')[],
+  { stopped = true }: { stopped?: boolean } = {}
+) {
   const invokes: Invoke[] = []
   const streams: Invoke[] = []
+  const cancels: unknown[] = []
+  let cancelled = false
   let release: () => void = () => {}
   const gate = new Promise<void>((resolve) => {
     release = resolve
@@ -34,19 +43,25 @@ function scriptedTransport(script: (Record<string, unknown> | 'gate')[]) {
         for (const step of script) {
           if (step === 'gate') await gate
           else yield step
+          if (cancelled) throw new InferenceCancelledError('conversation-request')
         }
       }
       return Object.assign(events(), { requestId: 'conversation-request' })
     },
     invokePlugin: (options: Invoke) => {
       invokes.push(options)
-      if (options.handler === 'conversationStop') release()
-      const result = options.handler === 'conversationToolResult' ? { accepted } : { stopped: true }
+      if (options.handler === 'conversationStop' && stopped) release()
+      const result = options.handler === 'conversationToolResult' ? { accepted } : { stopped }
       if (options.handler === 'conversationToolResult') accepted = false
       return Object.assign(Promise.resolve(result), { requestId: 'invoke' })
+    },
+    cancel: async (params: unknown) => {
+      cancels.push(params)
+      cancelled = true
+      release()
     }
   } as unknown as ConversationTransport
-  return { transport, invokes, streams, release }
+  return { transport, invokes, streams, cancels, release }
 }
 
 async function collectEvents(events: AsyncIterable<ConversationEvent>) {
@@ -58,10 +73,10 @@ async function collectEvents(events: AsyncIterable<ConversationEvent>) {
 test('conversation sends tool definitions without handlers and answers each call', async (t) => {
   const { transport, invokes, streams, release } = scriptedTransport([
     { type: 'state', state: 'listening', turn: 0 },
-    { type: 'tool_call', id: '1', name: 'get_weather', arguments: '{"city":"Paris"}' },
-    { type: 'tool_call', id: '2', name: 'get_weather', arguments: 'not json' },
+    { type: 'toolCall', id: '1', name: 'get_weather', arguments: '{"city":"Paris"}' },
+    { type: 'toolCall', id: '2', name: 'get_weather', arguments: 'not json' },
     'gate',
-    { type: 'turn_end', turn: 1, interrupted: false }
+    { type: 'turnEnd', turn: 1, interrupted: false }
   ])
   const seen: ConversationEvent[] = []
   const conversation = createConversation(
@@ -116,24 +131,24 @@ test('conversation sends tool definitions without handlers and answers each call
     ]
   )
   t.alike(
-    all.filter((event) => event.type === 'tool_call'),
+    all.filter((event) => event.type === 'toolCall'),
     [
-      { type: 'tool_call', id: '1', name: 'get_weather', arguments: { city: 'Paris' } },
-      { type: 'tool_call', id: '2', name: 'get_weather', arguments: {} }
+      { type: 'toolCall', id: '1', name: 'get_weather', arguments: { city: 'Paris' } },
+      { type: 'toolCall', id: '2', name: 'get_weather', arguments: {} }
     ]
   )
   t.alike(
-    all.filter((event) => event.type === 'tool_result'),
+    all.filter((event) => event.type === 'toolResult'),
     [
       {
-        type: 'tool_result',
+        type: 'toolResult',
         id: '1',
         name: 'get_weather',
         result: '{"city":"Paris","sky":"clear"}',
         accepted: true
       },
       {
-        type: 'tool_result',
+        type: 'toolResult',
         id: '2',
         name: 'get_weather',
         result: '{"error":"no city"}',
@@ -141,22 +156,22 @@ test('conversation sends tool definitions without handlers and answers each call
       }
     ]
   )
-  t.is(all.at(-1)?.type, 'turn_end')
+  t.is(all.at(-1)?.type, 'turnEnd')
   t.alike(seen, all, 'the callback sees the same events as the iterator')
 })
 
 test('conversation answers an unknown tool with an error and stops on request', async (t) => {
   const { transport, invokes, release } = scriptedTransport([
-    { type: 'tool_call', id: '7', name: 'missing', arguments: '{}' },
+    { type: 'toolCall', id: '7', name: 'missing', arguments: '{}' },
     'gate'
   ])
   const conversation = createConversation({ modelId: 'conv' }, undefined, transport)
   const iterator = conversation[Symbol.asyncIterator]()
-  t.is((await iterator.next()).value?.type, 'tool_call')
+  t.is((await iterator.next()).value?.type, 'toolCall')
   t.alike(await iterator.next(), {
     done: false,
     value: {
-      type: 'tool_result',
+      type: 'toolResult',
       id: '7',
       name: 'missing',
       result: '{"error":"No handler is registered for tool missing"}',
@@ -209,7 +224,7 @@ function tick() {
 
 test('conversation ends when stopped while a tool handler is still running', async (t) => {
   const { transport, invokes } = scriptedTransport([
-    { type: 'tool_call', id: '1', name: 'ask_user', arguments: '{}' },
+    { type: 'toolCall', id: '1', name: 'ask_user', arguments: '{}' },
     'gate',
     { type: 'state', state: 'stopped', turn: 0 }
   ])
@@ -238,7 +253,7 @@ test('conversation ends when stopped while a tool handler is still running', asy
   t.is(await settles(conversation.done), 'resolved', 'done settles without the handler')
   t.alike(
     (await events).map((event) => event.type),
-    ['tool_call', 'state'],
+    ['toolCall', 'state'],
     'the iterator ends too'
   )
 
@@ -250,7 +265,7 @@ test('conversation ends when stopped while a tool handler is still running', asy
   )
   t.alike(
     seen.map((event) => event.type),
-    ['tool_call', 'state'],
+    ['toolCall', 'state'],
     'and not published'
   )
 })
@@ -258,7 +273,7 @@ test('conversation ends when stopped while a tool handler is still running', asy
 test('conversation replaces a tool result over 24 KiB of UTF-8 with a bounded error', async (t) => {
   t.is(boundedToolResult('€'.repeat(8192)), '€'.repeat(8192), 'exactly 24 KiB is sent as is')
   const { transport, invokes, release } = scriptedTransport([
-    { type: 'tool_call', id: '1', name: 'dump', arguments: '{}' },
+    { type: 'toolCall', id: '1', name: 'dump', arguments: '{}' },
     'gate'
   ])
   const conversation = createConversation(
@@ -267,7 +282,7 @@ test('conversation replaces a tool result over 24 KiB of UTF-8 with a bounded er
     transport
   )
   const iterator = conversation[Symbol.asyncIterator]()
-  t.is((await iterator.next()).value?.type, 'tool_call')
+  t.is((await iterator.next()).value?.type, 'toolCall')
   const resultEvent = (await iterator.next()).value
   const expected = '{"error":"The tool result is 24579 bytes of UTF-8; the limit is 24576."}'
   t.alike(invokes[0]?.params, {
@@ -277,7 +292,7 @@ test('conversation replaces a tool result over 24 KiB of UTF-8 with a bounded er
     result: expected
   })
   t.alike(resultEvent, {
-    type: 'tool_result',
+    type: 'toolResult',
     id: '1',
     name: 'dump',
     result: expected,
@@ -295,10 +310,10 @@ test('conversation stops and fails when the event callback throws', async (t) =>
     process.off('unhandledRejection', onUnhandled)
   })
 
-  for (const failingType of ['tool_result', 'transcript']) {
+  for (const failingType of ['toolResult', 'transcript']) {
     const { transport, invokes } = scriptedTransport([
       { type: 'transcript', text: 'Roll a die.', turn: 1 },
-      { type: 'tool_call', id: '1', name: 'roll', arguments: '{}' },
+      { type: 'toolCall', id: '1', name: 'roll', arguments: '{}' },
       'gate',
       { type: 'state', state: 'stopped', turn: 0 }
     ])
@@ -326,7 +341,7 @@ test('conversation stops and fails when the event callback throws', async (t) =>
 
 test('conversation retains nothing for a callback-only consumer', async (t) => {
   const levels = Array.from({ length: 3000 }, (_, index) => ({
-    type: 'input_level',
+    type: 'inputLevel',
     level: (index % 10) / 10
   }))
   const { transport } = scriptedTransport([...levels, { type: 'state', state: 'stopped', turn: 0 }])
@@ -365,7 +380,7 @@ test('conversation bounds the backlog of an iterator that falls behind', async (
 })
 
 test('conversation event buffer keeps the latest input level and stops when abandoned', async (t) => {
-  const level = (value: number): ConversationEvent => ({ type: 'input_level', level: value })
+  const level = (value: number): ConversationEvent => ({ type: 'inputLevel', level: value })
   const turn = (value: number): ConversationEvent => ({
     type: 'transcript',
     text: 't',
@@ -391,4 +406,53 @@ test('conversation event buffer keeps the latest input level and stops when aban
   t.is(abandoned.size, 0, 'leaving the loop releases the backlog')
   abandoned.push(turn(3))
   t.is(abandoned.size, 0, 'and stops the buffering')
+})
+
+test('a stop before the session opens cancels the request, and done resolves', async (t) => {
+  // The worker answers `stopped: false` until the stream has opened the native
+  // session; without the cancel the microphone would open after the stop.
+  const { transport, cancels } = scriptedTransport(
+    ['gate', { type: 'state', state: 'listening', turn: 0 }],
+    { stopped: false }
+  )
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  await conversation.stop()
+  t.alike(cancels, [{ requestId: 'conversation-request' }])
+  await t.execution(conversation.done, 'the end the caller asked for is a clean one')
+})
+
+test('a cancel that the conversation did not ask for still rejects done', async (t) => {
+  const { transport } = scriptedTransport(['gate', { type: 'state', state: 'listening', turn: 0 }])
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  await transport.cancel({ requestId: conversation.requestId })
+  await t.exception(conversation.done, InferenceCancelledError as unknown as new () => Error)
+})
+
+test('a stop after the session opened does not cancel', async (t) => {
+  const { transport, cancels } = scriptedTransport([
+    { type: 'state', state: 'listening', turn: 0 },
+    'gate',
+    { type: 'state', state: 'stopped', turn: 0 }
+  ])
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  await conversation.stop()
+  await conversation.done
+  t.alike(cancels, [])
+})
+
+test('a conversation has one async iterator', async (t) => {
+  const { transport, release } = scriptedTransport([
+    { type: 'state', state: 'listening', turn: 0 },
+    'gate'
+  ])
+  const conversation = createConversation({ modelId: 'm' }, undefined, transport)
+  const first = conversation[Symbol.asyncIterator]()
+  await t.exception(
+    () => conversation[Symbol.asyncIterator](),
+    ConversationAlreadyIteratedError as unknown as new () => Error,
+    'a second for await throws instead of starving the first'
+  )
+  t.is((await first.next()).value?.type, 'state', 'the first iterator still reads')
+  release()
+  t.is((await first.next()).done, true)
 })

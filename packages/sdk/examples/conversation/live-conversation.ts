@@ -124,16 +124,16 @@ try {
       case 'transcript':
         console.log(`You: ${event.text}`)
         break
-      case 'assistant_text':
+      case 'assistantText':
         console.log(`Bot: ${event.text}`)
         break
-      case 'tool_call':
+      case 'toolCall':
         console.log(`▸ Tool ${event.name}(${JSON.stringify(event.arguments)})`)
         break
-      case 'tool_result':
+      case 'toolResult':
         console.log(`▸ Tool ${event.name} → ${event.result}`)
         break
-      case 'turn_end':
+      case 'turnEnd':
         if (event.interrupted) console.log('▸ Interrupted.')
         break
       case 'notice':

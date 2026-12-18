@@ -478,6 +478,7 @@ export {
   DeadlineExceededError,
   type DeadlineBoundary,
   TranslationFailedError,
+  ConversationFailedError,
   AudioEncodeFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
@@ -521,6 +522,7 @@ export {
   RequestValidationFailedError,
   StreamEndedError,
   TextToSpeechStreamFailedError,
+  ConversationAlreadyIteratedError,
   SessionInvalidatedError,
   ModelHandleInvalidatedError,
   SessionConnectUnavailableError

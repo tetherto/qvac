@@ -410,6 +410,15 @@ export class RequestValidationFailedError extends QvacErrorBase {
   }
 }
 
+/** A second `for await` on one conversation: its events have one reader. */
+export class ConversationAlreadyIteratedError extends QvacErrorBase {
+  constructor(cause?: unknown) {
+    super(
+      createErrorOptions(SDK_CLIENT_ERROR_CODES.CONVERSATION_ALREADY_ITERATED, undefined, cause)
+    )
+  }
+}
+
 // ============== Operation Errors (Client-side wrappers for server operations) ==============
 // These are used by client API to throw errors based on server responses
 // They reference server error codes but are thrown on client side

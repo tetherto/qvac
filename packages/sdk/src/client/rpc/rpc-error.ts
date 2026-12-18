@@ -12,6 +12,7 @@ import {
   DeadlineExceededError,
   type DeadlineBoundary,
   TranslationFailedError,
+  ConversationFailedError,
   AudioEncodeFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
@@ -246,6 +247,11 @@ const RECONSTRUCTORS: Record<string, ErrorReconstructor> = {
   TRANSLATION_FAILED: (response) => {
     return new TranslationFailedError(response.message, response.cause)
   },
+  CONVERSATION_FAILED: (response) =>
+    new ConversationFailedError(
+      readOptionalStringField(response.typedFields, 'details'),
+      response.cause
+    ),
   // An encoder the inference host lacks fails an `outputFormat` request in the
   // worker; the format and the encoder's own message come back as fields.
   AUDIO_ENCODE_FAILED: (response) => {

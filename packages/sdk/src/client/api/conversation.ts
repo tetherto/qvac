@@ -7,6 +7,9 @@ import {
   type RPCOptions
 } from '@qvac/inference/surface'
 import { invokePlugin, invokePluginStream } from '@/client/api/invoke-plugin'
+import { cancel } from '@/client/api/cancel'
+import { ConversationAlreadyIteratedError } from '@/utils/errors-client'
+import { InferenceCancelledError } from '@/utils/errors-server'
 
 /** Model type to pass to `loadModel` for a conversation. */
 export type ConversationModelType = 'ggml-conversation'
@@ -31,10 +34,12 @@ export type ConversationState =
   | 'error'
 
 /**
- * Events of a live conversation, as Fabric's conversation engine emits them,
- * plus `tool_result` after the SDK answers a `tool_call`. Turn numbers start
- * at 1; session-wide events use 0. Treat unknown event types as
- * informational: the engine may add types and fields.
+ * Events of a live conversation, as Fabric's conversation engine emits them
+ * with their type and field names in camelCase (the engine's `turn_end` and
+ * `duration_ms` are `turnEnd` and `durationMs`), plus `toolResult` after the
+ * SDK answers a `toolCall`. Turn numbers start at 1; session-wide events use
+ * 0. Treat unknown event types as informational: the engine may add types and
+ * fields.
  */
 export type ConversationEvent =
   | {
@@ -42,33 +47,33 @@ export type ConversationEvent =
       state: ConversationState
       message?: string
       turn?: number
-      microphone_active?: boolean
+      microphoneActive?: boolean
     }
-  | { type: 'transcript' | 'transcript_partial'; text: string; turn: number }
-  | { type: 'assistant_text'; text: string; turn: number }
+  | { type: 'transcript' | 'transcriptPartial'; text: string; turn: number }
+  | { type: 'assistantText'; text: string; turn: number }
   | {
-      type: 'assistant_progress' | 'assistant_heard'
+      type: 'assistantProgress' | 'assistantHeard'
       turn: number
-      spoken_chars: number
-      speaking_chars: number
+      spokenChars: number
+      speakingChars: number
     }
   | {
-      type: 'turn_end'
+      type: 'turnEnd'
       turn: number
-      duration_ms?: number
-      history_messages?: number
+      durationMs?: number
+      historyMessages?: number
       cancelled?: boolean
       interrupted?: boolean
-      output_limited?: boolean
-      speech_failed?: boolean
-      speech_error?: string
+      outputLimited?: boolean
+      speechFailed?: boolean
+      speechError?: string
     }
-  | { type: 'turn_timing'; turn: number; [timing: string]: number | string }
+  | { type: 'turnTiming'; turn: number; [timing: string]: number | string }
   | { type: 'notice'; message: string; actionable?: boolean }
-  | { type: 'input_level'; level: number }
-  | { type: 'tool_call'; id: string; name: string; arguments: Record<string, unknown> }
+  | { type: 'inputLevel'; level: number }
+  | { type: 'toolCall'; id: string; name: string; arguments: Record<string, unknown> }
   | {
-      type: 'tool_result'
+      type: 'toolResult'
       id: string
       name: string
       result: string
@@ -107,7 +112,7 @@ export interface StartConversationParams {
   captureDevice?: number
   /** Speaker index from `listConversationDevices`. Defaults to the system device. */
   playbackDevice?: number
-  /** Emit `input_level` events about every 50 ms. */
+  /** Emit `inputLevel` events about every 50 ms. */
   emitInputLevel?: boolean
   /** Record accepted user turns to this WAV file. */
   captureOutputPath?: string
@@ -123,11 +128,12 @@ export interface StartConversationParams {
 }
 
 /**
- * A running conversation. Its events reach `onEvent` and one async iterator.
- * The iterator buffers at most `CONVERSATION_EVENT_BUFFER_LIMIT` unread
- * events: a newer `input_level` replaces an unread one, and when the buffer
- * is full the oldest events are dropped and a `notice` reports how many.
- * Leaving the `for await` loop stops the buffering.
+ * A running conversation. Its events reach `onEvent` and one async iterator:
+ * asking for a second one throws `ConversationAlreadyIteratedError`. The
+ * iterator buffers at most `CONVERSATION_EVENT_BUFFER_LIMIT` unread events: a
+ * newer `inputLevel` replaces an unread one, and when the buffer is full the
+ * oldest events are dropped and a `notice` reports how many. Leaving the
+ * `for await` loop stops the buffering.
  */
 export interface Conversation extends AsyncIterable<ConversationEvent> {
   /** Id of the streaming request; `cancel({ requestId })` also ends the session. */
@@ -136,8 +142,10 @@ export interface Conversation extends AsyncIterable<ConversationEvent> {
   readonly done: Promise<void>
   /**
    * Stops listening and speaking. The event stream ends after the final
-   * events. It only acts on this conversation, never on a later one on the
-   * same model.
+   * events, and `done` resolves. A stop sent before the engine has opened
+   * the session cancels the conversation's request instead, so the session
+   * never opens. It only acts on this conversation, never on a later one on
+   * the same model.
    */
   stop(): Promise<void>
 }
@@ -183,7 +191,7 @@ function parseArguments(text: unknown): Record<string, unknown> {
 /**
  * The single-consumer buffer between the event stream and the iterator. It
  * holds events only while it is open, at most `limit` of them: an unread
- * `input_level` is replaced by a newer one, and when full the oldest event is
+ * `inputLevel` is replaced by a newer one, and when full the oldest event is
  * dropped. The iterator then receives a `notice` with the count first.
  */
 export class ConversationEventBuffer {
@@ -207,7 +215,7 @@ export class ConversationEventBuffer {
 
   push(event: ConversationEvent) {
     if (!this.buffering || this.ended) return
-    if (event.type === 'input_level' && this.events.at(-1)?.type === 'input_level') {
+    if (event.type === 'inputLevel' && this.events.at(-1)?.type === 'inputLevel') {
       this.events[this.events.length - 1] = event
       return
     }
@@ -275,7 +283,7 @@ export class ConversationEventBuffer {
  * Starts a live voice conversation on a conversation model: Fabric listens
  * to the microphone, transcribes each turn, generates a reply, and speaks it
  * while listening for interruptions. Registered tools run on this side; the
- * SDK answers each `tool_call` with the handler's result.
+ * SDK answers each `toolCall` with the handler's result.
  *
  * The session runs until `stop()`, a cancel of `requestId`, or an error. Read
  * its events with `for await`, the `onEvent` callback, or both.
@@ -291,16 +299,17 @@ export function startConversation(
   return createConversation(params, rpcOptions)
 }
 
-/** The plugin calls a conversation makes; replaced in tests. */
+/** The calls a conversation makes; replaced in tests. */
 export interface ConversationTransport {
   invokePlugin: typeof invokePlugin
   invokePluginStream: typeof invokePluginStream
+  cancel: typeof cancel
 }
 
 export function createConversation(
   params: StartConversationParams,
   rpcOptions?: RPCOptions,
-  transport: ConversationTransport = { invokePlugin, invokePluginStream }
+  transport: ConversationTransport = { invokePlugin, invokePluginStream, cancel }
 ): Conversation {
   const { modelId, tools = [], onEvent, ...devices } = params
   const handlers = new Map(tools.map((tool) => [tool.name, tool.handler]))
@@ -308,6 +317,8 @@ export function createConversation(
   // the start; with one, only once the iterator is requested.
   const buffer = new ConversationEventBuffer({ open: onEvent === undefined })
   let ended = false
+  let stopRequested = false
+  let iterated = false
   let callbackFailure: { error: unknown } | undefined
 
   const stream = transport.invokePluginStream<Record<string, unknown>>(
@@ -329,10 +340,15 @@ export function createConversation(
 
   const stop = async () => {
     if (ended) return
-    await transport.invokePlugin(
+    stopRequested = true
+    const reply = await transport.invokePlugin<{ stopped: boolean }>(
       { modelId, handler: 'conversationStop', params: { modelId, requestId } },
       rpcOptions
     )
+    // The worker matches a stop to the stream only once the stream has opened
+    // the native session. Before that, cancelling the stream's request keeps
+    // the session from opening, and the stream then ends.
+    if (!reply.stopped && !ended) await transport.cancel({ requestId }, rpcOptions)
   }
 
   // Every event takes this path, so a throwing callback is handled the same
@@ -379,24 +395,26 @@ export function createConversation(
     } catch {
       // The session ended while the tool ran; the call is no longer waiting.
     }
-    publish({ type: 'tool_result', id: call.id, name: call.name, result, accepted })
+    publish({ type: 'toolResult', id: call.id, name: call.name, result, accepted })
   }
 
   const pump = async () => {
     let failure: { error: unknown } | undefined
     try {
       for await (const raw of stream) {
-        if (raw['type'] === 'tool_call') {
+        if (raw['type'] === 'toolCall') {
           const call = { id: String(raw['id']), name: String(raw['name']) }
           const args = parseArguments(raw['arguments'])
-          publish({ type: 'tool_call', ...call, arguments: args })
+          publish({ type: 'toolCall', ...call, arguments: args })
           void answer(call, args)
           continue
         }
         publish(raw as ConversationEvent)
       }
     } catch (error) {
-      failure = { error }
+      // A stop that had to cancel the request ends the stream as cancelled;
+      // the caller asked for that end, so it is a clean one.
+      if (!(stopRequested && isOwnCancellation(error, requestId))) failure = { error }
     } finally {
       ended = true
     }
@@ -420,10 +438,16 @@ export function createConversation(
     done,
     stop,
     [Symbol.asyncIterator]: () => {
+      if (iterated) throw new ConversationAlreadyIteratedError()
+      iterated = true
       buffer.open()
       return buffer.drain()
     }
   }
+}
+
+function isOwnCancellation(error: unknown, requestId: string): boolean {
+  return error instanceof InferenceCancelledError && error.requestId === requestId
 }
 
 /**
