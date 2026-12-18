@@ -153,10 +153,11 @@ Branch `chore/fabric-<ver>` from `origin/main`.
      without `#<n>`. Unless this is `--rebuild port-version` or `--rebuild ci` (same tag, so the pin
      stays), set `version` to `<VERSION>` and `sha512` to the hash from Phase 2a Step 2. That is also the
      `SHA512` in the registry's `ports/qvac-fabric/portfile.cmake` at `<VERSION>`; under `--bump-only`,
-     read it from there. CMake fetches
-     `https://codeload.github.com/tetherto/qvac-fabric/tar.gz/refs/tags/v<VERSION>`, the same bytes as
-     the `/archive/v<VERSION>.tar.gz` Step 2 hashed; if in doubt, download it into the scratchpad and
-     compare its `vcpkg hash`. A wrong hash fails configure on every platform.
+     read it from there. CMake fetches the `codeload` tag archive, which should be the same bytes as
+     the `/archive/v<VERSION>.tar.gz` Step 2 hashed. Confirm it before committing, since a wrong hash
+     fails configure on every platform:
+     `curl -fsSL https://codeload.github.com/tetherto/qvac-fabric/tar.gz/refs/tags/v<VERSION> -o <scratchpad>/fabric-translation-<VERSION>.tgz`,
+     then `vcpkg hash <scratchpad>/fabric-translation-<VERSION>.tgz` must equal `sha512`.
    - **Then review leftovers** with `git -C <wt> grep -n -F "<OLD_FLOOR>" -- packages ":(exclude)*CHANGELOG.md"`.
      Report each hit outside the files this step edits to the user and change none of them without asking. Under
      `--rebuild port-version`, a hit inside `<VERSION>#<n>` is the new floor, not a stale one. Expected
