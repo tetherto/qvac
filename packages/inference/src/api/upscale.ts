@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   upscaleStreamResponseSchema,
   type UpscaleClientParams,
@@ -50,7 +51,7 @@ interface UpscaleResult {
  * console.log(await stats);
  * ```
  */
-export function upscale(params: UpscaleClientParams): UpscaleResult {
+export function upscale(params: UpscaleClientParams, options?: RPCOptions): UpscaleResult {
   const request: UpscaleStreamRequest = {
     modelId: params.modelId,
     image: encodeBase64(params.image),
@@ -79,7 +80,7 @@ export function upscale(params: UpscaleClientParams): UpscaleResult {
   async function processResponses() {
     let sawDone = false
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

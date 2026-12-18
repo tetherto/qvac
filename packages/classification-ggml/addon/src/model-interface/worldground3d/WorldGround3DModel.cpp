@@ -7,12 +7,12 @@
 #include <vector>
 
 #include <inference-addon-cpp/Errors.hpp>
-#include <stb_image.h>
 
 #include "WorldGround3DBackbone.hpp"
 #include "WorldGround3DCanvas.hpp"
 #include "WorldGround3DHead.hpp"
 #include "WorldGround3DHeadGraph.hpp"
+#include "addon/FabricModel.hpp"
 #include "model-interface/GgmlBackend.hpp"
 #include "model-interface/ImagePreprocessor.hpp"
 
@@ -48,7 +48,9 @@ SourceImage decodeImage(const ImageInput& input) {
   if (input.rawRgb) {
     const auto& dims = *input.rawRgb;
     checkPixels(dims.width, dims.height);
-    preprocess::validateRawRgb(data, dims.width, dims.height, dims.channels);
+    bindings::callFabric([&] {
+      preprocess::validateRawRgb(data, dims.width, dims.height, dims.channels);
+    });
     image.rgb.assign(data.begin(), data.end());
     image.width = dims.width;
     image.height = dims.height;
@@ -57,18 +59,14 @@ SourceImage decodeImage(const ImageInput& input) {
   // The header first, so an oversized image is rejected before decoding.
   int width = 0;
   int height = 0;
-  int channels = 0;
-  if (!preprocess::isEncodedImage(data) || !stbi_info_from_memory(
-                                               data.data(),
-                                               static_cast<int>(data.size()),
-                                               &width,
-                                               &height,
-                                               &channels))
+  if (!preprocess::isEncodedImage(data) ||
+      !preprocess::imageSize(data, width, height))
     invalid("expects JPEG/PNG, or raw RGB with its dimensions");
   checkPixels(
       static_cast<uint64_t>(std::max(width, 0)),
       static_cast<uint64_t>(std::max(height, 0)));
-  image.rgb = preprocess::decodeToRgb(data, image.width, image.height);
+  image.rgb = bindings::callFabric(
+      [&] { return preprocess::decodeToRgb(data, image.width, image.height); });
   return image;
 }
 
@@ -161,7 +159,7 @@ WorldGround3DModel::~WorldGround3DModel() = default;
 
 namespace {
 
-// ModelFootprint::hostStagingBytes for WorldGround3D.
+// Footprint::hostStagingBytes for WorldGround3D.
 uint64_t hostStagingBytes(
     const HeadConfig& head, const HeadWeights& weights,
     const BackboneFootprint& backbone, uint64_t sourceWidth,
@@ -207,7 +205,7 @@ uint64_t hostStagingBytes(
 
 } // namespace
 
-ModelFootprint WorldGround3DModel::measure(
+Footprint WorldGround3DModel::measure(
     const Config& config, uint32_t width, uint32_t height) {
   if (config.textModelPath.empty() || config.mmprojPath.empty())
     throw StatusError(
@@ -235,8 +233,7 @@ ModelFootprint WorldGround3DModel::measure(
       ggml_backend_get_device(backends.device()),
       config.threads);
 
-  ModelFootprint result;
-  result.kind = ModelKind::WorldGround3D;
+  Footprint result;
   result.deviceName = deviceName(backends.device());
   result.deviceIsCpu = backends.device() == backends.cpu();
   // Backbone device fields are 0 on a CPU load, and the head scheduler's one
@@ -276,7 +273,8 @@ void WorldGround3DModel::load() {
   // Every check that reads metadata only runs before any weight is loaded.
   const HeadFile file(config_.modelPath);
   checkCompanionFiles(config_.textModelPath, config_.mmprojPath, file.config());
-  impl_ = std::make_unique<Impl>(config_, file);
+  impl_ = bindings::callFabric(
+      [&] { return std::make_unique<Impl>(config_, file); });
 }
 
 HeadConfig WorldGround3DModel::headConfig() const {

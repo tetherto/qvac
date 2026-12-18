@@ -27,6 +27,8 @@ import { buildDownloadProfilingFields } from '@/handlers/load-model/types'
 import { readBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import {
   ConfigReloadNotSupportedError,
+  HuggingFaceTokenRejectedError,
+  HuggingFaceTokenRequiredError,
   InferenceCancelledError,
   ModelLeasedError,
   ModelReconfiguredError,
@@ -278,6 +280,13 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
+    // The app asks the user for a token on one and for a different token on the other.
+    if (
+      error instanceof HuggingFaceTokenRequiredError ||
+      error instanceof HuggingFaceTokenRejectedError
+    ) {
+      throw error
+    }
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',

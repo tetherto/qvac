@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   classifyResponseSchema,
   type ClassifyRequest,
@@ -30,7 +31,10 @@ import { encodeBase64 } from '@/utils/encoding'
  * await unloadModel({ modelId });
  * ```
  */
-export async function classify(params: ClassifyClientParams): Promise<ClassificationResult[]> {
+export async function classify(
+  params: ClassifyClientParams,
+  options?: RPCOptions
+): Promise<ClassificationResult[]> {
   const request: ClassifyRequest = {
     type: 'classify',
     modelId: params.modelId,
@@ -41,7 +45,7 @@ export async function classify(params: ClassifyClientParams): Promise<Classifica
     ...(params.channels !== undefined && { channels: params.channels })
   }
 
-  for await (const response of streamRpc(request)) {
+  for await (const response of streamRpc(request, options)) {
     if (
       response &&
       typeof response === 'object' &&

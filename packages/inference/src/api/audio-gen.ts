@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import type { z } from 'zod'
 import {
   audioEditClientParamsSchema,
@@ -127,7 +128,7 @@ function concatenateChunks(chunks: Uint8Array[]) {
  * const { pcm, sampleRate, channels, bitsPerSample } = await audio;
  * ```
  */
-export function audioGen(params: AudioGenClientParams): AudioGenResult {
+export function audioGen(params: AudioGenClientParams, options?: RPCOptions): AudioGenResult {
   const parsed = parseClientInput(audioGenClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioGenStreamRequest = {
@@ -135,7 +136,7 @@ export function audioGen(params: AudioGenClientParams): AudioGenResult {
     type: 'audioGenStream',
     requestId
   }
-  return collectAudioRun(request, requestId, audioGenStreamResponseSchema)
+  return collectAudioRun(request, requestId, audioGenStreamResponseSchema, options)
 }
 
 /**
@@ -165,7 +166,7 @@ export function audioGen(params: AudioGenClientParams): AudioGenResult {
  * const { pcm, sampleRate, channels, bitsPerSample } = await run.audio;
  * ```
  */
-export function audioEdit(params: AudioEditClientParams): AudioGenResult {
+export function audioEdit(params: AudioEditClientParams, options?: RPCOptions): AudioGenResult {
   const parsed = parseClientInput(audioEditClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioEditStreamRequest = {
@@ -173,7 +174,7 @@ export function audioEdit(params: AudioEditClientParams): AudioGenResult {
     type: 'audioEditStream',
     requestId
   }
-  return collectAudioRun(request, requestId, audioEditStreamResponseSchema)
+  return collectAudioRun(request, requestId, audioEditStreamResponseSchema, options)
 }
 
 /**
@@ -191,7 +192,10 @@ export function audioEdit(params: AudioEditClientParams): AudioGenResult {
  * const { caption, bpm, keyScale, audioCodes } = await run.description;
  * ```
  */
-export function audioUnderstand(params: AudioUnderstandClientParams): AudioUnderstandResult {
+export function audioUnderstand(
+  params: AudioUnderstandClientParams,
+  options?: RPCOptions
+): AudioUnderstandResult {
   const parsed = parseClientInput(audioUnderstandClientParamsSchema, params)
   const requestId = generateRandomRequestId()
   const request: AudioUnderstandRequest = {
@@ -204,6 +208,7 @@ export function audioUnderstand(params: AudioUnderstandClientParams): AudioUnder
 
   const { progressStream, payload, stats, diagnostics } = collectRun(
     request,
+    options,
     requestId,
     audioUnderstandResponseSchema,
     {
@@ -251,6 +256,7 @@ interface RunFrame {
 
 function collectRun<TFrame extends RunFrame, TPayload>(
   request: AudioRunRequest | AudioUnderstandRequest,
+  options: RPCOptions | undefined,
   requestId: string,
   responseSchema: z.ZodType<TFrame>,
   sink: RunSink<TFrame, TPayload>
@@ -293,7 +299,7 @@ function collectRun<TFrame extends RunFrame, TPayload>(
     let receivedDone = false
     let failure: Error | undefined
     try {
-      for await (const response of stream(request)) {
+      for await (const response of stream(request, options)) {
         if (
           !response ||
           typeof response !== 'object' ||
@@ -347,7 +353,8 @@ function collectRun<TFrame extends RunFrame, TPayload>(
 function collectAudioRun(
   request: AudioRunRequest,
   requestId: string,
-  responseSchema: z.ZodType<AudioRunFrame>
+  responseSchema: z.ZodType<AudioRunFrame>,
+  options: RPCOptions | undefined
 ): AudioGenResult {
   const wireType = request.type
   const pcmChunks: Uint8Array[] = []
@@ -372,6 +379,7 @@ function collectAudioRun(
 
   const { progressStream, payload, stats, diagnostics } = collectRun(
     request,
+    options,
     requestId,
     responseSchema,
     {
