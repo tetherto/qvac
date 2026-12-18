@@ -28,7 +28,7 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   recordings. The VAD model is read from the origin private file system, like
   the Whisper model.
 - The browser build supports live Whisper transcription with `runStreaming()`,
-  with the same VAD segmentation, events and runtime stats as natively. Audio
+  with the same VAD segmentation and runtime stats as natively. Audio
   waits in JavaScript while the engine transcribes, capped at
   `max_speech_duration_s` like the native backlog.
 

@@ -693,6 +693,7 @@ function startStreaming(handle, config) {
     cancelled: false,
     ended: false,
     finished: false,
+    starting: false,
     started: false,
     stepQueued: false,
     finalQueued: false,
@@ -754,7 +755,9 @@ function startStreaming(handle, config) {
 // which the engine rejects, so it is left out instead.
 function streamingConfig(config, vadModelPath) {
   const out = { ...config, vadModelPath }
-  if (!(Number.isFinite(out.vadRunIntervalMs) && out.vadRunIntervalMs > 0)) {
+  // A value that is not a number is left for the engine to reject, as natively.
+  const interval = out.vadRunIntervalMs
+  if (typeof interval === 'number' && !(Number.isFinite(interval) && interval > 0)) {
     delete out.vadRunIntervalMs
   }
   return out
