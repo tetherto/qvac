@@ -666,11 +666,17 @@ void WhisperModel::process(const Input& input) {
 }
 
 std::any WhisperModel::process(const std::any& input) {
-  AnyInput modelInput;
+  // The samples are read in place: a whole recording is large, so it is not
+  // copied out of the std::any. Only the callbacks are copied.
+  const Input* samples = nullptr;
+  decltype(AnyInput::outputCallback) outputCallback;
+  decltype(AnyInput::cancelRequested) cancelRequested;
   if (const auto* anyInput = std::any_cast<AnyInput>(&input)) {
-    modelInput = *anyInput;
+    samples = &anyInput->input;
+    outputCallback = anyInput->outputCallback;
+    cancelRequested = anyInput->cancelRequested;
   } else if (const auto* inputVector = std::any_cast<Input>(&input)) {
-    modelInput.input = *inputVector;
+    samples = inputVector;
   } else {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
@@ -679,17 +685,16 @@ std::any WhisperModel::process(const std::any& input) {
   }
 
   const auto previousOutputCallback = on_segment_;
-  const bool shouldOverrideCallback =
-      static_cast<bool>(modelInput.outputCallback);
+  const bool shouldOverrideCallback = static_cast<bool>(outputCallback);
   if (shouldOverrideCallback) {
-    on_segment_ = modelInput.outputCallback;
+    on_segment_ = std::move(outputCallback);
   }
 
   reset();
   cancelRequested_.store(false, std::memory_order_relaxed);
-  externalCancelRequested_ = std::move(modelInput.cancelRequested);
+  externalCancelRequested_ = std::move(cancelRequested);
   try {
-    process(modelInput.input);
+    process(*samples);
   } catch (...) {
     externalCancelRequested_ = nullptr;
     if (shouldOverrideCallback) {

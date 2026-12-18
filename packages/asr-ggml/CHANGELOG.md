@@ -34,6 +34,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   use the new VAD model. Before, Whisper kept the VAD model it had first opened
   until a context key changed.
 
+### Changed
+
+- Whisper reads a run's audio in place instead of copying the whole recording
+  before transcribing, which lowers peak memory for long recordings.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added
