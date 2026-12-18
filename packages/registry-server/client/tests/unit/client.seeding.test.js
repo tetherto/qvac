@@ -563,6 +563,22 @@ test('a range that overlaps a seeded blob from another offset does not clear it'
   t.is(await storedBlocks(client, binding), binding.blockLength, 'and keeps its blocks')
 })
 
+test('downloading a seeded blob leaves its announcement in place', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  await Promise.all([downloadAndHash(t, seeder, binding), downloadAndHash(t, seeder, binding)])
+  t.ok(announcesAsServer(seeder), 'the seed is still announced')
+
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'and another device finds it')
+})
+
 test('downloading a seeded blob without keepBlocks does not clear it', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
