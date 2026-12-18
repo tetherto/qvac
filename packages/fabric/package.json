@@ -3,7 +3,7 @@
   "version": "0.40.0",
   "description": "Shared bare addon hosting the qvac-fabric (forked llama.cpp + ggml) runtime for QVAC inference addons",
   "qvac": {
-    "qvac-fabric": "12429.4.0#3"
+    "qvac-fabric": "12429.4.0#6"
   },
   "engines": {
     "bare": ">=1.24.0"
