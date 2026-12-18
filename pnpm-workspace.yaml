@@ -45,6 +45,8 @@ fetchRetryMaxtimeout: 120000
 overrides:
   # hyper-instrument's lockfile points bare-v8 at a local path outside this workspace.
   hyper-instrument>bare-v8: "^1.0.1"
+  # @opencode/util pins cross-spawn 7.0.6 exactly; 7.1.1+ fixes GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f.
+  "@opencode/util>cross-spawn": "7.1.2"
   # 2.2+ builds Android with the LLVM runtime clang instead of the NDK's, which
   # makes ggml's CPU backend ~20x slower on device; .github/bare-toolchain locks 2.1.2.
   cmake-toolchains: "2.1.2"
