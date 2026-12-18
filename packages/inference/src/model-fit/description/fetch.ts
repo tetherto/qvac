@@ -47,6 +47,11 @@ export type FitStubUnavailableReason =
   | 'timed-out'
   /** The engine's fitter reads the files themselves and no registry description. */
   | 'files-only-engine'
+  /**
+   * Only the GGUF of a Core ML family is in the models cache, while the load
+   * needs its bundles or stages them beside it, so no file describes the load.
+   */
+  | 'coreml-bundles-not-cached'
 
 export type FitStubOutcome =
   /** `path` is the caller's to remove once the fitter has read it. */
@@ -103,9 +108,9 @@ async function defaultGetEntry(
   registrySource: string,
   signal?: AbortSignal
 ): Promise<FitStubEntry | null> {
-  const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient({ signal })
-  return await client.getModel(registryPath, registrySource)
+  const { acquireRegistryClient } = await import('@/runtime/registry-client')
+  await using lease = await acquireRegistryClient({ signal })
+  return await lease.client.getModel(registryPath, registrySource)
 }
 
 async function defaultDownloadBlob(
@@ -113,9 +118,9 @@ async function defaultDownloadBlob(
   outputFile: string,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient({ signal })
-  return await client.downloadBlob(binding, {
+  const { acquireRegistryClient } = await import('@/runtime/registry-client')
+  await using lease = await acquireRegistryClient({ signal })
+  return await lease.client.downloadBlob(binding, {
     outputFile,
     maxRetries: 1,
     ...(signal !== undefined && { signal })
