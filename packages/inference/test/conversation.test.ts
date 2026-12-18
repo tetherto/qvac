@@ -80,6 +80,32 @@ class FakeNative {
   }
 }
 
+/**
+ * Like the native session, stopping only signals the worker: it ends a few
+ * polls later, and only then does the poll report `done`.
+ */
+class SlowStopNative extends FakeNative {
+  stopping = false
+  pollsToEnd = 3
+  pollsAfterStop = 0
+  ends = true
+
+  override pollLiveConversation() {
+    if (this.stopping && !this.finished && this.ends && ++this.pollsAfterStop >= this.pollsToEnd) {
+      this.queue.push(STOPPED)
+      this.finished = true
+    }
+    return { events: this.queue.splice(0), done: this.finished }
+  }
+
+  override stopLiveConversation() {
+    this.stopCalls++
+    if (this.stopping || this.finished) return
+    this.stopping = true
+    this.emit({ type: 'microphone', active: false })
+  }
+}
+
 const files = {
   llmModelPath: '/models/llm.gguf',
   asrModelPath: '/models/asr.gguf',
@@ -89,8 +115,8 @@ const files = {
   amphionLiveYieldModelPath: undefined
 }
 
-async function loadedModel(native: ConversationBinding, settings = {}) {
-  const model = new ConversationModel(files, settings, async () => native)
+async function loadedModel(native: ConversationBinding, settings = {}, drainTimeoutMs?: number) {
+  const model = new ConversationModel(files, settings, async () => native, drainTimeoutMs)
   await model.load()
   return model
 }
@@ -329,6 +355,45 @@ test('conversation reports an engine error after its final events', async (t) =>
   t.absent(model.running)
 })
 
+test('conversation: a stream closed early waits for the native session to end', async (t) => {
+  const native = new SlowStopNative()
+  const model = await loadedModel(native)
+  native.emit({ type: 'state', state: 'listening', turn: 0 })
+  const events = model.run({ modelId: 'm' })
+  await events.next()
+
+  await events.return(undefined)
+  t.ok(native.finished, 'the native worker ended before the stream closed')
+  t.absent(model.running)
+})
+
+test('conversation: a stopped session that never ends is released after the drain timeout', async (t) => {
+  const native = new SlowStopNative()
+  native.ends = false
+  const model = await loadedModel(native, {}, 60)
+  native.emit({ type: 'state', state: 'listening', turn: 0 })
+  const events = model.run({ modelId: 'm' })
+  await events.next()
+
+  await events.return(undefined)
+  t.absent(native.finished)
+  t.absent(model.running, 'the request is released anyway')
+})
+
+test('conversation unload waits for the running session to end', async (t) => {
+  const native = new SlowStopNative()
+  const model = await loadedModel(native)
+  native.emit({ type: 'state', state: 'listening', turn: 0 })
+  const events = model.run({ modelId: 'm' })
+  await events.next()
+  const reading = collect(events)
+
+  await model.unload()
+  t.ok(native.finished, 'unload resolved after the native worker ended')
+  t.absent(model.running)
+  await reading
+})
+
 test('conversation refuses a second session on the same model', async (t) => {
   const native = new FakeNative()
   const model = await loadedModel(native)
@@ -376,8 +441,11 @@ test('conversation reads devices and rejects a binding without the conversation 
   await t.exception(unavailable.load(), /no conversation engine/)
 })
 
-function registerConversation(t: { teardown(fn: () => void): void }, modelId: string) {
-  const native = new FakeNative()
+function registerConversation(
+  t: { teardown(fn: () => void): void },
+  modelId: string,
+  native: FakeNative = new FakeNative()
+) {
   clearPlugins()
   registerPlugin(conversationPlugin)
   const model = new ConversationModel(files, {}, async () => native)
@@ -452,6 +520,26 @@ test('plugin invoke: cancelling the conversation stops the native session', asyn
   t.is(getRequestRegistry().cancel({ requestId: 'conversation-2' }), 1)
   t.ok(native.stopCalls >= 1, 'the abort reached the native session')
   await t.exception(stream.next(), InferenceCancelledError as unknown as new () => Error)
+  t.absent(model.running)
+})
+
+test('plugin invoke: a cancelled conversation is released after its native session ends', async (t) => {
+  const modelId = 'conversation-cancel-drain'
+  const { native, model } = registerConversation(t, modelId, new SlowStopNative())
+  await model.load()
+  native.emit({ type: 'state', state: 'listening', turn: 0 })
+
+  const stream = handlePluginInvokeStream({
+    type: 'pluginInvokeStream',
+    modelId,
+    handler: 'conversation',
+    params: { modelId },
+    requestId: 'conversation-drain'
+  })
+  await stream.next()
+  t.is(getRequestRegistry().cancel({ requestId: 'conversation-drain' }), 1)
+  await t.exception(stream.next(), InferenceCancelledError as unknown as new () => Error)
+  t.ok(native.finished, 'the native worker ended before the request was released')
   t.absent(model.running)
 })
 

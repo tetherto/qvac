@@ -184,25 +184,6 @@ export class AudioFileNotFoundError extends QvacErrorBase {
   }
 }
 
-/**
- * The conversation engine ended a live session with `state: error`.
- * `details` is the engine's message.
- */
-export class ConversationFailedError extends QvacErrorBase {
-  readonly details: string | undefined
-
-  constructor(details?: string, cause?: unknown) {
-    super(
-      createErrorOptions(
-        SDK_SERVER_ERROR_CODES.CONVERSATION_FAILED,
-        details ? [details] : undefined,
-        cause
-      )
-    )
-    this.details = details
-  }
-}
-
 export class TranslationFailedError extends QvacErrorBase {
   constructor(details?: string, cause?: unknown) {
     super(
@@ -1248,6 +1229,11 @@ export {
   HuggingFaceTokenRequiredError,
   HuggingFaceTokenRejectedError
 } from '@qvac/inference/surface'
+
+// The conversation plugin runs in inference and throws this class when the
+// engine ends a live session with `state: error`; `details` is the engine's
+// message.
+export { ConversationFailedError } from '@qvac/inference/surface'
 
 // The runtime endpoint's errors. The handshake of `connectSession` raises the
 // classes of @qvac/inference, so the SDK uses the same classes.
