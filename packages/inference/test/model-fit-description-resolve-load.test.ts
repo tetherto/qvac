@@ -13,10 +13,12 @@ import { audioGenPlugin } from '@/plugins/builtin/audiogen-ggml/plugin'
 import { models, type RegistryItem } from '@/models/registry/models'
 import { getRuntimeContext } from '@/runtime/state'
 import {
+  getCoremlSidecarSpec,
   getModelCacheLayout,
   getSingleFileCacheName,
   type ModelCacheLayout
 } from '@/utils/cache/layout'
+import { getCoremlOnlyAlternative } from '@/handlers/load-model/coreml-sidecars'
 import { generateShortHash } from '@/utils/formatting'
 import {
   getCoremlBundle,
@@ -483,6 +485,113 @@ test('resolve load: a downloaded single-file model is read from the models cache
   if (resolved.status !== 'resolved') return
   t.is(resolved.modelPath, path.join(cacheDir, layoutOf(entry).path))
   await resolved.release()
+})
+
+/** Resolves as on macOS, where the loader stages a Core ML family's bundles. */
+function onDarwin(t: { teardown(fn: () => void): void }): void {
+  const context = getRuntimeContext()
+  const platform = context.platform
+  context.platform = 'darwin'
+  t.teardown(() => {
+    if (platform === undefined) delete context.platform
+    else context.platform = platform
+  })
+}
+
+/** A Parakeet GGUF whose catalog lists its Core ML bundles, and that loads without them. */
+const isCoremlFamilyGguf = (entry: RegistryItem) =>
+  entry.addon === 'parakeet' &&
+  getCoremlSidecarSpec(entry.registryPath, entry.registrySource, 'darwin') !== undefined &&
+  getCoremlOnlyAlternative(entry.registryPath, entry.registrySource) === undefined &&
+  (getModelCacheLayout(entry, 'darwin', generateShortHash)?.files.length ?? 0) > 1
+
+/** The encoder-less GGUF of a Core ML distribution, which loads only with its bundles. */
+const isCoremlOnlyGguf = (entry: RegistryItem) =>
+  entry.addon === 'parakeet' &&
+  getCoremlOnlyAlternative(entry.registryPath, entry.registrySource) !== undefined
+
+/**
+ * Caches a catalog GGUF alone in the single-file cache, as the loader does
+ * when none of its bundles could be staged. Returns the file's path.
+ */
+function cacheGgufAlone(t: { teardown(fn: () => void): void }, entry: RegistryItem): string {
+  const cacheDir = useTestCacheDir()
+  const gguf = path.join(cacheDir, getSingleFileCacheName(entry.registryPath, generateShortHash))
+  sparseFile(gguf, entry.expectedSize)
+  t.teardown(() => fs.rmSync(gguf, { force: true }))
+  return gguf
+}
+
+/** Resolves a Parakeet load offline, recording each registry path the fit asks about. */
+async function resolveParakeetOffline(entry: RegistryItem, looked: string[]) {
+  return await resolveLoadFromStubs(
+    { modelSrc: catalogSrc(entry), modelType: ModelType.parakeetTranscription, modelConfig: {} },
+    {
+      getEntry: async (registryPath) => {
+        looked.push(registryPath)
+        throw new Error('offline')
+      }
+    }
+  )
+}
+
+test('resolve load: a Core ML model downloaded with its bundles is read from its set', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.parakeetTranscription))
+  onDarwin(t)
+  const entry = smallestEntry(isCoremlFamilyGguf)
+  const cacheDir = cacheCatalogModel(t, entry)
+  const layout = layoutOf(entry)
+  const looked: string[] = []
+
+  const resolved = await resolveParakeetOffline(entry, looked)
+
+  t.alike(looked, [], 'the registry is not asked')
+  t.is(resolved.status, 'resolved')
+  if (resolved.status !== 'resolved') return
+  t.is(resolved.modelPath, path.join(cacheDir, layout.path, path.basename(entry.registryPath)))
+  await resolved.release()
+})
+
+// When a bundle fails to stage, the loader caches and loads the GGUF alone. The
+// next online load stages the bundles the catalog lists beside it, so that GGUF
+// leaves out their memory: the fit answers `unknown` rather than size a load
+// smaller than the one that runs, and asks the registry nothing.
+test('resolve load: a Core ML model cached without its listed bundles is unknown', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.parakeetTranscription))
+  onDarwin(t)
+  const entry = smallestEntry(isCoremlFamilyGguf)
+  cacheGgufAlone(t, entry)
+  const looked: string[] = []
+
+  const resolved = await resolveParakeetOffline(entry, looked)
+
+  t.alike(looked, [], 'the registry is not asked')
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'coreml-bundles-not-cached')
+  t.ok(resolved.message?.includes('the next load stages its Core ML bundles'), resolved.message)
+})
+
+test('resolve load: an encoder-less GGUF cached without its bundles is unknown', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.parakeetTranscription))
+  onDarwin(t)
+  const entry = smallestEntry(isCoremlOnlyGguf)
+  cacheGgufAlone(t, entry)
+  const looked: string[] = []
+
+  const resolved = await resolveParakeetOffline(entry, looked)
+
+  t.alike(looked, [], 'the registry is not asked')
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'coreml-bundles-not-cached')
+  t.ok(resolved.message?.includes('loads only with its Core ML bundles'), resolved.message)
 })
 
 test('resolve load: a partly downloaded model in the cache is not read', async (t) => {

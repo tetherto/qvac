@@ -47,6 +47,11 @@ export type FitStubUnavailableReason =
   | 'timed-out'
   /** The engine's fitter reads the files themselves and no registry description. */
   | 'files-only-engine'
+  /**
+   * Only the GGUF of a Core ML family is in the models cache, while the load
+   * needs its bundles or stages them beside it, so no file describes the load.
+   */
+  | 'coreml-bundles-not-cached'
 
 export type FitStubUnavailable = {
   status: 'unavailable'

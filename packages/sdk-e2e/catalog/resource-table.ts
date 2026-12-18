@@ -609,6 +609,23 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { language: 'en' }
   },
 
+  // TranscribePsy2-250M-EU-sub: eight European languages, nothing to set. On
+  // macOS and iOS the loader also stages its encoder and decoder Core ML
+  // bundles from the registry.
+  'parakeet-transcribepsy2': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0' },
+    type: 'parakeet-transcription',
+    config: {}
+  },
+
+  // TranscribePsy2-0.6B at Q5_0, the 25-language model's smallest download
+  // near the reference accuracy.
+  'parakeet-transcribepsy2-0-6b': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0' },
+    type: 'parakeet-transcription',
+    config: {}
+  },
+
   bci: {
     // Defined on every leg: `model-fit-bci` assesses the load without running it. Mobile
     // never loads it, so it must not pay for the weights.

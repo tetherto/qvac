@@ -111,6 +111,20 @@ Core ML distribution, `PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0`, is an
 encoder-less GGUF whose encoder and decoder bundles the loader stages beside it on
 macOS and iOS; on any other platform that load is refused before the download.
 
+TranscribePsy 2 loads the same way, as a TDT model with no language to set:
+`PARAKEET_TRANSCRIBEPSY2_0_6B_{F16,Q8_0,Q5_0,Q4_0}` (25 European languages) and
+`PARAKEET_TRANSCRIBEPSY2_250M_{Q8_0,Q5_0,Q4_0}` (EU-sub, eight). Its GGUFs come
+from Hugging Face and keep every weight, so they run on ggml everywhere. On macOS
+and iOS the loader also stages each model's `-coreml-encoder` and
+`-coreml-decoder` bundles from the registry's
+`qvac_models_compiled/ggml/transcribe-psy/2026-12-16/` beside the GGUF as
+`<stem>-encoder.mlmodelc` and `<stem>-decoder.mlmodelc`; every quantization of a
+model shares the pair, because the addon strips the tier from the GGUF name.
+`cleanMode: true` selects TranscribePsy 2's Clean Mode (edited text without
+fillers, repeated words and false starts). It is part of the load and the fit
+request, and it needs a GGUF that carries the Clean Mode adapter: the published
+GGUFs do not, and loading them with it fails.
+
 Image diffusion (`sdcpp-generation`, `mode: 'diffusion'`) takes optional Apple
 Core ML sidecars: `coremlDiffusionModelSrc` (the denoiser: the FLUX.2 [klein] 4B
 transformer, or the SD 1.x/2.x, SDXS or SDXL UNet; `coremlUnetModelSrc` is its

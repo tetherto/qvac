@@ -836,6 +836,20 @@
       "language": "en"
     }
   },
+  "parakeet-transcribepsy2": {
+    "constant": {
+      "$const": "PARAKEET_TRANSCRIBEPSY2_250M_Q8_0"
+    },
+    "type": "parakeet-transcription",
+    "config": {}
+  },
+  "parakeet-transcribepsy2-0-6b": {
+    "constant": {
+      "$const": "PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0"
+    },
+    "type": "parakeet-transcription",
+    "config": {}
+  },
   "bci": {
     "skipPreDownloadOn": [
       "mobile"
