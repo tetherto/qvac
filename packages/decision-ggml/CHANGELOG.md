@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `device: 'cpu'` now gives llama.cpp no GPU device, as `@qvac/llm-llamacpp`
+  and `@qvac/embed-llamacpp` do with `--device none`. It used to keep only the
+  layers and the projector off the GPU: llama.cpp still took every registered
+  GPU device and offloaded large batches (an encoder's input, image
+  embeddings) to it, so a CPU load still ran the GPU backend. On a Pixel 10 Pro
+  that aborted the app with the Vulkan
+  `GGML_ASSERT(result.block_cols % result.subgroup_size == 0)` even with
+  `device: 'cpu'`.
+
 ## [0.4.0] - 2026-12-17
 
 ### Changed
