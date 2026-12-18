@@ -1,0 +1,9 @@
+{
+  "name": "sdk-browser-smoke",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright-core": "1.63.0",
+    "vite": "7.3.8"
+  }
+}
