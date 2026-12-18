@@ -9,7 +9,11 @@ import {
   generateModelsFileContent,
   MODEL_EXPORT_COMPATIBILITY_ALIASES
 } from '../models/update-models/codegen.ts'
-import { assertNamesKeepTheirFiles, loadPublishedNames } from '../models/update-models/history.ts'
+import {
+  assertNamesKeepTheirFiles,
+  loadPublishedExports,
+  loadPublishedNames
+} from '../models/update-models/history.ts'
 import { synthesizeServeConfig } from '../src/managed/config-synthesizer.ts'
 
 const { allModels } = modelConstants
@@ -377,6 +381,16 @@ test('the published provider catalog lists its constants, not its aliases', () =
   )
   assert.ok(published.has('OCR_DOCTR_RECOGNIZER'))
   assert.ok(!published.has('OCR_DOCTR'))
+})
+
+test('the published provider exports carry their source and leave companion files out', () => {
+  const catalog = new URL('../src/models/constants.ts', import.meta.url).pathname
+  const exports = loadPublishedExports(catalog)
+  const names = exports.map((m) => m.name)
+
+  assert.equal(exports.length, loadPublishedNames(catalog).size)
+  assert.ok(exports.every((m) => m.registrySource.length > 0))
+  assert.ok(!names.includes('BERGAMOT_AR_EN_VOCAB'))
 })
 
 test('TranslatePsy Nano packs take the SDK names, with vocab and lex in each set', () => {
