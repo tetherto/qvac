@@ -29,18 +29,6 @@ endif()
 qvac_addon_use_fabric()
 qvac_addon_vision_engine()
 
-set(VISION_ADDON_SOURCES
-  ${PROJECT_SOURCE_DIR}/addon/src/addon/VisionFit.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHead.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DModel.cpp
-  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp
-)
-
 # The production .bare module is skipped in the combined tests+fuzz configure
 # (BUILD_TESTING + BUILD_FUZZING): that build only wants the two test
 # executables, and keeping the shipped module out of the tree means the FuzzTest
@@ -48,15 +36,10 @@ set(VISION_ADDON_SOURCES
 if(NOT BUILD_FUZZING)
   add_bare_module(classification-ggml EXPORTS)
 
-  set(ADDON_SOURCES
-    ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
-    ${VISION_ADDON_SOURCES}
-  )
-
   target_sources(
     ${classification-ggml}
     PRIVATE
-      ${ADDON_SOURCES}
+      ${PROJECT_SOURCE_DIR}/addon/src/js-interface/binding.cpp
   )
 
   target_include_directories(

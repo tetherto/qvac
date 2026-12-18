@@ -31,7 +31,6 @@
 #include <js.h>
 
 #include "FabricModel.hpp"
-#include "VisionFit.hpp"
 #include "model-interface/ImagePreprocessor.hpp"
 #include "model-interface/ModelFit.hpp"
 #include "model-interface/ModelFootprint.hpp"
@@ -339,14 +338,13 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
                 "', a non-empty path to the bundle's GGUF");
       return path;
     };
-    auto ground = std::make_unique<worldground3d::WorldGround3DModel>(
-        worldground3d::Config{
-            modelPath,
-            companion("textModelPath"),
-            companion("mmprojPath"),
-            backendsDir,
-            megaConfig.backend,
-            megaConfig.threads});
+    auto ground = std::make_unique<WorldGround3DAdapter>(worldground3d::Config{
+        modelPath,
+        companion("textModelPath"),
+        companion("mmprojPath"),
+        backendsDir,
+        megaConfig.backend,
+        megaConfig.threads});
     // One job at a time, as the single-job scheduler runs it, but the
     // scheduler announces each job through jobStarting(id) under its lock,
     // so a cancel that lands before process() starts is not lost. AddonCpp
@@ -419,10 +417,9 @@ inline js_value_t* activate(js_env_t* env, js_callback_info_t* info) try {
           .load();
     });
   }
-  if (dynamic_cast<worldground3d::WorldGround3DModel*>(&addon->model.get())) {
+  if (dynamic_cast<WorldGround3DAdapter*>(&addon->model.get())) {
     return jsu::JsAsyncTask::run(env, [addon = std::move(addon)] {
-      dynamic_cast<worldground3d::WorldGround3DModel&>(addon->model.get())
-          .load();
+      dynamic_cast<WorldGround3DAdapter&>(addon->model.get()).load();
     });
   }
   return addon_cpp::JsInterface::activate(env, info);
@@ -871,17 +868,19 @@ inline FitRequest parseFitRequest(js_env_t* env, js_callback_info_t* info) {
 inline fit::FitResult runFit(const FitRequest& request) {
   static std::mutex fitMutex;
   const std::lock_guard<std::mutex> lock(fitMutex);
-  return fit::assessVisionFit(
-      request.modelPath,
-      request.backend,
-      request.backendsDir,
-      request.width,
-      request.height,
-      request.threads,
-      request.marginBytes,
-      request.maxInstances,
-      request.textModelPath,
-      request.mmprojPath);
+  return callFabric([&] {
+    return fit::assessModelFit(
+        request.modelPath,
+        request.backend,
+        request.backendsDir,
+        request.width,
+        request.height,
+        request.threads,
+        request.marginBytes,
+        request.maxInstances,
+        request.textModelPath,
+        request.mmprojPath);
+  });
 }
 
 inline js_value_t*

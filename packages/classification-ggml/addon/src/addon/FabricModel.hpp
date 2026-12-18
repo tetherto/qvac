@@ -6,6 +6,7 @@
 #include <inference-addon-cpp/ModelInterfaces.hpp>
 
 #include "model-interface/Runtime.hpp"
+#include "model-interface/worldground3d/WorldGround3DModel.hpp"
 
 namespace classification_ggml::bindings {
 
@@ -22,7 +23,7 @@ template <typename Fn> decltype(auto) callFabric(Fn&& fn) {
 }
 
 template <typename Engine>
-class FabricModel final : public qvac_lib_inference_addon_cpp::model::IModel {
+class FabricModel : public qvac_lib_inference_addon_cpp::model::IModel {
 public:
   template <typename Config>
   explicit FabricModel(Config config) : engine_(std::move(config)) {}
@@ -43,8 +44,35 @@ public:
     return engine_.runtimeStats();
   }
 
-private:
+protected:
   Engine engine_;
+};
+
+// Only WorldGround3D needs the scheduler's admission and cancellation hooks.
+class WorldGround3DAdapter final
+    : public FabricModel<worldground3d::WorldGround3DModel>,
+      public qvac_lib_inference_addon_cpp::model::IModelCancel,
+      public qvac_lib_inference_addon_cpp::model::IModelMultiprocessor,
+      public qvac_lib_inference_addon_cpp::model::IModelJobLifecycle,
+      public qvac_lib_inference_addon_cpp::model::IModelCancelById {
+public:
+  using FabricModel::FabricModel;
+  using FabricModel::process;
+
+  void jobStarting(qvac_lib_inference_addon_cpp::JobId id) override {
+    callFabric([&] { engine_.jobStarting(id); });
+  }
+
+  std::any process(
+      const std::any& input, qvac_lib_inference_addon_cpp::JobId id) override {
+    return callFabric([&] { return engine_.process(input, id); });
+  }
+
+  void cancel() const override { engine_.cancel(); }
+
+  void cancelById(qvac_lib_inference_addon_cpp::JobId id) const override {
+    engine_.cancelById(id);
+  }
 };
 
 } // namespace classification_ggml::bindings

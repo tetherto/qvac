@@ -17,7 +17,7 @@
     "lint:ts": "eslint \"src/**/*.ts\" --max-warnings=0",
     "lint:ts:fix": "eslint \"src/**/*.ts\" --fix",
     "format": "prettier --write \"**/*.{js,cjs,mjs}\"",
-    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp addon/src/addon/VisionFit.cpp addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp addon/src/model-interface/worldground3d/WorldGround3DHead.cpp addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp addon/src/model-interface/worldground3d/WorldGround3DModel.cpp addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp",
+    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run test:types && npm run test:package && npm run test:integration",
     "test:package": "node --test test/package/package-contract.test.js",
