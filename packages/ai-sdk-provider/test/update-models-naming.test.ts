@@ -98,7 +98,12 @@ const cases = [
     ['transcribepsy2-250m-eu-sub-q8_0.gguf', 'q8_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0'],
     ['transcribepsy2-250m-eu-sub-q4_0-imat.gguf', 'q4_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q4_0'],
     ['transcribepsy2-0.6b-f16.gguf', 'f16', 'PARAKEET_TRANSCRIBEPSY2_0_6B_F16'],
-    ['transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0', 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0']
+    ['transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0', 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0'],
+    [
+      'transcribepsy2-0.6b-cleanmode-q5_0-imat.gguf',
+      'q5_0',
+      'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0'
+    ]
   ].map(([file, quantization, expected]) => ({
     path: `ggml/transcribepsy2/${file}`,
     quantization: quantization!,
