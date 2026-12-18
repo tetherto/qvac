@@ -73,6 +73,7 @@ export {
   type SessionTokenOptions,
   type SessionAccess,
   getSessionUsage,
+  setHuggingFaceToken,
   type SessionUsageReport,
   vla,
   vlaHparams,
@@ -483,7 +484,9 @@ export {
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
-  type EndpointConnectFailure
+  type EndpointConnectFailure,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the

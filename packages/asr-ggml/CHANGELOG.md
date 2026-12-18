@@ -12,7 +12,7 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-17
 
 ### Added
 
@@ -64,6 +64,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 - The live demo displays actionable playback and capture warnings.
 - Live sessions reject capture and reply paths that refer to the same file.
+- Whisper with `no_timestamps` no longer drops the rest of a 30 s window when
+  the decoder ends early; segment times are reported as 0, in batch and
+  streaming output ([#6295](https://github.com/tetherto/qvac/pull/6295)).
 
 ## [0.18.0] - 2026-12-11
 

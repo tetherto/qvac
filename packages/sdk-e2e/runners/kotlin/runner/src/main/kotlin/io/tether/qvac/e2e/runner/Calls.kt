@@ -834,6 +834,7 @@ class Calls(
         },
         "deleteCache" to ::deleteCache,
         "downloadAsset" to ::downloadAsset,
+        "setHuggingFaceToken" to { p -> wire.send(buildMap<String, Any?> { put("type", "setHuggingFaceToken"); p["token"]?.let { put("token", it) } }); null },
         "getSystemResources" to { p ->
             val response = wire.send(buildMap<String, Any?> { put("type", "getSystemResources"); p["sample"]?.let { put("sample", it) } })
             buildMap<String, Any?> { put("capabilities", response["capabilities"]); response["sample"]?.let { put("sample", it) } }
