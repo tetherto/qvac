@@ -1010,14 +1010,18 @@ function startStreaming(handle, config) {
   })
 }
 
-// The session config for the engine. Native ignores a vadRunIntervalMs that is
-// not above 0 (NaN included); JSON would turn a non-finite one into null,
-// which the engine rejects, so it is left out instead.
+// The session config for the engine, with vadRunIntervalMs as native reads it:
+// null means absent, and a number not above 0 (NaN included) is ignored, so
+// both are left out (JSON would turn a non-finite number into null, which the
+// engine rejects). Any other value reaches the engine, which rejects it, as
+// natively.
 function streamingConfig(config, vadModelPath) {
   const out = { ...config, vadModelPath }
-  // A value that is not a number is left for the engine to reject, as natively.
   const interval = out.vadRunIntervalMs
-  if (typeof interval === 'number' && !(Number.isFinite(interval) && interval > 0)) {
+  if (
+    interval === null ||
+    (typeof interval === 'number' && !(Number.isFinite(interval) && interval > 0))
+  ) {
     delete out.vadRunIntervalMs
   }
   return out

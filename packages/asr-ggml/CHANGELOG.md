@@ -45,6 +45,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - Parakeet reads a run's audio in place instead of copying the whole recording
   before decoding, which lowers peak memory for long recordings.
 
+### Changed
+
+- Whisper reads a run's audio in place instead of copying the whole recording
+  before transcribing, which lowers peak memory for long recordings.
+
 ### Fixed
 
 - A `reload()` that changes only the Whisper VAD model now makes the next run
