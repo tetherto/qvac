@@ -1207,7 +1207,7 @@ level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
 `lora_modules` and `context_length`. `context_length` also sets the batch and
 micro-batch size to its value so all attention modules, including `attn_k` and
 `attn_v`, train. Memory grows with this value; keep it at or below the model's
-training context.
+training context. On Adreno 800+ with Vulkan the addon caps the micro-batch at 128, so K and V do not train there above 128.
 
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
