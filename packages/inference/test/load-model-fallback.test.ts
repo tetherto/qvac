@@ -155,7 +155,7 @@ test('resolveRegistryModel: a full disk skips a fallback that must be downloaded
   try {
     await resolveRegistryModel({
       hasFallback: true,
-      fallbackNeedsDownload: async () => true,
+      fallbackFillsDisk: async () => true,
       isKnownModel: true,
       downloadPrimary: async () => {
         throw diskFull
@@ -175,12 +175,12 @@ test('resolveRegistryModel: a full disk skips a fallback that must be downloaded
   }
 })
 
-test('resolveRegistryModel: a full disk still loads a local fallback file', async (t) => {
+test('resolveRegistryModel: a full disk still loads a fallback that writes elsewhere', async (t) => {
   const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
   const local = { path: '/models/local.gguf', sourceType: 'filesystem' as const }
   const result = await resolveRegistryModel({
     hasFallback: true,
-    fallbackNeedsDownload: async () => false,
+    fallbackFillsDisk: async () => false,
     isKnownModel: true,
     downloadPrimary: async () => {
       throw diskFull

@@ -601,7 +601,9 @@ class QVACRegistryClient extends ReadyResource {
   // waits poll `aborted`, so they stop too instead of running out their cap.
   // A cancel still reports as a cancel.
   _reconnectBeforeRetry(core, storage, signal) {
-    const cancelled = () => Boolean(signal && signal.aborted)
+    function cancelled() {
+      return Boolean(signal && signal.aborted)
+    }
     if (storage.error && !cancelled()) return Promise.reject(storage.error)
     const reconnectSignal = {
       get aborted() {
@@ -631,17 +633,17 @@ class QVACRegistryClient extends ReadyResource {
   // An 'error' emitted with no listener throws, and a caller may not have read
   // the stream yet, so the failure waits for the caller's first 'error' listener.
   _failStreamOnStorageFull(stream, storage) {
-    const onListener = (event) => {
+    function onListener(event) {
       if (event !== 'error') return
       stream.off('newListener', onListener)
       // 'newListener' fires before the listener is added.
       queueMicrotask(() => stream.destroy(storage.error))
     }
-    stream.once('close', () => storage.stop())
-    const fail = (error) => {
+    function fail(error) {
       if (stream.listenerCount('error') > 0) stream.destroy(error)
       else stream.on('newListener', onListener)
     }
+    stream.once('close', () => storage.stop())
     if (storage.error) fail(storage.error)
     else storage.onFull = fail
   }

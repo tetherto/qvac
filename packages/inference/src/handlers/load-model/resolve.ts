@@ -54,6 +54,7 @@ import {
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
+import { getRunDir } from '@/runtime/app-storage'
 import { getEngineLogger } from '@/logging/index'
 import {
   holdModelsWhileResolving,
@@ -200,7 +201,7 @@ export async function resolveFallbackModel(
 // otherwise a known model surfaces a neutral error and an unknown one rethrows.
 export async function resolveRegistryModel(params: {
   hasFallback: boolean
-  fallbackNeedsDownload?: () => Promise<boolean>
+  fallbackFillsDisk?: () => Promise<boolean>
   isKnownModel: boolean
   downloadPrimary: () => Promise<ResolveResult>
   resolveFallback: () => Promise<ResolveResult>
@@ -212,10 +213,8 @@ export async function resolveRegistryModel(params: {
     if (error instanceof InferenceCancelledError || error instanceof DownloadCancelledError) {
       throw error
     }
-    // Downloading the fallback would fill the same disk; a local fallback file still loads.
-    const fallbackFillsDisk =
-      isStorageFullError(error) && (await params.fallbackNeedsDownload?.()) === true
-    if (params.hasFallback && !fallbackFillsDisk) {
+    const skipFallback = isStorageFullError(error) && (await params.fallbackFillsDisk?.()) === true
+    if (params.hasFallback && !skipFallback) {
       return params.resolveFallback()
     }
     // A full disk is not a network problem, so it gets no "pass a fallbackSrc" advice.
@@ -235,14 +234,23 @@ function isHttpSource(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://')
 }
 
-// An HTTP fallback already in the cache loads without writing to the disk.
-async function fallbackNeedsDownload(fallbackSrc: string): Promise<boolean> {
+// A local or cached fallback writes nothing. An HTTP download goes to the models folder,
+// which can be on another disk than the registry store, so it may still fit.
+async function fallbackFillsSameDisk(fallbackSrc: string): Promise<boolean> {
   if (!isHttpSource(fallbackSrc)) return false
   try {
     await fsPromises.access(getHttpModelCachePath(fallbackSrc))
     return false
+  } catch {}
+  try {
+    const [models, registry] = await Promise.all([
+      fsPromises.stat(getModelsCacheDir()),
+      fsPromises.stat(getRunDir())
+    ])
+    return models.dev === registry.dev
   } catch {
-    return true
+    // An HTTP download stops on a full disk, so trying it costs little.
+    return false
   }
 }
 
@@ -394,8 +402,8 @@ async function resolveModelPathInner(
 
     const resolved = await resolveRegistryModel({
       hasFallback: fallbackSrc !== undefined,
-      fallbackNeedsDownload: () =>
-        fallbackSrc === undefined ? Promise.resolve(false) : fallbackNeedsDownload(fallbackSrc),
+      fallbackFillsDisk: () =>
+        fallbackSrc === undefined ? Promise.resolve(false) : fallbackFillsSameDisk(fallbackSrc),
       isKnownModel: modelMetadata !== undefined,
       downloadPrimary: async () => {
         const result = await downloadForOwnChecksum(expectedChecksum, hooks, (downloadHooks) =>

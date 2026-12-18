@@ -566,20 +566,21 @@ const TERMINAL_STORAGE_CODES = new Set<unknown>([
 ])
 const TERMINAL_STORAGE_MESSAGE = /No space left on device|Disk quota exceeded/i
 
-export function isStorageFullError(error: unknown): boolean {
-  let current = error
-  for (let depth = 0; current && depth < 8; depth++) {
-    if (current instanceof Error && TERMINAL_STORAGE_ERRORS.has(current.name)) return true
-    const { code, message, cause } = current as {
-      code?: unknown
-      message?: unknown
-      cause?: unknown
-    }
-    if (TERMINAL_STORAGE_CODES.has(code)) return true
-    if (typeof message === 'string' && TERMINAL_STORAGE_MESSAGE.test(message)) return true
-    current = cause
+export function isStorageFullError(error: unknown, depth = 0): boolean {
+  if (!error || depth > 8) return false
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return true
+  const { code, message, cause, errors } = error as {
+    code?: unknown
+    message?: unknown
+    cause?: unknown
+    errors?: unknown
   }
-  return false
+  if (TERMINAL_STORAGE_CODES.has(code)) return true
+  if (typeof message === 'string' && TERMINAL_STORAGE_MESSAGE.test(message)) return true
+  if (Array.isArray(errors) && errors.some((inner) => isStorageFullError(inner, depth + 1))) {
+    return true
+  }
+  return isStorageFullError(cause, depth + 1)
 }
 
 export function getHttpModelCachePath(url: string): string {
