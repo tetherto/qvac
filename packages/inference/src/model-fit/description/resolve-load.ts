@@ -39,6 +39,7 @@ import {
   type FitStubSetMember,
   type FitStubUnavailableReason
 } from '@/model-fit/description/fetch'
+import { resolveCoremlFitBundle } from '@/model-fit/description/coreml'
 import { fitModelPath } from '@/model-fit/model-path'
 
 export interface LoadDescription {
@@ -283,8 +284,20 @@ export async function resolveLoadFromStubs(
   const modelConfig = parsed.data as Record<string, unknown>
 
   const staged: string[] = []
+  let released = false
   const release = async () => {
-    for (const path of staged) await removeStub(path)
+    released = true
+    for (const path of staged.splice(0)) await removeStub(path)
+  }
+
+  // A sibling in a parallel resolveConfig can fail before this file is staged.
+  const trackStub = async (file: string) => {
+    if (released) {
+      await removeStub(file)
+      throw new NoStubError('download-failed')
+    }
+    staged.push(file)
+    return file
   }
 
   const resolveModelPath = async (src: ModelSrcInput): Promise<string> => {
@@ -292,9 +305,17 @@ export async function resolveLoadFromStubs(
     // Fitters take absolute paths only, while a load also takes one relative
     // to the working directory.
     if (location !== '' && fs.existsSync(location)) return fitModelPath(location)
-    // No fitter reads a compiled Core ML bundle or folder of them: a plugin
-    // that takes one answers `unknown` for the load, so it needs no description.
-    if (coremlDirectoryOf(location) !== undefined) return location
+    if (coremlDirectoryOf(location) !== undefined) {
+      if (load.modelType !== ModelType.sdcppGeneration) return location
+      const url = registryUrlSchema.safeParse(location)
+      if (!url.success) throw new NoStubError('unresolvable-ref', location)
+      const bundle = await resolveCoremlFitBundle(url.data, options)
+      if (bundle.status === 'cached') return bundle.path
+      if (bundle.status !== 'staged') {
+        throw new NoStubError(bundle.reason, bundle.message ?? location)
+      }
+      return trackStub(bundle.path)
+    }
 
     const entry = catalogEntryFor(src)
     const cached = entry === undefined ? undefined : await cachedCatalogPath(entry)
@@ -310,8 +331,7 @@ export async function resolveLoadFromStubs(
       set === undefined ? await fetchFitStub(ref, options) : await fetchFitStubSet(set, options)
     if (stub.status !== 'ready') throw new NoStubError(stub.reason, stub.message)
 
-    staged.push(stub.path)
-    return stub.path
+    return trackStub(stub.path)
   }
 
   try {

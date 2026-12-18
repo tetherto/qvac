@@ -159,6 +159,17 @@ function primaryComponentOf(
 }
 
 /**
+ * Whether a component is the root `coremldata.bin` of the bundle or of one of
+ * the folder's chunks: the file Core ML reads a compiled model's inputs and
+ * outputs from.
+ */
+export function isCoremlModelSpec(bundle: Pick<CoremlBundle, 'kind'>, component: string): boolean {
+  if (bundle.kind === 'bundle') return component === ROOT_COMPONENT
+  const match = CHUNK_PATTERN.exec(component)
+  return match !== null && match[2] === ROOT_COMPONENT
+}
+
+/**
  * The set that stages these files as the bundle or folder, or `undefined`
  * when they do not make a whole one (see `primaryComponentOf`).
  */
@@ -287,13 +298,107 @@ export async function readCachedCoremlBundleSet(
   }
 }
 
+let temporaryFileCounter = 0
+
+/**
+ * Replaces `target` through a temporary file beside it, so a reader running at
+ * the same time sees the previous file or the whole new one, never a partial
+ * write, and a failed write leaves the previous file in place.
+ */
+async function writeFileAtomically(target: string, contents: string): Promise<void> {
+  const temporary = `${target}.tmp-${Date.now()}-${temporaryFileCounter++}`
+  try {
+    await fsPromises.writeFile(temporary, contents)
+    await fsPromises.rename(temporary, target)
+  } finally {
+    await fsPromises.rm(temporary, { force: true }).catch(() => {})
+  }
+}
+
 export async function writeCachedCoremlBundleSet(
   set: CompanionSet,
   cacheDir = getModelsCacheDir()
 ): Promise<void> {
   const setDir = validateAndJoinPath(cacheDir, 'sets', set.setKey)
   await fsPromises.mkdir(setDir, { recursive: true })
-  await fsPromises.writeFile(validateAndJoinPath(setDir, CACHE_METADATA_NAME), JSON.stringify(set))
+  await writeFileAtomically(validateAndJoinPath(setDir, CACHE_METADATA_NAME), JSON.stringify(set))
+}
+
+/**
+ * Puts a folder's file list inside the folder. When the list is there, the
+ * diffusion fitter checks a FLUX.2 export's chunks against it to tell a whole
+ * export from one missing its last chunk (`complete_flux_export` in the
+ * diffusion engine's `coreml_fit.mm`). The engine finds chunks by name, so it
+ * ignores the file otherwise. Every load rewrites it, so the write goes
+ * through a temporary file: a fit check reading the folder meanwhile must not
+ * see a partial list.
+ */
+export async function writeCoremlFolderManifest(
+  directory: string,
+  set: CompanionSet
+): Promise<void> {
+  await writeFileAtomically(
+    validateAndJoinPath(directory, CACHE_METADATA_NAME),
+    JSON.stringify(set)
+  )
+}
+
+/**
+ * Whether the file list inside a folder lists exactly this set's files at their
+ * registry sizes. A list that is missing, truncated or written for other files
+ * would leave the fitter unable to confirm the folder's last chunk.
+ */
+async function holdsFolderManifest(directory: string, set: CompanionSet): Promise<boolean> {
+  try {
+    const raw = await fsPromises.readFile(
+      validateAndJoinPath(directory, CACHE_METADATA_NAME),
+      'utf8'
+    )
+    const parsed = cachedSetSchema.safeParse(JSON.parse(raw))
+    if (!parsed.success) return false
+    const listed = new Map(parsed.data.files.map((file) => [file.key, file.expectedSize]))
+    return (
+      listed.size === set.files.length &&
+      set.files.every((file) => listed.get(file.key) === file.expectedSize)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Whether every file of the set is in `directory` at its registry size. */
+async function holdsEveryFile(directory: string, set: CompanionSet): Promise<boolean> {
+  for (const file of set.files) {
+    try {
+      const stats = await fsPromises.stat(validateAndJoinPath(directory, file.key))
+      if (!stats.isFile() || stats.size !== file.expectedSize) return false
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * A registry bundle already staged in the models cache, as the loader leaves
+ * it: its set from the catalog or from the listing saved when it was
+ * downloaded, and its directory when that holds every file at its registry
+ * size. A folder also needs a whole file list inside that names those files
+ * (see `writeCoremlFolderManifest`), which the loader writes from this release
+ * on.
+ */
+export async function findCachedCoremlBundle(
+  bundle: CoremlBundle,
+  cacheDir = getModelsCacheDir()
+): Promise<{ set: CompanionSet | undefined; directory: string | undefined }> {
+  const set =
+    findCatalogCoremlBundleSet(bundle) ?? (await readCachedCoremlBundleSet(bundle, cacheDir))
+  if (set === undefined) return { set, directory: undefined }
+  const directory = getCoremlBundleDir(bundle, cacheDir)
+  const complete =
+    (await holdsEveryFile(directory, set)) &&
+    (bundle.kind === 'bundle' || (await holdsFolderManifest(directory, set)))
+  return { set, directory: complete ? directory : undefined }
 }
 
 export interface DownloadCoremlBundleOptions {
@@ -342,5 +447,17 @@ export async function downloadCoremlBundleFromRegistry(
       })
     }
   }
-  return getCoremlBundleDir(bundle)
+  const directory = getCoremlBundleDir(bundle)
+  // Written on every load, so a folder downloaded before the list existed gets it too.
+  if (bundle.kind === 'folder') {
+    try {
+      await writeCoremlFolderManifest(directory, set)
+    } catch (error) {
+      logger.warn('Unable to save the Core ML folder file list', {
+        bundlePath: bundle.bundlePath,
+        error
+      })
+    }
+  }
+  return directory
 }

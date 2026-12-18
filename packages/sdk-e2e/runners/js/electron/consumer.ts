@@ -18,6 +18,7 @@ import {
   type TestDefinition
 } from '@qvac/test-suite'
 import { createScratchDirectory, createStepBindings } from '../shared/step-bindings.js'
+import { macosMajorFromDarwinRelease } from '../shared/utils/host-os-major.js'
 import { profiler } from '@qvac/sdk'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -183,7 +184,12 @@ export const executor = createExecutor({
     new EmbeddingExecutor(resources),
     new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, false, process.platform),
+    new ModelFitExecutor(
+      resources,
+      false,
+      process.platform,
+      process.platform === 'darwin' ? macosMajorFromDarwinRelease(os.release()) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),

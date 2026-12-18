@@ -17,6 +17,7 @@ import { generateModelsFileContent, nameCatalogModels } from '@/models/update-mo
 import {
   assertNamesKeepTheirFiles,
   loadCurrentModels,
+  loadPublishedExports,
   loadPublishedNames
 } from '@/models/update-models/history'
 import type { ProcessedModel } from '@/models/update-models/types'
@@ -1345,6 +1346,39 @@ test('loadPublishedNames: reads model constants, not compatibility aliases', (t)
 
   t.alike([...loadPublishedNames(file)], ['PARAKEET_NEMOTRON_0_6B_F16'])
   t.alike([...loadPublishedNames(`${file}.missing`)], [])
+})
+
+test('loadPublishedExports: reads exported constants with their source, not companion files', (t) => {
+  const onnx = {
+    registryPath: 'example/encoder.onnx',
+    registrySource: 's3',
+    blobCoreKey: 'ab',
+    blobBlockOffset: 0,
+    blobBlockLength: 1,
+    blobByteOffset: 0,
+    modelId: 'encoder.onnx',
+    addon: 'ocr',
+    expectedSize: 1,
+    sha256Checksum: 'cd',
+    engine: 'ggml-ocr',
+    modelName: 'example',
+    quantization: 'fp32',
+    params: '',
+    tags: []
+  } satisfies ProcessedModel
+  const data = {
+    ...onnx,
+    registryPath: 'example/encoder.onnx_data',
+    modelId: 'encoder.onnx_data',
+    isCompanionOnly: true
+  }
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-models-')), 'models.ts')
+  fs.writeFileSync(file, generateModelsFileContent([onnx, data]))
+  const [primary] = nameCatalogModels([onnx, data])
+
+  t.alike(loadPublishedExports(file), [
+    { name: primary!.name, registryPath: onnx.registryPath, registrySource: 's3' }
+  ])
 })
 
 // ---------------------------------------------------------------------------
