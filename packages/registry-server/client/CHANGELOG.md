@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0]
+
+Release Date: 2026-12-18
+
+### ✨ Features
+
+- `QVACRegistryClient` takes a `swarm` option with `maxPeers`, `maxParallel` and `dhtConcurrency`. A field you leave out keeps its default; a value that isn't a positive integer throws `INVALID_SWARM_OPTIONS` (19004). (see PR [#6408](https://github.com/tetherto/qvac/pull/6408))
+- A full disk during a download rejects with `STORAGE_FULL` (19005). It is not retried, and the partial `outputFile` is removed. (see PR [#6407](https://github.com/tetherto/qvac/pull/6407))
+
+### 🔧 Changed
+
+- The client now connects to at most 8 peers and runs 3 DHT queries at once, down from Hyperswarm's 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no blob data at the cap lifts it until the download ends. (see PR [#6408](https://github.com/tetherto/qvac/pull/6408))
+- Bump `hyperswarm` from `^4.14.0` to `^4.17.2` and add `hyperdht` `^6.36.0`.
+
+### 🐛 Fixed
+
+- A full disk was reported as `REQUEST_TIMEOUT` and retried for about 90 s. (see PR [#6407](https://github.com/tetherto/qvac/pull/6407))
+- `close()` removes the temporary storage directory the client created when no `storage` or `REGISTRY_STORAGE` was given. (see PR [#5519](https://github.com/tetherto/qvac/pull/5519))
+- A failed or cancelled file download waits for its file to close before rejecting, so a caller can release a file lock as soon as it settles. (see PR [#5689](https://github.com/tetherto/qvac/pull/5689))
+
 ## [0.8.0]
 
 Release Date: 2026-11-05
