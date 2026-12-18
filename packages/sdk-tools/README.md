@@ -508,6 +508,7 @@ See [Decisions API](docs/serve/openai.md#post-v1decisions) for setup and request
 | `--api-key <key>`                | Require Bearer authentication. Recommended for every non-loopback bind.                                                                                               |
 | `--api-key-file <path>`          | Read the Bearer token from a file. Keeps it out of argv, which `/proc` exposes locally.                                                                               |
 | `--allow-unauthenticated`        | Start a non-loopback bind without a key anyway. Warns instead of refusing.                                                                                            |
+| `--hf-token-file <path>`         | Read the Hugging Face access token for gated and private repositories from a file. Without it, serve reads the `HF_TOKEN` environment variable.                       |
 | `--cors`                         | Validate that `--cors-origin` or `serve.cors.origins` supplies an explicit trusted origin.                                                                            |
 | `--cors-origin <origin>`         | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed).                                                                            |
 | `--allowed-host <host>`          | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` covers subdomains (repeatable).                                      |

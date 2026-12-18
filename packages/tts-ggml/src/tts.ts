@@ -12,7 +12,8 @@ export interface TTSJobData {
   type: string;
   input: string;
   // Parler per-call voice-description/template fields (siblings of `input`),
-  // read by JSAdapter::readParlerDescriptionFields. Ignored by other engines.
+  // read by JSAdapter::readParlerDescriptionFields. Ignored by the engines
+  // not named here.
   description?: string;
   voiceDescription?: string;
   voice?: string;
@@ -23,11 +24,13 @@ export interface TTSJobData {
   noise?: string;
   reverb?: string;
   quality?: string;
+  // Qwen3-TTS reads `voice`, `instruct`, `referenceAudio` and `referenceText`
+  // through JSAdapter::readQwen3TtsVoice.
   // CosyVoice3 per-call instruction (sibling of `input`), read by
   // JSAdapter::readVoiceControls with emotion / pace.
   instruct?: string;
   // Audio8 per-call voice cloning (siblings of `input`), read by
-  // JSAdapter::readAudio8Voice. Ignored by other engines.
+  // JSAdapter::readAudio8Voice. Ignored by the engines not named here.
   referenceAudio?: string;
   referenceText?: string;
   // MOSS-SoundEffect per-call generation controls (siblings of `input`), read

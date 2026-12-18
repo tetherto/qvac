@@ -98,6 +98,8 @@ export {
   type SessionRequestUsage,
   type SessionModelUsage,
   type GetSessionUsageResponse,
+  type SetHuggingFaceTokenRequest,
+  type SetHuggingFaceTokenResponse,
   type LoadedInstance,
   type CacheFileInfo,
   toolSchema,
@@ -265,11 +267,15 @@ export {
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
   SessionLimitExceededError,
+  SessionInvalidatedError,
+  type SessionEndReason,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError,
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
@@ -284,6 +290,16 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
+export {
+  createSessionHandleRecord,
+  endSessionHandle,
+  isSessionHandleEnded,
+  closeSessionHandle,
+  type SessionHandleRecord,
+  type CloseSessionHandleOptions
+} from '@/utils/session-handle'
 
 // The caller's side of the runtime endpoint, for hosts that open the socket
 // themselves.

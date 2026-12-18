@@ -52,6 +52,9 @@ export interface LoadManagerOptions {
   timeoutMs: number | null
   /** Load LLMs with `cacheShareAcrossKeys: true` unless their config sets it. */
   shareKvCacheAcrossKeys?: boolean
+  /** Runs before each SDK load, outside the load function, so the promise the
+   * load function returns still carries its `requestId`. */
+  beforeLoad?: () => Promise<void>
 }
 
 const LLM_SDK_TYPES = new Set(['llm', 'llamacpp-completion'])
@@ -181,6 +184,26 @@ export function createLoadManager(
         entry.config,
         options.shareKvCacheAcrossKeys === true
       )
+      // The timeout covers the setup before the load too: a stalled worker
+      // must not hold the load slot past it.
+      let timedOut: Promise<never> | undefined
+      if (options.timeoutMs !== null) {
+        const timeoutMs = options.timeoutMs
+        timedOut = new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            rec.timedOut = true
+            cancelSdk(alias, rec)
+            reject(new ModelLoadTimeoutError(alias, timeoutMs))
+          }, timeoutMs)
+        })
+        timedOut.catch(() => {})
+      }
+      const withinTimeout = <T>(work: Promise<T>): Promise<T> =>
+        timedOut === undefined ? work : Promise.race([work, timedOut])
+
+      if (options.beforeLoad) await withinTimeout(options.beforeLoad())
+      // The request ended while the setup ran: starting the load now would hold the slot for nobody.
+      if (rec.cancelRequested) throw new Error(`Load of "${alias}" cancelled before start`)
       const loaded = getLoadFn()({
         modelSrc: entry.modelSrc,
         modelType: entry.sdkType,
@@ -202,20 +225,7 @@ export function createLoadManager(
         () => {}
       )
 
-      let sdkModelId: string
-      if (options.timeoutMs !== null) {
-        const timeoutMs = options.timeoutMs
-        sdkModelId = await new Promise<string>((resolve, reject) => {
-          timer = setTimeout(() => {
-            rec.timedOut = true
-            cancelSdk(alias, rec)
-            reject(new ModelLoadTimeoutError(alias, timeoutMs))
-          }, timeoutMs)
-          loaded.then(resolve, reject)
-        })
-      } else {
-        sdkModelId = await loaded
-      }
+      const sdkModelId = await withinTimeout(loaded)
 
       if (rec.cancelRequested || rec.timedOut) {
         throw new Error(`Load of "${alias}" was cancelled`)

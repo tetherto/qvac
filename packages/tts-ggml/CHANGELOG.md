@@ -5,11 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.0] - 2026-12-17
+
+### Added
+
+- The `qwen3-tts` engine (`TTSGgml.ENGINE_QWEN3_TTS`) runs the Qwen3-TTS
+  Base, CustomVoice and VoiceDesign checkpoints from a talker GGUF and its
+  projector GGUF (`files.qwen3TtsModel`, `files.qwen3TtsCodec`, or a
+  `modelDir`). It clones from `referenceAudio` (with an optional
+  `referenceText`), speaks a CustomVoice preset `voice`, or follows an
+  `instruct` description, at construction, on `reload()` and per call; streams
+  native 24 kHz PCM through `runStream()`, `runStreaming()` and
+  `streamOutput: true`; reads `interleaveText`, `maxReferenceSeconds`,
+  `repeatPenalty` and the shared sampling options; and runs its code predictor
+  on Core ML from `files.qwen3TtsCoreml`, with `coremlStrict`, on an
+  `@qvac/fabric` built with `MTMD_QWEN3TTS_COREML=ON` (the published 0.40.0
+  is not, so there the predictor runs on ggml). See
+  [Qwen3-TTS](docs/qwen3-tts.md).
+- The addon now links `@qvac/fabric`'s libllama and libmtmd for Qwen3-TTS and
+  needs one whose libmtmd has the Qwen3-TTS generation API (qvac-fabric
+  12429.4.0 or later); configuring against an older one fails with a message
+  naming the missing API.
 
 ### Changed
 
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)) and the Qwen3-TTS
+  generation API in libmtmd. Native code built against its headers needs the
+  0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
 - The speech engines are built from `qvac-fabric` `ae1496bb` (was `cbba0e2e`).
+- `referenceText`, `instruct`, per-call `voice`, `repeatPenalty`,
+  `coremlStrict` and the sampling options are shared with `qwen3-tts`, so their
+  errors on other engines name both owners (for example
+  `referenceText is an audio8/qwen3-tts-only option`).
 
 ## [0.21.0] - 2026-12-11
 

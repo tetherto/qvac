@@ -210,9 +210,18 @@ async function digest(file: string) {
 }
 
 /**
- * Libraries that two installed packages ship under one name for a host with
- * different contents. An app holds one file of each name, so one of the two
- * packages would load the other's copy.
+ * Whether a linker copies the addons of every worker on `host` into one app
+ * folder, where each library name holds one file. Desktop workers load their
+ * addons from the package folders of their own bundles.
+ */
+export function linksWorkersTogether(host: string) {
+  return host.startsWith('android-') || host.startsWith('ios-')
+}
+
+/**
+ * Libraries that two installed packages ship under one name with different
+ * contents, for hosts where every worker is linked into one app. The app holds
+ * one file of each name, so one of the two packages would load the other's copy.
  */
 export async function findNativeConflicts(
   packages: LinkedPackage[],
@@ -220,6 +229,7 @@ export async function findNativeConflicts(
 ): Promise<NativeConflict[]> {
   const conflicts: NativeConflict[] = []
   for (const host of hosts) {
+    if (!linksWorkersTogether(host)) continue
     const owners = new Map<string, Array<{ pkg: LinkedPackage; file: string }>>()
     for (const pkg of packages) {
       if (!pkg.hosts.includes(host)) continue
