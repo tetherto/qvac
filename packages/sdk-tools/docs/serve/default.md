@@ -686,7 +686,7 @@ Filter with query params (all optional, combined with AND); with none, every ent
 Entries are registry models, not `serve.models` aliases. To call one, add an alias whose `src`
 is `registry://<registrySource>/<registryPath>`.
 
-The first request after start-up connects to the registry over P2P and can take several seconds.
+The first request after start-up, or after 30 seconds without a registry request, connects to the registry over P2P and can take several seconds.
 The server keeps its own registry store, so it never waits on another QVAC process. Disconnecting
 cancels the request.
 
