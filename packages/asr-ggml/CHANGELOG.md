@@ -25,7 +25,7 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   for example, the engine runs one thread, and `assessFit()` returns `unknown`,
   because WebGPU reports no device memory.
 - The browser build runs Whisper with voice activity detection (VAD) on whole
-  recordings. The VAD model is read from the origin private file system next to
+  recordings. The VAD model is read from the origin private file system, like
   the Whisper model.
 
 ### Fixed

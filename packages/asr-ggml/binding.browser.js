@@ -590,7 +590,8 @@ function assessFit(request) {
     parseModelPath(request.modelPath)
     // A null, undefined or empty VAD path means no VAD model, as in the native
     // assessFit.
-    if (request.vadModelPath != null && request.vadModelPath !== '') {
+    const vadModelPath = request.vadModelPath
+    if (vadModelPath !== undefined && vadModelPath !== null && vadModelPath !== '') {
       parseModelPath(request.vadModelPath)
     }
     return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }

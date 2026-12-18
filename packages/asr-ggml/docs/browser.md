@@ -112,9 +112,10 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ. A `reload()` that adds,
-  removes or changes the VAD model reloads the Whisper model, so the next run
-  uses the new VAD model; native does the same.
+  tens of milliseconds and punctuation can differ. A `reload()` that
+  changes `whisperConfig.vad_model_path` reloads the Whisper model, so the next
+  run uses the new VAD model; native does the same. A VAD model set through
+  `files.vadModel` or `config.vadModelPath` takes precedence over it.
 - `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
   fails with `Job cancelled` before `cancel()` resolves, as natively. A job
   still waiting for another model's call in the same worker ends at once.
