@@ -13,6 +13,7 @@ Release Date: 2026-12-18
 
 - The client now connects to at most 8 peers and runs 3 DHT queries at once, down from Hyperswarm's 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no blob data at the cap lifts it until the download ends. (see PR [#6408](https://github.com/tetherto/qvac/pull/6408))
 - Bump `hyperswarm` from `^4.14.0` to `^4.17.2` and add `hyperdht` `^6.36.0`.
+- `engines.node` is now `^22.21.0 || >=24.9.0`. (see PR [#6417](https://github.com/tetherto/qvac/pull/6417))
 
 ### 🐛 Fixed
 
