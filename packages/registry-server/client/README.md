@@ -318,6 +318,10 @@ node examples/profile-download.js "model/path"
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
   - `name`: Logger name for identification
+- `swarm`: Hyperswarm limits. The defaults keep the number of UDP NAT mappings low enough for phone hotspots and carrier NATs; raise them for faster downloads on unrestricted networks.
+  - `maxPeers`: Most peers to stay connected to (default `8`). A download that receives none of the model at this cap (an `outputFile` download that times out, or a stream with nothing after half its `timeout`) lifts it to the number of registry peers found (at most `64`) until that download ends, in case none of the connected peers holds the model. Connections made meanwhile stay open until they close.
+  - `maxParallel`: Most peer connections attempted at once (default `3`)
+  - `dhtConcurrency`: Most DHT queries in flight during a lookup (default `3`)
 
 ### Storage Configuration
 
@@ -341,11 +345,13 @@ The client uses custom error codes in the range 19001-20000. All errors extend `
 
 ### Error Codes
 
-| Code  | Name              | Description                      | When Thrown                                            |
-| ----- | ----------------- | -------------------------------- | ------------------------------------------------------ |
-| 19001 | FAILED_TO_CONNECT | Connection to registry failed    | Missing core key, network issues during initialization |
-| 19002 | FAILED_TO_CLOSE   | Failed to close registry cleanly | Resource cleanup errors during shutdown                |
-| 19003 | MODEL_NOT_FOUND   | Model not found or invalid       | Model doesn't exist or missing blob binding            |
+| Code  | Name                  | Description                      | When Thrown                                                                              |
+| ----- | --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization                                   |
+| 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                  |
+| 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                              |
+| 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, or a field isn't a positive integer                             |
+| 19005 | STORAGE_FULL          | Not enough disk space            | The disk filled up during a download; not retried, and a partial `outputFile` is removed |
 
 ### Error Handling Example
 
