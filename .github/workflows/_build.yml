@@ -118,17 +118,17 @@ jobs:
       - if: runner.environment == 'github-hosted' && fromJSON(inputs.rows)[matrix.leg.i].platform == 'android'
         uses: tetherto/qvac-actions/runner-apt-install@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          packages: ${{ fromJSON(inputs.rows)[matrix.leg.i].meta.toolchain.android.aptPackages }}
+          packages: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.android.aptPackages }}
       - if: runner.environment == 'github-hosted' && fromJSON(inputs.rows)[matrix.leg.i].platform == 'android'
         uses: tetherto/qvac-actions/setup-android-ndk@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          ndk-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].meta.toolchain.android.ndk }}
-          api-level: ${{ fromJSON(inputs.rows)[matrix.leg.i].meta.toolchain.android.apiLevel }}
+          ndk-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.android.ndk }}
+          api-level: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.android.apiLevel }}
       - if: runner.environment == 'github-hosted'
         uses: tetherto/qvac-actions/setup-clang@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          version: ${{ fromJSON(inputs.rows)[matrix.leg.i].meta.toolchain.llvm.linux }}
-          windows-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].meta.toolchain.llvm.windows }}
+          version: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.llvm.linux }}
+          windows-version: ${{ fromJSON(inputs.rows)[matrix.leg.i].toolchain.llvm.windows }}
       - uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}

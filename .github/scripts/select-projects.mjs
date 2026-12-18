@@ -80,6 +80,8 @@ const METADATA = {
   sources: ['test:unit']
 }
 export const CHECK_SETUP = ['python', 'java', 'android-ndk', 'bare']
+// The most a job's outputs may hold; GitHub fails the job past it.
+const OUTPUT_LIMIT = 1024 * 1024
 const CHECK_TARGETS = METADATA.setup
 const SOURCES = ['npm', 'workspace', 'self', 'published']
 // Secrets a target may ask for by name; each is named once in _desktop.yml, _mobile.yml or _cpp-tests.yml, never indexed.
@@ -252,7 +254,9 @@ export function checkMetadata(project, target) {
 
 // One row per configuration; a target without any is one job per package, on whatever runner the group picks.
 export function rows(project, target, labels) {
-  const meta = checkMetadata(project, target)
+  // A build target's toolchain is the row's toolchain below; a second copy in meta would double the largest field of
+  // every build row, and a full selection's rows must fit GitHub's 1 MiB of job outputs.
+  const { toolchain, ...meta } = checkMetadata(project, target)
   const base = {
     project: project.name,
     dir: project.root,
@@ -488,15 +492,18 @@ export function providerRows(graph, consumers, { labels, common }) {
   return out
 }
 
-// "desktop=test:integration+test:backend" adds one matrix holding both targets' rows, for targets that share a job.
+// "desktop=test:integration+test:backend" replaces both targets' matrices with one holding their rows, for targets that
+// share a job. The caller reads only the combined matrix, and keeping the sources would repeat every row in the outputs.
 export function combine(matrices, spec = '') {
-  const out = {}
+  const out = { ...matrices }
   for (const part of spec
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)) {
     const [name, targets] = part.split('=')
-    out[name] = targets.split('+').flatMap((t) => matrices[t] ?? [])
+    const sources = targets.split('+')
+    out[name] = sources.flatMap((t) => matrices[t] ?? [])
+    for (const t of sources) if (t !== name) delete out[t]
   }
   return out
 }
@@ -700,15 +707,20 @@ function main(env) {
     configs: (env.CONFIGS || '').split(/[\s,]+/).filter(Boolean),
     releasedProviders: env.RELEASED_PROVIDERS === 'true'
   })
-  Object.assign(result.matrices, combine(result.matrices, env.COMBINE))
+  result.matrices = combine(result.matrices, env.COMBINE)
   for (const [t, r] of Object.entries(result.matrices))
     console.log(
       `${t}: ${r.map((x) => `${x.project}${x.config ? `@${x.config}` : ''}`).join(' ') || 'none'}`
     )
-  appendFileSync(
-    env.GITHUB_OUTPUT,
-    `matrices=${JSON.stringify(result.matrices)}\nprojects=${JSON.stringify(result.projects)}\nrunners=${JSON.stringify(labels)}\nany=${result.projects.length > 0}\nbase=${compared.base}\nhead=${compared.head}\n`
-  )
+  const outputs = `matrices=${JSON.stringify(result.matrices)}\nprojects=${JSON.stringify(result.projects)}\nrunners=${JSON.stringify(labels)}\nany=${result.projects.length > 0}\nbase=${compared.base}\nhead=${compared.head}\n`
+  // GitHub fails the job past 1 MiB of outputs without naming one, so the sizes go in the log.
+  const sizes = Object.entries(result.matrices)
+    .map(([t, r]) => [t, Buffer.byteLength(JSON.stringify(r))])
+    .sort((a, b) => b[1] - a[1])
+  const total = Buffer.byteLength(outputs)
+  console.log(`Outputs: ${total} bytes; largest matrices: ${sizes.slice(0, 5).map(([t, b]) => `${t} ${b}`).join(', ')}`)
+  if (total > OUTPUT_LIMIT) console.log(`::error::the selection's outputs are ${total} bytes, over GitHub's ${OUTPUT_LIMIT}`)
+  appendFileSync(env.GITHUB_OUTPUT, outputs)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.env)
