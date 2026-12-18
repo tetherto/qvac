@@ -88,7 +88,7 @@ async function setup(t, { fullAfterBlocks = null, storageError = enospc } = {}) 
   client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
   client._getBlobsCore = () => Promise.resolve({ core: readerCore, blobs: readerBlobs })
 
-  return { root, binding, client, retries, verificationErrors }
+  return { root, binding, client, retries, verificationErrors, readerStore }
 }
 
 test('a full disk fails the download with STORAGE_FULL instead of retrying a timeout', async (t) => {
@@ -345,4 +345,107 @@ test('a full disk while opening the blobs core also rejects with STORAGE_FULL', 
     (err) => err
   )
   t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
+})
+
+// The first write is the upgrade that core.update() stores; hypercore swallows its
+// failure, so without a watch on the update the download never settles.
+test('a full disk during the first sync of the blobs core rejects with STORAGE_FULL', async (t) => {
+  const { root, binding, client, verificationErrors } = await setup(t, { fullAfterBlocks: 0 })
+
+  const started = Date.now()
+  const error = await client
+    .downloadBlob(binding, {
+      outputFile: path.join(root, 'model.bin'),
+      timeout: TIMEOUT_MS,
+      maxRetries: 3
+    })
+    .then(
+      () => null,
+      (err) => err
+    )
+
+  t.ok(verificationErrors.length > 0, 'the failed upgrade write was reported')
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
+  t.ok(Date.now() - started < TIMEOUT_MS, 'without waiting out a timeout')
+  t.absent(await exists(path.join(root, 'model.bin')), 'no output file is created')
+})
+
+test('a cancel during the first sync of the blobs core rejects as cancelled', async (t) => {
+  const client = Object.create(QVACRegistryClient.prototype)
+  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
+  client.ready = () => Promise.resolve()
+  client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
+  const listeners = new Set()
+  const core = {
+    key: Buffer.alloc(32, 1),
+    discoveryKey: Buffer.alloc(32, 2),
+    findingPeers: () => () => {},
+    update: () => new Promise(() => {}),
+    on: (event, fn) => listeners.add(fn),
+    off: (event, fn) => listeners.delete(fn),
+    clears: 0,
+    clear() {
+      this.clears++
+      return Promise.resolve(null)
+    },
+    compact: () => Promise.resolve(),
+    close: () => Promise.resolve()
+  }
+  client._getBlobsCore = () => Promise.resolve({ core, blobs: { close: () => Promise.resolve() } })
+
+  // Bare has no global AbortController.
+  const abortListeners = new Set()
+  const signal = {
+    aborted: false,
+    addEventListener: (event, fn) => abortListeners.add(fn),
+    removeEventListener: (event, fn) => abortListeners.delete(fn)
+  }
+  const binding = { coreKey: core.key, blockOffset: 0, blockLength: 4, byteLength: 4096 }
+  const pending = client.downloadBlob(binding, {
+    outputFile: path.join(await tmp(t), 'model.bin'),
+    signal
+  })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  signal.aborted = true
+  for (const fn of [...abortListeners]) fn()
+
+  const error = await pending.then(
+    () => null,
+    (err) => err
+  )
+  t.is(error?.message, 'Download cancelled', 'settles as a cancel instead of waiting on the sync')
+  t.is(core.clears, 1, 'clears the blob blocks as any cancel does')
+  t.is(listeners.size, 0, 'stops watching the core')
+  t.is(abortListeners.size, 0, 'removes its abort listener')
+})
+
+test('an already-cancelled download leaves an existing output file alone', async (t) => {
+  const { root, binding, client } = await setup(t)
+  const outputFile = path.join(root, 'model.bin')
+  await fs.promises.writeFile(outputFile, Buffer.alloc(1024, 7))
+
+  const error = await client.downloadBlob(binding, { outputFile, signal: { aborted: true } }).then(
+    () => null,
+    (err) => err
+  )
+
+  t.is(error?.message, 'Download cancelled')
+  t.is((await fs.promises.stat(outputFile)).size, 1024, 'the file is not truncated')
+})
+
+test('a full disk during the first registry sync fails ready() with STORAGE_FULL', async (t) => {
+  const { binding, readerStore } = await setup(t, { fullAfterBlocks: 0 })
+  const client = Object.create(QVACRegistryClient.prototype)
+  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
+  client.corestore = readerStore
+  client.registryCoreKey = binding.coreKey.toString('hex')
+  client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
+
+  const started = Date.now()
+  const error = await client._connectMetadataCore().then(
+    () => null,
+    (err) => err
+  )
+  t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL instead of hanging')
+  t.ok(Date.now() - started < TIMEOUT_MS)
 })

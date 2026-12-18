@@ -13,18 +13,33 @@ function resolveSwarmOpts(swarm) {
   const resolved = { ...DEFAULT_SWARM_OPTS }
   if (swarm === undefined || swarm === null) return resolved
   if (typeof swarm !== 'object' || Array.isArray(swarm)) {
-    throw invalidSwarmOptions(`swarm must be an object, got ${String(swarm)}`)
+    throw invalidSwarmOptions(`swarm must be an object, got ${describe(swarm)}`)
+  }
+  // A typo or a Hyperswarm option name would otherwise fall back to the default unnoticed.
+  for (const name of Object.keys(swarm)) {
+    if (swarm[name] !== undefined && !Object.hasOwn(DEFAULT_SWARM_OPTS, name)) {
+      throw invalidSwarmOptions(`unknown swarm option ${name}`)
+    }
   }
 
   for (const name of Object.keys(DEFAULT_SWARM_OPTS)) {
     const value = swarm[name]
     if (value === undefined) continue
     if (!Number.isInteger(value) || value < 1) {
-      throw invalidSwarmOptions(`swarm.${name} must be a positive integer, got ${String(value)}`)
+      throw invalidSwarmOptions(`swarm.${name} must be a positive integer, got ${describe(value)}`)
     }
     resolved[name] = value
   }
   return resolved
+}
+
+// String() throws for objects with no usable toString.
+function describe(value) {
+  try {
+    return String(value)
+  } catch {
+    return typeof value
+  }
 }
 
 function invalidSwarmOptions(adds) {
@@ -87,7 +102,6 @@ function isHoldingPeersBack(swarm) {
 // Only queued peers wait on the cap; banned peers and those backing off a
 // failed connect would not connect if it were lifted.
 function hasQueuedPeer(swarm) {
-  // suspend() empties the queue but leaves its peers flagged as queued.
   if (swarm._queue && swarm._queue.length === 0) return false
   for (const peer of swarm.peers.values()) {
     if (peer && peer.queued) return true
@@ -95,10 +109,32 @@ function hasQueuedPeer(swarm) {
   return false
 }
 
+// Hyperswarm's suspend() empties its queue but leaves those peers flagged as queued,
+// and a flagged peer is never queued again: the peers the cap held back would stay unreachable.
+function forgetSuspendedQueue(swarm) {
+  if (!swarm || !swarm.peers) return
+  const inQueue = queuedPeers(swarm._queue)
+  // Without a way to tell which peers the queue holds, leave every flag alone.
+  if (!inQueue) return
+  for (const peer of swarm.peers.values()) {
+    if (peer && peer.queued && !inQueue.has(peer)) peer.queued = false
+  }
+}
+
+function queuedPeers(queue) {
+  if (!queue || queue.length === 0) return new Set()
+  // The buckets, not the iterator: it follows each peer's current priority,
+  // which a rediscovery can change after the peer was queued.
+  if (Array.isArray(queue.priorities)) return new Set(queue.priorities.flat())
+  if (typeof queue[Symbol.iterator] === 'function') return new Set(queue)
+  return null
+}
+
 module.exports = {
   DEFAULT_SWARM_OPTS,
   LIFTED_MAX_PEERS,
   resolveSwarmOpts,
   createSwarm,
-  liftPeerCap
+  liftPeerCap,
+  forgetSuspendedQueue
 }

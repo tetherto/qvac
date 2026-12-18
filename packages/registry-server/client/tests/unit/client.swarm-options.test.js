@@ -70,7 +70,10 @@ test('invalid swarm limits are rejected with INVALID_SWARM_OPTIONS', async (t) =
     { dhtConcurrency: 1.5 },
     { maxPeers: '8' },
     5,
-    [4]
+    [4],
+    { maxpeers: 16 },
+    { concurrency: 4 },
+    { maxPeers: Object.create(null) }
   ]) {
     let code = null
     try {
@@ -203,4 +206,11 @@ test('the Hyperswarm in use still has the internals the cap lift reads', async (
   t.is(typeof swarm._queue.length, 'number', '_queue.length')
   t.is(typeof swarm._attemptClientConnections, 'function', '_attemptClientConnections')
   t.is(typeof swarm._upsertPeer(Buffer.alloc(32, 1), null).queued, 'boolean', 'peer.queued')
+})
+
+test('an unknown swarm key left undefined is ignored', async (t) => {
+  const client = makeClient(await tmp(t), { swarm: { maxPeers: 16, firewall: undefined } })
+  t.teardown(() => client.close())
+  await client.ready()
+  t.is(client.hyperswarm.maxPeers, 16)
 })
