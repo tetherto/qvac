@@ -25,6 +25,17 @@ function(qvac_addon_vision_engine)
   if(TARGET qvac-fabric::ggml)
     target_link_libraries(ggml INTERFACE qvac-fabric::ggml)
   endif()
+  # WorldGround3D uses the llama and mtmd APIs exported by the same runtime.
+  get_target_property(fabric_includes qvac-fabric::headers INTERFACE_INCLUDE_DIRECTORIES)
+  find_path(fabric_common_include fit.h PATHS ${fabric_includes} PATH_SUFFIXES common
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
+  find_path(fabric_mtmd_include mtmd.h PATHS ${fabric_includes} PATH_SUFFIXES mtmd
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
+  add_library(llama-common INTERFACE)
+  target_include_directories(llama-common SYSTEM INTERFACE "${fabric_common_include}")
+  add_library(mtmd INTERFACE)
+  target_include_directories(mtmd SYSTEM INTERFACE "${fabric_mtmd_include}")
+  set(VISION_WORLDGROUND3D ON)
   set(VISION_STB_INCLUDE_DIR "${STB_INCLUDE_DIRS}")
   # Keep the engine and its consumers on the same visibility settings.
   # Apple libc++ uses type identity for std::any across these objects.
