@@ -247,6 +247,7 @@ The contract JSON and generated client sources are build outputs. The Python, Ko
 | Worker deadline expires | The caller receives `DeadlineExceededError`. The engine aborts the request and holds any occupied slot until teardown finishes |
 | Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
 | Runtime ends under a connected caller | Calls in flight reject with `EndpointConnectionLostError`; later calls fail in the caller with `SessionInvalidatedError` (`disconnected`) |
+| Owner replaces a lost runtime | The replacement has a new `runtimeId`, no sessions and no models. A caller connects again with a descriptor the new owner mints; a descriptor of the lost runtime opens nothing |
 | Token unknown, expired or used | `connectSession` rejects with `SessionTokenRejectedError` |
 | Runtime unreachable when connecting | `connectSession` rejects with `EndpointConnectFailedError` within its time limit, 5 seconds by default; only a timed-out connect, or one refused at the connection limit, is `recoverable` |
 | Plugin absent from the worker | Dispatch reports a missing plugin or handler |
