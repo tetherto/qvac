@@ -73,7 +73,7 @@ export const modelFitEmbeddings = assessCase('embeddings', 'embeddings', true)
 export const modelFitParakeet = assessCase('parakeet', 'parakeet-tdt', true)
 export const modelFitAudiogen = assessCase('audiogen', 'audiogen-turbo', true, ['darwin'])
 export const modelFitDiffusion = assessCase('diffusion', 'diffusion', true)
-/** FLUX.2 with Core ML sidecars, sized from their registry file lists on Apple. */
+/** FLUX.2 with Core ML sidecars, sized from their registry listings on Apple. */
 export const modelFitDiffusionFlux2Coreml = assessCase(
   'diffusion-flux2-coreml',
   'diffusion-flux2-coreml',

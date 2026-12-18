@@ -25,6 +25,8 @@ import {
   writeCachedCoremlBundleSet,
   type CoremlBundle
 } from '@/handlers/load-model/coreml-bundle'
+import { calculateFileChecksum } from '@/utils/checksum'
+import type { FitBlobBinding } from '@/model-fit/description/fetch'
 import { useTestCacheDir } from './fixtures/test-cache'
 
 function scratchFile(name: string): string {
@@ -84,9 +86,32 @@ function cacheLegacyFlatSet(t: { teardown(fn: () => void): void }, entry: Regist
 
 const OFF_CATALOG_ROOT = 'qvac_models_compiled/coreml/test-only/2026-12-17/'
 
+/** What the fake registry serves for a blob: its length in 0x01 bytes. */
+function servedBytes(length: number): Buffer {
+  return Buffer.alloc(length, 1)
+}
+
+/** A registry that serves `servedBytes` for every blob. */
+const fakeRegistry = {
+  downloadBlob: async (binding: { byteLength: number }, outputFile: string) => {
+    fs.writeFileSync(outputFile, servedBytes(binding.byteLength))
+  }
+}
+
+async function digestOf(bytes: Buffer): Promise<string> {
+  const file = scratchFile('digest.bin')
+  try {
+    fs.writeFileSync(file, bytes)
+    return await calculateFileChecksum(file)
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true })
+  }
+}
+
 /**
  * A Core ML bundle the catalog does not list, with the listing the loader
- * saves when it downloads one. The files themselves are left to the test.
+ * saves when it downloads one. The files themselves are left to the test; the
+ * listing's root `coremldata.bin` digest is that of `servedBytes`.
  */
 async function offCatalogBundle(
   t: { teardown(fn: () => void): void },
@@ -95,6 +120,7 @@ async function offCatalogBundle(
   const cacheDir = useTestCacheDir()
   const bundle = getCoremlBundle('s3', `${OFF_CATALOG_ROOT}${name}`)!
   const keys = ['analytics/coremldata.bin', 'coremldata.bin', 'model.mil', 'weights/weight.bin']
+  const specDigest = await digestOf(servedBytes(32))
   const set: CoremlCompanionSet = {
     setKey: getCoremlBundleSetKey(bundle),
     primaryKey: 'coremldata.bin',
@@ -104,7 +130,7 @@ async function offCatalogBundle(
       registrySource: 's3',
       targetName: `${bundle.bundleName}/${key}`,
       expectedSize: 16 * (index + 1),
-      sha256Checksum: 'a'.repeat(64),
+      sha256Checksum: key === 'coremldata.bin' ? specDigest : 'a'.repeat(64),
       blobCoreKey: 'test-core',
       blobBlockOffset: index,
       blobBlockLength: 1,
@@ -538,6 +564,14 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
     staged.set(target, size)
     fs.writeFileSync(target, '')
   }
+  // The catalog's model specs cannot be served here with their real digests,
+  // so the fetch is recorded: the verified download is covered below.
+  const fetched = new Map<string, FitBlobBinding>()
+  const fetchCoremlModelSpec = async (binding: FitBlobBinding, target: string) => {
+    fetched.set(target, binding)
+    fs.writeFileSync(target, '')
+    return undefined
+  }
   const directories = new Set<string>()
   const weights = (models as readonly RegistryItem[]).filter(
     (m) => m.addon === 'diffusion' && m.registryPath.endsWith('.mlmodelc/weights/weight.bin')
@@ -549,13 +583,14 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
     if (directories.has(dir)) continue
     directories.add(dir)
     staged.clear()
+    fetched.clear()
     const resolved = await resolveLoadFromStubs(
       {
         modelSrc: model,
         modelType: ModelType.sdcppGeneration,
         modelConfig: { companionSrc: `registry://${weight.registrySource}/${dir}` }
       },
-      { cacheDir, stageFile }
+      { cacheDir, stageFile, fetchCoremlModelSpec }
     )
     t.is(resolved.status, 'resolved', dir)
     if (resolved.status !== 'resolved') continue
@@ -565,10 +600,27 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
     const components = (models as readonly RegistryItem[]).filter(
       (m) => m.registrySource === weight.registrySource && m.registryPath.startsWith(prefix)
     )
-    t.is(staged.size, components.length, `${dir} stages every component`)
+    t.is(staged.size + fetched.size, components.length, `${dir} stages every component`)
     for (const entry of components) {
-      const file = path.join(directory, entry.registryPath.slice(prefix.length))
-      t.is(staged.get(file), entry.expectedSize, `${entry.registryPath} at its catalog size`)
+      const key = entry.registryPath.slice(prefix.length)
+      const file = path.join(directory, key)
+      if (/(^|\.mlmodelc\/)coremldata\.bin$/.test(key)) {
+        // Core ML reads the model's description from it, so it is the real file.
+        t.alike(
+          fetched.get(file),
+          {
+            coreKey: entry.blobCoreKey,
+            blockOffset: entry.blobBlockOffset,
+            blockLength: entry.blobBlockLength,
+            byteOffset: entry.blobByteOffset,
+            byteLength: entry.expectedSize,
+            sha256: entry.sha256Checksum
+          },
+          `${entry.registryPath} fetched from its registry blob`
+        )
+      } else {
+        t.is(staged.get(file), entry.expectedSize, `${entry.registryPath} at its catalog size`)
+      }
     }
     if (dir.endsWith('/')) {
       const manifest = JSON.parse(
@@ -586,7 +638,7 @@ test('resolve load: diffusion can size every catalog Core ML bundle from metadat
   }
 })
 
-test('resolve load: a Core ML placeholder is staged at its size', async (t) => {
+test('resolve load: a Core ML bundle is staged with its fetched model spec and placeholders', async (t) => {
   clearPlugins()
   t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.sdcppGeneration))
@@ -601,7 +653,7 @@ test('resolve load: a Core ML placeholder is staged at its size', async (t) => {
       modelType: ModelType.sdcppGeneration,
       modelConfig: { companionSrc: `registry://s3/${bundle.bundlePath}` }
     },
-    { cacheDir }
+    { cacheDir, ...fakeRegistry }
   )
 
   t.is(resolved.status, 'resolved')
@@ -611,8 +663,96 @@ test('resolve load: a Core ML placeholder is staged at its size', async (t) => {
   for (const file of set.files) {
     t.is(fs.statSync(path.join(directory, file.key)).size, file.expectedSize, file.key)
   }
+  t.alike(
+    fs.readFileSync(path.join(directory, 'coremldata.bin')),
+    servedBytes(32),
+    'the model spec holds the registry bytes'
+  )
+  t.alike(
+    fs.readFileSync(path.join(directory, 'analytics/coremldata.bin')),
+    Buffer.alloc(16),
+    'every other file is a placeholder'
+  )
   await resolved.release()
   t.absent(fs.existsSync(directory))
+})
+
+test('resolve load: a Core ML model spec that fails its digest leaves the load unsized', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const { bundle } = await offCatalogBundle(t, 'corrupt_spec.mlmodelc')
+  const model = scratchFile('model.gguf')
+  const cacheDir = path.dirname(model)
+  t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+
+  const resolved = await resolveLoadFromStubs(
+    {
+      modelSrc: model,
+      modelType: ModelType.sdcppGeneration,
+      modelConfig: { companionSrc: `registry://s3/${bundle.bundlePath}` }
+    },
+    {
+      cacheDir,
+      downloadBlob: async (binding, outputFile) => {
+        fs.writeFileSync(outputFile, Buffer.alloc(binding.byteLength, 2))
+      }
+    }
+  )
+
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'download-failed')
+  t.ok(/hashes to/.test(resolved.message ?? ''), resolved.message)
+  t.alike(
+    fs.readdirSync(cacheDir).filter((name) => name.startsWith('stub-')),
+    [],
+    'nothing staged is left'
+  )
+})
+
+test('resolve load: a Core ML model spec past the budget leaves the load unsized', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(companionPlugin(ModelType.sdcppGeneration))
+  const { bundle } = await offCatalogBundle(t, 'slow_spec.mlmodelc')
+  const model = scratchFile('model.gguf')
+  const cacheDir = path.dirname(model)
+  t.teardown(() => fs.rmSync(cacheDir, { recursive: true, force: true }))
+  let settled: () => void = () => {}
+  const finished = new Promise<void>((resolve) => {
+    settled = resolve
+  })
+
+  const resolved = await resolveLoadFromStubs(
+    {
+      modelSrc: model,
+      modelType: ModelType.sdcppGeneration,
+      modelConfig: { companionSrc: `registry://s3/${bundle.bundlePath}` }
+    },
+    {
+      cacheDir,
+      budgetMs: 50,
+      // Answers only once the budget aborts it, as a stalled download does.
+      fetchCoremlModelSpec: (_binding, _target, signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => {
+            resolve({ status: 'unavailable', reason: 'timed-out' })
+            setTimeout(settled, 50)
+          })
+        })
+    }
+  )
+
+  t.is(resolved.status, 'no-stub')
+  if (resolved.status !== 'no-stub') return
+  t.is(resolved.reason, 'timed-out')
+  await finished
+  t.alike(
+    fs.readdirSync(cacheDir).filter((name) => name.startsWith('stub-')),
+    [],
+    'the late staging removed what it staged'
+  )
 })
 
 test('resolve load: a downloaded off-catalog Core ML bundle is read from the models cache', async (t) => {
@@ -646,7 +786,7 @@ test('resolve load: a downloaded off-catalog Core ML bundle is read from the mod
 
   // One file short of its listing: the saved listing still sizes it.
   sparseFile(path.join(directory, set.files[0]!.key), set.files[0]!.expectedSize + 1)
-  const partial = await resolveLoadFromStubs(load, { cacheDir: stubs })
+  const partial = await resolveLoadFromStubs(load, { cacheDir: stubs, ...fakeRegistry })
   t.is(partial.status, 'resolved')
   if (partial.status !== 'resolved') return
   const staged = partial.artifacts['companionPath']!

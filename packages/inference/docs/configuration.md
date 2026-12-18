@@ -139,8 +139,10 @@ alongside these checks, so it may already be under way when they refuse a load;
 the refused load cancels it. The plugin never sets `prediction`, which
 belongs to the UNet export (`'eps'` for the SD 2.1-base sidecar on SD 2.1). A
 diffusion request with a `lora` is refused on a Core ML denoiser, and the fitter uses
-compiled bundle metadata to account for Core ML before load. A missing or
-incomplete bundle description still yields `unknown`. A FLUX.2
+compiled bundle metadata to account for Core ML before load. Before download,
+it stages each bundle's root `coremldata.bin` from the registry and placeholders
+of its other files. A missing or incomplete bundle description, or a FLUX.2
+Core ML denoiser before macOS 15 and iOS 18, still yields `unknown`. A FLUX.2
 text-to-image export edits with `initImageMode: 'initial'` (SDEdit); reference
 editing needs a reference export. `SD_COREML_COMPUTE_UNITS` (`cpu_ne`, `all`,
 `cpu_gpu`, `cpu`) and `SD_COREML_LOAD_ON_DEMAND` (`1` loads the FLUX.2 denoiser

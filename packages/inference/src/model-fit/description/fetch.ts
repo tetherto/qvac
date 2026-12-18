@@ -48,10 +48,15 @@ export type FitStubUnavailableReason =
   /** The engine's fitter reads the files themselves and no registry description. */
   | 'files-only-engine'
 
+export type FitStubUnavailable = {
+  status: 'unavailable'
+  reason: FitStubUnavailableReason
+  message?: string
+}
+
 export type FitStubOutcome =
   /** `path` is the caller's to remove once the fitter has read it. */
-  | { status: 'ready'; path: string; bytes: number }
-  | { status: 'unavailable'; reason: FitStubUnavailableReason; message?: string }
+  { status: 'ready'; path: string; bytes: number } | FitStubUnavailable
 
 export type FitBlobBinding = QVACBlobBinding
 
@@ -86,6 +91,17 @@ export interface FitStubOptions {
    * APFS.
    */
   stageFile?: (target: string, size: number) => Promise<void>
+  /**
+   * Fetches the root `coremldata.bin` of a Core ML bundle, which Core ML reads
+   * the model's inputs and outputs from, to `target`. Defaults to downloading
+   * its registry blob with `downloadBlob`, kept only when its length and
+   * SHA-256 digest match the binding. Resolves to why it could not, if so.
+   */
+  fetchCoremlModelSpec?: (
+    binding: FitBlobBinding,
+    target: string,
+    signal: AbortSignal
+  ) => Promise<FitStubUnavailable | undefined>
 }
 
 /**
@@ -133,7 +149,7 @@ export async function removeStub(stubPath: string): Promise<void> {
   await fsPromises.rm(path.dirname(stubPath), { recursive: true, force: true }).catch(() => {})
 }
 
-function unavailable(reason: FitStubUnavailableReason, message?: string): FitStubOutcome {
+function unavailable(reason: FitStubUnavailableReason, message?: string): FitStubUnavailable {
   return message === undefined
     ? { status: 'unavailable', reason }
     : { status: 'unavailable', reason, message }
@@ -178,18 +194,24 @@ export async function fetchFitStubSet(
   return withinBudget(set.primary.name, options, (signal) => fetchSetWithin(set, options, signal))
 }
 
-function withinBudget(
+/**
+ * Runs registry work for one fit under the `budgetMs` budget and the caller's
+ * signal. At expiry the caller gets `timed-out` and `work`'s signal aborts:
+ * work that finishes later must remove what it staged, since nobody waits for
+ * it.
+ */
+export function withinBudget<T>(
   name: string,
   options: FitStubOptions,
-  work: (signal: AbortSignal) => Promise<FitStubOutcome>
-): Promise<FitStubOutcome> {
+  work: (signal: AbortSignal) => Promise<T | FitStubUnavailable>
+): Promise<T | FitStubUnavailable> {
   const budgetMs = options.budgetMs ?? FIT_STUB_BUDGET_MS
   const controller = new AbortController()
   const onAbort = () => controller.abort(new Error('fit stub fetch aborted by the caller'))
   options.signal?.addEventListener('abort', onAbort, { once: true })
 
   let timer: ReturnType<typeof setTimeout> | undefined
-  const expiry = new Promise<FitStubOutcome>((resolve) => {
+  const expiry = new Promise<FitStubUnavailable>((resolve) => {
     timer = setTimeout(() => {
       controller.abort(new Error('fit stub budget expired'))
       resolve(
@@ -246,13 +268,17 @@ async function bindingFor(
   return binding
 }
 
-async function stageOne(
+/**
+ * Downloads one registry blob to `dest` and keeps it only when its length and
+ * SHA-256 digest match the binding and the budget has not expired.
+ */
+export async function stageOne(
   ref: FitStubRef,
   binding: FitBlobBinding,
   dest: string,
   options: FitStubOptions,
   signal: AbortSignal
-): Promise<{ status: 'staged'; bytes: number } | FitStubOutcome> {
+): Promise<{ status: 'staged'; bytes: number } | FitStubUnavailable> {
   const downloadBlob = options.downloadBlob ?? defaultDownloadBlob
   let verified = false
   try {

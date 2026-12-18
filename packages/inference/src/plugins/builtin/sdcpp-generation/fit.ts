@@ -15,9 +15,10 @@ import {
 } from '@/plugins/builtin/sdcpp-generation/load-files'
 import { toEsrganAddonConfig } from '@/plugins/builtin/sdcpp-generation/upscaler-config'
 import { splitWorldConfig } from '@/plugins/builtin/sdcpp-generation/world-config'
-import { isMobile } from '@/runtime/state'
+import { getRuntimeContext, isMobile } from '@/runtime/state'
 import type { SdcppConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
+import { getDarwinMajor } from '@/utils/darwin-version'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
 
 /**
@@ -34,14 +35,27 @@ const DEFAULT_VIDEO_FRAMES = 33
 const FIT_MAX_DIMENSION = 65536
 const FIT_MAX_VIDEO_FRAMES = 4096
 
+/**
+ * The Darwin kernel major of macOS 15 and iOS 18. Before them, Core ML reads a
+ * model's inputs only by loading it, and the fitter does not load models.
+ */
+const MODEL_DESCRIPTION_DARWIN_MAJOR = 24
+
 /** A mobile load drops the multi-GPU keys before it runs. */
 function forHost(config: SdConfig): SdConfig {
   if (isMobile()) stripMultiGpuKeys(config)
   return config
 }
 
-/** The diffusion fit request for a load: the files and config each mode loads. */
-export function sdcppFitRequest(load: FitLoad): FitRequestPlan {
+/**
+ * The diffusion fit request for a load: the files and config each mode loads.
+ * `darwinMajor` is the Darwin kernel major on macOS and iOS, `undefined`
+ * elsewhere.
+ */
+export function sdcppFitRequest(
+  load: FitLoad,
+  darwinMajor = getDarwinMajor(getRuntimeContext().platform)
+): FitRequestPlan {
   if (load.isShardedModel) {
     return { unknown: 'the fitter reads one model file, and this model is split' }
   }
@@ -109,6 +123,24 @@ export function sdcppFitRequest(load: FitLoad): FitRequestPlan {
   }
 
   assertUpscalerResolved(config, artifacts)
+  // The engine checks which image sizes a FLUX.2 Core ML denoiser accepts from
+  // its model description, and rejects the load when it cannot read one. A
+  // Core ML denoiser runs FLUX.2 when the load has an LLM text encoder, and
+  // the SD UNet otherwise, which the engine sizes without its description.
+  const coremlDenoiser =
+    artifacts?.['coremlDiffusionModelPath'] ?? artifacts?.['coremlUnetModelPath']
+  if (
+    coremlDenoiser &&
+    artifacts?.['llmModelPath'] &&
+    darwinMajor !== undefined &&
+    darwinMajor < MODEL_DESCRIPTION_DARWIN_MAJOR
+  ) {
+    return {
+      unknown:
+        'before macOS 15 and iOS 18 the fitter cannot read the image sizes a FLUX.2 Core ML ' +
+        'denoiser accepts without loading it'
+    }
+  }
   const request: DiffusionFitRequest = {
     files: imageFilesFor(load.modelPath, artifacts),
     config: forHost(imageConfigFor(config)),

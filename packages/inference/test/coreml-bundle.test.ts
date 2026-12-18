@@ -6,13 +6,16 @@ import path from 'bare-path'
 import type { RegistryItem } from '@/models/registry/models'
 import {
   downloadCoremlBundleFromRegistry,
+  findCachedCoremlBundle,
   findCatalogCoremlBundleSet,
   findRegistryCoremlBundleSet,
   getCoremlBundle,
   getCoremlBundleDir,
   getCoremlBundleSetKey,
+  isCoremlModelSpec,
   readCachedCoremlBundleSet,
-  writeCachedCoremlBundleSet
+  writeCachedCoremlBundleSet,
+  writeCoremlFolderManifest
 } from '@/handlers/load-model/coreml-bundle'
 import { coremlBundleNameOf, coremlDirectoryOf } from '@/utils/cache/layout'
 import { calculateFileChecksum } from '@/utils/checksum'
@@ -368,8 +371,8 @@ test('Core ML bundle: the loader returns the bundle directory inside its set', (
   )
 })
 
-// Before macOS 15 and iOS 18 the diffusion fitter verifies a FLUX.2 folder's
-// last chunk against this list, so the load-time check needs it there too.
+// The diffusion fitter checks a FLUX.2 folder's chunks against this list when
+// it is there, so the load-time check needs it in the loader's folder too.
 test('Core ML bundle: a staged folder carries its file list for the fitter', async (t) => {
   const cacheDir = useTestCacheDir()
   const folder = getCoremlBundle(
@@ -429,5 +432,66 @@ test('Core ML bundle: a staged folder carries its file list for the fitter', asy
   t.alike(
     manifest.files.map((file) => [file.key, file.expectedSize]),
     set!.files.map((file) => [file.key, file.expectedSize])
+  )
+})
+
+test('Core ML bundle: the root coremldata.bin of a bundle or chunk is its model spec', (t) => {
+  const bundle = { kind: 'bundle' as const }
+  const folder = { kind: 'folder' as const }
+  t.ok(isCoremlModelSpec(bundle, 'coremldata.bin'))
+  t.absent(isCoremlModelSpec(bundle, 'analytics/coremldata.bin'))
+  t.absent(isCoremlModelSpec(bundle, 'model.mil'))
+  t.ok(isCoremlModelSpec(folder, 'chunk1.mlmodelc/coremldata.bin'))
+  t.absent(isCoremlModelSpec(folder, 'chunk1.mlmodelc/analytics/coremldata.bin'))
+  t.absent(isCoremlModelSpec(folder, 'chunk1.mlmodelc/weights/weight.bin'))
+  t.absent(isCoremlModelSpec(folder, 'coremldata.bin'))
+})
+
+// A list cut short or written for other files would leave the fitter unable
+// to confirm the folder's last chunk, so such a folder is staged afresh.
+test('Core ML bundle: a cached folder counts only with a whole file list of its files', async (t) => {
+  const cacheDir = useTestCacheDir()
+  const folder = getCoremlBundle(
+    's3',
+    'qvac_models_compiled/coreml/test-only/2026-12-18/list_512/'
+  )!
+  const list: QVACModelEntry[] = []
+  for (let chunk = 1; chunk <= 2; chunk++) {
+    list.push(...entries(`${folder.bundlePath}/chunk${chunk}.mlmodelc`, CHUNK_COMPONENTS))
+  }
+  const set = (await findRegistryCoremlBundleSet(client(list), folder))!
+  t.ok(set)
+  await writeCachedCoremlBundleSet(set, cacheDir)
+  t.teardown(() =>
+    fs.rmSync(path.join(cacheDir, 'sets', set.setKey), { recursive: true, force: true })
+  )
+  const directory = getCoremlBundleDir(folder, cacheDir)
+  for (const file of set.files) {
+    const target = path.join(directory, file.key)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, 'x'.repeat(file.expectedSize))
+  }
+  const listPath = path.join(directory, '.coreml-bundle.json')
+
+  t.is((await findCachedCoremlBundle(folder, cacheDir)).directory, undefined, 'no list')
+
+  const whole = JSON.stringify(set)
+  fs.writeFileSync(listPath, whole.slice(0, Math.floor(whole.length / 2)))
+  t.is((await findCachedCoremlBundle(folder, cacheDir)).directory, undefined, 'a truncated list')
+
+  const other = { ...set, files: set.files.slice(1) }
+  fs.writeFileSync(listPath, JSON.stringify(other))
+  t.is(
+    (await findCachedCoremlBundle(folder, cacheDir)).directory,
+    undefined,
+    'a list of other files'
+  )
+
+  await writeCoremlFolderManifest(directory, set)
+  t.is((await findCachedCoremlBundle(folder, cacheDir)).directory, directory, 'the whole list')
+  t.alike(
+    fs.readdirSync(directory).filter((name) => name.startsWith('.coreml-bundle.json')),
+    ['.coreml-bundle.json'],
+    'the list replaced the broken one through a temporary file that is gone'
   )
 })
