@@ -13,6 +13,8 @@ export const PLUGIN_WHISPER = '@qvac/sdk/whispercpp-transcription/plugin' as con
 export const PLUGIN_BCI = '@qvac/sdk/bci-whispercpp-transcription/plugin' as const
 export const PLUGIN_MOSS_TRANSCRIBE = '@qvac/sdk/moss-transcribe/plugin' as const
 const PLUGIN_PARAKEET = '@qvac/sdk/parakeet-transcription/plugin' as const
+// Not in the generated contract's PluginId: conversation mode is TypeScript-only for now.
+const PLUGIN_CONVERSATION = '@qvac/sdk/ggml-conversation/plugin' as const
 export const PLUGIN_NMT = '@qvac/sdk/nmtcpp-translation/plugin' as const
 export const PLUGIN_TTS = '@qvac/sdk/tts-ggml/plugin' as const
 export const PLUGIN_OCR = '@qvac/sdk/ggml-ocr/plugin' as const
@@ -33,6 +35,7 @@ export const SDK_DEFAULT_PLUGINS = [
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_PARAKEET,
+  PLUGIN_CONVERSATION,
   PLUGIN_MOSS_TRANSCRIBE,
   PLUGIN_NMT,
   PLUGIN_TTS,

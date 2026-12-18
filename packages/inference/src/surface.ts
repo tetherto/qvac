@@ -235,6 +235,7 @@ export {
   modelTypeInputSchema,
   modelTypeSchema
 } from '@/schemas/model-types'
+export { modelSrcTypeLoadsAs } from '@/utils/load-model-validation'
 
 // Model registry constants
 export * from '@/models/registry/index'
@@ -256,6 +257,7 @@ export {
   RequestNotFoundError,
   RequestRejectedByPolicyError,
   DeadlineExceededError,
+  ConversationFailedError,
   RequestValidationFailedError,
   SessionIdConflictError,
   SessionNotOpenError,

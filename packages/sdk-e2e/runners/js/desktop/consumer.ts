@@ -60,6 +60,7 @@ import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-
 import { SessionExecutor } from '../shared/executors/session-executor.js'
 import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
+import { ConversationExecutor } from '../shared/executors/conversation-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
 import { RESOURCE_TABLE } from '../../../catalog/resource-table.js'
@@ -213,7 +214,8 @@ export const executor = createExecutor({
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
     new NodeSharedRuntimeExecutor(resources),
-    new PluginExecutor(resources)
+    new PluginExecutor(resources),
+    new ConversationExecutor(resources)
   ],
   profiling: {
     init: () => profiler.enable({ mode: 'summary', includeServerBreakdown: true }),

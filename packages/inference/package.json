@@ -169,6 +169,10 @@
       "types": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.js"
     },
+    "./ggml-conversation/plugin": {
+      "types": "./dist/plugins/builtin/ggml-conversation/plugin.d.ts",
+      "import": "./dist/plugins/builtin/ggml-conversation/plugin.js"
+    },
     "./browser": {
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js"

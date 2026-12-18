@@ -197,6 +197,10 @@
     "./ggml-instance-segmentation/plugin": {
       "types": "./dist/src/worker/plugins/ggml-instance-segmentation.d.ts",
       "import": "./dist/src/worker/plugins/ggml-instance-segmentation.js"
+    },
+    "./ggml-conversation/plugin": {
+      "types": "./dist/src/worker/plugins/ggml-conversation.d.ts",
+      "import": "./dist/src/worker/plugins/ggml-conversation.js"
     }
   },
   "imports": {

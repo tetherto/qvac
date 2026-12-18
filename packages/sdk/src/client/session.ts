@@ -116,6 +116,8 @@ export interface QvacSession {
   estimateDisparity: Api['estimateDisparity']
   estimateObjectPose: Api['estimateObjectPose']
   segmentImage: Api['segmentImage']
+  startConversation: Api['startConversation']
+  listConversationDevices: Api['listConversationDevices']
   diffusion: Api['diffusion']
   upscale: Api['upscale']
   video: Api['video']
@@ -304,6 +306,9 @@ export function createSessionHandle(
     estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
     estimateObjectPose: (params, options) => api.estimateObjectPose(params, withSession(options)),
     segmentImage: (params, options) => api.segmentImage(params, withSession(options)),
+    startConversation: (params, options) => api.startConversation(params, withSession(options)),
+    listConversationDevices: (params, options) =>
+      api.listConversationDevices(params, withSession(options)),
     diffusion: (params, options) => api.diffusion(params, withSession(options)),
     upscale: (params, options) => api.upscale(params, withSession(options)),
     video: (params, options) => api.video(params, withSession(options)),

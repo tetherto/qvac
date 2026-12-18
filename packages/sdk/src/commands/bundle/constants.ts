@@ -10,6 +10,7 @@ export const BUILTIN_PLUGINS: Record<string, { exportName: string }> = {
   'whispercpp-transcription': { exportName: 'whisperPlugin' },
   'bci-whispercpp-transcription': { exportName: 'bciPlugin' },
   'parakeet-transcription': { exportName: 'parakeetPlugin' },
+  'ggml-conversation': { exportName: 'conversationPlugin' },
   'moss-transcribe': { exportName: 'mossTranscribePlugin' },
   'nmtcpp-translation': { exportName: 'nmtPlugin' },
   'tts-ggml': { exportName: 'ttsPlugin' },

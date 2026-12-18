@@ -598,6 +598,25 @@ export class TextToSpeechStreamFailedError extends QvacErrorBase {
   }
 }
 
+/**
+ * The conversation engine ended a live session with `state: error`.
+ * `details` is the engine's message.
+ */
+export class ConversationFailedError extends QvacErrorBase {
+  readonly details: string | undefined
+
+  constructor(details?: string, cause?: unknown) {
+    super(
+      createErrorOptions(ERROR_CODES.CONVERSATION_FAILED, details ? [details] : undefined, cause)
+    )
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return this.details === undefined ? {} : { details: this.details }
+  }
+}
+
 export class ModelTypeMismatchError extends QvacErrorBase {
   constructor(expectedType: string, providedType: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.MODEL_TYPE_MISMATCH, [expectedType, providedType], cause))

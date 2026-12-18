@@ -1,6 +1,14 @@
 import type { z } from 'zod'
 import {
   CAPABILITY_CONTRACTS,
+  conversationDevicesResponseSchema,
+  conversationEventSchema,
+  conversationModelRequestSchema,
+  conversationRequestSchema,
+  conversationStopRequestSchema,
+  conversationStopResponseSchema,
+  conversationToolResultRequestSchema,
+  conversationToolResultResponseSchema,
   toolCallbackResultSchema,
   vlaHparamsRequestSchema,
   vlaHparamsResponseSchema,
@@ -31,6 +39,26 @@ const PLUGIN_HANDLER_OPERATIONS: Record<
     callShape: 'reply',
     request: vlaSetEmbodimentRequestSchema,
     response: vlaSetEmbodimentResponseSchema
+  },
+  conversation: {
+    callShape: 'stream',
+    request: conversationRequestSchema,
+    response: conversationEventSchema
+  },
+  conversationToolResult: {
+    callShape: 'reply',
+    request: conversationToolResultRequestSchema,
+    response: conversationToolResultResponseSchema
+  },
+  conversationStop: {
+    callShape: 'reply',
+    request: conversationStopRequestSchema,
+    response: conversationStopResponseSchema
+  },
+  conversationDevices: {
+    callShape: 'reply',
+    request: conversationModelRequestSchema,
+    response: conversationDevicesResponseSchema
   }
 }
 

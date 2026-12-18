@@ -1230,6 +1230,11 @@ export {
   HuggingFaceTokenRejectedError
 } from '@qvac/inference/surface'
 
+// The conversation plugin runs in inference and throws this class when the
+// engine ends a live session with `state: error`; `details` is the engine's
+// message.
+export { ConversationFailedError } from '@qvac/inference/surface'
+
 // The runtime endpoint's errors. The handshake of `connectSession` raises the
 // classes of @qvac/inference, so the SDK uses the same classes.
 export {

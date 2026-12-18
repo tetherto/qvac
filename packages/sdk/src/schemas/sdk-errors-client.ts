@@ -16,6 +16,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   MODEL_TYPE_REQUIRED: 50008,
   MODEL_SRC_TYPE_MISMATCH: 50009,
   REQUEST_VALIDATION_FAILED: 50010,
+  CONVERSATION_ALREADY_ITERATED: 50011,
 
   // RPC Communication Errors (50,200-50,399)
   RPC_NO_HANDLER: 50200,
@@ -98,6 +99,10 @@ const clientErrorDefinitions: ErrorCodesMap = {
   [SDK_CLIENT_ERROR_CODES.REQUEST_VALIDATION_FAILED]: {
     name: 'REQUEST_VALIDATION_FAILED',
     message: (errors: string) => `Invalid request:\n${errors}`
+  },
+  [SDK_CLIENT_ERROR_CODES.CONVERSATION_ALREADY_ITERATED]: {
+    name: 'CONVERSATION_ALREADY_ITERATED',
+    message: 'A conversation has one async iterator, and it was already requested'
   },
 
   // RPC Communication Errors (50,200-50,399)

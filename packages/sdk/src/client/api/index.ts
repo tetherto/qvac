@@ -36,6 +36,18 @@ export { classify } from './classify'
 export { estimateDisparity } from './estimate-disparity'
 export { estimateObjectPose } from './estimate-object-pose'
 export { segmentImage } from './segment-image'
+export {
+  startConversation,
+  listConversationDevices,
+  type Conversation,
+  type ConversationEvent,
+  type ConversationModelConfig,
+  type ConversationModelType,
+  type ConversationState,
+  type ConversationToolCall,
+  type ConversationToolDefinition,
+  type StartConversationParams
+} from './conversation'
 export { video, type VideoProgressTick } from './video'
 export { upscale } from './upscale'
 export { worldCreateScene, worldStep } from './world'

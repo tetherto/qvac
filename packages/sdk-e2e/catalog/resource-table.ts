@@ -639,6 +639,21 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: {}
   },
 
+  // Conversation mode, on the JS desktop legs only, with models other entries already fetch. The
+  // Windows engine refuses a language model left on the CPU while Fabric has Vulkan devices, as the
+  // Windows GPU runner does, so the model goes on the GPU there.
+  conversation: {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows'],
+    constant: { $const: 'QWEN3_1_7B_INST_Q4' },
+    type: 'ggml-conversation',
+    config: {
+      asrModelSrc: { $const: 'PARAKEET_TRANSCRIBEPSY_250M_Q8_0' },
+      ttsModelSrc: { $const: 'TTS_MULTILINGUAL_SUPERTONIC3_Q4_0' },
+      speechVadModelSrc: { $const: 'VAD_SILERO_5_1_2' }
+    },
+    configOn: { 'desktop-windows': { useGpu: true } }
+  },
+
   bci: {
     // Defined on every leg: `model-fit-bci` assesses the load without running it. Mobile
     // never loads it, so it must not pay for the weights.

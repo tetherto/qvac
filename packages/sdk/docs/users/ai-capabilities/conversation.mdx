@@ -1,0 +1,128 @@
+---
+title: Conversation mode
+icon: AudioLines
+description: Talk with a local model through one call. Fabric runs microphone → transcription → LLM → text-to-speech → speakers, with interruption and tool calls.
+schemaType: HowTo
+---
+
+## Overview
+
+Conversation mode runs the whole voice loop natively in Fabric's conversation engine, shipped in [`@qvac/asr-ggml`](https://github.com/tetherto/qvac/tree/main/packages/asr-ggml). It listens to the microphone, transcribes each turn, generates a reply and speaks it. You do not pipe [Transcription](/sdk/ai-capabilities/transcription), [Text generation](/sdk/ai-capabilities/text-generation) and [Text-to-Speech](/sdk/ai-capabilities/text-to-speech) yourself as in the [Voice assistant](/sdk/ai-capabilities/voice-assistant) guide.
+
+The engine handles:
+
+- **Turn taking:** it detects the end of each user turn and streams the reply as it is generated.
+- **Interruption:** speaking over a reply stops it, and the next turn continues from what was heard. A Silero speech classifier keeps noise from interrupting. The optional **AmphionLive** barge-in model also ignores coughs, humming and backchannels.
+- **Tools:** the model can call tools you register. It speaks a short preamble while your handler runs, then answers with the result.
+
+Conversation mode needs a desktop `@qvac/asr-ggml` prebuild that includes the conversation engine. It does not run on Android or iOS. It is a TypeScript API for now, and `qvac-sdk serve` does not expose it.
+
+Conversation mode is the first SDK feature that opens the microphone itself. On macOS, a packaged app needs an `NSMicrophoneUsageDescription` entry in its `Info.plist`, or macOS ends it when `startConversation()` opens the microphone. Under the hardened runtime, it also needs the `com.apple.security.device.audio-input` entitlement, or it gets no microphone input.
+
+## Functions
+
+Use the following sequence of function calls:
+1. [`loadModel()`](/sdk/reference/api#loadmodel) with `modelType: "ggml-conversation"`. `modelSrc` is the language model, and `modelConfig` names the other models.
+2. [`startConversation()`](/sdk/reference/api#startconversation) returns a running conversation. Read its events with `for await` or an `onEvent` callback, and end it with `stop()`.
+3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+
+[`listConversationDevices()`](/sdk/reference/api#listconversationdevices) lists microphones and speakers for `captureDevice` and `playbackDevice`.
+
+## Models
+
+| `modelConfig` key | Model | Example |
+| --- | --- | --- |
+| `modelSrc` (the `loadModel` source) | Any chat GGUF the LLM engine loads, including a registry LLM constant | `QWEN3_4B_INST_Q4_K_M` |
+| `asrModelSrc` | A Whisper or Parakeet GGUF | `PARAKEET_TRANSCRIBEPSY_250M_Q8_0` |
+| `ttsModelSrc` | A speech synthesis GGUF | `TTS_MULTILINGUAL_SUPERTONIC3_Q8_0` |
+| `speechVadModelSrc` (optional) | Silero GGML speech classifier | `VAD_SILERO_5_1_2` |
+| `amphionLiveEncoderModelSrc`, `amphionLiveYieldModelSrc` (optional, both or neither) | Fabric-converted Nemotron encoder and AmphionLive yield head | Local files |
+
+Other `modelConfig` settings:
+
+- `systemPrompt`
+- `asrLanguage`, `ttsLanguage`, `ttsVoice`, `ttsPace`
+- `useGpu`, `llmGpuLayers`
+- LLM sampling: `llmTemperature`, `llmTopP`, `llmTopK`, `llmRepeatPenalty`, `llmSeed`, `llmMaxTokens`, `llmContextTokens`, `llmReasoning`
+- Interruption gates: `interruptionSpeechMs`, `speechVadThreshold`, `playbackBargeInMs`, `amphionLiveYieldThreshold`, `amphionLiveBackend`
+
+`loadModel()` rejects settings the engine would refuse, and the error names the setting:
+
+- `llmMaxTokens` must be below `llmContextTokens`. They default to 768 and 4096, and the context takes at least 128 tokens. With `llmReasoning`, `llmMaxTokens` plus 80 must be below `llmContextTokens`.
+- `llmTopP` is above 0 and at most 1, `llmTopK` is 1 to 1000, `llmRepeatPenalty` is 1 to 2 and `llmTemperature` is 0 to 2.
+- `useGpu` cannot be combined with `llmGpuLayers: 0`.
+- `speechVadThreshold` and `amphionLiveYieldThreshold` lie strictly between 0 and 1. `playbackBargeInMs` is at most 5000, and `interruptionSpeechMs` is at least 1.
+- Text settings cannot contain a NUL character.
+
+## Tools
+
+Each tool has a `name`, a `description`, a JSON Schema `parameters` object and a `handler`.
+
+- **Tool limits:** at most 16 tools. A name is 1 to 64 letters, digits, `_` or `-`, and names are unique. The names, descriptions and serialized `parameters` of all tools together take at most 32 KiB of UTF-8.
+- **Schema limits:** a closed object schema with at most 16 properties and 6 required.
+- **Handler result:** return a string or a JSON-serializable value. A thrown error reaches the model as `{"error": message}`. A result over 24 KiB of UTF-8 reaches the model as an error that gives its size.
+- **Read-only tools:** mark tools that change nothing with `readOnly: true`.
+- **Per-turn limits:** the model makes one call per response and at most 12 calls per turn.
+- **Interruption:** a call ends when the user interrupts. Its `toolResult` event then has `accepted: false`.
+- **Ending:** the conversation does not wait for handlers. A handler still running when it ends is abandoned, and its result is discarded. Once the conversation is stopping, whether `stop()` was called or an `onEvent` callback threw, including on that tool call's own event, a new tool call is still published but its handler never runs.
+
+## Events
+
+The conversation yields engine events. Their types and fields are in camelCase, like the rest of the SDK: the engine's `turn_end` with `duration_ms` arrives as `turnEnd` with `durationMs`.
+
+| Event | Meaning |
+| --- | --- |
+| `state` | Current activity: `loading`, `warming`, `listening`, `transcribing`, `thinking`, `answering`, `speaking`, `idle`, `stopped` or `error` |
+| `transcriptPartial`, `transcript` | Provisional and final user text for a turn |
+| `assistantText` | One spoken segment of the reply |
+| `assistantProgress`, `assistantHeard` | How much of the reply was played (`spokenChars`), or heard before an interruption |
+| `turnEnd` | Turn statistics, including `interrupted` and `durationMs` |
+| `toolCall`, `toolResult` | A tool call with parsed `arguments`, and the result sent back |
+| `notice` | A recoverable notice. Show it when `actionable` is true |
+| `inputLevel` | Microphone level from 0 to 1, when `emitInputLevel` is set |
+
+Read events in one of two ways:
+
+- **`onEvent` callback:** called for every event as it arrives. With a callback, the conversation keeps no events unless you also iterate it. A callback that throws stops the conversation, and `done` rejects with that error.
+- **`for await`:** the conversation keeps events from the moment you start iterating, up to 1024 unread. When the loop falls behind, the oldest events are dropped, and the next event the loop receives is a `notice` that counts them. An unread `inputLevel` event is replaced by the next one when nothing arrived between them. Leaving the loop stops the buffering. A conversation has one iterator: a second `for await` throws `ConversationAlreadyIteratedError`.
+
+`done` resolves when the conversation ends. When the engine fails, the final events arrive first, ending with `state` `error` and `stopped`, and then `done` and the loop reject with `ConversationFailedError`, whose `details` is the engine's message.
+
+`stop()` ends only the conversation it belongs to, and `done` then resolves. A `stop()` called before the engine has opened the microphone cancels the conversation's request, so the microphone never opens. After that conversation has ended, `stop()` does nothing, so it never stops a later conversation on the same model. Tool results and `stop()` reach the conversation even in a session limited to one active request.
+
+## Example
+
+[`examples/conversation/live-conversation.ts`](https://github.com/tetherto/qvac/blob/main/packages/sdk/examples/conversation/live-conversation.ts) is a live microphone demo:
+
+- the conversation runs Qwen3 4B, or Qwen 3.8 with `QVAC_CONVERSATION_LLM=qwen3.8`, with TranscribePsy and Supertonic;
+- it has a clock tool and a slow dice tool;
+- AmphionLive is optional.
+
+```ts
+const modelId = await loadModel({
+  modelSrc: QWEN3_4B_INST_Q4_K_M,
+  modelType: 'ggml-conversation',
+  modelConfig: {
+    asrModelSrc: PARAKEET_TRANSCRIBEPSY_250M_Q8_0,
+    ttsModelSrc: TTS_MULTILINGUAL_SUPERTONIC3_Q8_0,
+    speechVadModelSrc: VAD_SILERO_5_1_2
+  } satisfies ConversationModelConfig
+})
+
+const conversation = startConversation({
+  modelId,
+  tools: [
+    {
+      name: 'get_current_time',
+      description: 'Get the current local date and time.',
+      readOnly: true,
+      handler: () => ({ now: new Date().toString() })
+    }
+  ]
+})
+
+for await (const event of conversation) {
+  if (event.type === 'transcript') console.log('You:', event.text)
+  if (event.type === 'assistantText') console.log('Bot:', event.text)
+}
+```

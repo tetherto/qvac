@@ -59,6 +59,23 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^conversation-/,
+    skip: {
+      reason:
+        'Conversation mode is a TypeScript API on the desktop prebuilds: the mobile prebuilds have no conversation engine, qvac-sdk serve does not expose it to the Python, Kotlin and Swift clients, and the packaged Electron and Snap apps run the worker the JS desktop legs check',
+      platforms: [
+        'mobile',
+        'electron',
+        'snap',
+        'desktop-python',
+        'desktop-kotlin',
+        'kotlin-android',
+        'swift-macos',
+        'swift-ios'
+      ]
+    }
+  },
+  {
     match: /^tts-qwen3-tts-/,
     skip: {
       reason:

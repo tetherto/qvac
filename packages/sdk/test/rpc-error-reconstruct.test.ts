@@ -19,6 +19,7 @@ import {
   RequestRejectedByPolicyError as InferenceRequestRejectedByPolicyError,
   DeadlineExceededError as InferenceDeadlineExceededError,
   TranslationFailedError as InferenceTranslationFailedError,
+  ConversationFailedError as InferenceConversationFailedError,
   AudioEncodeFailedError as InferenceAudioEncodeFailedError,
   InvalidSeedFromParamsError as InferenceInvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError as InferenceKvCacheSeedSourceNotFoundError,
@@ -36,6 +37,7 @@ import {
   RequestRejectedByPolicyError,
   DeadlineExceededError,
   TranslationFailedError,
+  ConversationFailedError,
   AudioEncodeFailedError,
   InvalidSeedFromParamsError,
   KvCacheSeedSourceNotFoundError,
@@ -345,6 +347,19 @@ test('reconstructError: TranslationFailedError round-trips', (t) => {
     reconstructed.message.includes('could not detect source language'),
     'message survives the envelope'
   )
+})
+
+test('reconstructError: ConversationFailedError keeps the engine message once', (t) => {
+  const envelope = createErrorResponse(
+    new InferenceConversationFailedError('Could not open the microphone')
+  )
+
+  const reconstructed = reconstructError(envelope)
+
+  t.ok(reconstructed instanceof ConversationFailedError)
+  t.is((reconstructed as ConversationFailedError).code, 52426)
+  t.is((reconstructed as ConversationFailedError).details, 'Could not open the microphone')
+  t.is(reconstructed.message, 'Conversation failed: Could not open the microphone')
 })
 
 test('reconstructError: AudioEncodeFailedError round-trips its format and details', (t) => {

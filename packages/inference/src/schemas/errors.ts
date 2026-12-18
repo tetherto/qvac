@@ -71,6 +71,7 @@ export const ERROR_CODES = {
   INVALID_AUDIO_INPUT: 52422,
   AUDIO_ENCODE_FAILED: 52424,
   DEADLINE_EXCEEDED: 52425,
+  CONVERSATION_FAILED: 52426,
 
   // Vector index (52,850-52,899)
   VECTOR_INDEX_PROVIDER_UNAVAILABLE: 52850,
@@ -465,6 +466,10 @@ const errorDefinitions: ErrorCodesMap = {
     name: 'DEADLINE_EXCEEDED',
     message: (requestId: string, boundary: string, timeoutMs: string) =>
       `Request "${requestId}" exceeded its ${boundary} deadline of ${timeoutMs}ms`
+  },
+  [ERROR_CODES.CONVERSATION_FAILED]: {
+    name: 'CONVERSATION_FAILED',
+    message: (details?: string) => `Conversation failed${details ? `: ${details}` : ''}`
   },
 
   // Vector index

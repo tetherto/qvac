@@ -12,6 +12,7 @@ import { whisperPlugin } from '@qvac/inference/whispercpp-transcription/plugin'
 import { bciPlugin } from '@qvac/inference/bci-whispercpp-transcription/plugin'
 import { mossTranscribePlugin } from '@qvac/inference/moss-transcribe/plugin'
 import { parakeetPlugin } from '@qvac/inference/parakeet-transcription/plugin'
+import { conversationPlugin } from '@qvac/inference/ggml-conversation/plugin'
 import { nmtPlugin } from '@qvac/inference/nmtcpp-translation/plugin'
 import { ttsPlugin } from '@qvac/inference/tts-ggml/plugin'
 import { ocrPlugin } from '@qvac/inference/ggml-ocr/plugin'
@@ -34,6 +35,7 @@ export default function start({ ipc }: { ipc: Duplex }, ready: () => void) {
       whisperPlugin,
       bciPlugin,
       parakeetPlugin,
+      conversationPlugin,
       mossTranscribePlugin,
       nmtPlugin,
       ttsPlugin,
