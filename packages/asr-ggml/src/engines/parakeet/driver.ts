@@ -312,9 +312,8 @@ export class ParakeetDriver implements AsrDriver {
   private readonly _files: { model: string };
   // The response a cancel() is ending. While the cancel is in flight its
   // stream stops feeding audio and fails with "Job cancelled" as soon as its
-  // source yields, ends or fails. It does not wait for the cancel itself
-  // (natively a live session's cancel() does not return), and it does not
-  // end the session, which the cancel is already tearing down.
+  // source yields, ends or fails, without waiting for the cancel to return.
+  // It does not end the session, which the cancel is already tearing down.
   private _cancelling: unknown = null;
   // The open streaming session, until it is done: a cancel marks it closing,
   // so a run started after the cancel waits for it instead of being refused,
