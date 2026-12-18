@@ -1,10 +1,10 @@
 # Browser (WebAssembly + WebGPU)
 
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
-one-shot Whisper transcription. The Whisper engine sources the Bare addon uses
-are compiled with Emscripten, with Whisper from the same speech engine pin, and
-linked against Fabric's WebGPU backend. The engine is exposed through the same
-`ASRGgml` class.
+Whisper transcription of whole recordings and VAD streaming. The Whisper engine
+sources the Bare addon uses are compiled with Emscripten, with Whisper from the
+same speech engine pin, and linked against Fabric's WebGPU backend. The engine
+is exposed through the same `ASRGgml` class.
 
 ## How it is selected
 
@@ -116,9 +116,24 @@ Supported, with the same behaviour as native:
   changes `whisperConfig.vad_model_path` reloads the Whisper model, so the next
   run uses the new VAD model; native does the same. A VAD model set through
   `files.vadModel` or `config.vadModelPath` takes precedence over it.
-- `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
-  fails with `Job cancelled` before `cancel()` resolves, as natively. A job
-  still waiting for another model's call in the same worker ends at once.
+- `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
+  and `vad_params`. Each utterance is transcribed as it completes, timestamps
+  are on the session clock, and the session ends with its runtime stats. The
+  browser build has no worker thread, so the engine transcribes between
+  appends. Audio appended meanwhile waits in JavaScript, capped at
+  `max_speech_duration_s` like the native backlog: the oldest audio is dropped
+  first and keeps its place on the session clock. Appends that arrive close
+  together are segmented together, so `vad` and `endOfTurn` events can come at
+  different moments than natively, with different `silenceDurationMs`. The
+  engine opens the session after `runStreaming()` returns, so a streaming VAD
+  model that fails to load, or a streaming option the engine rejects, ends the
+  session with an error, where natively `runStreaming()` rejects at start.
+- `cancel()` and the model-wide `addon.cancel()`. A job or streaming session
+  cancelled while it runs fails with `Job cancelled` before `cancel()`
+  resolves, as natively. A job or session still waiting for another model's
+  call in the same worker ends at once. With `cancel()`, a stream whose source
+  keeps sending audio during the cancel still fails with `Job cancelled`; with
+  `addon.cancel()` it can instead fail with the append error, as natively.
 - Config types and audio are checked where the Bare binding checks them: an
   invalid config value rejects `load()` with the native error, and audio that
   is misaligned, non-finite or in an unknown `audio_format` fails the run with
@@ -135,7 +150,6 @@ Supported, with the same behaviour as native:
 | Outside the current binding scope        | Behaviour                                   |
 | ---------------------------------------- | ------------------------------------------- |
 | Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
-| `runStreaming()` and streaming sessions  | Rejected                                    |
 | `n_threads` above 1                      | Runs with 1 thread                          |
 | `NaN` or `Infinity` config values        | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`  | Rejected at load (natively every run fails) |

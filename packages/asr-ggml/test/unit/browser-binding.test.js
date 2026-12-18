@@ -609,7 +609,6 @@ test('features outside the browser build are rejected', async (t) => {
       ),
     /absolute OPFS path/
   )
-  t.exception(() => binding.startStreaming(), /Streaming transcription is not supported/)
   await t.exception(() => binding.assessFit({ modelPath: MODEL_PATH }), /parakeet engine/)
   t.alike(await binding.assessFit({ engine: 'whisper', modelPath: MODEL_PATH }), {
     status: 'unknown',
@@ -1044,6 +1043,675 @@ test('assessFit accepts a VAD model path', async (t) => {
   )
 })
 
+// Streaming sessions over a fake engine: qvac_web_stream_step reports each
+// step's audio and emits one transcript per step, and ends the session with
+// JobEnded when told to end. `hold` keeps a step suspended until released.
+function streamingEngine(engine, { failStep = false, failStart = 0, cap } = {}) {
+  const ccall = engine.ccall
+  engine.steps = []
+  engine.hold = null
+  engine.ccall = (name, returnType, types, args = [], options) => {
+    if (name === 'qvac_web_stream_start') {
+      engine.calls.push([name, ...args])
+      const config = JSON.parse(args[1])
+      if (failStart > 0) {
+        failStart--
+        engine.result = JSON.stringify({
+          error: 'failed to initialize VAD context',
+          code: 'INTERNAL_ERROR'
+        })
+        return Promise.resolve(-1)
+      }
+      engine.stream = { jobId: config.jobId, config, staged: engine.staged.length }
+      const seconds = config.maxSpeechDurationS ?? 30
+      engine.result = JSON.stringify({ maxBufferSamples: cap ?? Math.trunc(seconds * 16000) })
+      return Promise.resolve(0)
+    }
+    if (name === 'qvac_web_stream_step') {
+      engine.calls.push([name, ...args])
+      const [native, jobId, dropped, end] = args
+      const staged = engine.staged.splice(engine.stream.staged)
+      const samples = staged.reduce((sum, bytes) => sum + bytes.byteLength / 4, 0)
+      return (async () => {
+        if (engine.hold) await engine.hold
+        const cancelled = engine.options.qvacCancelled(native, jobId)
+        engine.steps.push({ samples, dropped, end: end === 1, cancelled })
+        if (failStep) {
+          engine.options.qvacEmit(native, jobId, 'Error', JSON.stringify({ error: 'step failed' }))
+          engine.result = JSON.stringify({ error: 'step failed', code: 'INTERNAL_ERROR' })
+          return -1
+        }
+        engine.options.qvacEmit(
+          native,
+          jobId,
+          'Output',
+          JSON.stringify([{ ...SEGMENT, text: ` step ${engine.steps.length}` }])
+        )
+        if (end === 1) {
+          const outcome = cancelled
+            ? ['Error', { error: 'Job cancelled' }]
+            : ['JobEnded', { ...STATS, totalSamples: samples }]
+          engine.options.qvacEmit(native, jobId, outcome[0], JSON.stringify(outcome[1]))
+        }
+        return 0
+      })()
+    }
+    if (name === 'qvac_web_stream_cancel') {
+      engine.calls.push([name, ...args])
+      engine.options.qvacEmit(args[0], args[1], 'Error', JSON.stringify({ error: 'Job cancelled' }))
+      return Promise.resolve(0)
+    }
+    return ccall(name, returnType, types, args, options)
+  }
+}
+
+function f32(samples) {
+  return new Uint8Array(new Float32Array(samples).buffer)
+}
+
+async function streamingHandle(t, options) {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  const events = []
+  const handle = binding.createInstance(
+    {},
+    {
+      engineType: 'whisper',
+      contextParams: { model: MODEL_PATH },
+      whisperConfig: { vad_model_path: VAD_PATH }
+    },
+    (_owner, event, data, error) => events.push([event, data, error])
+  )
+  await binding.activate(handle)
+  const [engine] = engines
+  streamingEngine(engine, options)
+  t.teardown(() => binding.destroyInstance(handle).catch(() => {}))
+  return { handle, engine, events }
+}
+
+function audio(samples) {
+  return { type: 'audio', input: f32(samples), audio_format: 'f32le' }
+}
+
+test('a streaming session steps once per batch of appends and ends after its last output', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 3 })
+  const start = engine.calls.find(([name]) => name === 'qvac_web_stream_start')
+  t.absent(start, 'the session starts on the engine queue')
+  t.is(binding.appendStreamingAudio(handle, audio([0.1, 0.2])), true)
+  t.is(binding.appendStreamingAudio(handle, audio([0.3])), true, 'appends wait in JavaScript')
+  t.is(binding.appendStreamingAudio(handle, audio([])), false, 'an empty chunk is not appended')
+  await wait(20)
+  const config = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_stream_start')[2])
+  t.ok(config.vadModelPath.startsWith('/qvac-files/'), 'the mounted VAD model is used')
+  t.is(config.jobId, 3)
+  t.alike(engine.steps, [{ samples: 3, dropped: 0, end: false, cancelled: false }])
+
+  binding.appendStreamingAudio(handle, audio([0.4, 0.5]))
+  const teardown = binding.endStreaming(handle)
+  t.alike(teardown, { cleaned: true, audioDurationMs: (5 / 16000) * 1000, totalSamples: 5 })
+  t.exception(
+    () => binding.appendStreamingAudio(handle, audio([0.6])),
+    /No active streaming session/,
+    'the session takes no audio once ended'
+  )
+  t.alike(binding.endStreaming(handle), { cleaned: false, audioDurationMs: 0, totalSamples: 0 })
+  await wait(30)
+  t.alike(engine.steps[1], { samples: 2, dropped: 0, end: true, cancelled: false })
+  t.alike(
+    events.map(([event]) => event),
+    ['Output', 'Output', 'JobEnded'],
+    'every output precedes the terminal event'
+  )
+  t.is(handle.job, null, 'the model is free for the next session')
+})
+
+test('audio past the backlog cap is dropped oldest first and counted', async (t) => {
+  const { handle, engine } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.0005 })
+  // 0.0005 s at 16 kHz is 8 samples.
+  for (let i = 0; i < 5; i++) binding.appendStreamingAudio(handle, audio([i, i, i]))
+  t.is(binding.endStreaming(handle).totalSamples, 15, 'dropped audio still counts as received')
+  await wait(30)
+  t.alike(engine.steps, [{ samples: 8, dropped: 7, end: true, cancelled: false }])
+  t.exception(
+    () =>
+      binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2, maxSpeechDurationS: 0 }),
+    /maxSpeechDurationS must be a finite number greater than 0/
+  )
+  t.exception(
+    () =>
+      binding.startStreaming(handle, {
+        vadModelPath: VAD_PATH,
+        jobId: 2,
+        maxSpeechDurationS: 1e-5
+      }),
+    /shorter than one audio sample/
+  )
+})
+
+test('cancel during a step ends the session once, as Job cancelled, before it resolves', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  let release
+  engine.hold = new Promise((resolve) => {
+    release = resolve
+  })
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await wait(10)
+  const cancelled = binding.cancel(handle)
+  t.exception(
+    () => binding.appendStreamingAudio(handle, audio([0.2])),
+    /No active streaming session/,
+    'a cancelled session takes no audio'
+  )
+  t.is(binding.endStreaming(handle).cleaned, false)
+  let settled = false
+  cancelled.then(() => {
+    settled = true
+  })
+  await wait(10)
+  t.absent(settled, 'cancel waits for the suspended step')
+  engine.hold = null
+  release()
+  await cancelled
+  t.ok(engine.steps[0].cancelled, 'the step saw the cancel flag')
+  t.is(engine.calls.filter(([name]) => name === 'qvac_web_stream_cancel').length, 1)
+  const terminals = events.filter(([event]) => event !== 'Output')
+  t.alike(terminals, [['Error', undefined, 'Job cancelled']])
+
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(handle, audio([0.3]))
+  binding.endStreaming(handle)
+  await wait(30)
+  t.is(events[events.length - 1][0], 'JobEnded', 'a new session runs right after')
+})
+
+test('cancel after end skips the final flush', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  binding.endStreaming(handle)
+  await binding.cancel(handle)
+  t.absent(
+    engine.steps.some((step) => step.end),
+    'no final step runs'
+  )
+  t.alike(
+    events.filter(([event]) => event !== 'Output'),
+    [['Error', undefined, 'Job cancelled']]
+  )
+})
+
+test('a step that fails ends the session with its error', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t, { failStep: true })
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await wait(30)
+  t.alike(events, [['Error', undefined, 'step failed']])
+  t.absent(
+    engine.calls.some(([name]) => name === 'qvac_web_stream_cancel'),
+    'the engine already ended the session'
+  )
+  t.exception(
+    () => binding.appendStreamingAudio(handle, audio([0.2])),
+    /No active streaming session/
+  )
+  t.is(handle.job, null)
+})
+
+test('streaming input and start are validated as natively', async (t) => {
+  const { handle } = await streamingHandle(t)
+  t.exception(() => binding.startStreaming(handle, { jobId: 1 }), /vadModelPath is required/)
+  t.exception(() => binding.startStreaming(handle, { vadModelPath: VAD_PATH }), /jobId is required/)
+  t.exception(
+    () => binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 0 }),
+    /jobId must be a positive integer/
+  )
+  t.exception(
+    () => binding.appendStreamingAudio(handle, audio([0.1])),
+    /No active streaming session/
+  )
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  t.exception(
+    () => binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 }),
+    /Streaming session already active/
+  )
+  t.is(binding.runJob(handle, audio([0.1])), false, 'no batch job during a session')
+  t.exception(
+    () =>
+      binding.appendStreamingAudio(handle, {
+        type: 'audio',
+        input: new Uint8Array(3),
+        audio_format: 'f32le'
+      }),
+    /multiple of 4/
+  )
+  t.exception(
+    () =>
+      binding.appendStreamingAudio(handle, {
+        type: 'audio',
+        input: f32([NaN]),
+        audio_format: 'f32le'
+      }),
+    /non-finite/
+  )
+  t.exception(
+    () =>
+      binding.appendStreamingAudio(handle, {
+        type: 'audio',
+        input: new Uint8Array(3),
+        audio_format: 's16le'
+      }),
+    /multiple of 2/
+  )
+  t.exception(
+    () =>
+      binding.appendStreamingAudio(handle, {
+        type: 'audio',
+        input: new Uint8Array(4),
+        audio_format: 'u8'
+      }),
+    /Unsupported audio_format/
+  )
+  await binding.cancel(handle)
+})
+
+async function* source(chunks, failAfter) {
+  for (let i = 0; i < chunks.length; i++) {
+    await wait(1)
+    if (i === failAfter) throw new Error('microphone lost')
+    yield new Float32Array(chunks[i])
+  }
+}
+
+function streamingModel(t) {
+  const engines = fakeEngines()
+  mountModelFile()
+  mountVadFile()
+  const model = createWhisperModel({
+    binding,
+    files: { model: MODEL_PATH, vadModel: VAD_PATH },
+    config: { whisperConfig: { language: 'en' } }
+  }).model
+  t.teardown(() => model.destroy().catch(() => {}))
+  return { model, engines }
+}
+
+test('runStreaming delivers partials, then ends with its stats', async (t) => {
+  const { model, engines } = streamingModel(t)
+  await model.load()
+  streamingEngine(engines[0])
+  const response = await model.runStreaming(source([[0.1, 0.2], [0.3]]))
+  const outputs = await collect(response)
+  t.ok(outputs.length >= 2, 'a partial per step plus the flushed tail')
+  t.ok(
+    outputs.every((output) => Array.isArray(output) && output[0].text.startsWith(' step')),
+    'transcripts arrive as native segment arrays'
+  )
+  t.is(engines[0].steps.at(-1).end, true)
+  t.is(response.stats.totalTime, STATS.totalTime, 'the session ends with its stats')
+  t.is(response.stats.totalSamples, engines[0].steps.at(-1).samples, 'from the final step')
+})
+
+test('a cancel during a step fails runStreaming with Job cancelled while its source keeps yielding', async (t) => {
+  const { model, engines } = streamingModel(t)
+  await model.load()
+  const [engine] = engines
+  streamingEngine(engine)
+  let release
+  engine.hold = new Promise((resolve) => {
+    release = resolve
+  })
+  async function* endless() {
+    for (let i = 0; ; i++) {
+      yield new Float32Array([i / 1000])
+      await wait(1)
+    }
+  }
+  const response = await model.runStreaming(endless())
+  const settled = response.await().then(
+    () => 'resolved',
+    (error) => error.message
+  )
+  await wait(20)
+  const cancelled = model.cancel()
+  await wait(10)
+  release()
+  engine.hold = null
+  await cancelled
+  t.is(await settled, 'Job cancelled', 'an append that fails during the cancel does not replace it')
+  const next = await model.runStreaming(source([[0.1]]))
+  await next.await()
+  t.pass('the next session runs')
+})
+
+test('a failing source fails runStreaming, closes the session, and the next one runs', async (t) => {
+  const { model, engines } = streamingModel(t)
+  await model.load()
+  streamingEngine(engines[0])
+  const failing = await model.runStreaming(source([[0.1], [0.2], [0.3]], 2))
+  await t.exception(failing.await(), /microphone lost/)
+  await wait(20)
+  t.is(engines[0].calls.filter(([name]) => name === 'qvac_web_stream_cancel').length, 1)
+  for (let i = 0; i < 20; i++) {
+    const response = await model.runStreaming(source([[0.1]]))
+    await collect(response)
+  }
+  t.pass('20 sessions ran after the failed one')
+})
+
+test('a streaming VAD model other than the loaded one is mounted for the start only', async (t) => {
+  const { handle, engine } = await streamingHandle(t)
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const before = engine.mounts.size
+  binding.startStreaming(handle, { vadModelPath: VAD_B_PATH, jobId: 1, vadRunIntervalMs: NaN })
+  await wait(20)
+  const config = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_stream_start')[2])
+  t.ok(config.vadModelPath.endsWith('/ggml-silero-b.bin'), 'the engine opens the other model')
+  t.absent('vadRunIntervalMs' in config, 'a non-finite interval is left out, as natively ignored')
+  t.is(engine.mounts.size, before, 'its mount is released once the session has read it')
+  await binding.cancel(handle)
+  globalThis[MOUNTED_FILES_KEY].delete(VAD_B_PATH)
+})
+
+test('vadRunIntervalMs reaches the engine as native reads it', async (t) => {
+  const { handle, engine } = await streamingHandle(t)
+  const sent = async (vadRunIntervalMs) => {
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, vadRunIntervalMs })
+    await wait(20)
+    const starts = engine.calls.filter(([name]) => name === 'qvac_web_stream_start')
+    const config = JSON.parse(starts.at(-1)[2])
+    await binding.cancel(handle)
+    return 'vadRunIntervalMs' in config ? config.vadRunIntervalMs : 'absent'
+  }
+  t.is(await sent(null), 'absent', 'null is absent, as natively')
+  t.is(await sent(0), 'absent', 'a value not above 0 is ignored, as natively')
+  t.is(await sent(-Infinity), 'absent')
+  t.is(await sent(250), 250)
+  t.is(await sent('100'), '100', 'a value that is not a number is left for the engine to reject')
+})
+
+test('a session whose start fails ends with its error and the next one starts', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t, { failStart: 1 })
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await wait(20)
+  t.alike(events, [['Error', undefined, 'failed to initialize VAD context']])
+  t.is(engine.steps.length, 0, 'no step runs')
+  t.is(handle.job, null)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(handle, audio([0.2]))
+  binding.endStreaming(handle)
+  await wait(30)
+  t.is(events.at(-1)[0], 'JobEnded')
+})
+
+test('a session closes in the engine when it fails after a successful start', async (t) => {
+  const mismatch = await streamingHandle(t, { cap: 1 })
+  binding.startStreaming(mismatch.handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  await wait(20)
+  t.alike(
+    mismatch.events.map(([event]) => event),
+    ['Error']
+  )
+  t.ok(/backlog cap mismatch/.test(mismatch.events[0][2]))
+  t.is(
+    mismatch.engine.calls.filter(([name]) => name === 'qvac_web_stream_cancel').length,
+    1,
+    'a cap mismatch closes the engine session'
+  )
+
+  const { handle, engine, events } = await streamingHandle(t)
+  globalThis[MOUNTED_FILES_KEY].set(VAD_B_PATH, new FakeFile('ggml-silero-b.bin', 1))
+  const unmount = engine.FS.unmount
+  engine.FS.unmount = () => {
+    engine.FS.unmount = unmount
+    throw new Error('EBUSY')
+  }
+  binding.startStreaming(handle, { vadModelPath: VAD_B_PATH, jobId: 1 })
+  await wait(20)
+  t.alike(events, [['Error', undefined, 'EBUSY']])
+  t.is(
+    engine.calls.filter(([name]) => name === 'qvac_web_stream_cancel').length,
+    1,
+    'an error after the engine started the session still closes it'
+  )
+  globalThis[MOUNTED_FILES_KEY].delete(VAD_B_PATH)
+})
+
+test('destroy during a session ends it as cancelled, then releases the model', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await wait(20)
+  await binding.destroyInstance(handle)
+  const order = engine.calls
+    .map(([name]) => name)
+    .filter((name) => name.startsWith('qvac_web_stream') || name === 'qvac_web_destroy')
+  t.alike(order, [
+    'qvac_web_stream_start',
+    'qvac_web_stream_step',
+    'qvac_web_stream_cancel',
+    'qvac_web_destroy'
+  ])
+  t.alike(
+    events.filter(([event]) => event !== 'Output'),
+    [['Error', undefined, 'Job cancelled']]
+  )
+  t.is(engine.mounts.size, 0)
+})
+
+test('a final step that fails before the engine runs it closes the engine session', async (t) => {
+  for (const failure of ['status', 'throw']) {
+    const { handle, engine, events } = await streamingHandle(t)
+    let active = false
+    let failStage = true
+    const ccall = engine.ccall
+    engine.ccall = (name, ...args) => {
+      if (name === 'qvac_web_stream_start') {
+        if (active) {
+          engine.result = JSON.stringify({ error: 'Streaming session already active' })
+          return Promise.resolve(-1)
+        }
+        active = true
+      }
+      if (name === 'qvac_web_stage_audio' && failStage) {
+        if (failure === 'throw') throw new Error('staging failed')
+        engine.result = JSON.stringify({ error: 'staging failed' })
+        return -1
+      }
+      if (name === 'qvac_web_stream_cancel') active = false
+      return ccall(name, ...args)
+    }
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+    binding.appendStreamingAudio(handle, audio([0.1]))
+    binding.endStreaming(handle)
+    await handle.job.done
+    t.alike(events, [['Error', undefined, 'staging failed']], `${failure}: one terminal, the cause`)
+    t.absent(active, `${failure}: the engine session is closed`)
+    failStage = false
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+    binding.appendStreamingAudio(handle, audio([0.2]))
+    binding.endStreaming(handle)
+    await handle.job.done
+    t.is(events.at(-1)[0], 'JobEnded', `${failure}: the next session runs on the same model`)
+    await binding.destroyInstance(handle)
+  }
+})
+
+// The queued samples in order, read the way the binding reads its ring.
+function queued(job) {
+  const { ring, ringStart, pendingSamples } = job
+  return Array.from({ length: pendingSamples }, (_, i) => ring[(ringStart + i) % ring.length])
+}
+
+test('the backlog keeps the newest audio in one buffer no larger than the cap', async (t) => {
+  const { handle } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.0005 })
+  const ramp = Float32Array.from({ length: 262144 }, (_, i) => i)
+  binding.appendStreamingAudio(handle, audio(ramp))
+  const ring = handle.job.ring
+  t.is(ring.buffer.byteLength, 32, 'one oversized chunk keeps 8 samples in 32 bytes')
+  t.alike(queued(handle.job), Array.from(ramp.subarray(-8)), 'the newest 8 samples, in order')
+
+  binding.appendStreamingAudio(handle, audio([1, 2, 3]))
+  t.alike(
+    queued(handle.job),
+    [...Array.from(ramp.subarray(-5)), 1, 2, 3],
+    'the oldest dropped first'
+  )
+  t.is(handle.job.droppedSamples, 262144 + 3 - 8)
+
+  for (let i = 0; i < 1000; i++) binding.appendStreamingAudio(handle, audio([i]))
+  t.is(handle.job.ring, ring, 'small appends past the cap reuse the same buffer')
+  t.is(ring.buffer.byteLength, 32, 'and never hold more than the cap')
+  t.alike(queued(handle.job), [992, 993, 994, 995, 996, 997, 998, 999])
+  await binding.cancel(handle)
+})
+
+test('the backlog grows with the audio up to the cap, keeping its order', async (t) => {
+  const { handle } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1, maxSpeechDurationS: 0.001 })
+  const sent = []
+  for (let i = 0; i < 40; i++) {
+    const chunk = [i * 3, i * 3 + 1, i * 3 + 2]
+    sent.push(...chunk)
+    binding.appendStreamingAudio(handle, audio(chunk))
+    t.ok(handle.job.ring.length <= 16, 'never past the cap')
+    t.alike(queued(handle.job), sent.slice(-16))
+  }
+  await binding.cancel(handle)
+})
+
+test('an engine that dies after the final step reported JobEnded fails the session', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  const ccall = engine.ccall
+  engine.ccall = (name, ...args) => {
+    if (name !== 'qvac_web_stream_step' || args[2][3] !== 1) return ccall(name, ...args)
+    // The engine emits the session's JobEnded, then traps tearing it down.
+    return ccall(name, ...args).then(() => {
+      throw new WebAssembly.RuntimeError('unreachable')
+    })
+  }
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(handle, audio([0.1, 0.2]))
+  binding.endStreaming(handle)
+  await handle.job.done
+  const terminals = events.filter(([event]) => event !== 'Output')
+  t.is(terminals.length, 1, 'one terminal event')
+  t.is(terminals[0][0], 'Error', 'not JobEnded')
+  t.ok(/engine terminated/.test(terminals[0][2]), terminals[0][2])
+})
+
+test('cancelling a stream queued behind another model ends it at once', async (t) => {
+  const engines = fakeEngines(async (options, [native, jobId]) => {
+    await wait(300)
+    options.qvacEmit(native, jobId, 'JobEnded', JSON.stringify(STATS))
+    return 0
+  })
+  mountModelFile()
+  mountVadFile()
+  const params = {
+    engineType: 'whisper',
+    contextParams: { model: MODEL_PATH },
+    whisperConfig: { vad_model_path: VAD_PATH }
+  }
+  const busy = binding.createInstance({}, params, () => {})
+  const events = []
+  const queued = binding.createInstance({}, params, (_owner, event, _data, error) =>
+    events.push([event, error])
+  )
+  await binding.activate(busy)
+  await binding.activate(queued)
+  const [engine] = engines
+  streamingEngine(engine)
+  t.ok(binding.runJob(busy, { type: 'audio', input: new Uint8Array(8) }))
+  binding.startStreaming(queued, { vadModelPath: VAD_PATH, jobId: 1 })
+  binding.appendStreamingAudio(queued, audio([0.1, 0.2]))
+  await wait(20)
+  const started = Date.now()
+  await binding.cancel(queued)
+  t.ok(Date.now() - started < 150, 'cancel() did not wait for the other model')
+  t.alike(events, [['Error', 'Job cancelled']], 'one terminal, Job cancelled')
+  await busy.job?.done
+  await wait(20)
+  t.absent(
+    engine.calls.some(
+      ([name, native]) => name === 'qvac_web_stream_start' && native === queued.native
+    ),
+    'the session never reached the engine'
+  )
+  binding.startStreaming(queued, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(queued, audio([0.1]))
+  binding.endStreaming(queued)
+  await queued.job.done
+  t.is(events.at(-1)[0], 'JobEnded', 'the next session runs')
+  await binding.destroyInstance(busy)
+  await binding.destroyInstance(queued)
+})
+
+// Makes the next call named `name` trap, as a dead WebAssembly engine does.
+function trapNext(engine, name) {
+  const ccall = engine.ccall
+  engine.ccall = (called, ...args) => {
+    if (called !== name) return ccall(called, ...args)
+    engine.ccall = ccall
+    throw new WebAssembly.RuntimeError('unreachable')
+  }
+}
+
+test('an engine that dies elsewhere ends every open stream once, and a reload streams again', async (t) => {
+  for (const queued of [false, true]) {
+    const { handle, engine, events } = await streamingHandle(t)
+    const other = binding.createInstance({}, handle.params, () => {})
+    await binding.activate(other)
+    binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+    await wait(10)
+    trapNext(engine, 'qvac_web_reload')
+    const failing = binding.reload(other, other.params)
+    // A step queued behind the failing call finds the session already ended.
+    if (queued) binding.appendStreamingAudio(handle, audio([0.1]))
+    await t.exception.all(failing)
+    await handle.job?.done
+    t.alike(
+      events,
+      [
+        [
+          'Error',
+          undefined,
+          'The WebAssembly engine terminated and this model must be loaded again'
+        ]
+      ],
+      `${queued ? 'queued' : 'idle'}: one terminal`
+    )
+    await wait(10)
+    t.is(engine.steps.length, 0, `${queued ? 'queued' : 'idle'}: nothing reached the dead engine`)
+    await binding.destroyInstance(other).catch(() => {})
+    await binding.destroyInstance(handle).catch(() => {})
+  }
+
+  const { handle, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 2 })
+  binding.appendStreamingAudio(handle, audio([0.2]))
+  binding.endStreaming(handle)
+  await handle.job.done
+  t.is(events.at(-1)[0], 'JobEnded', 'a fresh load streams again')
+})
+
+test('a stream whose own step kills the engine ends once', async (t) => {
+  const { handle, engine, events } = await streamingHandle(t)
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 1 })
+  await wait(10)
+  trapNext(engine, 'qvac_web_stream_step')
+  binding.appendStreamingAudio(handle, audio([0.1]))
+  await handle.job.done
+  t.is(events.length, 1)
+  t.is(events[0][0], 'Error')
+  t.is(handle.job, null)
+})
+
 test('a reload the engine accepted survives a failure to unmount the replaced file', async (t) => {
   const engines = fakeEngines()
   mountModelFile()
@@ -1076,4 +1744,15 @@ test('a reload the engine accepted survives a failure to unmount the replaced fi
   )
   engine.FS.unmount = unmount
   await binding.destroyInstance(handle)
+})
+
+test('a stream step does not keep its audio in JavaScript while the engine runs it', (t) => {
+  const { spawnSync } = require('bare-subprocess')
+  const path = require('bare-path')
+  const probe = path.join(__dirname, '..', 'mocks', 'audio-retention-probe.js')
+  const result = spawnSync(Bare.argv[0], ['--expose-gc', probe, 'whisper-stream'], {
+    timeout: 30000
+  })
+  const output = result.stdout.toString().trim().split('\n').at(-1)
+  t.alike(JSON.parse(output), { mode: 'whisper-stream', event: 'JobEnded', alive: false })
 })
