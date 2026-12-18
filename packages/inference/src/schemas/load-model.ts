@@ -22,6 +22,7 @@ import { nmtConfigBaseSchema, nmtConfigSchema } from './translation-config'
 import {
   LEGACY_TTS_ONNX_MODEL_CONFIG_FIELDS,
   ttsAudio8LoadConfigSchema,
+  ttsQwen3TtsLoadConfigSchema,
   ttsChatterboxLoadConfigSchema,
   ttsConfigSchema,
   ttsCosyvoice3LoadConfigSchema,
@@ -134,6 +135,7 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
       ttsMossLoadConfigSchema,
       ttsMossSoundEffectLoadConfigSchema,
       ttsMossSpeechLoadConfigSchema,
+      ttsQwen3TtsLoadConfigSchema,
       LEGACY_TTS_ONNX_MODEL_CONFIG_FIELDS
     )
   ],

@@ -20,6 +20,8 @@ type TtsGgmlDebugModel = {
       mossBackbonePath?: string
       mossCodecDecoderPath?: string
       mossCodecEncoderPath?: string
+      qwen3TtsModelPath?: string
+      qwen3TtsCodecPath?: string
       cosyvoiceS3tokModelPath?: string
       cosyvoiceCampplusModelPath?: string
     }
@@ -97,6 +99,8 @@ type TtsGgmlDebugModel = {
       flowCutPrompt?: boolean
       streamChunkTolerancePct?: number
       streamMinChunkTokens?: number
+      interleaveText?: boolean
+      maxReferenceSeconds?: number
     }
   }
   getEngineType?: () => string
@@ -1241,4 +1245,140 @@ test('ttsPlugin createModel: builds the LavaSR Core ML options beside the GGUF f
   })
   const plainModel = plain.model as unknown as TtsGgmlDebugModel
   t.is(plainModel._setup.backend.enhancerCoremlModelPath, undefined)
+})
+
+test('ttsPlugin resolveConfig: resolves the Qwen3-TTS projector and reference, strips *Src', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+  const resolved: string[] = []
+
+  const result = await ttsPlugin.resolveConfig!(
+    {
+      ttsEngine: 'qwen3-tts',
+      language: 'en',
+      referenceText: 'Exactly what the recording says.',
+      qwen3TtsCodecModelSrc: 'registry://s3/qwen3-tts/mmproj-qwen3-tts-base-q8_0.gguf',
+      referenceAudioSrc: 'registry://s3/qwen3-tts/voice.wav'
+    },
+    {
+      resolveModelPath: stubResolve(resolved) as never,
+      modelSrc: 'registry://s3/qwen3-tts/qwen3-tts-base-q4_k_m.gguf',
+      modelType: 'tts-ggml'
+    }
+  )
+
+  t.alike(resolved, [
+    'registry://s3/qwen3-tts/mmproj-qwen3-tts-base-q8_0.gguf',
+    'registry://s3/qwen3-tts/voice.wav'
+  ])
+  t.alike(result.config, {
+    ttsEngine: 'qwen3-tts',
+    language: 'en',
+    referenceText: 'Exactly what the recording says.'
+  })
+  t.alike(result.artifacts, {
+    qwen3TtsCodecPath: '/cache/mmproj-qwen3-tts-base-q8_0.gguf',
+    referenceAudioPath: '/cache/voice.wav'
+  })
+})
+
+test('ttsPlugin createModel: wires the Qwen3-TTS constructor surface', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+
+  const result = ttsPlugin.createModel({
+    modelId: 'tts-qwen3-tts-test',
+    modelPath: '/tmp/qwen3-tts-base-q4_k_m.gguf',
+    artifacts: {
+      qwen3TtsCodecPath: '/tmp/mmproj-qwen3-tts-base-q8_0.gguf',
+      referenceAudioPath: '/tmp/voice.wav'
+    },
+    modelConfig: {
+      ttsEngine: 'qwen3-tts',
+      language: 'english',
+      referenceText: 'Exactly what the recording says.',
+      temperature: 0.8,
+      topK: 40,
+      topP: 0.95,
+      repeatPenalty: 1.1,
+      maxFrames: 400,
+      maxReferenceSeconds: 12,
+      nCtx: 2048,
+      interleaveText: true,
+      useGpu: true,
+      threads: 6,
+      nGpuLayers: 99,
+      seed: 7,
+      backend: 'MTL0'
+    }
+  })
+
+  const model = result.model as unknown as TtsGgmlDebugModel
+  t.is(model.getEngineType?.(), 'qwen3-tts')
+  t.is(model._setup.paths.qwen3TtsModelPath, '/tmp/qwen3-tts-base-q4_k_m.gguf')
+  t.is(model._setup.paths.qwen3TtsCodecPath, '/tmp/mmproj-qwen3-tts-base-q8_0.gguf')
+  t.is(model._setup.settings.referenceAudio, '/tmp/voice.wav')
+  t.is(model._setup.settings.referenceText, 'Exactly what the recording says.')
+  t.is(model._setup.settings.temperature, 0.8)
+  t.is(model._setup.settings.topK, 40)
+  t.is(model._setup.settings.topP, 0.95)
+  t.is(model._setup.settings.repeatPenalty, 1.1)
+  t.is(model._setup.settings.maxFrames, 400)
+  t.is(model._setup.settings.maxReferenceSeconds, 12)
+  t.is(model._setup.settings.nCtx, 2048)
+  t.is(model._setup.settings.interleaveText, true)
+  t.is(model._setup.settings.threads, 6)
+  t.is(model._setup.settings.nGpuLayers, 99)
+  t.is(model._setup.settings.seed, 7)
+  t.alike(model._setup.config, { language: 'english', useGPU: true, backend: 'MTL0' })
+})
+
+test('ttsPlugin createModel: Qwen3-TTS drops backend auto so useGpu picks the device', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+
+  // Fabric's Qwen3-TTS looks for a device literally named "auto" and fails
+  // the load, so the selector must not reach the addon.
+  for (const backend of ['auto', 'AUTO']) {
+    const result = ttsPlugin.createModel({
+      modelId: `tts-qwen3-tts-${backend}`,
+      modelPath: '/tmp/qwen3-tts-base-q4_k_m.gguf',
+      artifacts: { qwen3TtsCodecPath: '/tmp/mmproj-qwen3-tts-base-q8_0.gguf' },
+      modelConfig: { ttsEngine: 'qwen3-tts', useGpu: true, backend }
+    })
+    const model = result.model as unknown as TtsGgmlDebugModel
+    t.alike(model._setup.config, { useGPU: true }, `backend ${backend} is left out`)
+  }
+})
+
+test('ttsPlugin createModel: a Qwen3-TTS preset voice and instruct reach the addon', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+
+  const result = ttsPlugin.createModel({
+    modelId: 'tts-qwen3-tts-preset',
+    modelPath: '/tmp/qwen3-tts-customvoice-bf16.gguf',
+    artifacts: { qwen3TtsCodecPath: '/tmp/mmproj-qwen3-tts-customvoice-bf16.gguf' },
+    modelConfig: { ttsEngine: 'qwen3-tts', voice: 'Vivian', instruct: 'Speak warmly.' }
+  })
+
+  const model = result.model as unknown as TtsGgmlDebugModel
+  t.is(model._setup.settings.voice, 'Vivian')
+  t.is(model._setup.settings.instruct, 'Speak warmly.')
+  t.is(model._setup.settings.referenceAudio, undefined)
+  // The addon fills its own CPU default; the SDK sets no language or backend.
+  t.alike(model._setup.config, { useGPU: false }, 'no language or backend keys unless set')
+})
+
+test('ttsPlugin createModel: Qwen3-TTS without its projector is an artifacts error', async (t) => {
+  const { ttsPlugin } = await import('@/plugins/builtin/tts-ggml/plugin')
+  const { TtsArtifactsRequiredError } = await import('@/errors/index')
+
+  try {
+    ttsPlugin.createModel({
+      modelId: 'tts-qwen3-tts-missing',
+      modelPath: '/tmp/qwen3-tts-base-q4_k_m.gguf',
+      artifacts: {},
+      modelConfig: { ttsEngine: 'qwen3-tts' }
+    })
+    t.fail('expected TtsArtifactsRequiredError')
+  } catch (err) {
+    t.ok(err instanceof TtsArtifactsRequiredError)
+  }
 })

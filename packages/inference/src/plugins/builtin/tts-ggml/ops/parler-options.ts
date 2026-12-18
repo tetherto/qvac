@@ -69,6 +69,19 @@ export function assertParlerJobOptionsSupported(
   const engine = getTtsEngineType(model)
   if (engine === 'parler') return
 
+  // Qwen3-TTS reads `voice` as a preset speaker and has no emotion or pace
+  // conditioning; a delivery style goes in `instruct` instead.
+  if (engine === 'qwen3-tts') {
+    const unsupported = setKeys.filter((key) => key !== 'voice')
+    if (unsupported.length > 0) {
+      throw new PluginRequestValidationFailedError(
+        handlerName,
+        `${unsupported.join(', ')} ${unsupported.length === 1 ? 'is' : 'are'} not supported by Qwen3-TTS models, which take voice (a preset speaker) and describe the delivery in instruct`
+      )
+    }
+    return
+  }
+
   if (engine === 'cosyvoice3') {
     const parlerOnlyKeys = setKeys.filter(
       (key) => !(CROSS_ENGINE_CONDITIONING_KEYS as readonly string[]).includes(key)
@@ -110,6 +123,6 @@ export function assertParlerJobOptionsSupported(
 
   throw new PluginRequestValidationFailedError(
     handlerName,
-    'description, voiceDescription, voice, emotion, pitch, pace, expressivity, noise, reverb, and quality are only supported by Parler TTS and CosyVoice3 models (CosyVoice3: emotion and pace only)'
+    'description, voiceDescription, voice, emotion, pitch, pace, expressivity, noise, reverb, and quality are only supported by Parler TTS and CosyVoice3 models (CosyVoice3: emotion and pace only; Qwen3-TTS: voice only)'
   )
 }
