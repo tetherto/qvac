@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const [script, backend = 'CPU'] = process.argv.slice(2)
 const env = { ...process.env, QVAC_BRIDGEDEPTH_BACKEND: backend, QVAC_FOOTPRINT_BACKEND: backend }
-if (env.CI === 'true') env.QVAC_VISION_REQUIRE_CHECKPOINTS = '1'
+// CI stages these six checkpoints. Fabric's full suite also needs the optional WorldGround3D bundle.
 for (const [file, name] of [
   ['bridgedepth-vits-f32.gguf', 'QVAC_BRIDGEDEPTH_MODEL_PATH'],
   ['megaloc-f16.gguf', 'QVAC_MEGALOC_F16_MODEL_PATH'],
@@ -19,6 +19,7 @@ for (const [file, name] of [
 ]) {
   const model = fileURLToPath(new URL(`../test/fixtures/${file}`, import.meta.url))
   if (existsSync(model)) env[name] = model
+  if (env.CI === 'true' && !env[name]) throw new Error(`Missing CI checkpoint: ${file}`)
 }
 execFileSync('pnpm', ['run', script], {
   stdio: 'inherit',
