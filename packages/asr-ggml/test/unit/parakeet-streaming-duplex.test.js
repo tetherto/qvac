@@ -610,3 +610,83 @@ test('two overlapping cancels of a native live session both return, and the mode
   )
   await model.unload()
 })
+
+async function* stalledAfterOne() {
+  yield new Float32Array(1024)
+  await new Promise(() => {})
+}
+
+test('after unload() of a stalled native live session, load() and run() work', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  const response = await model.runStreaming(stalledAfterOne())
+  response.await().catch(() => {})
+  await wait(20)
+  const unloaded = await Promise.race([
+    model.unload().then(() => 'returned'),
+    wait(1000).then(() => 'still pending')
+  ])
+  t.is(unloaded, 'returned')
+  await model.load()
+  const run = await Promise.race([
+    model.run(new Float32Array(16000)).then((r) => r.await().then(() => 'ok')),
+    wait(1000).then(() => 'blocked')
+  ])
+  t.is(run, 'ok', 'the stalled session does not hold the reloaded model')
+  await model.unload()
+})
+
+test('stop() during a native live session returns', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  const response = await model.runStreaming(stalledAfterOne())
+  response.await().catch(() => {})
+  await wait(20)
+  const stopped = await Promise.race([
+    getAddon(model)
+      .stop()
+      .then(() => 'returned'),
+    wait(1000).then(() => 'still pending')
+  ])
+  t.is(stopped, 'returned')
+  await getAddon(model).destroyInstance()
+})
+
+test('stop() overlapping a cancel() of a native live session returns with it', async (t) => {
+  const model = createMockedModel()
+  await model.load()
+  const response = await model.runStreaming(stalledAfterOne())
+  response.await().catch(() => {})
+  await wait(20)
+  const both = await Promise.race([
+    Promise.all([getAddon(model).cancel(), getAddon(model).stop()]).then(() => 'returned'),
+    wait(1000).then(() => 'still pending')
+  ])
+  t.is(both, 'returned')
+  await getAddon(model).destroyInstance()
+})
+
+test('run() and runStreaming() right after an unawaited native live cancel() wait, then run', async (t) => {
+  for (const next of ['run', 'runStreaming']) {
+    const model = createMockedModel()
+    await model.load()
+    const response = await model.runStreaming(stalledAfterOne())
+    response.await().catch(() => {})
+    await wait(20)
+    void model.cancel()
+    const outcome = await Promise.race([
+      next === 'run'
+        ? model.run(new Float32Array(16000)).then((r) => r.await().then(() => 'ok'))
+        : model
+            .runStreaming(
+              (async function* () {
+                yield new Float32Array(1024)
+              })()
+            )
+            .then((r) => r.await().then(() => 'ok')),
+      wait(1000).then(() => 'blocked')
+    ])
+    t.is(outcome, 'ok', `${next} after the cancel`)
+    await model.unload()
+  }
+})
