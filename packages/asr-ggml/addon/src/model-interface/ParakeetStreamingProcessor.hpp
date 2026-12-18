@@ -80,6 +80,10 @@ public:
         ParakeetConfig::DEFAULT_STREAMING_CHUNK_RIGHT_CONTEXT_MS;
     int spkCacheUpdatePeriod =
         ParakeetConfig::DEFAULT_STREAMING_SPK_CACHE_UPDATE_PERIOD;
+    // No worker thread: the caller drives the session with feed() and
+    // finish() (the single-threaded browser build). appendAudio() and end()
+    // are not used then.
+    bool threadless = false;
   };
 
   ParakeetStreamingProcessor(
@@ -114,6 +118,14 @@ public:
   // get a non-zero value (the framework's RuntimeStats path is bypassed
   // by this processor entirely).
   double audioSeconds() const override { return audio_seconds_; }
+
+  // One step of the worker loop, run on the caller's thread: feeds the
+  // samples and queues the segments they complete. A failed feed queues its
+  // error and returns false; the session is then finished.
+  bool feed(const float* samples, size_t count);
+  // The worker loop's end of stream: flushes the session (a failed flush is
+  // logged), queues the remaining segments, then the terminal stats.
+  void finish();
   int sampleRate() const override { return config_.sampleRate; }
 
 private:

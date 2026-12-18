@@ -4,6 +4,7 @@
 // must be populated. The model-backed cases run only when QVAC_TEST_GGUF
 // points at a Parakeet ASR GGUF.
 
+#include <algorithm>
 #include <any>
 #include <chrono>
 #include <cmath>
@@ -208,6 +209,126 @@ TEST(
   std::vector<StreamUpdate> updates;
   appendStreamUpdates(output, updates);
   checkTurnSequence(updates);
+}
+
+// The threadless processor (the browser build) runs the worker loop's own
+// steps: feeding the same audio in slices, then finishing, queues the same
+// segments, end-of-turn events and stats as the threaded processor.
+TEST(ParakeetStreamingOrdering, ThreadlessStepsMatchTheWorkerThread) {
+  const char* modelPath = std::getenv("QVAC_TEST_EOU_GGUF");
+  const char* audioPath = std::getenv("QVAC_TEST_AUDIO_PCM");
+  if (modelPath == nullptr || audioPath == nullptr) {
+    GTEST_SKIP() << "Set QVAC_TEST_EOU_GGUF and QVAC_TEST_AUDIO_PCM";
+  }
+  const auto audio = readRawPcm(audioPath);
+  ASSERT_FALSE(audio.empty());
+  ParakeetConfig config;
+  config.modelPath = modelPath;
+  config.backend = "cpu";
+  ParakeetModel model(config);
+  model.load();
+  const auto run = [&](bool threadless) {
+    PendingOutputCallback callback;
+    auto queue = std::make_shared<qvac_lib_inference_addon_cpp::OutputQueue>(
+        callback, model);
+    ParakeetStreamingProcessor::Config streaming;
+    streaming.threadless = threadless;
+    ParakeetStreamingProcessor processor(model, queue, streaming);
+    if (threadless) {
+      constexpr size_t slice = SAMPLE_RATE_HZ / 2;
+      for (size_t at = 0; at < audio.size(); at += slice) {
+        EXPECT_TRUE(processor.feed(
+            audio.data() + at, std::min(slice, audio.size() - at)));
+      }
+      processor.finish();
+    } else {
+      processor.appendAudio(std::vector<float>(audio));
+      processor.end();
+    }
+    return queue->clear();
+  };
+  const auto threaded = run(false);
+  const auto stepped = run(true);
+  ASSERT_EQ(stepped.size() > 0, true);
+  std::vector<StreamUpdate> a;
+  std::vector<StreamUpdate> b;
+  appendStreamUpdates(threaded, a);
+  appendStreamUpdates(stepped, b);
+  ASSERT_EQ(a.size(), b.size());
+  for (size_t i = 0; i < a.size(); ++i) {
+    ASSERT_EQ(a[i].index(), b[i].index()) << i;
+    if (const auto* x = std::get_if<Transcript>(&a[i])) {
+      const auto& y = std::get<Transcript>(b[i]);
+      EXPECT_EQ(x->text, y.text) << i;
+      EXPECT_EQ(x->id, y.id) << i;
+      EXPECT_FLOAT_EQ(x->start, y.start) << i;
+      EXPECT_FLOAT_EQ(x->end, y.end) << i;
+      EXPECT_EQ(x->isEndOfTurn, y.isEndOfTurn) << i;
+    } else {
+      EXPECT_DOUBLE_EQ(
+          std::get<EndOfTurnEvent>(a[i]).timestamp,
+          std::get<EndOfTurnEvent>(b[i]).timestamp)
+          << i;
+    }
+  }
+  const auto* threadedStats =
+      std::any_cast<qvac_lib_inference_addon_cpp::RuntimeStats>(
+          &threaded.back().second);
+  const auto* steppedStats =
+      std::any_cast<qvac_lib_inference_addon_cpp::RuntimeStats>(
+          &stepped.back().second);
+  ASSERT_NE(threadedStats, nullptr);
+  ASSERT_NE(steppedStats, nullptr);
+  EXPECT_EQ(*threadedStats, *steppedStats);
+}
+
+// A threadless session (the browser build) can be cancelled mid-session and
+// destroyed without a worker to join, and the cancel leaves the model healthy:
+// a new session on it streams to a normal end. Whether a cancelled session
+// queues a terminal event is left open, as the browser binding clears the
+// queue before it sends its own Job cancelled.
+TEST(ParakeetStreamingOrdering, ThreadlessCancelThenTheModelStreamsAgain) {
+  const char* modelPath = std::getenv("QVAC_TEST_EOU_GGUF");
+  const char* audioPath = std::getenv("QVAC_TEST_AUDIO_PCM");
+  if (modelPath == nullptr || audioPath == nullptr) {
+    GTEST_SKIP() << "Set QVAC_TEST_EOU_GGUF and QVAC_TEST_AUDIO_PCM";
+  }
+  const auto audio = readRawPcm(audioPath);
+  ASSERT_GT(audio.size(), static_cast<size_t>(SAMPLE_RATE_HZ));
+  ParakeetConfig config;
+  config.modelPath = modelPath;
+  config.backend = "cpu";
+  ParakeetModel model(config);
+  model.load();
+  ParakeetStreamingProcessor::Config streaming;
+  streaming.threadless = true;
+  {
+    PendingOutputCallback callback;
+    auto queue = std::make_shared<qvac_lib_inference_addon_cpp::OutputQueue>(
+        callback, model);
+    ParakeetStreamingProcessor processor(model, queue, streaming);
+    EXPECT_TRUE(processor.feed(audio.data(), SAMPLE_RATE_HZ));
+    processor.cancel();
+  }
+  PendingOutputCallback callback;
+  auto queue = std::make_shared<qvac_lib_inference_addon_cpp::OutputQueue>(
+      callback, model);
+  {
+    ParakeetStreamingProcessor processor(model, queue, streaming);
+    EXPECT_TRUE(processor.feed(audio.data(), audio.size()));
+    processor.finish();
+  }
+  const auto outputs = queue->clear();
+  std::vector<StreamUpdate> updates;
+  appendStreamUpdates(outputs, updates);
+  EXPECT_TRUE(std::any_of(updates.begin(), updates.end(), [](const auto& u) {
+    return std::holds_alternative<Transcript>(u);
+  }));
+  ASSERT_FALSE(outputs.empty());
+  EXPECT_NE(
+      std::any_cast<qvac_lib_inference_addon_cpp::RuntimeStats>(
+          &outputs.back().second),
+      nullptr);
 }
 
 TEST(ParakeetEngineOptions, ExplicitSelectorsAreIndependentOfGpuPreference) {

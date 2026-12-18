@@ -155,11 +155,15 @@ export interface ParakeetBinding {
   ): boolean;
   cancel(handle: object | null): Promise<void>;
   destroyInstance(handle: object): Promise<void> | void;
-  startStreaming(handle: object | null, config: StreamingConfig): void;
+  /** Native returns true; the browser binding a promise of the start. */
+  startStreaming(
+    handle: object | null,
+    config: StreamingConfig,
+  ): boolean | Promise<boolean>;
   appendStreamingAudio(
     handle: object | null,
     data: { type: "audio"; input: Float32Array },
-  ): boolean;
+  ): boolean | Promise<boolean>;
   endStreaming(handle: object | null): StreamingTeardown | undefined;
 }
 
@@ -206,6 +210,13 @@ export class ParakeetInterface {
   private _nextJobId: number;
   private _activeJobId: number | null;
   private _onCancelComplete: (() => void) | null;
+  // The job id of the last live streaming session. Natively a cancelled live
+  // session queues no terminal event, so cancel() must not wait for one.
+  private _streamingJobId: number | null = null;
+  // The cancel of the active job in flight. A second cancel() for the same
+  // job waits on it rather than replacing _onCancelComplete, which the one
+  // terminal event resolves only once.
+  private _cancelInFlight: Promise<void> | null = null;
   private _onStreamEndComplete: (() => void) | null;
   private _endStreamingInFlight: Promise<void> | null;
   private _bufferedAudio: Float32Array[];
@@ -524,12 +535,16 @@ export class ParakeetInterface {
     try {
       this._bufferedAudio = [];
       this._bufferedBytes = 0;
+      if (this._cancelInFlight) await this._cancelInFlight;
       if (this._activeJobId !== null) {
         const cancelComplete = new Promise<void>((resolve) => {
           this._onCancelComplete = resolve;
         });
+        // As in cancel(): a live session's cancel queues no terminal natively.
+        const streaming = this._streamingJobId === this._activeJobId;
         this._activeJobId = null;
         await this._binding.cancel(this._handle);
+        if (streaming) this._resolvePendingCancel();
         await cancelComplete;
       }
       this._setState(state.STOPPED);
@@ -557,15 +572,25 @@ export class ParakeetInterface {
       }
 
       if (this._activeJobId === targetJobId) {
-        const cancelComplete = new Promise<void>((resolve) => {
-          this._onCancelComplete = resolve;
+        this._cancelInFlight ??= (async () => {
+          const cancelComplete = new Promise<void>((resolve) => {
+            this._onCancelComplete = resolve;
+          });
+          const streaming = this._streamingJobId === targetJobId;
+          await this._binding.cancel(this._handle);
+          // A live session's cancel queues no terminal event natively (the
+          // browser binding delivers its own before cancel() returns), so
+          // nothing more will come for it.
+          if (streaming) this._resolvePendingCancel();
+          await cancelComplete;
+          this._bufferedAudio = [];
+          this._bufferedBytes = 0;
+          this._activeJobId = null;
+          this._setState(state.LISTENING);
+        })().finally(() => {
+          this._cancelInFlight = null;
         });
-        await this._binding.cancel(this._handle);
-        await cancelComplete;
-        this._bufferedAudio = [];
-        this._bufferedBytes = 0;
-        this._activeJobId = null;
-        this._setState(state.LISTENING);
+        await this._cancelInFlight;
         return;
       }
 
@@ -704,16 +729,39 @@ export class ParakeetInterface {
         );
       }
       const currentJobId = this._nextJobId;
+      const previousState = this._state;
       this._activeJobId = currentJobId;
+      this._streamingJobId = currentJobId;
       this._nextJobId = nextSafeId(this._nextJobId);
+      let started: boolean | Promise<boolean>;
       try {
-        this._binding.startStreaming(this._handle, config);
+        started = this._binding.startStreaming(this._handle, config);
       } catch (error) {
         this._activeJobId = null;
         throw error;
       }
       this._setState(state.PROCESSING);
-      return Promise.resolve(currentJobId);
+      // The browser binding starts the session asynchronously and rejects
+      // when the engine refuses it.
+      return Promise.resolve(started).then(
+        () => currentJobId,
+        (error: unknown) => {
+          if (this._activeJobId === currentJobId) {
+            this._activeJobId = null;
+            this._setState(previousState);
+          }
+          // A refused session delivers no terminal event; a cancel() or
+          // endStreaming() made while it was starting must not wait for one.
+          this._resolvePendingCancel();
+          this._resolveStreamEndWaiter();
+          const normalized = normalizeError(error);
+          throw createParakeetError(
+            SHARED_ERR_CODES.FAILED_TO_START_STREAMING,
+            normalized.message,
+            error,
+          );
+        },
+      );
     } catch (error) {
       const normalized = normalizeError(error);
       // New in 0.11.x with no historical parakeet number, so it carries the

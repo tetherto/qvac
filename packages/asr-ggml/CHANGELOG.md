@@ -36,6 +36,11 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   `assessFit()` checks Whisper and Parakeet requests and models with the
   engine's own fitter, rejecting an invalid request or an unreadable model as
   natively; a request the fitter sizes still resolves to `unknown`.
+- The browser build supports live Parakeet transcription with
+  `runStreaming()`: EOU with end-of-turn, Nemotron ASR, Unified RNN-T, TDT,
+  CTC and TranscribePsy, with the energy VAD and Sortformer speaker VAD. The
+  session copies at most 30 s of appended audio ahead of the engine; an append
+  that does not fit waits instead of dropping audio.
 
 ### Changed
 
@@ -49,9 +54,17 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A `reload()` that changes only the Whisper VAD model now makes the next run
   use the new VAD model. Before, Whisper kept the VAD model it had first opened
   until a context key changed.
-- A Whisper `runStreaming()` cancelled with `cancel()` while its audio source
-  keeps yielding now fails with `Job cancelled`. Before, an append made during the cancel
-  could fail the response with "No active streaming session" instead.
+- A `runStreaming()` cancelled with `cancel()` while its audio source keeps
+  yielding now fails with `Job cancelled`. Before, an append made during the
+  cancel could fail a Whisper response with "No active streaming session", or
+  end a Parakeet response as a success with zero stats.
+- In the native build, `cancel()`, `unload()` and `destroy()` on a live
+  Parakeet session now return. Before, they waited for a terminal event the
+  session never queues, so they never returned. After a cancel the model runs
+  and streams again, and a run started after a cancelled session no longer
+  waits on its audio source.
+- Overlapping cancels of a Parakeet run now share one cancel, so both
+  return.
 
 ## [0.19.0] - 2026-12-17
 

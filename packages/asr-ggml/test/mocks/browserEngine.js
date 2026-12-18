@@ -55,8 +55,20 @@ function fakeEngines(binding, { run, backendInfo, answer = () => undefined }) {
           return 0
         }
         if (name === 'qvac_web_stage_audio' || name === 'qvac_web_stage_floats') {
-          engine.staged.push(Uint8Array.from(args[2]))
+          // Which path staged it: the engine reads Parakeet audio only from
+          // the float staging, and Whisper audio only from the byte staging.
+          const chunk = Uint8Array.from(args[2])
+          chunk.floats = name === 'qvac_web_stage_floats'
+          engine.staged.push(chunk)
           return 0
+        }
+        if (name === 'qvac_web_run_parakeet' && engine.staged.some((chunk) => !chunk.floats)) {
+          engine.result = JSON.stringify({ error: 'Parakeet audio was staged as bytes' })
+          return -1
+        }
+        if (name === 'qvac_web_run' && engine.staged.some((chunk) => chunk.floats)) {
+          engine.result = JSON.stringify({ error: 'Whisper audio was staged as floats' })
+          return -1
         }
         if (name === 'qvac_web_fit') {
           // A fitter that sizes the load.
