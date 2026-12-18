@@ -52,6 +52,10 @@ Without a `swarm` option the client now uses `maxPeers` 8 and DHT concurrency 3,
 - `hyperswarm` `^4.14.0` → `^4.17.2`, picking up upstream UDX, peer discovery and reconnect fixes.
 - `hyperdht` `^6.36.0` added as a direct dependency.
 
+### Node version (#6417)
+
+`package.json` now declares `engines.node` as `^22.21.0 || >=24.9.0`. npm warns when it runs on an older Node.
+
 ## 🐛 Fixed
 
 - **Full disk reported as a timeout (#6407).** Hypercore reported a failed write as a `verification-error` and let the block request time out, so the client retried it as a network drop for about 90 s before failing with `REQUEST_TIMEOUT`.
