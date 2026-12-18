@@ -206,6 +206,7 @@ async def test_close_returns_once_the_runtime_has_ended_the_connection(
         reader, writer = await asyncio.open_unix_connection(socket_path)
         transport = ep.EndpointTransport(reader, writer)
         session = ep._session_on(transport, ep.ConnectedSession("s-1", (), "r1"))
+        assert session.runtime_id == "r1", "the handle names the runtime it reached"
 
         closing = asyncio.ensure_future(session.close())
         await asyncio.wait_for(caller_ended.wait(), 5)
@@ -248,6 +249,40 @@ async def test_close_closes_the_socket_when_the_runtime_never_ends_its_side(
     finally:
         for peer in served:
             peer.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_a_readiness_watch_ends_with_a_disconnected_runtime_when_the_connection_drops(
+    socket_path: str,
+):
+    if not hasattr(asyncio, "start_unix_server"):
+        pytest.skip("asyncio cannot serve a Unix socket on this platform")
+
+    async def runtime(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        # Drops the connection once the watch request arrives, before any state.
+        await reader.read(65536)
+        writer.close()
+
+    server = await asyncio.start_unix_server(runtime, socket_path)
+    try:
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        transport = ep.EndpointTransport(reader, writer)
+        session = ep._session_on(transport, ep.ConnectedSession("s-1", (), "r1"))
+
+        async def collect() -> list[Any]:
+            return [state async for state in session.watch_readiness()]
+
+        states = await asyncio.wait_for(collect(), 5)
+
+        assert len(states) == 1
+        stopped = states[0].runtime
+        assert stopped.runtime_id == "r1"
+        assert stopped.state.value == "stopped"
+        assert stopped.reason is not None
+        assert stopped.reason.value == "runtime-disconnected"
+        assert stopped.recoverable is False
+    finally:
         server.close()
         await server.wait_closed()
 
