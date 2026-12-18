@@ -309,7 +309,7 @@ export const conversationRequestSchema = z
       .max(MAX_INT32)
       .optional()
       .describe('Speaker index.'),
-    emitInputLevel: z.boolean().optional().describe('Publish `input_level` events.'),
+    emitInputLevel: z.boolean().optional().describe('Publish `inputLevel` events.'),
     captureOutputPath: recordingPath().optional().describe('WAV file of accepted user turns.'),
     replyOutputPath: recordingPath()
       .optional()
@@ -333,11 +333,12 @@ export const conversationRequestSchema = z
 export type ConversationRequest = z.infer<typeof conversationRequestSchema>
 
 /**
- * One event of Fabric's conversation protocol: `state`, `transcript`,
- * `transcript_partial`, `assistant_text`, `assistant_progress`,
- * `assistant_heard`, `turn_end`, `turn_timing`, `notice`, `input_level` and
- * `tool_call`. The protocol may add types and fields, so the schema keeps
- * every field.
+ * One event of Fabric's conversation protocol, with its type and field names
+ * in camelCase: `state`, `transcript`, `transcriptPartial`, `assistantText`,
+ * `assistantProgress`, `assistantHeard`, `turnEnd`, `turnTiming`, `notice`,
+ * `inputLevel` and `toolCall`. The engine names them in snake_case
+ * (`turn_end`, `duration_ms`); the plugin renames them. The protocol may add
+ * types and fields, so the schema keeps every field.
  */
 export const conversationEventSchema = z.object({ type: z.string() }).catchall(z.unknown())
 
@@ -353,7 +354,7 @@ export const conversationToolResultRequestSchema = z
   .object({
     modelId: z.string(),
     requestId: conversationRequestIdSchema,
-    id: z.string().min(1).describe('The `id` of the `tool_call` event.'),
+    id: z.string().min(1).describe('The `id` of the `toolCall` event.'),
     result: z
       .string()
       .refine((value) => utf8ByteLength(value) <= CONVERSATION_MAX_TOOL_RESULT_BYTES, {

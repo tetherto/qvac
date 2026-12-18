@@ -1,5 +1,13 @@
 import test from 'brittle'
-import { InferenceCancelledError, ModelLoadFailedError } from '@/errors/index'
+import {
+  ConversationFailedError,
+  InferenceCancelledError,
+  ModelLoadFailedError,
+  ModelSrcTypeMismatchError,
+  ModelTypeMismatchError,
+  PluginRequestValidationFailedError,
+  RequestRejectedByPolicyError
+} from '@/errors/index'
 import { handlePluginInvoke, handlePluginInvokeStream } from '@/handlers/plugin-invoke'
 import {
   isConversationBinding,
@@ -10,6 +18,14 @@ import { conversationPlugin } from '@/plugins/builtin/ggml-conversation/plugin'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { getRequestRegistry } from '@/runtime/request-context'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
+import { clearSessions, openSession } from '@/runtime/session-registry'
+import { assertModelSrcMatchesModelType } from '@/utils/load-model-validation'
+import {
+  PARAKEET_TRANSCRIBEPSY_250M_Q8_0,
+  QWEN3_4B_INST_Q4_K_M,
+  TTS_MULTILINGUAL_SUPERTONIC3_Q8_0,
+  VAD_SILERO_5_1_2
+} from '@/models/registry/models'
 import {
   CONVERSATION_MODEL_TYPE,
   conversationConfigSchema,
@@ -233,6 +249,14 @@ test('conversation opens one native session with its files, settings and tools',
   const model = await loadedModel(native, { systemPrompt: 'Be brief.', useGpu: true })
   native.emit({ type: 'transcript', text: 'What time is it?', turn: 1 })
   native.emit({ type: 'assistant_text', text: 'Let me check.', turn: 1 })
+  native.emit({
+    type: 'turn_end',
+    turn: 1,
+    duration_ms: 812,
+    output_limited: false,
+    speech_error: ''
+  })
+  native.emit({ type: 'tool_call', id: '1', name: 'get_time', arguments: '{"time_zone":"UTC"}' })
   native.queue.push('not json')
   native.finished = true
 
@@ -243,11 +267,22 @@ test('conversation opens one native session with its files, settings and tools',
       captureDevice: 1
     })
   )
-  t.alike(events, [
-    { type: 'transcript', text: 'What time is it?', turn: 1 },
-    { type: 'assistant_text', text: 'Let me check.', turn: 1 },
-    { type: 'notice', message: 'The conversation engine sent an unreadable event.' }
-  ])
+  t.alike(
+    events,
+    [
+      { type: 'transcript', text: 'What time is it?', turn: 1 },
+      { type: 'assistantText', text: 'Let me check.', turn: 1 },
+      { type: 'turnEnd', turn: 1, durationMs: 812, outputLimited: false, speechError: '' },
+      {
+        type: 'toolCall',
+        id: '1',
+        name: 'get_time',
+        arguments: '{"time_zone":"UTC"}'
+      },
+      { type: 'notice', message: 'The conversation engine sent an unreadable event.' }
+    ],
+    'types and field names are camelCase; tool names and arguments are kept'
+  )
   t.alike(native.opened, [
     {
       systemPrompt: 'Be brief.',
@@ -278,12 +313,14 @@ test('conversation reports an engine error after its final events', async (t) =>
   native.finished = true
 
   const events: unknown[] = []
-  await t.exception(
-    (async () => {
-      for await (const event of model.run({ modelId: 'm' })) events.push(event)
-    })(),
-    /Could not open the microphone/
+  const failure = await (async () => {
+    for await (const event of model.run({ modelId: 'm' })) events.push(event)
+  })().then(
+    () => undefined,
+    (error: unknown) => error
   )
+  t.ok(failure instanceof ConversationFailedError, 'a structured error')
+  t.ok((failure as Error).message.includes('Could not open the microphone'))
   t.alike(events, [
     { type: 'state', state: 'loading', turn: 0 },
     { type: 'state', state: 'error', message: 'Could not open the microphone' },
@@ -292,27 +329,24 @@ test('conversation reports an engine error after its final events', async (t) =>
   t.absent(model.running)
 })
 
-test('conversation refuses a second session and tools the binding cannot answer', async (t) => {
+test('conversation refuses a second session on the same model', async (t) => {
   const native = new FakeNative()
   const model = await loadedModel(native)
   native.emit({ type: 'state', state: 'listening', turn: 0 })
   const first = model.run({ modelId: 'm' })
   await first.next()
-  await t.exception(model.run({ modelId: 'm' }).next(), /already running/)
+  const second = await model
+    .run({ modelId: 'm' }, { requestId: 'second', modelId: 'm' })
+    .next()
+    .then(
+      () => undefined,
+      (error: unknown) => error
+    )
+  t.ok(second instanceof RequestRejectedByPolicyError, 'a structured error')
+  t.ok((second as Error).message.includes('already running'))
   t.ok(model.stop())
   await collect(first)
   t.absent(model.stop(), 'nothing left to stop')
-
-  const legacy = await loadedModel({
-    openLiveConversation: () => ({}),
-    pollLiveConversation: () => ({ events: [], done: true }),
-    stopLiveConversation: () => {},
-    listLiveConversationDevices: () => ''
-  })
-  await t.exception(
-    legacy.run({ modelId: 'm', tools: [{ name: 'x' }] }).next(),
-    /cannot run conversation tools/
-  )
 })
 
 test('conversation reads devices and rejects a binding without the conversation build', async (t) => {
@@ -323,6 +357,19 @@ test('conversation reads devices and rejects a binding without the conversation 
   })
   t.absent(isConversationBinding({ openLiveConversation: () => ({}) }))
   t.ok(isConversationBinding(new FakeNative()))
+  const { respondLiveConversationTool: _tools, ...withoutTools } = Object.assign(
+    {},
+    Object.fromEntries(
+      [
+        'openLiveConversation',
+        'pollLiveConversation',
+        'stopLiveConversation',
+        'listLiveConversationDevices',
+        'respondLiveConversationTool'
+      ].map((verb) => [verb, () => {}])
+    )
+  )
+  t.absent(isConversationBinding(withoutTools), 'a build without tool replies is refused')
   const unavailable = new ConversationModel(files, {}, async () => {
     throw new ModelLoadFailedError('no conversation engine')
   })
@@ -362,7 +409,7 @@ test('plugin invoke: a tool call is answered while the conversation streams', as
     requestId: 'conversation-1'
   })
   const first = await stream.next()
-  t.alike(first.value?.result, { type: 'tool_call', id: '1', name: 'get_time', arguments: '{}' })
+  t.alike(first.value?.result, { type: 'toolCall', id: '1', name: 'get_time', arguments: '{}' })
 
   const answer = (id: string) =>
     handlePluginInvoke({
@@ -469,4 +516,147 @@ test('plugin invoke: a stopped conversation cannot answer or stop the next one',
     // Drain to the end.
   }
   t.absent(model.running)
+})
+
+test('a conversation loads registry models: the LLM constant and its companions', async (t) => {
+  t.execution(() => assertModelSrcMatchesModelType(QWEN3_4B_INST_Q4_K_M, CONVERSATION_MODEL_TYPE))
+  await t.exception(
+    () => assertModelSrcMatchesModelType(PARAKEET_TRANSCRIBEPSY_250M_Q8_0, CONVERSATION_MODEL_TYPE),
+    ModelSrcTypeMismatchError as unknown as new () => Error,
+    'a speech model is not a conversation LLM'
+  )
+  await t.exception(
+    () => assertModelSrcMatchesModelType(QWEN3_4B_INST_Q4_K_M, 'whispercpp-transcription'),
+    ModelSrcTypeMismatchError as unknown as new () => Error,
+    'the pairing is one-way'
+  )
+  t.ok(
+    conversationConfigSchema.safeParse({
+      asrModelSrc: PARAKEET_TRANSCRIBEPSY_250M_Q8_0,
+      ttsModelSrc: TTS_MULTILINGUAL_SUPERTONIC3_Q8_0,
+      speechVadModelSrc: VAD_SILERO_5_1_2
+    }).success
+  )
+})
+
+test('plugin invoke: a session with one active place can answer and stop its conversation', async (t) => {
+  const modelId = 'conversation-limited'
+  const { native, model } = registerConversation(t, modelId)
+  await model.load()
+  clearSessions()
+  openSession('L', undefined, undefined, { maxActiveRequests: 1, maxQueuedRequests: 0 })
+  openSession('M')
+  t.teardown(() => clearSessions())
+  native.waiting.add('1')
+  native.emit({ type: 'tool_call', id: '1', name: 'get_time', arguments: '{}' })
+
+  const stream = handlePluginInvokeStream({
+    type: 'pluginInvokeStream',
+    modelId,
+    handler: 'conversation',
+    params: { modelId, tools: [{ name: 'get_time' }] },
+    requestId: 'limited-1',
+    sessionId: 'L'
+  })
+  const opened = await stream.next()
+  t.is((opened.value?.result as { type?: unknown } | undefined)?.type, 'toolCall')
+
+  const reply = (sessionId: string) =>
+    handlePluginInvoke({
+      type: 'pluginInvoke',
+      modelId,
+      handler: 'conversationToolResult',
+      params: { modelId, requestId: 'limited-1', id: '1', result: '"noon"' },
+      sessionId
+    })
+  t.alike(
+    (await reply('M')).result,
+    { accepted: false },
+    "another session's reply never reaches it"
+  )
+  t.alike((await reply('L')).result, { accepted: true }, 'the reply takes no place of the session')
+  t.alike(native.answers, [['1', '"noon"']])
+
+  const stop = (sessionId: string) =>
+    handlePluginInvoke({
+      type: 'pluginInvoke',
+      modelId,
+      handler: 'conversationStop',
+      params: { modelId, requestId: 'limited-1' },
+      sessionId
+    })
+  t.alike((await stop('M')).result, { stopped: false }, "another session's stop does nothing")
+  t.ok(model.running)
+  t.alike((await stop('L')).result, { stopped: true }, 'the stop takes no place either')
+  for await (const _chunk of stream) {
+    // Drain to the end.
+  }
+  t.absent(model.running)
+})
+
+test('plugin invoke: a call naming another model in its params is refused', async (t) => {
+  const { native, model } = registerConversation(t, 'conversation-outer')
+  await model.load()
+  const inner = new ConversationModel(files, {}, async () => native)
+  await inner.load()
+  registerModel('conversation-inner', {
+    model: inner as unknown as AnyModel,
+    path: files.llmModelPath,
+    config: {},
+    modelType: CONVERSATION_MODEL_TYPE as never
+  })
+  t.teardown(() => unregisterModel('conversation-inner'))
+
+  const stream = handlePluginInvokeStream({
+    type: 'pluginInvokeStream',
+    modelId: 'conversation-outer',
+    handler: 'conversation',
+    params: { modelId: 'conversation-inner' },
+    requestId: 'mismatched-1'
+  })
+  const error = await stream.next().then(
+    () => undefined,
+    (failure: unknown) => failure
+  )
+  t.ok(error instanceof PluginRequestValidationFailedError, 'a structured error')
+  t.ok((error as Error).message.includes('conversation-outer'))
+  t.absent(inner.running, 'nothing runs untracked on the other model')
+  t.is(native.opened.length, 0)
+})
+
+test('plugin invoke: a model of another type is a type mismatch', async (t) => {
+  clearPlugins()
+  registerPlugin(conversationPlugin)
+  registerModel('not-a-conversation', {
+    model: { load: async () => {}, unload: async () => {} } as unknown as AnyModel,
+    path: files.llmModelPath,
+    config: {},
+    modelType: CONVERSATION_MODEL_TYPE as never
+  })
+  t.teardown(() => {
+    unregisterModel('not-a-conversation')
+    clearPlugins()
+  })
+  await t.exception(
+    handlePluginInvoke({
+      type: 'pluginInvoke',
+      modelId: 'not-a-conversation',
+      handler: 'conversationDevices',
+      params: { modelId: 'not-a-conversation' }
+    }),
+    ModelTypeMismatchError as unknown as new () => Error
+  )
+})
+
+test('conversation load fails with a structured error without its speech models', async (t) => {
+  await t.exception(
+    () =>
+      conversationPlugin.createModel({
+        modelId: 'm',
+        modelPath: files.llmModelPath,
+        modelConfig: {},
+        artifacts: { asrModelPath: files.asrModelPath }
+      } as never),
+    ModelLoadFailedError as unknown as new () => Error
+  )
 })

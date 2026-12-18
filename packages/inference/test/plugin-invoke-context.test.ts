@@ -107,7 +107,8 @@ test('plugin invoke: the inner request runs as the caller session and aborts wit
   t.alike(seen.contexts[0], {
     signal: registry.get('r-outer', 's-1')?.signal,
     requestId: 'r-outer',
-    sessionId: 's-1'
+    sessionId: 's-1',
+    modelId
   })
   t.is(seen.inner?.sessionId, 's-1', 'the inner request belongs to the caller session')
   t.not(seen.inner?.requestId, 'r-outer', 'the inner request has its own id')

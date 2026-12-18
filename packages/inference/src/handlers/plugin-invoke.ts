@@ -9,7 +9,8 @@ import { getPlugin, getPluginHandler } from '@/plugins/index'
 import { getRequestRegistry } from '@/runtime/index'
 import type { RequestContext } from '@/runtime/request-context'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
-import type { PluginHandlerContext } from '@/schemas/plugin'
+import type { PluginHandlerContext, PluginHandlerDefinition } from '@/schemas/plugin'
+import type { AbortSignalLike } from '@/schemas/abort-signal'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
 import {
@@ -49,14 +50,34 @@ function resolvePluginHandler(modelId: string, handlerName: string) {
 
 // Every invoke is a registry request of kind `plugin` on the model, so a
 // caller can cancel it by id and a session close or model unload sweeps it.
-// The handler receives the abort signal through its context argument.
-function beginInvoke(request: PluginInvokeRequest | PluginInvokeStreamRequest) {
+// The handler receives the abort signal through its context argument. A call
+// begun with `parentSignal` is a child of that request: see `actsOn`.
+function beginInvoke(
+  request: PluginInvokeRequest | PluginInvokeStreamRequest,
+  parentSignal?: AbortSignalLike
+) {
   return getRequestRegistry().begin({
     requestId: request.requestId ?? generateRandomRequestId(),
     sessionId: request.sessionId,
     kind: 'plugin',
-    modelId: request.modelId
+    modelId: request.modelId,
+    ...(parentSignal && { parentSignal })
   })
+}
+
+// The signal of the running request a handler's `actsOn` names, when that
+// request runs on the invoked model in the caller's session. Another
+// session's request of the same id is never found.
+function actedOnSignal(
+  handlerDef: PluginHandlerDefinition,
+  params: unknown,
+  request: PluginInvokeRequest
+): AbortSignalLike | undefined {
+  const targetId = handlerDef.actsOn?.(params as never)
+  if (targetId === undefined) return undefined
+  const target = getRequestRegistry().get(targetId, request.sessionId)
+  if (!target || target.modelId !== request.modelId) return undefined
+  return target.signal
 }
 
 // The owner's session is passed as undefined, the way the wire names it, so
@@ -65,7 +86,8 @@ function invokeContext(ctx: RequestContext): PluginHandlerContext {
   return {
     signal: ctx.signal,
     requestId: ctx.requestId,
-    sessionId: ctx.sessionId === OWNER_SESSION_ID ? undefined : ctx.sessionId
+    sessionId: ctx.sessionId === OWNER_SESSION_ID ? undefined : ctx.sessionId,
+    modelId: ctx.modelId
   }
 }
 
@@ -88,7 +110,10 @@ export async function handlePluginInvoke(
       throw new PluginRequestValidationFailedError(handlerName, formatZodError(parseResult.error))
     }
 
-    await using ctx = await beginInvoke(request)
+    await using ctx = await beginInvoke(
+      request,
+      actedOnSignal(handlerDef, parseResult.data, request)
+    )
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
 
     const result = await handlerDef.handler(parseResult.data, undefined, invokeContext(ctx))

@@ -12,15 +12,15 @@ export interface ConversationBinding {
   pollLiveConversation(session: LiveConversationHandle): { events: string[]; done: boolean }
   stopLiveConversation(session: LiveConversationHandle): void
   listLiveConversationDevices(): string
-  /** Present from the asr-ggml release that added host tools. */
-  respondLiveConversationTool?(session: LiveConversationHandle, id: string, result: string): boolean
+  respondLiveConversationTool(session: LiveConversationHandle, id: string, result: string): boolean
 }
 
 const REQUIRED_VERBS = [
   'openLiveConversation',
   'pollLiveConversation',
   'stopLiveConversation',
-  'listLiveConversationDevices'
+  'listLiveConversationDevices',
+  'respondLiveConversationTool'
 ] as const
 
 export function isConversationBinding(value: unknown): value is ConversationBinding {
@@ -48,7 +48,7 @@ export async function loadConversationBinding(): Promise<ConversationBinding> {
       : imported
   if (!isConversationBinding(binding)) {
     throw new ModelLoadFailedError(
-      'This @qvac/asr-ggml build has no conversation engine. Use a desktop prebuild built with ASR_BUILD_CONVERSATION=ON.'
+      'This @qvac/asr-ggml build has no conversation engine with tools. Use a desktop prebuild built with ASR_BUILD_CONVERSATION=ON, from @qvac/asr-ggml 0.19.0.'
     )
   }
   return binding

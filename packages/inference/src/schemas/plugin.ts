@@ -52,6 +52,12 @@ export interface PluginHandlerContext {
   requestId: string
   /** The caller's session; undefined for the runtime owner. */
   sessionId: string | undefined
+  /**
+   * The model the invoke names and is tracked on: an unload of this model
+   * cancels the call. A handler whose params also name a model can refuse
+   * any other one.
+   */
+  modelId?: string | undefined
 }
 
 /**
@@ -93,6 +99,15 @@ export interface PluginHandlerDefinition<
    * to `{ scope: "none" }` (soft-cancel fallback).
    */
   cancel?: PluginHandlerCancel
+  /**
+   * For a reply handler that acts on a request already running, such as an
+   * answer to a stream or a stop of it: returns the `requestId` of that
+   * request from the parsed params. When that request is running on the same
+   * model in the caller's session, the call runs as its child, so it takes no
+   * place of the session and never waits behind the request it acts on.
+   * Otherwise the call is admitted like any other.
+   */
+  actsOn?: TRequest extends z.ZodType<infer I> ? (request: I) => string | undefined : never
 }
 
 /**
@@ -391,7 +406,8 @@ export const pluginHandlerDefinitionRuntimeSchema = z
     streaming: z.boolean({ error: 'streaming must be a boolean' }),
     duplex: z.boolean().optional(),
     handler: functionRuntimeSchema,
-    cancel: pluginHandlerCancelRuntimeSchema.optional()
+    cancel: pluginHandlerCancelRuntimeSchema.optional(),
+    actsOn: functionRuntimeSchema.optional()
   })
   .catchall(z.unknown())
 

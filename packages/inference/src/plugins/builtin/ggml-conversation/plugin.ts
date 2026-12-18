@@ -1,5 +1,11 @@
-import { getModel } from '@/runtime/model-registry'
+import {
+  ModelLoadFailedError,
+  ModelTypeMismatchError,
+  PluginRequestValidationFailedError
+} from '@/errors/index'
+import { getModel, getModelEntry } from '@/runtime/model-registry'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import type { PluginHandlerContext } from '@/schemas/plugin'
 import {
   definePlugin,
   defineHandler,
@@ -27,12 +33,36 @@ type ArtifactKey =
   | 'amphionLiveEncoderModelPath'
   | 'amphionLiveYieldModelPath'
 
-function conversationModel(modelId: string): ConversationModel {
+/**
+ * The conversation model a call acts on. The invoke is tracked on the model
+ * it names, so params naming another model are refused: the work then always
+ * runs on the model whose unload cancels it.
+ */
+function conversationModel(
+  handler: string,
+  request: { modelId: string },
+  context: PluginHandlerContext | undefined
+): ConversationModel {
+  const { modelId } = request
+  if (context?.modelId !== undefined && context.modelId !== modelId) {
+    throw new PluginRequestValidationFailedError(
+      handler,
+      `params.modelId "${modelId}" must be the invoked model "${context.modelId}"`
+    )
+  }
   const model = getModel(modelId)
   if (!(model instanceof ConversationModel)) {
-    throw new Error(`Model ${modelId} is not a conversation model`)
+    throw new ModelTypeMismatchError(
+      CONVERSATION_MODEL_TYPE,
+      getModelEntry(modelId)?.local.modelType ?? typeof model
+    )
   }
   return model
+}
+
+/** The stream a reply or stop names, in the caller's session. */
+function ownerOf(request: { requestId: string }, context: PluginHandlerContext | undefined) {
+  return { requestId: request.requestId, sessionId: context?.sessionId }
 }
 
 function createConversationModel(params: CreateModelParams): ConversationModel {
@@ -40,7 +70,7 @@ function createConversationModel(params: CreateModelParams): ConversationModel {
   const asrModelPath = artifacts['asrModelPath']
   const ttsModelPath = artifacts['ttsModelPath']
   if (!asrModelPath || !ttsModelPath) {
-    throw new Error('A conversation needs resolved ASR and TTS models')
+    throw new ModelLoadFailedError('A conversation needs resolved ASR and TTS models')
   }
   return new ConversationModel(
     {
@@ -104,18 +134,23 @@ export const conversationPlugin = definePlugin({
       streaming: true,
       cancel: { scope: 'request' },
       handler: (request, _inputStream, context) =>
-        conversationModel(request.modelId).run(request, {
+        conversationModel('conversation', request, context).run(request, {
           signal: context?.signal,
-          requestId: context?.requestId
+          requestId: context?.requestId,
+          sessionId: context?.sessionId,
+          modelId: request.modelId
         })
     }),
+    // A reply and a stop act on the running stream: they run as its child, so
+    // a session with one active place can still answer and stop it.
     conversationToolResult: defineHandler({
       requestSchema: conversationToolResultRequestSchema,
       responseSchema: conversationToolResultResponseSchema,
       streaming: false,
-      handler: async (request) => ({
-        accepted: conversationModel(request.modelId).respondToTool(
-          request.requestId,
+      actsOn: (request) => request.requestId,
+      handler: async (request, _inputStream, context) => ({
+        accepted: conversationModel('conversationToolResult', request, context).respondToTool(
+          ownerOf(request, context),
           request.id,
           request.result
         )
@@ -125,15 +160,19 @@ export const conversationPlugin = definePlugin({
       requestSchema: conversationStopRequestSchema,
       responseSchema: conversationStopResponseSchema,
       streaming: false,
-      handler: async (request) => ({
-        stopped: conversationModel(request.modelId).stop(request.requestId)
+      actsOn: (request) => request.requestId,
+      handler: async (request, _inputStream, context) => ({
+        stopped: conversationModel('conversationStop', request, context).stop(
+          ownerOf(request, context)
+        )
       })
     }),
     conversationDevices: defineHandler({
       requestSchema: conversationModelRequestSchema,
       responseSchema: conversationDevicesResponseSchema,
       streaming: false,
-      handler: async (request) => conversationModel(request.modelId).devices()
+      handler: async (request, _inputStream, context) =>
+        conversationModel('conversationDevices', request, context).devices()
     })
   }
 })
