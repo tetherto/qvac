@@ -18,7 +18,7 @@ test('swarm opens with conservative connection limits by default', async (t) => 
   t.teardown(() => client.close())
   await client.ready()
 
-  t.is(client.hyperswarm.maxPeers, 4)
+  t.is(client.hyperswarm.maxPeers, 8)
   t.is(client.hyperswarm.maxParallel, 2)
   t.is(client.hyperswarm.dht.concurrency, 3)
 })

@@ -1373,3 +1373,41 @@ test('a cancel during the held-back peers flush aborts the download', async (t) 
   t.is(attempts(), 1)
   t.is(client.hyperswarm.maxPeers, 4)
 })
+
+test('a timed-out downloadBlob lifts the peer cap for one more attempt, then restores it', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'blob.bin')
+
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client.ready = async () => {}
+  let capDuringRetry = null
+  const attempts = failingFirst(client, () => {
+    capDuringRetry = client.hyperswarm.maxPeers
+  })
+
+  await client.downloadBlob(
+    { coreKey: Buffer.alloc(32), blockOffset: 0, blockLength: 10, byteLength: 1000 },
+    { outputFile, maxRetries: 1 }
+  )
+
+  t.is(attempts(), 2, 'one more attempt, even with no retries left')
+  t.is(capDuringRetry, 7)
+  t.is(client.hyperswarm.maxPeers, 4, 'and restored after')
+})
+
+test('a stalled downloadBlob stream lifts the cap until it closes', async (t) => {
+  const client = makeClient()
+  // lunte-disable-next-line require-await
+  client.ready = async () => {}
+
+  await client.downloadBlob(
+    { coreKey: Buffer.alloc(32), blockOffset: 0, blockLength: 10, byteLength: 1000 },
+    { timeout: 50 }
+  )
+  await waitFor(() => client.hyperswarm.maxPeers === 7, 2000)
+  t.is(client.hyperswarm.maxPeers, 7)
+
+  await client._stream.emit('close')
+  t.is(client.hyperswarm.maxPeers, 4)
+})
