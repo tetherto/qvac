@@ -557,6 +557,65 @@ test('a live session cancelled natively settles, and the model runs and streams 
   }
 })
 
+// The response can fail with Job cancelled while the addon's cancel is still
+// tearing the session down. A run started then must wait for that teardown, not
+// reach an addon that still holds the cancelled job.
+class SlowCancelBinding extends MockedBinding {
+  async cancel(handle) {
+    await wait(100)
+    return super.cancel(handle)
+  }
+}
+
+test('run() and runStreaming() after the response fails, while the cancel is still running, wait for it', async (t) => {
+  for (const nextRun of ['run', 'runStreaming']) {
+    for (const next of ['yields', 'ends', 'throws']) {
+      const model = createMockedModel({ binding: new SlowCancelBinding() })
+      await model.load()
+      let release
+      const gate = new Promise((resolve) => (release = resolve))
+      async function* source() {
+        yield new Float32Array(1024)
+        await gate
+        if (next === 'throws') throw new Error('microphone lost')
+        if (next === 'yields') yield new Float32Array(1024)
+      }
+      const response = await model.runStreaming(source())
+      await wait(20)
+      const cancelled = model.cancel()
+      await wait(10)
+      release()
+      t.is(
+        await response.await().then(
+          () => 'resolved',
+          (error) => error.message
+        ),
+        'Job cancelled',
+        `source ${next}: the response fails before the cancel returns`
+      )
+      const started =
+        nextRun === 'run'
+          ? model.run(new Float32Array(16000))
+          : model.runStreaming(
+              (async function* () {
+                yield new Float32Array(1024)
+              })()
+            )
+      const outcome = await started.then(
+        (r) =>
+          r.await().then(
+            () => 'ok',
+            (error) => `response: ${error.message}`
+          ),
+        (error) => `rejected: ${error.message}`
+      )
+      t.is(outcome, 'ok', `source ${next}: ${nextRun} waits for the cancel, then runs`)
+      await cancelled
+      await model.unload()
+    }
+  }
+})
+
 test('after a native live cancel, a source that never yields again does not block the next run', async (t) => {
   const model = createMockedModel()
   await model.load()

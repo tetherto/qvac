@@ -321,9 +321,14 @@ export class ParakeetDriver implements AsrDriver {
   // and, once the cancel has torn the session down, abandons it, so that wait
   // does not hang on a source that never yields again. Kept here, not looked
   // up by the active job, because unload() and destroy() fail the job before
-  // they cancel.
-  private _liveSession: { close: () => void; abandon: () => void } | null =
-    null;
+  // they cancel. `cancel` is the addon cancel tearing the session down: the
+  // session is not done until it returns, because the addon refuses a new
+  // session while it runs, even after the response has failed.
+  private _liveSession: {
+    close: () => void;
+    abandon: () => void;
+    cancel: Promise<void> | null;
+  } | null = null;
 
   constructor(
     ctx: DriverContext,
@@ -396,7 +401,11 @@ export class ParakeetDriver implements AsrDriver {
     const session = this._liveSession;
     session?.close();
     try {
-      if (this.addon?.cancel) await this.addon.cancel(jobId);
+      if (this.addon?.cancel) {
+        const cancel = this.addon.cancel(jobId);
+        if (session) session.cancel = cancel.catch(() => {});
+        await cancel;
+      }
     } finally {
       if (this._cancelling === cancelling) this._cancelling = null;
     }
@@ -497,7 +506,11 @@ export class ParakeetDriver implements AsrDriver {
     const abandoned = new Promise<void>((resolve) => {
       abandon = resolve;
     });
-    const liveSession = { close: markClosing, abandon };
+    const liveSession: NonNullable<ParakeetDriver["_liveSession"]> = {
+      close: markClosing,
+      abandon,
+      cancel: null,
+    };
     this._liveSession = liveSession;
 
     try {
@@ -530,9 +543,11 @@ export class ParakeetDriver implements AsrDriver {
     const done = Promise.race([
       Promise.allSettled([responseDone, pumpDone]).then(() => {}),
       abandoned,
-    ]).then(() => {
-      if (this._liveSession === liveSession) this._liveSession = null;
-    });
+    ])
+      .then(() => liveSession.cancel)
+      .then(() => {
+        if (this._liveSession === liveSession) this._liveSession = null;
+      });
 
     return {
       response,

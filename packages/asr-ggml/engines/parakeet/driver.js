@@ -131,7 +131,9 @@ class ParakeetDriver {
     // and, once the cancel has torn the session down, abandons it, so that wait
     // does not hang on a source that never yields again. Kept here, not looked
     // up by the active job, because unload() and destroy() fail the job before
-    // they cancel.
+    // they cancel. `cancel` is the addon cancel tearing the session down: the
+    // session is not done until it returns, because the addon refuses a new
+    // session while it runs, even after the response has failed.
     _liveSession = null;
     constructor(ctx, files, config) {
         this.ctx = ctx;
@@ -192,8 +194,12 @@ class ParakeetDriver {
         const session = this._liveSession;
         session?.close();
         try {
-            if (this.addon?.cancel)
-                await this.addon.cancel(jobId);
+            if (this.addon?.cancel) {
+                const cancel = this.addon.cancel(jobId);
+                if (session)
+                    session.cancel = cancel.catch(() => { });
+                await cancel;
+            }
         }
         finally {
             if (this._cancelling === cancelling)
@@ -276,7 +282,11 @@ class ParakeetDriver {
         const abandoned = new Promise((resolve) => {
             abandon = resolve;
         });
-        const liveSession = { close: markClosing, abandon };
+        const liveSession = {
+            close: markClosing,
+            abandon,
+            cancel: null,
+        };
         this._liveSession = liveSession;
         try {
             await addon.startStreaming(streamingOpts);
@@ -305,7 +315,9 @@ class ParakeetDriver {
         const done = Promise.race([
             Promise.allSettled([responseDone, pumpDone]).then(() => { }),
             abandoned,
-        ]).then(() => {
+        ])
+            .then(() => liveSession.cancel)
+            .then(() => {
             if (this._liveSession === liveSession)
                 this._liveSession = null;
         });
