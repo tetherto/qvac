@@ -55,6 +55,7 @@ export {
   type SessionAccess
 } from '@/api/mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from '@/api/get-session-usage'
+export { setHuggingFaceToken } from '@/api/set-hugging-face-token'
 export {
   openSession,
   type OpenSessionOptions,

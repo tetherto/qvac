@@ -63,6 +63,11 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
   const summary: Record<string, unknown> = { type: request.type }
   if ('modelId' in request) summary['modelId'] = request['modelId']
 
+  if (request.type === 'setHuggingFaceToken') {
+    summary['token'] = typeof request.token === 'string' ? '[redacted]' : null
+    return summary
+  }
+
   // Only summarize requests with large payloads
   if (request.type === 'transcribe') {
     const chunk = request['audioChunk']
