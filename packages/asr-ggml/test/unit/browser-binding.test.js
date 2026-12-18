@@ -1701,5 +1701,10 @@ test('a stream step does not keep its audio in JavaScript while the engine runs 
     timeout: 30000
   })
   const output = result.stdout.toString().trim().split('\n').at(-1)
-  t.alike(JSON.parse(output), { mode: 'whisper-stream', event: 'JobEnded', alive: false })
+  t.alike(JSON.parse(output), {
+    mode: 'whisper-stream',
+    event: 'JobEnded',
+    alive: false,
+    inputAlive: null
+  })
 })

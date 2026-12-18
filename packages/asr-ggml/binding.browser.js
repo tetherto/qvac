@@ -780,11 +780,12 @@ function parseFitRequest(request) {
       'threads',
       'longFormWindowFrames',
       'longFormContextFrames',
-      'nemotronChunkMs',
-      'marginBytes'
+      'nemotronChunkMs'
     ]) {
       set(name, fitCount(request, name))
     }
+    set('cleanMode', fitField(request, 'cleanMode', 'boolean'))
+    set('marginBytes', fitCount(request, 'marginBytes'))
     fitField(request, 'backendsDir', 'string')
   }
   // An empty model path goes to the fitter, which rejects it as natively.
