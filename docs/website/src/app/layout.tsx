@@ -1,8 +1,7 @@
 import './global.css';
 import { Inter, Inconsolata } from 'next/font/google';
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 import { GoogleTagManager } from '@next/third-parties/google';
-import { AskAIProvider } from '@/components/ask-ai';
 import { AnnouncementBanner } from '@/components/announcement-banner';
 import { Provider } from "./provider";
 import 'katex/dist/katex.css';
@@ -35,16 +34,6 @@ export const metadata: Metadata = {
   robots: docsRootMetadataRobots(),
 };
 
-// `viewportFit: cover` lets `env(safe-area-inset-*)` resolve to real
-// values on notched devices (used by the Ask AI shell's bottom
-// padding). `interactiveWidget: resizes-content` shrinks the layout
-// viewport when the on-screen keyboard opens so the fixed chat panel
-// rides above the keyboard instead of being hidden behind it.
-export const viewport: Viewport = {
-  viewportFit: 'cover',
-  interactiveWidget: 'resizes-content',
-};
-
 const gtmId = process.env.NEXT_PUBLIC_GTM_ID ?? 'GTM-WDD9NCZ4';
 
 export default function Layout({ children }: LayoutProps<'/'>) {
@@ -66,18 +55,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
          * `@/lib/announcement` exports `null`.
          */}
         <AnnouncementBanner />
-        {/*
-         * `AskAIProvider` stays at the root layout (and not inside
-         * `(docs)/layout.tsx`) so the `Cmd/Ctrl+I` hotkey and the
-         * `?assistant=...` deep-link handler are reachable from
-         * every route, including non-docs pages. The actual UI
-         * (Inkeep modal + bottom pill) is mounted by the `(docs)`
-         * layout because it only makes sense on docs routes; see
-         * `AskAILegacyShell` and `AskAIPill`.
-         */}
-        <AskAIProvider>
-          <Provider>{children}</Provider>
-        </AskAIProvider>
+        <Provider>{children}</Provider>
       </body>
     </html>
   );

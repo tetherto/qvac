@@ -24,7 +24,7 @@ namespace classification_ggml::worldground3d {
 inline constexpr uint64_t MAX_IMAGE_PIXELS = uint64_t{8192} * 8192;
 
 // The fit's allowance for the image copied from JS and its decoding
-// (ModelFootprint::hostStagingBytes), checked in worldground3d_decode_test.
+// (Footprint::hostStagingBytes), checked in worldground3d_decode_test.
 // It covers encoded files up to INPUT_BYTES_PER_PIXEL: an uncompressed 16-bit
 // RGBA PNG is 8 B/px, raw RGB input 3. A file can be made larger without
 // changing its pixels (small chunks, deflate blocks that hold nothing), so no
@@ -76,6 +76,20 @@ struct DetectOutput {
   Decoded decoded;
 };
 
+// The three-file bundle also owns a text context and a vision projector.
+struct Footprint {
+  std::string deviceName;
+  bool deviceIsCpu = true;
+  uint64_t deviceWeightBytes = 0;
+  uint64_t deviceComputeBytes = 0;
+  uint64_t deviceContextBytes = 0;
+  uint64_t hostWeightBytes = 0;
+  uint64_t hostComputeBytes = 0;
+  uint64_t hostContextBytes = 0;
+  uint64_t hostWorkBytes = 0;
+  uint64_t hostStagingBytes = 0;
+};
+
 // The addon runs it under a one-slot MultiJobScheduler: jobStarting() marks
 // the admitted job as running under the scheduler's lock, so a cancel that
 // arrives before process() starts still reaches that job.
@@ -95,9 +109,9 @@ public:
 
   // The memory load() and one detect take on the device load() selects,
   // measured from the bundle's metadata without reading weights or
-  // allocating buffers (see ModelFootprint). `width` x `height` is the
+  // allocating buffers (see Footprint). `width` x `height` is the
   // source image. The checks load() runs throw as they do there.
-  static ModelFootprint
+  static Footprint
   measure(const Config& config, uint32_t width, uint32_t height);
   // The head configuration; throws when the model is not loaded.
   [[nodiscard]] HeadConfig headConfig() const;
