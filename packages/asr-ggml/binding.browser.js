@@ -213,7 +213,8 @@ function checkConfigTypes(params) {
     for (const key of Object.keys(section)) {
       const type = typeof section[key]
       const mainGpu = key === 'main-gpu' || key === 'main_gpu'
-      // Native rejects a non-finite main-gpu with its own message too.
+      // A non-finite main-gpu gets the main-gpu message: natively it fails the
+      // same parse later, at load.
       if (mainGpu && (type === 'number' ? !Number.isFinite(section[key]) : type !== 'string')) {
         throw nativeError(
           INVALID_ARGUMENT,
