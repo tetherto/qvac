@@ -6,8 +6,10 @@ import { getTtsEngineType } from '@/plugins/builtin/tts-ggml/ops/parler-options'
 
 /**
  * Per-request voice controls, spelled as @qvac/tts-ggml takes them on `run()`,
- * `runStream()` and `runStreaming()`: CosyVoice3's `instruct` and Audio8's
- * per-call reference recording (a resolved local path) with its transcript.
+ * `runStream()` and `runStreaming()`: CosyVoice3's and Qwen3-TTS's `instruct`,
+ * and Audio8's and Qwen3-TTS's per-call reference recording (a resolved local
+ * path) with its transcript. Qwen3-TTS's per-call preset `voice` travels with
+ * the Parler fields (see parler-options).
  */
 export type VoiceJobOptions = {
   instruct?: string | { dialect?: string; volume?: string; style?: string }
@@ -17,8 +19,12 @@ export type VoiceJobOptions = {
 
 type VoiceOptionsRequest = Pick<
   TtsRequest | TextToSpeechStreamRequest,
-  'instruct' | 'referenceAudioSrc' | 'referenceText'
+  'instruct' | 'referenceAudioSrc' | 'referenceText' | 'voice'
 >
+
+// The engines that take each per-request voice control.
+const INSTRUCT_ENGINES = ['cosyvoice3', 'qwen3-tts']
+const REFERENCE_ENGINES = ['audio8', 'qwen3-tts']
 
 // Rebuild the structured instruct without explicit-undefined keys so it
 // satisfies the addon's exactOptionalPropertyTypes typing.
@@ -48,20 +54,58 @@ export function assertVoiceJobOptionsSupported(
 ): void {
   const engine = getTtsEngineType(model)
 
-  if (request.instruct !== undefined && engine !== 'cosyvoice3') {
+  if (request.instruct !== undefined && !INSTRUCT_ENGINES.includes(engine ?? '')) {
     throw new PluginRequestValidationFailedError(
       handlerName,
-      `instruct is only supported by CosyVoice3 models (engine is ${engine ?? 'unknown'})`
+      `instruct is only supported by CosyVoice3 and Qwen3-TTS models (engine is ${engine ?? 'unknown'})`
+    )
+  }
+  // Qwen3-TTS's instruct is free text; the structured dialect / volume / style
+  // object is CosyVoice3's vocabulary, which the addon refuses on Qwen3-TTS.
+  if (
+    engine === 'qwen3-tts' &&
+    request.instruct !== undefined &&
+    typeof request.instruct !== 'string'
+  ) {
+    throw new PluginRequestValidationFailedError(
+      handlerName,
+      'Qwen3-TTS takes instruct as a string (a delivery style or a voice description), not a CosyVoice3 control object'
     )
   }
 
   const referenceKeys = (['referenceAudioSrc', 'referenceText'] as const).filter(
     (key) => request[key] !== undefined
   )
-  if (referenceKeys.length > 0 && engine !== 'audio8') {
+  if (referenceKeys.length > 0 && !REFERENCE_ENGINES.includes(engine ?? '')) {
     throw new PluginRequestValidationFailedError(
       handlerName,
-      `${referenceKeys.join(', ')} ${referenceKeys.length === 1 ? 'is' : 'are'} only supported per request by Audio8 models (engine is ${engine ?? 'unknown'})`
+      `${referenceKeys.join(', ')} ${referenceKeys.length === 1 ? 'is' : 'are'} only supported per request by Audio8 and Qwen3-TTS models (engine is ${engine ?? 'unknown'})`
+    )
+  }
+
+  // Audio8 clones from a recording and its transcript together: the loaded
+  // transcript describes a different recording, so a per-request one must
+  // come along. Qwen3-TTS can clone from the recording alone.
+  if (
+    engine === 'audio8' &&
+    request.referenceAudioSrc !== undefined &&
+    request.referenceText === undefined
+  ) {
+    throw new PluginRequestValidationFailedError(
+      handlerName,
+      'referenceText (the transcript of the reference recording) is required with referenceAudioSrc on Audio8'
+    )
+  }
+
+  // A preset and a recording are two speaker sources; Qwen3-TTS takes one.
+  if (
+    engine === 'qwen3-tts' &&
+    request.voice !== undefined &&
+    request.referenceAudioSrc !== undefined
+  ) {
+    throw new PluginRequestValidationFailedError(
+      handlerName,
+      'voice and referenceAudioSrc are two speaker sources; Qwen3-TTS takes one per synthesis'
     )
   }
 }

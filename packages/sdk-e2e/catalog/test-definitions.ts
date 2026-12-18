@@ -29,6 +29,7 @@ import { deferredToolsTests } from './deferred-tools-tests.js'
 import { ocrTests } from './ocr-tests.js'
 import { classificationTests } from './classification-tests.js'
 import { ttsMossTests } from './tts-moss-tests.js'
+import { ttsQwen3TtsTests } from './tts-qwen3-tts-tests.js'
 import { ttsTests } from './tts-tests.js'
 import { configReloadTests } from './config-reload-tests.js'
 import { loggingTests } from './logging-tests.js'
@@ -656,6 +657,7 @@ const catalog: TestDefinition[] = [
   // TTS tests
   ...ttsTests,
   ...ttsMossTests,
+  ...ttsQwen3TtsTests,
 
   // Config reload tests
   ...configReloadTests,
