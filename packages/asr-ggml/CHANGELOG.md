@@ -55,7 +55,10 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 - A `runStreaming()` cancelled with `cancel()` while its audio source keeps
   yielding now fails with `Job cancelled`. Before, an append made during the
   cancel could fail a Whisper response with "No active streaming session", or
-  end a Parakeet response as a success with zero stats.
+  end a Parakeet response as a success with zero stats. A live Parakeet
+  response cancelled natively now fails with `Job cancelled` as soon as its
+  source next yields, ends or fails, although the native `cancel()` call
+  itself still does not return.
 
 ## [0.19.0] - 2026-12-17
 

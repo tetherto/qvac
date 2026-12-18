@@ -191,8 +191,8 @@ Supported, with the same behaviour as native:
     Parakeet session does not return: the session queues no terminal event
     for it to wait for.
   - A stop that arrives while the engine flushes the end of the session lands
-    once the flush returns. The flush has then finished, so the session ends
-    with its full output and stats, and `cancel()` resolves at once.
+    once the flush returns, and the session then ends with `Job cancelled`
+    rather than its flushed output, in the browser.
   - A stop lands once the decode window in progress is done. Measured on
     WebGPU: within about 0.2 s during a session, up to 1.6 s when it lands in
     a 30 s TDT window, and 0.1 s (EOU) to 0.5 s (TDT) during the final flush.

@@ -703,3 +703,49 @@ test('a cancel while a session starts settles, and the model streams again', asy
   t.is(next.stats.totalSamples, 320)
   await asr.destroy()
 })
+
+test('a source that ends or fails while the cancel is in flight still ends as Job cancelled, once, and the next stream runs', async (t) => {
+  const engines = streamingEngines()
+  const asr = model()
+  await asr.load()
+  const [engine] = engines
+  const handle = asr._driver.addon._handle
+  const outputCb = handle.outputCb
+  let terminals = 0
+  handle.outputCb = (owner, event, data, error) => {
+    if (event === 'Error' || event === 'JobEnded') terminals++
+    outputCb(owner, event, data, error)
+  }
+  for (const next of ['ends', 'throws']) {
+    for (let round = 0; round < 5; round++) {
+      terminals = 0
+      let releaseStep
+      engine.hold = new Promise((resolve) => (releaseStep = resolve))
+      let releaseSource
+      const gate = new Promise((resolve) => (releaseSource = resolve))
+      async function* source() {
+        yield new Float32Array(1600)
+        await gate
+        if (next === 'throws') throw new Error('microphone lost')
+      }
+      const response = await asr.runStreaming(source())
+      const settled = response.await().then(
+        () => 'resolved',
+        (error) => error.message
+      )
+      await wait(10)
+      const cancelled = asr.cancel()
+      releaseSource()
+      await wait(10)
+      releaseStep()
+      engine.hold = null
+      await cancelled
+      t.is(await settled, 'Job cancelled', `${next}: Job cancelled`)
+      t.is(terminals, 1, `${next}: one terminal event`)
+      const again = await asr.runStreaming(chunks(2, 160))
+      await collect(again)
+      t.is(again.stats.totalSamples, 320, `${next}: the next stream runs`)
+    }
+  }
+  await asr.destroy()
+})

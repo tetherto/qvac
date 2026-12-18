@@ -75,6 +75,9 @@ function assertNoRunOptions(options, engine) {
         adds: `${keys.join(", ")}: run options are moss-transcribe only (engine is ${engine})`,
     });
 }
+function jobCancelled() {
+    return new error_1.QvacErrorAddonASRGgml(error_1.ERR_CODES_PARAKEET.JOB_CANCELLED);
+}
 function asError(error) {
     return error instanceof Error ? error : new Error(String(error));
 }
@@ -117,9 +120,11 @@ class ParakeetDriver {
     params;
     ctx;
     _files;
-    // The response a cancel() is ending. Its streaming source may still yield
-    // while the cancel is in flight, and an append then fails because the
-    // session is already gone: that must not end the response another way.
+    // The response a cancel() is ending. While the cancel is in flight its
+    // stream stops feeding audio and fails with "Job cancelled" as soon as its
+    // source yields, ends or fails. It does not wait for the cancel itself
+    // (natively a live session's cancel() does not return), and it does not
+    // end the session, which the cancel is already tearing down.
     _cancelling = null;
     constructor(ctx, files, config) {
         this.ctx = ctx;
@@ -185,9 +190,8 @@ class ParakeetDriver {
             if (this._cancelling === cancelling)
                 this._cancelling = null;
         }
-        if (this.ctx.job.active) {
-            this.ctx.job.fail(new error_1.QvacErrorAddonASRGgml(error_1.ERR_CODES_PARAKEET.JOB_CANCELLED));
-        }
+        if (this.ctx.job.active)
+            this.ctx.job.fail(jobCancelled());
     }
     async status() {
         if (!this.addon?.status) {
@@ -267,11 +271,14 @@ class ParakeetDriver {
         }
         const pumpDone = this._pumpStreamingAudio(audio, response, markClosing).catch(async (error) => {
             // A source that fails after its session was cancelled must not tear
-            // down, or fail, a session opened since, nor replace the cancel's own
-            // failure.
-            if (!this._owns(response) || this._cancelling === response)
+            // down, or fail, a session opened since.
+            if (!this._owns(response))
                 return;
             markClosing();
+            if (this._cancelling === response) {
+                this.ctx.job.fail(jobCancelled());
+                return;
+            }
             const teardown = this.addon?.endStreaming().catch(() => { });
             this.ctx.job.fail(asError(error));
             await teardown;
@@ -363,15 +370,23 @@ class ParakeetDriver {
         this.ctx.logger.debug("Start pumping audio into duplex streaming session");
         for await (const chunk of audio) {
             // A cancelled session's source must not feed, or end, the next one.
-            if (!this._owns(response) || this._cancelling === response)
+            if (!this._owns(response))
                 return;
+            if (this._cancelling === response) {
+                this.ctx.job.fail(jobCancelled());
+                return;
+            }
             if (chunk.length === 0)
                 continue;
             await addon.appendStreamingAudio(chunk);
         }
         markClosing();
-        if (!this._owns(response) || this._cancelling === response)
+        if (!this._owns(response))
             return;
+        if (this._cancelling === response) {
+            this.ctx.job.fail(jobCancelled());
+            return;
+        }
         this.ctx.logger.debug("Audio stream completed; closing duplex streaming session");
         await addon.endStreaming();
     }

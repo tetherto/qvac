@@ -499,3 +499,33 @@ test('endStreaming terminal JobEnded carries the streamed audio stats', async (t
 
   await model.unload()
 })
+
+// Natively, cancel() during a live session waits for a terminal event the
+// session never queues, so it does not return. The response must still settle
+// with Job cancelled, whatever the source does next.
+test('a live session cancelled natively fails with Job cancelled even though cancel() does not return', async (t) => {
+  for (const next of ['yields', 'ends', 'throws']) {
+    const model = createMockedModel()
+    await model.load()
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    async function* source() {
+      yield new Float32Array(1024)
+      await gate
+      if (next === 'throws') throw new Error('microphone lost')
+      if (next === 'yields') yield new Float32Array(1024)
+    }
+    const response = await model.runStreaming(source())
+    const settled = response.await().then(
+      () => 'resolved',
+      (error) => error.message
+    )
+    await wait(20)
+    void model.cancel()
+    await wait(10)
+    release()
+    const outcome = await Promise.race([settled, wait(1000).then(() => 'still pending')])
+    t.is(outcome, 'Job cancelled', `source ${next} during the cancel`)
+    await getAddon(model).destroyInstance()
+  }
+})

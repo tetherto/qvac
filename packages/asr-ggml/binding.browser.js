@@ -1108,6 +1108,7 @@ function startParakeetStream(handle, config) {
   }
   streamTask(handle, job, async () => {
     if (job.cancelled) return
+    job.starting = true
     try {
       await call(
         handle,
