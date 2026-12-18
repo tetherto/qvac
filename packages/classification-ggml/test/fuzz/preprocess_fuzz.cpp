@@ -6,9 +6,9 @@
 
 #include <fuzztest/fuzztest.h>
 #include <gtest/gtest.h>
-#include <inference-addon-cpp/Errors.hpp>
 
 #include "model-interface/ImagePreprocessor.hpp"
+#include "model-interface/Runtime.hpp"
 
 // Seeds are encoded here rather than checked in as byte blobs: the bytes come
 // out of the same stb the addon decodes with, so they cannot drift out of sync
@@ -18,11 +18,11 @@
 
 namespace {
 
+using classification_ggml::StatusError;
 using classification_ggml::preprocess::CHANNELS;
 using classification_ggml::preprocess::INPUT_SIZE;
 using classification_ggml::preprocess::MAX_IMAGE_DIMENSION;
 using classification_ggml::preprocess::preprocessToTensor;
-using qvac_errors::StatusError;
 
 constexpr uint32_t SEED_SIDE = 16;
 

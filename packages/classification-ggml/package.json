@@ -1,6 +1,6 @@
 {
   "name": "@qvac/classification-ggml",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "description": "GGML vision addon for QVAC: image classification, image embeddings, stereo disparity, object pose estimation and instance segmentation",
   "addon": true,
   "scripts": {
@@ -17,7 +17,7 @@
     "lint:ts": "eslint \"src/**/*.ts\" --max-warnings=0",
     "lint:ts:fix": "eslint \"src/**/*.ts\" --fix",
     "format": "prettier --write \"**/*.{js,cjs,mjs}\"",
-    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp addon/src/model-interface/mobilenet/ClassificationModel.cpp addon/src/model-interface/ImagePreprocessor.cpp addon/src/model-interface/mobilenet/MobileNetGraph.cpp addon/src/model-interface/megaloc/MegaLocModel.cpp addon/src/model-interface/megaloc/MegaLocPreprocessor.cpp addon/src/model-interface/GgmlBackend.cpp addon/src/model-interface/ModelFootprint.cpp addon/src/model-interface/ModelFit.cpp addon/src/model-interface/bridgedepth/BridgeDepthGraph.cpp addon/src/model-interface/bridgedepth/BridgeDepthModel.cpp addon/src/model-interface/cleanpose/CleanPoseHead.cpp addon/src/model-interface/cleanpose/CleanPoseModel.cpp addon/src/model-interface/cleanpose/CleanPosePoints.cpp addon/src/model-interface/cleanpose/CleanPoseRgb.cpp addon/src/model-interface/rtmdet/RtmDetGraph.cpp addon/src/model-interface/rtmdet/RtmDetMasks.cpp addon/src/model-interface/rtmdet/RtmDetModel.cpp addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp addon/src/model-interface/worldground3d/WorldGround3DHead.cpp addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp addon/src/model-interface/worldground3d/WorldGround3DModel.cpp addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp",
+    "lint-cpp": "clang-tidy -p build addon/src/js-interface/binding.cpp addon/src/addon/VisionFit.cpp addon/src/model-interface/worldground3d/WorldGround3DBackbone.cpp addon/src/model-interface/worldground3d/WorldGround3DCanvas.cpp addon/src/model-interface/worldground3d/WorldGround3DConfig.cpp addon/src/model-interface/worldground3d/WorldGround3DDecode.cpp addon/src/model-interface/worldground3d/WorldGround3DHead.cpp addon/src/model-interface/worldground3d/WorldGround3DHeadGraph.cpp addon/src/model-interface/worldground3d/WorldGround3DModel.cpp addon/src/model-interface/worldground3d/WorldGround3DQuery.cpp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run test:types && npm run test:package && npm run test:integration",
     "test:package": "node --test test/package/package-contract.test.js",
@@ -114,8 +114,8 @@
     "llvm-runtime": "^23.1.0",
     "nasm-runtime": "^3.2.0",
     "ninja-runtime": "^1.13.1",
-    "@qvac/fabric-android-arm64": "^0.39.0",
-    "@qvac/fabric-ios": "^0.39.0",
+    "@qvac/fabric-android-arm64": "^0.40.0",
+    "@qvac/fabric-ios": "^0.40.0",
     "@types/node": "^24.2.1",
     "cmake-bare": "^1.9.0",
     "cmake-vcpkg": "^1.1.0",
@@ -132,7 +132,7 @@
     "bare-process": "^4.2.2"
   },
   "dependencies": {
-    "@qvac/fabric": "^0.39.0",
+    "@qvac/fabric": "^0.40.0",
     "@qvac/infer-base": "^0.8.0",
     "@qvac/logging": "^0.1.0",
     "bare-env": "^3.0.0",
@@ -144,15 +144,15 @@
     "brittle": "^3.16.5"
   },
   "optionalDependencies": {
-    "@qvac/fabric-linux-x64": "^0.39.0",
-    "@qvac/fabric-linux-arm64": "^0.39.0",
-    "@qvac/fabric-darwin-arm64": "^0.39.0",
-    "@qvac/fabric-darwin-x64": "^0.39.0",
-    "@qvac/fabric-win32-x64": "^0.39.0"
+    "@qvac/fabric-linux-x64": "^0.40.0",
+    "@qvac/fabric-linux-arm64": "^0.40.0",
+    "@qvac/fabric-darwin-arm64": "^0.40.0",
+    "@qvac/fabric-darwin-x64": "^0.40.0",
+    "@qvac/fabric-win32-x64": "^0.40.0"
   },
   "peerDependencies": {
-    "@qvac/fabric-android-arm64": "^0.39.0",
-    "@qvac/fabric-ios": "^0.39.0"
+    "@qvac/fabric-android-arm64": "^0.40.0",
+    "@qvac/fabric-ios": "^0.40.0"
   },
   "peerDependenciesMeta": {
     "@qvac/fabric-android-arm64": {

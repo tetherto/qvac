@@ -99,6 +99,10 @@ import {
   getSessionUsageResponseSchema
 } from '@/schemas/session-usage'
 import {
+  setHuggingFaceTokenRequestSchema,
+  setHuggingFaceTokenResponseSchema
+} from '@/schemas/hub-token'
+import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
 } from '@/schemas/assess-model-fit'
@@ -180,6 +184,7 @@ export const requestSchema = z.union([
   closeSessionRequestSchema,
   mintSessionTokenRequestSchema,
   getSessionUsageRequestSchema,
+  setHuggingFaceTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -243,6 +248,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   closeSessionResponseSchema,
   mintSessionTokenResponseSchema,
   getSessionUsageResponseSchema,
+  setHuggingFaceTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,

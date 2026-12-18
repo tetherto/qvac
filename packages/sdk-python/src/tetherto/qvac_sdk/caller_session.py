@@ -54,6 +54,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "stopRpcServer",
         "mintSessionToken",
         "getSessionUsage",
+        "setHuggingFaceToken",
         "openSession",
         "closeSession",
     }
