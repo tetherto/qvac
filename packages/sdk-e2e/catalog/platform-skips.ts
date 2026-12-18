@@ -58,6 +58,14 @@ const RULES: Rule[] = [
       platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
     }
   },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'Qwen3-TTS loads on a desktop GPU, and its 1.5 GiB talker and projector pair is checked on the JS desktop legs: the SDK wiring is the same for every client.',
+      platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
+    }
+  },
   // ── every leg but Snap ───────────────────────────────────────────────────
   {
     match: /^snap-storage-/,
@@ -142,6 +150,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The packaged Electron pass, Snap included, skips MOSS: its 13.5 GiB model set is desktop-only',
+      platforms: ['electron', 'snap']
+    }
+  },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'The packaged Electron pass, Snap included, skips Qwen3-TTS: it loads on a desktop GPU only',
       platforms: ['electron', 'snap']
     }
   },

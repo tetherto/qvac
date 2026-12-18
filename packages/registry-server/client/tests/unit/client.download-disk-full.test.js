@@ -192,7 +192,7 @@ test('a full disk reported without an errno code still fails with STORAGE_FULL',
 
 // A client whose every attempt times out and whose reconnect waits on a suspended
 // swarm, as after the app backgrounds. `fullDisk()` reports a block that failed to store.
-function reconnectingDownload(outputFile, options = {}, { opensOutput = true } = {}) {
+function reconnectingDownload(outputFile, options = {}, { opensOutput = true, swarm = {} } = {}) {
   const listeners = new Set()
   const core = {
     discoveryKey: Buffer.alloc(32),
@@ -218,10 +218,14 @@ function reconnectingDownload(outputFile, options = {}, { opensOutput = true } =
   client.ready = () => Promise.resolve()
   client.hyperswarm = {
     suspended: true,
+    peers: new Map(),
+    connections: new Set(),
+    maxPeers: 4,
     join() {
       state.joins++
     },
-    flush: () => Promise.resolve()
+    flush: () => Promise.resolve(),
+    ...swarm
   }
   client._getBlobsCore = () => Promise.resolve({ core, blobs: {} })
   client._releaseDownload = () => Promise.resolve()
@@ -267,6 +271,25 @@ test('a full disk during the reconnect before a retry ends the download', async 
     'the reconnect stops waiting for the swarm instead of joining later'
   )
   t.is(state.listeners.size, 0, 'stops watching the core')
+})
+
+test('a full disk during the reconnect flush ends the download', async (t) => {
+  const state = reconnectingDownload(
+    path.join(await tmp(t), 'model.bin'),
+    {},
+    { swarm: { suspended: false, flush: () => new Promise(() => {}) } }
+  )
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  state.fullDisk()
+
+  const error = await state.settled()
+  t.is(
+    error?.code,
+    ERR_CODES.STORAGE_FULL,
+    'rejects with STORAGE_FULL instead of waiting out the flush'
+  )
+  t.is(state.attempts, 1, 'no second attempt starts')
 })
 
 test('a cancel during the reconnect stays a cancel when the disk also fills', async (t) => {

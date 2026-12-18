@@ -127,7 +127,7 @@ test('resolveRegistryModel: unknown model without fallback rethrows the original
 })
 
 test('resolveRegistryModel: a full disk on a known model is not reported as unreachable', async (t) => {
-  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
+  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19005 })
   try {
     await resolveRegistryModel({
       hasFallback: false,
@@ -151,7 +151,7 @@ test('resolveRegistryModel: a full disk on a known model is not reported as unre
 })
 
 test('resolveRegistryModel: a full disk skips a fallback that must be downloaded', async (t) => {
-  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
+  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19005 })
   try {
     await resolveRegistryModel({
       hasFallback: true,
@@ -176,7 +176,7 @@ test('resolveRegistryModel: a full disk skips a fallback that must be downloaded
 })
 
 test('resolveRegistryModel: a full disk still loads a fallback that writes elsewhere', async (t) => {
-  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19004 })
+  const diskFull = Object.assign(new Error('Not enough disk space to download'), { code: 19005 })
   const local = { path: '/models/local.gguf', sourceType: 'filesystem' as const }
   const result = await resolveRegistryModel({
     hasFallback: true,

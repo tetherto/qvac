@@ -459,6 +459,19 @@ export const RESOURCE_TABLE: ResourceTable = {
     }
   },
 
+  'tts-qwen3-tts': {
+    on: ['desktop'],
+    constant: { $const: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M' },
+    type: 'tts-ggml',
+    config: {
+      ttsEngine: 'qwen3-tts',
+      language: 'en',
+      useGpu: true,
+      qwen3TtsCodecModelSrc: { $const: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0' },
+      referenceAudioSrc: { $asset: { kind: 'audio', file: 'transcription-short-wav.wav' } }
+    }
+  },
+
   'tts-audio8': {
     constant: { $const: 'TTS_LM_MULTILINGUAL_AUDIO8_Q8_0' },
     type: 'tts-ggml',
