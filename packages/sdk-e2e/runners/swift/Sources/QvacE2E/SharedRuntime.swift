@@ -201,7 +201,7 @@ extension Runner {
             lossFailure = .fail(Wire.message(of: error))
         }
         // The owner starts the replacement, after a failed check too, so later tests get a live worker.
-        try await worker.restart()
+        try await worker.replaceEnded()
         if let lossFailure { return lossFailure }
         let second = try await worker.client.mintSessionToken(
             MintSessionTokenRequest(name: "e2e-second-runtime", grant: []))
