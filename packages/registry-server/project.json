@@ -1,9 +1,7 @@
 {
   "name": "@qvac/registry-server",
   "root": "packages/registry-server",
-  "tags": [
-    "ci:sdk"
-  ],
+  "tags": ["ci:sdk"],
   "targets": {
     "test:unit": {
       "executor": "nx:run-commands",

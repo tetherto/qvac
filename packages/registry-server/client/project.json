@@ -1,9 +1,7 @@
 {
   "name": "@qvac/registry-client",
   "root": "packages/registry-server/client",
-  "tags": [
-    "ci:sdk"
-  ],
+  "tags": ["ci:sdk"],
   "targets": {
     "lint": {
       "executor": "nx:run-commands",
