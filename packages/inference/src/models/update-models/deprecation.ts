@@ -1,6 +1,6 @@
 import fs from 'bare-fs'
 import { deprecationDoc, nameActiveExports, nameCatalogModels } from './codegen'
-import type { CurrentModel, DeprecationNotice, ProcessedModel } from './types'
+import type { DeprecationNotice, ProcessedModel, PublishedExport } from './types'
 
 const DEPRECATED_EXPORT_PATTERN =
   /\/\*\* @deprecated ([\s\S]*?) \*\/\s*export const (\w+) = \{\s*name:/g
@@ -15,12 +15,12 @@ const HF_SOURCE = 'hf'
 export function keepPublishedDeprecated(
   entries: ProcessedModel[],
   activeCatalog: ProcessedModel[],
-  published: readonly CurrentModel[]
+  published: readonly PublishedExport[]
 ): ProcessedModel[] {
-  const publishedNameByPath = new Map(published.map((m) => [m.registryPath, m.name]))
+  const publishedNameByLocation = new Map(published.map((m) => [locationOf(m), m.name]))
   const candidates = entries
     .filter((m) => m.deprecated && !m.isCompanionOnly)
-    .flatMap((m) => withPublishedName(m, publishedNameByPath))
+    .flatMap((m) => withPublishedName(m, publishedNameByLocation))
   const retained = withoutTakenOver(candidates, activeCatalog)
   const noticed = withDeprecationNotices(retained, activeCatalog)
   return [...noticed, ...deprecatedCompanionsOf(noticed, entries, activeCatalog)]
@@ -46,10 +46,14 @@ function isTakenOver(
 
 function withPublishedName(
   model: ProcessedModel,
-  publishedNameByPath: ReadonlyMap<string, string>
+  publishedNameByLocation: ReadonlyMap<string, string>
 ): ProcessedModel[] {
-  const name = publishedNameByPath.get(model.registryPath)
+  const name = publishedNameByLocation.get(locationOf(model))
   return name === undefined ? [] : [{ ...model, name, deprecation: {} }]
+}
+
+function locationOf(model: { registrySource: string; registryPath: string }): string {
+  return `${model.registrySource}:${model.registryPath}`
 }
 
 function withDeprecationNotices(

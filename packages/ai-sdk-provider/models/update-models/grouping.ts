@@ -4,7 +4,28 @@ import { groupShardedModels } from './shards.ts'
 import type { ProcessedModel } from './types.ts'
 
 export function groupRegistryRows(rows: ProcessedModel[]): ProcessedModel[] {
-  return groupCompanionSets(groupShardedModels(rows.filter(hasOpenAIEndpoint)))
+  return groupCompanionsPreferringActive(groupShardedModels(rows.filter(hasOpenAIEndpoint)))
+}
+
+function groupCompanionsPreferringActive(sharded: ProcessedModel[]): ProcessedModel[] {
+  const fromActive = groupCompanionSets(copiesOf(sharded.filter((m) => !m.deprecated)))
+  const fromAll = groupCompanionSets(copiesOf(sharded))
+  const widerByLocation = new Map(fromAll.map((m) => [locationOf(m), m]))
+  return [
+    ...fromActive.map((m) => preferActiveSelection(m, widerByLocation.get(locationOf(m))!)),
+    ...fromAll.filter((m) => m.deprecated)
+  ]
+}
+
+function copiesOf(models: ProcessedModel[]): ProcessedModel[] {
+  return models.map((m) => ({ ...m }))
+}
+
+function preferActiveSelection(own: ProcessedModel, wider: ProcessedModel): ProcessedModel {
+  const selected = own.companionSet || !wider.companionSet ? own : wider
+  return wider.isCompanionOnly && !selected.isCompanionOnly
+    ? { ...selected, isCompanionOnly: true }
+    : selected
 }
 
 function hasOpenAIEndpoint(model: ProcessedModel): boolean {

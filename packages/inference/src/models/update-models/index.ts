@@ -12,6 +12,7 @@ import {
   compareModels,
   createHistoryFile,
   loadCurrentModels,
+  loadPublishedExports,
   loadPublishedNames,
   separateUpdates
 } from './history'
@@ -43,7 +44,10 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
     const result = await Promise.race([
       (async () => {
         const currentModels = loadCurrentModels(OUTPUT_FILE)
-        const remoteModels = await collectModels({ showDuplicates, published: currentModels })
+        const remoteModels = await collectModels({
+          showDuplicates,
+          published: loadPublishedExports(OUTPUT_FILE)
+        })
 
         remoteModels.sort(
           (a, b) => a.addon.localeCompare(b.addon) || a.registryPath.localeCompare(b.registryPath)
@@ -146,7 +150,11 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
   console.log('🔄 Fetching models from QVAC Registry...\n')
 
   const currentModels = loadCurrentModels(OUTPUT_FILE)
-  const models = await collectModels({ showDuplicates, noDedup, published: currentModels })
+  const models = await collectModels({
+    showDuplicates,
+    noDedup,
+    published: loadPublishedExports(OUTPUT_FILE)
+  })
   const { added, removed } = compareModels(models, currentModels)
 
   models.sort(

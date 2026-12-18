@@ -89,12 +89,17 @@ export interface DeprecationNotice {
 export interface CurrentModel {
   name: string
   registryPath: string
+  registrySource?: string
+}
+
+export interface PublishedExport extends CurrentModel {
+  registrySource: string
 }
 
 export interface CollectOptions {
   showDuplicates?: boolean
   noDedup?: boolean
-  published?: CurrentModel[]
+  published?: PublishedExport[]
 }
 
 export interface ExportNameInput {

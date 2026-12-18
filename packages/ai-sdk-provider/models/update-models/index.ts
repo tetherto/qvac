@@ -14,6 +14,7 @@ import {
   compareModels,
   createHistoryFile,
   loadCurrentModels,
+  loadPublishedExports,
   loadPublishedNames,
   separateUpdates
 } from './history.ts'
@@ -54,7 +55,7 @@ async function checkOnly(nonBlocking = false, showDuplicates = false): Promise<v
       (async () => {
         const currentModels = loadCurrentModels(OUTPUT_FILE)
         const remoteModels = toOpenAIEndpointModels(
-          await collectModels({ showDuplicates, published: currentModels })
+          await collectModels({ showDuplicates, published: loadPublishedExports(OUTPUT_FILE) })
         )
 
         remoteModels.sort(
@@ -159,7 +160,7 @@ async function updateModels(showDuplicates = false, noDedup = false): Promise<vo
 
   const currentModels = loadCurrentModels(OUTPUT_FILE)
   const models = toOpenAIEndpointModels(
-    await collectModels({ showDuplicates, noDedup, published: currentModels })
+    await collectModels({ showDuplicates, noDedup, published: loadPublishedExports(OUTPUT_FILE) })
   )
   const { added, removed } = compareModels(models, currentModels)
 

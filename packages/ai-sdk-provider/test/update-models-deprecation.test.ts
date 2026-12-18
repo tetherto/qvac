@@ -15,6 +15,7 @@ import { activeEntries, groupRegistryRows } from '../models/update-models/groupi
 import type { ProcessedModel } from '../models/update-models/types.ts'
 
 const HF_PREFIX = 'https://huggingface.co/'
+const HF_SOURCE = 'hf'
 const OLD_PATH = 'org/sd/resolve/rev1/sd-Q4_0.gguf'
 const NEW_PATH = 'org/sd/resolve/rev1/sd-Q8_0.gguf'
 const PUBLISHED_NAME = 'SD_1B_Q4_0'
@@ -22,7 +23,7 @@ const REASON = 'Norm scales at 4 bits */ drift.'
 
 function makeModel(overrides: Partial<ProcessedModel> & { registryPath: string }): ProcessedModel {
   return {
-    registrySource: 'hf',
+    registrySource: HF_SOURCE,
     modelId: overrides.registryPath.split('/').pop() || '',
     addon: 'llm',
     engine: 'llamacpp-completion',
@@ -56,7 +57,7 @@ function activeQ8(): ProcessedModel {
 
 function keep(deprecatedRows: ProcessedModel[], active: ProcessedModel[], publishedName: string) {
   return keepPublishedDeprecated([...deprecatedRows, ...active], active, [
-    { name: publishedName, registryPath: OLD_PATH }
+    { name: publishedName, registryPath: OLD_PATH, registrySource: HF_SOURCE }
   ])
 }
 
@@ -134,8 +135,8 @@ test('deprecating one of two models that share a base name keeps the other name'
     [deprecatedInst, activeBase],
     [activeBase],
     [
-      { name: instName!, registryPath: deprecatedInst.registryPath },
-      { name: baseName!, registryPath: activeBase.registryPath }
+      { name: instName!, registryPath: deprecatedInst.registryPath, registrySource: HF_SOURCE },
+      { name: baseName!, registryPath: activeBase.registryPath, registrySource: HF_SOURCE }
     ]
   )
   const names = nameCatalogModels([activeBase, ...kept]).map((m) => m.name)
@@ -154,8 +155,8 @@ test('a same-named file in another directory does not take over a tagged name', 
     [deprecatedInst, activeBase],
     [activeBase],
     [
-      { name: instName!, registryPath: deprecatedInst.registryPath },
-      { name: baseName!, registryPath: activeBase.registryPath }
+      { name: instName!, registryPath: deprecatedInst.registryPath, registrySource: HF_SOURCE },
+      { name: baseName!, registryPath: activeBase.registryPath, registrySource: HF_SOURCE }
     ]
   )
   const names = nameCatalogModels([activeBase, ...kept]).map((m) => m.name)
@@ -174,8 +175,8 @@ test('a new revision takes over its name while its deprecated sibling stays', ()
     [deprecatedInst, deprecatedBase, newInst],
     [newInst],
     [
-      { name: instName!, registryPath: deprecatedInst.registryPath },
-      { name: baseName!, registryPath: deprecatedBase.registryPath }
+      { name: instName!, registryPath: deprecatedInst.registryPath, registrySource: HF_SOURCE },
+      { name: baseName!, registryPath: deprecatedBase.registryPath, registrySource: HF_SOURCE }
     ]
   )
   const named = nameCatalogModels([newInst, ...kept]).map((m) => [m.name, m.registryPath])
@@ -200,7 +201,7 @@ test('a new revision that gains a tag leaves the old constant in place', () => {
   const kept = keepPublishedDeprecated(
     [deprecatedInst, newInst, base],
     [newInst, base],
-    [{ name: loneName, registryPath: deprecatedInst.registryPath }]
+    [{ name: loneName, registryPath: deprecatedInst.registryPath, registrySource: HF_SOURCE }]
   )
   const named = nameCatalogModels([newInst, base, ...kept])
   const [newInstName, baseName] = nameCatalogModels([newInst, base]).map((m) => m.name)
@@ -223,7 +224,7 @@ test('each revision of a deprecated sharded model groups its own shards', () => 
   const kept = keepPublishedDeprecated(
     groupRegistryRows(rows),
     [],
-    [{ name: PUBLISHED_NAME, registryPath: publishedPath }]
+    [{ name: PUBLISHED_NAME, registryPath: publishedPath, registrySource: HF_SOURCE }]
   )
 
   assert.equal(kept.length, 1)
@@ -241,7 +242,7 @@ test('deprecating either shard takes the whole model out of the active catalog',
     const entries = groupRegistryRows(rows)
 
     const kept = keepPublishedDeprecated(entries, activeEntries(entries), [
-      { name: PUBLISHED_NAME, registryPath: rows[0]!.registryPath }
+      { name: PUBLISHED_NAME, registryPath: rows[0]!.registryPath, registrySource: HF_SOURCE }
     ])
 
     assert.deepEqual(activeEntries(entries), [], `shard ${deprecatedIndex} leaves no partial model`)
@@ -251,6 +252,65 @@ test('deprecating either shard takes the whole model out of the active catalog',
       `shard ${deprecatedIndex} keeps one complete model`
     )
   }
+})
+
+test('a same-file revision that drops a naming tag takes over the name', () => {
+  const deprecatedInst = makeModel({
+    registryPath: 'org/sd/resolve/rev1/sd-Q4_0.gguf',
+    quantization: 'Q4_0',
+    tags: ['inst'],
+    deprecated: true
+  })
+  const successor = makeModel({
+    registryPath: 'org/sd/resolve/rev2/sd-Q4_0.gguf',
+    quantization: 'Q4_0'
+  })
+  const publishedName = nameCatalogModels([deprecatedInst])[0]!.name
+
+  const kept = keepPublishedDeprecated(
+    [deprecatedInst, successor],
+    [successor],
+    [{ name: publishedName, registryPath: deprecatedInst.registryPath, registrySource: HF_SOURCE }]
+  )
+
+  assert.equal(kept.length, 0)
+  assert.equal(nameCatalogModels([successor, ...kept])[0]!.name, publishedName)
+})
+
+test('a deprecated row elsewhere does not inherit a published name by path alone', () => {
+  const onS3 = { ...deprecatedQ4(), registrySource: 's3' }
+
+  const kept = keepPublishedDeprecated(
+    [onS3, activeQ8()],
+    [activeQ8()],
+    [{ name: PUBLISHED_NAME, registryPath: OLD_PATH, registrySource: HF_SOURCE }]
+  )
+
+  assert.equal(kept.length, 0)
+})
+
+test('a deprecated ONNX data file does not displace the active companion choice', () => {
+  const onnxPath = 'org/ocr/rev1/model.onnx'
+  const activeData = `${onnxPath}.data`
+  const deprecatedData = `${onnxPath}_data`
+  const entries = groupRegistryRows([
+    makeModel({ registryPath: onnxPath }),
+    makeModel({ registryPath: activeData }),
+    makeModel({ registryPath: deprecatedData, deprecated: true })
+  ])
+  const active = activeEntries(entries)
+  const model = active.find((m) => m.registryPath === onnxPath)!
+  const files = model.companionSet!.files.map((f) => f.registryPath)
+
+  assert.ok(files.includes(activeData), 'the active data file stays selected')
+  assert.ok(
+    !active.some((m) => m.registryPath === deprecatedData),
+    'the deprecated data file stays out'
+  )
+  assert.ok(
+    active.find((m) => m.registryPath === activeData)!.isCompanionOnly,
+    'the active data file stays a companion'
+  )
 })
 
 test('replacedBy matches the registry source and decoded path', () => {
@@ -270,7 +330,7 @@ test('replacedBy matches the registry source and decoded path', () => {
   const replacements = replacedBy.map(
     (url) =>
       keepPublishedDeprecated([{ ...deprecatedQ4(), replacedBy: url }, ...active], active, [
-        { name: PUBLISHED_NAME, registryPath: OLD_PATH }
+        { name: PUBLISHED_NAME, registryPath: OLD_PATH, registrySource: HF_SOURCE }
       ])[0]!.deprecation?.replacement
   )
 
@@ -285,8 +345,8 @@ test('a replacement deprecated in turn still names its retained constant', () =>
     [deprecatedQ4(), replacement],
     [],
     [
-      { name: PUBLISHED_NAME, registryPath: OLD_PATH },
-      { name: replacementName, registryPath: NEW_PATH }
+      { name: PUBLISHED_NAME, registryPath: OLD_PATH, registrySource: HF_SOURCE },
+      { name: replacementName, registryPath: NEW_PATH, registrySource: HF_SOURCE }
     ]
   )
 
@@ -305,7 +365,7 @@ test('replacedBy does not match a row whose path is only a suffix of it', () => 
   const kept = keepPublishedDeprecated(
     [{ ...deprecatedQ4(), replacedBy: `${HF_PREFIX}mirror/${NEW_PATH}` }, ...active],
     active,
-    [{ name: PUBLISHED_NAME, registryPath: OLD_PATH }]
+    [{ name: PUBLISHED_NAME, registryPath: OLD_PATH, registrySource: HF_SOURCE }]
   )
 
   assert.equal(kept[0]!.deprecation?.replacement, mirroredName)
@@ -326,7 +386,7 @@ test('a row without an OpenAI endpoint cannot take over a published name', () =>
   const active = activeEntries(entries)
 
   const kept = keepPublishedDeprecated(entries, active, [
-    { name: publishedName, registryPath: embedding.registryPath }
+    { name: publishedName, registryPath: embedding.registryPath, registrySource: HF_SOURCE }
   ])
 
   assert.deepEqual(active, [], 'the reranker never reaches the catalog')
@@ -371,7 +431,7 @@ test('a retained model keeps the active files of its companion set', () => {
   const active = activeEntries(entries)
 
   const kept = keepPublishedDeprecated(entries, active, [
-    { name: PUBLISHED_NAME, registryPath: onnxPath }
+    { name: PUBLISHED_NAME, registryPath: onnxPath, registrySource: HF_SOURCE }
   ])
   const dataName = nameCatalogModels([...active, ...kept]).find(
     (m) => m.registryPath === dataPath

@@ -276,7 +276,13 @@ test('a deprecated registry row with a published constant survives processing an
   const kept = keepPublishedDeprecated(
     [deprecatedRow],
     [],
-    [{ name: 'OCR_LATIN_G2', registryPath: deprecatedRow.registryPath }]
+    [
+      {
+        name: 'OCR_LATIN_G2',
+        registryPath: deprecatedRow.registryPath,
+        registrySource: deprecatedRow.registrySource
+      }
+    ]
   )
 
   assert.equal(kept.length, 1)

@@ -136,13 +136,11 @@ function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } 
   })
 }
 
-function shareCatalogName(a: ProcessedModel, b: ProcessedModel): boolean {
-  const { name } = baseNameOf(a)
+function tagsApartFrom(model: ProcessedModel, retained: ProcessedModel): boolean {
+  const { name } = baseNameOf(model)
   return (
-    a.modelId === b.modelId &&
-    baseNameOf(b).name === name &&
-    addDistinguishingTags(name, a.quantization, a.tags, [b.tags]) === name &&
-    addDistinguishingTags(name, b.quantization, b.tags, [a.tags]) === name
+    model.modelId !== retained.modelId ||
+    addDistinguishingTags(name, model.quantization, model.tags, [retained.tags]) !== name
   )
 }
 
@@ -161,9 +159,7 @@ function sharersThatTagApart(
   sharers: readonly ProcessedModel[],
   unnamedSharers: readonly ProcessedModel[]
 ): ProcessedModel[] {
-  return sharers.filter(
-    (other) => !unnamedSharers.includes(other) || !shareCatalogName(model, other)
-  )
+  return sharers.filter((other) => !unnamedSharers.includes(other) || tagsApartFrom(model, other))
 }
 
 function nameTier(
