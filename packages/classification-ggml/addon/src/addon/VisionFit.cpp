@@ -1,12 +1,15 @@
-#include "ModelFit.hpp"
+#include "VisionFit.hpp"
 
 #include <cstring>
 #include <initializer_list>
+#include <memory>
 #include <utility>
 
-#include "GgmlBackend.hpp"
-#include "ModelFootprint.hpp"
-#include "bridgedepth/BridgeDepthModel.hpp"
+#include <gguf.h>
+
+#include "FabricModel.hpp"
+#include "model-interface/GgmlBackend.hpp"
+#include "model-interface/worldground3d/WorldGround3DModel.hpp"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -20,17 +23,44 @@
 
 namespace classification_ggml::fit {
 
-// ModelFit.hpp keeps the box as literals so it stays free of model headers;
-// these keep the default workload on the size inference runs at.
-static_assert(
-    DEFAULT_FIT_WIDTH == static_cast<int>(bridgedepth::MAX_MODEL_WIDTH) &&
-        DEFAULT_FIT_HEIGHT == static_cast<int>(bridgedepth::MAX_MODEL_HEIGHT),
-    "the default BridgeDepth workload must be the model box");
-
 namespace {
 
 using qvac_errors::StatusError;
 using qvac_errors::general_error::InternalError;
+using qvac_errors::general_error::InvalidArgument;
+
+bool isWorldGround3D(const std::string& path) {
+  // No ggml context is requested, so only the header and the key-value and
+  // tensor tables are read.
+  const std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf(
+      gguf_init_from_file(path.c_str(), {/*no_alloc=*/true, /*ctx=*/nullptr}),
+      gguf_free);
+  if (!gguf)
+    throw StatusError(InvalidArgument, "cannot read GGUF metadata: " + path);
+  const int64_t key = gguf_find_key(gguf.get(), "general.architecture");
+  const std::string architecture =
+      key >= 0 && gguf_get_kv_type(gguf.get(), key) == GGUF_TYPE_STRING
+          ? gguf_get_val_str(gguf.get(), key)
+          : "";
+  if (architecture == worldground3d::ARCHITECTURE)
+    return true;
+  if (architecture == "megaloc" || architecture == "bridgedepth" ||
+      architecture == "cleanpose" || architecture == "rtmdet-ins")
+    return false;
+  // The MobileNet loader never reads general.architecture; it takes any file
+  // that has its tensors, so the first and the last one identify it.
+  if (gguf_find_tensor(gguf.get(), "features.0.0.weight") >= 0 &&
+      gguf_find_tensor(gguf.get(), "classifier.3.weight") >= 0)
+    return false;
+  throw StatusError(
+      InvalidArgument,
+      "not a MobileNet, MegaLoc, BridgeDepth, CleanPose, RTMDet-Ins-m or "
+      "WorldGround3D head GGUF: " +
+          path +
+          (architecture.empty()
+               ? std::string()
+               : " (general.architecture " + architecture + ")"));
+}
 
 uint64_t checkedSum(std::initializer_list<uint64_t> terms) {
   uint64_t total = 0;
@@ -88,25 +118,33 @@ FitDevice fitDevice(
 
 } // namespace
 
-FitResult assessModelFit(
+FitResult assessVisionFit(
     const std::string& path, const std::string& backend,
     const std::string& backendsDir, int width, int height, int threads,
     uint64_t marginBytes, std::optional<uint32_t> maxInstances,
     const std::string& textModelPath, const std::string& mmprojPath) {
-  // The measurement registers the backends and selects the device the same
-  // way a load does, under backendRegistryMutex. ggml keeps registered
-  // backends for the process lifetime, so the device can be looked up by name
-  // once the measurement has returned.
-  const ModelFootprint footprint = measureFootprint(
-      path,
-      backend,
-      backendsDir,
-      width,
-      height,
-      threads,
-      maxInstances,
-      textModelPath,
-      mmprojPath);
+  if (!isWorldGround3D(path)) {
+    return bindings::callFabric([&] {
+      return assessModelFit(
+          path,
+          backend,
+          backendsDir,
+          width,
+          height,
+          threads,
+          marginBytes,
+          maxInstances);
+    });
+  }
+  if (width <= 0 || height <= 0)
+    throw StatusError(
+        InvalidArgument, "WorldGround3D: width and height are required");
+  const auto footprint = bindings::callFabric([&] {
+    return worldground3d::WorldGround3DModel::measure(
+        {path, textModelPath, mmprojPath, backendsDir, backend, threads},
+        static_cast<uint32_t>(width),
+        static_cast<uint32_t>(height));
+  });
   const uint64_t hostBytes = checkedSum(
       {footprint.hostWeightBytes,
        footprint.hostComputeBytes,

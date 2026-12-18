@@ -42,6 +42,8 @@ import {
   ChecksumValidationFailedError,
   DownloadCancelledError,
   HTTPError,
+  HuggingFaceTokenRejectedError,
+  HuggingFaceTokenRequiredError,
   InsecureModelSourceError,
   NoResponseBodyError,
   PartialDownloadOfflineError,
@@ -152,6 +154,12 @@ async function validateCachedFile(
         ...(signal && { signal })
       })
       response.body.resume()
+      // Without a token the Hub does not report the size of a gated file, so a
+      // verified download is served as it is when offline.
+      if (response.tokenRefusal !== undefined && (await isMarkedComplete(modelPath, localSize))) {
+        logger.info(`✅ Hub refused the size check, download marked complete: ${modelPath}`)
+        return modelPath
+      }
       const ok = response.status >= 200 && response.status <= 299
       expectedSize = ok ? parseInt(String(response.headers['content-length'] ?? '0') || '0') : 0
     } catch (headError) {
@@ -370,6 +378,12 @@ async function performHttpDownload(
     }
 
     response.body.destroy()
+    if (response.tokenRefusal === 'required') {
+      throw new HuggingFaceTokenRequiredError(url, response.status)
+    }
+    if (response.tokenRefusal === 'rejected') {
+      throw new HuggingFaceTokenRejectedError(url, response.status)
+    }
     throw new HTTPError(response.status, response.statusText)
   }
 
@@ -562,7 +576,9 @@ export function isResumableTransferError(error: unknown): boolean {
     // bytes. Verification runs after the retry loop today, so these are belt-and-
     // suspenders, but they keep the guarantee if verification ever moves inline.
     error instanceof ChecksumValidationFailedError ||
-    error instanceof ChecksumUnavailableError
+    error instanceof ChecksumUnavailableError ||
+    error instanceof HuggingFaceTokenRequiredError ||
+    error instanceof HuggingFaceTokenRejectedError
   ) {
     return false
   }
