@@ -344,6 +344,58 @@ test('conversation stops and fails when the event callback throws', async (t) =>
   t.alike(unhandled, [], 'no unhandled rejection')
 })
 
+test('a tool call runs no handler once the callback failed or a stop was requested', async (t) => {
+  const failing = scriptedTransport([
+    { type: 'toolCall', id: '1', name: 'write_file', arguments: '{}' },
+    'gate',
+    { type: 'state', state: 'stopped', turn: 0 }
+  ])
+  const failingCalls: string[] = []
+  const failed = createConversation(
+    {
+      modelId: 'conv',
+      tools: [{ name: 'write_file', handler: (_args, call) => failingCalls.push(call.id) }],
+      onEvent: (event) => {
+        if (event.type === 'toolCall') throw new Error('render failed on toolCall')
+      }
+    },
+    undefined,
+    failing.transport
+  )
+  await t.exception(failed.done, /render failed on toolCall/)
+  await tick()
+  t.alike(failingCalls, [], 'the handler of the call whose callback threw never runs')
+  t.absent(
+    failing.invokes.find((invoke) => invoke.handler === 'conversationToolResult'),
+    'no tool result is sent'
+  )
+
+  const stopping = scriptedTransport([
+    { type: 'state', state: 'listening', turn: 0 },
+    'gate',
+    { type: 'toolCall', id: '2', name: 'write_file', arguments: '{}' },
+    { type: 'state', state: 'stopped', turn: 0 }
+  ])
+  const stoppingCalls: string[] = []
+  const seen: string[] = []
+  const stopped = createConversation(
+    {
+      modelId: 'conv',
+      tools: [{ name: 'write_file', handler: (_args, call) => stoppingCalls.push(call.id) }],
+      onEvent: (event) => {
+        seen.push(event.type)
+        if (event.type === 'state' && event.state === 'listening') void stopped.stop()
+      }
+    },
+    undefined,
+    stopping.transport
+  )
+  await stopped.done
+  await tick()
+  t.ok(seen.includes('toolCall'), 'the call that arrives after the stop is still published')
+  t.alike(stoppingCalls, [], 'its handler never runs')
+})
+
 test('conversation retains nothing for a callback-only consumer', async (t) => {
   const levels = Array.from({ length: 3000 }, (_, index) => ({
     type: 'inputLevel',

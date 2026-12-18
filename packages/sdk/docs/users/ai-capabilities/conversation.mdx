@@ -64,7 +64,7 @@ Each tool has a `name`, a `description`, a JSON Schema `parameters` object and a
 - **Read-only tools:** mark tools that change nothing with `readOnly: true`.
 - **Per-turn limits:** the model makes one call per response and at most 12 calls per turn.
 - **Interruption:** a call ends when the user interrupts. Its `toolResult` event then has `accepted: false`.
-- **Ending:** the conversation does not wait for handlers. A handler still running when it ends is abandoned, and its result is discarded.
+- **Ending:** the conversation does not wait for handlers. A handler still running when it ends is abandoned, and its result is discarded. Once the conversation is stopping, whether `stop()` was called or an `onEvent` callback threw, including on that tool call's own event, a new tool call is still published but its handler never runs.
 
 ## Events
 

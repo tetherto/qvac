@@ -385,8 +385,12 @@ export function createConversation(
   }
 
   // Never rejects: handler, size and transport failures all become a result,
-  // and a handler that outlives the session is abandoned.
+  // and a handler that outlives the session is abandoned. A call that arrives
+  // once the conversation is ending, because it ended, the caller stopped it
+  // or a callback threw (on this very call too), runs no handler: a tool must
+  // not act for a conversation that is being stopped.
   const answer = async (call: ConversationToolCall, args: Record<string, unknown>) => {
+    if (ended || stopRequested || callbackFailure) return
     const handler = handlers.get(call.name)
     let result: string
     try {
