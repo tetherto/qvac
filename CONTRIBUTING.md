@@ -53,6 +53,12 @@ Two PRs bumping different packages both rewrite the lockfile's `importers`
 block, so the second to merge conflicts. Do not hand-resolve it. Take either
 side, re-run `pnpm install --lockfile-only`, and commit the regenerated file.
 
+For an SDK release, refresh the [Swift release lock](packages/sdk-swift/ci/README.md#refresh-reviewed-dependencies)
+after finalizing the SDK and inference versions and dependencies. From the repository root, run
+`npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh`.
+Review and commit both generated files in `packages/sdk-swift/ci/release-dependencies/`
+with the release. Ordinary dependency PRs only need the pnpm lock update above.
+
 ## Changelog
 
 Version bumps require CHANGELOG.md updates with version, date, changes by category (✨ Features, 🐛 Fixes, 🔧 Changed, etc.), and PR links.
