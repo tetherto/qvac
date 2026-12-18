@@ -70,7 +70,10 @@ async function collect(response) {
 
 test('load mounts the model read-only and creates the engine with its mounted path', async (t) => {
   const engines = fakeEngines()
-  const model = whisperModel({ contextParams: { use_gpu: true } })
+  const model = whisperModel({
+    contextParams: { use_gpu: true },
+    whisperConfig: { language: 'en', initial_prompt: 'a\ud800b' }
+  })
   await model.load()
 
   const [created] = engines
@@ -80,6 +83,11 @@ test('load mounts the model read-only and creates the engine with its mounted pa
   t.is(config.contextParams.model, `${mount[1]}/ggml-tiny.bin`, 'engine opens the mounted path')
   t.is(config.contextParams.use_gpu, true, 'context params reach the engine')
   t.is(config.whisperConfig.language, 'en', 'whisper params reach the engine')
+  t.is(
+    config.whisperConfig.initial_prompt,
+    'a\ufffdb',
+    'a lone surrogate becomes U+FFFD, as the Bare binding converts it'
+  )
   t.ok(
     created.calls.some(([name]) => name === 'qvac_web_activate'),
     'model is activated'
@@ -525,15 +533,6 @@ test('config types are checked when the config is read, as natively', async (t) 
 
 test('features outside the browser build are rejected', async (t) => {
   t.exception(
-    () =>
-      binding.createInstance(
-        {},
-        { engineType: 'moss-transcribe', modelPath: MODEL_PATH },
-        () => {}
-      ),
-    /moss-transcribe engine is not supported in the browser build/
-  )
-  t.exception(
     () => binding.createInstance({}, { engineType: 'canary', modelPath: MODEL_PATH }, () => {}),
     /engineType must be 'whisper', 'parakeet' or 'moss-transcribe' \(got 'canary'\)/
   )
@@ -558,10 +557,6 @@ test('features outside the browser build are rejected', async (t) => {
         () => {}
       ),
     /absolute OPFS path/
-  )
-  await t.exception(
-    () => binding.assessFit({ engine: 'moss-transcribe', modelPath: MODEL_PATH }),
-    /moss-transcribe engine/
   )
   fakeEngines()
   mountModelFile()
@@ -1100,7 +1095,7 @@ function audio(samples) {
 
 test('a streaming session steps once per batch of appends and ends after its last output', async (t) => {
   const { handle, engine, events } = await streamingHandle(t)
-  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 3 })
+  binding.startStreaming(handle, { vadModelPath: VAD_PATH, jobId: 3, language: 'e\udc00n' })
   const start = engine.calls.find(([name]) => name === 'qvac_web_stream_start')
   t.absent(start, 'the session starts on the engine queue')
   t.is(binding.appendStreamingAudio(handle, audio([0.1, 0.2])), true)
@@ -1110,6 +1105,7 @@ test('a streaming session steps once per batch of appends and ends after its las
   const config = JSON.parse(engine.calls.find(([name]) => name === 'qvac_web_stream_start')[2])
   t.ok(config.vadModelPath.startsWith('/qvac-files/'), 'the mounted VAD model is used')
   t.is(config.jobId, 3)
+  t.is(config.language, 'e\ufffdn', 'a lone surrogate becomes U+FFFD')
   t.alike(engine.steps, [{ samples: 3, dropped: 0, end: false, cancelled: false }])
 
   binding.appendStreamingAudio(handle, audio([0.4, 0.5]))

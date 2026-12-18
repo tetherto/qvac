@@ -184,6 +184,10 @@ class MossTranscribeDriver {
         this.onProgress = undefined;
         if (this.addon?.cancel)
             await this.addon.cancel(jobId);
+        // A progress callback that threw already fails its run with its own
+        // error once its cancel lands; that error must not become "Job cancelled".
+        if (this.progressCancel)
+            await this.progressCancel;
         if (this.ctx.job.active) {
             this.ctx.job.fail(new error_1.QvacErrorAddonASRGgml(error_1.ERR_CODES_PARAKEET.JOB_CANCELLED));
         }

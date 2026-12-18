@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <optional>
 #include <random>
 #include <string>
 #include <system_error>
@@ -300,6 +301,100 @@ TEST(MossTranscribeRealGguf, TranscribesSpeechIntoLabelledSegments) {
   EXPECT_FALSE(transcripts.front().text.empty());
   EXPECT_GE(transcripts.front().speakerId, 0);
   EXPECT_LE(transcripts.front().start, transcripts.front().end);
+}
+
+namespace {
+
+// A real model and the first REAL_AUDIO_SECONDS of the test audio, or
+// nothing when the environment names none.
+std::optional<MossTranscribeModel::AnyInput> realInput() {
+  const std::string audioPath = envOrEmpty(AUDIO_ENV);
+  if (envOrEmpty(MODEL_ENV).empty() || audioPath.empty())
+    return std::nullopt;
+  MossTranscribeModel::AnyInput input;
+  input.samples = readRawPcm(
+      audioPath,
+      static_cast<size_t>(REAL_AUDIO_SECONDS) * MOSS_TRANSCRIBE_SAMPLE_RATE);
+  input.request.maxNewTokens = REAL_NEW_TOKENS;
+  return input;
+}
+
+MossTranscribeConfig realConfig() {
+  MossTranscribeConfig cfg;
+  cfg.modelPath = envOrEmpty(MODEL_ENV);
+  cfg.useGPU = !envOrEmpty(GPU_ENV).empty();
+  return cfg;
+}
+
+void expectCancelled(MossTranscribeModel& model, const std::any& input) {
+  try {
+    model.process(input);
+    ADD_FAILURE() << "the job was not cancelled";
+  } catch (const qvac_errors::StatusError& error) {
+    EXPECT_NE(
+        std::string(error.what()).find("transcription cancelled"),
+        std::string::npos)
+        << error.what();
+  }
+}
+
+} // namespace
+
+// The browser build's cancel request is polled between generated tokens,
+// with progress events off: once it returns true the job fails as cancel()
+// fails it, and the model then transcribes again.
+TEST(MossTranscribeRealGguf, CancelRequestedHookStopsTheDecode) {
+  auto input = realInput();
+  if (!input)
+    GTEST_SKIP() << "set QVAC_TEST_MOSS_TRANSCRIBE_GGUF and "
+                    "QVAC_TEST_MOSS_TRANSCRIBE_AUDIO to run this";
+  MossTranscribeModel model{realConfig()};
+  ASSERT_NO_THROW(model.load());
+  int polls = 0;
+  model.setCancelRequestedHook([&polls] { return ++polls > 3; });
+  expectCancelled(model, std::any(*input));
+  EXPECT_EQ(polls, 4) << "the decode stops at the first true poll";
+  model.setCancelRequestedHook(nullptr);
+  const auto transcripts = std::any_cast<MossTranscribeModel::Output>(
+      model.process(std::any(*input)));
+  ASSERT_FALSE(transcripts.empty());
+  EXPECT_FALSE(transcripts.front().text.empty());
+}
+
+// A cancel request that lands after the last token is still seen: the
+// result is not delivered. Each token polls before and after its progress
+// event, and the job polls once more when the engine has returned.
+TEST(MossTranscribeRealGguf, CancelRequestedHookIsCheckedWhenTheEngineReturns) {
+  auto input = realInput();
+  if (!input)
+    GTEST_SKIP() << "set QVAC_TEST_MOSS_TRANSCRIBE_GGUF and "
+                    "QVAC_TEST_MOSS_TRANSCRIBE_AUDIO to run this";
+  input->request.emitProgress = true;
+  MossTranscribeModel model{realConfig()};
+  ASSERT_NO_THROW(model.load());
+  std::string events;
+  model.setOnProgressCallback(
+      [&events](const MossTranscribeModel::Progress&) { events += 'p'; });
+  model.setCancelRequestedHook([&events] {
+    events += 'c';
+    return false;
+  });
+  ASSERT_FALSE(
+      std::any_cast<MossTranscribeModel::Output>(
+          model.process(std::any(*input)))
+          .empty());
+  ASSERT_GE(events.size(), 4u);
+  EXPECT_EQ(events.substr(events.size() - 4), "cpcc")
+      << "the last token polls around its progress, then the job polls once "
+         "more";
+  const size_t total = events.size();
+  events.clear();
+  model.setCancelRequestedHook([&events, total] {
+    events += 'c';
+    return events.size() == total;
+  });
+  expectCancelled(model, std::any(*input));
+  EXPECT_EQ(events.size(), total) << "only the check after the engine returned";
 }
 
 TEST(

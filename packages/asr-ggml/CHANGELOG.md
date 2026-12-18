@@ -41,6 +41,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   CTC and TranscribePsy, with the energy VAD and Sortformer speaker VAD. The
   session copies at most 30 s of appended audio ahead of the engine; an append
   that does not fit waits instead of dropping audio.
+- The browser build runs MOSS-Transcribe-Diarize on whole recordings, with
+  `hotwords`, `prompt`, `maxNewTokens`, `onProgress` and speaker labels, and
+  `assessFit()` checks MOSS-Transcribe requests and models.
 
 ### Changed
 
@@ -63,8 +66,12 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   session never queues, so they never returned. After a cancel the model runs
   and streams again, and a run started after a cancelled session no longer
   waits on its audio source.
-- Overlapping cancels of a Parakeet run now share one cancel, so both
-  return.
+- Overlapping cancels of a Parakeet or MOSS-Transcribe run now share one
+  cancel, so both return and the model runs again. Before, the second cancel
+  replaced the first one's wait, so one never returned and the next run could
+  hang.
+- A MOSS-Transcribe run whose `onProgress` threw fails with that error even
+  when a cancel overlaps it, including one made from inside `onProgress`.
 
 ## [0.19.0] - 2026-12-17
 
