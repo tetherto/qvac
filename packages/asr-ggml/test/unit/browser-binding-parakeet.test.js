@@ -738,15 +738,11 @@ test('the browser engine reads every Parakeet config key the Bare binding reads'
     t.ok(from >= 0, `${start} is in ${file}`)
     return text.slice(from, text.indexOf('\n}\n', from))
   }
-  const keys = (text, pattern) => new Set([...text.matchAll(pattern)].map((match) => match[1]))
-  const native = keys(
-    body('JSAdapter.cpp', 'JSAdapter::buildParakeetConfig'),
-    /read\w+\(\s*\w+,\s*env,\s*"(\w+)"/g
-  )
-  const web = keys(
-    body('web/binding.cpp', 'parseParakeetConfig('),
-    /read\w+\(\s*\*?\w+,\s*"(\w+)"/g
-  )
+  // Every one-word string literal in each reader: the keys it reads, however
+  // it reads them (read helpers, getOptionalProperty, nested objects).
+  const keys = (text) => new Set([...text.matchAll(/"(\w+)"/g)].map((match) => match[1]))
+  const native = keys(body('JSAdapter.cpp', 'JSAdapter::buildParakeetConfig'))
+  const web = keys(body('web/binding.cpp', 'parseParakeetConfig('))
   t.ok(native.size > 30, 'the native reader was found')
   t.alike([...web].sort(), [...native].sort())
 })
@@ -770,4 +766,13 @@ test('cleanMode reaches the engine at load and in assessFit, as natively', async
     .catch((err) => err)
   t.is(error?.message, 'Expected property cleanMode to be of type boolean')
   await binding.destroyInstance(handle)
+})
+
+test('assessFit checks cleanMode before marginBytes, as natively', async (t) => {
+  fakeEngines()
+  mountModels()
+  const error = await binding
+    .assessFit({ modelPath: MODEL_PATH, cleanMode: 'x', marginBytes: -1 })
+    .catch((err) => err)
+  t.is(error?.message, 'Expected property cleanMode to be of type boolean')
 })

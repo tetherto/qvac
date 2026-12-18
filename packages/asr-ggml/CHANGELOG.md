@@ -32,11 +32,10 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   waits in JavaScript while the engine transcribes, capped at
   `max_speech_duration_s` like the native backlog.
 - The browser build runs Parakeet on whole recordings, with speaker
-  attribution and speaker probabilities, and TranscribePsy 2 with Clean
-  Mode. `assessFit()` checks Whisper and
-  Parakeet requests and models with the engine's own fitter, rejecting an
-  invalid request or an unreadable model as natively; a request the fitter
-  sizes still resolves to `unknown`.
+  attribution and speaker probabilities, and TranscribePsy 2 with Clean Mode.
+  `assessFit()` checks Whisper and Parakeet requests and models with the
+  engine's own fitter, rejecting an invalid request or an unreadable model as
+  natively; a request the fitter sizes still resolves to `unknown`.
 
 ### Changed
 
@@ -44,11 +43,6 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   before transcribing, which lowers peak memory for long recordings.
 - Parakeet reads a run's audio in place instead of copying the whole recording
   before decoding, which lowers peak memory for long recordings.
-
-### Changed
-
-- Whisper reads a run's audio in place instead of copying the whole recording
-  before transcribing, which lowers peak memory for long recordings.
 
 ### Fixed
 
