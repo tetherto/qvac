@@ -51,6 +51,7 @@ import { lifecycleTests } from './lifecycle-tests.js'
 import { readinessTests } from './readiness-tests.js'
 import { configTests } from './config-tests.js'
 import { noLingeringBareTests } from './no-lingering-bare-tests.js'
+import { workerCrashTests } from './worker-crash-tests.js'
 import { wrongModelTests } from './wrong-model-tests.js'
 import { checksumTests } from './checksum-tests.js'
 import { cancellationTests } from './cancellation-tests.js'
@@ -704,6 +705,9 @@ const catalog: TestDefinition[] = [
 
   // No-lingering-bare regression tests
   ...noLingeringBareTests,
+
+  // A worker process that ends without warning, and the replacement the next call starts
+  ...workerCrashTests,
 
   // Typed cancel outcomes + KvCacheSession rollback e2e
   ...cancellationTests,

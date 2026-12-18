@@ -14,6 +14,8 @@ While running, the SDK keeps live resources in the host process — Hyperswarm s
 
 `suspend()`, `resume()`, and `state()` are themselves never blocked by the gate, and all three are idempotent.
 
+On iOS and Android the runtime also suspends when the operating system suspends its worklet, and resumes when the worklet resumes, without a call from the app. A runtime the app suspended with `suspend()` before that stays suspended until the app calls `resume()`. See [readiness on iOS and Android](/sdk/runtime/readiness#ios-and-android).
+
 ## Functions
 
 1. `suspend()` — call from the background handler
