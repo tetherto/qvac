@@ -7,6 +7,7 @@ import {
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
+import { watchReadinessOf } from '@/client/api/readiness'
 import { send } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import {
@@ -63,6 +64,15 @@ export interface QvacSession {
   readonly name: string | undefined
   /** The permissions the session was opened with; `undefined` when it is unrestricted. */
   readonly grant: readonly string[] | undefined
+  /**
+   * The start of the runtime this session is on, for a handle from
+   * `connectSession`. It equals `runtime.runtimeId` of that runtime's
+   * readiness state and the `runtimeId` its owner's `mintSessionToken`
+   * returned. A session on a later start has a different id. `undefined` on a
+   * handle from `openSession`, whose worker reports its id through
+   * `getReadiness`.
+   */
+  readonly runtimeId: string | undefined
   /**
    * Resolves once the worker has registered the session. Calls queue behind it
    * on their own. Rejects with `SessionGrantInvalidError` when the worker
@@ -213,7 +223,8 @@ export async function closeSessionRecord(
 export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
-  grant: readonly string[] | undefined
+  grant: readonly string[] | undefined,
+  runtimeId?: string
 ): QvacSession {
   const { sessionId, opened } = record
   // Session-stamped options for every wire call made through the handle. A
@@ -241,6 +252,7 @@ export function createSessionHandle(
     sessionId,
     name,
     grant: grant ? Object.freeze([...grant]) : undefined,
+    runtimeId,
     opened,
     isModelHeld: (modelId) => isModelHeldBySession(record, modelId),
     close: (options) => closeSessionRecord(record, options),
@@ -321,7 +333,7 @@ export function createSessionHandle(
     getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
     getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
     getReadiness: (options) => api.getReadiness(withSession(options)),
-    watchReadiness: (options) => api.watchReadiness(withSession(options)),
+    watchReadiness: (options) => watchReadinessOf(withSession(options), runtimeId),
     assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
     heartbeat: (options) => api.heartbeat(withSession(options)),
     loggingStream: (params, options) => api.loggingStream(params, withSession(options)),

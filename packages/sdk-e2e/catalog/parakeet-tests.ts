@@ -11,6 +11,8 @@ type ParakeetDependency =
   | 'parakeet-transcribepsy-coreml'
   | 'parakeet-transcribepsy-eu'
   | 'parakeet-transcribepsy-eu-en'
+  | 'parakeet-transcribepsy2'
+  | 'parakeet-transcribepsy2-0-6b'
 
 /**
  * One parakeet transcription. Same shape as the whisper ones; the difference is which model the
@@ -401,6 +403,98 @@ export const parakeetTranscribePsyEuCoremlWav: TestDefinition = {
   ]
 }
 
+// ── TranscribePsy 2 tests ─────────────────────────────────────────────────────
+// TranscribePsy2-250M-EU-sub (the same eight languages and size as the first
+// EU-sub, with lower word error rates) and TranscribePsy2-0.6B (the 25
+// languages of Parakeet TDT 0.6B v3), published by QVAC as GGUFs on Hugging
+// Face. Both load as TDT models with no language to set; long recordings use
+// the 60 s / 25 % windows the models recommend. On macOS and iOS the loader
+// also stages each model's encoder and decoder Core ML bundles from the
+// registry. The German fixture is the one the TranscribePsy EU tests use.
+
+export const parakeetTranscribePsy2Wav = createParakeetTest(
+  'parakeet-transcribepsy2-wav',
+  'parakeet-transcribepsy2',
+  'transcription-short-wav.wav',
+  { validation: 'contains-all', contains: ['test', 'automation'] },
+  300000, // download ~305 MB
+  ['smoke']
+)
+
+export const parakeetTranscribePsy2Mp3 = createParakeetTest(
+  'parakeet-transcribepsy2-mp3',
+  'parakeet-transcribepsy2',
+  'transcription-short-mp3.mp3',
+  { validation: 'contains-all', contains: ['test', 'automation'] },
+  120000
+)
+
+export const parakeetTranscribePsy2Silence = createParakeetTest(
+  'parakeet-transcribepsy2-silence',
+  'parakeet-transcribepsy2',
+  'silence.m4a',
+  { validation: 'type', expectedType: 'string' },
+  120000
+)
+
+// Corrupted WAV on the TranscribePsy 2 path
+export const parakeetTranscribePsy2CorruptedWav = createParakeetTest(
+  'parakeet-transcribepsy2-corrupted-wav',
+  'parakeet-transcribepsy2',
+  'corrupted-wav.wav',
+  { validation: 'throws-error', errorContains: '' },
+  60000
+)
+
+export const parakeetTranscribePsy2DeWav = createParakeetTest(
+  'parakeet-transcribepsy2-de-wav',
+  'parakeet-transcribepsy2',
+  'transcription-short-de.wav',
+  {
+    validation: 'contains-any',
+    contains: ['deutschland', 'mitteleuropa', 'bundesstaatlich', 'ländern', 'land']
+  },
+  120000
+)
+
+export const parakeetTranscribePsy2Large = createParakeetTest(
+  'parakeet-transcribepsy2-0-6b-wav',
+  'parakeet-transcribepsy2-0-6b',
+  'transcription-short-wav.wav',
+  { validation: 'contains-all', contains: ['test', 'automation'] },
+  300000 // download ~516 MB
+)
+
+export const parakeetTranscribePsy2LargeDeWav = createParakeetTest(
+  'parakeet-transcribepsy2-0-6b-de-wav',
+  'parakeet-transcribepsy2-0-6b',
+  'transcription-short-de.wav',
+  {
+    validation: 'contains-any',
+    contains: ['deutschland', 'mitteleuropa', 'bundesstaatlich', 'ländern', 'land']
+  },
+  120000
+)
+
+// macOS / iOS only: the EU-sub GGUF with its Core ML bundles staged beside it,
+// and the batch run has to report that it encoded on Core ML rather than on
+// ggml.
+export const parakeetTranscribePsy2CoremlWav: TestDefinition = {
+  testId: 'parakeet-transcribepsy2-coreml-wav',
+  params: { audioFileName: 'transcription-short-wav.wav' },
+  expectation: { validation: 'contains-all', contains: ['test', 'automation'] },
+  metadata: {
+    category: 'parakeet',
+    dependency: 'parakeet-transcribepsy2',
+    estimatedDurationMs: 300000
+  },
+  steps: [
+    ...parakeetSteps('parakeet-transcribepsy2'),
+    { project: { from: '$run', path: 'stats.encoderUsedCoreml', as: 'encoderUsedCoreml' } },
+    { assert: { on: '$encoderUsedCoreml', named: 'valueIn', with: { values: [1] } } }
+  ]
+}
+
 // ── Indic Conformer CTC (desktop-only) ────────────────────────────────────────
 // Multilingual CTC with a required `modelConfig.language` mask. Happy path
 // uses the asr-ggml Hindi sample (`sample_hi.raw` wrapped as WAV) and asserts
@@ -506,6 +600,17 @@ export const parakeetTranscribePsyEuTests = [
   parakeetTranscribePsyEuCoremlWav
 ]
 
+export const parakeetTranscribePsy2Tests = [
+  parakeetTranscribePsy2Wav,
+  parakeetTranscribePsy2Mp3,
+  parakeetTranscribePsy2Silence,
+  parakeetTranscribePsy2CorruptedWav,
+  parakeetTranscribePsy2DeWav,
+  parakeetTranscribePsy2Large,
+  parakeetTranscribePsy2LargeDeWav,
+  parakeetTranscribePsy2CoremlWav
+]
+
 export const parakeetIndicConformerTests = [
   parakeetIndicConformerHi,
   parakeetIndicConformerSilence,
@@ -520,6 +625,7 @@ export const parakeetTests = [
   ...parakeetUnifiedTests,
   ...parakeetTranscribePsyTests,
   ...parakeetTranscribePsyEuTests,
+  ...parakeetTranscribePsy2Tests,
   ...parakeetIndicConformerTests,
   ...parakeetSortformerTests
 ]
