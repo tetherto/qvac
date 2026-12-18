@@ -11,9 +11,8 @@ cmake_minimum_required(VERSION 3.25)
 qvac_addon_add_fuzz_target(preprocess-fuzz
   SOURCES
     preprocess_fuzz.cpp
-    ${CMAKE_SOURCE_DIR}/addon/src/model-interface/ImagePreprocessor.cpp
+    ${vision_dir}/model-interface/ImagePreprocessor.cpp
   INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/addon/src
-    ${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}
+    ${vision_dir}
     ${STB_INCLUDE_DIRS}
 )

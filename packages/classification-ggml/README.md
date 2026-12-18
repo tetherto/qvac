@@ -115,15 +115,18 @@ lowest free figure among them; a GPU with its own memory is a pool alone.
 iOS every unified row is first capped at the app's memory limit,
 `os_proc_available_memory()`.
 
-`workload` sets the image size for BridgeDepth and RTMDet. BridgeDepth compute
+`workload` sets the source image size for MegaLoc, BridgeDepth, RTMDet and
+WorldGround3D. MegaLoc includes the peak host memory for decoding and resizing
+the source image to 322×322. Pass the original image dimensions for this estimate.
+
+BridgeDepth compute
 buffers grow with the input up to 1280×720, the default workload. A 720×1280
 portrait pair uses the same memory. A larger input is downsampled
 to fit inside it, so the graph is sized as the downsampled run. The host row
 also counts the buffers at the input size: both views copied from JS, counted
 as raw RGB, decoding one view at the stb_image worst case, 16 B/px, the
 disparity resized back and its copy to JS. A PNG input larger than its raw
-RGB is not covered. `threads` defaults to 8, as `MegaLoc`
-and `BridgeDepth` do.
+RGB is not covered. `threads` accepts 1 through 512 and defaults to 8.
 
 RTMDet sizes the fixed 640×640 graph and the host memory for an image and its
 masks. The workload defaults to 1280×720 and 100 masks. Use the same
@@ -282,6 +285,11 @@ None take arguments. `load()` is idempotent — calling it twice is a no-op (che
 - Labels come from the GGUF metadata (`mobilenet.class_0/1/2`). For the default registry weights these are `food`, `report`, `other`.
 
 ## Build (from source, monorepo)
+
+CMake fetches the Fabric revision pinned in [vision-source.json](cmake/vision-source.json)
+and verifies the archive's SHA-512 digest. It builds `engines/vision` against the
+installed `@qvac/fabric` runtime. For an offline engine build, point
+`FETCHCONTENT_SOURCE_DIR_QVAC_VISION` at a checkout of that revision.
 
 Prerequisites: clang (LLVM ≥ 19) with matching `libc++-dev`, vcpkg, bare ≥ 1.24, bare-make. CI pins the exact LLVM major via the shared `setup-llvm` action; locally any recent clang works.
 

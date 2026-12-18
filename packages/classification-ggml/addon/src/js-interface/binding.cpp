@@ -1,5 +1,6 @@
 #include <bare.h>
 #include <qvac-addon/fabric-bind.h>
+#include <qvac-fabric.h>
 
 #include "addon/AddonJs.hpp"
 
@@ -9,6 +10,9 @@ js_value_t* classification_ggml_exports(js_env_t* env, js_value_t* exports) {
     js_throw_error(env, nullptr, "failed to bind " QVAC_FABRIC_MODULE_NAME);
     return nullptr;
   }
+
+  // The shared runtime owns discovery for loads and fit queries.
+  qvac_fabric_load_backends();
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #define V(name, fn)                                                            \
