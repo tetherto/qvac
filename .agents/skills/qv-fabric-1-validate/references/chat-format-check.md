@@ -15,7 +15,8 @@ and loaded vocab-only.
 ## What it reports
 
 `scripts/chat_format_report.py` judges each model against the qvac code at a revision (default
-`origin/main`):
+`origin/main`). After changing how it parses the SDK's dialect mapping, run its fixture tests:
+`python3 -I -B <skill>/scripts/test_chat_format_report.py`.
 
 | Finding | Meaning | Owner |
 |---|---|---|

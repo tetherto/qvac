@@ -47,16 +47,22 @@ def git(repo, *args):
 
 
 def sdk_dialects(repo, rev):
+    read_any = False
+    git_error = ''
     for path in DIALECT_TS:
         r = git(repo, 'show', '%s:%s' % (rev, path))
         if r.returncode != 0:
+            git_error = r.stderr.strip()
             continue
+        read_any = True
         src = r.stdout
         names = [(re.compile(p), d) for p, d in re.findall(r"if \(/(.+?)/\.test\(tag\)\) return '(\w+)'", src)]
         block = re.search(r'ARCHITECTURE_DIALECTS\s*=\s*new Map<[^>]*>\(\[(.*?)\]\)', src, re.S)
         archs = dict(re.findall(r"\['([^']+)',\s*'([^']+)'\]", block.group(1))) if block else {}
         if names and archs:
             return names, archs
+    if not read_any:
+        raise SystemExit('cannot read any of %s at %s: %s' % (', '.join(DIALECT_TS), rev, git_error))
     raise SystemExit('could not parse the dialect mapping at %s in any of %s; update chat_format_report.py'
                      % (rev, ', '.join(DIALECT_TS)))
 

@@ -151,9 +151,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    - **Then review leftovers** with `git -C <wt> grep -n -F "<OLD_FLOOR>" -- packages ":(exclude)*CHANGELOG.md"`.
      Report each hit outside the files this step edits to the user and change none of them without asking. Under
      `--rebuild port-version`, a hit inside `<VERSION>#<n>` is the new floor, not a stale one. Expected
-     hits: `packages/llm-llamacpp/web/source-lock.json`, the web build's own fabric source pin, which
-     Phase 3b moves; and links to fabric source at the old tag in comments or docs, which stay correct
-     unless that source changed.
+     hits: `packages/llm-llamacpp/web/source-lock.json`, the web build's own fabric source pin (on a
+     minor, Phase 3b moves it; on a patch, step 3 does); and links to fabric source at the old tag in
+     comments or docs, which stay correct unless that source changed.
    - `packages/fabric/test/regression/README.md` names the requested version (§ Shared-core packaging,
      and "The current port uses registry" further down) and the commit the port pins; update both. Its
      `v12032.5.0` is the shared core the port carries forward, and changes only if that does.
@@ -187,6 +187,12 @@ Branch `chore/fabric-<ver>` from `origin/main`.
    - The first bullet names the dependency move: `` `qvac-fabric` dependency bumped `<SHIPPED>` -> `<VERSION>` ``.
    - A rebuild says what changed in the build and that the source is the same.
 
+   **On a patch, move llm's web source lock in this PR.** The existing carets link the new workspace
+   `@qvac/fabric`, so `packages/llm-llamacpp/scripts/__tests__/web-fabric-pin.test.js` fails until
+   `packages/llm-llamacpp/web/source-lock.json` names it. Set `qvacFabric` to `<ver>`, and when
+   `<VERSION>` changed, move `version`, `commit`, `url` and `sha256` as `/qv-fabric-3-release` § Phase 3b
+   says.
+
    **On a patch, release each server-context package too** (the step 2 grep), in this PR:
    - bump the patch of its own version;
    - set its `@qvac/fabric` dependency to `^<ver>`. The auto-release then waits until `<ver>` is on npm
@@ -203,8 +209,9 @@ Branch `chore/fabric-<ver>` from `origin/main`.
 5. **Assert**, before committing, that the staged bump (`git diff --cached --stat HEAD`) is
    `packages/fabric/{package.json,CHANGELOG.md}`, every vcpkg roster manifest, the `package.json` beside
    each roster manifest directly under `packages/<pkg>/`, `packages/fabric/test/regression/README.md` and
-   `pnpm-lock.yaml` (fewer for `--rebuild ci`; on a patch, also each server-context package's
-   `package.json` and `CHANGELOG.md` from step 3), and that no `vcpkg-configuration.json` changed.
+   `pnpm-lock.yaml` (fewer for `--rebuild ci`; on a patch, also
+   `packages/llm-llamacpp/web/source-lock.json` and each server-context package's `package.json` and
+   `CHANGELOG.md` from step 3), and that no `vcpkg-configuration.json` changed.
    `HEAD` is the `origin/main` commit the branch started from, or under `--on-top-of-pr` the overlay-removal commit; against `origin/main`
    a feature PR's own files would be counted too. Under `--on-top-of-pr` it may also hold, for each
    consumer whose `@qvac/fabric*` ranges
@@ -313,7 +320,7 @@ runs), hand that gate off the same way, and verify it on npm after approval.
      over-cap size check is a stop, reported before the gate, never handed over. Its `maxTarballBytes`
      warnings (200,417,383) are not the cap.
    - Each `providers / fabric <config>` log installs
-     `qvac-fabric[…]@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<git-tree>`,
+     `qvac-fabric[…]:<triplet>@<VERSION>[#<n>] -- git+https://github.com/tetherto/qvac-registry-vcpkg.git@<git-tree>`,
      the registry `git-tree` from 2b, with no `vcpkg-overlays` path. When the bump PR merged before its
      own CI finished, this is the first proof that the release built the registry's port.
    - The android-arm64 provider log's `Compiler found:` line for `arm64-android` is the Android NDK's

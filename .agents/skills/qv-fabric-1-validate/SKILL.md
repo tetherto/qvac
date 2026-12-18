@@ -56,8 +56,12 @@ given, derive it, first hit wins, and record the source:
    (bump the minor for new fabric changes) and ask.
 3. Only when that file is missing: the newest `temp-<build>` branch in `tetherto/qvac-fabric` with no
    `v<build>.*` tag at its head, and only if it contains the previous release tag
-   (`compare/v<SHIPPED>...<candidate>` is `ahead`). An upstream-sync branch has a higher build number, no
-   tags and no fabric work; a candidate whose head is an upstream `(#NNNNN)` commit is not a release.
+   (`compare/v<SHIPPED>...<candidate>` is `ahead`, with `<SHIPPED>` resolved as **What consumers ship
+   today** below says). An upstream-sync branch has a higher build number, no tags and no fabric work; a
+   candidate whose head is an upstream `(#NNNNN)` commit is not a release.
+
+If none of these yields a value (for example, the nightly's branch head is already tagged), propose
+nothing and ask the user for the version and ref.
 
 A fix-only patch (`/qv-fabric-rollout` § Versions) is never derived: its version and its
 `temp-<build>.<minor>` branch come from the user.
@@ -379,13 +383,19 @@ hundred MB of downloads):
 1. `gh run download <run> --repo tetherto/qvac --pattern 'prebuild-fabric-*' --dir <dl>`, then copy every
    artifact directory's contents into one root, as the publish job's merged download does. The staging
    directory is `<root>/packages/fabric/prebuilds`.
-2. Export `packages/fabric` with `git -C <wt> archive HEAD packages/fabric` (tracked files only) as
-   `<fabric-dir>`.
-3. Place the prebuilds as the publish job does: run `.github/actions/prebuilds-place/prebuilds-place.mjs`
-   with `STAGING=<staging>`, `WORKDIR=<fabric-dir>` and `EXTRA_DIRS="include share"` (the
-   `prebuildExtraDirs` in `packages/fabric/project.json`) in its environment.
-4. `node scripts/ci/slice-platform-packages.mjs --workdir <fabric-dir> --out-dir <slices-dir> --keep-dirs "include share"`,
+2. Export `packages/fabric`, tracked files only:
+   `git -C <wt> archive --output=<scratch>/fabric.tar HEAD packages/fabric`, then
+   `tar -xf <scratch>/fabric.tar -C <x>`. `<fabric-dir>` is `<x>/packages/fabric`.
+3. Read `<extra-dirs>`: the `prebuildExtraDirs` array in `packages/fabric/project.json`, joined with spaces.
+4. Place the prebuilds as the publish job does: run `.github/actions/prebuilds-place/prebuilds-place.mjs`
+   with `STAGING=<staging>`, `WORKDIR=<fabric-dir>` and `EXTRA_DIRS="<extra-dirs>"` in its environment.
+5. `node scripts/ci/slice-platform-packages.mjs --workdir <fabric-dir> --out-dir <slices-dir> --keep-dirs "<extra-dirs>"`,
    then `npm pack --dry-run --json --ignore-scripts` in each slice.
+
+Run both `node` scripts from `<wt>` with `env -u NPM_TOKEN -u HF_TOKEN -u GH_TOKEN -u GITHUB_TOKEN` in front: under
+`--on-top-of-pr` they come from a feature branch. Under `--on-top-of-pr`, first check they are `main`'s
+(`git -C <wt> diff --exit-code origin/main -- .github/actions/prebuilds-place scripts/ci/slice-platform-packages.mjs`),
+and ask before running a changed one.
 
 Report every slice's packed bytes and its headroom against the `checkPackageSizes` cap, read from that
 file each time (`/qv-fabric-rollout` § Gotchas). A slice over the cap blocks the release: report it in
@@ -456,9 +466,8 @@ Mobile mechanics — inputs, test filters, devices, reading results — are owne
    gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <branch> -f packages=<dir> -f platform=Android -f device="<device>" -f prebuild_run_id=<step-6-run> -f dependency_prebuild_run_id=<bundle-run>
    ```
 
-   Pick the device from the workflow's `device` choice list (`Samsung Galaxy S25 Ultra` and
-   `Apple iPhone 16 Pro` are on it); `devices_custom` is only for a model the list lacks, and a typo there
-   fails on Device Farm. One supported device per platform unless the user asks for more. Device Farm bills per device
+   Pick the device from the `device` choice list in `.github/workflows/mobile-tests.yml`;
+   `devices_custom` is only for a model the list lacks, and a typo there fails on Device Farm. One supported device per platform unless the user asks for more. Device Farm bills per device
    minute — say so before a large fan-out. A second dispatch of the same ref, package and platform
    cancels the first. The group includes the platform, so the Android and iOS runs of a package, and
    every package, can be dispatched together; `docs/ci/MOBILE-ON-DEMAND.md` still says to dispatch them

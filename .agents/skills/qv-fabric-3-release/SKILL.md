@@ -188,7 +188,7 @@ pin `--force-with-lease=<branch>:<their sha>`.
 
 **Pins that move with the ranges.** In both changelog modes, move
 `packages/llm-llamacpp/web/source-lock.json`: its `fabric` entry pins the fabric source the browser build
-compiles, and `scripts/__tests__/web-fabric-pin.test.js` fails once the installed `@qvac/fabric` differs
+compiles, and `packages/llm-llamacpp/scripts/__tests__/web-fabric-pin.test.js` fails once the installed `@qvac/fabric` differs
 from its `qvacFabric`. Point it at `v<VERSION>` as `packages/llm-llamacpp/AGENTS.md` says: `version`,
 `commit`, the `codeload` tag `url`, the `sha256` of that tarball (`shasum -a 256` of the downloaded file),
 and `qvacFabric`.
@@ -251,8 +251,8 @@ failed job and retry flaky ones at most once, per `/qv-fabric-rollout` § CI run
 **Mobile.** Once the run's `merge` job has uploaded the `prebuilds-<dir>` bundles (it needs every build
 leg green; `/qv-fabric-1-validate` Step 7 item 1), dispatch `mobile-tests.yml` for each package in the CI
 set and each platform, one device per platform, with `prebuild_run_id=<this run>` and no
-`dependency_prebuild_run_id`. Say first that Device Farm bills per device minute. This run built no
-fabric, so the phones install the published `@qvac/fabric` the new caret resolves, which is what the
+`dependency_prebuild_run_id`. Say first that Device Farm bills per device minute. This run uploads no
+`prebuilds-fabric` bundle (`fabric` is not in `packages=`), so the phones install the published `@qvac/fabric` the new caret resolves, which is what the
 releases ship against: each log must say `Installed @qvac/fabric-<platform>@<fabric-ver> from the
 registry`. Keep a run map, read results from `test-results.json` and retry as `/qv-fabric-1-validate`
 Step 7 says.

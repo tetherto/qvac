@@ -291,9 +291,10 @@ auto-release starts) follows this loop. The phase skills add only what is specif
      or the Phase 1 Step 8 A/B. Its `workflow_run` runs, and dispatches with a `sha` input, also list `main`
      as their branch but build some PR's head (their title names the sha), so they prove nothing about `main`.
      A `main` run older than the failing test cannot be its baseline: check when the test was added
-     (`git -C <repo> log --diff-filter=A --format='%h %ci %s' origin/main -- <test file>`, after
-     `git -C <repo> fetch --deepen=<n> origin main` if the shared clone is too shallow to reach it)
-     before searching runs. A test whose
+     before searching runs. Find the oldest commit that added its name
+     (`git -C <repo> log -S'<test name>' --reverse --format='%h %ci %s' origin/main -- <test file>`, first
+     line), after `git -C <repo> fetch --deepen=<n> origin main` if the shared clone is too shallow to
+     reach it. A test whose
      own PR never ran build-and-test has no baseline at all, and only the A/B can show it. Before calling a
      failure new, also search open PRs that touch the failing files: one may already fix it.
    - **known environment** — the Windows host workspace clean-up failure (busy `sdk-e2e`/`runners`/`python`
