@@ -184,7 +184,7 @@ A capability is `ready` only while the runtime is `active` and a loaded model pr
 
 ## Connection lifecycle
 
-`unloadModel` releases a model but leaves the shared infrastructure — swarm, registry client, corestore — running so a long-lived process survives load/unload cycles. Tear it down explicitly when you are done:
+`unloadModel` releases a model but leaves the shared infrastructure — swarm, registry client, corestore — running so a long-lived process survives load/unload cycles. The registry client closes on its own 30 seconds after its last use and opens again on the next one. Tear the rest down explicitly when you are done:
 
 ```js
 import { close, unloadModel } from '@qvac/inference'
