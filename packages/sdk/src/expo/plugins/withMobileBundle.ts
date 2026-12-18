@@ -51,7 +51,8 @@ type MobileBundleOptions = {
    * The bundles of the app's other Bare workers, with paths relative to the
    * project. Prebuild fails with `NativeDependencyConflictError` when one of
    * them and the QVAC worker ship a native library under one name with
-   * different contents.
+   * different contents. Refused in an app that depends on expo-bare-kit,
+   * which packs those workers after prebuild.
    */
   otherWorkers?: WorkerBundle[]
 }
