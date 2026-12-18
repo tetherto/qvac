@@ -752,7 +752,7 @@ test('a source that ends or fails while the cancel is in flight still ends as Jo
   await asr.destroy()
 })
 
-test('a live Parakeet step does not keep its audio in JavaScript while the engine runs it', async (t) => {
+test('a live Parakeet step does not keep its audio in JavaScript while the engine runs it', (t) => {
   const { spawnSync } = require('bare-subprocess')
   const path = require('bare-path')
   const probe = path.join(__dirname, '..', 'mocks', 'audio-retention-probe.js')
@@ -760,5 +760,10 @@ test('a live Parakeet step does not keep its audio in JavaScript while the engin
     timeout: 30000
   })
   const output = result.stdout.toString().trim().split('\n').at(-1)
-  t.alike(JSON.parse(output), { mode: 'parakeet-stream', event: 'JobEnded', alive: false })
+  t.alike(JSON.parse(output), {
+    mode: 'parakeet-stream',
+    event: 'JobEnded',
+    alive: false,
+    inputAlive: null
+  })
 })

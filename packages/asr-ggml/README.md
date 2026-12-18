@@ -103,8 +103,9 @@ Android and iOS apps declare their platform packages directly. See
 In a browser, bundlers pick the WebAssembly build through the package's
 `browser` field. It runs Whisper, with voice activity detection and live
 streaming, Parakeet, with speaker attribution and live streaming, and
-MOSS-Transcribe-Diarize, in a Dedicated Worker on WebGPU. It reads models from the origin private file system and needs its
-`prebuilds/web` assets served with the app. See [Browser](docs/browser.md).
+MOSS-Transcribe-Diarize, in a Dedicated Worker on WebGPU. It reads models from
+the origin private file system and needs its `prebuilds/web` assets served with
+the app. See [Browser](docs/browser.md).
 
 ## Quickstart
 

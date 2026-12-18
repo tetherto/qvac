@@ -316,14 +316,14 @@ export class ParakeetDriver implements AsrDriver {
   // (natively a live session's cancel() does not return), and it does not
   // end the session, which the cancel is already tearing down.
   private _cancelling: unknown = null;
-  // For a streaming response: marks its session as closing, so a run started
-  // after its cancel waits for it instead of being refused, and, once the
-  // cancel has torn the session down, abandons it, so that wait does not hang
-  // on a source that never yields again.
-  private readonly _closeSession = new WeakMap<
-    object,
-    { close: () => void; abandon: () => void }
-  >();
+  // The open streaming session, until it is done: a cancel marks it closing,
+  // so a run started after the cancel waits for it instead of being refused,
+  // and, once the cancel has torn the session down, abandons it, so that wait
+  // does not hang on a source that never yields again. Kept here, not looked
+  // up by the active job, because unload() and destroy() fail the job before
+  // they cancel.
+  private _liveSession: { close: () => void; abandon: () => void } | null =
+    null;
 
   constructor(
     ctx: DriverContext,
@@ -393,7 +393,7 @@ export class ParakeetDriver implements AsrDriver {
   async cancelActive(jobId?: number): Promise<void> {
     const cancelling = this.ctx.job.active;
     this._cancelling = cancelling;
-    const session = cancelling ? this._closeSession.get(cancelling) : undefined;
+    const session = this._liveSession;
     session?.close();
     try {
       if (this.addon?.cancel) await this.addon.cancel(jobId);
@@ -497,11 +497,13 @@ export class ParakeetDriver implements AsrDriver {
     const abandoned = new Promise<void>((resolve) => {
       abandon = resolve;
     });
-    this._closeSession.set(response, { close: markClosing, abandon });
+    const liveSession = { close: markClosing, abandon };
+    this._liveSession = liveSession;
 
     try {
       await addon.startStreaming(streamingOpts);
     } catch (error) {
+      if (this._liveSession === liveSession) this._liveSession = null;
       this.ctx.job.fail(asError(error));
       throw error;
     }
@@ -528,7 +530,9 @@ export class ParakeetDriver implements AsrDriver {
     const done = Promise.race([
       Promise.allSettled([responseDone, pumpDone]).then(() => {}),
       abandoned,
-    ]);
+    ]).then(() => {
+      if (this._liveSession === liveSession) this._liveSession = null;
+    });
 
     return {
       response,

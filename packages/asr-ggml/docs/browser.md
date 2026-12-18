@@ -125,9 +125,10 @@ Supported, with the same behaviour as native:
 - Voice activity detection (VAD) on whole recordings, with `vad_params`. The
   VAD model runs on the CPU in the engine, as it does natively. Its arithmetic
   differs slightly from native CPUs, so segment boundaries can move by a few
-  tens of milliseconds and punctuation can differ. A `reload()` that adds,
-  removes or changes the VAD model reloads the Whisper model, so the next run
-  uses the new VAD model; native does the same.
+  tens of milliseconds and punctuation can differ. A `reload()` that
+  changes `whisperConfig.vad_model_path` reloads the Whisper model, so the next
+  run uses the new VAD model; native does the same. A VAD model set through
+  `files.vadModel` or `config.vadModelPath` takes precedence over it.
 - `runStreaming()` with VAD, including `emitVadEvents`, `endOfTurnSilenceMs`
   and `vad_params`. Each utterance is transcribed as it completes, timestamps
   are on the session clock, and the session ends with its runtime stats. The
@@ -155,8 +156,10 @@ Supported, with the same behaviour as native:
 - `getBackendInfo()`, `load()`, `unload()` and `destroy()`
 - The Parakeet engine with Parakeet GGUFs: TDT (including 1.1B F16), CTC,
   Unified RNN-T, EOU, Nemotron ASR, Indic Conformer with `language`, and
-  TranscribePsy EU (`en`, `other` and `auto` routing) and EU-sub. Transcripts,
-  token ids and segment fields match native.
+  TranscribePsy EU (`en`, `other` and `auto` routing) and EU-sub, and
+  TranscribePsy 2 with `parakeetConfig.cleanMode`, which loads the GGUF's Clean
+  Mode adapter and fails the load on a GGUF without one, as natively.
+  Transcripts, token ids and segment fields match native.
 - Parakeet `run()` on whole recordings, including `streaming: true` (the
   engine decodes the recording in chunks, with `streamingEnergyVad` and
   `streamingSpeakerVad` events and end-of-turn segments).
@@ -171,9 +174,10 @@ Supported, with the same behaviour as native:
   reads the model's metadata, so an invalid request or a model it cannot read
   rejects as natively. WebGPU does not expose current device memory, so a
   projection the fitter sizes resolves to `unknown` with reason
-  `backend-memory-unavailable` instead of a native-style verdict. Like every
-  engine call in the worker, a fit waits for a running job to return first;
-  natively it runs alongside inference.
+  `backend-memory-unavailable` instead of a native-style verdict. A model path
+  that is not an absolute OPFS path is rejected before the fitter runs, with a
+  `TypeError`, as at load. Like every engine call in the worker, a fit waits
+  for a running job to return first; natively it runs alongside inference.
 
 - Parakeet `runStreaming()`: EOU (with end-of-turn events), Nemotron ASR at
   its trained cadences, Unified RNN-T, TDT, CTC, TranscribePsy, the energy VAD

@@ -296,8 +296,12 @@ class ParakeetInterface {
                 const cancelComplete = new Promise((resolve) => {
                     this._onCancelComplete = resolve;
                 });
+                // As in cancel(): a live session's cancel queues no terminal natively.
+                const streaming = this._streamingJobId === this._activeJobId;
                 this._activeJobId = null;
                 await this._binding.cancel(this._handle);
+                if (streaming)
+                    this._resolvePendingCancel();
                 await cancelComplete;
             }
             this._setState(state.STOPPED);

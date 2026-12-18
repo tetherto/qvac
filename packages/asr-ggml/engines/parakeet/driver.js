@@ -126,11 +126,13 @@ class ParakeetDriver {
     // (natively a live session's cancel() does not return), and it does not
     // end the session, which the cancel is already tearing down.
     _cancelling = null;
-    // For a streaming response: marks its session as closing, so a run started
-    // after its cancel waits for it instead of being refused, and, once the
-    // cancel has torn the session down, abandons it, so that wait does not hang
-    // on a source that never yields again.
-    _closeSession = new WeakMap();
+    // The open streaming session, until it is done: a cancel marks it closing,
+    // so a run started after the cancel waits for it instead of being refused,
+    // and, once the cancel has torn the session down, abandons it, so that wait
+    // does not hang on a source that never yields again. Kept here, not looked
+    // up by the active job, because unload() and destroy() fail the job before
+    // they cancel.
+    _liveSession = null;
     constructor(ctx, files, config) {
         this.ctx = ctx;
         this._files = { model: files.model };
@@ -187,7 +189,7 @@ class ParakeetDriver {
     async cancelActive(jobId) {
         const cancelling = this.ctx.job.active;
         this._cancelling = cancelling;
-        const session = cancelling ? this._closeSession.get(cancelling) : undefined;
+        const session = this._liveSession;
         session?.close();
         try {
             if (this.addon?.cancel)
@@ -274,11 +276,14 @@ class ParakeetDriver {
         const abandoned = new Promise((resolve) => {
             abandon = resolve;
         });
-        this._closeSession.set(response, { close: markClosing, abandon });
+        const liveSession = { close: markClosing, abandon };
+        this._liveSession = liveSession;
         try {
             await addon.startStreaming(streamingOpts);
         }
         catch (error) {
+            if (this._liveSession === liveSession)
+                this._liveSession = null;
             this.ctx.job.fail(asError(error));
             throw error;
         }
@@ -300,7 +305,10 @@ class ParakeetDriver {
         const done = Promise.race([
             Promise.allSettled([responseDone, pumpDone]).then(() => { }),
             abandoned,
-        ]);
+        ]).then(() => {
+            if (this._liveSession === liveSession)
+                this._liveSession = null;
+        });
         return {
             response,
             done,

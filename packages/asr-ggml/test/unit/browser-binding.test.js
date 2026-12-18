@@ -1689,7 +1689,7 @@ test('a reload the engine accepted survives a failure to unmount the replaced fi
   await binding.destroyInstance(handle)
 })
 
-test('a stream step does not keep its audio in JavaScript while the engine runs it', async (t) => {
+test('a stream step does not keep its audio in JavaScript while the engine runs it', (t) => {
   const { spawnSync } = require('bare-subprocess')
   const path = require('bare-path')
   const probe = path.join(__dirname, '..', 'mocks', 'audio-retention-probe.js')
@@ -1697,5 +1697,10 @@ test('a stream step does not keep its audio in JavaScript while the engine runs 
     timeout: 30000
   })
   const output = result.stdout.toString().trim().split('\n').at(-1)
-  t.alike(JSON.parse(output), { mode: 'whisper-stream', event: 'JobEnded', alive: false })
+  t.alike(JSON.parse(output), {
+    mode: 'whisper-stream',
+    event: 'JobEnded',
+    alive: false,
+    inputAlive: null
+  })
 })

@@ -12,6 +12,9 @@ const { FakeFile, fakeEngines } = require('./browserEngine.js')
 const mode = Bare.argv[Bare.argv.length - 1]
 let ref = null
 let alive = null
+// The caller's own input, in batch mode: it must not be kept either.
+let inputRef = null
+let inputAlive = null
 
 // Collects garbage while the engine "runs", then records whether the staged
 // buffer survived.
@@ -21,6 +24,7 @@ async function whileRunning() {
     globalThis.gc()
   }
   alive = ref.deref() !== undefined
+  if (inputRef) inputAlive = inputRef.deref() !== undefined
 }
 
 fakeEngines(binding, {
@@ -92,11 +96,12 @@ async function main() {
     // Staged in more than one chunk, so the probe sees a staged buffer while
     // the caller's input is no longer referenced here.
     let input = mode === 'parakeet' ? new Float32Array(1 << 19) : new Uint8Array(1 << 21)
+    inputRef = new WeakRef(input.buffer)
     binding.runJob(handle, { type: 'audio', input, audio_format: 'f32le' })
     input = null
   }
   const event = await done
-  console.log(JSON.stringify({ mode, event, alive }))
+  console.log(JSON.stringify({ mode, event, alive, inputAlive }))
   await binding.destroyInstance(handle)
 }
 
