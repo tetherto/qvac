@@ -22,9 +22,6 @@ import {
 } from '@qvac/rag'
 import { ContextOverflowError, embedBatch } from '@qvac/sdk'
 
-// Snap's HOME can be revision-scoped; SNAP_USER_COMMON is stable, as in the SDK.
-const HOME_DIR = process.env['SNAP_USER_COMMON'] ?? os.homedir()
-const DEFAULT_CACHE_DIRECTORY = path.join(HOME_DIR, '.qvac', 'models')
 const NAMESPACE = 'files'
 const RECORD_FILE = 'store.json'
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -33,10 +30,21 @@ const DELETED_PREFIX = '.deleted-'
 const IDLE_CLOSE_MS = 60_000
 const LIST_PAGE_SIZE = 1024
 
+/**
+ * The SDK's default model cache, read when it is needed because serve sets
+ * QVAC_HOME_DIR from the config's homeDirectory after this module loads. The
+ * home order is the SDK's: QVAC_HOME_DIR, then SNAP_USER_COMMON (Snap's HOME
+ * can be revision-scoped), then the user's home folder.
+ */
+function defaultCacheDirectory(): string {
+  const home = process.env['QVAC_HOME_DIR'] || (process.env['SNAP_USER_COMMON'] ?? os.homedir())
+  return path.join(home, '.qvac', 'models')
+}
+
 /** Vector stores live next to the SDK's model cache, like the rest of its data. */
 export function vectorStoreDirFor(cacheDirectory: string | undefined): string {
   return path.join(
-    path.dirname(cacheDirectory ?? DEFAULT_CACHE_DIRECTORY),
+    path.dirname(cacheDirectory ?? defaultCacheDirectory()),
     'serve',
     'vector-stores'
   )
