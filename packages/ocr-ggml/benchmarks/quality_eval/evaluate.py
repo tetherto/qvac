@@ -586,7 +586,9 @@ def main(
     run_easyocr = pipeline in ("easyocr", "both")
     run_doctr = pipeline in ("doctr", "both")
 
-    qvac_backend_device = None if qvac_device == "cpu" else qvac_device
+    # Always pass the device: an unset backendDevice runs EasyOCR on Metal on
+    # Apple-silicon macOS, so the CPU run has to ask for 'cpu' explicitly.
+    qvac_backend_device = qvac_device
     qvac_device_dir = None if qvac_device == "cpu" else "gpu"
 
     if run_easyocr:

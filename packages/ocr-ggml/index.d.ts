@@ -63,7 +63,9 @@ export interface OcrGgmlParams {
     /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
-     * Requested ggml backend device. Default: `'cpu'`.
+     * Requested ggml backend device. Default: `'metal'` for the `easyocr`
+     * pipeline on Apple-silicon macOS (about 3x faster than the CPU), `'cpu'`
+     * everywhere else and for `doctr`.
      *   - `'cpu'`: run inference on the CPU backend (always available).
      *   - `'vulkan'`: opt in to GPU inference on a Vulkan-capable device
      *     (Linux/Windows/Android). Requires the Vulkan backend shipped by
@@ -98,7 +100,7 @@ export interface OcrGgmlParams {
      * Raw ggml registry index (integer number/string), or a GPU class (case-insensitive).
      * An unavailable/excluded in-range device or absent class falls back to CPU.
      * Out-of-range indices warn and use the default dedicated-first selection.
-     * Requires a GPU backendDevice; CPU remains the default. Cannot be combined
+     * Requires a GPU backendDevice (set, or the macOS EasyOCR default). Cannot be combined
      * with gpuDevice or main_gpu. Adreno Vulkan safety checks still apply.
      */
     "main-gpu"?: number | string;
