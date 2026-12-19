@@ -201,7 +201,7 @@ bare examples/backend-device.js --backend metal
 | `params.recognizerBatchSize` | `number` | | `32` | recognizer batch size (`easyocr` only) |
 | `params.nThreads` | `number` | | `0` (auto) | CPU thread count for GGML; `<0` leaves the GGML default |
 | `params.backendsDir` | `string` | | fabric's backends | Deprecated and ignored; `@qvac/fabric` discovers its backend modules automatically. |
-| `params.backendDevice` | `'cpu'` \| `'vulkan'` \| `'metal'` \| `'opencl'` | | `'cpu'` | ggml backend device. `'vulkan'` (Linux/Windows/Android), `'metal'` (Apple) and `'opencl'` (Android/Adreno) opt in to GPU inference with transparent CPU fallback — see [Backend device](#backend-device-cpu--vulkan--metal--opencl) |
+| `params.backendDevice` | `'cpu'` \| `'vulkan'` \| `'metal'` \| `'opencl'` | | `'metal'` for EasyOCR on Apple-silicon macOS, else `'cpu'` | ggml backend device. `'vulkan'` (Linux/Windows/Android), `'metal'` (Apple) and `'opencl'` (Android/Adreno) opt in to GPU inference with transparent CPU fallback — see [Backend device](#backend-device-cpu--vulkan--metal--opencl) |
 | `params.main-gpu` / `params.main_gpu` | `number` \| `string` | | _prefer dedicated_ | Raw ggml registry index or strict GPU class; requires GPU `backendDevice`. See below. |
 | `params.gpuDevice` | `number` | | _prefer discrete_ | 0-based index into the matching GPU/iGPU devices for `'vulkan'`/`'metal'`/`'opencl'`; out-of-range → CPU fallback — see [Selecting a specific GPU](#selecting-a-specific-gpu-gpudevice) |
 | `opts.stats` | `boolean` | | `false` | emit timing stats on `finish` |
@@ -254,9 +254,12 @@ The allocated code range is `8101..8200`:
 
 ### Backend device (CPU / Vulkan / Metal / OpenCL)
 
-By default inference runs on the **CPU** ggml backend, which is always
-available. Set `params.backendDevice` to `'vulkan'` (Linux/Windows/Android),
-`'metal'` (Apple) or `'opencl'` (Android/Adreno) to opt in to GPU inference:
+By default the EasyOCR pipeline runs on **Metal** on Apple-silicon macOS and
+everything else (DocTR, iOS, Intel Macs, Linux, Windows, Android) runs on the
+**CPU** ggml backend, which is always available. Set `params.backendDevice` to
+`'cpu'` to keep EasyOCR on the CPU on a Mac, or to `'vulkan'`
+(Linux/Windows/Android), `'metal'` (Apple) or `'opencl'` (Android/Adreno) to opt
+in to GPU inference:
 
 ```js
 const ocr = new OcrGgml({
@@ -264,7 +267,7 @@ const ocr = new OcrGgml({
     pathDetector: '/abs/path/craft_mlt_25k.gguf',
     pathRecognizer: '/abs/path/english_g2.gguf',
     langList: ['en'],
-    backendDevice: 'metal'   // 'cpu' (default) | 'vulkan' | 'metal' | 'opencl'
+    backendDevice: 'metal'   // 'cpu' | 'vulkan' | 'metal' | 'opencl'
   }
 })
 await ocr.load()
@@ -318,9 +321,12 @@ Behaviour and expectations:
   from the GPU (≈4.5× faster on Metal on an Apple M3 Ultra vs CPU). The DocTR
   detector is MobileNetV3 (depthwise-separable convolutions) — a low-arithmetic
   -intensity, GPU-unfriendly workload that runs *slower* on Metal than on CPU;
-  output is identical either way. Recommended default: **EasyOCR → `'metal'`,
-  DocTR → `'cpu'`** on Apple. Since `backendDevice` is per-instance, you can mix
-  both. (Numbers are workload/hardware dependent — measure for your case.)
+  output is identical either way. The default is **EasyOCR → `'metal'`, DocTR →
+  `'cpu'`** on Apple-silicon macOS. Since `backendDevice` is per-instance, you
+  can mix both. (Numbers are workload/hardware dependent — measure for your
+  case.)
+- **macOS virtual machines.** In an Apple-silicon macOS VM the GPU shows up as
+  `Apple Paravirtual device`; set `backendDevice: 'cpu'` there.
 - **Performance guidance (Mali, DocTR).** On Arm **Mali / Immortalis** GPUs the
   DBNet detector's many `conv2d` dispatches are pathologically slow under Vulkan,
   so a plain `backendDevice: 'vulkan'` request on a Mali GPU auto-routes
@@ -343,7 +349,9 @@ or safety-excluded target also falls back to CPU. An out-of-range integer
 integrated GPU. If that class is unavailable, selection falls back to CPU.
 Without a selector, GPU selection prefers dedicated devices. Adreno Vulkan
 and required OCR-op safety checks apply to all `main-gpu` requests.
-`backendDevice: 'cpu'` (the default) remains CPU, regardless of this selector.
+`backendDevice: 'cpu'` remains CPU, regardless of this selector. An unset
+`backendDevice` is `'metal'` for EasyOCR on Apple-silicon macOS, so the selector
+applies there.
 
 Use only one of `main-gpu`, `main_gpu`, or legacy `gpuDevice`. The new selector
 accepts signed 32-bit integer numbers or integer strings, and case-insensitive
@@ -493,6 +501,14 @@ are set):
 > Note: `ggml_conv_2d_direct` is only implemented on some backends; forcing it
 > on a backend without `GGML_OP_CONV_2D` will abort. It does not affect the
 > DocTR pipeline.
+
+If the im2col detection graph for an input does not fit the device (the
+allocation fails, or on Metal it leaves no free working-set memory), EasyOCR
+rebuilds that input size once with `ggml_conv_2d_direct`, when the backend
+supports every op in it. This also applies under `OCR_GGML_IM2COL_CONV=1`. The
+next input size starts from the default again. If the direct graph does not fit
+either, detection fails with `ggml_gallocr_alloc_graph failed`; use
+`backendDevice: 'cpu'` or a smaller `canvasSize`.
 
 ### DocTR direct conv path (backend-aware; `OCR_DOCTR_FUSED_CONV`)
 

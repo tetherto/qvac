@@ -4,6 +4,34 @@ All notable changes to this package will be documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- EasyOCR now runs on Metal by default on Apple-silicon macOS when
+  `backendDevice` is not set. On an 8 GB Apple M2, the package's test images
+  ran 2.7x-3.2x faster than on the CPU (median of 3 runs), and 14 other
+  document images 3.2x-3.9x faster. The text matched the CPU on all of them
+  except `ct_scan_report.png`, where 2 of 82 low-confidence blocks differ by
+  one character. DocTR, iOS, Intel Macs and every other platform keep the CPU
+  default, a set `backendDevice` always wins, and `assessFit` follows the same
+  default. Set `backendDevice: 'cpu'` to keep the previous behaviour,
+  including `nThreads`-limited CPU inference.
+
+### Fixed
+
+- EasyOCR detection on Metal no longer fails or returns empty text when a
+  large input does not fit the GPU. On an 8 GB Apple M2 at the default
+  `canvasSize` 2560, the 1414x2000 `lab_results.png` threw
+  `ggml_gallocr_alloc_graph failed`, and a 3840x2160 page allocated past the
+  Metal working set, read back no text and left the instance failing every
+  later run. Two instances sharing the GPU in one process hit the same failure
+  on ordinary pages. Detection now retries such an input once with direct
+  convolutions on the same device, when the device supports them, and returns
+  the same text as the CPU. Other GPU backends that build im2col convolutions
+  take the same retry when graph allocation fails. Inputs that fit keep the
+  existing path and give the same output as before.
+
 ## [0.41.0] - 2026-12-17
 
 ### Changed

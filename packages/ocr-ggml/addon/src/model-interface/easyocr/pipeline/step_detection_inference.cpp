@@ -229,6 +229,20 @@ StepDetectionInference::~StepDetectionInference() {
   }
 }
 
+namespace {
+
+// ggml registers the Metal backend as "MTL".
+bool isMetalDevice(ggml_backend_dev_t dev) {
+  if (dev == nullptr) {
+    return false;
+  }
+  ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+  const char* name = reg != nullptr ? ggml_backend_reg_name(reg) : nullptr;
+  return name != nullptr && std::strcmp(name, "MTL") == 0;
+}
+
+} // namespace
+
 void StepDetectionInference::destroyGraph() {
   if (graphCache_.gallocr != nullptr) {
     ggml_gallocr_free(graphCache_.gallocr);
@@ -277,26 +291,96 @@ void StepDetectionInference::ensureGraph(int H, int W) {
   };
   graphCache_.gctx = ggml_init(init);
 
-  graphCache_.x = ggml_new_tensor_4d(
-      graphCache_.gctx, GGML_TYPE_F32, W, H, /*C=*/3, /*N=*/1);
-  ggml_set_name(graphCache_.x, "input");
+  auto build = [&]() {
+    graphCache_.x = ggml_new_tensor_4d(
+        graphCache_.gctx, GGML_TYPE_F32, W, H, /*C=*/3, /*N=*/1);
+    ggml_set_name(graphCache_.x, "input");
 
-  graphCache_.out = easyocr::ggml::build_craft(
-      graphCache_.gctx, *weights_, graphCache_.x, /*taps=*/nullptr);
-  ggml_set_output(graphCache_.out);
+    graphCache_.out = easyocr::ggml::build_craft(
+        graphCache_.gctx, *weights_, graphCache_.x, /*taps=*/nullptr);
+    ggml_set_output(graphCache_.out);
 
-  graphCache_.gf =
-      ggml_new_graph_custom(graphCache_.gctx, GGML_DEFAULT_GRAPH_SIZE, false);
-  ggml_build_forward_expand(graphCache_.gf, graphCache_.out);
+    graphCache_.gf =
+        ggml_new_graph_custom(graphCache_.gctx, GGML_DEFAULT_GRAPH_SIZE, false);
+    ggml_build_forward_expand(graphCache_.gf, graphCache_.out);
+  };
 
-  if (graphCache_.gallocr == nullptr) {
-    graphCache_.gallocr =
-        ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend_));
-  }
-  if (!ggml_gallocr_alloc_graph(graphCache_.gallocr, graphCache_.gf)) {
+  auto alloc = [&]() -> bool {
+    if (graphCache_.gallocr == nullptr) {
+      graphCache_.gallocr =
+          ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend_));
+    }
+    if (!ggml_gallocr_alloc_graph(graphCache_.gallocr, graphCache_.gf)) {
+      return false;
+    }
+    // Metal can allocate past the device's working set. The command buffer
+    // then fails during compute, which ggml only logs, so the output reads
+    // back empty and the backend refuses every later compute. The working set
+    // is shared by every Metal allocation in the process, so treat a graph
+    // that leaves no free Metal memory as one that does not fit.
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend_);
+    if (isMetalDevice(dev)) {
+      size_t freeMem = 0;
+      size_t totalMem = 0;
+      ggml_backend_dev_memory(dev, &freeMem, &totalMem);
+      if (totalMem > 0 && freeMem == 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  build();
+  if (!alloc()) {
+    // The im2col lowering materialises a [C*kh*kw, H*W] buffer per conv. On a
+    // large canvas that buffer can exceed the device's maximum buffer size or
+    // the Metal working set (seen on an 8 GB Apple M2 at the default
+    // canvasSize 2560). ggml_conv_2d_direct needs no such buffer, so retry
+    // this input size once with it before giving up. The next size change
+    // rebuilds the graph with the backend default again.
+    const bool wasDirect = weights_->use_direct_conv();
     destroyGraph();
-    throw std::runtime_error(
-        "StepDetectionInference: ggml_gallocr_alloc_graph failed");
+    if (wasDirect) {
+      throw std::runtime_error(
+          "StepDetectionInference: ggml_gallocr_alloc_graph failed");
+    }
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::WARN,
+        "[DetectionInference] " + std::to_string(W) + "x" + std::to_string(H) +
+            " graph with im2col convs does not fit the device; retrying with "
+            "direct convs");
+    graphCache_.ctxBuf.assign(graph_ctx_size, 0);
+    init.mem_buffer = graphCache_.ctxBuf.data();
+    graphCache_.gctx = ggml_init(init);
+    {
+      // Restore the im2col default even if the build throws.
+      struct DirectConvOverride {
+        easyocr::ggml::CraftWeights& weights;
+        explicit DirectConvOverride(easyocr::ggml::CraftWeights& w)
+            : weights(w) {
+          weights.set_use_direct_conv(true);
+        }
+        DirectConvOverride(const DirectConvOverride&) = delete;
+        DirectConvOverride& operator=(const DirectConvOverride&) = delete;
+        ~DirectConvOverride() { weights.set_use_direct_conv(false); }
+      } directConv(*weights_);
+      build();
+    }
+    // ggml aborts on an op the backend cannot run, so only retry where every
+    // node of the direct-conv graph is supported.
+    bool supported = true;
+    for (int i = 0; i < ggml_graph_n_nodes(graphCache_.gf); ++i) {
+      if (!ggml_backend_supports_op(
+              backend_, ggml_graph_node(graphCache_.gf, i))) {
+        supported = false;
+        break;
+      }
+    }
+    if (!supported || !alloc()) {
+      destroyGraph();
+      throw std::runtime_error(
+          "StepDetectionInference: ggml_gallocr_alloc_graph failed");
+    }
   }
 
   graphCache_.lastH = H;
