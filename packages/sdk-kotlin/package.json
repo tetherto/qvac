@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "./gradlew --no-daemon checkVersionAlignment checkWireLiterals compileKotlinJvm",
     "build": "./gradlew --no-daemon :android-example:assembleDebug :android-example:compileDebugAndroidTestKotlin",
-    "test:unit": "./gradlew --no-daemon jvmTest :android-example:testDebugUnitTest"
+    "test:unit": "./gradlew --no-daemon jvmTest :android-barekit:testAioDebugUnitTest :android-example:testDebugUnitTest"
   },
   "dependencies": {
     "@qvac/sdk": "0.27.0"

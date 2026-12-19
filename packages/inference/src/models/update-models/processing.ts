@@ -27,6 +27,22 @@ export function extractModelName(registryPath: string): string {
   )
 }
 
+interface RegistryDeprecationFields {
+  deprecated?: boolean
+  replacedBy?: string
+  deprecationReason?: string
+}
+
+function deprecationFields(model: QVACModelEntry): Partial<ProcessedModel> {
+  const entry = model as QVACModelEntry & RegistryDeprecationFields
+  if (!entry.deprecated) return {}
+  return {
+    deprecated: true,
+    replacedBy: entry.replacedBy || '',
+    deprecationReason: entry.deprecationReason || ''
+  }
+}
+
 export function processRegistryModel(model: QVACModelEntry): ProcessedModel | null {
   const engine = resolveRegistryEngine(model.engine, model.tags)
   if (!engine) {
@@ -61,7 +77,8 @@ export function processRegistryModel(model: QVACModelEntry): ProcessedModel | nu
     modelName: extractModelName(model.path),
     quantization: model.quantization || '',
     params: model.params || '',
-    tags: model.tags || []
+    tags: model.tags || [],
+    ...deprecationFields(model)
   }
 
   const shardDetection = detectShardedModel(filename)

@@ -100,6 +100,8 @@ export const ERROR_CODES = {
   CHECKSUM_INVALID: 53018,
   CHECKSUM_CONFLICT: 53019,
   CHECKSUM_UNSUPPORTED_SOURCE: 53020,
+  HF_TOKEN_REQUIRED: 53021,
+  HF_TOKEN_REJECTED: 53022,
 
   // Cache operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -559,6 +561,16 @@ const errorDefinitions: ErrorCodesMap = {
     message: (source: string) =>
       `sha256Checksum cannot verify ${source}: the model is made of several files`
   },
+  [ERROR_CODES.HF_TOKEN_REQUIRED]: {
+    name: 'HF_TOKEN_REQUIRED',
+    message: (url: string, status: number) =>
+      `Hugging Face refused ${url} with HTTP ${status} and no access token is set: the repository is gated or private, or does not exist`
+  },
+  [ERROR_CODES.HF_TOKEN_REJECTED]: {
+    name: 'HF_TOKEN_REJECTED',
+    message: (url: string, status: number) =>
+      `Hugging Face refused ${url} with HTTP ${status} although the access token was sent: the token is not valid or has no access to the repository`
+  },
   [ERROR_CODES.INVALID_SHARD_URL_PATTERN]: {
     name: 'INVALID_SHARD_URL_PATTERN',
     message: (url: string) => `URL does not contain a valid sharded model pattern: ${url}`
@@ -832,5 +844,6 @@ export { errorDefinitions as ERROR_DEFINITIONS }
 export const REGISTRY_ERROR_CODES = {
   FAILED_TO_CONNECT: 19001,
   FAILED_TO_CLOSE: 19002,
-  MODEL_NOT_FOUND: 19003
+  MODEL_NOT_FOUND: 19003,
+  STORAGE_FULL: 19005
 } as const

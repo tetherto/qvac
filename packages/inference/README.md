@@ -184,7 +184,7 @@ A capability is `ready` only while the runtime is `active` and a loaded model pr
 
 ## Connection lifecycle
 
-`unloadModel` releases a model but leaves the shared infrastructure — swarm, registry client, corestore — running so a long-lived process survives load/unload cycles. Tear it down explicitly when you are done:
+`unloadModel` releases a model but leaves the shared infrastructure — swarm, registry client, corestore — running so a long-lived process survives load/unload cycles. The registry client closes on its own 30 seconds after its last use and opens again on the next one. Tear the rest down explicitly when you are done:
 
 ```js
 import { close, unloadModel } from '@qvac/inference'
@@ -265,7 +265,25 @@ await session.close()
 
 `connectSession()` returns a session that sends requests of the wire contract: `request()` for one answer, `stream()` for a streamed one and `duplex()` for a two-way request. An SDK app uses the typed functions of `@qvac/sdk` instead. The descriptor works once, within 60 seconds. The runtime listens on a socket only the current user can open, and the token never crosses the connection. A runtime on iOS, Android or in a browser accepts no callers, and `mintSessionToken()` there fails with `SessionEndpointUnavailableError`. The SDK documentation's sessions page lists the hosts, the errors and what a caller gets when the runtime ends.
 
+The runtime runs in the owner's process, so a fault in native code ends that process. A caller in another process then gets `EndpointConnectionLostError` on its open calls and keeps running. When the owner starts a runtime again, that runtime has a new `runtimeId`: the id `mintSessionToken()` returns, `session.runtimeId` of a connected caller and `runtime.runtimeId` in the readiness state are the same value for one start. A descriptor of the earlier runtime opens no session on the new one; the owner mints a new descriptor and the caller connects again. A model ID repeats when the same model is loaded on the new runtime, and names a loaded model only once that load has finished.
+
 `mintSessionToken({ grant, limits: { maxActiveRequests, maxQueuedRequests } })` also caps how many of the session's requests may be active and waiting at once; a request beyond them fails with `SessionLimitExceededError`. `getSessionUsage()` reports each session's queued and active requests and the models it holds.
+
+## Gated and private Hugging Face repositories
+
+`setHuggingFaceToken(token)` sets the access token the runtime downloads gated and private Hugging Face files with, replaces it on a later call, and clears it with `null`. Only the owner may call it; a session downloads with the token but cannot read or change it.
+
+```js
+import { setHuggingFaceToken, loadModel } from '@qvac/inference'
+
+await setHuggingFaceToken(token)
+await loadModel({
+  modelSrc: 'https://huggingface.co/org/gated-repo/resolve/main/model.gguf',
+  modelType: 'llm'
+})
+```
+
+The runtime keeps the token in memory until `close()`. It sends it only to `https://huggingface.co`, and only after that host answered a request without it with HTTP 401 or 403, so the host a download is redirected to never receives it. A refused file fails with `HuggingFaceTokenRequiredError` when no token is set and with `HuggingFaceTokenRejectedError` when the Hub refused the token. A runtime in a browser refuses a token.
 
 ## Custom plugins
 

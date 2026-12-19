@@ -73,6 +73,7 @@ export {
   type SessionTokenOptions,
   type SessionAccess,
   getSessionUsage,
+  setHuggingFaceToken,
   type SessionUsageReport,
   vla,
   vlaHparams,
@@ -189,6 +190,10 @@ export {
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
   TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES,
+  type TtsQwen3TtsLanguage,
+  type TtsQwen3TtsLoadConfig,
+  type TtsQwen3TtsRuntimeConfig,
   type TtsPace,
   type TtsCosyvoice3Emotion,
   type TtsCosyvoice3Instruct,
@@ -483,7 +488,9 @@ export {
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
-  type EndpointConnectFailure
+  type EndpointConnectFailure,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from './utils/errors-server'
 
 // `WorkerCrashedError` and `WorkerShutdownError` are thrown by the
