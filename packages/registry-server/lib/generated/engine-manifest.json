@@ -3,7 +3,6 @@
     "audiogen-ggml": "audiogen",
     "bci-whispercpp-transcription": "bci",
     "ggml-classification": "classification",
-    "ggml-grounding-3d": "classification",
     "ggml-image-embedding": "classification",
     "ggml-instance-segmentation": "classification",
     "ggml-object-pose": "classification",

@@ -13426,7 +13426,7 @@
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-head-f16.gguf",
-    "engine": "ggml-grounding-3d",
+    "engine": "ggml-object-pose",
     "description": "WorldGround3D-2B 3D object detection head",
     "licenseId": "Apache-2.0",
     "quantization": "f16",
@@ -13436,7 +13436,7 @@
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-text-q8_0.gguf",
-    "engine": "ggml-grounding-3d",
+    "engine": "ggml-object-pose",
     "description": "WorldGround3D-2B Qwen3.5 text model with merged LoRA",
     "licenseId": "Apache-2.0",
     "quantization": "q8_0",
@@ -13446,7 +13446,7 @@
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-mmproj-f16.gguf",
-    "engine": "ggml-grounding-3d",
+    "engine": "ggml-object-pose",
     "description": "WorldGround3D-2B vision projector with merged LoRA",
     "licenseId": "Apache-2.0",
     "quantization": "f16",
