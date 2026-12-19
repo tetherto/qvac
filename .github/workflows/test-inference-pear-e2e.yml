@@ -75,7 +75,7 @@ jobs:
       - name: Setup Node
         uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 22
+          node-version: lts/*
 
       # Software Vulkan driver for the llama.cpp addon on a GPU-less runner.
       - name: Linux - install Vulkan drivers
