@@ -13423,5 +13423,35 @@
     "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
     "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-head-f16.gguf",
+    "engine": "ggml-grounding-3d",
+    "description": "WorldGround3D-2B 3D object detection head",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-text-q8_0.gguf",
+    "engine": "ggml-grounding-3d",
+    "description": "WorldGround3D-2B Qwen3.5 text model with merged LoRA",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-mmproj-f16.gguf",
+    "engine": "ggml-grounding-3d",
+    "description": "WorldGround3D-2B vision projector with merged LoRA",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
   }
 ]

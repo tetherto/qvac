@@ -66,6 +66,7 @@ describe('model-catalog', () => {
       'ggml-stereo-depth': 'stereo-depth',
       'ggml-object-pose': 'object-pose',
       'ggml-instance-segmentation': 'instance-segmentation',
+      'ggml-grounding-3d': 'grounding-3d',
       'onnx-vad': 'vad'
     } satisfies Record<ModelConstant['engine'], string>
     const constants = new Map<string, ModelConstant>()
