@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include "NmtLazyInitializeBackend.hpp"
 #include "nmt.hpp"
@@ -98,6 +99,36 @@ public:
 
   void cancel() const override;
 
+  /// Sentence boundaries that splitIntoSentences uses, from the most to the
+  /// least certain. Each level adds kinds of boundary to the levels before.
+  enum class SentenceBoundaries {
+    /// A terminator followed by whitespace and a word that does not start in
+    /// lower case.
+    kStrong,
+    /// Also a terminator before a word that starts in lower case.
+    kBeforeLowercase,
+    /// Also a period separated by a space from an abbreviation (the
+    /// preprocessing turns both "Mt. Everest" and "etc. Then" into "Mt ."
+    /// and "etc ."), and a period attached to a capital letter that is not
+    /// next to another initial and is followed by a word that does not start
+    /// in lower case ("Refer to appendix A. See appendix B.").
+    kAll,
+  };
+
+  /**
+   * Splits text into sentences after '.', '!', '?', the danda (U+0964) or
+   * another sentence terminator, when followed by whitespace. Consecutive
+   * terminators and the closing quotes and brackets after them stay with the
+   * sentence; a quoted passage can span several sentences, and its closing
+   * quote stays with the sentence it ends. A '.' attached to an
+   * abbreviation is never a boundary, and one attached to a single letter
+   * only at kAll. Each sentence keeps its punctuation and has surrounding
+   * whitespace trimmed; empty pieces are dropped.
+   */
+  static std::vector<std::string> splitIntoSentences(
+      const std::string& text,
+      SentenceBoundaries boundaries = SentenceBoundaries::kStrong);
+
 #ifdef QVAC_TRANSLATION_NMTCPP_TESTING
   [[nodiscard]] const NmtMainGpu& mainGpuForTesting() const { return mainGpu_; }
 
@@ -106,6 +137,10 @@ public:
   }
 
   [[nodiscard]] int gpuDeviceForTesting() const { return gpuDevice_; }
+
+  [[nodiscard]] nmt_context* nmtContextForTesting() const {
+    return nmtCtx_.get();
+  }
 #endif
 
 private:
@@ -116,6 +151,11 @@ private:
   void updateConfig();
 
   std::string processString(const std::string& text);
+
+  // Runs one GGML translation pass. Returns false when the input or output
+  // does not fit the model's encoder or decoder context; throws on any other
+  // failure.
+  bool translateOnce(const std::string& input, std::string& output);
 
   mutable std::mutex mtx_;
 
