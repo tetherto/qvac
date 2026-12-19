@@ -1,6 +1,6 @@
-import type { CleanPose } from '@qvac/classification-ggml'
+import { WorldGround3D, type CleanPose } from '@qvac/classification-ggml'
 import Buffer from 'bare-buffer'
-import { InferenceCancelledError } from '@/errors/index'
+import { ModelOperationNotSupportedError, InferenceCancelledError } from '@/errors/index'
 import { nowMs } from '@/profiling/index'
 import { buildUnaryResult } from '@/profiling/model-execution'
 import { getModel } from '@/runtime/model-registry'
@@ -11,6 +11,7 @@ import {
   type EstimateObjectPoseResponse,
   type ObjectPoseStats
 } from '@/schemas/object-pose'
+import { ModelType } from '@/schemas/model-types'
 import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import { base64ToOwnedBytes, typedArrayToBase64 } from '@/utils/encoding'
 
@@ -50,7 +51,16 @@ export async function estimateObjectPose(
     modelId
   })
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
-  const model = getModel(modelId) as unknown as CleanPose
+  const model = getModel(modelId) as unknown as CleanPose | WorldGround3D
+  if (model instanceof WorldGround3D) {
+    throw new ModelOperationNotSupportedError(
+      modelId,
+      ModelType.ggmlObjectPose,
+      'estimateObjectPose',
+      ['ground3D'],
+      []
+    )
+  }
   const decode = (value: string, elementSize: number) =>
     base64ToOwnedBytes(value, elementSize, Buffer).buffer
   const started = nowMs()

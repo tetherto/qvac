@@ -194,10 +194,6 @@
       "types": "./dist/src/worker/plugins/ggml-object-pose.d.ts",
       "import": "./dist/src/worker/plugins/ggml-object-pose.js"
     },
-    "./ggml-grounding-3d/plugin": {
-      "types": "./dist/src/worker/plugins/ggml-grounding-3d.d.ts",
-      "import": "./dist/src/worker/plugins/ggml-grounding-3d.js"
-    },
     "./ggml-instance-segmentation/plugin": {
       "types": "./dist/src/worker/plugins/ggml-instance-segmentation.d.ts",
       "import": "./dist/src/worker/plugins/ggml-instance-segmentation.js"

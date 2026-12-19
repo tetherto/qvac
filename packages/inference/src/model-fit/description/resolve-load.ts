@@ -240,7 +240,6 @@ const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
   ModelType.ggmlObjectPose,
-  ModelType.ggmlGrounding3D,
   ModelType.ggmlInstanceSegmentation
 ])
 

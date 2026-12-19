@@ -16,7 +16,6 @@
     "@qvac/sdk/ggml-stereo-depth/plugin",
     "@qvac/sdk/ggml-object-pose/plugin",
     "@qvac/sdk/ggml-instance-segmentation/plugin",
-    "@qvac/sdk/ggml-grounding-3d/plugin",
     "@qvac/sdk/audiogen-ggml/plugin",
     "@qvac/sdk/sdcpp-generation/plugin",
     "@qvac/sdk/ggml-vla/plugin"

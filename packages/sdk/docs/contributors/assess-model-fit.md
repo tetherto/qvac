@@ -149,7 +149,7 @@ The fitter runs for `llamacpp-completion`, `llamacpp-embedding`,
 `moss-transcribe`, `bci-whispercpp-transcription`, `tts-ggml`, `audiogen-ggml`,
 `sdcpp-generation`, `ggml-ocr`, `nmtcpp-translation`, `ggml-classification`,
 `ggml-image-embedding`, `ggml-stereo-depth`, `ggml-object-pose` and
-`ggml-instance-segmentation`. Desktop workers also support `ggml-grounding-3d`.
+`ggml-instance-segmentation`, on every platform the engine's addon is built for.
 
 What each engine's rows cover:
 
@@ -192,8 +192,8 @@ What each engine's rows cover:
   takes, on the selected device and then the host. The input size is fixed, so
   the rows cover every call. It reads the model file itself, so it answers for
   files on disk only.
-- WorldGround3D reads the head, text model and projector on disk. Its estimate
-  includes the cached image encoding and assumes a 1280x720 source image.
+- On desktop, `ggml-object-pose` also supports WorldGround3D. It reads the head,
+  text model and projector on disk. Its estimate includes the cached image encoding and assumes a 1280x720 source image.
   Larger images need more host memory.
 - **instance segmentation**: the measured weights, the fixed 640x640 RTMDet
   graph, and the host memory for a 1280x720 image with up to 100 masks, on the

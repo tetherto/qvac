@@ -14,7 +14,7 @@
 // Canonical engine values. Mirrors `modelRegistryEngineSchema` from
 // packages/inference/src/schemas/registry.ts: every `ModelType` from
 // packages/inference/src/schemas/model-types.ts plus the registry-only
-// `onnx-vad` engine.
+// `ggml-instance-segmentation` and `onnx-vad` engines.
 export const CANONICAL_ENGINES = [
   'llamacpp-completion',
   'whispercpp-transcription',
@@ -35,7 +35,6 @@ export const CANONICAL_ENGINES = [
   'ggml-image-embedding',
   'ggml-stereo-depth',
   'ggml-instance-segmentation',
-  'ggml-grounding-3d',
   'onnx-vad'
 ] as const
 
@@ -86,7 +85,6 @@ export const ENGINE_TO_ADDON = {
   'ggml-image-embedding': 'classification',
   'ggml-stereo-depth': 'classification',
   'ggml-instance-segmentation': 'classification',
-  'ggml-grounding-3d': 'classification',
   'onnx-vad': 'vad'
 } as const satisfies Record<ModelRegistryEngine, ModelRegistryEntryAddon>
 

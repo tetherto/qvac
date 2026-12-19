@@ -17,7 +17,7 @@
     "@qvac/sdk/ggml-classification/plugin",
     "@qvac/sdk/ggml-image-embedding/plugin",
     "@qvac/sdk/ggml-instance-segmentation/plugin",
-    "@qvac/sdk/ggml-grounding-3d/plugin",
+    "@qvac/sdk/ggml-object-pose/plugin",
     "custom-echo-plugin/plugin",
     "rag-e2e-plugin/plugin"
   ],

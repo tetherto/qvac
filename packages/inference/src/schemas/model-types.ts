@@ -26,7 +26,6 @@ export const ModelType = {
   ggmlStereoDepth: 'ggml-stereo-depth',
   ggmlObjectPose: 'ggml-object-pose',
   ggmlInstanceSegmentation: 'ggml-instance-segmentation',
-  ggmlGrounding3D: 'ggml-grounding-3d',
   ggmlClassification: 'ggml-classification'
 } as const
 

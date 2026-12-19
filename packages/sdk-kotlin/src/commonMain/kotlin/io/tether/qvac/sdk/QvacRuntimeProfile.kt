@@ -107,7 +107,6 @@ private fun String.toCapability(): QvacCapability? = when (this) {
     "ggml-stereo-depth" -> QvacCapability.STEREO_DEPTH
     "ggml-object-pose" -> QvacCapability.OBJECT_POSE
     "ggml-instance-segmentation" -> QvacCapability.INSTANCE_SEGMENTATION
-    "ggml-grounding-3d" -> QvacCapability.GROUNDING_3D
     "llamacpp-decision" -> QvacCapability.DECISION
     "llamacpp-rerank" -> QvacCapability.RERANK
     "whisper", "whispercpp-transcription", "parakeet", "parakeet-transcription",

@@ -166,7 +166,7 @@
     "constant": {
       "$const": "WORLDGROUND3D_2B_HEAD_F16"
     },
-    "type": "ggml-grounding-3d"
+    "type": "ggml-object-pose"
   },
   "instance-segmentation": {
     "on": [

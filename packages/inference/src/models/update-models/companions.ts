@@ -82,14 +82,19 @@ function groupWorldGround3D(
   companionKeys: Set<string>
 ): void {
   for (const model of models) {
-    if (model.engine !== 'ggml-grounding-3d') continue
+    if (model.engine !== 'ggml-object-pose') continue
     const { registryPath, registrySource } = model
     const dir = registryPath.slice(0, registryPath.lastIndexOf('/') + 1)
     const location = sourceKey(registrySource, registryPath)
-    if (registryPath !== dir + worldGround3DFiles.modelPath) {
+    const filename = registryPath.slice(dir.length)
+    if (
+      filename === worldGround3DFiles.textModelPath ||
+      filename === worldGround3DFiles.mmprojPath
+    ) {
       companionKeys.add(location)
       continue
     }
+    if (filename !== worldGround3DFiles.modelPath) continue
     const files: CompanionSetMetadataEntry[] = []
     for (const [key, targetName] of Object.entries(worldGround3DFiles)) {
       const file = bySourcePath.get(sourceKey(registrySource, dir + targetName))

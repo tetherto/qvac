@@ -2,15 +2,15 @@ import {
   ground3D,
   loadModel,
   ModelType,
-  PLUGIN_GROUNDING_3D,
+  PLUGIN_OBJECT_POSE,
   type Ground3DQuery,
   type Ground3DResult
 } from '../src/index'
-import type { GgmlGrounding3DConfig } from '../src/schemas/public'
+import type { GgmlObjectPoseConfig } from '../src/schemas/public'
 
-const modelConfig: GgmlGrounding3DConfig = { textModelPath: 'text.gguf', mmprojPath: 'mmproj.gguf' }
-void loadModel({ modelType: ModelType.ggmlGrounding3D, modelSrc: '/models/head.gguf', modelConfig })
-const plugin: '@qvac/sdk/ggml-grounding-3d/plugin' = PLUGIN_GROUNDING_3D
+const modelConfig: GgmlObjectPoseConfig = { textModelPath: 'text.gguf', mmprojPath: 'mmproj.gguf' }
+void loadModel({ modelType: ModelType.ggmlObjectPose, modelSrc: '/models/head.gguf', modelConfig })
+const plugin: '@qvac/sdk/ggml-object-pose/plugin' = PLUGIN_OBJECT_POSE
 void plugin
 const query: Ground3DQuery = {
   kind: 'visual',

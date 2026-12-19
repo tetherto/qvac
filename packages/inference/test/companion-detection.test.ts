@@ -546,7 +546,7 @@ test('WorldGround3D exports one complete conversion and never borrows a differen
       addon: 'classification',
       tags: ['grounding-3d', 'object-detection', 'worldground3d'],
       quantization: file === 'text-q8_0' ? 'q8_0' : 'f16',
-      engine: 'ggml-grounding-3d'
+      engine: 'ggml-object-pose'
     })
   const head = part('head-f16')
   const text = part('text-q8_0')
@@ -557,12 +557,18 @@ test('WorldGround3D exports one complete conversion and never borrows a differen
     part('mmproj-f16', 'set1', 'other')
   ])
   t.ok(mixed.every((row) => row.isCompanionOnly && !row.companionSet))
-  const rows = groupCompanionSets([head, text, part('mmproj-f16')])
+  const cleanPose = makeModel({
+    registryPath: 'set1/cleanpose-real275-f16.gguf',
+    engine: 'ggml-object-pose',
+    addon: 'classification',
+    quantization: 'f16'
+  })
+  const rows = groupCompanionSets([head, text, part('mmproj-f16'), cleanPose])
   t.alike(
     nameCatalogModels(rows)
       .filter((row) => !row.isCompanionOnly)
       .map((row) => row.name),
-    ['WORLDGROUND3D_2B_HEAD_F16']
+    ['WORLDGROUND3D_2B_HEAD_F16', 'CLEANPOSE_REAL275_F16']
   )
   t.alike(
     rows[0]?.companionSet?.files.map((file) => file.key),
@@ -570,6 +576,6 @@ test('WorldGround3D exports one complete conversion and never borrows a differen
   )
   t.alike(
     rows[0]?.companionSet?.files.map((file) => file.targetName),
-    rows.map((row) => row.modelId)
+    rows.slice(0, 3).map((row) => row.modelId)
   )
 })

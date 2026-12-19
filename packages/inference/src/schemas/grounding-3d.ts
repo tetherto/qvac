@@ -1,27 +1,8 @@
 import { z } from 'zod'
 import { base64String } from '@/schemas/base64'
-import { ggmlModelConfigShape } from '@/schemas/ggml-model-config'
 import { base64ByteLength } from '@/schemas/raw-rgb'
 import { trackedRequestSchema } from '@/schemas/request-base'
 import { typedArrayToBase64, type BufferFromArrayBuffer } from '@/utils/encoding'
-
-export const grounding3DConfigSchema = z.object({
-  ...ggmlModelConfigShape,
-  backend: ggmlModelConfigShape.backend.refine(
-    (name) => !name || !/^opencl/i.test(name.trim()),
-    'WorldGround3D does not support OpenCL'
-  ),
-  textModelPath: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('Local Q8_0 text GGUF beside the head by default.'),
-  mmprojPath: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('Local F16 vision projector beside the head by default.')
-})
 
 const maxPixels = 67_108_864
 const size = z.number().int().positive().max(maxPixels)
@@ -178,7 +159,6 @@ export const ground3DResponseSchema = z
   })
   .refine((r) => r.width * r.height <= maxPixels, 'Image exceeds 67,108,864 pixels')
 
-export type Grounding3DConfig = z.infer<typeof grounding3DConfigSchema>
 export type Ground3DQuery = z.infer<typeof querySchema>
 export type Ground3DPrompt = z.infer<typeof prompt>
 export type Ground3DDetection = z.infer<typeof detection>

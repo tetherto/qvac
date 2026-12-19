@@ -165,10 +165,6 @@
       "types": "./dist/plugins/builtin/ggml-object-pose/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-object-pose/plugin.js"
     },
-    "./ggml-grounding-3d/plugin": {
-      "types": "./dist/plugins/builtin/ggml-grounding-3d/plugin.d.ts",
-      "import": "./dist/plugins/builtin/ggml-grounding-3d/plugin.js"
-    },
     "./ggml-instance-segmentation/plugin": {
       "types": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.d.ts",
       "import": "./dist/plugins/builtin/ggml-instance-segmentation/plugin.js"

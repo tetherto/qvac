@@ -1,6 +1,10 @@
-import type { WorldGround3D, Ground3DResult } from '@qvac/classification-ggml'
+import { CleanPose, type WorldGround3D, type Ground3DResult } from '@qvac/classification-ggml'
 import Buffer from 'bare-buffer'
-import { InferenceCancelledError, InvalidResponseError } from '@/errors/index'
+import {
+  ModelOperationNotSupportedError,
+  InferenceCancelledError,
+  InvalidResponseError
+} from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import { nowMs } from '@/profiling/index'
 import { buildUnaryResult } from '@/profiling/model-execution'
@@ -12,6 +16,7 @@ import {
   ground3DRequestSchema,
   type Ground3DRequest
 } from '@/schemas/grounding-3d'
+import { ModelType } from '@/schemas/model-types'
 import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 
 function responseFor(request: Ground3DRequest, result: Ground3DResult) {
@@ -48,7 +53,16 @@ export async function ground3D(request: Ground3DRequest, context?: PluginHandler
     modelId
   })
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
-  const model = getModel(modelId) as unknown as WorldGround3D
+  const model = getModel(modelId) as unknown as WorldGround3D | CleanPose
+  if (model instanceof CleanPose) {
+    throw new ModelOperationNotSupportedError(
+      modelId,
+      ModelType.ggmlObjectPose,
+      'ground3D',
+      ['estimateObjectPose'],
+      []
+    )
+  }
   let cancelling: Promise<void> | undefined
   const onAbort = () => {
     cancelling = model.cancel().catch((error: unknown) => {

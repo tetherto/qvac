@@ -8,7 +8,7 @@ try {
   if (!photo || !head) throw new Error('Usage: grounding-3d <photo.jpg> <head.gguf> [category]')
   const image = await readFile(photo)
   modelId = await loadModel({
-    modelType: ModelType.ggmlGrounding3D,
+    modelType: ModelType.ggmlObjectPose,
     modelSrc: resolve(head)
   })
   const result = await ground3D({ modelId, image, query: { kind: 'category', text: category } })

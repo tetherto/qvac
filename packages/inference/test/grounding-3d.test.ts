@@ -1,16 +1,23 @@
 import test from 'brittle'
 import path from 'bare-path'
-import { assessFit } from '@qvac/classification-ggml'
-import { InferenceCancelledError, InvalidResponseError, ModelLoadFailedError } from '@/errors/index'
-import { ground3D } from '@/plugins/builtin/ggml-grounding-3d/ops/ground-3d'
-import { grounding3DPlugin } from '@/plugins/builtin/ggml-grounding-3d/plugin'
-import { grounding3DFitRequest } from '@/plugins/builtin/ggml-grounding-3d/fit'
+import { assessFit, CleanPose, WorldGround3D } from '@qvac/classification-ggml'
+import {
+  InferenceCancelledError,
+  InvalidResponseError,
+  ModelLoadFailedError,
+  ModelOperationNotSupportedError
+} from '@/errors/index'
+import { ground3D } from '@/plugins/builtin/ggml-object-pose/ops/ground-3d'
+import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
+import { objectPoseFitRequest } from '@/plugins/builtin/ggml-object-pose/fit'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
 import { getRequestRegistry } from '@/runtime/request-context'
-import { ground3DRequestSchema, grounding3DConfigSchema } from '@/schemas/grounding-3d'
-import { ModelType } from '@/surface'
+import { ground3DRequestSchema } from '@/schemas/grounding-3d'
+import { ModelType, encodeObjectPoseRequest } from '@/surface'
+import { estimateObjectPose } from '@/plugins/builtin/ggml-object-pose/ops/estimate-object-pose'
+import { unregisterAddonLogger } from '@/logging/index'
 
-const modelType = ModelType.ggmlGrounding3D
+const modelType = ModelType.ggmlObjectPose
 const request = {
   type: 'ground3D' as const,
   modelId: 'ground',
@@ -53,13 +60,13 @@ function install(
 }
 
 test('grounding fits all three local files with the requested backend or automatic placement', (t) => {
-  const modelPath = path.resolve('models/head.gguf')
-  t.is(grounding3DPlugin.assessFit, assessFit)
+  const modelPath = path.resolve('models/worldground3d-2b-head-f16.gguf')
+  t.is(objectPosePlugin.assessFit, assessFit)
   for (const config of [
     {},
     { backend: 'CPU', threads: 4, textModelPath: 'text.gguf', mmprojPath: 'proj.gguf' }
   ]) {
-    t.alike(grounding3DFitRequest({ modelPath, modelConfig: config, isShardedModel: false }), {
+    t.alike(objectPoseFitRequest({ modelPath, modelConfig: config, isShardedModel: false }), {
       request: {
         ...config,
         modelPath,
@@ -70,18 +77,77 @@ test('grounding fits all three local files with the requested backend or automat
       }
     })
   }
-  t.absent(grounding3DConfigSchema.safeParse({ backend: 'OpenCL0' }).success)
+  t.exception(
+    () =>
+      objectPoseFitRequest({
+        modelPath,
+        modelConfig: { backend: 'OpenCL0' },
+        isShardedModel: false
+      }),
+    /OpenCL/
+  )
+  t.alike(
+    objectPoseFitRequest({
+      modelPath: 'cleanpose.gguf',
+      modelConfig: { backend: 'OpenCL0' },
+      isShardedModel: false
+    }),
+    { request: { modelPath: path.resolve('cleanpose.gguf'), backend: 'OpenCL0' } }
+  )
+})
+
+test('the object pose plugin routes each operation only to its own model', async (t) => {
+  function create(modelId: string, modelPath: string, modelConfig = {}) {
+    const { model } = objectPosePlugin.createModel({ modelId, modelPath, modelConfig })
+    registerModel(modelId, {
+      modelType,
+      model: model as unknown as AnyModel,
+      path: modelPath,
+      config: modelConfig
+    })
+    t.teardown(() => {
+      unregisterModel(modelId)
+      unregisterAddonLogger(modelId)
+    })
+    return model
+  }
+  t.ok(create('pose', 'cleanpose.gguf') instanceof CleanPose)
+  t.ok(create('head', 'worldground3d-2b-head-f16.gguf') instanceof WorldGround3D)
+  t.ok(
+    create('custom', 'head.gguf', {
+      textModelPath: 'text.gguf',
+      mmprojPath: 'proj.gguf'
+    }) instanceof WorldGround3D
+  )
+  const pose = encodeObjectPoseRequest(
+    {
+      modelId: 'head',
+      image: new Uint8Array(224 * 224 * 3),
+      points: new Float32Array(3072),
+      pixels: new Int32Array(1024),
+      category: 0
+    },
+    'wrong-operation'
+  )
+  await t.exception(
+    estimateObjectPose(pose),
+    ModelOperationNotSupportedError as unknown as new () => Error
+  )
+  await t.exception(
+    ground3D({ ...request, modelId: 'pose' }),
+    ModelOperationNotSupportedError as unknown as new () => Error
+  )
 })
 
 test('grounding refuses mobile loads', async (t) => {
   for (const platform of ['android', 'ios'] as const) {
     await t.exception(
-      grounding3DPlugin.resolveConfig!(
+      objectPosePlugin.resolveConfig(
         {},
         {
           modelType,
           platform,
-          modelSrc: 'head.gguf',
+          modelSrc: 'registry://s3/set/worldground3d-2b-head-f16.gguf',
           resolveModelPath: async () => {
             throw new Error('unexpected download')
           }

@@ -3,7 +3,6 @@ export { imageEmbeddingPlugin } from '@/plugins/builtin/ggml-image-embedding/plu
 export { stereoDepthPlugin } from '@/plugins/builtin/ggml-stereo-depth/plugin'
 export { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 export { instanceSegmentationPlugin } from '@/plugins/builtin/ggml-instance-segmentation/plugin'
-export { grounding3DPlugin } from '@/plugins/builtin/ggml-grounding-3d/plugin'
 export { embeddingsPlugin } from '@/plugins/builtin/llamacpp-embedding/plugin'
 export { decisionPlugin } from '@/plugins/builtin/llamacpp-decision/plugin'
 export { rerankPlugin } from '@/plugins/builtin/llamacpp-rerank/plugin'

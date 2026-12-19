@@ -468,11 +468,10 @@ export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plug
 
 /** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
 export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
-export const PLUGIN_GROUNDING_3D = '@qvac/inference/ggml-grounding-3d/plugin' as const
 export const PLUGIN_INSTANCE_SEGMENTATION =
   '@qvac/inference/ggml-instance-segmentation/plugin' as const
 
-/** 3D object pose and size from prepared RGB-D input with CleanPose. */
+/** Object pose with CleanPose and desktop 3D grounding with WorldGround3D. */
 export const PLUGIN_OBJECT_POSE = '@qvac/inference/ggml-object-pose/plugin' as const
 
 /**
@@ -551,7 +550,6 @@ export const BUILTIN_PLUGINS = [
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
   PLUGIN_OBJECT_POSE,
-  PLUGIN_GROUNDING_3D,
   PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,

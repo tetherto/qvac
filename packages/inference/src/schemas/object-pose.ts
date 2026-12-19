@@ -18,7 +18,19 @@ const POINT_COUNT = 1024
 const BANK_ROWS = 12
 const KEYPOINT_VALUES = 96 * 3
 
-export const objectPoseConfigSchema = z.object(ggmlModelConfigShape)
+export const objectPoseConfigSchema = z.object({
+  ...ggmlModelConfigShape,
+  textModelPath: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('WorldGround3D Q8_0 text GGUF. Defaults to the file beside the head.'),
+  mmprojPath: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('WorldGround3D F16 vision projector. Defaults to the file beside the head.')
+})
 
 const modelId = z.string().min(1).describe('Loaded `ggml-object-pose` model.')
 const category = z
