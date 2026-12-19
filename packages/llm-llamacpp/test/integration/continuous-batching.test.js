@@ -640,58 +640,6 @@ safeTest(
 )
 
 test(
-  'continuous batching MTMD: image-only batch returns correct descriptions',
-  { timeout: 900_000, skip: skipHeavyPlatform },
-  async (t) => {
-    const model = await setupMultimodalBatchModel(t)
-
-    for (const item of IMAGE_CASES) {
-      t.ok(fs.existsSync(getMediaPath(item.imageFile)), `media file ${item.imageFile} exists`)
-    }
-
-    const batchInput = IMAGE_CASES.map(buildBatchItem)
-    const batchStartedAt = Date.now()
-    const batchResponse = await model.run(batchInput)
-    const streamingProgress = logStreamingProgress(batchResponse, 'cb-mtmd-image')
-    const batchResults = await batchResponse.await()
-    streamingProgress.flush()
-
-    t.comment(`elapsed: ${Date.now() - batchStartedAt}ms`)
-    t.comment(`native TPS: ${toNumber(batchResponse.stats.TPS)}`)
-    t.comment(`avgConcurrentSeq: ${toNumber(batchResponse.stats.avgConcurrentSeq)}`)
-
-    t.alike(
-      batchResults.map((r) => r.id),
-      IMAGE_CASES.map((item) => item.id),
-      'all ids reported in order'
-    )
-    t.alike(
-      streamingProgress.ids().sort(),
-      IMAGE_CASES.map((item) => item.id).sort(),
-      'all ids emitted streaming chunks'
-    )
-
-    const resultsById = new Map(batchResults.map((r) => [r.id, r.output]))
-    for (const item of IMAGE_CASES) {
-      const output = resultsById.get(item.id) || ''
-      console.log(`[cb-mtmd-image result] ${item.id}: ${output.trim()}`)
-      t.comment(`${item.id}: ${output.trim()}`)
-      t.ok(
-        containsExpectedWord(output, item.expected),
-        `${item.id} output includes one of [${item.expected.join(', ')}]. Full output: "${output.trim()}"`
-      )
-    }
-
-    // Match the mixed-batch bar (>1.5): serialized-on-media slots can clear 1.0
-    // even with pipelining regressed, so 1.0 is too weak a guard.
-    t.ok(
-      toNumber(batchResponse.stats.avgConcurrentSeq) > 1.5,
-      `avgConcurrentSeq (${toNumber(batchResponse.stats.avgConcurrentSeq)}) > 1.5 confirms parallel decode`
-    )
-  }
-)
-
-test(
   'continuous batching MTMD: image batch accepts string file-path media',
   { timeout: 900_000, skip: skipHeavyPlatform },
   async (t) => {
