@@ -157,6 +157,17 @@
       }
     }
   },
+  "grounding-3d": {
+    "on": [
+      "desktop-macos",
+      "desktop-linux",
+      "desktop-windows"
+    ],
+    "constant": {
+      "$const": "WORLDGROUND3D_2B_HEAD_F16"
+    },
+    "type": "ggml-object-pose"
+  },
   "instance-segmentation": {
     "on": [
       "desktop-macos",

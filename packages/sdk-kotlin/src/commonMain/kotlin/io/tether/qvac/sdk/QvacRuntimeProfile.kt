@@ -22,6 +22,7 @@ enum class QvacCapability {
     STEREO_DEPTH,
     OBJECT_POSE,
     INSTANCE_SEGMENTATION,
+    GROUNDING_3D,
     AUDIO_GENERATION,
     IMAGE_GENERATION,
     VIDEO_GENERATION,
@@ -64,6 +65,7 @@ internal fun QvacRuntimeProfile.requirePayload(payload: JsonObject) {
         "estimateDisparity" -> QvacCapability.STEREO_DEPTH
         "estimateObjectPose" -> QvacCapability.OBJECT_POSE
         "segmentImage" -> QvacCapability.INSTANCE_SEGMENTATION
+        "ground3D" -> QvacCapability.GROUNDING_3D
         "audioGenStream" -> QvacCapability.AUDIO_GENERATION
         "diffusionStream" -> QvacCapability.IMAGE_GENERATION
         "videoStream" -> QvacCapability.VIDEO_GENERATION

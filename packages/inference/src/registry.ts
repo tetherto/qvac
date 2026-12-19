@@ -93,6 +93,7 @@ export const registry: Record<string, HandlerEntry> = {
   },
   estimateObjectPose: { type: 'reply', pluginOp: true, handler: pluginReply('estimateObjectPose') },
   segmentImage: { type: 'reply', pluginOp: true, handler: pluginReply('segmentImage') },
+  ground3D: { type: 'reply', pluginOp: true, handler: pluginReply('ground3D') },
   cancel: {
     type: 'reply',
     handler: cancelHandler

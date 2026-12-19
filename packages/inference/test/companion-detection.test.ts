@@ -1,4 +1,5 @@
 import test from 'brittle'
+import { nameCatalogModels } from '@/models/update-models/codegen'
 import { groupCompanionSets } from '@/models/update-models/companions'
 import {
   TTS_COSYVOICE3_LLM_COSYVOICE_Q4_0,
@@ -535,4 +536,46 @@ test('groupCompanionSets: Core ML source packages are companion-only and archive
       t.absent(entry.isCompanionOnly, entry.registryPath)
     }
   }
+})
+
+test('WorldGround3D exports one complete conversion and never borrows a different projector', (t) => {
+  const part = (file: string, dir = 'set1', registrySource = 'hf') =>
+    makeModel({
+      registryPath: dir + '/worldground3d-2b-' + file + '.gguf',
+      registrySource,
+      addon: 'classification',
+      tags: ['grounding-3d', 'object-detection', 'worldground3d'],
+      quantization: file === 'text-q8_0' ? 'q8_0' : 'f16',
+      engine: 'ggml-object-pose'
+    })
+  const head = part('head-f16')
+  const text = part('text-q8_0')
+  const mixed = groupCompanionSets([
+    head,
+    text,
+    part('mmproj-f16', 'set2'),
+    part('mmproj-f16', 'set1', 'other')
+  ])
+  t.ok(mixed.every((row) => row.isCompanionOnly && !row.companionSet))
+  const cleanPose = makeModel({
+    registryPath: 'set1/cleanpose-real275-f16.gguf',
+    engine: 'ggml-object-pose',
+    addon: 'classification',
+    quantization: 'f16'
+  })
+  const rows = groupCompanionSets([head, text, part('mmproj-f16'), cleanPose])
+  t.alike(
+    nameCatalogModels(rows)
+      .filter((row) => !row.isCompanionOnly)
+      .map((row) => row.name),
+    ['WORLDGROUND3D_2B_HEAD_F16', 'CLEANPOSE_REAL275_F16']
+  )
+  t.alike(
+    rows[0]?.companionSet?.files.map((file) => file.key),
+    ['modelPath', 'textModelPath', 'mmprojPath']
+  )
+  t.alike(
+    rows[0]?.companionSet?.files.map((file) => file.targetName),
+    rows.slice(0, 3).map((row) => row.modelId)
+  )
 })

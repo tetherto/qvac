@@ -132,6 +132,31 @@ class QvacRuntimeProfileTest {
     }
 
     @Test
+    fun grounding3DCapabilityIsCheckedBeforeDispatch() = runTest {
+        val poseOnly = ProfileTransport(
+            QvacRuntimeProfile("pose", "0.27.0", setOf(QvacCapability.OBJECT_POSE)),
+        )
+        val desktop = ProfileTransport(
+            QvacRuntimeProfile("desktop", "0.27.0", setOf(QvacCapability.OBJECT_POSE, QvacCapability.GROUNDING_3D)),
+        )
+        val load = buildJsonObject {
+            put("type", "loadModel")
+            put("modelType", "ggml-object-pose")
+        }
+        QvacClient(poseOnly).call(load)
+        assertTrue(poseOnly.dispatched)
+        poseOnly.dispatched = false
+        val query = buildJsonObject { put("type", "ground3D") }
+        val error = assertFailsWith<UnsupportedCapabilityException> {
+            QvacClient(poseOnly).call(query)
+        }
+        assertEquals(QvacCapability.GROUNDING_3D, error.capability)
+        assertFalse(poseOnly.dispatched)
+        QvacClient(desktop).call(query)
+        assertTrue(desktop.dispatched)
+    }
+
+    @Test
     fun decisionCapabilityIsCheckedBeforeDispatch() = runTest {
         val transport = ProfileTransport(
             QvacRuntimeProfile(

@@ -1,4 +1,5 @@
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { Grounding3DExecutor } from '../shared/executors/grounding-3d-executor.js'
 import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { SpeakerAwareExecutor } from '../shared/executors/node/speaker-aware-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
@@ -82,7 +83,21 @@ const resources = new ResourceManager(policyFor('desktop'))
 applyResourceTable(
   RESOURCE_TABLE,
   process.env['QVAC_TEST_PLATFORM'] ?? 'desktop',
-  (dep, definition) => resources.define(dep, definition as never),
+  (dep, definition) => {
+    // Use the same local conversion as the addon's desktop integration test.
+    if (dep === 'grounding-3d' && process.env['QVAC_WORLDGROUND3D_HEAD']) {
+      resources.define(dep, {
+        type: String(definition.type),
+        modelSrc: process.env['QVAC_WORLDGROUND3D_HEAD'],
+        config: {
+          textModelPath: process.env['QVAC_WORLDGROUND3D_TEXT'],
+          mmprojPath: process.env['QVAC_WORLDGROUND3D_MMPROJ']
+        }
+      })
+      return
+    }
+    resources.define(dep, definition as never)
+  },
   {
     const: (name) => (MODEL_CONSTANTS as Record<string, unknown>)[name],
     asset: (kind, file) => resolveTableAsset(kind, file)
@@ -146,6 +161,9 @@ const stepBindings = createStepBindings(resources)
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new Grounding3DExecutor(resources, () =>
+      fs.promises.readFile(resolveTableAsset('images', 'elephant.jpg'))
+    ),
     new InstanceSegmentationExecutor(
       resources,
       (file) => fs.promises.readFile(resolveTableAsset('images', file)),

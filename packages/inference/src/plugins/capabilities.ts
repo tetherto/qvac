@@ -38,6 +38,7 @@ export const QVAC_OPERATION_CALL_SHAPES: Readonly<Record<string, OperationCallSh
     estimateDisparity: 'reply',
     estimateObjectPose: 'reply',
     segmentImage: 'reply',
+    ground3D: 'reply',
     diffusionStream: 'stream',
     upscaleStream: 'stream',
     videoStream: 'stream',

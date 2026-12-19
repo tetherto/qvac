@@ -50,6 +50,7 @@ const GRANT_RULES = {
   estimateDisparity: 'capability',
   estimateObjectPose: 'capability',
   segmentImage: 'capability',
+  ground3D: 'capability',
   diffusionStream: 'capability',
   upscaleStream: 'capability',
   videoStream: 'capability',
