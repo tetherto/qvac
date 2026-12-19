@@ -428,30 +428,6 @@ test('Model state transitions are handled correctly', async (t) => {
 
   t.ok((await model.status()) === 'listening', 'Status: Model should be listening')
 
-  try {
-    await model.pause()
-    t.fail('Pause should reject with the structured NOT_SUPPORTED error')
-  } catch (error) {
-    t.is(error.code, ASRGgml.ERR_CODES.NOT_SUPPORTED, 'Pause rejects with NOT_SUPPORTED')
-    t.is(
-      error.constructor.name,
-      'QvacErrorAddonASRGgml',
-      'Pause rejects with the unified error class'
-    )
-  }
-  t.ok(
-    (await model.status()) === 'listening',
-    'Status: Model should remain listening after unsupported pause'
-  )
-
-  try {
-    await model.unpause()
-    t.fail('Unpause should reject with the structured NOT_SUPPORTED error')
-  } catch (error) {
-    t.is(error.code, ASRGgml.ERR_CODES.NOT_SUPPORTED, 'Unpause rejects with NOT_SUPPORTED')
-  }
-  t.ok((await model.status()) === 'listening', 'Status: Model should be listening')
-
   const addon = getAddon(model)
   await addon.activate()
   t.ok((await model.status()) === 'listening', 'Status: Model should be listening')

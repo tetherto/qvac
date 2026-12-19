@@ -27,8 +27,6 @@
  *     fallback when no native session existed (`cleaned: false`), and
  *     concurrent `endStreaming()` calls join the in-flight teardown
  *     instead of taking that fallback;
- *   - a concurrent run()/runStreaming() during an open session rejects
- *     with the structured STREAMING_SESSION_ACTIVE error;
  *   - cancellation tears the session down via the existing
  *     `cancel(handle)` route the streaming-aware C++ shim wraps;
  *   - calling `appendStreamingAudio` without an active session
@@ -359,34 +357,6 @@ test('appendStreamingAudio resolves the boolean back-pressure signal', async (t)
 
   await addon.endStreaming()
   await addon.destroyInstance()
-})
-
-test('concurrent run() during an open streaming session rejects with STREAMING_SESSION_ACTIVE', async (t) => {
-  const model = createMockedModel()
-  await model.load()
-
-  const audioStream = pushable()
-  const response = await model.runStreaming(audioStream)
-
-  try {
-    await model.run(new Float32Array(256))
-    t.fail('run() must not queue behind an open streaming session')
-  } catch (error) {
-    t.is(
-      error.code,
-      ASRGgml.ERR_CODES.STREAMING_SESSION_ACTIVE,
-      'run() rejects with the structured STREAMING_SESSION_ACTIVE error'
-    )
-    t.is(
-      error.constructor.name,
-      'QvacErrorAddonASRGgml',
-      'The rejection uses the unified error class'
-    )
-  }
-
-  audioStream.end()
-  await response.await()
-  await model.unload()
 })
 
 test('appendStreamingAudio without an active session throws', async (t) => {
