@@ -17,19 +17,22 @@ browser:
 | `bare-fs`                 | `browser/fs.js` (native-only filesystem operations reject) |
 | `bare-path`               | `browser/path.js` (POSIX subset)                           |
 
-`binding.browser.js` selects the 32-bit engine or the Memory64 engine at
-runtime. A bundler emits both variants, but the browser fetches only the one
-it selects. Each `.wasm` file must remain next to its matching `.mjs` loader.
+`binding.browser.js` selects one of four engines at runtime: wasm32 or
+Memory64, and JSPI or Asyncify. Browsers with JSPI (Chrome and Edge 137,
+Firefox 153, Safari 27 and later) get a JSPI engine, which loads faster and
+uses less CPU per generated token; older browsers get the Asyncify engine.
+Safari has no Memory64 and uses the wasm32 engines. A bundler emits all four
+variants, but the browser fetches only the one it selects. Each `.wasm` file
+must remain next to its matching `.mjs` loader.
 
 Vite preserves that loader-to-Wasm layout automatically. Plain esbuild emits
 the loader chunks but does not copy files referenced through `new URL()`.
-After an esbuild bundle, copy both binaries from
+After an esbuild bundle, copy the four binaries from
 `node_modules/@qvac/llm-llamacpp/prebuilds/web/` into the directory containing
 the emitted loader chunks:
 
 ```sh
-cp node_modules/@qvac/llm-llamacpp/prebuilds/web/llm-llamacpp.wasm dist/
-cp node_modules/@qvac/llm-llamacpp/prebuilds/web/llm-llamacpp-64.wasm dist/
+cp node_modules/@qvac/llm-llamacpp/prebuilds/web/*.wasm dist/
 ```
 
 ## Requirements
