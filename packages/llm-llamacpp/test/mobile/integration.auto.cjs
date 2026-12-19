@@ -596,11 +596,6 @@ async function runTurboquantTest (options = {}) { // eslint-disable-line no-unus
   return runIntegrationModule('../integration/turboquant.test.js', options)
 }
 
-async function runUnlimitedOcrPerfTest (options = {}) { // eslint-disable-line no-unused-vars
-  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runUnlimitedOcrPerfTest')) return __FILTERED
-  return runIntegrationModule('../integration/unlimited-ocr-perf.test.js', options)
-}
-
 async function runUnloadThrowingListenerTest (options = {}) { // eslint-disable-line no-unused-vars
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runUnloadThrowingListenerTest')) return __FILTERED
   return runIntegrationModule('../integration/unload-throwing-listener.test.js', options)
