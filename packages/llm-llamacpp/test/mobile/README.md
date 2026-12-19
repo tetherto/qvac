@@ -42,8 +42,8 @@ generated runner. Coverage is pooled across each OS family's daily and weekly
 maps, but each platform must keep its own daily `android`/`ios` map because
 Device Farm reads only those keys. Benchmark shards are scheduled through their dedicated workflow, and
 desktop-only runners (`DESKTOP_ONLY`, e.g. MoE finetuning, LightON OCR, the
-multi-image prompt test) and per-platform skips (`PLATFORM_SKIPS`, Android
-aurora perf) are not required here. These
+multi-image prompt test, quantized KV cache, config parameters, multi-GPU) and
+per-platform skips (`PLATFORM_SKIPS`, Android aurora perf, iOS BitNet) are not required here. These
 rules live in `scripts/lib/validate-test-groups.js` and are enforced by
 `npm run test:mobile:validate` through `npm run test:unit`; they are deliberately
 outside the generator because that also runs before desktop integration tests.
