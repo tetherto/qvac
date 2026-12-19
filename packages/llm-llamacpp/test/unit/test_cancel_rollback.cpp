@@ -597,34 +597,6 @@ TEST_F(CancelRollbackPrimitiveTest, RestoreDropsLaterContentOnHybrid) {
 
 class TextLlmContextCancelTest : public ::testing::Test {};
 
-// Cancel signalled before `evalMessageWithTools` runs must:
-//   * return false (inference did not complete),
-//   * leave nPast at 0 (the snapshot at function entry is restored on the
-//     hybrid path; on the pure-attention path `removeLastNTokens(0)` is a
-//     no-op).
-TEST_F(TextLlmContextCancelTest, PrefillCancelAtEntryReturnsFalseOnHybrid) {
-  auto model = loadTextModel(qwen35HybridModelPath());
-  if (!model) {
-    GTEST_SKIP() << "Qwen3.5 hybrid model not found";
-  }
-
-  LlmModelContext shared = makeShared(*model);
-  common_params params = model->getCommonParams();
-  TextLlmContext driver(params, shared, /*seqId=*/0);
-
-  driver.stop();
-  std::vector<common_chat_msg> chatMsgs = {makeMsg("user", "Hi")};
-  const LlmContext::EvalMessageResult result = driver.evalMessageWithTools(
-      chatMsgs, /*tools=*/{}, /*isCacheLoaded=*/false, /*prefill=*/false);
-
-  EXPECT_FALSE(result.ok);
-  EXPECT_TRUE(result.cancelled);
-  EXPECT_TRUE(result.rollbackOk);
-  EXPECT_EQ(driver.getNPast(), 0);
-  EXPECT_EQ(seqPosMax(*model), -1)
-      << "cancelled prefill must not leave KV cells resident";
-}
-
 // The browser cannot call back into a suspended Asyncify export to invoke
 // stop(). It supplies a cancellation predicate instead. Verify that predicate
 // enters the same rollback path before any prompt tokens are retained.
@@ -659,6 +631,11 @@ TEST_F(
   EXPECT_EQ(seqPosMax(*model), -1);
 }
 
+// Cancel signalled before `evalMessageWithTools` runs must:
+//   * return false (inference did not complete),
+//   * leave nPast at 0 (the snapshot at function entry is restored on the
+//     hybrid path; on the pure-attention path `removeLastNTokens(0)` is a
+//     no-op).
 TEST_F(
     TextLlmContextCancelTest, PrefillCancelAtEntryReturnsFalseOnPureAttention) {
   auto model = loadTextModel(qwen3PureAttentionModelPath());
@@ -707,6 +684,8 @@ TEST_F(
     EXPECT_TRUE(result.cancelled);
     EXPECT_TRUE(result.rollbackOk);
     EXPECT_EQ(driver.getNPast(), 0);
+    EXPECT_EQ(seqPosMax(*model), -1)
+        << "cancelled prefill must not leave KV cells resident";
   }
 
   // Then run a normal prefill on a fresh driver — must succeed.

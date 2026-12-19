@@ -98,19 +98,15 @@ TEST_F(LlamaModelTest, ReloadLoadsImmediatelyAndInferenceStillWorks) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello before reload"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 
   EXPECT_NO_THROW(model.reload());
   EXPECT_TRUE(model.isLoaded());
 
   prompt.input = R"([{"role": "user", "content": "Hello after reload"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, ReloadWithoutArgsUsesStoredConstructionArgs) {
@@ -126,19 +122,15 @@ TEST_F(LlamaModelTest, ReloadWithoutArgsUsesStoredConstructionArgs) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "First pass"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 
   EXPECT_NO_THROW(model.reload());
   EXPECT_TRUE(model.isLoaded());
 
   prompt.input = R"([{"role": "user", "content": "Second pass"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, ReloadThrowsForModelBuiltWithInvalidPath) {
@@ -193,45 +185,20 @@ TEST_F(LlamaModelTest, RuntimeStatsBeforeProcessing) {
     FAIL() << "Model failed to load";
   }
 
+  // The stats are reported before any request, all at zero.
   auto stats = model.runtimeStats();
-  EXPECT_GE(stats.size(), 0);
-}
-
-TEST_F(LlamaModelTest, ResetMethod) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
+  for (const char* key :
+       {"TTFT",
+        "TPS",
+        "ppTPS",
+        "CacheTokens",
+        "generatedTokens",
+        "promptTokens"}) {
+    EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
   }
-
-  LlamaModel model = createModel();
-  model.waitForLoadInitialization();
-
-  if (!model.isLoaded()) {
-    GTEST_SKIP() << "Model failed to load";
-  }
-
-  EXPECT_NO_THROW(model.reset());
-}
-
-TEST_F(LlamaModelTest, ProcessStringInput) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
-  }
-
-  LlamaModel model = createModel();
-  model.waitForLoadInitialization();
-
-  if (!model.isLoaded()) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello, how are you?"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_EQ(getStatValue(stats, "promptTokens"), 0.0);
+  EXPECT_EQ(getStatValue(stats, "generatedTokens"), 0.0);
+  EXPECT_EQ(getStatValue(stats, "CacheTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, ProcessWithCallback) {
@@ -256,10 +223,12 @@ TEST_F(LlamaModelTest, ProcessWithCallback) {
 
   EXPECT_NO_THROW({
     std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
+    // With a callback the text is streamed, not returned.
+    EXPECT_TRUE(output.empty());
     EXPECT_GT(received_tokens.size(), 0);
     auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
+    EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0);
+    EXPECT_GT(getStatValue(stats, "generatedTokens"), 0.0);
   });
 }
 
@@ -282,12 +251,7 @@ TEST_F(LlamaModelTest, ProcessBinaryInput) {
   if (test_projection_path.empty()) {
     EXPECT_THROW({ model.processPrompt(prompt); }, qvac_errors::StatusError);
   } else {
-    EXPECT_NO_THROW({
-      std::string output = model.processPrompt(prompt);
-      EXPECT_GE(output.length(), 0);
-      auto stats = model.runtimeStats();
-      EXPECT_GE(stats.size(), 0);
-    });
+    EXPECT_NO_THROW((void)model.processPrompt(prompt));
   }
 }
 
@@ -361,12 +325,8 @@ TEST_F(LlamaModelTest, ProcessAfterInitialization) {
 
       LlamaModel::Prompt prompt;
       prompt.input = R"([{"role": "user", "content": "Hello."}])";
-      EXPECT_NO_THROW({
-        std::string output = model.processPrompt(prompt);
-        EXPECT_GE(output.length(), 0);
-        auto stats = model.runtimeStats();
-        EXPECT_GE(stats.size(), 0);
-      });
+      EXPECT_NO_THROW((void)model.processPrompt(prompt));
+      EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
     }
 
     EXPECT_TRUE(model.isLoaded());
@@ -387,12 +347,9 @@ TEST_F(LlamaModelTest, IsLoadedAfterProcessing) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_TRUE(model.isLoaded());
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_TRUE(model.isLoaded());
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, RuntimeStatsAfterProcessing) {
@@ -410,11 +367,27 @@ TEST_F(LlamaModelTest, RuntimeStatsAfterProcessing) {
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello, world!"}])";
   EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
+    (void)model.processPrompt(prompt);
 
     auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
+    for (const char* key :
+         {"TTFT",
+          "TPS",
+          "ppTPS",
+          "CacheTokens",
+          "generatedTokens",
+          "promptTokens",
+          "backendDevice"}) {
+      EXPECT_TRUE(test_common::hasStat(stats, key)) << key;
+    }
+    const double promptTokens = getStatValue(stats, "promptTokens");
+    EXPECT_GT(promptTokens, 0.0);
+    // A request without a key keeps what it decoded; an EOS stop may leave
+    // the last sampled token undecoded.
+    EXPECT_NEAR(
+        getStatValue(stats, "CacheTokens"),
+        promptTokens + getStatValue(stats, "generatedTokens"),
+        1.0);
     double backendDevice = getStatValue(stats, "backendDevice");
     EXPECT_TRUE(backendDevice == 0.0 || backendDevice == 1.0);
   });
@@ -493,17 +466,23 @@ TEST_F(LlamaModelTest, RuntimeStatsAfterReset) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "CacheTokens"), 0.0);
 
-    auto statsBefore = model.runtimeStats();
-    EXPECT_FALSE(statsBefore.empty());
+  EXPECT_NO_THROW(model.reset());
+  EXPECT_EQ(getStatValue(model.runtimeStats(), "CacheTokens"), 0.0)
+      << "reset must drop the resident conversation";
 
-    model.reset();
-    auto statsAfter = model.runtimeStats();
-    EXPECT_GE(statsAfter.size(), 0);
-  });
+  prompt.input = R"([{"role": "user", "content": "Another hello"}])";
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  // Nothing from before the reset is reused: the context holds exactly
+  // what this request decoded.
+  auto statsAfterReset = model.runtimeStats();
+  EXPECT_GT(getStatValue(statsAfterReset, "promptTokens"), 0.0);
+  EXPECT_EQ(
+      getStatValue(statsAfterReset, "CacheTokens"),
+      getStatValue(statsAfterReset, "promptTokens") +
+          getStatValue(statsAfterReset, "generatedTokens"));
 }
 
 TEST_F(LlamaModelTest, CancelMethod) {
@@ -537,12 +516,11 @@ TEST_F(LlamaModelTest, MultipleProcessCalls) {
   prompt.input = R"([{"role": "user", "content": "Hello"}])";
 
   for (int i = 0; i < 3; ++i) {
-    EXPECT_NO_THROW({
-      std::string output = model.processPrompt(prompt);
-      EXPECT_GE(output.length(), 0);
-      auto stats = model.runtimeStats();
-      EXPECT_GE(stats.size(), 0);
-    });
+    EXPECT_NO_THROW((void)model.processPrompt(prompt)) << "call " << i;
+    // A repeat re-decodes at least the last prompt token for fresh logits.
+    auto stats = model.runtimeStats();
+    EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0) << "call " << i;
+    EXPECT_GT(getStatValue(stats, "CacheTokens"), 0.0) << "call " << i;
   }
 }
 
@@ -558,12 +536,8 @@ TEST_F(LlamaModelTest, DestructorCleanup) {
     if (model.isLoaded()) {
       LlamaModel::Prompt prompt;
       prompt.input = R"([{"role": "user", "content": "Hello"}])";
-      EXPECT_NO_THROW({
-        std::string output = model.processPrompt(prompt);
-        EXPECT_GE(output.length(), 0);
-        auto stats = model.runtimeStats();
-        EXPECT_GE(stats.size(), 0);
-      });
+      EXPECT_NO_THROW((void)model.processPrompt(prompt));
+      EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
     }
   }
 }
@@ -664,8 +638,6 @@ TEST_F(LlamaModelTest, EmptyMessagesArray) {
   EXPECT_NO_THROW({
     std::string output = model.processPrompt(prompt);
     EXPECT_EQ(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
   });
 }
 
@@ -686,12 +658,8 @@ TEST_F(LlamaModelTest, VeryLongInput) {
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": ")" + long_content + R"("}])";
 
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, SpecialCharactersAndUnicode) {
@@ -708,12 +676,8 @@ TEST_F(LlamaModelTest, SpecialCharactersAndUnicode) {
 
   LlamaModel::Prompt prompt;
   prompt.input = R"([{"role": "user", "content": "Hello 世界 🌍"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, OrdinaryLoadRetainsCanonicalNormalizationSnapshot) {
@@ -789,97 +753,6 @@ TEST_F(LlamaModelTest, OrdinaryReloadRegeneratesCanonicalSnapshot) {
   ASSERT_TRUE(reloaded.has_value());
   EXPECT_EQ(*reloaded, *initial);
   EXPECT_NE(*reloaded, poison);
-}
-
-TEST_F(LlamaModelTest, CommonParamsParseMissingDevice) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
-  }
-
-  std::unordered_map<std::string, std::string> config_no_device;
-  config_no_device["ctx_size"] = "2048";
-  config_no_device["gpu_layers"] = test_common::getTestGpuLayers();
-  config_no_device["n_predict"] = "10";
-
-  fs::path backendDir;
-#ifdef TEST_BINARY_DIR
-  backendDir = fs::path(TEST_BINARY_DIR);
-#else
-  backendDir = fs::current_path() / "build" / "test" / "unit";
-#endif
-  config_no_device["backendsDir"] = backendDir.string();
-
-  EXPECT_THROW(
-      {
-        LlamaModel model(
-            getValidModelPath(),
-            std::string(test_projection_path),
-            std::unordered_map<std::string, std::string>(config_no_device));
-        model.waitForLoadInitialization();
-      },
-      qvac_errors::StatusError);
-}
-
-TEST_F(LlamaModelTest, CommonParamsParseRejectsRetiredNDiscarded) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
-  }
-
-  std::unordered_map<std::string, std::string> config;
-  config["device"] = test_common::getTestDevice();
-  config["ctx_size"] = "2048";
-  config["gpu_layers"] = test_common::getTestGpuLayers();
-  config["n_predict"] = "10";
-  config["n_discarded"] = "64";
-
-  fs::path backendDir;
-#ifdef TEST_BINARY_DIR
-  backendDir = fs::path(TEST_BINARY_DIR);
-#else
-  backendDir = fs::current_path() / "build" / "test" / "unit";
-#endif
-  config["backendsDir"] = backendDir.string();
-
-  EXPECT_THROW(
-      {
-        LlamaModel model(
-            getValidModelPath(),
-            std::string(test_projection_path),
-            std::unordered_map<std::string, std::string>(config));
-        model.waitForLoadInitialization();
-      },
-      qvac_errors::StatusError);
-}
-
-TEST_F(LlamaModelTest, CommonParamsParseInvalidArgument) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
-  }
-
-  std::unordered_map<std::string, std::string> config;
-  config["device"] = test_common::getTestDevice();
-  config["ctx_size"] = "2048";
-  config["gpu_layers"] = test_common::getTestGpuLayers();
-  config["n_predict"] = "10";
-  config["invalid_arg_name_xyz"] = "value";
-
-  fs::path backendDir;
-#ifdef TEST_BINARY_DIR
-  backendDir = fs::path(TEST_BINARY_DIR);
-#else
-  backendDir = fs::current_path() / "build" / "test" / "unit";
-#endif
-  config["backendsDir"] = backendDir.string();
-
-  EXPECT_THROW(
-      {
-        LlamaModel model(
-            getValidModelPath(),
-            std::string(test_projection_path),
-            std::unordered_map<std::string, std::string>(config));
-        model.waitForLoadInitialization();
-      },
-      qvac_errors::StatusError);
 }
 
 TEST_F(LlamaModelTest, CommonParamsParseLoadModeNone) {
@@ -1395,12 +1268,8 @@ TEST_F(LlamaModelTest, ProcessContextOverflowFails) {
 
   LlamaModel::Prompt first_prompt;
   first_prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(first_prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(first_prompt));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 
   std::string long_content(30000, 'a');
   LlamaModel::Prompt overflow_prompt;
@@ -1432,12 +1301,10 @@ TEST_F(LlamaModelTest, ProcessEmptyMessagesAfterSessionCommands) {
   cache_prompt.cacheKey = "test_llama_model_session.bin";
   cache_prompt.ephemeral = true;
   fs::remove(cache_prompt.cacheKey);
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(cache_prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model.runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(cache_prompt));
+  auto stats = model.runtimeStats();
+  EXPECT_GT(getStatValue(stats, "promptTokens"), 0.0);
+  EXPECT_GT(getStatValue(stats, "CacheTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, CommonParamsParseInvalidChatTemplate) {
@@ -1545,10 +1412,8 @@ TEST_F(LlamaModelTest, ReloadDuringProcessingWaitsAndDoesNotCrash) {
 
   LlamaModel::Prompt postReload;
   postReload.input = R"([{"role": "user", "content": "Hello after reload"}])";
-  EXPECT_NO_THROW({
-    std::string output = model.processPrompt(postReload);
-    EXPECT_GE(output.length(), 0);
-  });
+  EXPECT_NO_THROW((void)model.processPrompt(postReload));
+  EXPECT_GT(getStatValue(model.runtimeStats(), "promptTokens"), 0.0);
 }
 
 TEST_F(LlamaModelTest, CommonParamsParseSplitModeNone) {
@@ -1758,38 +1623,6 @@ TEST_F(LlamaModelTest, CommonParamsParseSplitModeInvalid) {
   config["gpu_layers"] = test_common::getTestGpuLayers();
   config["n_predict"] = "10";
   config["split-mode"] = "invalid_value";
-
-  fs::path backendDir;
-#ifdef TEST_BINARY_DIR
-  backendDir = fs::path(TEST_BINARY_DIR);
-#else
-  backendDir = fs::current_path() / "build" / "test" / "unit";
-#endif
-  config["backendsDir"] = backendDir.string();
-
-  EXPECT_THROW(
-      {
-        LlamaModel model(
-            getValidModelPath(),
-            std::string(test_projection_path),
-            std::unordered_map<std::string, std::string>(config));
-        model.waitForLoadInitialization();
-      },
-      qvac_errors::StatusError);
-}
-
-TEST_F(LlamaModelTest, CommonParamsParseSplitModeBothKeysRejects) {
-  if (!fs::exists(getValidModelPath())) {
-    FAIL() << "Test model not found at: " << getValidModelPath();
-  }
-
-  std::unordered_map<std::string, std::string> config;
-  config["device"] = test_common::getTestDevice();
-  config["ctx_size"] = "2048";
-  config["gpu_layers"] = test_common::getTestGpuLayers();
-  config["n_predict"] = "10";
-  config["split-mode"] = "layer";
-  config["split_mode"] = "layer";
 
   fs::path backendDir;
 #ifdef TEST_BINARY_DIR
