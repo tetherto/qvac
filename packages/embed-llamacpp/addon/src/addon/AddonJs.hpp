@@ -296,8 +296,8 @@ inline FitResult runFit(FitRequest request) {
 
   // The fitter reduces the context only when it is 0, so the context the load
   // settles on is set here first, by the same function the load runs: an
-  // embedding load pins it to the trained context, a rerank load to its batch
-  // size. A file the metadata reader rejects reaches that
+  // embedding load pins it to the trained context or its batch size, a rerank
+  // load to its batch size. A file the metadata reader rejects reaches that
   // function without metadata and is reported by the fit below; one the load
   // would refuse, such as a model of the wrong kind, is refused here.
   ModelMetaData metadata;
