@@ -161,6 +161,7 @@ import {
   segmentImageRequestSchema,
   segmentImageResponseSchema
 } from '@/schemas/instance-segmentation'
+import { ground3DRequestSchema, ground3DResponseSchema } from '@/schemas/grounding-3d'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -230,6 +231,7 @@ export const requestSchema = z.union([
   classifyRequestSchema,
   estimateDisparityRequestSchema,
   estimateObjectPoseRequestSchema,
+  ground3DRequestSchema,
   segmentImageRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
@@ -297,6 +299,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   classifyResponseSchema,
   estimateDisparityResponseSchema,
   estimateObjectPoseResponseSchema,
+  ground3DResponseSchema,
   segmentImageResponseSchema,
   decideResponseSchema,
   rerankResponseSchema

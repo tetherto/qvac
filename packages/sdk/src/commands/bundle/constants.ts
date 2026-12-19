@@ -5,6 +5,7 @@ export const BUILTIN_PLUGINS: Record<string, { exportName: string }> = {
   'ggml-stereo-depth': { exportName: 'stereoDepthPlugin' },
   'ggml-object-pose': { exportName: 'objectPosePlugin' },
   'ggml-instance-segmentation': { exportName: 'instanceSegmentationPlugin' },
+  'ggml-grounding-3d': { exportName: 'grounding3DPlugin' },
   'llamacpp-decision': { exportName: 'decisionPlugin' },
   'llamacpp-rerank': { exportName: 'rerankPlugin' },
   'whispercpp-transcription': { exportName: 'whisperPlugin' },

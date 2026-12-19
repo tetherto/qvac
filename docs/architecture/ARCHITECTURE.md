@@ -158,6 +158,7 @@ The optional `provides` field declares the capability contracts a plugin impleme
 | Image embeddings | `ggml-image-embedding` | `@qvac/classification-ggml` |
 | Stereo depth | `ggml-stereo-depth` | `@qvac/classification-ggml` |
 | Object pose | `ggml-object-pose` | `@qvac/classification-ggml` |
+| 3D grounding | `ggml-grounding-3d` | `@qvac/classification-ggml` |
 | Instance segmentation | `ggml-instance-segmentation` | `@qvac/classification-ggml` |
 | Whisper | `whispercpp-transcription` | `@qvac/asr-ggml` |
 | Parakeet | `parakeet-transcription` | `@qvac/asr-ggml` |

@@ -7,6 +7,7 @@ import { imageEmbeddingPlugin } from '@qvac/inference/ggml-image-embedding/plugi
 import { stereoDepthPlugin } from '@qvac/inference/ggml-stereo-depth/plugin'
 import { objectPosePlugin } from '@qvac/inference/ggml-object-pose/plugin'
 import { instanceSegmentationPlugin } from '@qvac/inference/ggml-instance-segmentation/plugin'
+import { grounding3DPlugin } from '@qvac/inference/ggml-grounding-3d/plugin'
 import { embeddingsPlugin } from '@qvac/inference/llamacpp-embedding/plugin'
 import { whisperPlugin } from '@qvac/inference/whispercpp-transcription/plugin'
 import { bciPlugin } from '@qvac/inference/bci-whispercpp-transcription/plugin'
@@ -29,6 +30,7 @@ export default function start({ ipc }: { ipc: Duplex }, ready: () => void) {
       stereoDepthPlugin,
       objectPosePlugin,
       instanceSegmentationPlugin,
+      grounding3DPlugin,
       decisionPlugin,
       rerankPlugin,
       whisperPlugin,

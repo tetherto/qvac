@@ -93,6 +93,7 @@ export const CAPABILITY_CONTRACTS = Object.freeze({
   stereoDepthEstimation: contract('stereo-depth-estimation', ['estimateDisparity']),
   objectPoseEstimation: contract('object-pose-estimation', ['estimateObjectPose']),
   instanceSegmentation: contract('instance-segmentation', ['segmentImage']),
+  grounding3D: contract('grounding-3d', ['ground3D']),
   imageGeneration: contract('image-generation', ['diffusionStream']),
   imageUpscaling: contract('image-upscaling', ['upscaleStream']),
   videoGeneration: contract('video-generation', ['videoStream']),

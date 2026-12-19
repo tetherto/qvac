@@ -2,6 +2,7 @@ import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { objectPoseConfigSchema } from '@/schemas/object-pose'
 import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
+import { grounding3DConfigSchema } from '@/schemas/grounding-3d'
 import type { ZodSchema } from 'zod'
 import {
   ModelType,
@@ -34,6 +35,7 @@ export const CANONICAL_TO_ALIAS: Record<CanonicalModelType, string> = {
   [ModelType.ggmlStereoDepth]: 'ggml-stereo-depth',
   [ModelType.ggmlObjectPose]: 'ggml-object-pose',
   [ModelType.ggmlInstanceSegmentation]: 'ggml-instance-segmentation',
+  [ModelType.ggmlGrounding3D]: 'ggml-grounding-3d',
   [ModelType.whispercppTranscription]: 'whisper',
   [ModelType.bciWhispercppTranscription]: 'bci',
   [ModelType.parakeetTranscription]: 'parakeet',
@@ -57,6 +59,7 @@ export const MODEL_CONFIG_SCHEMAS: Partial<Record<CanonicalModelType, ZodSchema>
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
   [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
   [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema,
+  [ModelType.ggmlGrounding3D]: grounding3DConfigSchema,
   [ModelType.whispercppTranscription]: whisperConfigSchema,
   [ModelType.bciWhispercppTranscription]: bciConfigSchema,
   [ModelType.parakeetTranscription]: parakeetRuntimeConfigSchema.passthrough(),

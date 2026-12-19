@@ -617,6 +617,7 @@ for (const modelType of [
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
   ModelType.ggmlObjectPose,
+  ModelType.ggmlGrounding3D,
   ModelType.ggmlInstanceSegmentation
 ]) {
   test(`resolve load: a ${modelType} source not on disk fetches no stub`, async (t) => {

@@ -1,6 +1,7 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { grounding3DConfigSchema } from '@/schemas/grounding-3d'
 import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import { z } from 'zod'
 import type { Logger } from '@/logging'
@@ -122,6 +123,7 @@ const modelConfigKeysByModelType = new Map<string, Set<string>>([
   [ModelType.ggmlImageEmbedding, configKeys(imageEmbeddingConfigSchema)],
   [ModelType.ggmlStereoDepth, configKeys(stereoDepthConfigSchema)],
   [ModelType.ggmlObjectPose, configKeys(objectPoseConfigSchema)],
+  [ModelType.ggmlGrounding3D, configKeys(grounding3DConfigSchema)],
   [ModelType.ggmlInstanceSegmentation, configKeys(instanceSegmentationConfigSchema)],
   [ModelType.nmtcppTranslation, configKeys(...nmtConfigBaseSchema.options)],
   [
@@ -311,6 +313,13 @@ export const loadBuiltinModelOptionsBaseSchema = z.union([
       ...loadModelCommonFields,
       modelType: z.literal(ModelType.ggmlObjectPose),
       modelConfig: objectPoseConfigSchema.strict().optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...loadModelCommonFields,
+      modelType: z.literal(ModelType.ggmlGrounding3D),
+      modelConfig: grounding3DConfigSchema.strict().optional()
     })
     .strict(),
   z
@@ -692,6 +701,23 @@ export const loadBuiltinToRequestSchema = z.discriminatedUnion('modelType', [
   z
     .object({
       ...loadModelRequestCommonFields,
+      modelType: z.literal(ModelType.ggmlGrounding3D),
+      modelConfig: grounding3DConfigSchema.strict().optional()
+    })
+    .strict()
+    .transform((data) => ({
+      type: 'loadModel' as const,
+      modelType: ModelType.ggmlGrounding3D,
+      modelSrc: modelInputToSrcSchema.parse(data.modelSrc),
+      modelName: modelInputToNameSchema.parse(data.modelSrc),
+      modelConfig: data.modelConfig ?? {},
+      seed: data.seed ?? false,
+      withProgress: data.withProgress ?? !!data.onProgress,
+      ...optionalRequestFields(data)
+    })),
+  z
+    .object({
+      ...loadModelRequestCommonFields,
       modelType: z.literal(ModelType.ggmlInstanceSegmentation),
       modelConfig: instanceSegmentationConfigSchema.strict().optional()
     })
@@ -902,6 +928,13 @@ export const loadClassificationModelRequestSchema = commonModelConfigSchema
   })
   .strict()
 
+export const loadGrounding3DModelRequestSchema = commonModelConfigSchema
+  .extend({
+    modelType: z.literal(ModelType.ggmlGrounding3D),
+    modelConfig: grounding3DConfigSchema.strict().optional()
+  })
+  .strict()
+
 export const loadInstanceSegmentationModelRequestSchema = commonModelConfigSchema
   .extend({
     modelType: z.literal(ModelType.ggmlInstanceSegmentation),
@@ -933,6 +966,7 @@ export const loadModelSrcRequestSchema = z
     loadImageEmbeddingModelRequestSchema,
     loadStereoDepthModelRequestSchema,
     loadObjectPoseModelRequestSchema,
+    loadGrounding3DModelRequestSchema,
     loadInstanceSegmentationModelRequestSchema,
     loadNmtModelRequestSchema,
     loadTtsModelRequestSchema,
@@ -1114,9 +1148,11 @@ export type InferredConfig<S> = S extends {
                             ? z.input<typeof stereoDepthConfigSchema>
                             : S extends { engine: typeof ModelType.ggmlObjectPose }
                               ? z.input<typeof objectPoseConfigSchema>
-                              : S extends { engine: typeof ModelType.ggmlInstanceSegmentation }
-                                ? z.input<typeof instanceSegmentationConfigSchema>
-                                : Record<string, unknown>
+                              : S extends { engine: typeof ModelType.ggmlGrounding3D }
+                                ? z.input<typeof grounding3DConfigSchema>
+                                : S extends { engine: typeof ModelType.ggmlInstanceSegmentation }
+                                  ? z.input<typeof instanceSegmentationConfigSchema>
+                                  : Record<string, unknown>
 
 /**
  * `loadModel` options for descriptors that preserve a literal `engine`.

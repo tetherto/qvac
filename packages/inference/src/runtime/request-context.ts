@@ -25,6 +25,7 @@ export type RequestKind =
   | 'imageEmbedding'
   | 'stereoDepth'
   | 'objectPose'
+  | 'grounding3D'
   | 'instanceSegmentation'
   | 'decision'
   | 'rerank'
@@ -154,6 +155,13 @@ function installDefaultPolicies(r: RequestRegistry): void {
   // CleanPose likewise runs one job at a time per model.
   r.policy({
     kind: 'objectPose',
+    maxConcurrentPerModel: 1,
+    onOverflow: 'queue',
+    maxQueueDepthPerModel: 8
+  })
+  // Native cancellation targets the active call. Keep waiters out of the addon.
+  r.policy({
+    kind: 'grounding3D',
     maxConcurrentPerModel: 1,
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8

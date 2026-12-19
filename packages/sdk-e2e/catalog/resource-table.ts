@@ -115,6 +115,12 @@ export const RESOURCE_TABLE: ResourceTable = {
     configOn: { 'mobile-android': { flashAttention: 'off' } }
   },
 
+  'grounding-3d': {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows'],
+    constant: { $const: 'WORLDGROUND3D_2B_HEAD_F16' },
+    type: 'ggml-grounding-3d'
+  },
+
   // Keep the elephant score and box checks on the CPU used to measure them.
   'instance-segmentation': {
     on: ['desktop-macos', 'desktop-linux', 'desktop-windows', 'mobile', 'electron', 'snap'],

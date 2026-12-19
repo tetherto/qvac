@@ -158,6 +158,12 @@ test('the default plugin set reports every QVAC contract at its current major', 
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
       { id: 'fine-tuning', version: 3, operations: ['finetune'], partialOperations: [] },
       {
+        id: 'grounding-3d',
+        version: 1,
+        operations: ['ground3D'],
+        partialOperations: []
+      },
+      {
         id: 'image-generation',
         version: 1,
         operations: ['diffusionStream'],

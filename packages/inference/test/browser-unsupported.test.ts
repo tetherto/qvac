@@ -146,3 +146,16 @@ test('a runtime without the native segmentation plugin refuses the load before d
     error: new PluginNotFoundError('ggml-instance-segmentation').message
   })
 })
+
+test('a runtime without the native grounding plugin refuses the load before downloading', async (t) => {
+  const load = loadModelRequestSchema.parse({
+    type: 'loadModel',
+    modelSrc: 'registry://hf/worldground3d-2b-head-f16.gguf',
+    modelType: 'ggml-grounding-3d'
+  })
+  t.alike(await handleLoadModel(load), {
+    type: 'loadModel',
+    success: false,
+    error: new PluginNotFoundError('ggml-grounding-3d').message
+  })
+})

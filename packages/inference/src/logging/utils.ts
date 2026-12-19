@@ -98,6 +98,12 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
     return summary
   }
 
+  if (request.type === 'ground3D') {
+    summary['image'] = `[${request.image.length} base64 chars]`
+    summary['kind'] = request.query.kind
+    return summary
+  }
+
   if (request.type === 'segmentImage') {
     summary['image'] = `[${request.image.length} base64 chars]`
     if (request.width !== undefined) summary['width'] = request.width
