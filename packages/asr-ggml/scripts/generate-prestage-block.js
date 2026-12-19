@@ -29,13 +29,10 @@ const WHISPER_MODELS = [
 const whisperByName = new Map(WHISPER_MODELS.map((model) => [model.name, model]))
 const WHISPER_TEST_MODEL_NAMES = {
   runAccuracyMultilangTest: ['ggml-tiny.bin'],
-  runAudioCtxChunkingTest: ['ggml-tiny.bin'],
   runColdStartTimingTest: ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
   runCorruptedModelTest: ['ggml-tiny.bin'],
   runFitTest: ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
   runGpuTest: ['ggml-tiny.bin'],
-  runLiveStreamSimulationTest: [],
-  runLongESTest: ['ggml-tiny.bin'],
   runMobilePerfSweepCpuTest: [
     'ggml-base-q5_1.bin',
     'ggml-base-q8_0.bin',
@@ -43,8 +40,6 @@ const WHISPER_TEST_MODEL_NAMES = {
     'ggml-small-q8_0.bin'
   ],
   runMobilePerfTinyCpuTest: ['ggml-tiny.bin'],
-  runModelFileValidationTest: ['ggml-tiny.bin', 'ggml-silero-v5.1.2.bin'],
-  runMultipleTranscriptionsTest: ['ggml-tiny.bin'],
   runMobilePerfSweepGpuTest: [
     'ggml-base-q5_1.bin',
     'ggml-base-q8_0.bin',
