@@ -104,7 +104,7 @@ test('WorldGround3D uses one directory for all three files of a conversion', (t)
     'worldground3d-2b-mmproj-f16.gguf': 'f16'
   })
   for (const row of rows) {
-    t.is(row.engine, 'ggml-grounding-3d')
+    t.is(row.engine, 'ggml-object-pose')
     t.alike(row.tags, ['grounding-3d', 'object-detection', 'worldground3d'])
     t.is(engineToAddon[row.engine], 'classification')
     t.ok(checkpoint.safeParse(row).success, row.source)
