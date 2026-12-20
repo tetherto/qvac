@@ -347,8 +347,6 @@ test('a full disk while opening the blobs core also rejects with STORAGE_FULL', 
   t.is(error?.code, ERR_CODES.STORAGE_FULL, 'rejects with STORAGE_FULL')
 })
 
-// The first write is the upgrade that core.update() stores; hypercore swallows its
-// failure, so without a watch on the update the download never settles.
 test('a full disk during the first sync of the blobs core rejects with STORAGE_FULL', async (t) => {
   const { root, binding, client, verificationErrors } = await setup(t, { fullAfterBlocks: 0 })
 

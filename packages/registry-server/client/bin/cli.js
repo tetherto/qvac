@@ -149,7 +149,6 @@ const getCmd = command(
       const model = await client.getModel(modelPath, source)
       if (!model) {
         console.error(`Model not found: ${modelPath} (source: ${source})`)
-        // process.exit() here would skip closing the client and leak its storage.
         process.exitCode = 1
         return
       }
@@ -183,7 +182,6 @@ const downloadCmd = command(
   flag('--output|-o <file>', 'Output file path (required)'),
   flag('--timeout|-t [ms]', 'Download timeout in ms (default: 30000)'),
   async function (cmd) {
-    // Checked before the client opens, so a missing flag does not wait on the registry.
     if (!cmd.flags.output) {
       console.error('--output|-o is required')
       process.exitCode = 1
