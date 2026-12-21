@@ -26,6 +26,8 @@ function writeNpmrc (pkgDir) {
   return npmrcPath
 }
 
+const WORKSPACE_SOURCE_SCRIPT = 'sdk-source:workspace'
+
 // Walk `npm ls --json`. Skip extraneous / invalid / missing nodes so peer
 // auto-installs (React Native, Metro, Babel) never land in NOTICE.
 function collectInstalledProductionKeys (tree, into = new Set(), nameFromKey) {
@@ -79,18 +81,35 @@ async function scanJsDeps (pkgDir, log) {
 
   // Write .npmrc for private registry access
   const npmrcPath = writeNpmrc(pkgDir)
+  const originalManifest = fs.readFileSync(pkgJsonPath, 'utf8')
 
   try {
     // Fresh tree: a prior peer install leaves extraneous packages that
     // --omit=peer will not prune, and license-checker would list them.
     fs.rmSync(path.join(pkgDir, 'node_modules'), { recursive: true, force: true })
 
-    console.log(`  npm install --ignore-scripts --omit=dev --omit=peer in ${path.basename(pkgDir)}...`)
-    try {
-      exec('npm install --ignore-scripts --omit=dev --omit=peer', { cwd: pkgDir, stdio: 'ignore' })
-    } catch (err) {
-      log.push(`[JS] npm install failed in ${pkgDir}: ${err.message}`)
-      return []
+    if (pkg.scripts?.[WORKSPACE_SOURCE_SCRIPT]) {
+      // The package's workspace source (the pod checks' `workspace` leg)
+      // installs its in-repo siblings from the monorepo and everything else
+      // from npm. Its range on a sibling can name a version npm does not have
+      // yet, or one whose published manifest no longer matches the workspace.
+      console.log(`  npm run ${WORKSPACE_SOURCE_SCRIPT} in ${path.basename(pkgDir)}...`)
+      try {
+        exec(`npm run ${WORKSPACE_SOURCE_SCRIPT}`, { cwd: pkgDir })
+      } catch (err) {
+        log.push(`[JS] ${WORKSPACE_SOURCE_SCRIPT} failed in ${pkgDir}: ${err.message}\n${err.stderr || ''}`)
+        return []
+      } finally {
+        fs.writeFileSync(pkgJsonPath, originalManifest)
+      }
+    } else {
+      console.log(`  npm install --ignore-scripts --omit=dev --omit=peer in ${path.basename(pkgDir)}...`)
+      try {
+        exec('npm install --ignore-scripts --omit=dev --omit=peer', { cwd: pkgDir, stdio: 'ignore' })
+      } catch (err) {
+        log.push(`[JS] npm install failed in ${pkgDir}: ${err.message}`)
+        return []
+      }
     }
 
     let rawJson
