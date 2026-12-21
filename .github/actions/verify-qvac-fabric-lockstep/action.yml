@@ -1,5 +1,5 @@
 name: Verify qvac-fabric lockstep
-description: Ensures qvac-fabric dependency version is identical across all package vcpkg manifests that declare it, and that each of those packages records that version in package.json.
+description: Ensures qvac-fabric dependency version is identical across all package vcpkg manifests that declare it, and agrees with the package.json records and Fabric translation source tag.
 
 outputs:
   version:
@@ -112,6 +112,14 @@ runs:
         if [ "${#mismatched[@]}" -gt 0 ]; then
           echo "qvac-fabric is not recorded in package.json as pinned in vcpkg.json:"
           printf '  %s\n' "${mismatched[@]}"
+          exit 1
+        fi
+
+        translation_manifest=packages/fabric/cmake/translation-source.json
+        translation_version="$(jq -er '.version | strings' "${translation_manifest}")"
+        source_version="${baseline%%#*}"
+        if [ "${translation_version}" != "${source_version}" ]; then
+          echo "${translation_manifest}: expected Fabric source tag v${source_version}, got v${translation_version}."
           exit 1
         fi
 
