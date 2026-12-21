@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -77,7 +78,8 @@ internal fun QvacRuntimeProfile.requirePayload(payload: JsonObject) {
             "vlaRun", "vlaHparams", "vlaSetEmbodiment" -> QvacCapability.VLA
             else -> null
         }
-        "loadModel" -> payload["modelType"]?.jsonPrimitive?.contentOrNull?.toCapability()
+        "loadModel" -> payload["modelType"]?.jsonPrimitive?.contentOrNull
+            ?.toCapability(payload["modelConfig"] as? JsonObject)
         else -> null
     }
     if (capability != null && !supports(capability)) {
@@ -100,12 +102,16 @@ private fun QvacRuntimeProfile.embeddingCapability(payload: JsonObject): QvacCap
     }
 }
 
-private fun String.toCapability(): QvacCapability? = when (this) {
+private fun String.toCapability(config: JsonObject?): QvacCapability? = when (this) {
     "llm", "llamacpp-completion" -> QvacCapability.LLM
     "embeddings", "llamacpp-embedding" -> QvacCapability.EMBEDDINGS
     "ggml-image-embedding" -> QvacCapability.IMAGE_EMBEDDINGS
     "ggml-stereo-depth" -> QvacCapability.STEREO_DEPTH
-    "ggml-object-pose" -> QvacCapability.OBJECT_POSE
+    "ggml-object-pose" -> if ((config?.get("mode") as? JsonPrimitive)?.content == "grounding") {
+        QvacCapability.GROUNDING_3D
+    } else {
+        QvacCapability.OBJECT_POSE
+    }
     "ggml-instance-segmentation" -> QvacCapability.INSTANCE_SEGMENTATION
     "llamacpp-decision" -> QvacCapability.DECISION
     "llamacpp-rerank" -> QvacCapability.RERANK

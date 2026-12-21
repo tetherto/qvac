@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { send, stream, close } from '@/dispatch'
 import { clearSessions, openSession } from '@/runtime/session-registry'
 import { getReadiness, watchReadiness } from '@/api/readiness'
+import { getLoadedModelInfo } from '@/api/get-loaded-model-info'
 import { mintSessionToken } from '@/api/mint-session-token'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
@@ -516,6 +517,8 @@ test('readiness separates CleanPose and WorldGround3D on the same plugin', async
     'registered'
   )
   const ground = (await loadMode('grounding')).modelId!
+  t.alike((await getLoadedModelInfo({ modelId: pose })).handlers, ['estimateObjectPose'])
+  t.alike((await getLoadedModelInfo({ modelId: ground })).handlers, ['ground3D'])
   t.alike(await ids('object-pose-estimation'), [pose])
   t.alike(await ids('grounding-3d'), [ground])
   openSession('ground-only', undefined, ['grounding-3d/ground3D'])

@@ -182,6 +182,12 @@ export function resolveModelConfigWithContext<T>(
     }
   }
 
+  // A pose override drops inherited grounding paths. Validate the caller's own paths below.
+  if (modelType === ModelType.ggmlObjectPose && userInput['mode'] === 'pose') {
+    delete mergedDefaults['textModelPath']
+    delete mergedDefaults['mmprojPath']
+  }
+
   const merged = {
     ...mergedDefaults,
     ...userInput

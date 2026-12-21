@@ -146,14 +146,22 @@ class QvacRuntimeProfileTest {
         QvacClient(poseOnly).call(load)
         assertTrue(poseOnly.dispatched)
         poseOnly.dispatched = false
-        val query = buildJsonObject { put("type", "ground3D") }
-        val error = assertFailsWith<UnsupportedCapabilityException> {
-            QvacClient(poseOnly).call(query)
+        val groundingLoad = buildJsonObject {
+            put("type", "loadModel")
+            put("modelType", "ggml-object-pose")
+            put("modelConfig", buildJsonObject { put("mode", "grounding") })
         }
-        assertEquals(QvacCapability.GROUNDING_3D, error.capability)
-        assertFalse(poseOnly.dispatched)
-        QvacClient(desktop).call(query)
-        assertTrue(desktop.dispatched)
+        val query = buildJsonObject { put("type", "ground3D") }
+        for (payload in listOf(groundingLoad, query)) {
+            val error = assertFailsWith<UnsupportedCapabilityException> {
+                QvacClient(poseOnly).call(payload)
+            }
+            assertEquals(QvacCapability.GROUNDING_3D, error.capability)
+            assertFalse(poseOnly.dispatched)
+            desktop.dispatched = false
+            QvacClient(desktop).call(payload)
+            assertTrue(desktop.dispatched)
+        }
     }
 
     @Test

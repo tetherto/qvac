@@ -1,4 +1,6 @@
 import type { PluginHandlerDefinition, QvacPlugin } from '@/schemas/plugin'
+import { ModelType } from '@/schemas/model-types'
+import type { ObjectPoseConfig } from '@/schemas/object-pose'
 import {
   CAPABILITY_CONTRACTS,
   findQvacCapabilityContract,
@@ -8,6 +10,17 @@ import {
 } from '@/schemas/capabilities'
 
 export type OperationCallShape = 'reply' | 'stream' | 'duplex'
+
+/** Only the object pose plugin selects one of its contracts at load time. */
+export function selectedModelCapability(
+  modelType: string,
+  config: unknown
+): CapabilityContract | undefined {
+  if (modelType !== ModelType.ggmlObjectPose) return undefined
+  return (config as ObjectPoseConfig | undefined)?.mode === 'grounding'
+    ? CAPABILITY_CONTRACTS.grounding3D
+    : CAPABILITY_CONTRACTS.objectPoseEstimation
+}
 
 /**
  * How the runtime calls each operation of a QVAC contract. A typed request

@@ -8,6 +8,7 @@ import { ModelType } from '@/schemas/model-types'
 import { readDecisionInfo } from '@/plugins/builtin/llamacpp-decision/info'
 import type { DecisionInfo } from '@/schemas/decision'
 import { getPlugin } from '@/plugins/registry'
+import { selectedModelCapability } from '@/plugins/capabilities'
 import { detectToolDialect } from '@/utils/tool-integration'
 import { ModelNotFoundError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
@@ -44,7 +45,10 @@ export function handleGetLoadedModelInfo(
     )
   }
 
-  const handlers = plugin ? Object.keys(plugin.handlers) : []
+  const selected = selectedModelCapability(entry.local.modelType, entry.local.loadedConfig)
+  const handlers = Object.keys(plugin?.handlers ?? {}).filter(
+    (name) => !selected || selected.operations.includes(name)
+  )
 
   const fitProbe = entry.local.fitProbe
   const decision =

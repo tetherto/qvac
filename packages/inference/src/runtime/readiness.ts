@@ -4,12 +4,9 @@ import type {
   Readiness,
   ReadinessReason
 } from '@/schemas/readiness'
-import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
-import { ModelType } from '@/schemas/model-types'
-import type { ObjectPoseConfig } from '@/schemas/object-pose'
 import { DeadlineExceededError, InferenceCancelledError } from '@/errors/index'
 import { getPlugin, getProvidedCapabilities } from '@/plugins/registry'
-import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
+import { resolveCapabilityDeclaration, selectedModelCapability } from '@/plugins/capabilities'
 import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
 import { getLifecycleState } from '@/runtime/runtime-lifecycle'
 import { notifyReadinessChanged, notifyReadinessClosed } from '@/runtime/readiness-events'
@@ -35,14 +32,6 @@ const unloading = new Map<
   string,
   { modelType: string; capabilityId?: string | undefined; changedAt: number }
 >()
-
-// Keep just the selected capability when the model is outside the registry.
-function selectedCapability(modelType: string, config: unknown): string | undefined {
-  if (modelType !== ModelType.ggmlObjectPose) return undefined
-  return (config as ObjectPoseConfig | undefined)?.mode === 'grounding'
-    ? CAPABILITY_CONTRACTS.grounding3D.id
-    : CAPABILITY_CONTRACTS.objectPoseEstimation.id
-}
 
 /** Starts a new runtime identity. Called when the engine initializes. */
 export function startReadiness(): void {
@@ -93,7 +82,7 @@ export function markModelLoading(modelId: string, modelType: string, config?: un
   }
   loading.set(modelId, {
     modelType,
-    capabilityId: selectedCapability(modelType, config),
+    capabilityId: selectedModelCapability(modelType, config)?.id,
     state: 'loading',
     count: 1,
     changedAt: Date.now()
@@ -142,7 +131,7 @@ export function markModelReady(modelId: string): void {
 export function markModelUnloading(modelId: string, modelType: string, config: unknown): void {
   unloading.set(modelId, {
     modelType,
-    capabilityId: selectedCapability(modelType, config),
+    capabilityId: selectedModelCapability(modelType, config)?.id,
     changedAt: Date.now()
   })
   notifyReadinessChanged()
@@ -172,7 +161,7 @@ export function contractsForModel(modelId: string, modelType: string): string[] 
   const plugin = getPlugin(modelType)
   const entry = getModelEntry(modelId)
   const capabilityId = entry
-    ? selectedCapability(modelType, entry.local.loadedConfig)
+    ? selectedModelCapability(modelType, entry.local.loadedConfig)?.id
     : (unloading.get(modelId) ?? loading.get(modelId) ?? ended.get(modelId))?.capabilityId
   const keys: string[] = []
   for (const declaration of plugin?.provides ?? []) {
