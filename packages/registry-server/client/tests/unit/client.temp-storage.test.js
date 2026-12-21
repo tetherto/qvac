@@ -164,3 +164,12 @@ test('a closed client rejects downloads with a registry error', async (t) => {
   )
   t.is(error?.code, ERR_CODES.FAILED_TO_CONNECT)
 })
+
+test('a signal that is not an AbortSignal is rejected', async (t) => {
+  const client = makeClient({ storage: path.join(await tmp(t), 'storage') })
+  t.teardown(() => client.close())
+  const binding = { coreKey: Buffer.alloc(32), blockOffset: 0, blockLength: 1, byteLength: 1 }
+  const signal = { aborted: false }
+  await t.exception(client.downloadBlob(binding, { signal }), /Invalid signal/)
+  await t.exception(client.downloadModel('models/a.gguf', 's3', { signal }), /Invalid signal/)
+})

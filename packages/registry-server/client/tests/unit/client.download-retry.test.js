@@ -6,6 +6,10 @@ const fs = require('#fs')
 const path = require('#path')
 const { withRetry } = require('../../utils/retry')
 
+function fakeSignal(aborted = false) {
+  return { aborted, addEventListener() {}, removeEventListener() {} }
+}
+
 // Forwards the client's own log lines into TAP output when a test passes `t`,
 // so the run shows which production branches actually executed.
 function makeLogger(t) {
@@ -324,7 +328,7 @@ test('downloadModel aborts the reconnect wait when the signal is cancelled', asy
     }
   })
 
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   let attempt = 0
   client._streamBlobToFile = async (blobs, core, pointer, filePath) => {
     attempt++
@@ -373,7 +377,7 @@ test('downloadModel clears cached blocks when the download is cancelled', async 
 
   const started = now()
   await t.exception(
-    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: { aborted: true } }),
+    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: fakeSignal(true) }),
     /Download cancelled/,
     'the cancelled download rejects'
   )
@@ -418,7 +422,7 @@ test('downloadModel waits for in-flight blocks before clearing after cancel', as
   }
 
   await t.exception(
-    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: { aborted: true } }),
+    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: fakeSignal(true) }),
     /Download cancelled/,
     'the cancelled download rejects'
   )
@@ -459,7 +463,7 @@ test('downloadModel logs remaining peer counters when drain times out', async (t
   }
 
   await t.exception(
-    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: { aborted: true } }),
+    () => client.downloadModel('models/tiny.gguf', 's3', { outputFile, signal: fakeSignal(true) }),
     /Download cancelled/,
     'the cancelled download rejects'
   )
@@ -590,7 +594,7 @@ test('downloadBlob clears cached blocks when the download is cancelled', async (
   }
 
   await t.exception(
-    () => client.downloadBlob(blobBinding, { outputFile, signal: { aborted: true } }),
+    () => client.downloadBlob(blobBinding, { outputFile, signal: fakeSignal(true) }),
     /Download cancelled/,
     'the cancelled direct blob download rejects'
   )
@@ -639,7 +643,7 @@ test('downloadModel keeps cached blocks on cancel when clearBlocksOnCancel is fa
 
   const client = makeClient(t)
   const released = recordReleases(client)
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   client._streamBlobToFile = cancellingStream(client, signal)
 
   await t.exception(
@@ -663,7 +667,7 @@ test('downloadModel clears cached blocks on cancel by default', async (t) => {
 
   const client = makeClient(t)
   const released = recordReleases(client)
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   client._streamBlobToFile = cancellingStream(client, signal)
 
   await t.exception(
@@ -685,7 +689,7 @@ test('downloadModel reads a clearBlocksOnCancel callback at cancel time', async 
 
   const client = makeClient(t)
   const released = recordReleases(client)
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   let clearRequested = true
   // lunte-disable-next-line require-await
   client._streamBlobToFile = async () => {
@@ -717,7 +721,7 @@ for (const [label, thrown] of [
     const dir = await tmp(t)
     const client = makeClient(t)
     const released = recordReleases(client)
-    const signal = { aborted: false }
+    const signal = fakeSignal()
     client._streamBlobToFile = cancellingStream(client, signal)
 
     await t.exception(
@@ -743,7 +747,7 @@ for (const [label, thrown] of [
     // lunte-disable-next-line require-await
     client.ready = async () => {}
     const released = recordReleases(client)
-    const signal = { aborted: false }
+    const signal = fakeSignal()
     client._streamBlobToFile = cancellingStream(client, signal)
     const blobBinding = {
       coreKey: Buffer.alloc(32),
@@ -777,7 +781,7 @@ test('downloadBlob keeps cached blocks on cancel when clearBlocksOnCancel is fal
   // lunte-disable-next-line require-await
   client.ready = async () => {}
   const released = recordReleases(client)
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   client._streamBlobToFile = cancellingStream(client, signal)
 
   const blobBinding = {
@@ -804,7 +808,7 @@ test('downloadBlob clears cached blocks on cancel by default', async (t) => {
   // lunte-disable-next-line require-await
   client.ready = async () => {}
   const released = recordReleases(client)
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   client._streamBlobToFile = cancellingStream(client, signal)
 
   const blobBinding = {
@@ -893,7 +897,7 @@ test('downloadBlob waits for a clearing cancel of the same blob before counting 
   client._streamBlobToFile = async () => {
     throw new Error('Download cancelled')
   }
-  const first = client.downloadBlob(blobBinding, { outputFile, signal: { aborted: true } })
+  const first = client.downloadBlob(blobBinding, { outputFile, signal: fakeSignal(true) })
   first.catch(() => {})
   while (!finishClear) await new Promise((resolve) => setImmediate(resolve))
 
@@ -1666,7 +1670,7 @@ test('an already-cancelled stream download rejects instead of returning a stream
     clears.push({ start, end })
   }
   await t.exception(
-    client.downloadModel('models/tiny.gguf', 's3', { signal: { aborted: true } }),
+    client.downloadModel('models/tiny.gguf', 's3', { signal: fakeSignal(true) }),
     /Download cancelled/
   )
   t.is(clears.length, 1, 'its blocks are released as for any cancel')

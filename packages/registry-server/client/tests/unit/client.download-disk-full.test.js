@@ -9,6 +9,10 @@ const Hyperblobs = require('hyperblobs')
 const QVACRegistryClient = require('../../lib/client')
 const { ERR_CODES } = require('../../utils/error')
 
+function fakeSignal(aborted = false) {
+  return { aborted, addEventListener() {}, removeEventListener() {} }
+}
+
 const PAYLOAD_BYTES = 4 * 1024 * 1024
 const STORED_BLOCKS = 4
 // Long enough that an attempt failing on its own timeout is told apart from one
@@ -293,7 +297,7 @@ test('a full disk during the reconnect flush ends the download', async (t) => {
 })
 
 test('a cancel during the reconnect stays a cancel when the disk also fills', async (t) => {
-  const signal = { aborted: false }
+  const signal = fakeSignal()
   const state = reconnectingDownload(path.join(await tmp(t), 'model.bin'), { signal })
 
   await new Promise((resolve) => setTimeout(resolve, 100))
@@ -422,7 +426,7 @@ test('an already-cancelled download leaves an existing output file alone', async
   const outputFile = path.join(root, 'model.bin')
   await fs.promises.writeFile(outputFile, Buffer.alloc(1024, 7))
 
-  const error = await client.downloadBlob(binding, { outputFile, signal: { aborted: true } }).then(
+  const error = await client.downloadBlob(binding, { outputFile, signal: fakeSignal(true) }).then(
     () => null,
     (err) => err
   )

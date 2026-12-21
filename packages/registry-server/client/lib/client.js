@@ -71,10 +71,19 @@ function readTimeout(options) {
 
 function noop() {}
 
-// Signal-like objects with only addEventListener are accepted as before.
 function removeAbortListener(signal, listener) {
-  if (typeof signal.removeEventListener === 'function') {
-    signal.removeEventListener('abort', listener)
+  signal.removeEventListener('abort', listener)
+}
+
+function validateSignal(options) {
+  const signal = options && options.signal
+  if (signal === undefined || signal === null) return
+  if (
+    typeof signal !== 'object' ||
+    typeof signal.addEventListener !== 'function' ||
+    typeof signal.removeEventListener !== 'function'
+  ) {
+    throw new Error('Invalid signal: expected an AbortSignal')
   }
 }
 
@@ -448,7 +457,7 @@ class QVACRegistryClient extends ReadyResource {
           timer = setTimeout(resolve, Math.min(maxWaitMs, TIMER_MAX_DELAY_MS))
         }),
         new Promise((resolve, reject) => {
-          if (!signal || typeof signal.addEventListener !== 'function') return
+          if (!signal) return
           onAbort = function onAbort() {
             reject(new Error('Download cancelled'))
           }
@@ -527,6 +536,7 @@ class QVACRegistryClient extends ReadyResource {
     if (options && typeof options !== 'object') {
       throw new Error(`Invalid options: ${typeof options}`)
     }
+    validateSignal(options)
 
     let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
@@ -665,6 +675,7 @@ class QVACRegistryClient extends ReadyResource {
     if (options && typeof options !== 'object') {
       throw new Error(`Invalid options: ${typeof options}`)
     }
+    validateSignal(options)
 
     let core, blobs, blockStart, blockEnd, rangeDownload, storage
 
@@ -779,7 +790,7 @@ class QVACRegistryClient extends ReadyResource {
     try {
       await new Promise((resolve, reject) => {
         if (storage) storage.onFull = reject
-        if (signal && typeof signal.addEventListener === 'function') {
+        if (signal) {
           onAbort = function onAbort() {
             reject(new Error('Download cancelled'))
           }
@@ -838,7 +849,7 @@ class QVACRegistryClient extends ReadyResource {
       listeners.clear()
       for (const listener of pending) listener()
     }
-    if (signal && typeof signal.addEventListener === 'function') {
+    if (signal) {
       signal.addEventListener('abort', abort, { once: true })
     }
     return new Promise((resolve, reject) => {
