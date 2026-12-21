@@ -11,6 +11,7 @@
 #include <inference-addon-cpp/Errors.hpp>
 #include <nlohmann/json.hpp>
 
+#include "BackendSelection.hpp"
 #include "addon/DecisionErrors.hpp"
 #include "logging.hpp"
 #include "utils.hpp"
@@ -18,8 +19,34 @@
 using namespace qvac_lib_inference_addon_decision::errors;
 using qvac_lib_inference_addon_decision::DecisionContext;
 using qvac_lib_inference_addon_decision::MediaLimits;
+namespace backend_selection =
+    qvac_lib_inference_addon_decision::backend_selection;
 
 namespace {
+
+// CPU means no GPU device at all, as llm-llamacpp's and embed-llamacpp's
+// `--device none`. With layers alone kept off the GPU, llama.cpp still gives
+// the model every registered GPU device and the scheduler offloads large
+// batches (an encoder's input, image embeddings) to them, which runs the GPU
+// backend on a CPU load. The list holds only its terminator. llama.cpp reads
+// split_mode and main_gpu only for a non-empty list; they are set as llm and
+// embed set them for a CPU load.
+void keepOnCpu(common_params& params) {
+  params.devices = {nullptr};
+  params.n_gpu_layers = 0;
+  params.split_mode = LLAMA_SPLIT_MODE_NONE;
+  params.main_gpu = -1;
+  // CPU for the projector too: upstream defaults mmproj_use_gpu to true,
+  // which would run media encoding on the GPU.
+  params.mmproj_use_gpu = false;
+  params.mmproj_device = nullptr;
+}
+
+#ifdef __ANDROID__
+constexpr bool K_ANDROID = true;
+#else
+constexpr bool K_ANDROID = false;
+#endif
 
 const std::unordered_set<std::string>& allowedConfigKeys() {
   static const std::unordered_set<std::string> keys = {
@@ -168,18 +195,7 @@ common_params DecisionEngineModel::loadParams(
         "device must be 'gpu' or 'cpu', got '%s'", device.c_str()));
   }
   if (device == "cpu") {
-    // CPU means no GPU device at all, as llm-llamacpp's and embed-llamacpp's
-    // `--device none`. With layers alone kept off the GPU, llama.cpp still
-    // gives the model every registered GPU device and the scheduler offloads
-    // large batches (an encoder's input, image embeddings) to them, which
-    // runs the GPU backend on a CPU load. The list holds only its terminator.
-    params.devices = {nullptr};
-    params.n_gpu_layers = 0;
-    params.split_mode = LLAMA_SPLIT_MODE_NONE;
-    params.main_gpu = -1;
-    // CPU for the projector too: upstream defaults mmproj_use_gpu to true,
-    // which would run media encoding on the GPU.
-    params.mmproj_use_gpu = false;
+    keepOnCpu(params);
   } else if (
       const std::string v = firstOf(config, {"gpu_layers", "gpu-layers"});
       !v.empty()) {
@@ -261,12 +277,51 @@ MediaLimits DecisionEngineModel::mediaLimits(
   return limits;
 }
 
+void DecisionEngineModel::useBackend(
+    common_params& params, const backend_selection::ChosenBackend& chosen,
+    bool android) {
+  using backend_selection::BackendType;
+  if (chosen.type != BackendType::GPU || chosen.device == nullptr) {
+    keepOnCpu(params);
+    return;
+  }
+  // One device, as llm and embed pin `--device <name>`: with no list,
+  // llama.cpp would take every registered GPU, on Android the same GPU twice
+  // (OpenCL and Vulkan).
+  params.devices = {chosen.device, nullptr};
+  params.split_mode = LLAMA_SPLIT_MODE_NONE;
+  params.main_gpu = 0;
+  if (chosen.isOpenCl) {
+    // Flash attention is not reliably supported on OpenCL.
+    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    qvac_lib_inference_addon_decision::logging::llamaLogCallback(
+        GGML_LOG_LEVEL_INFO,
+        "[DecisionEngine] OpenCL backend selected: flash attention off\n",
+        nullptr);
+  }
+  // The projector goes on the model's device, not on llama.cpp's first GPU,
+  // which may be another backend.
+  params.mmproj_use_gpu = backend_selection::projectorOnGpu(chosen, android);
+  params.mmproj_device = params.mmproj_use_gpu ? chosen.device : nullptr;
+  if (!params.mmproj.path.empty()) {
+    qvac_lib_inference_addon_decision::logging::llamaLogCallback(
+        GGML_LOG_LEVEL_INFO,
+        string_format(
+            "[DecisionEngine] multimodal projector backend: %s\n",
+            params.mmproj_use_gpu ? chosen.name.c_str()
+                                  : "CPU (Android GPU other than Adreno 800+)")
+            .c_str(),
+        nullptr);
+  }
+}
+
 DecisionEngineModel::DecisionEngineModel(
     const std::string& modelGgufPath,
     const std::unordered_map<std::string, std::string>& config,
     const std::string& backendsDir)
     : backendsDir_(backendsDir),
       openclCacheDir_(firstOf(config, {"openclCacheDir"})),
+      gpuRequested_(firstOf(config, {"device"}) == "gpu"),
       mediaLimits_(mediaLimits(config)) {
   // Validate the options now, so a bad key fails at creation; the model
   // itself loads on activate().
@@ -291,7 +346,17 @@ void DecisionEngineModel::load(const common_params& params) {
   // llama logs to the addon logger and, on Android, points the OpenCL kernel
   // cache at openclCacheDir. It must run before the context is created.
   backends_.emplace(backendsDir_, openclCacheDir_);
-  context_ = std::make_unique<DecisionContext>(params, mediaLimits_);
+  common_params selected = params;
+  // The devices are known only once the backends are loaded.
+  if (gpuRequested_) {
+    useBackend(
+        selected,
+        backend_selection::chooseGpuBackend(
+            backend_selection::registryInterface(
+                qvac_lib_inference_addon_decision::logging::llamaLogCallback)),
+        K_ANDROID);
+  }
+  context_ = std::make_unique<DecisionContext>(selected, mediaLimits_);
   info_ = context_->info();
 }
 
