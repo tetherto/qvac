@@ -85,6 +85,10 @@ A fresh download that fails the check is discarded. A file already in the cache 
 }
 ```
 
+### Installing on Node.js needs 22.21 or 24.9 and later
+
+`@qvac/registry-client` moves from 0.8 to 0.9, which declares `engines.node` as `^22.21.0 || >=24.9.0`. On Node.js before 22.21, and on 23 through 24.8, npm warns with `EBADENGINE` when installing `@qvac/sdk`, and an install with `engine-strict` fails. Bare is not affected.
+
 ### Removed model constants
 
 The DeepSeek V4.1 constants move to the Flash 1214 release, and two Qwen4 35B-A3B constants whose registry entries are deprecated are removed.
@@ -377,6 +381,9 @@ for try await state in session.watchReadiness() { print(state.runtime.state) }
 - Decision models load on CPU by default on Pixel devices, where they crashed on the GPU.
 - `checkWorkerAddons` reads bare-stow's own addons from its install instead of failing every bundle with `WorkerPackagesNotFoundError`.
 - A Swift stream session closes when its loop ends early, and a loop whose task is cancelled throws `CancellationError`.
+
+- The registry client (0.9) connects to at most 8 peers and runs 3 DHT queries at once, down from 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no data at that limit lifts it until the download ends.
+- A full disk during a model download fails at once with `STORAGE_FULL` (19005) and removes the partial file, instead of being retried for about 90 seconds as `REQUEST_TIMEOUT`.
 
 ## Model Changes
 
