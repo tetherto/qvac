@@ -4,6 +4,9 @@ import type {
   Readiness,
   ReadinessReason
 } from '@/schemas/readiness'
+import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { ModelType } from '@/schemas/model-types'
+import type { ObjectPoseConfig } from '@/schemas/object-pose'
 import { DeadlineExceededError, InferenceCancelledError } from '@/errors/index'
 import { getPlugin, getProvidedCapabilities } from '@/plugins/registry'
 import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
@@ -17,6 +20,7 @@ const MAX_ENDED_MODELS = 32
 
 interface ModelRecord {
   modelType?: string | undefined
+  capabilityId?: string | undefined
   state: 'loading' | 'failed' | 'unloaded'
   reason?: ReadinessReason | undefined
   errorCode?: number | undefined
@@ -27,7 +31,18 @@ const loading = new Map<string, ModelRecord & { count: number }>()
 const ended = new Map<string, ModelRecord>()
 const readySince = new Map<string, number>()
 /** Unregistered models whose native unload has not finished. */
-const unloading = new Map<string, { modelType: string; changedAt: number }>()
+const unloading = new Map<
+  string,
+  { modelType: string; capabilityId?: string | undefined; changedAt: number }
+>()
+
+// Keep just the selected capability when the model is outside the registry.
+function selectedCapability(modelType: string, config: unknown): string | undefined {
+  if (modelType !== ModelType.ggmlObjectPose) return undefined
+  return (config as ObjectPoseConfig | undefined)?.mode === 'grounding'
+    ? CAPABILITY_CONTRACTS.grounding3D.id
+    : CAPABILITY_CONTRACTS.objectPoseEstimation.id
+}
 
 /** Starts a new runtime identity. Called when the engine initializes. */
 export function startReadiness(): void {
@@ -70,13 +85,19 @@ function recordEnded(modelId: string, record: ModelRecord): void {
  * resolves its files, and this load then creates the model again or fails.
  * While the model is registered the snapshot reports it `ready`.
  */
-export function markModelLoading(modelId: string, modelType: string): void {
+export function markModelLoading(modelId: string, modelType: string, config?: unknown): void {
   const current = loading.get(modelId)
   if (current) {
     current.count++
     return
   }
-  loading.set(modelId, { modelType, state: 'loading', count: 1, changedAt: Date.now() })
+  loading.set(modelId, {
+    modelType,
+    capabilityId: selectedCapability(modelType, config),
+    state: 'loading',
+    count: 1,
+    changedAt: Date.now()
+  })
   notifyReadinessChanged()
 }
 
@@ -93,6 +114,7 @@ export function markModelLoadSettled(modelId: string, error?: unknown): void {
   if (error !== undefined && !getModelEntry(modelId)) {
     recordEnded(modelId, {
       modelType: current.modelType,
+      capabilityId: current.capabilityId,
       state: 'failed',
       reason:
         error instanceof InferenceCancelledError || error instanceof DeadlineExceededError
@@ -117,16 +139,27 @@ export function markModelReady(modelId: string): void {
  * reported `unloading` until `markModelUnloaded`, so an app that loads a
  * replacement on the `unloaded` state does not hold both models in memory.
  */
-export function markModelUnloading(modelId: string, modelType: string): void {
-  unloading.set(modelId, { modelType, changedAt: Date.now() })
+export function markModelUnloading(modelId: string, modelType: string, config: unknown): void {
+  unloading.set(modelId, {
+    modelType,
+    capabilityId: selectedCapability(modelType, config),
+    changedAt: Date.now()
+  })
   notifyReadinessChanged()
 }
 
 /** Called by the `unloadModel` op when a model leaves memory, or its native unload threw. */
 export function markModelUnloaded(modelId: string, modelType: string): void {
+  const capabilityId = unloading.get(modelId)?.capabilityId
   unloading.delete(modelId)
   readySince.delete(modelId)
-  recordEnded(modelId, { modelType, state: 'unloaded', reason: 'unloaded', changedAt: Date.now() })
+  recordEnded(modelId, {
+    modelType,
+    capabilityId,
+    state: 'unloaded',
+    reason: 'unloaded',
+    changedAt: Date.now()
+  })
   notifyReadinessChanged()
 }
 
@@ -134,13 +167,18 @@ function contractKey(id: string, version: number): string {
   return `${id}@${version}`
 }
 
-/** Contract keys each loaded model's plugin provides. */
-function contractsOfModelType(modelType: string): string[] {
+/** Restrict plugin declarations to the capability selected by this load. */
+export function contractsForModel(modelId: string, modelType: string): string[] {
   const plugin = getPlugin(modelType)
+  const entry = getModelEntry(modelId)
+  const capabilityId = entry
+    ? selectedCapability(modelType, entry.local.loadedConfig)
+    : (unloading.get(modelId) ?? loading.get(modelId) ?? ended.get(modelId))?.capabilityId
   const keys: string[] = []
   for (const declaration of plugin?.provides ?? []) {
     const contract = resolveCapabilityDeclaration(declaration)
     if (typeof contract === 'string') continue
+    if (capabilityId !== undefined && contract.id !== capabilityId) continue
     keys.push(contractKey(contract.id, contract.version))
   }
   return keys
@@ -155,7 +193,7 @@ export function getReadinessSnapshot(): Readiness {
 
   const addReady = (modelId: string, modelType: string, changedAt: number) => {
     models.push({ modelId, runtimeId: currentRuntimeId, modelType, state: 'ready', changedAt })
-    for (const key of contractsOfModelType(modelType)) {
+    for (const key of contractsForModel(modelId, modelType)) {
       const ids = readyByContract.get(key) ?? []
       ids.push(modelId)
       readyByContract.set(key, ids)
@@ -174,7 +212,7 @@ export function getReadinessSnapshot(): Readiness {
   for (const [modelId, { modelType, changedAt }] of unloading) {
     if (getModelEntry(modelId)) continue
     models.push({ modelId, runtimeId: currentRuntimeId, modelType, state: 'unloading', changedAt })
-    for (const key of contractsOfModelType(modelType)) unloadingContracts.add(key)
+    for (const key of contractsForModel(modelId, modelType)) unloadingContracts.add(key)
   }
 
   for (const [modelId, record] of [...loading, ...ended]) {
@@ -191,7 +229,7 @@ export function getReadinessSnapshot(): Readiness {
     if (record.errorCode !== undefined) model.errorCode = record.errorCode
     models.push(model)
     if (record.state !== 'loading' && record.modelType !== undefined) {
-      for (const key of contractsOfModelType(record.modelType)) {
+      for (const key of contractsForModel(modelId, record.modelType)) {
         const previous = endedByContract.get(key)
         if (!previous || previous.changedAt <= record.changedAt) endedByContract.set(key, record)
       }

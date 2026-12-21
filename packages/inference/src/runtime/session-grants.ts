@@ -11,6 +11,7 @@ import { CapabilityNotGrantedError, SessionGrantInvalidError } from '@/errors/in
 import { getAllPlugins, getPlugin } from '@/plugins/registry'
 import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
 import { getModelEntry } from '@/runtime/model-registry'
+import { contractsForModel } from '@/runtime/readiness'
 import { getSessionGrant } from '@/runtime/session-registry'
 
 type RequestType = Request['type']
@@ -189,8 +190,8 @@ function pluginInvokePermission(modelId: string, handler: string): string | null
 
 /**
  * The readiness a session may see. A session with a grant sees the contracts
- * its grant holds any operation permission of, and the models whose plugin
- * provides one of them. Models are shared by ID, so which session loaded a
+ * its grant holds any operation permission of, and the models that
+ * provide one of them. Models are shared by ID, so which session loaded a
  * model does not matter. The runtime state is always shown in full; the owner
  * and sessions without a grant see everything.
  */
@@ -202,7 +203,6 @@ export function readinessForSession(
   if (!grant) return readiness
 
   const covered = new Set<string>()
-  const coveredModelTypes = new Set<string>()
   for (const plugin of getAllPlugins()) {
     for (const declaration of plugin.provides ?? []) {
       const contract = resolveCapabilityDeclaration(declaration)
@@ -213,13 +213,13 @@ export function readinessForSession(
       )
       if (!granted) continue
       covered.add(`${contract.id}@${contract.version}`)
-      coveredModelTypes.add(plugin.modelType)
     }
   }
-  const modelCovered = (modelType: string | undefined) =>
-    modelType !== undefined && coveredModelTypes.has(getPlugin(modelType)?.modelType ?? modelType)
-
-  const models = readiness.models.filter((model) => modelCovered(model.modelType))
+  const models = readiness.models.filter(
+    ({ modelId, modelType }) =>
+      modelType !== undefined &&
+      contractsForModel(modelId, modelType).some((key) => covered.has(key))
+  )
   const visibleIds = new Set(models.map((model) => model.modelId))
   return {
     runtime: readiness.runtime,

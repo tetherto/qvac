@@ -10,6 +10,7 @@ import { clearSessions, openSession } from '@/runtime/session-registry'
 import { getReadiness, watchReadiness } from '@/api/readiness'
 import { mintSessionToken } from '@/api/mint-session-token'
 import { clearPlugins, registerPlugin } from '@/plugins'
+import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 import { registerSessionEndpoint } from '@/runtime/session-endpoint'
 import { socketSessionEndpoint } from '@/endpoint/listener'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
@@ -471,6 +472,73 @@ async function readinessOf(sessionId: string): Promise<Readiness> {
   const response = await send({ type: 'getReadiness', sessionId } as never)
   return (response as { readiness: Readiness }).readiness
 }
+
+test('readiness separates CleanPose and WorldGround3D on the same plugin', async (t) => {
+  await close()
+  clearPlugins()
+  t.teardown(async () => {
+    await close()
+    clearPlugins()
+    clearSessions()
+  })
+  let fail = true
+  registerPlugin({
+    ...objectPosePlugin,
+    createModel() {
+      if (fail) throw new Error(FAILURE)
+      return { model: { load: async () => {}, unload: async () => {} } }
+    }
+  })
+  const loadMode = async (mode: 'pose' | 'grounding') => {
+    const response = await send({
+      type: 'loadModel',
+      modelSrc: modelFile(mode + '.gguf'),
+      modelType: objectPosePlugin.modelType,
+      modelConfig: { mode },
+      modelFitPolicy: 'off'
+    } as never)
+    if (response.type !== 'loadModel') throw new Error(`unexpected ${response.type}`)
+    return response
+  }
+  t.absent((await loadMode('grounding')).success)
+  fail = false
+  const failed = await getReadiness()
+  t.is(failed.capabilities.find((c) => c.id === 'grounding-3d')?.reason, 'load-failed')
+  t.absent(failed.capabilities.find((c) => c.id === 'object-pose-estimation')?.reason)
+
+  const pose = (await loadMode('pose')).modelId!
+  const ids = async (id: string) =>
+    (await getReadiness()).capabilities.find((capability) => capability.id === id)?.modelIds
+  t.alike(await ids('object-pose-estimation'), [pose])
+  t.alike(await ids('grounding-3d'), [])
+  t.is(
+    (await getReadiness()).capabilities.find((c) => c.id === 'grounding-3d')?.state,
+    'registered'
+  )
+  const ground = (await loadMode('grounding')).modelId!
+  t.alike(await ids('object-pose-estimation'), [pose])
+  t.alike(await ids('grounding-3d'), [ground])
+  openSession('ground-only', undefined, ['grounding-3d/ground3D'])
+  const session = await readinessOf('ground-only')
+  t.alike(
+    session.models.filter((m) => m.state === 'ready').map((m) => m.modelId),
+    [ground]
+  )
+  t.alike(
+    session.capabilities.map((c) => c.modelIds),
+    [[ground]]
+  )
+  await send({ type: 'unloadModel', modelId: pose, clearStorage: false })
+  t.alike(await ids('object-pose-estimation'), [])
+  t.alike(await ids('grounding-3d'), [ground])
+  await send({ type: 'unloadModel', modelId: ground, clearStorage: false })
+  t.alike(
+    (await readinessOf('ground-only')).models
+      .filter((m) => m.state === 'unloaded')
+      .map((m) => m.modelId),
+    [ground]
+  )
+})
 
 test('readiness: an embed-only grant sees only embedding and its model', async (t) => {
   const { embedId } = await setupGranted(t)

@@ -70,7 +70,7 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
   if (!entry) {
     throw new ModelNotLoadedError(modelId)
   }
-  markModelUnloading(modelId, entry.local.modelType)
+  markModelUnloading(modelId, entry.local.modelType, entry.local.loadedConfig)
 
   // Cancel and drain the model's requests, then tear down under the admission
   // barrier so nothing goes active against a model being freed. The barrier is

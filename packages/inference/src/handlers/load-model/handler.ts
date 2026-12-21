@@ -97,7 +97,7 @@ export async function handleLoadModel(
     const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
     const configStr = canonicalConfigString(requestModelConfig)
     const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
-    markModelLoading(modelId, canonicalModelType)
+    markModelLoading(modelId, canonicalModelType, requestModelConfig)
     loadingModelId = modelId
 
     const plugin = getPlugin(canonicalModelType)

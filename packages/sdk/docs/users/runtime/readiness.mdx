@@ -10,7 +10,7 @@ schemaType: HowTo
 
 [`getRuntimeCapabilities()`](/sdk/runtime/capabilities) lists the contracts the runtime's plugins declare. A declared contract is not yet usable: its native addon, model files and device resources are prepared only when a model loads. [`getReadiness()`](/sdk/reference/api#getreadiness) reports which of them are ready now, and [`watchReadiness()`](/sdk/reference/api#watchreadiness) reports each change. Both are available on the root API and on session handles, while the runtime is suspended, and before any plugin registers.
 
-A session opened with a grant sees only the capabilities its grant holds an operation of, and only the models whose plugin provides one of them, whichever session loaded the model. The `runtime` state is always shown in full. The owner and sessions without a grant see everything.
+A session opened with a grant sees only the capabilities its grant holds an operation of, and only the models that provide one of them, whichever session loaded the model. The `runtime` state is always shown in full. The owner and sessions without a grant see everything.
 
 ```ts
 {
@@ -46,6 +46,8 @@ A session opened with a grant sees only the capabilities its grant holds an oper
 The runtime runs work only while `active`. While it is suspending, suspended or resuming, no capability is `ready`, and the app waits for `resume()`. On iOS and Android the runtime also suspends when the operating system suspends its worklet, and resumes with it: see [iOS and Android](#ios-and-android).
 
 A capability is `registered` when a plugin declares it and `ready` when the runtime is `active` and at least one loaded model provides it. A capability that is not ready and has no loaded model carries the `reason` of its most recent model that failed to load or was lost.
+
+On desktop, `ggml-object-pose` declares both `object-pose-estimation` and `grounding-3d`. Readiness lists each loaded model ID only under the capability its mode supports. For example, loading CleanPose alone leaves `grounding-3d` registered.
 
 A model is `loading` from the start of `loadModel`, while its files are resolved or downloaded and then loaded natively, so a failed download is reported as a `failed` model. Download progress reports through the `onProgress` callback of `loadModel`. The model is `ready` once loaded, `failed` when the load did not finish, `unloading` from the release of the last lease on it until its memory is freed, and `unloaded` once the model left memory. An `unloading` model takes no requests and does not make its capability `ready`; a capability left with no `ready` model is `registered` with no `reason` until the model is `unloaded`. The runtime keeps the 32 most recent `failed` and `unloaded` entries, so a caller that checks after the change still sees the reason.
 
