@@ -20,7 +20,8 @@
   },
   "exports": {
     ".": "./index.js",
-    "./types": "./index.d.ts"
+    "./types": "./index.d.ts",
+    "./utils/error": "./utils/error.js"
   },
   "imports": {
     "#os": {
