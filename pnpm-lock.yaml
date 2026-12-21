@@ -1241,7 +1241,7 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
       '@qvac/registry-client':
-        specifier: ^0.8.0
+        specifier: ^0.8.0 || ^0.9.0
         version: link:../registry-server/client
       bare-abort-controller:
         specifier: ^1.1.2
