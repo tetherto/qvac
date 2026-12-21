@@ -7,7 +7,12 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const [script, backend = 'CPU'] = process.argv.slice(2)
-const env = { ...process.env, QVAC_BRIDGEDEPTH_BACKEND: backend, QVAC_FOOTPRINT_BACKEND: backend }
+const env = {
+  ...process.env,
+  QVAC_BRIDGEDEPTH_BACKEND: backend,
+  QVAC_FOOTPRINT_BACKEND: backend,
+  QVAC_WORLDGROUND3D_BACKEND: backend
+}
 // CI stages these six checkpoints. Fabric's full suite also needs the optional WorldGround3D bundle.
 for (const [file, name] of [
   ['bridgedepth-vits-f32.gguf', 'QVAC_BRIDGEDEPTH_MODEL_PATH'],
