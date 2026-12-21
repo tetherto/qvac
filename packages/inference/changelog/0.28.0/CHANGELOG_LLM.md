@@ -61,6 +61,10 @@ A fresh download that fails the check is discarded. A file already in the cache 
 | `@qvac/turbovec-ggml`       | `^0.12.0` | `^0.14.0` |
 | `@qvac/vla-ggml`            | `^0.42.0` | `^0.45.0` |
 
+### Installing on Node.js needs 22.21 or 24.9 and later
+
+`@qvac/registry-client` moves from 0.8 to 0.9, which declares `engines.node` as `^22.21.0 || >=24.9.0`. On Node.js before 22.21, and on 23 through 24.8, npm warns with `EBADENGINE` when installing `@qvac/inference`, and an install with `engine-strict` fails. Bare is not affected.
+
 ### Removed model constants
 
 The DeepSeek V4.1 constants move to the Flash 1214 release, and two Qwen4 35B-A3B constants whose registry entries are deprecated are removed.
@@ -162,6 +166,9 @@ A connected session's readiness watch ends with the runtime `stopped`, reason `r
 - Plain-text transcripts put spaces between MOSS segments and Parakeet speaker turns.
 - The registry store and its Hyperswarm close 30 seconds after the last registry call and open again on the next one, so an idle app keeps no DHT node or peer connections.
 - Decision models load on CPU by default on Pixel devices, where they crashed on the GPU.
+
+- The registry client (0.9) connects to at most 8 peers and runs 3 DHT queries at once, down from 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no data at that limit lifts it until the download ends.
+- A full disk during a model download fails at once with `STORAGE_FULL` (19005) and removes the partial file, instead of being retried for about 90 seconds as `REQUEST_TIMEOUT`.
 
 ## Model Changes
 
