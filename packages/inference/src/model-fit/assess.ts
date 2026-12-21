@@ -47,6 +47,9 @@ export function noStubDetail(reason: FitStubUnavailableReason, message?: string)
   if (reason === 'files-only-engine') {
     return 'the engine measures downloaded files only, and this model is not downloaded'
   }
+  if (reason === 'coreml-bundles-not-cached') {
+    return message ?? 'the Core ML bundles of this model are not downloaded'
+  }
   return message === undefined
     ? `no registry description (${reason})`
     : `no registry description (${reason}): ${message}`

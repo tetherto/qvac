@@ -2,6 +2,7 @@ import type { Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
 import { fitRejectionHint } from '@/fit/format'
+import { sdkCommand } from '@/cli/command-name'
 
 export function registerFitCommand(program: Command): void {
   program
@@ -23,9 +24,9 @@ export function registerFitCommand(program: Command): void {
 Exit status: 0 fits, 2 does not fit, 3 unknown, 1 error. --catalog exits 0 once every model is judged.
 
 Examples:
-  qvac-sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
-  qvac-sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
-  qvac-sdk fit --catalog --set llamacpp-completion:ctxSize=0 --json`
+  ${sdkCommand('fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192')}
+  ${sdkCommand('fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0')}
+  ${sdkCommand('fit --catalog --set llamacpp-completion:ctxSize=0 --json')}`
     )
     .action(
       async (

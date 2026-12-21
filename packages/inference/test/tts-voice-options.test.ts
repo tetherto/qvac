@@ -13,9 +13,10 @@ import { getModelsCacheDir } from '@/utils/cache/paths'
 import { useTestCacheDir } from './fixtures/test-cache'
 
 // The per-request voice controls @qvac/tts-ggml takes on every entry point:
-// CosyVoice3's `instruct` and Audio8's reference recording + transcript. The
-// request schema only knows an opaque modelId, so the engine check runs in the
-// op, and the forwarded job must carry exactly the fields the request set.
+// CosyVoice3's and Qwen3-TTS's `instruct`, Audio8's and Qwen3-TTS's reference
+// recording + transcript, and Qwen3-TTS's preset `voice`. The request schema
+// only knows an opaque modelId, so the engine check runs in the op, and the
+// forwarded job must carry exactly the fields the request set.
 
 const response = {
   stats: { totalSamples: 2 },
@@ -203,6 +204,130 @@ test('Audio8: the per-request reference pair is resolved to a path and forwarded
   } finally {
     unregisterModel('audio8-voice')
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Audio8: a per-request recording without its transcript is rejected', async (t) => {
+  const calls: unknown[] = []
+  register('audio8-no-transcript', 'audio8', calls)
+  try {
+    await t.exception(
+      drain(
+        textToSpeech({
+          type: 'textToSpeech',
+          modelId: 'audio8-no-transcript',
+          inputType: 'text',
+          text: 'Hello.',
+          stream: false,
+          sentenceStream: false,
+          referenceAudioSrc: '/voices/someone-else.wav'
+        })
+      ),
+      /referenceText \(the transcript of the reference recording\) is required with referenceAudioSrc/
+    )
+    await t.exception(
+      drain(
+        duplex(
+          { modelId: 'audio8-no-transcript', referenceAudioSrc: '/voices/someone-else.wav' },
+          'Hello.'
+        )
+      ),
+      /referenceText/
+    )
+    t.is(calls.length, 0, 'nothing reached the engine')
+  } finally {
+    unregisterModel('audio8-no-transcript')
+  }
+})
+
+test('Qwen3-TTS: per-request voice, instruct and reference reach every entry point', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-voice-options-'))
+  const reference = path.join(dir, 'someone-else.wav')
+  fs.writeFileSync(reference, Buffer.from('RIFF'))
+  const calls: unknown[] = []
+  register('qwen3-tts-voice', 'qwen3-tts', calls)
+  try {
+    await drain(
+      textToSpeech({
+        type: 'textToSpeech',
+        modelId: 'qwen3-tts-voice',
+        inputType: 'text',
+        text: 'Hello there.',
+        stream: false,
+        sentenceStream: false,
+        voice: 'Vivian',
+        instruct: 'Speak warmly.'
+      })
+    )
+    t.alike(calls[0], {
+      input: 'Hello there.',
+      type: 'text',
+      voice: 'Vivian',
+      instruct: 'Speak warmly.'
+    })
+
+    // A recording alone clones from the speaker embedding.
+    await drain(
+      textToSpeech({
+        type: 'textToSpeech',
+        modelId: 'qwen3-tts-voice',
+        inputType: 'text',
+        text: 'Spoken in another voice.',
+        stream: true,
+        sentenceStream: true,
+        referenceAudioSrc: reference
+      })
+    )
+    t.alike(calls[1], { text: 'Spoken in another voice.', options: { referenceAudio: reference } })
+
+    await drain(
+      duplex(
+        {
+          modelId: 'qwen3-tts-voice',
+          referenceAudioSrc: reference,
+          referenceText: 'What that recording says.'
+        },
+        'Hi.'
+      )
+    )
+    t.alike(calls[2], {
+      text: 'Hi.',
+      options: { referenceAudio: reference, referenceText: 'What that recording says.' }
+    })
+  } finally {
+    unregisterModel('qwen3-tts-voice')
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Qwen3-TTS: refuses the per-request fields and pairs the engine does not take', async (t) => {
+  const calls: unknown[] = []
+  register('qwen3-tts-refused', 'qwen3-tts', calls)
+  const request = (fields: Record<string, unknown>) =>
+    textToSpeech({
+      type: 'textToSpeech',
+      modelId: 'qwen3-tts-refused',
+      inputType: 'text',
+      text: 'Hello.',
+      stream: false,
+      sentenceStream: false,
+      ...fields
+    } as never)
+  try {
+    await t.exception(drain(request({ instruct: { dialect: 'cantonese' } })), /string/)
+    await t.exception(
+      drain(request({ voice: 'Vivian', referenceAudioSrc: '/voices/x.wav' })),
+      /two speaker sources/
+    )
+    await t.exception(drain(request({ emotion: 'happy' })), /Qwen3-TTS/)
+    await t.exception(drain(request({ description: 'A calm voice.' })), /Qwen3-TTS/)
+    await t.exception(
+      drain(duplex({ modelId: 'qwen3-tts-refused', pace: 'fast' }, 'Hello.')),
+      /Qwen3-TTS/
+    )
+    t.is(calls.length, 0, 'nothing reached the engine')
+  } finally {
+    unregisterModel('qwen3-tts-refused')
   }
 })
 

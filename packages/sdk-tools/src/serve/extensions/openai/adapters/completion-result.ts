@@ -1,4 +1,4 @@
-import type { CompletionRun, ToolCall } from '@qvac/sdk'
+import type { CompletionRun, TokenLogprobs, ToolCall } from '@qvac/sdk'
 import {
   drainCompletion as drainCompletionRun,
   type DrainedCompletion,
@@ -32,7 +32,7 @@ function toOpenAiFinishReason(
 
 export async function drainCompletion(
   result: CompletionRun,
-  onToken?: (token: string) => void,
+  onToken?: (token: string, logprobs: TokenLogprobs[]) => void,
   onThinking?: (token: string) => void,
   onToolCall?: (call: ToolCall) => void,
   stop?: StopSequenceOptions

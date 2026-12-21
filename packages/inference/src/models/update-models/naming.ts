@@ -615,7 +615,9 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
   }
 
   let variant = ''
-  if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
+  if (lower.includes('transcribepsy2') || lowerPath.includes('transcribepsy2')) {
+    variant = 'TRANSCRIBEPSY2'
+  } else if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
     variant = 'TRANSCRIBEPSY'
   } else if (lower.includes('mosaic')) {
     variant = 'MOSAIC'
@@ -641,6 +643,8 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
     const versionHint = versionMatch ? `V${versionMatch[1]!}` : ''
     const speakerHint = speakerMatch ? speakerMatch[1]! : ''
     const coremlHint = lower.includes('coreml') ? 'COREML' : ''
+    const cleanModeHint =
+      variant === 'TRANSCRIBEPSY2' && lower.includes('-cleanmode-') ? 'CLEAN_MODE' : ''
     const compactHint = variant === 'MOSAIC' && lower.includes('compact') ? 'COMPACT' : ''
     // TranscribePsy publishes two 250M models: the eight-language EU-sub
     // distillation (`transcribepsy-250m-eu-sub.gguf`, plus its Core ML GGUF)
@@ -661,6 +665,7 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
       compactHint,
       paramsHint,
       regionHint,
+      cleanModeHint,
       speakerHint,
       versionHint,
       coremlHint,

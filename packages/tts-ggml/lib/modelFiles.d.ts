@@ -117,6 +117,27 @@ export interface TTSGgmlFiles {
     cosyvoiceVoiceModel?: string;
     cosyvoiceVoiceModelPath?: string;
     /**
+     * Qwen3-TTS talker GGUF (`Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf`,
+     * `qwen3-tts-*.gguf`). Routes to the `qwen3-tts` engine together with
+     * `qwen3TtsCodec`. Overrides `modelDir`.
+     */
+    qwen3TtsModel?: string;
+    qwen3TtsModelPath?: string;
+    /**
+     * Qwen3-TTS projector GGUF (`mmproj-Qwen3-TTS-*.gguf`): speaker encoder,
+     * code predictor and waveform decoder, from the same checkpoint as the
+     * talker. Overrides `modelDir`.
+     */
+    qwen3TtsCodec?: string;
+    qwen3TtsCodecPath?: string;
+    /**
+     * Qwen3-TTS, macOS / iOS: compiled Core ML code predictor
+     * (`.mlmodelc` directory) the projector runs in place of its ggml
+     * predictor. Never discovered from `modelDir`.
+     */
+    qwen3TtsCoreml?: string;
+    qwen3TtsCoremlModelPath?: string;
+    /**
      * LavaSR enhancer GGUF: single-file Vocos bandwidth extension produced by
      * tts-cpp/scripts/convert-lavasr-enhancer-to-gguf.py. When supplied, output
      * is neurally upsampled to 48 kHz (the canonical way to enable enhancement;
@@ -179,6 +200,9 @@ export interface NormalizedFiles {
     mossSoundEffect?: string;
     mossSpeechModel?: string;
     mossSpeechCodec?: string;
+    qwen3TtsModel?: string;
+    qwen3TtsCodec?: string;
+    qwen3TtsCoreml?: string;
     voicesDir?: string;
     lavasrEnhancer?: string;
     lavasrDenoiser?: string;

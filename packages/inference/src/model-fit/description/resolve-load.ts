@@ -20,7 +20,10 @@ import {
   getSingleFileCacheName
 } from '@/utils/cache/layout'
 import { hasFileOfSize } from '@/utils/cache/paths'
-import { findCachedLiveCoremlModelPath } from '@/handlers/load-model/coreml-sidecars'
+import {
+  findCachedLiveCoremlModel,
+  getCoremlOnlyAlternative
+} from '@/handlers/load-model/coreml-sidecars'
 import { getDarwinMajor } from '@/utils/darwin-version'
 import { withoutBackendsDir } from '@/utils/backends-dir'
 import { generateShortHash } from '@/utils/formatting'
@@ -36,6 +39,7 @@ import {
   type FitStubSetMember,
   type FitStubUnavailableReason
 } from '@/model-fit/description/fetch'
+import { resolveCoremlFitBundle } from '@/model-fit/description/coreml'
 import { fitModelPath } from '@/model-fit/model-path'
 
 export interface LoadDescription {
@@ -104,6 +108,12 @@ function catalogEntryFor(modelSrc: ModelSrcInput): RegistryItem | undefined {
  * The path `loadModel` would load a catalog model from, when every file the
  * loader keeps for it is in the models cache at its registry size. A
  * companion set in the legacy flat cache is read first, as the loader reads it.
+ *
+ * A Core ML family whose catalog set is not all on disk is read the way the
+ * loader left it, as `cachedCoremlFamilyPath` describes.
+ *
+ * @throws {NoStubError} When only the GGUF of a Core ML family is on disk and
+ *   it does not describe the next load.
  */
 async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefined> {
   const cacheDir = getConfiguredCacheDir()
@@ -114,11 +124,13 @@ async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefine
   const darwinMajor = getDarwinMajor(platform)
   const layout = getModelCacheLayout(entry, platform, generateShortHash, darwinMajor)
   if (layout === undefined) {
-    return await findCachedLiveCoremlModelPath(entry, platform, cacheDir, darwinMajor)
+    return await cachedCoremlFamilyPath(entry, platform, cacheDir, darwinMajor, false)
   }
 
   for (const file of layout.files) {
-    if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) return undefined
+    if (!(await hasFileOfSize(joinWithinBase(cacheDir, file.path), file.size))) {
+      return await cachedCoremlFamilyPath(entry, platform, cacheDir, darwinMajor, true)
+    }
   }
 
   if (layout.files.length === 1 && layout.files[0]?.path === layout.path) {
@@ -128,6 +140,48 @@ async function cachedCatalogPath(entry: RegistryItem): Promise<string | undefine
   const primary = companionSet?.files.find((file) => file.key === companionSet.primaryKey)
   const primaryName = primary?.targetName ?? path.basename(entry.registryPath)
   return joinWithinBase(cacheDir, `${layout.path}/${primaryName}`)
+}
+
+/**
+ * A Core ML family's model in the models cache when its catalog set is not all
+ * on disk: the set the loader staged from live registry metadata, or the GGUF
+ * alone where the loader would load it alone again. `undefined` when neither
+ * is on disk, and for every model outside a Core ML family.
+ *
+ * The loader caches the GGUF alone when no bundles could be staged. That file
+ * describes the load only when no bundles are known: once the catalog lists
+ * them, the next online load stages them beside the GGUF, and the fitter would
+ * leave out their memory. An encoder-less GGUF does not run without its
+ * bundles at all.
+ *
+ * @throws {NoStubError} When only the GGUF is on disk and it does not describe
+ *   the next load.
+ */
+async function cachedCoremlFamilyPath(
+  entry: RegistryItem,
+  platform: string | undefined,
+  cacheDir: string,
+  darwinMajor: number | undefined,
+  catalogListsBundles: boolean
+): Promise<string | undefined> {
+  const cached = await findCachedLiveCoremlModel(entry, platform, cacheDir, darwinMajor)
+  if (cached === undefined || cached.bundles) return cached?.path
+
+  const filename = path.basename(entry.registryPath)
+  if (getCoremlOnlyAlternative(entry.registryPath, entry.registrySource) !== undefined) {
+    throw new NoStubError(
+      'coreml-bundles-not-cached',
+      `${filename} has no encoder and loads only with its Core ML bundles, which are not downloaded`
+    )
+  }
+  if (catalogListsBundles) {
+    throw new NoStubError(
+      'coreml-bundles-not-cached',
+      `only ${filename} is downloaded: the next load stages its Core ML bundles beside it, ` +
+        'and their memory cannot be measured until they are on disk'
+    )
+  }
+  return cached.path
 }
 
 /**
@@ -185,7 +239,8 @@ const FILES_ONLY_ENGINES: ReadonlySet<CanonicalModelType> = new Set([
   ModelType.ggmlClassification,
   ModelType.ggmlImageEmbedding,
   ModelType.ggmlStereoDepth,
-  ModelType.ggmlObjectPose
+  ModelType.ggmlObjectPose,
+  ModelType.ggmlInstanceSegmentation
 ])
 
 class NoStubError extends Error {
@@ -229,8 +284,20 @@ export async function resolveLoadFromStubs(
   const modelConfig = parsed.data as Record<string, unknown>
 
   const staged: string[] = []
+  let released = false
   const release = async () => {
-    for (const path of staged) await removeStub(path)
+    released = true
+    for (const path of staged.splice(0)) await removeStub(path)
+  }
+
+  // A sibling in a parallel resolveConfig can fail before this file is staged.
+  const trackStub = async (file: string) => {
+    if (released) {
+      await removeStub(file)
+      throw new NoStubError('download-failed')
+    }
+    staged.push(file)
+    return file
   }
 
   const resolveModelPath = async (src: ModelSrcInput): Promise<string> => {
@@ -238,9 +305,17 @@ export async function resolveLoadFromStubs(
     // Fitters take absolute paths only, while a load also takes one relative
     // to the working directory.
     if (location !== '' && fs.existsSync(location)) return fitModelPath(location)
-    // No fitter reads a compiled Core ML bundle or folder of them: a plugin
-    // that takes one answers `unknown` for the load, so it needs no description.
-    if (coremlDirectoryOf(location) !== undefined) return location
+    if (coremlDirectoryOf(location) !== undefined) {
+      if (load.modelType !== ModelType.sdcppGeneration) return location
+      const url = registryUrlSchema.safeParse(location)
+      if (!url.success) throw new NoStubError('unresolvable-ref', location)
+      const bundle = await resolveCoremlFitBundle(url.data, options)
+      if (bundle.status === 'cached') return bundle.path
+      if (bundle.status !== 'staged') {
+        throw new NoStubError(bundle.reason, bundle.message ?? location)
+      }
+      return trackStub(bundle.path)
+    }
 
     const entry = catalogEntryFor(src)
     const cached = entry === undefined ? undefined : await cachedCatalogPath(entry)
@@ -256,8 +331,7 @@ export async function resolveLoadFromStubs(
       set === undefined ? await fetchFitStub(ref, options) : await fetchFitStubSet(set, options)
     if (stub.status !== 'ready') throw new NoStubError(stub.reason, stub.message)
 
-    staged.push(stub.path)
-    return stub.path
+    return trackStub(stub.path)
   }
 
   try {

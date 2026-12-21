@@ -39,9 +39,9 @@ OPENCLAW_TOOL_DENY="${OPENCLAW_TOOL_DENY:-[\"*\"]}"
 OPENCLAW_MAX_ADVERTISED_TOOLS="${OPENCLAW_MAX_ADVERTISED_TOOLS:-8}"
 OPENCLAW_PACKAGE_SPEC="${OPENCLAW_PACKAGE_SPEC:-openclaw@latest}"
 QVAC_OPENCLAW_PLUGIN_SPEC="${QVAC_OPENCLAW_PLUGIN_SPEC:-@qvac/openclaw-plugin@latest}"
-QVAC_CLI_SPEC="${QVAC_CLI_SPEC:-@qvac/cli@latest}"
+QVAC_SDK_TOOLS_SPEC="${QVAC_SDK_TOOLS_SPEC:-@qvac/sdk-tools@latest}"
 QVAC_SDK_SPEC="${QVAC_SDK_SPEC:-@qvac/sdk@latest}"
-export OPENCLAW_PACKAGE_SPEC QVAC_OPENCLAW_PLUGIN_SPEC QVAC_CLI_SPEC QVAC_SDK_SPEC
+export OPENCLAW_PACKAGE_SPEC QVAC_OPENCLAW_PLUGIN_SPEC QVAC_SDK_TOOLS_SPEC QVAC_SDK_SPEC
 
 mkdir -p "$SMOKE_DIR" "$ARTIFACT_DIR"
 SMOKE_DIR="$(cd "$SMOKE_DIR" && pwd -P)"
@@ -102,7 +102,7 @@ cat > "$ARTIFACT_DIR/package-specs.json" <<JSON
 {
   "openclaw": "$OPENCLAW_PACKAGE_SPEC",
   "@qvac/openclaw-plugin": "$QVAC_OPENCLAW_PLUGIN_SPEC",
-  "@qvac/cli": "$QVAC_CLI_SPEC",
+  "@qvac/sdk-tools": "$QVAC_SDK_TOOLS_SPEC",
   "@qvac/sdk": "$QVAC_SDK_SPEC"
 }
 JSON
@@ -118,7 +118,7 @@ npm install --no-fund --no-audit \
   --legacy-peer-deps \
   "$OPENCLAW_PACKAGE_SPEC" \
   "$QVAC_OPENCLAW_PLUGIN_SPEC" \
-  "$QVAC_CLI_SPEC" \
+  "$QVAC_SDK_TOOLS_SPEC" \
   "$QVAC_SDK_SPEC" \
   2>&1 | tee "$ARTIFACT_DIR/npm-install.log"
 
@@ -126,7 +126,7 @@ npm ls --json \
   openclaw \
   @qvac/openclaw-plugin \
   @qvac/ai-sdk-provider \
-  @qvac/cli \
+  @qvac/sdk-tools \
   @qvac/sdk \
   > "$ARTIFACT_DIR/npm-ls.json" \
   2> "$ARTIFACT_DIR/npm-ls.stderr" || true
@@ -141,7 +141,7 @@ const names = [
   'openclaw',
   '@qvac/openclaw-plugin',
   '@qvac/ai-sdk-provider',
-  '@qvac/cli',
+  '@qvac/sdk-tools',
   '@qvac/sdk'
 ]
 
@@ -188,9 +188,9 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat "$ARTIFACT_DIR/versions.md" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac"
+QVAC_REAL_BIN="$SMOKE_DIR/node_modules/.bin/qvac-sdk"
 
-# The plugin spawns `qvac serve` itself and keeps its output, so its
+# The plugin spawns `qvac-sdk serve` itself and keeps its output, so its
 # stdout/stderr are not on any handle this script owns -- which is why a wedged
 # server leaves no trace in the artifacts. Hand the plugin a wrapper that tees
 # both streams to disk and still passes them through to the plugin. `exec` keeps
@@ -209,9 +209,9 @@ export QVAC_BIN QVAC_REAL_BIN QVAC_MODEL QVAC_READY_TIMEOUT_MS
 echo "OpenClaw CLI version:" | tee "$ARTIFACT_DIR/openclaw-version.txt"
 npx openclaw --version | tee -a "$ARTIFACT_DIR/openclaw-version.txt"
 
-echo "QVAC CLI version:" | tee "$ARTIFACT_DIR/qvac-version.txt"
+echo "QVAC serve version:" | tee "$ARTIFACT_DIR/qvac-version.txt"
 if ! "$QVAC_REAL_BIN" --version | tee -a "$ARTIFACT_DIR/qvac-version.txt"; then
-  echo "Unable to read QVAC CLI version from $QVAC_REAL_BIN" | tee -a "$ARTIFACT_DIR/qvac-version.txt"
+  echo "Unable to read QVAC serve version from $QVAC_REAL_BIN" | tee -a "$ARTIFACT_DIR/qvac-version.txt"
 fi
 
 # openclaw 2026.8.1 (2026-08-31) added two consent gates that both cancel when

@@ -26,9 +26,9 @@ function exitOf(cause: unknown) {
   }
 }
 
-export function workerCrashed(cause: unknown): WorkerCrashedError {
+export function workerCrashed(cause: unknown, recoverable = true): WorkerCrashedError {
   const { exitCode, exitSignal } = exitOf(cause)
-  return new WorkerCrashedError(exitCode, exitSignal, cause)
+  return new WorkerCrashedError(exitCode, exitSignal, cause, recoverable)
 }
 
 /** Rejects with the signal's reason once it aborts. */
@@ -70,14 +70,18 @@ export function startDeadline(ms: number): { expired: Promise<never>; clear: () 
  * back, so the reason the worker gave, such as an exception thrown while its
  * entry loaded, would otherwise only be found on `cause`.
  */
-export function workerStartupFailed(cause: unknown, stderrTail?: string): WorkerStartupError {
+export function workerStartupFailed(
+  cause: unknown,
+  stderrTail?: string,
+  recoverable = true
+): WorkerStartupError {
   const timedOut = (cause as ExitReport)?.code === 'WORKER_TIMEOUT'
   const reason = cause instanceof Error && cause.message ? `: ${cause.message}` : ''
   return new WorkerStartupError(
     timedOut
       ? 'Worker did not signal ready in time'
       : `Worker failed before signalling ready${reason}`,
-    { ...exitOf(cause), timedOut, ...(stderrTail ? { stderrTail } : {}) },
+    { ...exitOf(cause), timedOut, recoverable, ...(stderrTail ? { stderrTail } : {}) },
     cause
   )
 }
