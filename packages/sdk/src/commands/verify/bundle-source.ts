@@ -66,13 +66,15 @@ export interface CollectAddonsFromBundleOptions {
   projectRoot: string
   /** Omitting these leaves `linkedHosts` unset, so every host stays checked. */
   hosts?: string[]
+  /** The bare-stow that wrote the bundle. Defaults to the one the project's SDK installs. */
+  bareStowDir?: string | undefined
   diagnostics?: CollectDiagnostics
 }
 
 export async function collectAddonsFromBundle(
   options: CollectAddonsFromBundleOptions
 ): Promise<NativeAddon[]> {
-  const { bundlePath, projectRoot, hosts, diagnostics } = options
+  const { bundlePath, projectRoot, hosts, bareStowDir, diagnostics } = options
 
   let bundle: Bundle
   try {
@@ -91,6 +93,7 @@ export async function collectAddonsFromBundle(
 
   const root = bundleRoot(main, projectRoot)
   const paths = createBundlePaths(Object.keys(resolutions), root, () => {
+    if (bareStowDir !== undefined) return bareStowDir
     try {
       return resolveBareStowDir(projectRoot)
     } catch {
