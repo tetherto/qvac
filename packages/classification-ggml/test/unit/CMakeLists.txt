@@ -82,6 +82,7 @@ if(NOT WIN32)
 endif()
 
 add_test(NAME ClassificationModelTests COMMAND addon-test)
+# Local CTest runs with the full WorldGround3D reference bundle can exceed 13 minutes on CPU.
 set_tests_properties(ClassificationModelTests PROPERTIES
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   TIMEOUT 1800)

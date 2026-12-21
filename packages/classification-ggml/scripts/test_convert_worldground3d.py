@@ -33,8 +33,9 @@ merge_spec = importlib.util.spec_from_file_location(
 merge = importlib.util.module_from_spec(merge_spec)
 merge_spec.loader.exec_module(merge)
 
-# The converted tiny head the native tests load (worldground3d_test.cpp);
-# WORLDGROUND3D_UPDATE_FIXTURE=1 rewrites it.
+# WORLDGROUND3D_UPDATE_FIXTURE=1 rewrites only this SDK fixture. Keep it in
+# sync with Fabric's engines/vision/test/fixtures/worldground3d-head-tiny.gguf
+# so standalone Fabric tests and SDK tests exercise the same head.
 TINY_HEAD = Path(__file__).resolve().parent.parent / "test" / "fixtures" / "worldground3d-head-tiny.gguf"
 
 CONFIG = {
@@ -271,8 +272,8 @@ class WorldGround3DConverterTest(unittest.TestCase):
                     converter.convert(args)
 
     def test_tiny_head_matches_the_native_fixture(self):
-        # Converted from a sidecar in upstream's layout, the fixture the
-        # native loader reads and runs in worldground3d_test.cpp.
+        # Fabric's engines/vision/test/unit/worldground3d_test.cpp loads
+        # this head when the SDK runs the native suite.
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             tensors = tiny_sidecar()
@@ -288,7 +289,8 @@ class WorldGround3DConverterTest(unittest.TestCase):
                 TINY_HEAD.write_bytes(output.read_bytes())
             self.assertEqual(gguf_contents(output), gguf_contents(TINY_HEAD),
                              "the converter output differs from the fixture; "
-                             "rerun with WORLDGROUND3D_UPDATE_FIXTURE=1 and the native tests")
+                             "regenerate with WORLDGROUND3D_UPDATE_FIXTURE=1, sync the "
+                             "Fabric fixture and rerun the native tests")
 
     def test_tiny_sidecar_follows_the_upstream_layout(self):
         # The layout of the released sidecar, at its own sizes: the tiny

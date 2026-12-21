@@ -10,6 +10,28 @@
 
 namespace wg3d = classification_ggml::worldground3d;
 
+TEST(WorldGround3DAdapter, TranslatesFabricErrorCodes) {
+  classification_ggml::bindings::WorldGround3DAdapter model(wg3d::Config{});
+  const auto expectError =
+      [&](uint64_t id,
+          const std::any& input,
+          qvac_errors::general_error::GeneralErrorCode code) {
+        model.jobStarting(id);
+        try {
+          (void)model.process(input, id);
+          FAIL() << "expected the job to fail";
+        } catch (const qvac_errors::StatusError& error) {
+          EXPECT_EQ(
+              error.codeString(),
+              qvac_errors::StatusError(code, "").codeString());
+        }
+      };
+
+  expectError(1, std::any{}, qvac_errors::general_error::InvalidArgument);
+  expectError(
+      2, wg3d::DetectInput{}, qvac_errors::general_error::InternalError);
+}
+
 // The scheduler marks a job as starting under its lock before it calls
 // process(input, id). A cancel in between reaches that job, which fails
 // with "Job cancelled" before it checks anything else; it needs no bundle,

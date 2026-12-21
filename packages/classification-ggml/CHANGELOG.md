@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- WorldGround3D now runs on the Fabric vision engine ([#6427](https://github.com/tetherto/qvac/pull/6427)).
+  `infer()` drops detections with non-finite scores, reference points or 2D
+  boxes. For category and referring queries, only valid 3D boxes count toward
+  `topK`, so lower-ranked detections can fill previously empty slots.
+- WorldGround3D rejects prompts containing Qwen control tokens such as
+  `<|im_end|>` with `InvalidArgument`. Loading and `assessFit()` reject
+  bundles whose image prefix leaves no room for a query.
+- WorldGround3D `assessFit()` estimates the cached image from the prefix length
+  instead of the full context. This can lower `usedBytes` and change the fit
+  verdict.
+
 ## [0.49.0] - 2026-12-17
 
 This release adds WorldGround3D-2B, which finds the objects a query asks for
