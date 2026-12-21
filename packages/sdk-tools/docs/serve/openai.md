@@ -234,7 +234,7 @@ field out, or send `null`, to keep the model's default. `/v1/completions` and
 `/v1/responses` don't apply it.
 
 A level the model can't use returns `400 invalid_reasoning_effort`. So does a level
-sent with `reasoning_budget: false`, or `none` sent with `reasoning_budget: true`.
+sent with `reasoning_budget: false` or `0`, or `none` sent with `reasoning_budget: true`, `-1`, or a positive integer.
 
 With `stream: true`, the model rejects a level only after the stream has started. The
 response is then `200`, and the stream carries an error event before `[DONE]`:
@@ -311,7 +311,7 @@ Blocking response shape (single prompt):
 ### Generation parameters
 
 Same as `/v1/chat/completions`: `temperature`, `max_tokens`,
-`max_completion_tokens`, `top_p`, `seed`, `frequency_penalty`,
+`max_completion_tokens`, `top_p`, `top_k`, `seed`, `frequency_penalty`,
 `presence_penalty`, `reasoning_budget`, `stop`.
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the
