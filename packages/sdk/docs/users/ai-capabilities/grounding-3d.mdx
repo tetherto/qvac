@@ -33,7 +33,7 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with WorldGround3D and [`estimateObjectPose()`](/sdk/ai-capabilities/object-pose) with CleanPose. For a custom worker, include `PLUGIN_OBJECT_POSE`.
 
-Set `modelConfig.mode` to `'grounding'` for both registry and local models. Omitting it selects CleanPose.
+Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it loads CleanPose.
 
 ```ts
 const modelId = await loadModel({

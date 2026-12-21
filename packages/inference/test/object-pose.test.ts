@@ -7,9 +7,12 @@ import { summarizeRequest } from '@/logging/utils'
 import { estimateObjectPose as estimateObjectPoseOp } from '@/plugins/builtin/ggml-object-pose/ops/estimate-object-pose'
 import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
+import { resolveModelConfigWithContext } from '@/runtime/model-config-utils'
 import { getRequestRegistry } from '@/runtime/request-context'
 import {
   ModelType,
+  assessModelFitInputSchema,
+  devicePatternSchema,
   encodeObjectPoseRequest,
   loadModelOptionsToRequestSchema,
   loadModelSrcRequestSchema,
@@ -26,12 +29,36 @@ test('CleanPose load and fit use the same local checkpoint and device', (t) => {
   const request = loadModelOptionsToRequestSchema.parse({ modelSrc, modelType, modelConfig })
   t.ok(loadModelSrcRequestSchema.safeParse(request).success)
   t.is(request.modelType, modelType)
-  t.alike(request.modelConfig, { ...modelConfig, mode: 'pose' })
+  t.alike(request.modelConfig, modelConfig)
+  t.alike(resolveModelConfigWithContext(modelType, modelConfig, {}, []), {
+    ...modelConfig,
+    mode: 'pose'
+  })
   t.alike(
     objectPosePlugin.fitRequest?.({ modelPath: modelSrc, modelConfig, isShardedModel: false }),
     { request: { modelPath: path.resolve(modelSrc), ...modelConfig } }
   )
   t.absent(loadModelOptionsToRequestSchema.safeParse({ modelType }).success)
+})
+
+test('a backend override preserves the object pose mode for load and fit', (t) => {
+  const pattern = (defaults: object) =>
+    devicePatternSchema.parse({ name: 'desktop', match: {}, defaults: { [modelType]: defaults } })
+  const patterns = [pattern({ mode: 'grounding' })]
+  const resolve = (config: object) =>
+    resolveModelConfigWithContext(modelType, { ...config }, { platform: 'darwin' }, patterns)
+  const input = { modelType, modelSrc, modelConfig: { backend: 'CPU' } }
+  const load = loadModelOptionsToRequestSchema.parse(input)
+  const fit = assessModelFitInputSchema.parse({ models: [input] }).models[0]!
+  const expected = { backend: 'CPU', mode: 'grounding' }
+  t.alike(resolve(load.modelConfig ?? {}), expected)
+  t.alike(resolve(fit.modelConfig ?? {}), expected)
+  t.alike(resolve({ mode: 'pose' }), { mode: 'pose' })
+  patterns.push(pattern({ threads: 2 }))
+  t.alike(resolve(load.modelConfig ?? {}), { ...expected, threads: 2 })
+  const paths = { textModelPath: 'custom.gguf' }
+  const override = loadModelOptionsToRequestSchema.parse({ ...input, modelConfig: paths })
+  t.alike(resolve(override.modelConfig ?? {}), { ...paths, threads: 2, mode: 'grounding' })
 })
 
 const nativeResult: ObjectPose = {

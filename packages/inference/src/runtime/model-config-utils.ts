@@ -1,6 +1,6 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
-import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { resolvedObjectPoseConfigSchema } from '@/schemas/object-pose'
 import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import type { ZodSchema } from 'zod'
 import {
@@ -55,7 +55,7 @@ export const MODEL_CONFIG_SCHEMAS: Partial<Record<CanonicalModelType, ZodSchema>
   [ModelType.llamacppRerank]: rerankConfigSchema,
   [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
-  [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
+  [ModelType.ggmlObjectPose]: resolvedObjectPoseConfigSchema,
   [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema,
   [ModelType.whispercppTranscription]: whisperConfigSchema,
   [ModelType.bciWhispercppTranscription]: bciConfigSchema,

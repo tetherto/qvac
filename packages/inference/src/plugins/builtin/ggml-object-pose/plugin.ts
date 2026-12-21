@@ -11,7 +11,7 @@ import {
   defineHandler,
   ModelType,
   ADDON_CLASSIFICATION,
-  objectPoseConfigSchema,
+  resolvedObjectPoseConfigSchema,
   type ObjectPoseConfig,
   ground3DRequestSchema,
   ground3DResponseSchema,
@@ -29,7 +29,7 @@ export const objectPosePlugin = definePlugin({
   modelType: ModelType.ggmlObjectPose,
   displayName: 'Object pose and 3D grounding',
   addonPackage: ADDON_CLASSIFICATION,
-  loadConfigSchema: objectPoseConfigSchema,
+  loadConfigSchema: resolvedObjectPoseConfigSchema,
   fitRequest: objectPoseFitRequest,
   assessFit: classificationAssessFit,
   async resolveConfig(config: ObjectPoseConfig, ctx) {

@@ -23,8 +23,10 @@ export const objectPoseConfigSchema = z
     ...ggmlModelConfigShape,
     mode: z
       .enum(['pose', 'grounding'])
-      .default('pose')
-      .describe("Use 'pose' for CleanPose or 'grounding' for WorldGround3D on desktop."),
+      .optional()
+      .describe(
+        "Use 'pose' for CleanPose or 'grounding' for WorldGround3D on desktop. Defaults to 'pose' after applying device settings."
+      ),
     textModelPath: z
       .string()
       .min(1)
@@ -38,9 +40,14 @@ export const objectPoseConfigSchema = z
   })
   .refine(
     ({ mode, textModelPath, mmprojPath }) =>
-      mode === 'grounding' || (textModelPath === undefined && mmprojPath === undefined),
+      mode !== 'pose' || (textModelPath === undefined && mmprojPath === undefined),
     { message: "textModelPath and mmprojPath require mode: 'grounding'.", path: ['mode'] }
   )
+
+// A partial client config or device pattern can inherit its mode.
+export const resolvedObjectPoseConfigSchema = objectPoseConfigSchema.safeExtend({
+  mode: objectPoseConfigSchema.shape.mode.default('pose')
+})
 
 const modelId = z.string().min(1).describe('Loaded `ggml-object-pose` model.')
 const category = z

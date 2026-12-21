@@ -73,7 +73,7 @@ test('only grounding mode accepts companion paths', (t) => {
   for (const key of ['textModelPath', 'mmprojPath']) {
     const paths = { [key]: 'other.gguf' }
     t.ok(parse({ ...paths, mode: 'grounding' }).success)
-    t.absent(parse(paths).success)
+    t.absent(objectPosePlugin.loadConfigSchema.safeParse(paths).success)
     t.absent(parse({ ...paths, mode: 'pose' }).success)
   }
 })

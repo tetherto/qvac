@@ -2,7 +2,7 @@ import path from 'bare-path'
 import { ModelLoadFailedError } from '@/errors/index'
 import { fitModelPath } from '@/model-fit/model-path'
 import { worldGround3DFiles } from '@/models/worldground3d'
-import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { resolvedObjectPoseConfigSchema } from '@/schemas/object-pose'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 
 // The fitter and the loader must select the same model and companion files.
@@ -13,7 +13,7 @@ export function objectPoseOptions({
   modelPath: string
   modelConfig?: unknown
 }) {
-  const config = objectPoseConfigSchema.parse(modelConfig ?? {})
+  const config = resolvedObjectPoseConfigSchema.parse(modelConfig ?? {})
   const { mode, backend, threads, textModelPath, mmprojPath } = config
   const options = {
     modelPath,
