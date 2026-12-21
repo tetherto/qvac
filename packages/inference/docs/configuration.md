@@ -25,10 +25,10 @@ A model constant is a valid model source anywhere one is accepted.
 unknown keys, and for a model constant the model source schema refuses.
 
 The `ggml-object-pose` plugin uses `modelConfig.mode` for both loading and
-memory estimates. The request's mode overrides `deviceDefaults`. If neither
-sets a mode, the runtime selects CleanPose. With an explicit `mode: 'pose'`,
-the runtime ignores companion paths in `deviceDefaults` and rejects them in
-the request. See the [object pose schema](../src/schemas/object-pose.ts)
+memory estimates. The runtime applies matching `deviceDefaults` in order,
+then the request. If no rule or request sets a mode, it selects CleanPose.
+A rule or request that sets `mode: 'pose'` clears earlier grounding paths.
+It cannot supply companion paths of its own. See the [object pose schema](../src/schemas/object-pose.ts)
 for the available modes and the [3D grounding guide](../../sdk/docs/users/ai-capabilities/grounding-3d.mdx)
 for WorldGround3D companion files.
 

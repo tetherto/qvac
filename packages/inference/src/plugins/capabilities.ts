@@ -22,6 +22,13 @@ export function selectedModelCapability(
     : CAPABILITY_CONTRACTS.objectPoseEstimation
 }
 
+export function loadedModelHandlers(plugin: QvacPlugin, loadedConfig: unknown): string[] {
+  const selected = selectedModelCapability(plugin.modelType, loadedConfig)
+  return Object.keys(plugin.handlers).filter(
+    (name) => !selected || selected.operations.includes(name)
+  )
+}
+
 /**
  * How the runtime calls each operation of a QVAC contract. A typed request
  * follows its entry in the request registry; the VLA operations are reached

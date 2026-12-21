@@ -10,7 +10,6 @@ import {
   type TranscriptionFitWorkload
 } from '@/schemas/index'
 import { registryUrlSchema } from '@/schemas/load-model'
-import type { ResolveContext } from '@/schemas/plugin'
 import { getPlugin } from '@/plugins/registry'
 import { getConfiguredCacheDir, getRuntimeContext } from '@/runtime/state'
 import {
@@ -334,35 +333,27 @@ export async function resolveLoadFromStubs(
     return trackStub(stub.path)
   }
 
+  const resolvePrimary = () => (load.modelSrc === undefined ? '' : resolveModelPath(load.modelSrc))
+
   try {
-    const modelPath = load.modelSrc === undefined ? '' : await resolveModelPath(load.modelSrc)
-
-    if (plugin.resolveConfig === undefined) {
-      return {
-        status: 'resolved',
-        modelPath,
-        modelConfig,
-        artifacts: {},
-        release
-      }
-    }
-
-    const context: ResolveContext = {
+    // Let the object pose plugin reject mobile grounding before a cache miss
+    // returns "unknown". Other engines check the primary before fetching companions.
+    const modelPath =
+      load.modelType === ModelType.ggmlObjectPose ? undefined : await resolvePrimary()
+    const resolved = await plugin.resolveConfig?.(modelConfig, {
       resolveModelPath,
       modelSrc: load.modelSrc === undefined ? '' : srcString(load.modelSrc),
       modelType: load.modelType,
       ...(getRuntimeContext().platform !== undefined && {
         platform: getRuntimeContext().platform
       })
-    }
-
-    const resolved = await plugin.resolveConfig(modelConfig, context)
+    })
 
     return {
       status: 'resolved',
-      modelPath,
-      modelConfig: resolved.config,
-      artifacts: (resolved.artifacts ?? {}) as Record<string, string>,
+      modelPath: modelPath ?? (await resolvePrimary()),
+      modelConfig: resolved?.config ?? modelConfig,
+      artifacts: (resolved?.artifacts ?? {}) as Record<string, string>,
       release
     }
   } catch (error) {

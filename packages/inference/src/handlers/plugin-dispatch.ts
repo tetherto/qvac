@@ -1,5 +1,6 @@
 import { getModelEntry } from '@/runtime/model-registry'
 import { getAllPlugins, getPlugin } from '@/plugins/index'
+import { loadedModelHandlers } from '@/plugins/capabilities'
 import type Buffer from 'bare-buffer'
 import type { PluginHandlerDefinition } from '@/schemas/plugin'
 import { profileReplyHandler, profileStreamHandler } from '@/profiling/index'
@@ -29,7 +30,7 @@ function resolvePluginHandlerDef(modelId: string, handlerName: string): PluginHa
   const handlerDef = plugin.handlers[handlerName]
   if (!handlerDef) {
     const loadedModelType = entry.local.modelType
-    const supportedOperations = Object.keys(plugin.handlers)
+    const supportedOperations = loadedModelHandlers(plugin, entry.local.loadedConfig)
     const suggestedModelTypes = getAllPlugins()
       .filter((p) => p.modelType !== loadedModelType && handlerName in p.handlers)
       .map((p) => p.modelType)

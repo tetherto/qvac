@@ -9,6 +9,7 @@ import { send, stream, close } from '@/dispatch'
 import { clearSessions, openSession } from '@/runtime/session-registry'
 import { getReadiness, watchReadiness } from '@/api/readiness'
 import { getLoadedModelInfo } from '@/api/get-loaded-model-info'
+import { classify } from '@/api/classify'
 import { mintSessionToken } from '@/api/mint-session-token'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
@@ -17,7 +18,11 @@ import { socketSessionEndpoint } from '@/endpoint/listener'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
 import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 import { CAPABILITY_CONTRACTS, type Readiness } from '@/schemas'
-import { DeadlineExceededError, SessionNotOpenError } from '@/errors'
+import {
+  DeadlineExceededError,
+  ModelOperationNotSupportedError,
+  SessionNotOpenError
+} from '@/errors'
 import { definePlugin, type PluginHandlerDefinition, type QvacPlugin } from '@/schemas/plugin'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-readiness-test-${os.pid()}`)
@@ -517,8 +522,20 @@ test('readiness separates CleanPose and WorldGround3D on the same plugin', async
     'registered'
   )
   const ground = (await loadMode('grounding')).modelId!
-  t.alike((await getLoadedModelInfo({ modelId: pose })).handlers, ['estimateObjectPose'])
-  t.alike((await getLoadedModelInfo({ modelId: ground })).handlers, ['ground3D'])
+  for (const [modelId, operation] of [
+    [pose, 'estimateObjectPose'],
+    [ground, 'ground3D']
+  ] as const) {
+    const { handlers } = await getLoadedModelInfo({ modelId })
+    t.alike(handlers, [operation])
+    try {
+      await classify({ modelId, image: Uint8Array.of(1, 2, 3) })
+      t.fail('classify should reject an object pose model')
+    } catch (error) {
+      if (!(error instanceof ModelOperationNotSupportedError)) throw error
+      t.alike(error.supportedOperations, handlers)
+    }
+  }
   t.alike(await ids('object-pose-estimation'), [pose])
   t.alike(await ids('grounding-3d'), [ground])
   openSession('ground-only', undefined, ['grounding-3d/ground3D'])

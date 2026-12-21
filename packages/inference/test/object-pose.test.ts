@@ -62,6 +62,9 @@ test('a backend override preserves the object pose mode for load and fit', (t) =
   patterns.push(pattern({ textModelPath: 'text.gguf', mmprojPath: 'proj.gguf' }))
   t.alike(resolve({ mode: 'pose' }), { mode: 'pose', threads: 2 })
   t.exception(() => resolve({ mode: 'pose', ...paths }), /require mode/)
+  patterns.push(pattern({ mode: 'pose' }))
+  t.alike(resolve({}), { mode: 'pose', threads: 2 })
+  t.alike(resolve({ mode: 'grounding' }), { mode: 'grounding', threads: 2 })
 })
 
 const nativeResult: ObjectPose = {

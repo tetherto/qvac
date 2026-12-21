@@ -242,8 +242,8 @@ export const qvacConfigSchema = z.object({
   /**
    * Device-specific config defaults.
    * Use this to override model config defaults for specific devices.
-   * User-defined patterns are checked before the built-in patterns.
-   * First matching pattern wins.
+   * The runtime applies matching built-in patterns first, then user patterns
+   * in order. Later settings override earlier ones. Request settings win.
    *
    * @example
    * ```json

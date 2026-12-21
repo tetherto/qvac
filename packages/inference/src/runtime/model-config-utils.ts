@@ -167,28 +167,22 @@ export function resolveModelConfigWithContext<T>(
   const appliedPatterns: string[] = []
   let mergedDefaults: Record<string, unknown> = {}
 
-  for (const pattern of matchingBuiltin) {
-    const defaults = getDefaultsFromPattern(modelType, pattern)
-    if (defaults) {
-      appliedPatterns.push(pattern.name)
-      mergedDefaults = { ...mergedDefaults, ...defaults }
+  function dropInheritedPaths(override: Record<string, unknown>) {
+    if (modelType === ModelType.ggmlObjectPose && override['mode'] === 'pose') {
+      delete mergedDefaults['textModelPath']
+      delete mergedDefaults['mmprojPath']
     }
   }
 
-  for (const pattern of matchingUser) {
+  for (const pattern of [...matchingBuiltin, ...matchingUser]) {
     const defaults = getDefaultsFromPattern(modelType, pattern)
-    if (defaults) {
-      appliedPatterns.push(pattern.name)
-      mergedDefaults = { ...mergedDefaults, ...defaults }
-    }
+    if (!defaults) continue
+    appliedPatterns.push(pattern.name)
+    dropInheritedPaths(defaults)
+    mergedDefaults = { ...mergedDefaults, ...defaults }
   }
 
-  // A pose override drops inherited grounding paths. Validate the caller's own paths below.
-  if (modelType === ModelType.ggmlObjectPose && userInput['mode'] === 'pose') {
-    delete mergedDefaults['textModelPath']
-    delete mergedDefaults['mmprojPath']
-  }
-
+  dropInheritedPaths(userInput)
   const merged = {
     ...mergedDefaults,
     ...userInput
