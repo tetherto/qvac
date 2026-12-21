@@ -34,6 +34,22 @@ function platformOf(host: string): string {
   return host.split('-')[0] ?? host
 }
 
+/**
+ * The version in the copy of `packageJsonPath` the bundle carries, if it
+ * carries one: the version of the package the bundle was built against.
+ */
+function bundledVersion(bundle: Bundle, root: string, packageJsonPath: string) {
+  const key = '/' + path.relative(root, packageJsonPath).split(path.sep).join('/')
+  const data = bundle.read(key)
+  if (data === null || data === undefined) return undefined
+  try {
+    const version = (JSON.parse(data.toString()) as { version?: unknown }).version
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export class InvalidBundleSourceError extends Error {
   bundlePath: string
   constructor(bundlePath: string, cause: unknown) {
@@ -98,16 +114,39 @@ export async function collectAddonsFromBundle(
   )
 
   const addons: NativeAddon[] = []
-  for (const [index, { candidate }] of lookups.entries()) {
+  const found = new Set<string>()
+  for (const [index, { pkgName, candidate }] of lookups.entries()) {
     const result = results[index]!
+    if (result.found) found.add(pkgName)
     if (result.record !== undefined && diagnostics !== undefined) {
       diagnostics.packages.push(result.record)
     }
     if (result.isAddon && result.addon) {
       if (analysed !== null) result.addon.linkedHosts = analysed.get(candidate) ?? []
+      const bundled = bundledVersion(bundle, root, candidate)
+      if (diagnostics !== undefined && bundled !== undefined && bundled !== result.addon.version) {
+        diagnostics.versionMismatches.push({
+          name: pkgName,
+          bundled,
+          installed: result.addon.version
+        })
+      }
       addons.push(result.addon)
     } else if (result.invalid !== undefined && diagnostics !== undefined) {
       diagnostics.invalidPackageJsons.push(result.invalid)
+    }
+  }
+  if (diagnostics !== undefined) {
+    for (const pkgName of pathsByPackage.keys()) {
+      if (!found.has(pkgName)) diagnostics.missingPackages.push(pkgName)
+    }
+    if (analysed !== null) {
+      for (const { pkgName, candidate } of lookups) {
+        if (found.has(pkgName) || (analysed.get(candidate) ?? []).length === 0) continue
+        if (!diagnostics.missingAddonPackages.includes(pkgName)) {
+          diagnostics.missingAddonPackages.push(pkgName)
+        }
+      }
     }
   }
 
