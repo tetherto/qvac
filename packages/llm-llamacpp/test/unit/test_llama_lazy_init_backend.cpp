@@ -10,20 +10,28 @@
 namespace fs = std::filesystem;
 
 namespace {
-void setRaggedEnv(const char* value) {
+constexpr const char* K_RAGGED_ENV = "LLAMA_RS_RAGGED";
+constexpr const char* K_GDN_DEFERRED_ENV = "LLAMA_GDN_DEFERRED";
+#ifdef __ANDROID__
+constexpr const char* K_VULKAN_GDN_DEFERRED = "";
+#else
+constexpr const char* K_VULKAN_GDN_DEFERRED = "1";
+#endif
+
+void setEnv(const char* name, const char* value) {
 #ifdef _WIN32
-  _putenv_s("LLAMA_RS_RAGGED", value == nullptr ? "" : value);
+  _putenv_s(name, value == nullptr ? "" : value);
 #else
   if (value == nullptr) {
-    unsetenv("LLAMA_RS_RAGGED");
+    unsetenv(name);
   } else {
-    setenv("LLAMA_RS_RAGGED", value, /*overwrite=*/1);
+    setenv(name, value, /*overwrite=*/1);
   }
 #endif
 }
 
-std::string raggedEnv() {
-  const char* value = std::getenv("LLAMA_RS_RAGGED");
+std::string envValue(const char* name) {
+  const char* value = std::getenv(name);
   return value == nullptr ? std::string() : std::string(value);
 }
 
@@ -38,22 +46,65 @@ void releaseBackend() {
 // Fabric picks ragged ubatches per device, so backend init leaves
 // LLAMA_RS_RAGGED to the caller.
 TEST(LlamaRaggedUbatchesDefault, InitLeavesUnsetVariableUnset) {
-  setRaggedEnv(nullptr);
+  setEnv(K_RAGGED_ENV, nullptr);
   LlamaLazyInitializeBackend::initialize("");
   releaseBackend();
   ASSERT_TRUE(LlamaLazyInitializeBackend::initialize(""));
-  EXPECT_EQ(raggedEnv(), "");
+  EXPECT_EQ(envValue(K_RAGGED_ENV), "");
   releaseBackend();
 }
 
 TEST(LlamaRaggedUbatchesDefault, InitKeepsCallerValue) {
-  setRaggedEnv("1");
+  setEnv(K_RAGGED_ENV, "1");
   LlamaLazyInitializeBackend::initialize("");
   releaseBackend();
   ASSERT_TRUE(LlamaLazyInitializeBackend::initialize(""));
-  EXPECT_EQ(raggedEnv(), "1");
+  EXPECT_EQ(envValue(K_RAGGED_ENV), "1");
   releaseBackend();
-  setRaggedEnv(nullptr);
+  setEnv(K_RAGGED_ENV, nullptr);
+}
+
+class GdnDeferredDefaultTest : public ::testing::Test {
+protected:
+  void SetUp() override { reset(); }
+  void TearDown() override { reset(); }
+
+  static void reset() {
+    setEnv(K_GDN_DEFERRED_ENV, nullptr);
+    LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
+  }
+};
+
+TEST_F(GdnDeferredDefaultTest, VulkanLoadSetsTheDefaultOnDesktop) {
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
+}
+
+TEST_F(GdnDeferredDefaultTest, NonVulkanLoadRemovesTheAddonDefault) {
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "");
+}
+
+TEST_F(GdnDeferredDefaultTest, CallerValueSurvivesEveryLoad) {
+  for (const char* value : {"0", "1"}) {
+    setEnv(K_GDN_DEFERRED_ENV, value);
+    LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+    EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value);
+    LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
+    EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value);
+  }
+}
+
+TEST_F(GdnDeferredDefaultTest, CallerOverwriteOfTheAddonDefaultIsKept) {
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+  setEnv(K_GDN_DEFERRED_ENV, "0");
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "0");
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "0");
 }
 
 class LlamaLazyInitializeBackendTest : public ::testing::Test {

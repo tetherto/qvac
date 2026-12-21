@@ -119,6 +119,8 @@ struct NormalizedLoad {
   std::optional<int> adrenoVersion;
   // The `backendDevice` stat: 0 = CPU, 1 = GPU, 2 = NPU.
   int64_t runtimeBackendDevice = 0;
+  // Every device the load places the model on is a Vulkan device.
+  bool vulkanOnly = false;
 };
 
 NormalizationDependencies
@@ -145,6 +147,12 @@ bool usesBackendFamily(
 // the load reports as an NPU load. A mixed set such as XDNA0,Vulkan0 is a GPU
 // load.
 bool runsOnNpuOnly(const std::vector<backend_selection::SplitDevice>& devices);
+
+// True when the load places the model on Vulkan devices alone: the selected
+// device, or every device of a non-empty split or explicit set.
+bool runsOnVulkanOnly(
+    const std::string& selectedName,
+    const std::vector<backend_selection::SplitDevice>& splitDevices);
 
 // The first local GPU of a device set: not RPC and not the NPU. Empty when
 // there is none. An NPU-led load runs its projector there.

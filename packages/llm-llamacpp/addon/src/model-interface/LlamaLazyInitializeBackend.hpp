@@ -32,6 +32,12 @@ public:
    */
   static void decrementRefCount();
 
+  /**
+   * Set LLAMA_GDN_DEFERRED=1 for a desktop Vulkan-only load and remove that
+   * default for any other load. A value the addon did not write is kept.
+   */
+  static void applyGdnDeferredDefault(bool vulkanOnly);
+
 private:
   friend class LlamaBackendsHandle;
   static void

@@ -13,6 +13,7 @@
 
 #include "addon/LlmErrors.hpp"
 #include "model-interface/ImagePixelLimit.hpp"
+#include "model-interface/LlamaLazyInitializeBackend.hpp"
 #include "model-interface/LlamaModel.hpp"
 #include "model-interface/LoadFitNormalization.hpp"
 #include "model-interface/ModelMetadata.hpp"
@@ -40,6 +41,7 @@ inline common_params normalizeFitLoad(
       {},
       load_fit_normalization::productionDependencies(
           LlamaModel::llamaLogCallback));
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(normalized.vulkanOnly);
   common_params params = std::move(normalized.params);
   speculative::applySpeculativeConfig(speculativeConfig, params);
   // The draft model (DFlash or an MTP head) is a second file the fit reads.

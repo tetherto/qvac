@@ -339,6 +339,7 @@ void LlamaModel::init(bool acquireLock) {
         qvac_errors::general_error::InvalidArgument, e.what());
   }
   requireDraftModelMatch(params, modelPath);
+  LlamaLazyInitializeBackend::applyGdnDeferredDefault(normalized.vulkanOnly);
 
   snap.demoteToRead();
   common_init_result_ptr llamaInit = common_init_from_params(params);

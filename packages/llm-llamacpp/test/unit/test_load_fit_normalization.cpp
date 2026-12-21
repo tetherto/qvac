@@ -2736,6 +2736,57 @@ TEST(RunsOnNpuOnlyTest, GpuOnlyOrEmptyIsNotAnNpuLoad) {
   EXPECT_FALSE(lfn::runsOnNpuOnly({}));
 }
 
+TEST(RunsOnVulkanOnlyTest, SelectedDeviceDecidesASingleDeviceLoad) {
+  EXPECT_TRUE(lfn::runsOnVulkanOnly("Vulkan0", {}));
+  for (const std::string name : {"CUDA0", "MTL0", "GPUOpenCL", "XDNA0"}) {
+    EXPECT_FALSE(lfn::runsOnVulkanOnly(name, {})) << name;
+  }
+}
+
+TEST(RunsOnVulkanOnlyTest, EveryDeviceOfASetMustBeVulkan) {
+  EXPECT_TRUE(
+      lfn::runsOnVulkanOnly(
+          "Vulkan0", {{.name = "Vulkan0"}, {.name = "vulkan1"}}));
+  EXPECT_FALSE(
+      lfn::runsOnVulkanOnly("XDNA0", {{.name = "XDNA0"}, {.name = "Vulkan0"}}));
+}
+
+// Fabric's --device parser refuses every name but "none" here, so the mock's
+// automatic split pins the devices.
+TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryPlacedDeviceOnVulkan) {
+  const std::vector<std::pair<std::vector<std::string>, bool>> cases{
+      {{"Vulkan0"}, true},
+      {{"Vulkan0", "Vulkan1"}, true},
+      {{"RPC0", "Vulkan0"}, false},
+      {{"CUDA0", "Vulkan0"}, false},
+      {{"XDNA0", "Vulkan0"}, false}};
+  for (const auto& [devices, vulkanOnly] : cases) {
+    auto config = baseConfig();
+    config["split-mode"] = "layer";
+    const auto result = lfn::normalizeLoadForFit(
+        "/tmp/model.gguf",
+        std::move(config),
+        metadata_,
+        {},
+        backend({.type = backend_selection::GPU, .name = "Vulkan0"}, devices));
+    EXPECT_EQ(result.vulkanOnly, vulkanOnly)
+        << ::testing::PrintToString(devices);
+  }
+}
+
+TEST_F(LoadFitNormalizationTest, CpuFallbackIsNotVulkanOnly) {
+  auto config = baseConfig();
+  config["split-mode"] = "layer";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "Vulkan0"}, {}));
+  EXPECT_EQ(result.runtimeBackendDevice, 0);
+  EXPECT_FALSE(result.vulkanOnly);
+}
+
 // Fabric's --device parser refuses any device name in the unit tests but
 // "none", so XDNA0 sits in the mock's automatic split, which pins the devices
 // without --device. Both defaults read only the participating device names.

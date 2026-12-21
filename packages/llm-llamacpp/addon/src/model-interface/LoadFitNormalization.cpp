@@ -34,6 +34,7 @@ using namespace qvac_lib_inference_addon_llama::logging;
 namespace {
 
 constexpr std::string_view K_LEGACY_PARSER_NAME = "commonParamsParse";
+constexpr std::string_view K_VULKAN_DEVICE_PREFIX = "vulkan";
 
 struct AddonRpcDeviceRegistry {
   std::mutex mutex;
@@ -740,6 +741,19 @@ bool runsOnNpuOnly(const std::vector<backend_selection::SplitDevice>& devices) {
                return toLowerAscii(name).find("xdna") != std::string::npos;
              },
              &backend_selection::SplitDevice::name);
+}
+
+bool runsOnVulkanOnly(
+    const std::string& selectedName,
+    const std::vector<backend_selection::SplitDevice>& splitDevices) {
+  const auto isVulkan = [](const std::string& name) {
+    return toLowerAscii(name).starts_with(K_VULKAN_DEVICE_PREFIX);
+  };
+  return splitDevices.empty() ? isVulkan(selectedName)
+                              : std::ranges::all_of(
+                                    splitDevices,
+                                    isVulkan,
+                                    &backend_selection::SplitDevice::name);
 }
 
 std::string
@@ -2011,6 +2025,8 @@ NormalizedLoad normalizeLoadForFit(
     isXdna =
         useNpu ||
         usesBackendFamily(isGpu, selected.name, splitSelection.devices, "xdna");
+    result.vulkanOnly =
+        isGpu && runsOnVulkanOnly(selected.name, splitSelection.devices);
   }
 
   tuneLoadConfigMap(
