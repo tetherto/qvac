@@ -21,8 +21,11 @@ PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0
 PARAKEET_TRANSCRIBEPSY2_250M_Q4_0
 PARAKEET_TRANSCRIBEPSY2_250M_Q5_0
 PARAKEET_TRANSCRIBEPSY2_250M_Q8_0
+QWEN3_0_6B_AMPHIONLIVE_BF16
+QWEN3_0_6B_AMPHIONLIVE_Q8_0
 QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD
 SWIFT_QWEN4_35B_A3B_MULTIMODAL_Q4_K_M_SHARD
+TAEF2_VAE
 TTS_QWEN3_TTS_12HZ_0_6B_BASE_MMPROJ_BF16
 TTS_QWEN3_TTS_12HZ_0_6B_BASE_TALKER_BF16
 TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16
@@ -55,4 +58,4 @@ QWEN4_35B_A3B_MULTIMODAL_Q4_K_M
 - [#6342](https://github.com/tetherto/qvac/pull/6342) - Sync the DeepSeek V4.1 Flash 1214 model constants
 - [#6380](https://github.com/tetherto/qvac/pull/6380) - Load TranscribePsy 2 with its Core ML bundles and Clean Mode
 - [#6404](https://github.com/tetherto/qvac/pull/6404) - Add Qwen3-TTS to the SDK text-to-speech engines
-- [#6421](https://github.com/tetherto/qvac/pull/6421) - Register TranscribePsy2 0.6B Clean Mode GGUFs
+- [#6444](https://github.com/tetherto/qvac/pull/6444) - Sync TranscribePsy2 Clean Mode, AmphionLive and Qwen3-TTS Core ML entries into the inference catalog
