@@ -339,6 +339,20 @@ test('BUILTIN: Pixel device gets cpu + flashAttention off', (t) => {
 
   t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
   t.is(rerankResult.device, 'cpu')
+
+  const decisionResult = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppDecision,
+    {},
+    ctx,
+    [],
+    BUILTIN_DEVICE_PATTERNS,
+    (l) => {
+      log = l
+    }
+  )
+
+  t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
+  t.is(decisionResult.device, 'cpu')
 })
 
 test('BUILTIN: Non-Pixel Android gets flashAttention off only', (t) => {

@@ -136,12 +136,12 @@ export const parakeetTdtMultiSegment = createParakeetTest(
   180000
 )
 
-// Invalid MP3 — FFmpeg fails to decode it
+// Music-only MP3 with cover art: the decoder skips the picture stream
 export const parakeetTdtMusic = createParakeetTest(
   'parakeet-tdt-music',
   'parakeet-tdt',
   'only-music.mp3',
-  { validation: 'throws-error', errorContains: 'Invalid data' },
+  { validation: 'type', expectedType: 'string' },
   60000
 )
 
