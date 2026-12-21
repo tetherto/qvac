@@ -158,5 +158,5 @@ qvac_addon_speech_engine(conversation "\${CMAKE_CURRENT_SOURCE_DIR}/engines/spee
   fs.writeFileSync(installedHeader, 'struct common_chat_params { int old_field; };\n')
   const result = spawnSync(cmake, configure, { encoding: 'utf8' })
   assert.equal(result.status, 1, result.error?.message ?? result.stdout + result.stderr)
-  assert.match(result.stderr, /Build @qvac\/fabric from the revision in conversation-source\.json/)
+  assert.match(result.stderr, /Build @qvac\/fabric from the revision in speech-source\.json/)
 })

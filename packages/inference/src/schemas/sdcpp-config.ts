@@ -418,8 +418,9 @@ export const sdcppConfigSchema = z.strictObject({
         'size fails, and requests with a LoRA are rejected. FLUX.2 text-to-image exports ' +
         "also run `initImageMode: 'initial'` edits; reference editing needs a reference " +
         'export. Set `prediction` when an SD export does not record its prediction type: ' +
-        "`'eps'` for the SD 2.1-base sidecar on SD 2.1. The load-time fit check reports " +
-        '`unknown` for Core ML loads. `coremlUnetModelSrc` is an alias; provide only one.'
+        "`'eps'` for the SD 2.1-base sidecar on SD 2.1. The fit check sizes Core ML " +
+        'sidecars from their files without loading them. `coremlUnetModelSrc` is an alias; ' +
+        'provide only one.'
     ),
   coremlUnetModelSrc: modelSrcInputSchema
     .optional()

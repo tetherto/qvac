@@ -18,6 +18,7 @@ import {
 import { validateCachedFile } from '@/handlers/load-model/cached-file'
 import { DownloadCancelledError, RegistryDownloadFailedError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 
 type CompanionSetMetadata = NonNullable<RegistryItem['companionSet']>
@@ -114,6 +115,9 @@ export async function downloadCompanionSetFromRegistry(
   let overallDownloaded = 0
 
   try {
+    // One lease across the files: hashing a finished file before the next
+    // download can outlast the registry's idle close.
+    await using _lease = await acquireRegistryClient({ signal })
     for (let i = 0; i < files.length; i++) {
       const file = files[i]!
       const filePath = getCompanionSetPath(setKey, file.targetName)

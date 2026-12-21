@@ -12,7 +12,8 @@ import {
   TTS_COSYVOICE3_INSTRUCT_STYLES,
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
-  TTS_SUPERTONIC_PRECISIONS
+  TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES
 } from '@/index'
 import * as ttsSchemas from '@qvac/inference/surface'
 import { constantsRegistry } from '../scripts/contract/constants-registry'
@@ -53,7 +54,8 @@ test('engine, Parler and language vocabularies are exported from the package roo
       'audio8',
       'moss',
       'moss-sfx',
-      'moss-speech'
+      'moss-speech',
+      'qwen3-tts'
     ]
   )
   t.is(TTS_PARLER_EMOTIONS.length, 12)
@@ -112,4 +114,17 @@ test('Core ML and precision vocabularies are exported and registered', (t) => {
   ])
   t.is(constantsRegistry.TtsParlerCoremlComputeUnits.enum['CPU_AND_ANE'], 'cpu_and_ane')
   t.is(constantsRegistry.TtsSupertonicPrecision.enum['Q8_0'], 'q8_0')
+})
+
+// Qwen3-TTS's `language` vocabulary: `auto`, the ten language codes, and the
+// English name of each, as @qvac/tts-ggml's QWEN3_TTS_LANGUAGES has them.
+test('the Qwen3-TTS language vocabulary is exported and registered', (t) => {
+  t.is(TTS_QWEN3_TTS_LANGUAGES, ttsSchemas.TTS_QWEN3_TTS_LANGUAGES)
+  t.is(TTS_QWEN3_TTS_LANGUAGES.length, 21)
+  t.is(TTS_QWEN3_TTS_LANGUAGES[0], 'auto')
+  for (const value of ['zh', 'chinese', 'en', 'english', 'ru', 'russian']) {
+    t.ok((TTS_QWEN3_TTS_LANGUAGES as readonly string[]).includes(value), value)
+  }
+  t.alike(Object.values(constantsRegistry.TtsQwen3TtsLanguage.enum), [...TTS_QWEN3_TTS_LANGUAGES])
+  t.is(constantsRegistry.TtsQwen3TtsLanguage.enum['AUTO'], 'auto')
 })

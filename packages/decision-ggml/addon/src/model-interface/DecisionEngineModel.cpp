@@ -168,9 +168,17 @@ common_params DecisionEngineModel::loadParams(
         "device must be 'gpu' or 'cpu', got '%s'", device.c_str()));
   }
   if (device == "cpu") {
-    // CPU means CPU for the projector too: upstream defaults mmproj_use_gpu
-    // to true, which would run media encoding on the GPU.
+    // CPU means no GPU device at all, as llm-llamacpp's and embed-llamacpp's
+    // `--device none`. With layers alone kept off the GPU, llama.cpp still
+    // gives the model every registered GPU device and the scheduler offloads
+    // large batches (an encoder's input, image embeddings) to them, which
+    // runs the GPU backend on a CPU load. The list holds only its terminator.
+    params.devices = {nullptr};
     params.n_gpu_layers = 0;
+    params.split_mode = LLAMA_SPLIT_MODE_NONE;
+    params.main_gpu = -1;
+    // CPU for the projector too: upstream defaults mmproj_use_gpu to true,
+    // which would run media encoding on the GPU.
     params.mmproj_use_gpu = false;
   } else if (
       const std::string v = firstOf(config, {"gpu_layers", "gpu-layers"});

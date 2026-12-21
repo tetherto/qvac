@@ -14,7 +14,7 @@ Primary exemplars: `ai-capabilities/text-generation.mdx` is the richest page, `a
 - Call the reader a **user**, never a "consumer". In an SDK context, "consumer" means other software. Use `user`, `users`, `user-facing`. This applies to the skill's own reports too.
 - Address the user in the second person ("you control the session identity") or use the bare imperative ("Load any supported model"). Both are current.
 - Use the present tense for behaviour. Describe what the code does, not what it will do.
-- Write headings in sentence case: `## Text generation`, `### Concurrent completions`. Product and command names keep their own casing: `` ### `qvac serve` ``, `## HTTP server`, `## RAG`.
+- Write headings in sentence case: `## Text generation`, `### Concurrent completions`. Product and command names keep their own casing: `` ### `qvac sdk serve` ``, `## HTTP server`, `## RAG`.
 
 `text-generation.mdx` contains one violation: "so consumers don't have to parse tags from raw text". Do not copy it. Do not fix it either. A drive-by terminology correction is an editorial edit unrelated to the source change, and the Phase 6 diff review rejects it.
 

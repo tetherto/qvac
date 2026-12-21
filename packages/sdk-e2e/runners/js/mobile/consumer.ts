@@ -1,10 +1,12 @@
 import { EmbeddingGemma2Executor } from '../shared/executors/embeddinggemma2-executor.js'
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
 import { MobileSpeakerAwareExecutor } from './executors/speaker-aware-executor.js'
 import { RpcServerExecutor } from '../shared/executors/rpc-server-executor.js'
 import { Platform } from 'react-native'
+import { osMajorFromVersion } from '../shared/utils/host-os-major.js'
 import { createExecutor } from '@qvac/test-suite/mobile'
 import type { TestDefinition } from '@qvac/test-suite'
 import { profiler } from '@qvac/sdk'
@@ -209,6 +211,10 @@ export async function bootstrap(filteredTests?: TestDefinition[]) {
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new InstanceSegmentationExecutor(resources, async (file) => {
+      const { File } = await import('expo-file-system')
+      return new File(`file://${await resolveTableAsset('images', file)}`).bytes()
+    }),
     new MobileSpeakerAwareExecutor(resources),
     // Mobile platform policy -- which suites are off, and on which OS -- is declared in the catalog
     // now; see catalog/platform-skips.ts.
@@ -228,7 +234,12 @@ export const executor = createExecutor({
     new RerankExecutor(resources),
     new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
+    new ModelFitExecutor(
+      resources,
+      hostLlamaOnCpu,
+      Platform.OS,
+      Platform.OS === 'ios' ? osMajorFromVersion(Platform.Version) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),
