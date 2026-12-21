@@ -108,6 +108,7 @@ function hasQueuedPeer(swarm) {
 }
 
 // Hyperswarm's suspend() drops its queue but leaves those peers flagged, so they are never queued again.
+// Remove once a release ships https://github.com/holepunchto/hyperswarm/pull/238.
 function forgetSuspendedQueue(swarm) {
   if (!swarm || !swarm.peers) return
   const inQueue = queuedPeers(swarm._queue)

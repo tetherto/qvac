@@ -349,7 +349,7 @@ The client uses custom error codes in the range 19001-20000. Registry errors, in
 
 | Code  | Name                  | Description                      | When Thrown                                                                              |
 | ----- | --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
-| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization                                   |
+| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization, or a call on a closed client     |
 | 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                  |
 | 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                              |
 | 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, has an unknown key, or a field isn't a positive integer         |
