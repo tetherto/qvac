@@ -24,6 +24,11 @@ A model constant is a valid model source anywhere one is accepted.
 `test/request-schemas-strict.test.ts` fails for a request object that strips
 unknown keys, and for a model constant the model source schema refuses.
 
+The `ggml-object-pose` plugin uses `modelConfig.mode` for both loading and
+memory estimates. See the [object pose schema](../src/schemas/object-pose.ts)
+for the available modes and the [3D grounding guide](../../sdk/docs/users/ai-capabilities/grounding-3d.mdx)
+for WorldGround3D companion files.
+
 The diffusion addon selects the performance profile. See the
 [diffusion config schema](../src/schemas/sdcpp-config.ts) for defaults and
 overrides and the [video generation guide](../../sdk/docs/users/ai-capabilities/video-generation.mdx#performance-profiles)

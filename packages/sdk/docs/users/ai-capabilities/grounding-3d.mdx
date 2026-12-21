@@ -23,7 +23,7 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 ## Functions
 
-1. Call [`loadModel()`](/sdk/reference/api#loadmodel) once with the head as `modelSrc`.
+1. Call [`loadModel()`](/sdk/reference/api#loadmodel) once with the head as `modelSrc` and `modelConfig: { mode: 'grounding' }`.
 2. Call [`ground3D()`](/sdk/reference/api#ground3d) for each query. Keep the model loaded and reuse the same image bytes. The addon caches the last image's encoding in about 80 MB of host memory and skips the vision encoder on repeat queries.
 3. Call [`unloadModel()`](/sdk/reference/api#unloadmodel) when you finish.
 
@@ -33,7 +33,17 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with WorldGround3D and [`estimateObjectPose()`](/sdk/ai-capabilities/object-pose) with CleanPose. For a custom worker, include `PLUGIN_OBJECT_POSE`.
 
-Use `modelType: 'ggml-object-pose'` and the path to `worldground3d-2b-head-f16.gguf` as `modelSrc`. Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
+Set `modelConfig.mode` to `'grounding'` for both registry and local models. Omitting it selects CleanPose.
+
+```ts
+const modelId = await loadModel({
+  modelType: 'ggml-object-pose',
+  modelSrc: '/models/worldground3d-2b-head-f16.gguf',
+  modelConfig: { mode: 'grounding' }
+})
+```
+
+Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
 
 The files total about 3 GB. Omit `modelConfig.backend` for automatic selection or choose a device such as `'CPU'`. See [Assess model fit](/sdk/models/assess-model-fit) for memory estimates.
 

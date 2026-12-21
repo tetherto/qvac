@@ -18,19 +18,29 @@ const POINT_COUNT = 1024
 const BANK_ROWS = 12
 const KEYPOINT_VALUES = 96 * 3
 
-export const objectPoseConfigSchema = z.object({
-  ...ggmlModelConfigShape,
-  textModelPath: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('WorldGround3D Q8_0 text GGUF. Defaults to the file beside the head.'),
-  mmprojPath: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('WorldGround3D F16 vision projector. Defaults to the file beside the head.')
-})
+export const objectPoseConfigSchema = z
+  .object({
+    ...ggmlModelConfigShape,
+    mode: z
+      .enum(['pose', 'grounding'])
+      .default('pose')
+      .describe("Use 'pose' for CleanPose or 'grounding' for WorldGround3D on desktop."),
+    textModelPath: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('WorldGround3D Q8_0 text GGUF. Defaults to the file beside the head.'),
+    mmprojPath: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('WorldGround3D F16 vision projector. Defaults to the file beside the head.')
+  })
+  .refine(
+    ({ mode, textModelPath, mmprojPath }) =>
+      mode === 'grounding' || (textModelPath === undefined && mmprojPath === undefined),
+    { message: "textModelPath and mmprojPath require mode: 'grounding'.", path: ['mode'] }
+  )
 
 const modelId = z.string().min(1).describe('Loaded `ggml-object-pose` model.')
 const category = z
@@ -147,7 +157,7 @@ export const estimateObjectPoseResponseSchema = z.object({
 
 type CropInput = { image: Uint8Array; rgb?: undefined } | { rgb: Float32Array; image?: undefined }
 
-export type ObjectPoseConfig = z.infer<typeof objectPoseConfigSchema>
+export type ObjectPoseConfig = z.input<typeof objectPoseConfigSchema>
 export type ObjectPoseStats = z.infer<typeof objectPoseStatsSchema>
 /** The crop goes in as either `image` (packed 8-bit RGB) or `rgb` (normalized planar floats). */
 export type EstimateObjectPoseClientParams = Omit<

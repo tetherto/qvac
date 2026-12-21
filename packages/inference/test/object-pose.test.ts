@@ -26,7 +26,7 @@ test('CleanPose load and fit use the same local checkpoint and device', (t) => {
   const request = loadModelOptionsToRequestSchema.parse({ modelSrc, modelType, modelConfig })
   t.ok(loadModelSrcRequestSchema.safeParse(request).success)
   t.is(request.modelType, modelType)
-  t.alike(request.modelConfig, modelConfig)
+  t.alike(request.modelConfig, { ...modelConfig, mode: 'pose' })
   t.alike(
     objectPosePlugin.fitRequest?.({ modelPath: modelSrc, modelConfig, isShardedModel: false }),
     { request: { modelPath: path.resolve(modelSrc), ...modelConfig } }

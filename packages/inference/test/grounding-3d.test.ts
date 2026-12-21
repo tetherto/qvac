@@ -13,7 +13,11 @@ import { objectPoseFitRequest } from '@/plugins/builtin/ggml-object-pose/fit'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
 import { getRequestRegistry } from '@/runtime/request-context'
 import { ground3DRequestSchema } from '@/schemas/grounding-3d'
-import { ModelType, encodeObjectPoseRequest } from '@/surface'
+import {
+  ModelType,
+  encodeObjectPoseRequest,
+  loadModelOptionsToRequestSchema
+} from '@/schemas/index'
 import { estimateObjectPose } from '@/plugins/builtin/ggml-object-pose/ops/estimate-object-pose'
 import { unregisterAddonLogger } from '@/logging/index'
 
@@ -59,29 +63,51 @@ function install(
   })
 }
 
+test('only grounding mode accepts companion paths', (t) => {
+  const modelSrc = 'models/head.gguf'
+  const parse = (modelConfig: object) =>
+    loadModelOptionsToRequestSchema.safeParse({ modelType, modelSrc, modelConfig })
+  t.ok(parse({ mode: 'grounding' }).success)
+  t.ok(parse({ mode: 'pose' }).success)
+  t.absent(parse({ mode: 'unknown' }).success)
+  for (const key of ['textModelPath', 'mmprojPath']) {
+    const paths = { [key]: 'other.gguf' }
+    t.ok(parse({ ...paths, mode: 'grounding' }).success)
+    t.absent(parse(paths).success)
+    t.absent(parse({ ...paths, mode: 'pose' }).success)
+  }
+})
+
 test('grounding fits all three local files with the requested backend or automatic placement', (t) => {
-  const modelPath = path.resolve('models/worldground3d-2b-head-f16.gguf')
+  const modelPath = path.resolve('models/renamed.gguf')
   t.is(objectPosePlugin.assessFit, assessFit)
   for (const config of [
     {},
     { backend: 'CPU', threads: 4, textModelPath: 'text.gguf', mmprojPath: 'proj.gguf' }
   ]) {
-    t.alike(objectPoseFitRequest({ modelPath, modelConfig: config, isShardedModel: false }), {
-      request: {
-        ...config,
+    t.alike(
+      objectPoseFitRequest({
         modelPath,
-        textModelPath: path.resolve(
-          config.textModelPath ?? 'models/worldground3d-2b-text-q8_0.gguf'
-        ),
-        mmprojPath: path.resolve(config.mmprojPath ?? 'models/worldground3d-2b-mmproj-f16.gguf')
+        modelConfig: { mode: 'grounding', ...config },
+        isShardedModel: false
+      }),
+      {
+        request: {
+          ...config,
+          modelPath,
+          textModelPath: path.resolve(
+            config.textModelPath ?? 'models/worldground3d-2b-text-q8_0.gguf'
+          ),
+          mmprojPath: path.resolve(config.mmprojPath ?? 'models/worldground3d-2b-mmproj-f16.gguf')
+        }
       }
-    })
+    )
   }
   t.exception(
     () =>
       objectPoseFitRequest({
         modelPath,
-        modelConfig: { backend: 'OpenCL0' },
+        modelConfig: { mode: 'grounding', backend: 'OpenCL0' },
         isShardedModel: false
       }),
     /OpenCL/
@@ -112,9 +138,11 @@ test('the object pose plugin routes each operation only to its own model', async
     return model
   }
   t.ok(create('pose', 'cleanpose.gguf') instanceof CleanPose)
-  t.ok(create('head', 'worldground3d-2b-head-f16.gguf') instanceof WorldGround3D)
+  t.ok(create('default', 'worldground3d-2b-head-f16.gguf') instanceof CleanPose)
+  t.ok(create('head', 'renamed.gguf', { mode: 'grounding' }) instanceof WorldGround3D)
   t.ok(
     create('custom', 'head.gguf', {
+      mode: 'grounding',
       textModelPath: 'text.gguf',
       mmprojPath: 'proj.gguf'
     }) instanceof WorldGround3D
@@ -143,7 +171,7 @@ test('grounding refuses mobile loads', async (t) => {
   for (const platform of ['android', 'ios'] as const) {
     await t.exception(
       objectPosePlugin.resolveConfig(
-        {},
+        { mode: 'grounding' },
         {
           modelType,
           platform,

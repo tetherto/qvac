@@ -151,7 +151,8 @@ test('a runtime without the object pose plugin refuses the load before downloadi
   const load = loadModelRequestSchema.parse({
     type: 'loadModel',
     modelSrc: 'registry://hf/worldground3d-2b-head-f16.gguf',
-    modelType: 'ggml-object-pose'
+    modelType: 'ggml-object-pose',
+    modelConfig: { mode: 'grounding' }
   })
   t.alike(await handleLoadModel(load), {
     type: 'loadModel',

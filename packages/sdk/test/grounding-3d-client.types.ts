@@ -8,7 +8,11 @@ import {
 } from '../src/index'
 import type { GgmlObjectPoseConfig } from '../src/schemas/public'
 
-const modelConfig: GgmlObjectPoseConfig = { textModelPath: 'text.gguf', mmprojPath: 'mmproj.gguf' }
+const modelConfig: GgmlObjectPoseConfig = {
+  mode: 'grounding',
+  textModelPath: 'text.gguf',
+  mmprojPath: 'mmproj.gguf'
+}
 void loadModel({ modelType: ModelType.ggmlObjectPose, modelSrc: '/models/head.gguf', modelConfig })
 const plugin: '@qvac/sdk/ggml-object-pose/plugin' = PLUGIN_OBJECT_POSE
 void plugin

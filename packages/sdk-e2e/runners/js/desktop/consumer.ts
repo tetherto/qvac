@@ -90,6 +90,7 @@ applyResourceTable(
         type: String(definition.type),
         modelSrc: process.env['QVAC_WORLDGROUND3D_HEAD'],
         config: {
+          mode: 'grounding',
           textModelPath: process.env['QVAC_WORLDGROUND3D_TEXT'],
           mmprojPath: process.env['QVAC_WORLDGROUND3D_MMPROJ']
         }

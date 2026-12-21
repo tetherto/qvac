@@ -9,7 +9,8 @@ try {
   const image = await readFile(photo)
   modelId = await loadModel({
     modelType: ModelType.ggmlObjectPose,
-    modelSrc: resolve(head)
+    modelSrc: resolve(head),
+    modelConfig: { mode: 'grounding' }
   })
   const result = await ground3D({ modelId, image, query: { kind: 'category', text: category } })
   console.log(result)

@@ -1,8 +1,5 @@
 import os from 'bare-os'
-import path from 'bare-path'
 import { ModelLoadFailedError } from '@/errors/index'
-import { worldGround3DFiles } from '@/models/worldground3d'
-import { readGgufArchitecture } from '@/utils/gguf-architecture'
 import {
   CleanPose,
   WorldGround3D,
@@ -24,7 +21,7 @@ import {
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
 import { estimateObjectPose } from './ops/estimate-object-pose'
 import { ground3D } from './ops/ground-3d'
-import { isGroundingModel, objectPoseFitRequest, objectPoseOptions } from './fit'
+import { objectPoseFitRequest, objectPoseOptions } from './fit'
 
 const mobile = os.platform() === 'ios' || os.platform() === 'android'
 
@@ -36,19 +33,8 @@ export const objectPosePlugin = definePlugin({
   fitRequest: objectPoseFitRequest,
   assessFit: classificationAssessFit,
   async resolveConfig(config: ObjectPoseConfig, ctx) {
-    // Registry sets preserve the head filename. A local head may have been renamed.
     if (
-      !isGroundingModel(ctx.modelSrc, config) &&
-      !ctx.modelSrc.includes('://') &&
-      (await readGgufArchitecture(ctx.modelSrc)) === 'worldground3d'
-    ) {
-      config = {
-        ...config,
-        textModelPath: path.join(path.dirname(ctx.modelSrc), worldGround3DFiles.textModelPath)
-      }
-    }
-    if (
-      isGroundingModel(ctx.modelSrc, config) &&
+      config.mode === 'grounding' &&
       (mobile || ctx.platform === 'ios' || ctx.platform === 'android')
     ) {
       throw new ModelLoadFailedError('WorldGround3D is available on desktop only')
@@ -56,11 +42,11 @@ export const objectPosePlugin = definePlugin({
     return { config }
   },
   createModel(params) {
-    const options = objectPoseOptions(params)
+    const { mode, options } = objectPoseOptions(params)
     const logger = createStreamLogger(params.modelId, ModelType.ggmlObjectPose)
     registerAddonLogger(params.modelId, ModelType.ggmlObjectPose, logger)
     const model =
-      'textModelPath' in options
+      mode === 'grounding'
         ? new WorldGround3D({ ...options, logger })
         : new CleanPose({ ...options, logger })
     return { model }

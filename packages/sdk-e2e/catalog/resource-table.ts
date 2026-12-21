@@ -118,7 +118,8 @@ export const RESOURCE_TABLE: ResourceTable = {
   'grounding-3d': {
     on: ['desktop-macos', 'desktop-linux', 'desktop-windows'],
     constant: { $const: 'WORLDGROUND3D_2B_HEAD_F16' },
-    type: 'ggml-object-pose'
+    type: 'ggml-object-pose',
+    config: { mode: 'grounding' }
   },
 
   // Keep the elephant score and box checks on the CPU used to measure them.
