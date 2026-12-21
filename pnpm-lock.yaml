@@ -73,7 +73,7 @@ importers:
         specifier: ^5.0.35
         version: 5.0.62(zod@4.6.5)
       '@qvac/sdk-tools':
-        specifier: ^0.23.0
+        specifier: ^0.24.0
         version: link:../sdk-tools
     devDependencies:
       '@ai-sdk/openai-compatible':
@@ -604,7 +604,7 @@ importers:
   packages/cli:
     dependencies:
       '@qvac/sdk-tools':
-        specifier: ^0.23.0
+        specifier: ^0.24.0
         version: link:../sdk-tools
     devDependencies:
       '@types/node':
@@ -2184,7 +2184,7 @@ importers:
         specifier: ^0.17.0
         version: link:../ggml-rpc-server
       '@qvac/inference':
-        specifier: ^0.27.0
+        specifier: ^0.28.0
         version: link:../inference
       '@qvac/langdetect-text':
         specifier: ^0.1.2
@@ -2425,7 +2425,7 @@ importers:
         specifier: ^0.11.0 || ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0
         version: link:../rag
       '@qvac/sdk':
-        specifier: ^0.27.0
+        specifier: ^0.28.0
         version: link:../sdk
       close-with-grace:
         specifier: ^2.1.0
@@ -3035,10 +3035,10 @@ importers:
   plugins/openclaw:
     dependencies:
       '@qvac/ai-sdk-provider':
-        specifier: ^0.15.0
+        specifier: ^0.16.0
         version: link:../../packages/ai-sdk-provider
       '@qvac/sdk-tools':
-        specifier: ^0.23.0
+        specifier: ^0.24.0
         version: link:../../packages/sdk-tools
     devDependencies:
       '@types/node':
@@ -3069,10 +3069,10 @@ importers:
         specifier: ^3.0.0
         version: 3.0.71(zod@4.4.3)
       '@qvac/ai-sdk-provider':
-        specifier: ^0.15.0
+        specifier: ^0.16.0
         version: link:../../packages/ai-sdk-provider
       '@qvac/sdk-tools':
-        specifier: ^0.23.0
+        specifier: ^0.24.0
         version: link:../../packages/sdk-tools
       ai:
         specifier: ^7.0.0
