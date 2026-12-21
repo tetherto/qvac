@@ -183,7 +183,7 @@ PR: [#6329](https://github.com/tetherto/qvac/pull/6329)
 setHuggingFaceToken(token | null)          // @qvac/sdk and @qvac/inference; owner only, null clears it
 HuggingFaceTokenRequiredError              // 53021; url, httpStatus
 HuggingFaceTokenRejectedError              // 53022; url, httpStatus
-qvac serve --hf-token-file <path>          // without it, serve reads HF_TOKEN from the environment
+qvac-sdk serve --hf-token-file <path>      // without it, serve reads HF_TOKEN from the environment
 ```
 
 ---

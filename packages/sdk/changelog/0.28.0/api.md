@@ -147,7 +147,7 @@ PR: [#6285](https://github.com/tetherto/qvac/pull/6285)
 
 ```typescript
 const modelId = await loadModel({
-  modelSrc: QWEN4_35B_A3B_MULTIMODAL_Q4_K_M,
+  modelSrc: QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD,
   modelType: "llm",
   modelConfig: {
     specType: "draft-mtp",
@@ -276,7 +276,7 @@ PR: [#6329](https://github.com/tetherto/qvac/pull/6329)
 setHuggingFaceToken(token | null)          // @qvac/sdk and @qvac/inference; owner only, null clears it
 HuggingFaceTokenRequiredError              // 53021; url, httpStatus
 HuggingFaceTokenRejectedError              // 53022; url, httpStatus
-qvac serve --hf-token-file <path>          // without it, serve reads HF_TOKEN from the environment
+qvac-sdk serve --hf-token-file <path>      // without it, serve reads HF_TOKEN from the environment
 ```
 
 ---
