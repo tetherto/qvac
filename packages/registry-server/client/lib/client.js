@@ -141,16 +141,15 @@ class QVACRegistryClient extends ReadyResource {
 
   // A suspend during flush() never settles it, which would leave update() waiting.
   _releaseAfterFlush(done) {
-    let released = false
-    function release() {
-      if (released) return
-      released = true
+    let timer = null
+    const bound = new Promise((resolve) => {
+      timer = setTimeout(resolve, RESUME_WAIT_MAX_MS)
+      if (timer.unref) timer.unref()
+    })
+    Promise.race([this.hyperswarm.flush().catch(noop), bound]).then(function release() {
       clearTimeout(timer)
       done()
-    }
-    const timer = setTimeout(release, RESUME_WAIT_MAX_MS)
-    if (timer.unref) timer.unref()
-    this.hyperswarm.flush().then(release, release)
+    })
   }
 
   async _connectMetadataCore() {
