@@ -418,7 +418,7 @@ shared by every app, so a model leaves the disk only once no app links it.
 **Signature**:
 
 ```ts
-function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: {}[]; partials: number; removed: string[]; skipped: {}[]; unlinked: {}[] }>;
+function cleanupStorage(params?: CleanupStorageParams, options?: RPCOptions): Promise<{ apps: { appName: string; current: boolean; folder: string; lastRunAt?: string; models: { bytes: number; model: string; modelsDir?: string }[]; running: boolean }[]; partials: number; removed: string[]; skipped: { appName?: string; model?: string; reason: "running" | "in-use" | "downloading" }[]; unlinked: { bytes: number; model: string; modelsDir?: string }[] }>;
 ```
 
 **Throws**:
@@ -848,7 +848,7 @@ Embeds one input supported by the loaded model.
 **Signature**:
 
 ```ts
-function embed(params: { input: string | (string | {})[] | {}; inputs?: undefined; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[]>;
+function embed(params: { input: string | (string | { media: { type: "base64"; value: string } | { type: "filePath"; value: string } })[] | { channels?: 3; height?: number; image: Uint8Array<ArrayBuffer>; width?: number }; inputs?: undefined; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[]>;
 ```
 
 **Throws**:
@@ -893,7 +893,7 @@ Embeds each text or ordered text/media input.
 **Signature**:
 
 ```ts
-function embed(params: { input?: undefined; inputs: (string | (string | {})[])[]; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[][]>;
+function embed(params: { input?: undefined; inputs: (string | (string | { media: { type: "base64"; value: string } | { type: "filePath"; value: string } })[])[]; modelId: string; text?: undefined }, options?: RPCOptions): EmbedResult<number[][]>;
 ```
 
 **Throws**:
@@ -1607,7 +1607,7 @@ Performs Optical Character Recognition (OCR) on an image to extract text.
 **Signature**:
 
 ```ts
-function ocr(params: OCRClientParams, options?: RPCOptions): { blocks: Promise<{}[]>; blockStream: AsyncGenerator<{}[]>; requestId: string; stats: Promise<{} | undefined> };
+function ocr(params: OCRClientParams, options?: RPCOptions): { blocks: Promise<{ bbox?: [number, number, number, number]; confidence?: number; text: string }[]>; blockStream: AsyncGenerator<{ bbox?: [number, number, number, number]; confidence?: number; text: string }[]>; requestId: string; stats: Promise<{ detectionTime?: number; recognitionTime?: number; totalTime?: number } | undefined> };
 ```
 
 **Example**:
@@ -2049,7 +2049,7 @@ chunks as they arrive.
 **Signature**:
 
 ```ts
-function transcribeStream(params: TranscribeStreamClientParams & { parakeetStreamingConfig: {} }, options?: RPCOptions): Promise<TranscribeStreamConversationSession>;
+function transcribeStream(params: TranscribeStreamClientParams & { parakeetStreamingConfig: { chunkLeftContextMs?: number; chunkMs?: number; chunkRightContextMs?: number; diarizationMinSegmentMs?: number; diarizationThreshold?: number; emitEnergyVad?: boolean; emitPartials?: boolean; emitSpeakerVad?: boolean; energyVadHangoverMs?: number; energyVadThresholdDb?: number; energyVadWindowMs?: number; fifoLen?: number; historyMs?: number; leftContextMs?: number; rightLookaheadMs?: number; spkCacheEnable?: boolean; spkCacheLen?: number; spkCacheUpdatePeriod?: number } }, options?: RPCOptions): Promise<TranscribeStreamConversationSession>;
 ```
 
 #### Overload 5 — Upfront audio (deprecated)
@@ -2088,7 +2088,7 @@ Supports both NMT (Neural Machine Translation) and LLM models.
 **Signature**:
 
 ```ts
-function translate(params: TranslateClientParams, options?: RPCOptions): { requestId: string; stats: Promise<{} | undefined>; text: Promise<string>; tokenStream: AsyncGenerator<string>; translations: Promise<string[]> };
+function translate(params: TranslateClientParams, options?: RPCOptions): { requestId: string; stats: Promise<{ cacheTokens?: number; decodeTime?: number; encodeTime?: number; timeToFirstToken?: number; tokensPerSecond?: number; totalTime?: number; totalTokens?: number } | undefined>; text: Promise<string>; tokenStream: AsyncGenerator<string>; translations: Promise<string[]> };
 ```
 
 **Throws**:
@@ -2511,7 +2511,7 @@ runs to completion. Await the result before unloading the model.
 **Signature**:
 
 ```ts
-function worldCreateScene(params: Omit<{}, "requestId" | "image"> & {} & { returnPack: true }, options?: RPCOptions): WorldSceneResultWithPack;
+function worldCreateScene(params: Omit<{ height?: number; image: string; modelId: string; prompt: string; requestId?: string; returnPack?: boolean; width?: number }, "requestId" | "image"> & { image: Uint8Array } & { returnPack: true }, options?: RPCOptions): WorldSceneResultWithPack;
 ```
 
 **Throws**:
@@ -2587,7 +2587,7 @@ runs to completion. Await the result before unloading the model.
 **Signature**:
 
 ```ts
-function worldCreateScene(params: Omit<{}, "requestId" | "image"> & {} & { returnPack?: false }, options?: RPCOptions): WorldSceneResult;
+function worldCreateScene(params: Omit<{ height?: number; image: string; modelId: string; prompt: string; requestId?: string; returnPack?: boolean; width?: number }, "requestId" | "image"> & { image: Uint8Array } & { returnPack?: false }, options?: RPCOptions): WorldSceneResult;
 ```
 
 **Throws**:
@@ -2807,7 +2807,7 @@ const profiler: {
   exportSummary(): string;
   exportTable(): string;
   getAggregates(): Record<string, AggregatedStats>;
-  getConfig(): ResolvedProfilerConfig;
+  getConfig(): controller.ResolvedProfilerConfig;
   isEnabled(): boolean;
   onRecord(callback: (event: ProfilingEvent) => void): () => void;
 };

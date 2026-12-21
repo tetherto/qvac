@@ -293,7 +293,7 @@ history.push({
 
 ### Hugging Face tokens set at runtime
 
-`setHuggingFaceToken(token)` sets the token the runtime sends to Hugging Face; `null` clears it. Only the runtime's owner can call it. A refused gated download now fails with `HuggingFaceTokenRequiredError` (53021) when no token is set, or `HuggingFaceTokenRejectedError` (53022) when the token was refused, instead of an `HTTPError`. `qvac serve --hf-token-file <path>` reads the token from a file; without it, `qvac serve` reads `HF_TOKEN` from the environment.
+`setHuggingFaceToken(token)` sets the token the runtime sends to Hugging Face; `null` clears it. Only the runtime's owner can call it. A refused gated download now fails with `HuggingFaceTokenRequiredError` (53021) when no token is set, or `HuggingFaceTokenRejectedError` (53022) when the token was refused, instead of an `HTTPError`. `qvac-sdk serve --hf-token-file <path>` reads the token from a file; without it, `qvac-sdk serve` reads `HF_TOKEN` from the environment.
 
 ### Readiness reports a replaced runtime and a suspended or ended mobile worker
 
