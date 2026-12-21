@@ -83,22 +83,7 @@ const resources = new ResourceManager(policyFor('desktop'))
 applyResourceTable(
   RESOURCE_TABLE,
   process.env['QVAC_TEST_PLATFORM'] ?? 'desktop',
-  (dep, definition) => {
-    // Use the same local conversion as the addon's desktop integration test.
-    if (dep === 'grounding-3d' && process.env['QVAC_WORLDGROUND3D_HEAD']) {
-      resources.define(dep, {
-        type: String(definition.type),
-        modelSrc: process.env['QVAC_WORLDGROUND3D_HEAD'],
-        config: {
-          mode: 'grounding',
-          textModelPath: process.env['QVAC_WORLDGROUND3D_TEXT'],
-          mmprojPath: process.env['QVAC_WORLDGROUND3D_MMPROJ']
-        }
-      })
-      return
-    }
-    resources.define(dep, definition as never)
-  },
+  (dep, definition) => resources.define(dep, definition as never),
   {
     const: (name) => (MODEL_CONSTANTS as Record<string, unknown>)[name],
     asset: (kind, file) => resolveTableAsset(kind, file)

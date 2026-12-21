@@ -17,7 +17,7 @@ import { socketSessionEndpoint } from '@/browser/listener'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
 import { handleLoadModel } from '@/handlers/load-model/handler'
 import { loadModelRequestSchema } from '@/schemas/load-model'
-import { RTMDET_INS_M_COCO_F16 } from '@/models/registry/index'
+import { RTMDET_INS_M_COCO_F16, WORLDGROUND3D_2B_HEAD_F16 } from '@/models/registry/index'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
 // refuse at the handler, so their native networking never reaches the bundle.
@@ -138,7 +138,7 @@ for (const options of [
   { modelType: 'ggml-instance-segmentation', modelSrc: RTMDET_INS_M_COCO_F16.src },
   {
     modelType: 'ggml-object-pose',
-    modelSrc: 'registry://hf/worldground3d-2b-head-f16.gguf',
+    modelSrc: WORLDGROUND3D_2B_HEAD_F16.src,
     modelConfig: { mode: 'grounding' }
   }
 ]) {

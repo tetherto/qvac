@@ -2,11 +2,13 @@ import {
   ground3D,
   loadModel,
   ModelType,
+  WORLDGROUND3D_2B_HEAD_F16,
   type Ground3DQuery,
   type Ground3DResult
 } from '../src/index'
 import type { GgmlObjectPoseConfig } from '../src/schemas/public'
 
+void loadModel({ modelSrc: WORLDGROUND3D_2B_HEAD_F16, modelConfig: { mode: 'grounding' } })
 const modelConfig: GgmlObjectPoseConfig = {
   mode: 'grounding',
   textModelPath: 'text.gguf',

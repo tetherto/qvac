@@ -23,7 +23,7 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 ## Functions
 
-1. Call [`loadModel()`](/sdk/reference/api#loadmodel) once with the head as `modelSrc` and `modelConfig: { mode: 'grounding' }`.
+1. Call [`loadModel()`](/sdk/reference/api#loadmodel) once with `modelSrc: WORLDGROUND3D_2B_HEAD_F16` and `modelConfig: { mode: 'grounding' }`.
 2. Call [`ground3D()`](/sdk/reference/api#ground3d) for each query. Keep the model loaded and reuse the same image bytes. The addon caches the last image's encoding in about 80 MB of host memory and skips the vision encoder on repeat queries.
 3. Call [`unloadModel()`](/sdk/reference/api#unloadmodel) when you finish.
 
@@ -35,15 +35,18 @@ The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with W
 
 Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it loads CleanPose.
 
+`WORLDGROUND3D_2B_HEAD_F16` downloads the F16 detection head, Q8_0 text model and F16 vision projector together. The SDK infers the model type from the constant.
+
 ```ts
+import { loadModel, WORLDGROUND3D_2B_HEAD_F16 } from '@qvac/sdk'
+
 const modelId = await loadModel({
-  modelType: 'ggml-object-pose',
-  modelSrc: '/models/worldground3d-2b-head-f16.gguf',
+  modelSrc: WORLDGROUND3D_2B_HEAD_F16,
   modelConfig: { mode: 'grounding' }
 })
 ```
 
-Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
+For local files, set `modelType` to `'ggml-object-pose'` and pass the path to `worldground3d-2b-head-f16.gguf` as `modelSrc`. Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
 
 The files total about 3 GB. Omit `modelConfig.backend` for automatic selection or choose a device such as `'CPU'`. See [Assess model fit](/sdk/models/assess-model-fit) for memory estimates.
 
@@ -72,7 +75,7 @@ The SDK runs one query per model and queues up to eight more. Pass the promise's
 
 ## Example
 
-Pass a photo path, the head GGUF path and an optional category to this script. It uses the first detection as a visual prompt on the same photo.
+Pass a photo path and an optional category to this script. It uses the first detection as a visual prompt on the same photo.
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

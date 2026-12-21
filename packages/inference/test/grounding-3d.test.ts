@@ -12,6 +12,7 @@ import { ground3D } from '@/plugins/builtin/ggml-object-pose/ops/ground-3d'
 import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 import { objectPoseFitRequest } from '@/plugins/builtin/ggml-object-pose/fit'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
+import { WORLDGROUND3D_2B_HEAD_F16 } from '@/models/registry/index'
 import { getRequestRegistry } from '@/runtime/request-context'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { ground3DClientParamsSchema, ground3DRequestSchema } from '@/schemas/grounding-3d'
@@ -66,7 +67,7 @@ function install(
 }
 
 test('only grounding mode accepts companion paths', (t) => {
-  const modelSrc = 'models/head.gguf'
+  const modelSrc = WORLDGROUND3D_2B_HEAD_F16
   const parse = (modelConfig: object) =>
     loadModelOptionsToRequestSchema.safeParse({ modelType, modelSrc, modelConfig })
   t.ok(parse({ mode: 'grounding' }).success)
@@ -169,7 +170,7 @@ test('grounding refuses mobile loads', async (t) => {
         {
           modelType,
           platform,
-          modelSrc: 'registry://s3/set/worldground3d-2b-head-f16.gguf',
+          modelSrc: WORLDGROUND3D_2B_HEAD_F16.src,
           resolveModelPath: async () => {
             throw new Error('unexpected download')
           }
