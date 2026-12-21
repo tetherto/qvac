@@ -23,6 +23,7 @@ import {
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
   TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES,
   VectorIndexStorage,
   CAPABILITY_CONTRACTS
 } from '@qvac/inference/surface'
@@ -34,6 +35,7 @@ import {
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
   PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_MOSS_TRANSCRIBE,
@@ -96,6 +98,7 @@ export const constantsRegistry = {
     IMAGE_EMBEDDING: PLUGIN_IMAGE_EMBEDDING,
     STEREO_DEPTH: PLUGIN_STEREO_DEPTH,
     OBJECT_POSE: PLUGIN_OBJECT_POSE,
+    INSTANCE_SEGMENTATION: PLUGIN_INSTANCE_SEGMENTATION,
     WHISPER: PLUGIN_WHISPER,
     BCI: PLUGIN_BCI,
     MOSS_TRANSCRIBE: PLUGIN_MOSS_TRANSCRIBE,
@@ -134,6 +137,7 @@ export const constantsRegistry = {
   TtsParlerCoremlComputeUnits: enumFromVocabulary(TTS_PARLER_COREML_COMPUTE_UNITS),
   TtsLavasrCoremlComputeUnits: enumFromVocabulary(TTS_LAVASR_COREML_COMPUTE_UNITS),
   TtsSupertonicPrecision: enumFromVocabulary(TTS_SUPERTONIC_PRECISIONS),
+  TtsQwen3TtsLanguage: enumFromVocabulary(TTS_QWEN3_TTS_LANGUAGES),
   AudioGenEngine: enumFromVocabulary(AUDIOGEN_ENGINES),
   AudioGenTaskType: enumFromVocabulary(AUDIOGEN_TASK_TYPES),
   AudioGenEditOperation: enumFromVocabulary(AUDIOGEN_EDIT_OPERATIONS),

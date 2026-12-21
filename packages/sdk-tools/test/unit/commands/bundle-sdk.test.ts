@@ -2,7 +2,44 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { Command, CommanderError } from 'commander'
 import { registerBundleCommand } from '@/bundle-sdk/command'
-import { BundleOptionsError, iosEngineFor } from '@/bundle-sdk/options'
+import { BundleOptionsError, iosEngineFor, otherWorkersFor } from '@/bundle-sdk/options'
+
+function refuses(option: string, run: () => unknown) {
+  assert.throws(
+    run,
+    (error: unknown) => error instanceof BundleOptionsError && error.option === option
+  )
+}
+
+describe('bundle sdk --other-worker', () => {
+  it('reads the name and the bundle path of each worker', () => {
+    assert.deepEqual(otherWorkersFor(['sync=workers/sync/index.bundle', 'b=out/a=b.bundle']), [
+      { name: 'sync', bundlePath: 'workers/sync/index.bundle' },
+      { name: 'b', bundlePath: 'out/a=b.bundle' }
+    ])
+    assert.equal(otherWorkersFor([]), undefined)
+  })
+
+  it('refuses a value that names no worker or no bundle', () => {
+    for (const value of ['workers/sync/index.bundle', '=index.bundle', 'sync=']) {
+      refuses('--other-worker', () => otherWorkersFor([value]))
+    }
+  })
+
+  it('gives a worker the folder --other-worker-root names for it', () => {
+    assert.deepEqual(
+      otherWorkersFor(['sync=workers/sync/index.bundle', 'b=b.bundle'], ['sync=../sync-app']),
+      [
+        { name: 'sync', bundlePath: 'workers/sync/index.bundle', root: '../sync-app' },
+        { name: 'b', bundlePath: 'b.bundle' }
+      ]
+    )
+  })
+
+  it('refuses a root for a worker no --other-worker names', () => {
+    refuses('--other-worker-root', () => otherWorkersFor(['sync=index.bundle'], ['other=../x']))
+  })
+})
 
 describe('bundle sdk --ios-engine', () => {
   it('passes the engine to a react-native bundle', () => {

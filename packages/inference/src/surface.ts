@@ -78,6 +78,8 @@ export {
   type SystemResourceSample,
   type SystemResources,
   CAPABILITY_CONTRACTS,
+  BUILTIN_PLUGIN_PACKAGING,
+  type BuiltinPluginPackaging,
   type CapabilityContract,
   type CapabilityDeclaration,
   type RuntimeCapability,
@@ -96,6 +98,8 @@ export {
   type SessionRequestUsage,
   type SessionModelUsage,
   type GetSessionUsageResponse,
+  type SetHuggingFaceTokenRequest,
+  type SetHuggingFaceTokenResponse,
   type LoadedInstance,
   type CacheFileInfo,
   toolSchema,
@@ -106,6 +110,19 @@ export {
   type OCROptions,
   type ClassifyClientParams,
   type ClassificationResult,
+  decodeSegmentImageResult,
+  encodeSegmentImageRequest,
+  instanceSegmentationConfigSchema,
+  segmentImageClientParamsSchema,
+  segmentImageMetadataSchema,
+  segmentImageResponseSchema,
+  type InstanceSegmentationConfig,
+  type InstanceSegmentationResult,
+  type InstanceSegmentationStats,
+  type SegmentedInstance,
+  type SegmentImageClientParams,
+  type SegmentImageRequest,
+  type SegmentImageResponse,
   stereoDepthConfigSchema,
   estimateDisparityClientParamsSchema,
   estimateDisparityResponseSchema,
@@ -157,6 +174,7 @@ export {
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
   PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_NMT,
@@ -249,11 +267,15 @@ export {
   CapabilityNotGrantedError,
   SessionGrantInvalidError,
   SessionLimitExceededError,
+  SessionInvalidatedError,
+  type SessionEndReason,
   EndpointProtocolIncompatibleError,
   SessionTokenRejectedError,
   SessionEndpointUnavailableError,
   EndpointConnectionLostError,
   EndpointConnectFailedError,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError,
   ModelNotLoadedError,
   ModelRegistryModelNotFoundError,
   ModelRegistryBusyError,
@@ -268,6 +290,16 @@ export {
   PluginLoggingInvalidError
 } from '@/errors/index'
 export type { InferenceCancelledPartial, EndpointConnectFailure } from '@/errors/index'
+
+// The caller's side of a session handle, which `@qvac/sdk` builds its handles on.
+export {
+  createSessionHandleRecord,
+  endSessionHandle,
+  isSessionHandleEnded,
+  closeSessionHandle,
+  type SessionHandleRecord,
+  type CloseSessionHandleOptions
+} from '@/utils/session-handle'
 
 // The caller's side of the runtime endpoint, for hosts that open the socket
 // themselves.

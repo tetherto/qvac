@@ -41,7 +41,7 @@
   pages: [sdk/<line>/models/**, sdk/<line>/index.mdx]
 
 # The HTTP server ships in the SDK and is documented in the CLI collection,
-# under `qvac serve`. The two collections are versioned independently, so this
+# under `qvac sdk serve`. The two collections are versioned independently, so this
 # entry crosses into the CLI's own current line.
 - source: packages/sdk/src/server/**
   pages: [cli/<line>/http-server/**]
@@ -98,7 +98,7 @@
 - source: packages/sdk-tools/src/config.ts
   pages: [sdk/<line>/configuration/index.mdx, cli/<line>/index.mdx]
 
-# DECIDED: `qvac verify` is intentionally undocumented on the site.
+# DECIDED: `qvac sdk verify` is intentionally undocumented on the site.
 # `verify deps` diffs native addon changes between two lockfile refs, and
 # `verify bundle` checks prebuild/ABI integrity. Both are CI and release
 # tooling, not SDK application development, which is what the site addresses.

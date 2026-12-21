@@ -118,6 +118,12 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
+
+    // The transport builds Binder callback stubs, whose constructor the local android.jar
+    // otherwise refuses to run.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // The worker is bundled from the sibling packages/sdk.
@@ -193,6 +199,7 @@ dependencies {
     api("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.+")
     api("com.github.holepunchto.bare-stow-host-kotlin:bare-stow-host-kotlin:v0.2.+")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.4.20")
 }
 
 afterEvaluate {
