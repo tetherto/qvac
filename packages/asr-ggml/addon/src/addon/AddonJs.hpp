@@ -900,6 +900,10 @@ inline ParakeetFitRequest parseParakeetFit(
   if (auto chunkMs = number("nemotronChunkMs")) {
     options.nemotron_chunk_ms = static_cast<int>(*chunkMs);
   }
+  if (auto cleanMode =
+          request.getOptionalProperty<js::Boolean>(env, "cleanMode")) {
+    options.clean_mode = cleanMode->as<bool>(env);
+  }
   if (auto margin = number("marginBytes")) {
     options.margin_bytes = static_cast<uint64_t>(*margin);
   }

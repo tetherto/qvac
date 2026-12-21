@@ -29,6 +29,8 @@ type InferQvacResponseOf<Output> = QvacResponse<Output>;
 type BatchPrompt = LlmLlamacpp.BatchPrompt;
 type BatchResponse = LlmLlamacpp.BatchResponse;
 type CalcTokensInput = LlmLlamacpp.CalcTokensInput;
+type TokenLogprobs = LlmLlamacpp.TokenLogprobs;
+type RunResponse = LlmLlamacpp.RunResponse;
 type FinetuneHandle = LlmLlamacpp.FinetuneHandle;
 type FinetuneOptions = LlmLlamacpp.FinetuneOptions;
 type FinetuneProgressStats = LlmLlamacpp.FinetuneProgressStats;
@@ -64,6 +66,8 @@ interface JobSink {
   finetune?: boolean;
   updateOutput(data: unknown): void;
   updateStats(stats: unknown): void;
+  emit?(event: string, data: unknown): boolean;
+  logprobs?: unknown[];
   ended(result?: unknown): void;
   failed(error: Error): void;
 }
@@ -159,6 +163,26 @@ function promptToAddonMessages(
   const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } =
     normalizeRunOptions(runOptions);
 
+  if (generationParams?.continue_final_message === true) {
+    const turns = prompt.filter((message) => message?.type !== "function");
+    const last = turns.at(-1) as UserTextMessage | undefined;
+    if (last?.role !== "assistant") {
+      throw new TypeError(
+        "generationParams.continue_final_message requires the last message to be an assistant message",
+      );
+    }
+    // A native refusal would reset the resident KV state of a request without a cacheKey.
+    if (Array.isArray(last.tool_calls) && last.tool_calls.length > 0) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with tool_calls");
+    }
+    const hasText = Array.isArray(last.content)
+      ? last.content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text !== "")
+      : typeof last.content === "string" && last.content.length > 0;
+    if (!hasText) {
+      throw new TypeError("generationParams.continue_final_message cannot continue a message with empty content");
+    }
+  }
+
   // Only ever JSON-serialized into the addon's text message: a byte-buffer
   // media part reaches the native side path-less, bound to the hoisted buffer
   // by position, so the wire shape is wider than the public `Message` type.
@@ -232,9 +256,13 @@ const GENERATION_PARAM_KEYS: ReadonlySet<string> = new Set([
   "parallel_tool_calls",
   "reasoning_budget",
   "reasoning_effort",
+  "continue_final_message",
+  "top_logprobs",
 ]);
 
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
@@ -304,6 +332,24 @@ function normalizeGenerationParams(
     );
   }
 
+  if (
+    sanitized.continue_final_message !== undefined &&
+    typeof sanitized.continue_final_message !== "boolean"
+  ) {
+    throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+  }
+
+  if (
+    sanitized.top_logprobs !== undefined &&
+    (!Number.isInteger(sanitized.top_logprobs) ||
+      sanitized.top_logprobs < 1 ||
+      sanitized.top_logprobs > MAX_TOP_LOGPROBS)
+  ) {
+    throw new TypeError(
+      `generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`,
+    );
+  }
+
   const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
   const hasJsonSchema =
     sanitized.json_schema !== undefined &&
@@ -330,6 +376,14 @@ function normalizeGenerationParams(
     throw new TypeError(
       'generationParams.tool_choice "required" or a function name cannot be combined with ' +
         "generationParams.grammar or generationParams.json_schema",
+    );
+  }
+
+  // The grammar would constrain the continuation from its start, not from after the kept text.
+  if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+    throw new TypeError(
+      "generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+        'generationParams.json_schema or a tool_choice of "required" or a function name',
     );
   }
 
@@ -483,7 +537,7 @@ interface LlmLlamacpp {
    * default for `parallel >= 2`). Use `response.cancel()` to cancel just
    * that call's job or batch group.
    */
-  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<LlmLlamacpp.RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   finetune(finetuningOptions: FinetuneOptions): Promise<FinetuneHandle>;
   /**
@@ -620,7 +674,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     /// Maps the native-assigned jobId → response for active concurrent requests.
     this._jobSinks = new Map();
     this._batchHandler = new BatchHandler({
-      parsePrompt: promptToAddonMessages,
+      parsePrompt: (prompt, runOptions) => {
+        // Own keys only, as a single run reads them.
+        if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
+          throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+        }
+        return promptToAddonMessages(prompt, runOptions);
+      },
       cancelHandler: (jobId: number | null) => this.addon?.cancelJob(jobId as number),
       runJob: (items) => (this.addon as LlamaInterface).runJob(items),
     });
@@ -665,12 +725,12 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     this.logger.info("Model load completed successfully");
   }
 
-  run(prompt: Message[], runOptions?: RunOptions): Promise<QvacResponse>;
+  run(prompt: Message[], runOptions?: RunOptions): Promise<RunResponse>;
   run(prompt: (Message[] | BatchPrompt)[]): Promise<BatchResponse>;
   run(
     prompt: Message[] | (Message[] | BatchPrompt)[],
     runOptions?: RunOptions,
-  ): Promise<QvacResponse | BatchResponse> {
+  ): Promise<RunResponse | BatchResponse> {
     if (BatchHandler.isBatchInput(prompt)) {
       if (runOptions !== undefined) {
         throw new TypeError("Batch run options must be set per BatchPrompt item");
@@ -746,7 +806,7 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
   private async _runInternal(
     prompt: Message[],
     runOptions: RunOptions = {},
-  ): Promise<QvacResponse> {
+  ): Promise<RunResponse> {
     if (!this.addon) {
       throw new Error("Addon not initialized. Call load() first.");
     }
@@ -765,9 +825,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
     const promptMessages = promptToAddonMessages(prompt, runOptions);
 
     let jobId: number | null = null;
-    const response = new QvacResponse({
-      cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
-    });
+    // Cast like BatchResponse: the emitter types every event's payload as unknown.
+    const response = Object.assign(
+      new QvacResponse({
+        cancelHandler: () => this.addon?.cancelJob(jobId as number) as Promise<void>,
+      }),
+      { logprobs: [] as TokenLogprobs[] },
+    ) as unknown as RunResponse;
 
     /// The native addon mints the jobId and hands it back here. Single-threaded
     /// JS guarantees this resolves before any tagged output callback runs, so
@@ -932,6 +996,13 @@ const LlmLlamacpp: LlmLlamacppConstructor = class LlmLlamacpp {
         sink.updateOutput(data);
       } else {
         this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
+      }
+    } else if (eventType === "Logprobs") {
+      if (sink?.logprobs) {
+        sink.logprobs.push(data);
+        sink.emit?.("logprobs", data);
+      } else {
+        this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
       }
     } else if (eventType === "FinetuneProgress") {
       const progress = data as { stats?: FinetuneProgressStats } | null;
@@ -1407,6 +1478,19 @@ namespace LlmLlamacpp {
      * selected (ignored with a warning on CPU).
      */
     "mmproj-use-gpu"?: string;
+    /**
+     * Run part of the vision encoder's FFN through a Core ML sidecar on
+     * macOS arm64 and iOS, as `--coreml-ffn-vision`: Qwen3.5-2B and 4B
+     * projectors, for images of 256 or more patches. `''`, `'true'`,
+     * `'on'`, `'enabled'` or `'1'` turns it on; `'false'`, `'off'`,
+     * `'disabled'` or `'0'` (default) keeps it off, lower-case only. Other
+     * vision encoders and builds keep the normal FFN, with a warning. The
+     * compiled programs go to `coreml-ffn-cache`. Also accepted as
+     * `coreml_ffn_vision`, and negated as `no-coreml-ffn-vision` /
+     * `no_coreml_ffn_vision`, where `''` or a true value turns it off;
+     * supplying more than one spelling is an error.
+     */
+    "coreml-ffn-vision"?: string;
     /** Writable directory for OpenCL kernel binary cache. Required on Android for fast GPU startup. */
     openclCacheDir?: string;
     /**
@@ -1568,6 +1652,28 @@ namespace LlmLlamacpp {
      * `spec-draft-p-min`.
      */
     spec_draft_p_min?: NumericLike;
+    /**
+     * Lattice drafters only (DFlash2, DSpine and LiliCorr drafts, run by
+     * `'draft-dflash'` or `'auto'`): keep this many drafted tokens unless
+     * the full draft's expected accepted tokens pay for
+     * `spec_draft_long_cost`, as `--spec-draft-n-short`. `0` (default)
+     * keeps the whole draft; otherwise at least `spec_draft_n_min`, maximum
+     * 64. Greedy drafts only. A nonzero value fails the load with
+     * `InvalidArgument` when the type, including the one `'auto'` detects,
+     * is not `'draft-dflash'` (`assessFit` rejects it too), and when fabric
+     * throws while initializing the speculative state, such as for a draft
+     * that is not a lattice drafter, where llama-server logs it and decodes
+     * without speculation. A model whose context cannot remove sequence
+     * tails still loads without speculation, with a warning. Also accepted
+     * as `spec-draft-n-short`.
+     */
+    spec_draft_n_short?: NumericLike;
+    /**
+     * The cost of a step that verifies the full draft relative to one that
+     * verifies `spec_draft_n_short` tokens (default 1, above 0), as
+     * `--spec-draft-long-cost`. Also accepted as `spec-draft-long-cost`.
+     */
+    spec_draft_long_cost?: NumericLike;
     [key: string]: string | number | boolean | string[] | undefined;
   }
 
@@ -1670,6 +1776,34 @@ namespace LlmLlamacpp {
     tools?: ChatFunctionDefinition[];
   }
 
+  /** One token and its log-probability (natural log). */
+  export interface TokenLogprob {
+    id: number;
+    /**
+     * The token's text, special tokens rendered. Each token is decoded on its
+     * own, so a character split across tokens arrives as U+FFFD; compare `id`
+     * when an exact match matters.
+     */
+    text: string;
+    logprob: number;
+  }
+
+  /**
+   * Emitted as `response.on("logprobs", cb)` for each sampled token when
+   * `generationParams.top_logprobs` is set, before any text that token adds,
+   * and kept in `response.logprobs`. Entries and output chunks do not match
+   * one to one: an end-of-generation token has an entry but no text, an
+   * incomplete UTF-8 character's text is held back until it completes, and a
+   * reasoning opener the template forces open is text with no entry.
+   * Computed from the raw logits (log-softmax over the whole vocabulary),
+   * before temperature, grammar or any other sampler.
+   */
+  export interface TokenLogprobs extends TokenLogprob {
+    type: "token_logprobs";
+    /** The `top_logprobs` most likely tokens, most likely first. */
+    topLogprobs: TokenLogprob[];
+  }
+
   export interface GenerationParams {
     temp?: number;
     top_p?: number;
@@ -1700,6 +1834,11 @@ namespace LlmLlamacpp {
      *
      * Accepts either a JSON Schema object literal or a pre-stringified
      * JSON Schema. Mutually exclusive with `grammar` — passing both throws.
+     *
+     * On Inkling the JSON comes inside the template's text block, as every
+     * other Inkling reply does: `<|message_model|><|content_text|>` JSON
+     * `<|end_message|>`, after a thinking block when reasoning is on. Strip
+     * that framing before `JSON.parse`; `@qvac/sdk` does it for you.
      */
     json_schema?: string | Record<string, unknown>;
     /**
@@ -1733,6 +1872,27 @@ namespace LlmLlamacpp {
      * which levels are supported. Omit to use its default.
      */
     reasoning_effort?: (typeof REASONING_EFFORT_LEVELS)[number];
+    /**
+     * Leave the last message, which must be an assistant message, open and
+     * generate its continuation right after its `content`, like Hugging
+     * Face's `continue_final_message`. The output holds only the new text.
+     * Rejected on a message with `tool_calls`, with empty `content` (also
+     * once an inline reasoning block is moved out of it) or with a reasoning
+     * block it opens and does not close, when only the legacy (non-Jinja)
+     * renderer can render the conversation, together with `grammar`,
+     * `json_schema` or a `tool_choice` that demands a call, and under a
+     * grammar or JSON schema set at load.
+     * With reasoning on, the kept text follows a closed reasoning block, so
+     * the model does not reason before continuing.
+     */
+    continue_final_message?: boolean;
+    /**
+     * Report, for each generated token, the sampled token and this many most
+     * likely tokens (1 to 50) as `"logprobs"` events on the response (see
+     * `TokenLogprobs`). Not supported in a batch `run()`, with speculative
+     * decoding or with backend sampling.
+     */
+    top_logprobs?: number;
   }
 
   export interface RunOptions {
@@ -1817,6 +1977,22 @@ namespace LlmLlamacpp {
   export interface BatchResult {
     id: string;
     output: string;
+  }
+
+  /** What a single `run()` resolves to. */
+  export interface RunResponse extends InferQvacResponse {
+    /**
+     * Every `"logprobs"` event of this run so far, in order, so they can be
+     * read after `await()`. Empty without `generationParams.top_logprobs`.
+     * Every entry is kept for the life of the response, listener or not:
+     * `top_logprobs` + 1 tokens per generated token.
+     */
+    logprobs: TokenLogprobs[];
+    on(event: "logprobs", cb: (entry: TokenLogprobs) => void): this;
+    on<E extends keyof BareEventMap, R>(
+      name: E,
+      fn: (...args: BareEventMap[E]) => R,
+    ): this;
   }
 
   export interface BatchResponse extends InferQvacResponse {

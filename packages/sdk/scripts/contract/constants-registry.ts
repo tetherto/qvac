@@ -23,6 +23,7 @@ import {
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
   TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES,
   VectorIndexStorage,
   CAPABILITY_CONTRACTS
 } from '@qvac/inference/surface'
@@ -33,6 +34,8 @@ import {
   PLUGIN_RERANK,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_WHISPER,
   PLUGIN_BCI,
   PLUGIN_MOSS_TRANSCRIBE,
@@ -49,6 +52,11 @@ import {
 // 'slow' -> 'SLOW', 'cover-nofsq' -> 'COVER_NOFSQ'), mirroring the
 // SupportedAudioFormat derivation so names can't drift from the single
 // source-of-truth array.
+function audioFormatVarname(ext: string): string {
+  const name = ext.slice(1).toUpperCase()
+  return /^[0-9]/.test(name) ? `FORMAT_${name}` : name
+}
+
 function enumFromVocabulary<const T extends readonly string[]>(values: T) {
   return z.enum(
     Object.fromEntries(values.map((value) => [value.toUpperCase().replace(/-/g, '_'), value]))
@@ -89,6 +97,8 @@ export const constantsRegistry = {
     RERANK: PLUGIN_RERANK,
     IMAGE_EMBEDDING: PLUGIN_IMAGE_EMBEDDING,
     STEREO_DEPTH: PLUGIN_STEREO_DEPTH,
+    OBJECT_POSE: PLUGIN_OBJECT_POSE,
+    INSTANCE_SEGMENTATION: PLUGIN_INSTANCE_SEGMENTATION,
     WHISPER: PLUGIN_WHISPER,
     BCI: PLUGIN_BCI,
     MOSS_TRANSCRIBE: PLUGIN_MOSS_TRANSCRIBE,
@@ -103,8 +113,10 @@ export const constantsRegistry = {
   // Derived from SUPPORTED_AUDIO_FORMATS itself (e.g. '.mp3' -> 'MP3') rather
   // than a hand-written record, so the varnames can't drift from the one
   // source of truth every other consumer of SUPPORTED_AUDIO_FORMATS shares.
+  // A name that would start with a digit ('.3gp') is not an identifier in the
+  // generated clients, so it takes a FORMAT_ prefix ('FORMAT_3GP').
   SupportedAudioFormat: z.enum(
-    Object.fromEntries(SUPPORTED_AUDIO_FORMATS.map((ext) => [ext.slice(1).toUpperCase(), ext]))
+    Object.fromEntries(SUPPORTED_AUDIO_FORMATS.map((ext) => [audioFormatVarname(ext), ext]))
   ),
   TtsEngine: enumFromVocabulary(TTS_ENGINES),
   TtsPace: enumFromVocabulary(TTS_PACES),
@@ -125,6 +137,7 @@ export const constantsRegistry = {
   TtsParlerCoremlComputeUnits: enumFromVocabulary(TTS_PARLER_COREML_COMPUTE_UNITS),
   TtsLavasrCoremlComputeUnits: enumFromVocabulary(TTS_LAVASR_COREML_COMPUTE_UNITS),
   TtsSupertonicPrecision: enumFromVocabulary(TTS_SUPERTONIC_PRECISIONS),
+  TtsQwen3TtsLanguage: enumFromVocabulary(TTS_QWEN3_TTS_LANGUAGES),
   AudioGenEngine: enumFromVocabulary(AUDIOGEN_ENGINES),
   AudioGenTaskType: enumFromVocabulary(AUDIOGEN_TASK_TYPES),
   AudioGenEditOperation: enumFromVocabulary(AUDIOGEN_EDIT_OPERATIONS),

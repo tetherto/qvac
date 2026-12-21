@@ -1,9 +1,11 @@
-import { models, getModelByPath } from '@/models/registry/models'
+import { models, getModelByPath, getModelBySrc } from '@/models/registry/models'
 import {
   hyperdriveUrlSchema,
   registryUrlSchema,
   SUPPORTED_ARCHIVE_EXTENSIONS,
   modelInputToSrcSchema,
+  modelSrcInputSchema,
+  modelInputChecksum,
   type ModelProgressUpdate
 } from '@/schemas/index'
 import {
@@ -12,11 +14,17 @@ import {
   generateShortHash,
   extractAndValidateShardedArchive,
   assertArchiveSupported,
-  measureChecksum
+  detectShardedModel,
+  parseExpectedChecksum,
+  verifyFile
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { downloadModelFromHttp } from '@/handlers/load-model/http'
+import {
+  downloadModelFromHttp,
+  getHttpModelCachePath,
+  isStorageFullError
+} from '@/handlers/load-model/http'
 import { downloadModelFromHyperdrive } from '@/handlers/load-model/hyperdrive'
 import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
 import { getExplicitRegistryMetadata } from '@/handlers/load-model/registry-metadata'
@@ -33,6 +41,9 @@ import type {
 } from '@/handlers/load-model/types'
 import type { AbortSignal } from 'bare-abort-controller'
 import {
+  ChecksumConflictError,
+  ChecksumUnavailableError,
+  ChecksumUnsupportedSourceError,
   ChecksumValidationFailedError,
   DownloadCancelledError,
   InferenceCancelledError,
@@ -42,6 +53,8 @@ import {
   SeedingNotSupportedError
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
+import { coremlDirectoryOf } from '@/utils/cache/layout'
+import { getRunDir } from '@/runtime/app-storage'
 import { getEngineLogger } from '@/logging/index'
 import {
   holdModelsWhileResolving,
@@ -168,14 +181,15 @@ export async function resolveFallbackModel(
     throw new ModelFileNotFoundError(result.path)
   }
 
-  if (expectedChecksum && expectedChecksum.length === 64) {
-    const actualChecksum = await measureChecksum(result.path, hooks)
-    if (actualChecksum !== expectedChecksum) {
+  if (expectedChecksum) {
+    try {
+      await verifyFile(result.path, expectedChecksum, fallbackSrc, hooks)
+    } catch (error) {
       // http downloads are cached under the models dir; drop a corrupt one.
-      if (result.sourceType === 'http') {
+      if (error instanceof ChecksumValidationFailedError && result.sourceType === 'http') {
         await fsPromises.unlink(result.path).catch(() => {})
       }
-      throw new ChecksumValidationFailedError(fallbackSrc)
+      throw error
     }
   }
 
@@ -183,10 +197,12 @@ export async function resolveFallbackModel(
 }
 
 // Registry download with optional fallback. A user-initiated cancel always
-// propagates. On any other primary failure: a fallback is taken when present;
-// otherwise a known model surfaces a neutral error and an unknown one rethrows.
+// propagates. On any other primary failure: a fallback is taken when present, unless
+// the disk is full and the fallback would download to it; otherwise a known model
+// surfaces a neutral error and an unknown one rethrows.
 export async function resolveRegistryModel(params: {
   hasFallback: boolean
+  fallbackFillsDisk?: () => Promise<boolean>
   isKnownModel: boolean
   downloadPrimary: () => Promise<ResolveResult>
   resolveFallback: () => Promise<ResolveResult>
@@ -198,17 +214,109 @@ export async function resolveRegistryModel(params: {
     if (error instanceof InferenceCancelledError || error instanceof DownloadCancelledError) {
       throw error
     }
-    if (params.hasFallback) {
+    const skipFallback = isStorageFullError(error) && (await params.fallbackFillsDisk?.()) === true
+    if (params.hasFallback && !skipFallback) {
       return params.resolveFallback()
     }
-    const isCorrectnessError =
+    // A full disk is not a network problem, so it gets no "pass a fallbackSrc" advice.
+    const isLocalError =
       error instanceof ChecksumValidationFailedError ||
       error instanceof ModelNotFoundError ||
-      error instanceof ModelFileNotFoundError
-    if (params.isKnownModel && !isCorrectnessError) {
+      error instanceof ModelFileNotFoundError ||
+      isStorageFullError(error)
+    if (params.isKnownModel && !isLocalError) {
       throw params.buildUnreachableError(error)
     }
     throw error
+  }
+}
+
+function isHttpSource(src: string): boolean {
+  return src.startsWith('http://') || src.startsWith('https://')
+}
+
+// A local or cached fallback writes nothing. An HTTP download goes to the models folder,
+// which can be on another disk than the registry store, so it may still fit.
+async function fallbackFillsSameDisk(fallbackSrc: string): Promise<boolean> {
+  if (!isHttpSource(fallbackSrc)) return false
+  try {
+    await fsPromises.access(getHttpModelCachePath(fallbackSrc))
+    return false
+  } catch {}
+  try {
+    const [models, registry] = await Promise.all([
+      fsPromises.stat(getModelsCacheDir()),
+      fsPromises.stat(getRunDir())
+    ])
+    return models.dev === registry.dev
+  } catch {
+    // An HTTP download stops on a full disk, so trying it costs little.
+    return false
+  }
+}
+
+/** The HTTP downloader fetches any URL, a trailing slash or `.mlmodelc` included, as one file. */
+function isMultiFileSource(src: string): boolean {
+  const location = src.split('?')[0] ?? ''
+  const filename = location.split(/[\\/]/).pop() ?? ''
+  return (
+    detectShardedModel(filename).isSharded ||
+    isArchivePath(filename) ||
+    (!isHttpSource(src) && coremlDirectoryOf(location) !== undefined)
+  )
+}
+
+/**
+ * The app's own `sha256Checksum` for this load, or `undefined` when it set none.
+ * An empty string counts as none: registry listings report a missing hash that way.
+ * A catalog model's hash must equal the catalog's. Without a catalog entry, the hash
+ * must describe a single file.
+ */
+export function readPinnedChecksum(params: {
+  checksum: string | undefined
+  source: string
+  catalogChecksum: string | undefined
+  multiFile: boolean
+}): string | undefined {
+  const { checksum, source, catalogChecksum, multiFile } = params
+  if (checksum === undefined || checksum === '') return undefined
+
+  const pinned = parseExpectedChecksum(checksum, source)
+  if (catalogChecksum !== undefined) {
+    if (pinned !== catalogChecksum) throw new ChecksumConflictError(source, pinned, catalogChecksum)
+    return pinned
+  }
+  if (multiFile) throw new ChecksumUnsupportedSourceError(source)
+  return pinned
+}
+
+/**
+ * Runs a download that callers of one source share. The shared download checks the
+ * hash of the caller that started it, so a caller that joined it and saw it fail
+ * against a hash other than its own downloads once more for itself. So does a
+ * pinned caller that joined a download refused for having no checksum to verify.
+ */
+export async function downloadForOwnChecksum(
+  ownChecksum: string | undefined,
+  hooks: DownloadHooks | undefined,
+  download: (hooks: DownloadHooks | undefined) => Promise<string | DownloadResult>
+): Promise<string | DownloadResult> {
+  let joined = false
+  try {
+    return await download({
+      ...hooks,
+      onJoinedDownload: () => {
+        joined = true
+        hooks?.onJoinedDownload?.()
+      }
+    })
+  } catch (error) {
+    const failedOtherChecksum =
+      error instanceof ChecksumValidationFailedError && error.expected !== ownChecksum
+    const lackedChecksum = error instanceof ChecksumUnavailableError && ownChecksum !== undefined
+    if (!joined || !(failedOtherChecksum || lackedChecksum)) throw error
+    logger.info(`A joined download failed on another caller's checksum; downloading again`)
+    return await download(hooks)
   }
 }
 
@@ -226,6 +334,7 @@ async function resolveModelPathInner(
     throw new InferenceCancelledError(hooks?.requestBinding?.requestId ?? 'unknown')
   }
   const srcString = modelInputToSrcSchema.parse(modelSrc)
+  const ownChecksum = modelInputChecksum(modelSrcInputSchema.parse(modelSrc))
 
   // A fallback is validated against the catalog checksum, which exists only for
   // built-in registry models. Other sources have no checksum to validate against.
@@ -260,10 +369,20 @@ async function resolveModelPathInner(
     const { registryPath, registrySource } = registryUrlSchema.parse(srcString)
     logger.info(`Loading from registry: ${registryPath}`)
 
-    // Look up model metadata for checksum validation
     const modelMetadata = getModelByPath(registryPath)
     const explicitMetadata = getExplicitRegistryMetadata(modelSrc)
-    const expectedChecksum = modelMetadata?.sha256Checksum ?? explicitMetadata?.sha256Checksum
+    const pinned = readPinnedChecksum({
+      checksum: ownChecksum,
+      source: srcString,
+      catalogChecksum: modelMetadata?.sha256Checksum,
+      multiFile: isMultiFileSource(registryPath)
+    })
+    const expectedChecksum = pinned ?? modelMetadata?.sha256Checksum
+    // A caller that joins another's download of the path gets a file checked against
+    // the first caller's hash, so each caller's own pin is checked on its linked file.
+    // A catalog pin equals the catalog hash, which every download of the path checks.
+    const pin =
+      pinned !== undefined && !modelMetadata ? { checksum: pinned, source: srcString } : undefined
 
     // An uncatalogued registry path carries no checksum to validate a fallback against.
     if (fallbackSrc !== undefined && !modelMetadata) {
@@ -282,28 +401,31 @@ async function resolveModelPathInner(
       )
     }
 
-    return resolveRegistryModel({
+    const resolved = await resolveRegistryModel({
       hasFallback: fallbackSrc !== undefined,
+      fallbackFillsDisk: () =>
+        fallbackSrc === undefined ? Promise.resolve(false) : fallbackFillsSameDisk(fallbackSrc),
       isKnownModel: modelMetadata !== undefined,
       downloadPrimary: async () => {
-        const result =
+        const result = await downloadForOwnChecksum(expectedChecksum, hooks, (downloadHooks) =>
           mode === 'stats'
-            ? await downloadModelFromRegistryWithStats(
+            ? downloadModelFromRegistryWithStats(
                 registryPath,
                 registrySource,
                 progressCallback,
                 expectedChecksum,
-                hooks,
+                downloadHooks,
                 explicitMetadata
               )
-            : await downloadModelFromRegistry(
+            : downloadModelFromRegistry(
                 registryPath,
                 registrySource,
                 progressCallback,
                 expectedChecksum,
-                hooks,
+                downloadHooks,
                 explicitMetadata
               )
+        )
         logger.info(`Loaded Model to ${isDownloadResult(result) ? result.path : result}`)
         return buildResult(result, 'registry')
       },
@@ -330,6 +452,7 @@ async function resolveModelPathInner(
           cause
         )
     })
+    return pin === undefined ? resolved : { ...resolved, pin }
   }
 
   // Validate seeding is only used with hyperdrive models
@@ -337,16 +460,55 @@ async function resolveModelPathInner(
     throw new SeedingNotSupportedError()
   }
 
-  // HTTP source. Bring-your-own HTTP (any domain, plaintext included) is left
-  // as-is and unverified; Hugging Face downloads are verified against the Hub
-  // SHA-256 and their transport is hardened inside the download path.
-  if (actualModelSrc.startsWith('http://') || actualModelSrc.startsWith('https://')) {
+  const pinned = readPinnedChecksum({
+    checksum: ownChecksum,
+    source: srcString,
+    catalogChecksum: hyperdriveKey
+      ? getModelBySrc(actualModelSrc, hyperdriveKey)?.sha256Checksum
+      : undefined,
+    multiFile: isMultiFileSource(actualModelSrc)
+  })
+
+  const result = await resolveDirectSource(
+    actualModelSrc,
+    hyperdriveKey,
+    seed,
+    progressCallback,
+    mode,
+    hooks,
+    security,
+    pinned
+  )
+  return pinned === undefined ? result : { ...result, pin: { checksum: pinned, source: srcString } }
+}
+
+async function resolveDirectSource(
+  actualModelSrc: string,
+  hyperdriveKey: string | undefined,
+  seed: boolean | undefined,
+  progressCallback: ((progress: ModelProgressUpdate) => void) | undefined,
+  mode: ResolveMode,
+  hooks: DownloadHooks | undefined,
+  security: DownloadSecurityOptions | undefined,
+  pinned: string | undefined
+): Promise<ResolveResult> {
+  // HTTP source. A fresh download is verified against the app's sha256Checksum and,
+  // from Hugging Face, the Hub SHA-256; Hugging Face transport is hardened inside the
+  // download path. A cached file is checked against the pin once it is linked.
+  if (isHttpSource(actualModelSrc)) {
     logger.info(`Loading from HTTP URL: ${actualModelSrc}`)
 
-    const result =
+    const result = await downloadForOwnChecksum(pinned, hooks, (downloadHooks) =>
       mode === 'stats'
-        ? await downloadModelFromHttpWithStats(actualModelSrc, progressCallback, hooks, security)
-        : await downloadModelFromHttp(actualModelSrc, progressCallback, hooks, security)
+        ? downloadModelFromHttpWithStats(
+            actualModelSrc,
+            progressCallback,
+            downloadHooks,
+            security,
+            pinned
+          )
+        : downloadModelFromHttp(actualModelSrc, progressCallback, downloadHooks, security, pinned)
+    )
     logger.info(`Loaded Model to ${isDownloadResult(result) ? result.path : result}`)
     return buildResult(result, 'http')
   }
@@ -503,11 +665,41 @@ async function resolveAndLinkHeld(
       fallbackSrc,
       security
     )
-    const { inPlace, ...resolved } = result
+    const { inPlace, pin, ...resolved } = result
     try {
       const linked = await linkModelPath(result.path, colocated, signal, inPlace)
+      let pinCheckMs = 0
+      // The linked path: on a filesystem without hard links it is the app's own copy.
+      // A mismatched file stays, since other loads and apps may share it.
+      if (pin) {
+        try {
+          // A directory, such as a Core ML folder without its trailing slash.
+          if ((await fsPromises.stat(linked.path)).isDirectory()) {
+            throw new ChecksumUnsupportedSourceError(pin.source)
+          }
+          await verifyFile(linked.path, pin.checksum, pin.source, {
+            ...hooks,
+            addChecksumValidationTimeMs: (durationMs) => {
+              pinCheckMs += durationMs
+              hooks?.addChecksumValidationTimeMs?.(durationMs)
+            }
+          })
+        } catch (error) {
+          linked.hold.release()
+          throw error
+        }
+      }
       if (hooks?.onModelFilesHeld) hooks.onModelFilesHeld(linked.hold)
       else linked.hold.release()
+      if (mode === 'stats' && pinCheckMs > 0) {
+        const { downloadStats } = resolved
+        const checksumValidationTimeMs = (downloadStats?.checksumValidationTimeMs ?? 0) + pinCheckMs
+        return {
+          ...resolved,
+          path: linked.path,
+          downloadStats: { ...downloadStats, checksumValidationTimeMs }
+        }
+      }
       return { ...resolved, path: linked.path }
     } catch (error) {
       if (!(error instanceof SharedFileGoneError)) throw error

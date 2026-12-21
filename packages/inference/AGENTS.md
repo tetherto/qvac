@@ -13,9 +13,13 @@ adapts it to client/worker environments.
   state in their existing owning modules rather than duplicating them in the SDK.
 - Name every public schema key in camelCase: requests, responses, model configs,
   and plugin handler inputs and outputs. `test/camel-case-key-guard.test.ts`
-  enforces it. Map keys to an addon's native names inside the plugin. When a
-  public key is renamed, keep its old spelling working for one release through
-  `src/schemas/legacy-keys.ts`.
+  enforces it. Map keys to an addon's native names inside the plugin.
+- Give every network resource (swarm, DHT node, store, socket, stream) one owner
+  that closes it once no work holds it, on failure paths too; an idle app should
+  hold no peer connections. Cap anything that fans out per peer or request instead
+  of relying on library defaults, which are tuned for servers, not phones behind
+  NAT. Retry only transient remote failures: a local error such as a full disk can
+  surface as a timeout and must fail at once. Bound every wait on a remote peer.
 - Use structured errors, preserve causes, and keep cancellation outcomes consistent
   between event streams and aggregate promises.
 - Update the relevant file under `docs/` in place when these contracts change:

@@ -102,7 +102,7 @@ function removedBackendOption(key: string, guidance: string) {
   )
 }
 
-export const sdcppConfigSchema = z.object({
+export const sdcppConfigSchema = z.strictObject({
   mode: z
     .enum(['diffusion', 'upscale', 'video', 'world'])
     .default('diffusion')
@@ -418,8 +418,9 @@ export const sdcppConfigSchema = z.object({
         'size fails, and requests with a LoRA are rejected. FLUX.2 text-to-image exports ' +
         "also run `initImageMode: 'initial'` edits; reference editing needs a reference " +
         'export. Set `prediction` when an SD export does not record its prediction type: ' +
-        "`'eps'` for the SD 2.1-base sidecar on SD 2.1. The load-time fit check reports " +
-        '`unknown` for Core ML loads. `coremlUnetModelSrc` is an alias; provide only one.'
+        "`'eps'` for the SD 2.1-base sidecar on SD 2.1. The fit check sizes Core ML " +
+        'sidecars from their files without loading them. `coremlUnetModelSrc` is an alias; ' +
+        'provide only one.'
     ),
   coremlUnetModelSrc: modelSrcInputSchema
     .optional()
@@ -805,7 +806,7 @@ export const videoStreamResponseSchema = z.object({
 export type VideoStreamResponse = z.infer<typeof videoStreamResponseSchema>
 
 export const diffusionRequestSchema = z
-  .object({
+  .strictObject({
     modelId: z.string().describe('The identifier of the diffusion model to use for generation.'),
     prompt: z.string().describe('Positive prompt describing the image to generate.'),
     negativePrompt: z
@@ -1025,7 +1026,7 @@ export type DiffusionClientParams = DiffusionClientParamsBase &
     | { initImage?: never; initImages?: Uint8Array[] }
   )
 
-const videoGenerationBaseSchema = z.object({
+const videoGenerationBaseSchema = z.strictObject({
   modelId: z
     .string()
     .describe(
@@ -1418,7 +1419,7 @@ const nonLtxVideoMask = {
   referenceDownscaleFactor: true,
   scheduler: true
 } as const
-const nonLtxVideoSchema = videoRequestObjectSchema.pick(nonLtxVideoMask)
+const nonLtxVideoSchema = videoRequestObjectSchema.pick(nonLtxVideoMask).loose()
 const nonLtxVideoFields = [
   'lora',
   'loraStrength',
@@ -1457,7 +1458,7 @@ const wan22MoeMask = {
   highNoiseFlowShift: true,
   moeBoundary: true
 } as const
-const wan22MoeSchema = videoGenerationBaseSchema.pick(wan22MoeMask)
+const wan22MoeSchema = videoGenerationBaseSchema.pick(wan22MoeMask).loose()
 const wan22MoeFields = Object.keys(wan22MoeMask) as (keyof typeof wan22MoeMask)[]
 
 function refineSingleExpertVideoRequest(
@@ -1589,7 +1590,7 @@ export const upscaleStatsSchema = z.object({
 
 export type UpscaleStats = z.infer<typeof upscaleStatsSchema>
 
-export const upscaleRequestSchema = z.object({
+export const upscaleRequestSchema = z.strictObject({
   modelId: z
     .string()
     .describe(
@@ -1709,7 +1710,7 @@ export const worldSceneStatsSchema = z.object({
 
 export type WorldSceneStats = z.infer<typeof worldSceneStatsSchema>
 
-export const worldStepRequestSchema = z.object({
+export const worldStepRequestSchema = z.strictObject({
   modelId: z
     .string()
     .describe(
@@ -1922,7 +1923,7 @@ export const worldSceneRequestSchema = z
 export type WorldSceneRequest = z.input<typeof worldSceneRequestSchema>
 
 export const worldSceneStreamRequestSchema = z
-  .object({
+  .strictObject({
     ...worldSceneRequestShape,
     type: z.literal('worldSceneStream')
   })

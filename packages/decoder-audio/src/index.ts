@@ -27,7 +27,7 @@ export interface SupportedAudioFormats {
 }
 
 export interface FFmpegDecoderConfig {
-  /** Index of the stream to decode (default: 0) */
+  /** Index of the stream to decode (default: the input's best audio stream) */
   streamIndex?: number;
   /** Input audio bitrate (default: 192000) */
   inputBitrate?: number;
@@ -127,8 +127,6 @@ interface DecoderRun {
   rejectWait: (error: Error) => void;
   cancellation: Promise<never>;
   waitForConsumer: () => Promise<void>;
-  samplesSkipped: number;
-  totalSkipSamples: number;
 }
 
 export interface FFmpegDecoderConstructorParams {
@@ -157,7 +155,8 @@ export interface RuntimeStats {
 
 /** Constructor arguments after defaults have been applied. */
 interface ResolvedConfig {
-  streamIndex: number;
+  /** Unset means the input's best audio stream, chosen when a run opens it. */
+  streamIndex: number | undefined;
   inputBitrate: number;
   audioFormat: AudioFormatName;
   sampleRate: number;
@@ -191,7 +190,15 @@ class FFmpegDecoder {
   config: ResolvedConfig;
   logger: QvacLogger;
   isLoaded: boolean;
+  /**
+   * @deprecated Always 0. FFmpeg removes each codec's encoder delay (the Opus
+   * pre-skip, the MP3 and AAC priming samples) itself, so the decoder trims
+   * nothing else.
+   */
   samplesSkipped: number;
+  /**
+   * @deprecated Always 0. See `samplesSkipped`.
+   */
   totalSkipSamples: number;
 
   private readonly _job: JobHandler;
@@ -206,12 +213,12 @@ class FFmpegDecoder {
   constructor({
     config = {},
     logger = null,
-    streamIndex = 0,
+    streamIndex,
     inputBitrate = 192000,
     audioFormat = "s16le",
   }: FFmpegDecoderConstructorParams = {}) {
     this.config = {
-      streamIndex: config.streamIndex || streamIndex,
+      streamIndex: config.streamIndex ?? streamIndex,
       inputBitrate: config.inputBitrate || inputBitrate,
       audioFormat: config.audioFormat || audioFormat,
       sampleRate: config.sampleRate || 16000,
@@ -222,7 +229,6 @@ class FFmpegDecoder {
     this.isLoaded = false;
     this._job = createJobHandler({ cancel: () => this._cancelCurrent() });
 
-    // Encoder delay handling
     this.samplesSkipped = 0;
     this.totalSkipSamples = 0;
 
@@ -338,8 +344,6 @@ class FFmpegDecoder {
       rejectWait,
       cancellation,
       waitForConsumer: options.waitForConsumer ?? (() => Promise.resolve()),
-      samplesSkipped: 0,
-      totalSkipSamples: 0,
     };
     this._activeRun = run;
     this._runtimeStats = run.stats;
@@ -442,25 +446,9 @@ class FFmpegDecoder {
 
         const count = resampler.convert(raw, output);
 
-        // Handle encoder delay by skipping initial samples
-        if (run.samplesSkipped < run.totalSkipSamples) {
-          const samplesToSkip = Math.min(count, run.totalSkipSamples - run.samplesSkipped);
-          run.samplesSkipped += samplesToSkip;
-          if (this._activeRun === run) this.samplesSkipped = run.samplesSkipped;
-          if (samplesToSkip >= count) continue; // Skip entire frame
-
-          // Skip partial frame
-          const skipBytes =
-            OUTPUT_FORMAT_BYTE_LENGTH * samplesToSkip * output.channelLayout.nbChannels;
-          const length =
-            OUTPUT_FORMAT_BYTE_LENGTH * (count - samplesToSkip) * output.channelLayout.nbChannels;
-          const chunk = Buffer.from(samples.data.subarray(skipBytes, skipBytes + length));
-          await this._emitDecodedChunk(chunk, count - samplesToSkip, run);
-        } else {
-          const length = OUTPUT_FORMAT_BYTE_LENGTH * count * output.channelLayout.nbChannels;
-          const chunk = Buffer.from(samples.data.subarray(0, length));
-          await this._emitDecodedChunk(chunk, count, run);
-        }
+        const length = OUTPUT_FORMAT_BYTE_LENGTH * count * output.channelLayout.nbChannels;
+        const chunk = Buffer.from(samples.data.subarray(0, length));
+        await this._emitDecodedChunk(chunk, count, run);
       } finally {
         output.destroy();
       }
@@ -473,6 +461,7 @@ class FFmpegDecoder {
     raw: ffmpeg.Frame,
     decoder: ffmpeg.CodecContext,
     resampler: ffmpeg.Resampler,
+    streamIndex: number,
     run: DecoderRun,
   ): Promise<void> {
     while (format.readFrame(packet)) {
@@ -480,6 +469,10 @@ class FFmpegDecoder {
         if (run.cancelled) {
           throw new QvacErrorDecoderAudio({ code: ERR_CODES.JOB_CANCELLED });
         }
+        // Containers interleave every stream's packets: cover art in an MP3 or
+        // M4A, the video track of an MP4 or WebM. Only the decoded stream's
+        // packets go to its decoder.
+        if (packet.streamIndex !== streamIndex) continue;
         decoder.sendPacket(packet);
         await this._processFrame(decoder, raw, resampler, run);
       } finally {
@@ -523,30 +516,10 @@ class FFmpegDecoder {
       decoder = stream.decoder();
       decoder.open();
 
-      // Auto-detect encoder delay: lossy codecs need ~400ms skipped to remove artifacts
-      const codecName = stream.codec.name.toLowerCase();
-      const SKIP_MS: Record<string, number | undefined> = {
-        mp3: 400,
-        vorbis: 400,
-        opus: 150,
-        aac: 300,
-      };
-
-      const skipMs = SKIP_MS[codecName] || 0;
-      run.samplesSkipped = 0;
-      run.totalSkipSamples = Math.floor((OUTPUT_SAMPLE_RATE * skipMs) / 1000);
-      if (this._activeRun === run) {
-        this.samplesSkipped = 0;
-        this.totalSkipSamples = run.totalSkipSamples;
-      }
-
-      if (run.totalSkipSamples > 0) {
-        this.logger.info(
-          `[FFmpegDecoder] Skipping ${skipMs}ms (${run.totalSkipSamples} samples) for ${codecName} to remove encoder artifacts`,
-        );
-      }
-
-      await this._processPacket(format, packet, raw, decoder, resampler, run);
+      // FFmpeg already drops each codec's encoder delay: the Opus pre-skip
+      // (WebM, Ogg), the MP3 encoder delay (LAME/Xing header) and the AAC
+      // priming (MP4 edit list). Trimming more would cut real audio.
+      await this._processPacket(format, packet, raw, decoder, resampler, stream.index, run);
 
       const output = new ffmpegRuntime.Frame();
       try {
@@ -667,7 +640,15 @@ class FFmpegDecoder {
       format = new ffmpegRuntime.InputFormatContext(io);
       this.logger.debug("[FFmpegDecoder] InputFormatContext created");
 
-      const streamIndex = this.config.streamIndex || 0;
+      const explicitStreamIndex = this.config.streamIndex;
+      const streamIndex =
+        explicitStreamIndex ??
+        format.getBestStreamIndex(ffmpegRuntime.constants.mediaTypes.AUDIO);
+      // Only automatic selection can find no audio stream; an invalid explicit
+      // index (negative included) keeps reporting STREAM_INDEX_OUT_OF_BOUNDS.
+      if (explicitStreamIndex === undefined && streamIndex < 0) {
+        throw new QvacErrorDecoderAudio({ code: ERR_CODES.NO_AUDIO_STREAM });
+      }
       const stream = format.streams[streamIndex] as ffmpeg.Stream | undefined;
       if (stream === undefined) {
         throw new QvacErrorDecoderAudio({

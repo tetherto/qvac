@@ -102,6 +102,16 @@ bool isMedPsyBasename(std::string_view basename) {
   return !basename.empty() && toLower(basename) == MEDPSY_BASENAME_LOWER;
 }
 
+bool isInklingTemplate(const struct common_chat_templates* tmpls) {
+  if (tmpls == nullptr) {
+    return false;
+  }
+  // Same markers fabric's `is_inkling_template` keys its handler on.
+  const std::string src = common_chat_templates_source(tmpls);
+  return src.find("<|message_user|>") != std::string::npos &&
+         src.find("<|content_image|>") != std::string::npos;
+}
+
 bool isGemma4Basename(std::string_view basename) {
   if (basename.empty()) {
     return false;
@@ -457,6 +467,106 @@ void applyReasoningEffort(
   inputs.chat_template_kwargs["reasoning_effort"] = common_json(*effort).dump();
 }
 
+namespace {
+
+// Marks a render that was given the request's `json_schema`, so its grammar
+// is the template's response-format grammar.
+void markResponseFormat(
+    PromptRenderResult& out, const common_chat_templates_inputs& inputs) {
+  out.responseFormatRendered = inputs.use_jinja && !inputs.json_schema.empty();
+}
+
+} // namespace
+
+void requireContinuableMessage(
+    const std::vector<common_chat_msg>& messages, bool useJinja,
+    const std::optional<ReasoningTags>& reasoningTags) {
+  using qvac_errors::general_error::InvalidArgument;
+  if (messages.empty() || messages.back().role != "assistant") {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires the last message "
+        "to be an assistant message");
+  }
+  const common_chat_msg& last = messages.back();
+  if (!last.tool_calls.empty()) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "with tool_calls");
+  }
+  // Only the content is continued, so an empty one leaves nothing to continue.
+  const bool hasText =
+      !last.content.empty() ||
+      std::ranges::any_of(
+          last.content_parts, [](const common_chat_msg_content_part& part) {
+            return part.type == "text" && !part.text.empty();
+          });
+  if (!hasText) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "with empty content");
+  }
+  // The legacy renderer ignores `continue_final_message`.
+  if (!useJinja) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires Jinja");
+  }
+  // The render closes reasoning before the content, so an opener the content
+  // leaves open ends the prompt inside a second block.
+  if (reasoningTags.has_value() && !reasoningTags->open.empty()) {
+    // Text parts are joined only when there are any.
+    std::string joined;
+    if (!last.content_parts.empty()) {
+      joined = last.content;
+      for (const common_chat_msg_content_part& part : last.content_parts) {
+        if (part.type == "text") {
+          joined += part.text;
+        }
+      }
+    }
+    const std::string_view text =
+        last.content_parts.empty() ? last.content : joined;
+    const size_t open = text.rfind(reasoningTags->open);
+    if (open != std::string_view::npos &&
+        (reasoningTags->close.empty() ||
+         text.find(reasoningTags->close, open + reasoningTags->open.size()) ==
+             std::string_view::npos)) {
+      throw qvac_errors::StatusError(
+          InvalidArgument,
+          "generationParams.continue_final_message cannot continue a message "
+          "whose reasoning block is not closed");
+    }
+  }
+}
+
+void requireNoLoadedOutputGrammar(const common_grammar& loaded) {
+  if ((loaded.type == COMMON_GRAMMAR_TYPE_USER ||
+       loaded.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT) &&
+      !loaded.grammar.empty()) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot be combined with a "
+        "grammar or json_schema set at load");
+  }
+}
+
+void continueFinalMessage(common_chat_templates_inputs& inputs) {
+  requireContinuableMessage(inputs.messages, inputs.use_jinja);
+  inputs.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
+}
+
+void requireClosedReasoning(const PromptRenderResult& rendered) {
+  if (rendered.thinkingForcedOpen) {
+    throw ContinuationRefusal(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "whose reasoning block is not closed");
+  }
+}
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {
@@ -495,10 +605,12 @@ PromptRenderResult getPrompt(
       // grammar being applied for tools the model cannot have read.
       inputs.tools.clear();
     }
-    return exportParams(
+    PromptRenderResult out = exportParams(
         std::move(params),
         /* renderedByJinja = */ inputs.use_jinja,
         /* toolDefinitionsDropped = */ droppedTools);
+    markResponseFormat(out, inputs);
+    return out;
   } catch (const std::exception& e) {
     firstError = e.what();
   } catch (...) {
@@ -525,16 +637,26 @@ PromptRenderResult getPrompt(
               "definitions; rendering without tools. Error: %s\n",
               forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC).c_str()));
       inputs.tools.clear();
-      return exportParams(
+      PromptRenderResult out = exportParams(
           std::move(params),
           /* renderedByJinja = */ inputs.use_jinja,
           /* toolDefinitionsDropped = */ true);
+      markResponseFormat(out, withoutTools);
+      return out;
     } catch (...) {
       // Falls through: the template rejects this conversation with or
       // without tools, so tools were not the cause.
     }
   }
 
+  // The legacy renderer ignores it.
+  if (inputs.continue_final_message != COMMON_CHAT_CONTINUATION_NONE) {
+    throw ContinuationRefusal(
+        qvac_errors::general_error::InvalidArgument,
+        "the chat template could not render the request with "
+        "continue_final_message: " +
+            forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC));
+  }
   QLOG_IF(
       fallbackPriority,
       string_format(
@@ -1177,6 +1299,22 @@ bool configureTemplateDerivedSampling(
   next.grammar_lazy = false;
   next.grammar_triggers.clear();
   next.preserved_tokens.clear();
+
+  // The template built the response-format grammar for the request's
+  // json_schema (see `isInklingTemplate`): it replaces the bare
+  // OUTPUT_FORMAT grammar `applyGenerationOverridesToSampling` installed, so
+  // the answer may open its block before the JSON. Eager only: a lazy
+  // response-format grammar would leave the schema unenforced.
+  if (rendered.responseFormatRendered && rendered.renderedByJinja &&
+      !rendered.grammar.empty() && !rendered.grammarLazy &&
+      next.grammar.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT) {
+    next.grammar =
+        common_grammar(COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, rendered.grammar);
+    next.preserved_tokens =
+        preservedTokenIds(tokenize, rendered.preservedTokens);
+    // The grammar sampler must skip the assistant prefix already in the prompt.
+    next.generation_prompt = rendered.generationPrompt;
+  }
 
   bool toolGrammarApplied = false;
   if (toolsRequested && rendered.renderedByJinja && !rendered.grammar.empty() &&

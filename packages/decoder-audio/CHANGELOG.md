@@ -7,7 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Decoded MP3, Vorbis, Opus and AAC audio no longer loses its opening. The
+  decoder cut a fixed 400, 400, 150 and 300 ms from the start of every run on
+  top of the encoder delay FFmpeg already removes, so a sound in that window,
+  such as the first word of a WebM recording, was lost and every file came out
+  that much shorter. Output now starts at the first sample of the recording.
+  `samplesSkipped` and `totalSkipSamples` are always 0 and deprecated.
+
+## [0.10.0] - 2026-12-15
+
+### Fixed
+
+- Inputs with more than one stream decode. Every packet went to the audio
+  decoder, so an MP3 or M4A with cover art failed with `Invalid data found
+  when processing input`, and stream 0 was decoded even when it was not audio,
+  so the audio of an MP4 or WebM video failed with `Invalid argument`. With no
+  `streamIndex` set, a run now decodes the input's best audio stream, and only
+  that stream's packets reach the decoder. An input without audio fails with
+  the new `NO_AUDIO_STREAM` (11014). An explicit `streamIndex`, including `0`,
+  is still decoded as given, and one with no matching stream, negative
+  included, still fails with `STREAM_INDEX_OUT_OF_BOUNDS`
+  ([#6086](https://github.com/tetherto/qvac/pull/6086)).
+
 ### Changed
+
+- `FORMATS_NEEDING_DECODE` and `SUPPORTED_AUDIO_FORMATS` in
+  `@qvac/decoder-audio/constants` add `.webm`, `.weba`, `.mp4`, `.opus`,
+  `.oga`, `.mka`, `.mpeg`, `.mpga`, `.aiff`, `.aif`, `.caf` and `.3gp`:
+  browser recordings (MediaRecorder), iPhone and Android voice memos and the
+  other uploads the OpenAI transcription API accepts. FFmpeg already decoded
+  all of them; with the stream selection above, the audio of a WebM or MP4
+  that also carries video decodes too.
 
 - The README is now a short overview in the structure shared by the speech
   packages, and its reference moved to `docs/` ([#6063](https://github.com/tetherto/qvac/pull/6063)): `api.md`,

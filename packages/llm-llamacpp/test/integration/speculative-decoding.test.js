@@ -661,3 +661,28 @@ safeTest(
     )
   }
 )
+
+// fabric refuses spec-draft-n-short for a drafter that walks no lattice only
+// when it initializes the speculative state; the load fails there instead of
+// decoding without speculation. draft-dflash runs the DSpark drafter.
+safeTest(
+  'spec-draft-n-short fails to load a drafter that is not a lattice drafter',
+  { timeout: 600_000, skip: skipDspark },
+  async (t) => {
+    const target = 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf'
+    const draft = { 'spec-type': 'draft-dflash', 'spec-draft-model': await modelPath(DSPARK_DRAFT) }
+    const rejected = new LlmLlamacpp({
+      files: { model: [await modelPath(target)] },
+      config: baseConfig({ ...draft, 'spec-draft-n-short': '2' }),
+      logger: null
+    })
+    await t.exception(
+      rejected.load(),
+      /spec-draft-n-short needs --spec-type draft-dflash with a lattice draft/
+    )
+    await rejected.unload().catch(() => {})
+    const model = await loadModel(target, baseConfig({ ...draft, 'spec-draft-n-short': '0' }))
+    t.pass('the same pair loads with spec-draft-n-short 0')
+    await model.unload()
+  }
+)

@@ -130,7 +130,8 @@ export const BARE_KIT_BARE_VERSIONS: Record<string, string> = {
   '3.2.1': '1.38.0',
   '3.3.0': '1.38.0',
   '3.4.0': '1.39.0',
-  '3.5.0': '1.40.0'
+  '3.5.0': '1.40.0',
+  '3.5.1': '1.40.0'
 }
 
 /** bare-kit releases whose CMakeLists.txt names no Bare version. */

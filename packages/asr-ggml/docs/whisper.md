@@ -84,6 +84,11 @@ pauses between utterances, and audio dropped because the session fell more
 than `vad_params.max_speech_duration_s` behind all count. Segment `id`s
 number every segment of the session in order, from 0.
 
+The exception is `whisperConfig.no_timestamps`, in batch and streaming alike:
+every segment's `start` and `end` are `0`, and caption mode puts no
+`<|start|>`/`<|end|>` tags in `text`. `tokens[].start` and `tokens[].end`
+(`token_timestamps`) still carry times.
+
 Before the `[Unreleased]` release, each VAD slice was timed from its own start
 and numbered from 0. Callers that added a slice offset to these times, or kept
 their own segment counter, should drop it.

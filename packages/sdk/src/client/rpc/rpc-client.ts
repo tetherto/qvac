@@ -15,9 +15,9 @@ import {
   extractProfilingMeta,
   stripProfilingMeta,
   recordFailure,
-  renameLegacyRequestKeys,
   untilAborted,
   EndpointConnectionLostError,
+  isSessionHandleEnded,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -48,13 +48,11 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
-  isSessionEnded,
   sessionOf,
   type SessionConnection,
   type SessionRecord
 } from '@/client/session-registry'
 import { formatZodError } from '@/utils/zod-error'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { z } from 'zod'
 import {
   createClientTimings,
@@ -134,12 +132,11 @@ function pinpointRequestError(request: unknown, fallback: z.ZodError): z.ZodErro
 }
 
 function parseRequest<T extends Request>(request: T): Request {
-  const renamed = renameLegacyRequestKeys(request, warnLegacyKey)
   try {
-    return requestSchema.parse(renamed)
+    return requestSchema.parse(request)
   } catch (error) {
     if (error instanceof z.ZodError) {
-      throw new RequestValidationFailedError(formatZodError(pinpointRequestError(renamed, error)))
+      throw new RequestValidationFailedError(formatZodError(pinpointRequestError(request, error)))
     }
     throw error
   }
@@ -277,7 +274,7 @@ function connectionLost(record: SessionRecord, cause: unknown): unknown {
   if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
     return cause
   }
-  if (!isSessionEnded(record)) return cause
+  if (!isSessionHandleEnded(record)) return cause
   return new EndpointConnectionLostError(record.sessionId, cause)
 }
 

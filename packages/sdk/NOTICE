@@ -329,6 +329,10 @@ Third-Party Model Licenses
     https://huggingface.co/qvac/VisionPsy-Nano-460M-Flash-GGUFs
   VisionPsy-Nano-460M-GGUFs
     https://huggingface.co/qvac/VisionPsy-Nano-460M-GGUFs
+  VisionPsy2-490M-GGUF
+    https://huggingface.co/qvac/VisionPsy2-490M-GGUF
+  VisionPsy2-850M-GGUF
+    https://huggingface.co/qvac/VisionPsy2-850M-GGUF
   voice-en
     https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512
   voice-zh-2
@@ -885,6 +889,8 @@ Third-Party Model Licenses
     https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF
   model
     https://huggingface.co/gpustack/stable-diffusion-xl-base-1.0-GGUF
+  sdxs-512-tinySDdistilled-GGUF
+    https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF
   stable-diffusion-v2-1-GGUF
     https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF
   stable-diffusion-xl-base-1.0-GGUF

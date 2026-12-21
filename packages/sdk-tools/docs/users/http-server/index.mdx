@@ -8,20 +8,20 @@ tocMaxDepth: 3
 
 ## Overview
 
-To run the server, install the `@qvac/cli` npm package — it depends on `@qvac/sdk` directly, so the SDK is installed automatically. The server is provided by `@qvac/cli` and internally translates HTTP requests into SDK calls.
+To run the server, install the `@qvac/cli` npm package and run `qvac sdk serve`. It installs `@qvac/sdk-tools`, which provides the server and depends on `@qvac/sdk` directly, so the SDK is installed automatically. The server translates HTTP requests into SDK calls.
 
 ## Surfaces
 
-`qvac serve` runs the QVAC API. Additional surfaces are extensions, mounted by
+`qvac sdk serve` runs the QVAC API. Additional surfaces are extensions, mounted by
 their own flag:
 
 | Surface | Mounted with | Paths |
 | --- | --- | --- |
-| QVAC | `qvac serve` | `/qvac/v1/*` |
+| QVAC | `qvac sdk serve` | `/qvac/v1/*` |
 | OpenAI-compatible | `--openai` | `/v1/*` |
 
 ```bash
-qvac serve --openai
+qvac sdk serve --openai
 ```
 
 Any system compatible with the [OpenAI REST API](https://developers.openai.com/api/reference/overview) can then point to `http://localhost:11435/v1/` and work without changes.
@@ -31,7 +31,7 @@ Pass `--no-default` to leave the QVAC surface out. Introspection
 exactly what you mounted.
 
 <Callout type="warn">
-`qvac serve openai` is deprecated; it is equivalent to `qvac serve --openai --no-default`.
+`qvac sdk serve openai` is deprecated; it is equivalent to `qvac sdk serve --openai --no-default`.
 </Callout>
 
 ## AI capabilities
@@ -60,7 +60,7 @@ The QVAC surface supports:
 * [Image upscaling](#post-qvacv1imagesupscale) — via `/qvac/v1/images/upscale`, backed by an ESRGAN model.
 * [Music](#music-qvacv1audio) — via `/qvac/v1/audio/generations`, `/qvac/v1/audio/edits` and `/qvac/v1/audio/understandings`, backed by an `audiogen` model.
 * [World](#world-qvacv1worldscenes-experimental) (experimental) — via `/qvac/v1/world/scenes`, an interactive walk on an ABot-World model.
-* [VLA](#vla-qvacv1vla-experimental) (experimental) — via `/qvac/v1/vla/*`, robot action chunks from a SmolVLA, π₀.₅ or GR00T model.
+* [VLA](#vla-qvacv1vla-experimental) (experimental) — via `/qvac/v1/vla/*`, robot action chunks from a SmolVLA, π₀.₅, GR00T, Diffusion Policy or MolmoAct2 model.
 * [BCI](#bci-post-qvacv1bcitranscriptions-experimental) (experimental) — via `/qvac/v1/bci/transcriptions`, text from a neural-signal recording.
 
 ## Running the server
@@ -73,6 +73,8 @@ Install the CLI globally (this also installs `@qvac/sdk` as a transitive depende
 npm install -g @qvac/cli
 ```
 
+To run the server without `@qvac/cli`, install `@qvac/sdk-tools` instead and replace `qvac sdk` with `qvac-sdk` in the commands below.
+
 See [Platform support](/sdk/platform-support#gpu-drivers-and-runtimes) for environment-specific instructions (e.g., Linux Vulkan runtime, Windows GPU drivers).
 </Step>
 
@@ -80,14 +82,14 @@ See [Platform support](/sdk/platform-support#gpu-drivers-and-runtimes) for envir
 Create the `qvac.config.json` file at the root of your project declaring which models the server can load. The recommended way is to let the CLI assemble it for you:
 
 ```bash
-qvac configure           # interactive: pick models by capability or search
-qvac configure --yes     # non-interactive: chat + transcription starter
+qvac sdk configure           # interactive: pick models by capability or search
+qvac sdk configure --yes     # non-interactive: chat + transcription starter
 ```
 
-`qvac configure` searches the SDK's model catalog, previews the exact `serve.models` entry it will write, and merges into an existing `qvac.config.json` — see [`qvac configure`](/cli#qvac-configure) for the full reference.
+`qvac sdk configure` searches the SDK's model catalog, previews the exact `serve.models` entry it will write, and merges into an existing `qvac.config.json` — see [`qvac sdk configure`](/cli#qvac-sdk-configure) for the full reference.
 
 <Callout type="info">
-**Prefer to write it by hand?** Any of `qvac.config.{json,js,mjs,ts}` works. `qvac configure` only writes JSON; skip it and author the file yourself if you want a `.js` or `.ts` config, or if you need to set fields beyond `serve.models` (such as `plugins`, `cacheDirectory`, or `serve.cors`) at the same time. See [Configuration — `ServeConfig`](/sdk/configuration#serveconfig) for the full schema. Minimal example:
+**Prefer to write it by hand?** Any of `qvac.config.{json,js,mjs,ts}` works. `qvac sdk configure` only writes JSON; skip it and author the file yourself if you want a `.js` or `.ts` config, or if you need to set fields beyond `serve.models` (such as `plugins`, `cacheDirectory`, or `serve.cors`) at the same time. See [Configuration — `ServeConfig`](/sdk/configuration#serveconfig) for the full schema. Minimal example:
 
 ```json title="qvac.config.json"
 {
@@ -109,7 +111,7 @@ qvac configure --yes     # non-interactive: chat + transcription starter
 Start the server:
 
 ```bash
-qvac serve --openai
+qvac sdk serve --openai
 ```
 </Step>
 
@@ -169,7 +171,7 @@ Models are declared in `qvac.config.*` under the `serve.models` key. The server 
 - **`fallbackSrc`**: an HTTP URL or local file path to load a catalog model from when it cannot be downloaded from the registry. The file is validated against the model checksum before use. It applies to constant entries and to explicit entries whose `src` is a model constant name or a catalogued `registry://` URL, except sharded or multi-file models; set it on the entry, not inside `config`. Same option as [`fallbackSrc` in `loadModel()`](/sdk/reference/api#loadmodel).
 - **`config`**: model config overrides passed to the underlying addon. Same options as [`modelConfig` in `loadModel()`](/sdk/reference/api#loadmodel).
 
-Lazy-load behavior (whether requests may load models on demand, load concurrency, per-load timeout, and cancel-on-disconnect) is tuned under [`serve.load`](/sdk/configuration#loadoptions-serveload), with matching `qvac serve --openai` flags. Set `serve.load.lazy: false` (or `--no-lazy-load`) to require preloaded models and return `503 model_not_loaded` otherwise.
+Lazy-load behavior (whether requests may load models on demand, load concurrency, per-load timeout, and cancel-on-disconnect) is tuned under [`serve.load`](/sdk/configuration#loadoptions-serveload), with matching `qvac sdk serve --openai` flags. Set `serve.load.lazy: false` (or `--no-lazy-load`) to require preloaded models and return `503 model_not_loaded` otherwise.
 
 <Callout type="info">
 The default LLM context window is 1,024 tokens and includes both the input and generated output. Set `config.ctxSize` explicitly for longer prompts. A request's `max_tokens` limits only generated tokens, so budget the prompt and requested output together within `ctxSize`.
@@ -222,7 +224,7 @@ To create a client, you can use any OpenAI-compatible AI SDK provider, such as [
 
 ## CLI
 
-Relevant options are summarized below; run `qvac serve --help` for the exact generated help output.
+Relevant options are summarized below; run `qvac sdk serve --help` for the exact generated help output.
 
 | Option | Summary |
 | --- | --- |
@@ -235,6 +237,7 @@ Relevant options are summarized below; run `qvac serve --help` for the exact gen
 | `--api-key <key>` | Require Bearer token authentication |
 | `--api-key-file <path>` | Read the Bearer token from a file instead of argv |
 | `--allow-unauthenticated` | Permit binding to a non-loopback host without a key |
+| `--hf-token-file <path>` | Read the Hugging Face access token for gated and private repositories from a file (default: the `HF_TOKEN` environment variable) |
 | `--cors` | Validate that an explicit trusted origin is configured |
 | `--cors-origin <origin>` | Add a trusted CORS origin (repeatable; no wildcard) |
 | `--allowed-host <host>` | Accept this `Host` header besides loopback, IP addresses and the bind host (repeatable) |
@@ -245,12 +248,22 @@ Relevant options are summarized below; run `qvac serve --help` for the exact gen
 | `--ready-fd <fd>` | Write `QVAC_SERVE_READY {"port":…,"pid":…}` to this inherited descriptor once listening |
 | `-v, --verbose` | Detailed output |
 
-### CORS
+### Gated and private Hugging Face repositories
 
-CORS is disabled unless trusted origins are supplied through repeatable `--cors-origin` flags or `serve.cors.origins` in `qvac.config.*`, or `--docs` adds its same-port loopback defaults. Origins must be exact HTTP(S) origins without credentials, paths, queries, or fragments. Wildcard (`*`) access is not supported.
+A model whose `src` is a file in a gated or private Hugging Face repository downloads with an access token. Serve reads the token from the file `--hf-token-file` names, or from the `HF_TOKEN` environment variable when the option is absent. No option takes the token itself, so it never appears in the process's command line. The file is checked like `--api-key-file`: it must be a regular file, and the CLI warns when it is readable beyond its owner.
 
 ```bash
-qvac serve --openai \
+qvac-sdk serve --hf-token-file ~/.config/qvac/hf-token
+```
+
+The token is sent only to `https://huggingface.co`, and only after a request without it was refused. When the Hub refuses a model's file, the load fails and its error says whether no token was configured or the Hub refused the token. For what the runtime does with the token, see [Gated and private Hugging Face repositories](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories).
+
+### CORS
+
+CORS is disabled unless trusted origins are supplied through repeatable `--cors-origin` flags or `serve.cors.origins` in `qvac.config.*`, or `--docs` adds its same-port loopback defaults. Origins must be exact HTTP(S) origins, or extension and webview origins such as `chrome-extension://<id>`, without credentials, paths, queries, or fragments. Wildcard (`*`) access is not supported.
+
+```bash
+qvac sdk serve --openai \
   --cors-origin https://app.example.com \
   --cors-origin http://localhost:3000
 ```
@@ -259,11 +272,25 @@ The legacy `--cors` flag is retained as a compatibility validation switch, but i
 
 ```bash
 # Before
-qvac serve --openai --cors
+qvac sdk serve --openai --cors
 
 # After
-qvac serve --openai --cors --cors-origin https://app.example.com
+qvac sdk serve --openai --cors --cors-origin https://app.example.com
 ```
+
+### Browser origins
+
+CORS controls whether a page can read a response, not whether the request runs. A form or multipart `POST` from any page reaches the server without a preflight. The server therefore refuses every `POST` and `DELETE`, every admin route and every WebSocket upgrade whose `Origin` header is outside `--cors-origin` / `serve.cors.origins` (plus the `--docs` loopback origins) with `403 origin_not_allowed`. `GET` routes that start work are checked the same way:
+
+- `GET /qvac/v1/vla/models/:model` loads the model when it is not loaded yet.
+- `GET /v1/videos/:id/content` transcodes and caches the MP4.
+- `GET /qvac/v1/audio/generations/:id/content` and `GET /qvac/v1/audio/edits/:id/content` transcode the audio.
+- `GET /v1/vector_stores/:id/files` and `GET /v1/vector_stores/:id/files/:file_id` load the embedding model to migrate an older store.
+- `GET /qvac/v1/registry/models` and `GET /qvac/v1/registry/models/lookup` connect to the registry over P2P on first use.
+
+Other `GET` requests are not checked. A browser leaves out `Origin` on a cross-site link or `<img>` request, so a request without `Origin` is also refused when its `Sec-Fetch-Site` header is `cross-site` or `same-site`. Clients that send neither header, such as `curl`, the SDKs or agents, are unaffected. Pages the server serves itself, such as Swagger UI under `--docs`, send `Sec-Fetch-Site: same-origin` and are accepted on any host. With `--allow-any-host` that rule is off, because a DNS-rebinding page is also same-origin: add the page's origin to `--cors-origin` instead.
+
+To call the server from a browser app, add that app's origin with `--cors-origin`. Browser extensions and desktop webviews are listed by their exact origin, such as `--cors-origin chrome-extension://<extension-id>` or `--cors-origin tauri://localhost`. `null` and `file://` origins cannot be listed, since every sandboxed frame or local file shares them. A `<video>` or `<audio>` element on that app sends no `Origin` unless it has `crossorigin="anonymous"`, so add that attribute when it plays content from the routes above.
 
 ### Host header
 
@@ -272,7 +299,7 @@ CORS only governs cross-origin requests. A page that points its own domain at `1
 Add names that reach the server through a proxy or DNS with `--allowed-host` or `serve.allowedHosts`. A leading dot covers the domain and its subdomains:
 
 ```bash
-qvac serve --openai --allowed-host qvac.internal --allowed-host .corp.example
+qvac sdk serve --openai --allowed-host qvac.internal --allowed-host .corp.example
 ```
 
 `--allow-any-host` (or `"allowedHosts": true`) turns the check off.
@@ -330,10 +357,10 @@ Response:
 A failed delete returns `500 kv_cache_reclaim_failed`.
 
 <Callout type="info">
-**Scope is the app, not this server.** The server runs as the app `@qvac/cli`, and its KV cache, `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every `qvac` process under the same home directory. This reclaims their automatic caches too, the same scope the automatic sweep acts on. Other apps keep their own caches.
+**Scope is the app, not this server.** `qvac sdk serve` runs as the app `@qvac/cli` and `qvac-sdk serve` as `@qvac/sdk-tools`, and the app's KV cache, such as `~/.qvac/apps/qvac+cli/kv-cache`, is shared by every process running as that app under the same home directory. This reclaims their automatic caches too, the same scope the automatic sweep acts on. Other apps keep their own caches.
 </Callout>
 
-This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore under the deprecated `qvac serve openai`, which implies it.
+This route needs the QVAC surface mounted. It is absent under `--no-default`, and therefore under the deprecated `qvac sdk serve openai`, which implies it.
 
 ### `POST /qvac/v1/chat/batch`
 
@@ -477,9 +504,8 @@ started with `--enable-admin` (or `"enableAdmin": true` under `serve`).
 `--enable-admin` on a non-loopback `--host` needs `--api-key` or `--api-key-file`;
 `--allow-unauthenticated` does not lift that. The API key is the same one every route uses.
 
-Admin routes also refuse a request whose `Origin` header is outside `--cors-origin` /
-`serve.cors.origins` with `403 origin_not_allowed`, so a web page cannot suspend a local server.
-Clients that send no `Origin`, such as `curl` or an SDK, are unaffected.
+Admin routes refuse a browser `Origin` outside the CORS allowlist on every method, `GET` included;
+see [Browser origins](#browser-origins).
 
 While the runtime is `suspending`, `suspended` or `resuming`, every route except
 `GET /qvac/v1/runtime/state`, `GET /qvac/v1/runtime/capabilities`, `suspend` and `resume` answers
@@ -614,7 +640,7 @@ llama.cpp load with a verdict, empty otherwise. An `unknown` entry carries a `re
 it has no verdict, and so does a `does-not-fit` from a shared pool, naming the pool. A row's `id`
 is the PCI bus ID where the backend reports one, so the same GPU matches across engines.
 
-[`qvac fit`](/cli#qvac-fit) answers the same question from the terminal, with the same answer for
+[`qvac sdk fit`](/cli#qvac-sdk-fit) answers the same question from the terminal, with the same answer for
 the same input.
 
 ```bash
@@ -913,9 +939,10 @@ entry is listed.
 
 Entries are registry models, not `serve.models` aliases. To call one, add an
 alias whose `src` is `registry://<registrySource>/<registryPath>`. The first
-request after start-up connects to the registry over P2P and can take several
-seconds. The server keeps its own registry store, so it never waits on another
-QVAC process. Disconnecting cancels the request.
+request after start-up, or after 30 seconds without a registry request,
+connects to the registry over P2P and can take several seconds. The server
+keeps its own registry store, so it never waits on another QVAC process.
+Disconnecting cancels the request.
 
 ```bash
 curl -sS "http://localhost:11435/qvac/v1/registry/models?addon=llm&search=qwen3&limit=1"
@@ -1364,13 +1391,14 @@ curl -sS http://localhost:11435/qvac/v1/world/scenes/scene_3f1c.../steps \
 
 > **Experimental.** The request and response shapes may change in a minor release.
 
-Predict robot actions with a vision-language-action model (SmolVLA, π₀.₅ or GR00T), backed by
-the SDK's `vla()`, `vlaHparams()` and `vlaSetEmbodiment()`. `model` names a `serve.models`
-alias whose endpoint category is `vla`.
+Predict robot actions with a vision-language-action model (SmolVLA, π₀.₅, GR00T, Diffusion
+Policy or MolmoAct2), backed by the SDK's `vla()`, `vlaHparams()` and `vlaSetEmbodiment()`. `model` names a
+`serve.models` alias whose endpoint category is `vla`.
 
 The server does not tokenize: send the instruction already tokenized with the model's own
-tokenizer (SmolVLM2 for SmolVLA, PaliGemma for π₀.₅, Qwen3-VL for GR00T). It does
-preprocess camera frames and pad the buffers, so read the model's sizes first.
+tokenizer (SmolVLM2 for SmolVLA, PaliGemma for π₀.₅, Qwen3-VL for GR00T, the checkpoint's own
+for MolmoAct2). Diffusion Policy takes no instruction. The server does preprocess camera frames and pad the buffers, so read
+the model's sizes first.
 
 #### `GET /qvac/v1/vla/models/{model}`
 
@@ -1400,23 +1428,27 @@ model if it is not loaded yet.
 
 Predict one action chunk. JSON only.
 
-| Field           | Type       | Required | Meaning                                                                       |
-| --------------- | ---------- | -------- | ----------------------------------------------------------------------------- |
-| `model`         | `string`   | Yes      | A `serve.models` alias with endpoint category `vla`                           |
-| `images`        | `object[]` | Yes      | One frame per camera, `hparams.numCameras` in all (π₀.₅: 1 to that)           |
-| `tokens`        | `int[]`    | Yes      | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T) |
-| `attentionMask` | `(0\|1)[]` | No       | One entry per token, default 1 each; π₀.₅ takes 1s then 0s                           |
-| `state`         | `number[]` | No       | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅            |
-| `noise`         | `number[]` | No       | `chunkSize * maxActionDim` values; required for GR00T and π₀.₅, sampled for SmolVLA |
+| Field           | Type       | Required                     | Meaning                                                                                                                             |
+| --------------- | ---------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `model`         | `string`   | Yes                          | A `serve.models` alias with endpoint category `vla`                                                                                 |
+| `images`        | `object[]` | Yes                          | One frame per camera, `hparams.numCameras` in all (π₀.₅ and MolmoAct2: 1 to that)                                                   |
+| `tokens`        | `int[]`    | Yes, except Diffusion Policy | Tokenized instruction, IDs from 0; zero-padded to `hparams.tokenizerMaxLength`, unpadded when that is 0 (GR00T, MolmoAct2)          |
+| `attentionMask` | `(0\|1)[]` | No                           | One entry per token, default 1 each; π₀.₅ takes 1s then 0s; MolmoAct2 does not read it                                              |
+| `state`         | `number[]` | No                           | Robot state, zero-padded to `hparams.maxStateDim`; ignored by π₀.₅ and MolmoAct2; exactly `maxStateDim` values for Diffusion Policy |
+| `noise`         | `number[]` | No                           | `chunkSize * maxActionDim` values; required for GR00T, π₀.₅, Diffusion Policy and MolmoAct2, sampled for SmolVLA                    |
+| `adaptiveDepth` | `boolean`  | No                           | MolmoAct2-Think only; default `true`. `false` decodes the whole depth map every run and ignores `depthCache`                        |
+| `depthImage`    | `object`   | No                           | MolmoAct2-Think uses the pixels of `images[0]` by default. For a tensor, supply its RGB frame to use caching.                       |
+| `depthCache`    | `object`   | No                           | MolmoAct2-Think takes `{ "image", "depthBins" }` from an earlier request on the same camera stream.                                 |
 
 Each `images` entry is one of:
 
 - `{ "pixels", "width", "height", "layout"? }` — base64 RGB bytes, 8 bits per channel,
   `width * height * 3` long, `hwc` (default) or `chw`. The server letterboxes and normalises
-  them to `visionImageSize`, like the SDK's `vlaPreprocessImage()`.
+  them to `visionImageSize`, like the SDK's `vlaPreprocessImage()`. For MolmoAct2 it stretches
+  them to 378x378 and cuts them into patches, like `vlaPreprocessMolmoAct2Image()`.
 - `{ "tensor" }` — base64 little-endian float32 values, passed to the model unchanged: a
   `3 * size * size` CHW plane in [-1, 1], or the `imagePatchElems` patch buffer that GR00T
-  takes. GR00T accepts `tensor` only.
+  or MolmoAct2 takes. GR00T accepts `tensor` only.
 
 ```json
 {
@@ -1441,30 +1473,88 @@ curl -sS http://localhost:11435/qvac/v1/vla/actions \
 
 #### `POST /qvac/v1/vla/models/{model}/embodiment`
 
-Switch a multi-embodiment GR00T model to another embodiment in the same GGUF, without a
-reload. `embodiment` is a tag such as `"libero_sim"`, a `cat_id` from 0 to 31, or
-`{ "tag" | "catId", "numCameras"? }`. It answers with the new `hparams` (no `backend_name`);
-re-read `numCameras` before the next action request. The switch is refused while an action
-request runs on the model.
+Switch a multi-embodiment GR00T model to another embodiment in the same GGUF, or a MolmoAct2
+model to another norm tag, without a reload. `embodiment` is a tag such as `"libero_sim"`, a
+`cat_id` from 0 to 31, or `{ "tag" | "catId", "numCameras"? }`. MolmoAct2 takes a tag only,
+such as `"widowx_bridge"`. It answers with the new `hparams` (no `backend_name`); re-read
+`numCameras` before the next action request. The switch is refused while an action request
+runs on the model.
+
+#### Diffusion Policy
+
+A Diffusion Policy alias (`hparams.architecture` is `"diffusion_policy"`) takes different
+inputs:
+
+- `images` holds one frame per obs step, camera-major and oldest first, `hparams.numCameras`
+  in all. Each frame is the full image in [0, 1] with no letterbox. Send `pixels` already at
+  `visionImageSize` square, which the server only scales to [0, 1] without resizing, or a
+  `tensor` of `3 * size * size` CHW values in [0, 1]. `pixels` at any other size get `invalid_images`.
+- `state` is exactly `hparams.maxStateDim` unnormalised values. The server does not pad it.
+- `noise` is required.
+- The model center-crops every frame by default. Set `config.centerCrop: false` on the alias
+  to send frames you already cropped. Other VLA models fail to load with `centerCrop` set.
+
+#### MolmoAct2 and MolmoAct2-Think
+
+A MolmoAct2 alias (`hparams.architecture` is `"molmoact2"`) loads from a local GGUF through
+`src`, since the registry has no MolmoAct2 model yet. Its inputs:
+
+- `images` holds 1 to `hparams.numCameras` frames, one per image block in the prompt. Send
+  `pixels` at any size, which the server stretches to 378x378 without a letterbox, or a
+  `tensor` of `imagePatchElems` values from the SDK's `vlaPreprocessMolmoAct2Image()`.
+- `tokens` is the whole prompt, unpadded: one image block per camera, then the task and the
+  discretised state, tokenized with the checkpoint's tokenizer. `state` is ignored.
+- `noise` is required.
+- `config.embodiment` picks the norm tag at load (`franka_droid` by default), and
+  `POST /qvac/v1/vla/models/{model}/embodiment` switches it, by tag only.
+
+A MolmoAct2-Think model (`hparams.depthReasoning` is `true`) decodes a depth map of
+`hparams.depthCodes` cells before the actions and returns it as `depth_bins`, with
+`stats.depthMs`.
+
+The server uses the original pixels of `images[0]` as `depthImage` and converts CHW to HWC
+when needed. You can omit `depthImage` for pixel input. If you send both, the dimensions
+and RGB bytes must match. If `images[0]` is a `tensor`, send its original RGB frame as
+`depthImage` to use caching.
+
+When the response has `depth_cache_ready: true`, keep the first camera frame in HWC order
+and the returned `depth_bins`. Send them as `depthCache` with the next request on the same
+camera stream. The model decodes only the cells where the frame changed.
+
+```json
+{
+  "model": "molmoact2-think",
+  "images": [{ "pixels": "...", "width": 640, "height": 480 }],
+  "tokens": [151644, 8948, "..."],
+  "noise": [0.12, -0.4, "..."],
+  "depthCache": {
+    "image": { "pixels": "...", "width": 640, "height": 480 },
+    "depthBins": [12, 40, "..."]
+  }
+}
+```
+
+Depth fields sent to any other model get `invalid_depth`.
 
 #### Errors
 
-| HTTP | `error.code`                 | When                                                                                      |
-| ---- | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| 400  | `invalid_json`               | Body is not valid JSON                                                                    |
-| 400  | `missing_model`              | `model` is missing                                                                        |
-| 400  | `invalid_images`             | Missing, wrong camera count, or a frame of the wrong size or form for the model           |
-| 400  | `invalid_tokens`             | `tokens` is missing, has a negative ID, or is longer than `tokenizerMaxLength` |
-| 400  | `invalid_attention_mask`     | No entry per token, or a 0 before a 1 for π₀.₅                                            |
-| 400  | `invalid_state`              | `state` is longer than `maxStateDim`                                                      |
-| 400  | `invalid_noise`              | `noise` is missing for GR00T or π₀.₅, or is not `chunkSize * maxActionDim` values         |
-| 400  | `invalid_vla_request`        | The model refused the inputs                                                              |
-| 400  | `invalid_embodiment`         | Malformed, not in the GGUF, or the model is not a multi-embodiment GR00T                  |
-| 400  | `invalid_request`            | The body carries an unknown field                                                         |
-| 400  | `invalid_model_type`         | Alias is not a `vla` model                                                                |
-| 404  | `model_not_found`            | Unknown alias                                                                             |
-| 429  | `request_rejected_by_policy` | Another action request or an embodiment switch is running on the model |
-| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled                                             |
+| HTTP | `error.code`                 | When                                                                                                                                          |
+| ---- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `invalid_json`               | Body is not valid JSON                                                                                                                        |
+| 400  | `missing_model`              | `model` is missing                                                                                                                            |
+| 400  | `invalid_images`             | Missing, wrong camera count, or a frame of the wrong size or form for the model                                                               |
+| 400  | `invalid_tokens`             | `tokens` is missing, has a negative ID, is longer than `tokenizerMaxLength`, or is sent to Diffusion Policy                                   |
+| 400  | `invalid_attention_mask`     | No entry per token, a 0 before a 1 for π₀.₅, or sent to Diffusion Policy                                                                      |
+| 400  | `invalid_state`              | `state` is longer than `maxStateDim`, or not exactly that long for Diffusion Policy                                                           |
+| 400  | `invalid_noise`              | `noise` is missing for GR00T, π₀.₅, Diffusion Policy or MolmoAct2, or is not `chunkSize * maxActionDim` values                                |
+| 400  | `invalid_depth`              | Unsupported depth fields, wrong frame size, mismatched `depthImage`, missing `depthImage` for a cached tensor, or wrong number of depth bins. |
+| 400  | `invalid_vla_request`        | The model refused the inputs                                                                                                                  |
+| 400  | `invalid_embodiment`         | Malformed, not in the GGUF, a `catId` for MolmoAct2, or the model is not a multi-embodiment GR00T or MolmoAct2                                |
+| 400  | `invalid_request`            | The body carries an unknown field                                                                                                             |
+| 400  | `invalid_model_type`         | Alias is not a `vla` model                                                                                                                    |
+| 404  | `model_not_found`            | Unknown alias                                                                                                                                 |
+| 429  | `request_rejected_by_policy` | Another action request or an embodiment switch is running on the model                                                                        |
+| 503  | `model_not_loaded`           | Model not loaded and lazy loading is disabled                                                                                                 |
 
 #### Configuring a VLA model
 
@@ -1473,7 +1563,17 @@ request runs on the model.
   "serve": {
     "models": {
       "smolvla": { "model": "SMOLVLA_LIBERO_VISION_Q8", "config": { "backend": ["metal"] } },
-      "groot": { "model": "GROOT_MULTI_Q5_VF16", "config": { "embodiment": "libero_sim" } }
+      "groot": { "model": "GROOT_MULTI_Q5_VF16", "config": { "embodiment": "libero_sim" } },
+      "dp": {
+        "src": "./models/diffusion-policy-umi-cup-vitl-f16.gguf",
+        "type": "ggml-vla",
+        "config": { "centerCrop": false }
+      },
+      "molmoact2-think": {
+        "src": "./models/molmoact2-think-f16.gguf",
+        "type": "ggml-vla",
+        "config": { "embodiment": "franka_droid" }
+      }
     }
   }
 }
@@ -1585,7 +1685,7 @@ Call a handler of a custom plugin, backed by the SDK's `invokePlugin()`, or
 [runtime routes](#runtime-qvacv1runtime).
 
 The plugin must be registered in the worker that serve runs. List it under `plugins` in
-`qvac.config.*` and run `qvac bundle sdk`, which writes `qvac/worker.entry.mjs`; serve uses
+`qvac.config.*` and run `qvac sdk bundle`, which writes `qvac/worker.entry.mjs`; serve uses
 that entry when started from the project directory, or the file `QVAC_WORKER_PATH` names.
 Then give the plugin an alias whose `type` is its model type:
 
@@ -1694,6 +1794,9 @@ Served by the `--openai` extension. All endpoints follow the [OpenAI API](https:
 | | `DELETE` | [`/v1/vector_stores/:id`](#delete-v1vector_storesid) |
 | | `POST` | [`/v1/vector_stores/:id/search`](#post-v1vector_storesidsearch) |
 | | `POST` | [`/v1/vector_stores/:id/files`](#post-v1vector_storesidfiles) |
+| | `GET` | [`/v1/vector_stores/:id/files`](#get-v1vector_storesidfiles) |
+| | `GET` | [`/v1/vector_stores/:id/files/:file_id`](#get-v1vector_storesidfilesfile_id) |
+| | `DELETE` | [`/v1/vector_stores/:id/files/:file_id`](#delete-v1vector_storesidfilesfile_id) |
 | [Videos](#videos) | `POST` | [`/v1/videos`](#post-v1videos) |
 | | `GET` | [`/v1/videos`](#get-v1videos) |
 | | `GET` | [`/v1/videos/:id`](#get-v1videosid) |
@@ -1942,6 +2045,7 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
 | `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
 | `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, or another level with `reasoning_budget: false`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
+| `logprobs`, `top_logprobs` | `topLogprobs` | `logprobs: true` returns `choices[].logprobs.content`: each content token with its `logprob`, `bytes` and `top_logprobs` (0 to 20) alternatives, on the blocking response or on each streamed chunk. Computed from the raw logits, before temperature or any other sampler. Reasoning, tool-call and end-of-turn tokens are left out. `top_logprobs` without `logprobs: true` returns `400 invalid_logprobs`. |
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
 
@@ -1957,6 +2061,8 @@ Models that emit `<think>…</think>` blocks (e.g. Qwen3.5) have their reasoning
 - **Streaming** — reasoning arrives as `choices[0].delta.reasoning_content` chunks, interleaved with the regular `delta.content` chunks.
 
 `reasoning_content` is present only when the model actually produced a reasoning block. Set `reasoning_budget: false` (see above) to disable reasoning entirely. Numeric `0` is also accepted; positive token caps are not.
+
+Send it back as `reasoning_content` on the assistant message in the next request: models whose chat templates keep past reasoning (e.g. Qwen 4) render it, others drop it, and the KV cache key ignores it.
 
 #### Structured output (`response_format`)
 
@@ -2016,7 +2122,15 @@ The QVAC plugins for OpenCode and OpenClaw have the host send its session id as 
 
 #### Unsupported parameters
 
-The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logprobs`, `top_logprobs`, `logit_bias`.
+Known limits of `logprobs`:
+
+- A model loaded for speculative decoding or with backend sampling cannot score tokens; a request for `logprobs` on it returns `400 invalid_logprobs` with the reason.
+- Content promoted from a thinking block the model never closed carries no scores.
+- Scores of tool-call tokens may land on adjacent content.
+- `bytes` comes from the token text, so a token holding part of a multi-byte character reports the bytes of the replacement character.
+- On `/v1/completions`, `text_offset` can drift where the server trims text from the reply.
+
+The following OpenAI parameters are accepted but ignored (a warning is logged): `n`, `logit_bias`.
 
 `stream_options.include_usage` is supported — see [Response: `finish_reason` and token usage](#response-finish_reason-and-token-usage).
 
@@ -2182,7 +2296,7 @@ curl http://localhost:11435/v1/completions \
 **Chat-template caveat.** The prompt is wrapped as a single `{ role: 'user' }` chat turn before being fed to the SDK, so the model's chat template (system prompt, role tags) still runs on every call. Legacy clients that expect raw text-completion semantics (no system prompt, no role formatting around the prompt) will see template-shaped output. Use `/v1/chat/completions` directly if you need explicit control over message structure.
 </Callout>
 
-The same generation parameters as `/v1/chat/completions` are accepted, `stop` included. Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `logprobs`, `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
+The same generation parameters as `/v1/chat/completions` are accepted, `stop` included, except that `logprobs` takes OpenAI's legacy form: `logprobs: n` (0 to 5) returns `choices[].logprobs` with `tokens`, `token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled one) and `text_offset` (offsets into the completion text). Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
 
 `choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`. Token usage uses the same SDK-stats accounting; for multi-prompt requests, `usage` aggregates `completion_tokens` across every prompt.
 
@@ -2243,11 +2357,11 @@ Evaluate one input against predicate, choice, and score questions. Body is JSON,
 
 ##### Loaded model
 
-Register a decision model in `serve.models`. The recommended starter is available through `qvac configure`:
+Register a decision model in `serve.models`. The recommended starter is available through `qvac sdk configure`:
 
 ```bash
-qvac configure --modality decision
-qvac serve --openai
+qvac sdk configure --modality decision
+qvac sdk serve --openai
 ```
 
 This writes the following model entry:
@@ -2345,7 +2459,7 @@ Transcription, translation, and text-to-speech endpoints. Transcription and tran
 
 #### `POST /v1/audio/transcriptions`
 
-Transcribe audio using Whisper or Parakeet models. Uses `multipart/form-data`. Returns text in the source language.
+Transcribe audio using Whisper, Parakeet or MOSS models. Uses `multipart/form-data`. Returns text in the source language.
 
 **JSON response (default):**
 
@@ -2367,6 +2481,15 @@ curl http://localhost:11435/v1/audio/transcriptions \
   -F "response_format=text"
 ```
 
+**Subtitles** (Whisper or MOSS):
+
+```bash
+curl http://localhost:11435/v1/audio/transcriptions \
+  -F "file=@audio.wav" \
+  -F "model=whisper" \
+  -F "response_format=srt"
+```
+
 **With prompt** (Whisper uses it as `initialPrompt`):
 
 ```bash
@@ -2382,10 +2505,18 @@ curl http://localhost:11435/v1/audio/transcriptions \
 | --- | --- | --- |
 | `file` | Audio file to transcribe. | Yes |
 | `model` | Model alias (must be in config). | Yes |
-| `response_format` | `json` (default) or `text`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional prompt forwarded to the model. | No |
+| `hotwords` | MOSS only. JSON array of up to 64 nonempty terms, each at most 64 UTF-8 bytes. Omit it when you send `prompt`, even as an empty array. | No |
+| `max_new_tokens` | MOSS only. Decoding limit; `0` uses the model default. | No |
 
-Unsupported `response_format` values (`srt`, `vtt`, `verbose_json`) return a `400` error.
+`json` and `text` work with Whisper, Parakeet and MOSS. `srt` and `vtt` need segment timestamps, so they work with Whisper and MOSS; Parakeet returns `400 unsupported_response_format` for them. Parakeet supports `verbose_json`, including speaker diarization. Any other `response_format` value returns `400 invalid_response_format`.
+
+`verbose_json` returns `text`, `duration` and `segments`, each segment with its `id`, `start`, `end` and `text`:
+
+- `duration` is the end of the latest segment or speaker turn, not the length of the submitted audio.
+- MOSS segments include `speaker` and `speaker_id` when available. Parakeet diarization adds `speaker_segments`, with a zero-based `speaker_id` and start and end times in seconds; overlapping turns are kept.
+- For MOSS, and for Parakeet with speaker attribution, the top-level `text` puts one space between segments, and none where a segment already starts with a space or either side is Chinese, Japanese, Thai or full-width text. Each segment's own `text` is returned as the engine sent it. Whisper's top-level `text` joins its segments as they are.
 
 <Callout type="info">
 `language` and `temperature` are accepted but currently only configurable at model load time (via `serve.models` config), not per-request. A warning is logged when these are sent. `temperature` is parsed as a **number** per the OpenAI spec (e.g. `temperature=0.0`); the same applies to `/v1/audio/translations`.
@@ -2410,8 +2541,10 @@ Response: `{ "text": "..." }` for `json`; raw UTF-8 body for `text`.
 | --- | --- | --- |
 | `file` | Audio file to translate. | Yes |
 | `model` | Alias whose endpoint category is `audio-translation` (see below). | Yes |
-| `response_format` | `json` (default) or `text`. `srt`, `vtt`, `verbose_json` return `400`. | No |
+| `response_format` | `json` (default), `text`, `srt`, `vtt` or `verbose_json`. | No |
 | `prompt` | Optional Whisper initial-prompt. | No |
+
+`srt`, `vtt` and `verbose_json` use Whisper's segment timestamps. In `verbose_json`, `duration` is the end of the last transcribed segment, not the length of the submitted audio.
 
 The `language` field is **not supported** — output is always English. Use `/v1/audio/transcriptions` if you need non-English text.
 
@@ -2516,7 +2649,7 @@ When `voice` is omitted, the configured **`serve.openai.audio.speech.defaultVoic
 | `response_format` | `wav` (default), `pcm` (raw 16-bit signed little-endian PCM, mono), or `mp3` / `opus` / `aac` / `flac`. | No |
 | `stream_format` | `audio` (default, one audio body) or `sse` (see [Streaming](#streaming-stream_format-sse)). Other values return `400 invalid_stream_format`. | No |
 
-The encoded formats (`mp3`, `opus`, `aac`, `flac`) are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`. When ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac doctor`); unknown values return `400 invalid_response_format`. The default stays `wav` so synthesis works on hosts without ffmpeg. `speed` and `instructions` are accepted but ignored — dropped fields are echoed back in the `X-QVAC-Ignored-Params` response header.
+The encoded formats (`mp3`, `opus`, `aac`, `flac`) are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`. When ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac sdk doctor`); unknown values return `400 invalid_response_format`. The default stays `wav` so synthesis works on hosts without ffmpeg. `speed` and `instructions` are accepted but ignored — dropped fields are echoed back in the `X-QVAC-Ignored-Params` response header.
 
 ##### Response
 
@@ -2644,7 +2777,7 @@ Register an alias whose endpoint category is `image` (a `diffusion` or `sdcpp-ge
 - **`url`** — requires `--public-base-url <origin>` (or `serve.publicBaseUrl` in the config). The image is stored in the in-memory ephemeral files store and `data[].url` resolves to `${publicBaseUrl}/v1/files/{id}/content`. Each item also carries `expires_at` (Unix seconds) so clients know exactly when the URL stops working.
 
 ```bash
-qvac serve --openai --public-base-url "https://api.example.com"
+qvac sdk serve --openai --public-base-url "https://api.example.com"
 ```
 
 ```bash
@@ -2719,6 +2852,7 @@ curl http://localhost:11435/v1/images/edits \
 | `n` | Positive integer. |
 | `seed` | Integer. |
 | `strength` | SD/SDXL img2img strength in `[0, 1]`. Out-of-range or non-numeric returns `400 invalid_strength`. |
+| `init_image_mode` | `initial` or `reference`, with a single `image` only. `initial` noises the image by `strength` and denoises it (SDEdit), which also opts FLUX.2 in: use it with a FLUX.2 Core ML text-to-image denoiser. `reference` selects reference conditioning. Omitted, the model's default applies. Any other value, or more than one image, returns `400 invalid_init_image_mode`. |
 | `response_format` | `b64_json` (default) or `url` (requires `--public-base-url`). |
 | `stream` | When `true`, response is `text/event-stream` (see Streaming above). |
 
@@ -2796,7 +2930,7 @@ List all stores, including stores that only exist on disk.
 
 #### `POST /v1/vector_stores`
 
-Create a new store.
+Create a new store. `chunking_strategy` sets the store's default chunking; see [Chunking](#chunking).
 
 #### `GET /v1/vector_stores/:id`
 
@@ -2816,7 +2950,36 @@ Embed `query` and run top-K similarity search (`max_num_results`, default 5).
 
 #### `POST /v1/vector_stores/:id/files`
 
-Attach a previously-uploaded `/v1/files` entry (UTF-8 text content). Attaching the same `file_id` again replaces its chunks.
+Attach a previously-uploaded `/v1/files` entry (UTF-8 text content). Attaching the same `file_id` again replaces its chunks. `chunking_strategy` here applies to this file only.
+
+#### `GET /v1/vector_stores/:id/files`
+
+List a store's files by ingest order, newest first by default, with `limit`, `order`, `after` and `before`. Attaching a file again makes it the newest. Every file is `completed`. Listing normally reads the store's record without an embedding model. A record written before attach order was recorded, or one left incomplete by an interrupted attach or delete, needs the store's embedding model once to repair it.
+
+#### `GET /v1/vector_stores/:id/files/:file_id`
+
+Retrieve one file of a store. File objects report the chunking they were cut with as a `static` strategy.
+
+#### `DELETE /v1/vector_stores/:id/files/:file_id`
+
+Remove a file's chunks from the store. When the store holds files, this needs the store's embedding model.
+
+#### Chunking
+
+`chunking_strategy` on `POST /v1/vector_stores` sets the store's default; on `POST /v1/vector_stores/:id/files` it applies to that file only. A store keeps the default it had when its first file was attached.
+
+| `type` | Chunks |
+|---|---|
+| `auto` | `@qvac/rag` defaults: 256 tokens, 50 overlap (OpenAI's `auto` is 800 / 400) |
+| `static` | `max_chunk_size_tokens` (100–4096) and `chunk_overlap_tokens` (at most half of the chunk size) |
+
+```bash
+curl http://localhost:11435/v1/vector_stores \
+  -H "Content-Type: application/json" \
+  -d '{"name":"my-docs","chunking_strategy":{"type":"static","static":{"max_chunk_size_tokens":400,"chunk_overlap_tokens":100}}}'
+```
+
+Each chunk must also fit one input of the embedding model: the smaller of its loaded context and its `batchSize` (default 1024). A 512-token model such as GTE-large takes chunks below 512. Attach refuses a larger chunk size with `400 chunk_size_too_large`. An unknown `type` or `static` values outside the limits return `400 invalid_chunking_strategy`, and a bad list query parameter returns `400 invalid_limit`, `invalid_order`, `invalid_filter` or `invalid_cursor`.
 
 **End-to-end ingest + search:**
 
@@ -3087,7 +3250,7 @@ OpenAI-compatible LoRA fine-tuning backed by the SDK's `finetune()`. **Admin-onl
 Only supervised fine-tuning of `chat` (llama.cpp) models is supported. Datasets come from [`POST /v1/files`](#post-v1files), never from paths on the server.
 
 ```bash
-qvac serve --openai --enable-admin
+qvac sdk serve --openai --enable-admin
 ```
 
 #### Dataset
@@ -3220,7 +3383,7 @@ Video jobs are asynchronous and are not tied to the creating connection; cancel 
 By default, the server accepts unauthenticated requests on `127.0.0.1`. To require a Bearer token, run the server with the `--api-key` flag:
 
 ```bash
-qvac serve --openai --api-key my-secret-token
+qvac sdk serve --openai --api-key my-secret-token
 ```
 
 Clients must then include the token in the `Authorization` header:
@@ -3236,7 +3399,7 @@ Bearer authentication does not apply to the introspection routes: `/openapi.json
 
 Before sending the key to a local server it did not start itself, a client can check that the listener holds the key. `GET /qvac/identity?nonce=<22–128 base64url chars>` needs no token and returns `{"proof": …}`, where the proof is the base64url HMAC-SHA256 of `qvac-serve-identity-v1\n<port>\n<nonce>` keyed with the API key and `<port>` is the port the request arrived on. The route exists only when a key is configured.
 
-A supervisor that spawns `qvac serve` itself can pass `--port 0 --ready-fd 3` with a pipe on descriptor 3: the server binds a free port and reports it there, so no other process can claim the port between selection and bind.
+A supervisor that spawns `qvac sdk serve` itself can pass `--port 0 --ready-fd 3` with a pipe on descriptor 3: the server binds a free port and reports it there, so no other process can claim the port between selection and bind.
 
 A non-loopback `--host` requires authentication: without `--api-key` or `--api-key-file` the server refuses to start. Pass `--allow-unauthenticated` to accept the risk and start anyway, which downgrades the refusal to a warning. `--enable-admin` is stricter: on a non-loopback host it always needs a key. See [Runtime](#runtime-qvacv1runtime).
 
@@ -3267,7 +3430,7 @@ Each operation in the document carries `summary`, `tags`, a full markdown `descr
 Swagger UI, opt-in via the `--docs` flag. Off by default to keep the production surface minimal.
 
 ```bash
-qvac serve --openai --docs
+qvac sdk serve --openai --docs
 open http://localhost:11435/docs
 ```
 
@@ -3277,18 +3440,18 @@ Because those origins are derived from the configured port, `--docs` requires a 
 
 #### Emit the spec without starting the server
 
-The CLI command `qvac openai spec` emits the same document without binding a port. Useful for piping into offline documentation generators or for shipping a stable spec file with your project.
+The CLI command `qvac sdk openai spec` emits the same document without binding a port. Useful for piping into offline documentation generators or for shipping a stable spec file with your project.
 
 ```bash
-qvac openai spec                       # JSON → stdout (pipe-safe)
-qvac openai spec -o spec.json          # write JSON to file
-qvac openai spec --yaml                # YAML → stdout
-qvac openai spec --yaml -o spec.yaml   # write YAML to file
+qvac sdk openai spec                       # JSON → stdout (pipe-safe)
+qvac sdk openai spec -o spec.json          # write JSON to file
+qvac sdk openai spec --yaml                # YAML → stdout
+qvac sdk openai spec --yaml -o spec.yaml   # write YAML to file
 ```
 
 Pairs cleanly with offline doc generators:
 
 ```bash
-qvac openai spec --yaml > openapi.yaml
+qvac sdk openai spec --yaml > openapi.yaml
 npx @redocly/cli build-docs openapi.yaml -o api.html
 ```

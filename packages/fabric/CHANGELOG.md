@@ -1,5 +1,155 @@
 # Changelog
 
+## [0.40.0] - 2026-12-17
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.3.0` -> `12429.4.0`
+  ([qvac-registry-vcpkg#542](https://github.com/tetherto/qvac-registry-vcpkg/pull/542)),
+  built with the port recipe of `12429.3.0#1`
+  ([qvac-registry-vcpkg#539](https://github.com/tetherto/qvac-registry-vcpkg/pull/539)).
+  Consumers must rebuild against this release's headers. The RPC protocol and
+  op numbering are unchanged.
+- `common_chat_params` gains `tool_markers`, `common_chat_parser_params` gains
+  `strict`, `common_chat_session_params` gains `require_complete_tool_calls`
+  and `track_content_source`, and `common_chat_parse` / `common_chat_peg_parse`
+  take an optional `content_source` output parameter
+  ([qvac-fabric#750](https://github.com/tetherto/qvac-fabric/pull/750)).
+- `common_params` gains `tts_instruct`, `tts_interleave_text` and
+  `tts_speaker_text`, and `mtmd_context_params` gains
+  `audio_code_predictor_coreml_model` and
+  `audio_code_predictor_coreml_required`
+  ([qvac-fabric#715](https://github.com/tetherto/qvac-fabric/pull/715)).
+- ggml adds the tensor flags `GGML_TENSOR_FLAG_SPLIT_COPY_PREFIX` and
+  `GGML_TENSOR_FLAG_DEFER_WEIGHT_COPY` and
+  `ggml_backend_sched_set_stream_pack()`
+  ([qvac-fabric#719](https://github.com/tetherto/qvac-fabric/pull/719)).
+
+### Fixed
+
+- Dense Qwen3.5 GGUFs with merged `attn_qkv_gate` weights no longer abort at
+  context creation on the ragged ubatch path, so `LLAMA_RS_RAGGED=0` is no
+  longer needed for them; the Metal `GDN_GATES` fusion also checks the merged
+  layout
+  ([qvac-fabric#745](https://github.com/tetherto/qvac-fabric/pull/745)).
+- Two equal-sized still images in one Qwen-VL encoder batch no longer hit the
+  output buffer-size assertion
+  ([qvac-fabric#765](https://github.com/tetherto/qvac-fabric/pull/765)).
+- The graph allocator keeps the buffer of an empty tensor instead of asserting
+  on it
+  ([qvac-fabric#774](https://github.com/tetherto/qvac-fabric/pull/774)).
+- A no-alloc fit measurement no longer counts a shared compute buffer twice and
+  includes enabled layer inputs, so it matches the allocated context
+  ([qvac-fabric#748](https://github.com/tetherto/qvac-fabric/pull/748)).
+- Qwen-VL warm-up runs at the caller's image bound instead of the tile size, so
+  the compute reserve and `mtmd_get_memory_usage()` cover the real encode
+  ([qvac-fabric#747](https://github.com/tetherto/qvac-fabric/pull/747)).
+- On Adreno OpenCL, the Q8_0 flat mat-vec kernel honours a view's offset into
+  the weight, and `SUM` runs as `SUM_ROWS`
+  ([qvac-fabric#753](https://github.com/tetherto/qvac-fabric/pull/753)).
+- The CPU backend accepts grouped FP16 outer products, which LoRA training on
+  grouped-query attention models needs
+  ([qvac-fabric#771](https://github.com/tetherto/qvac-fabric/pull/771)).
+
+### Added
+
+- Qwen3-TTS in mtmd: speaker encoder, code predictor and waveform decoder,
+  tiled Metal convolutions for the decoder, and an optional Core ML code
+  predictor
+  ([qvac-fabric#715](https://github.com/tetherto/qvac-fabric/pull/715)).
+- `LLAMA_MMAP_NORMAL=1` on Android maps model files with normal advice and no
+  startup prefetch; the default is unchanged. Hexagon Qwen4 changes in the same
+  PR apply only to Hexagon builds, which these packages do not include
+  ([qvac-fabric#719](https://github.com/tetherto/qvac-fabric/pull/719)).
+
+### Changed
+
+- The `gemma4` and `qwen3-coder` chat parsers report their tool markers
+  ([qvac-fabric#750](https://github.com/tetherto/qvac-fabric/pull/750)).
+- No change to these packages from the speech engines, built only with
+  `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric#634](https://github.com/tetherto/qvac-fabric/pull/634),
+  [qvac-fabric#635](https://github.com/tetherto/qvac-fabric/pull/635),
+  [qvac-fabric#636](https://github.com/tetherto/qvac-fabric/pull/636),
+  [qvac-fabric#637](https://github.com/tetherto/qvac-fabric/pull/637),
+  [qvac-fabric#752](https://github.com/tetherto/qvac-fabric/pull/752),
+  [qvac-fabric#764](https://github.com/tetherto/qvac-fabric/pull/764)),
+  the translation engines, built only with `FABRIC_BUILD_TRANSLATION`
+  ([qvac-fabric#711](https://github.com/tetherto/qvac-fabric/pull/711),
+  [qvac-fabric#716](https://github.com/tetherto/qvac-fabric/pull/716)),
+  the diffusion engine, built only with `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric#769](https://github.com/tetherto/qvac-fabric/pull/769)),
+  or CI, documentation and the repository rename to `tetherto/qvac-fabric`
+  ([qvac-fabric#717](https://github.com/tetherto/qvac-fabric/pull/717),
+  [qvac-fabric#768](https://github.com/tetherto/qvac-fabric/pull/768),
+  [qvac-fabric#773](https://github.com/tetherto/qvac-fabric/pull/773)).
+
+## [0.39.0] - 2026-12-11
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.2.0` -> `12429.3.0`
+  ([qvac-registry-vcpkg#536](https://github.com/tetherto/qvac-registry-vcpkg/pull/536)),
+  built with the port recipe of `12429.2.0#3`
+  ([qvac-registry-vcpkg#533](https://github.com/tetherto/qvac-registry-vcpkg/pull/533),
+  [qvac-registry-vcpkg#534](https://github.com/tetherto/qvac-registry-vcpkg/pull/534),
+  [qvac-registry-vcpkg#535](https://github.com/tetherto/qvac-registry-vcpkg/pull/535)).
+  Consumers must rebuild against this release's headers.
+- `GGML_MAX_NAME` 128 -> 160, which changes the layout of `struct ggml_tensor`,
+  and RPC protocol 122 -> 123. RPC clients and servers must run the same release
+  ([qvac-fabric-llm.cpp#703](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/703)).
+- `mtmd_context_params` gains `coreml_ffn_cache` and `common_params` gains
+  `coreml_ffn_vision`
+  ([qvac-fabric-llm.cpp#689](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/689)).
+- `LLAMA_ARG_NO_<X> = true` in a preset or `config.ini` now disables `<X>`, and
+  a non-boolean value for a negated key is an error
+  ([qvac-fabric-llm.cpp#707](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/707)).
+- An Inkling response format accepts at most one thinking block before the
+  JSON, and none with thinking off unless a continued message already carries
+  reasoning
+  ([qvac-fabric-llm.cpp#714](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/714)).
+
+### Fixed
+
+- The Core ML FFN sidecar stays off when Metal compute buffers are private,
+  instead of failing every batch of 256 or more tokens; new
+  `ggml_backend_metal_buft_is_shared()` reports whether a Metal buffer type is
+  shared
+  ([qvac-fabric-llm.cpp#691](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/691)).
+- `@qvac/fabric-linux-arm64` ships `flash-attention.txt` and `cutlass-spark.txt`
+  next to its CUDA module, the notices for the Spark attention sources it now
+  includes.
+
+### Added
+
+- `--coreml-ffn-vision` (off by default) runs part of the Qwen3.5-2B/4B vision
+  encoder FFN through Core ML
+  ([qvac-fabric-llm.cpp#689](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/689)).
+- `--no-coreml-ffn` and `--no-coreml-ffn-vision`
+  ([qvac-fabric-llm.cpp#704](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/704)).
+- The Linux arm64 CUDA module includes the DGX Spark MiniMax-H3 FlashAttention
+  path and BF16 projections, off unless `GGML_CUDA_H3_FLASH_ATTN=1` and
+  `GGML_CUDA_H3_BF16_PROJECTIONS=1` respectively; Jetson and x64 builds do not
+  ([qvac-fabric-llm.cpp#699](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/699),
+  [qvac-registry-vcpkg#534](https://github.com/tetherto/qvac-registry-vcpkg/pull/534)).
+
+### Changed
+
+- No change to these packages from the speech engines, built only with
+  `FABRIC_BUILD_SPEECH`
+  ([qvac-fabric-llm.cpp#693](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/693),
+  [qvac-fabric-llm.cpp#709](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/709)),
+  the diffusion engine, built only with `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric-llm.cpp#698](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/698)),
+  or the translation engines, built only with `FABRIC_BUILD_TRANSLATION`
+  ([qvac-fabric-llm.cpp#673](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/673),
+  [qvac-fabric-llm.cpp#694](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/694)).
+
+### Deprecated
+
+- `LLAMA_COREML` for the text Core ML FFN sidecar; use `LLAMA_ARG_COREML_FFN`
+  ([qvac-fabric-llm.cpp#704](https://github.com/tetherto/qvac-fabric-llm.cpp/pull/704)).
+
 ## [0.38.0] - 2026-12-08
 
 ### Breaking

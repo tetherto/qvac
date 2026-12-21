@@ -1,5 +1,7 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
+import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import { z } from 'zod'
 import { logLevelSchema } from '@/schemas/logging-stream'
 import { decisionConfigBaseSchema } from '@/schemas/decision'
@@ -63,6 +65,8 @@ export const deviceConfigDefaultsSchema = z
     [ModelType.llamacppRerank]: rerankConfigBaseSchema.optional(),
     [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema.optional(),
     [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema.optional(),
+    [ModelType.ggmlObjectPose]: objectPoseConfigSchema.optional(),
+    [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema.optional(),
     [ModelType.whispercppTranscription]: whisperConfigSchema.partial().optional(),
     [ModelType.parakeetTranscription]: parakeetConfigSchema.partial().optional(),
     [ModelType.mossTranscribe]: mossTranscribeConfigSchema.optional(),
@@ -121,8 +125,9 @@ export const qvacConfigSchema = z.object({
    * keeps links to the models it uses under this name, with its KV caches and
    * registry stores. A model is removed from disk only when no app links to it.
    * Apps with the same name share one set of links. The SDK defaults it to the
-   * package name on Node and Electron, the entry script on Python and the jar or
-   * main class on desktop Kotlin. Defaults to `default` otherwise.
+   * package name on Node and Electron, the entry script on Python, the jar or
+   * main class on desktop Kotlin and the bundle identifier or process name on
+   * Swift. Defaults to `default` otherwise.
    */
   appName: z.string().min(1).max(214).optional(),
 
@@ -172,7 +177,8 @@ export const qvacConfigSchema = z.object({
   /**
    * Require HTTP model downloads to be verified against a trusted checksum.
    * Sources that expose one (currently Hugging Face, via the Hub's SHA-256)
-   * are always verified regardless of this flag, and a mismatch always fails.
+   * and downloads whose descriptor sets `sha256Checksum` are always verified
+   * regardless of this flag, and a mismatch always fails.
    * This flag only governs the unverifiable cases:
    * - false (default): a source with no available checksum downloads with a
    *   warning (Hugging Face URLs that expose no SHA-256, and non-Hugging-Face

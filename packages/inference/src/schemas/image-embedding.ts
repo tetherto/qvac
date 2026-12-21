@@ -26,7 +26,7 @@ const imageFields = {
 }
 
 export const imageEmbeddingInputSchema = z
-  .object({
+  .strictObject({
     ...imageFields,
     image: base64String().min(1).describe('JPEG/PNG bytes, or packed RGB bytes, encoded as base64.')
   })

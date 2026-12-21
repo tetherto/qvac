@@ -1,7 +1,7 @@
 import { isCoremlBundleComponent } from './companions.ts'
-import { getEndpointCategoryFromAddon, type EndpointCategory } from './schemas.ts'
+import { getEndpointCategory, type EndpointCategory } from './schemas.ts'
 import { addDistinguishingTags, addFilenameTokens, baseExportName } from './naming.ts'
-import type { ProcessedModel } from './types.ts'
+import type { DeprecationNotice, ProcessedModel } from './types.ts'
 
 // Published names that were renamed, each mapped to the constant for the file
 // it loaded before the rename. Generated as deprecated exports. No catalog
@@ -54,12 +54,14 @@ interface NamedEntry {
  */
 export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
   const named = new Map<ProcessedModel, NamedEntry>()
-  const exported = models.filter((m) => !m.isCompanionOnly)
+  const retained = models.filter(isRetainedDeprecated)
+  const exported = models.filter((m) => !m.isCompanionOnly && !isRetainedDeprecated(m))
 
-  nameTier(exported, new Set(), named)
+  nameTier(exported, new Set(), named, retained)
+  keepRetainedNames(retained, named)
   nameTier(
     models.filter((m) => m.isCompanionOnly),
-    new Set(exported.map((m) => named.get(m)!.name)),
+    new Set([...exported, ...retained].map((m) => named.get(m)!.name)),
     named
   )
 
@@ -67,29 +69,95 @@ export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & {
   return models.map((m) => ({ ...m, name: named.get(m)!.name }))
 }
 
-function nameTier(
-  tier: ProcessedModel[],
-  taken: ReadonlySet<string>,
+export function nameActiveExports(
+  activeCatalog: ProcessedModel[],
+  retained: readonly ProcessedModel[]
+): Map<ProcessedModel, string> {
+  const named = new Map<ProcessedModel, NamedEntry>()
+  nameTier(
+    activeCatalog.filter((m) => !m.isCompanionOnly),
+    new Set(),
+    named,
+    retained
+  )
+  return new Map([...named].map(([model, entry]) => [model, entry.name]))
+}
+
+function isRetainedDeprecated(model: ProcessedModel): boolean {
+  return model.deprecation !== undefined && model.name !== undefined
+}
+
+function keepRetainedNames(
+  retained: ProcessedModel[],
   named: Map<ProcessedModel, NamedEntry>
 ): void {
-  const bases = tier.map((m) => ({
-    model: m,
-    ...baseExportName({
-      path: m.registryPath,
-      engine: m.engine,
-      name: m.modelName,
-      quantization: m.quantization,
-      params: m.params,
-      tags: m.tags
-    })
-  }))
+  for (const model of retained) {
+    named.set(model, { name: model.name!, fromPath: false })
+  }
+}
+
+function docText(value: string): string {
+  return value.replace(/\*\//g, '* /').replace(/\s+/g, ' ').trim()
+}
+
+export function deprecationDoc(notice: DeprecationNotice | undefined): string {
+  if (!notice) return ''
+  const instead = notice.replacement
+    ? `Use \`${notice.replacement}\`.`
+    : 'Deprecated in the model registry.'
+  const reason = notice.reason ? ` ${docText(notice.reason)}` : ''
+  return `/** @deprecated ${instead}${reason} */\n`
+}
+
+function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } {
+  return baseExportName({
+    path: model.registryPath,
+    engine: model.engine,
+    name: model.modelName,
+    quantization: model.quantization,
+    params: model.params,
+    tags: model.tags
+  })
+}
+
+function tagsApartFrom(model: ProcessedModel, retained: ProcessedModel): boolean {
+  const { name } = baseNameOf(model)
+  return (
+    model.modelId !== retained.modelId ||
+    addDistinguishingTags(name, model.quantization, model.tags, [retained.tags]) !== name
+  )
+}
+
+function groupSharers(
+  bases: readonly { model: ProcessedModel; name: string }[]
+): Map<string, ProcessedModel[]> {
   const sharersByName = new Map<string, ProcessedModel[]>()
   for (const { model, name } of bases) {
     sharersByName.set(name, [...(sharersByName.get(name) ?? []), model])
   }
+  return sharersByName
+}
+
+function sharersThatTagApart(
+  model: ProcessedModel,
+  sharers: readonly ProcessedModel[],
+  unnamedSharers: readonly ProcessedModel[]
+): ProcessedModel[] {
+  return sharers.filter((other) => !unnamedSharers.includes(other) || tagsApartFrom(model, other))
+}
+
+function nameTier(
+  tier: ProcessedModel[],
+  taken: ReadonlySet<string>,
+  named: Map<ProcessedModel, NamedEntry>,
+  unnamedSharers: readonly ProcessedModel[] = []
+): void {
+  const bases = tier.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharerBases = unnamedSharers.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharersByName = groupSharers([...bases, ...sharerBases])
 
   for (const { model, name, fromPath } of bases) {
-    const sharers = sharersByName.get(name)!
+    const sharers = sharersThatTagApart(model, sharersByName.get(name)!, unnamedSharers)
     if (fromPath || (sharers.length === 1 && !taken.has(name))) {
       named.set(model, { name, fromPath })
       continue
@@ -155,10 +223,10 @@ function assertDistinctNames(
 export function generateModelsFileContent(models: ProcessedModel[]): string {
   const named = new Map(nameCatalogModels(models).map((m, i) => [models[i]!, m.name]))
 
-  // Derive endpointCategory for every model. Models whose addon has no
-  // OpenAI-shaped endpoint (currently `vad` and `other`) are excluded from
-  // the generated file so consumers can't accidentally pass them to a chat
-  // / embedding / transcription / etc. factory. They still exist in the
+  // Derive endpointCategory for every model. Models whose engine has no
+  // OpenAI-shaped endpoint in this provider (vad, bci, rerank, …) are excluded
+  // from the generated file so consumers can't accidentally pass them to a
+  // chat / embedding / transcription / etc. factory. They still exist in the
   // P2P registry and remain reachable via the SDK directly.
   const withCategory: (ProcessedModel & { name: string; endpointCategory: EndpointCategory })[] = []
   const dropped: { name: string; addon: string }[] = []
@@ -169,7 +237,7 @@ export function generateModelsFileContent(models: ProcessedModel[]): string {
       skippedBundleComponents += 1
       continue
     }
-    const endpointCategory = getEndpointCategoryFromAddon(m.addon)
+    const endpointCategory = getEndpointCategory(m.engine)
     if (endpointCategory === null) {
       dropped.push({ name, addon: m.addon })
       continue
@@ -234,7 +302,7 @@ function generateFileContentWithNames(
   const exports = exported
     .map((m) => {
       const i = modelsWithNames.indexOf(m)
-      return `export const ${m.name}: ModelConstant<"${m.endpointCategory}"> = allModels[${i}];`
+      return `${deprecationDoc(m.deprecation)}export const ${m.name}: ModelConstant<"${m.endpointCategory}"> = allModels[${i}];`
     })
     .join('\n')
 

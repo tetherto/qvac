@@ -93,6 +93,15 @@ function withExpoBareKit(
   const { projectRoot, expoBareKitDir, ...bundleOptions } = options
   const bareStowDir = expoBareKitBareStowDir(expoBareKitDir)
   assertExpoBareKitSupported(expoBareKitDir, bareStowDir)
+  // expo-bare-kit packs the app's workers when Metro starts, after prebuild,
+  // so prebuild has no bundle of theirs to compare.
+  if (bundleOptions.otherWorkers !== undefined) {
+    throw new Error(
+      'QVAC: otherWorkers is not supported when expo-bare-kit adds Bare Kit, which packs ' +
+        'your workers after prebuild. Remove the option and check the built app with ' +
+        'checkWorkerAddons and checkNativeArtifact from @qvac/sdk/commands.'
+    )
+  }
   const linker = { name: 'expo-bare-kit', bareStowDir } as const
 
   config = withPlugins(config, [

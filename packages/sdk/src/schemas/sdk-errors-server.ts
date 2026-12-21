@@ -78,6 +78,11 @@ export const SDK_SERVER_ERROR_CODES = {
   REGISTRY_DOWNLOAD_FAILED: 53015,
   INSECURE_MODEL_SOURCE: 53016,
   CHECKSUM_UNAVAILABLE: 53017,
+  CHECKSUM_INVALID: 53018,
+  CHECKSUM_CONFLICT: 53019,
+  CHECKSUM_UNSUPPORTED_SOURCE: 53020,
+  HF_TOKEN_REQUIRED: 53021,
+  HF_TOKEN_REJECTED: 53022,
 
   // Cache Operations (53,200-53,349)
   DELETE_CACHE_FAILED: 53200,
@@ -163,7 +168,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
   [SDK_SERVER_ERROR_CODES.UNKNOWN_MODEL_TYPE]: {
     name: 'UNKNOWN_MODEL_TYPE',
     message: (modelType: string) =>
-      `Unknown model type: ${modelType}. If using a custom worker bundle, ensure the plugin for "${modelType}" is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk".`
+      `Unknown model type: ${modelType}. If using a custom worker bundle, ensure the plugin for "${modelType}" is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle".`
   },
 
   // Model Loading Errors (52,200-52,399)
@@ -408,7 +413,10 @@ const serverErrorDefinitions: ErrorCodesMap = {
   },
   [SDK_SERVER_ERROR_CODES.CHECKSUM_VALIDATION_FAILED]: {
     name: 'CHECKSUM_VALIDATION_FAILED',
-    message: (fileName: string) => `Checksum validation failed for ${fileName}`
+    message: (source: string, expected?: string, actual?: string) =>
+      expected === undefined
+        ? `Checksum validation failed for ${source}`
+        : `Checksum validation failed for ${source}: expected ${expected}, got ${actual}`
   },
   [SDK_SERVER_ERROR_CODES.HTTP_ERROR]: {
     name: 'HTTP_ERROR',
@@ -452,6 +460,31 @@ const serverErrorDefinitions: ErrorCodesMap = {
     message: (url: string) =>
       `Model download from ${url} could not be verified against a trusted checksum ` +
       `and requireHttpChecksum is enabled`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_INVALID]: {
+    name: 'CHECKSUM_INVALID',
+    message: (source: string, value: string) =>
+      `sha256Checksum for ${source} must be 64 hex characters, got "${value}"`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_CONFLICT]: {
+    name: 'CHECKSUM_CONFLICT',
+    message: (source: string, given: string, catalog: string) =>
+      `sha256Checksum for ${source} is ${given}, but the catalog lists ${catalog} for this model`
+  },
+  [SDK_SERVER_ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE]: {
+    name: 'CHECKSUM_UNSUPPORTED_SOURCE',
+    message: (source: string) =>
+      `sha256Checksum cannot verify ${source}: the model is made of several files`
+  },
+  [SDK_SERVER_ERROR_CODES.HF_TOKEN_REQUIRED]: {
+    name: 'HF_TOKEN_REQUIRED',
+    message: (url: string, status: number) =>
+      `Hugging Face refused ${url} with HTTP ${status} and no access token is set: the repository is gated or private, or does not exist`
+  },
+  [SDK_SERVER_ERROR_CODES.HF_TOKEN_REJECTED]: {
+    name: 'HF_TOKEN_REJECTED',
+    message: (url: string, status: number) =>
+      `Hugging Face refused ${url} with HTTP ${status} although the access token was sent: the token is not valid or has no access to the repository`
   },
   [SDK_SERVER_ERROR_CODES.INVALID_SHARD_URL_PATTERN]: {
     name: 'INVALID_SHARD_URL_PATTERN',
@@ -558,7 +591,7 @@ const serverErrorDefinitions: ErrorCodesMap = {
     message: (modelType: string) =>
       modelType === 'onnx-ocr'
         ? 'Plugin not found for model type "onnx-ocr": the ONNX OCR engine was removed in @qvac/sdk 0.15.0. Use modelType "ggml-ocr" with GGUF registry models instead (EasyOCR: OCR_LATIN; DocTR: OCR_DOCTR_RECOGNIZER).'
-        : `Plugin not found for model type "${modelType}". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "npx qvac bundle sdk".`
+        : `Plugin not found for model type "${modelType}". If using a custom worker bundle, ensure the plugin is included in your qvac.config plugins array and rebuild with "qvac sdk bundle" from @qvac/cli, or "qvac-sdk bundle".`
   },
   [SDK_SERVER_ERROR_CODES.PLUGIN_HANDLER_NOT_FOUND]: {
     name: 'PLUGIN_HANDLER_NOT_FOUND',

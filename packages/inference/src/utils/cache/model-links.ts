@@ -14,6 +14,7 @@ import {
 } from '@/runtime/app-storage'
 import { getConfiguredCacheDir } from '@/runtime/state'
 import { generateShortHash } from '@/utils/formatting'
+import { currentCachedChecksum, keepCachedChecksum } from '@/utils/checksum'
 import { SHARD_FILENAME_PATTERN } from '@/utils/cache/layout'
 import { getEngineLogger } from '@/logging/index'
 import { DownloadCancelledError, ModelLoadFailedError } from '@/errors/index'
@@ -253,6 +254,7 @@ async function linkFile(
   // half made. The pid keeps processes of one app off each other's names.
   if (copyMode) return copyIntoApp(shared, link, signal)
   const temporary = temporaryName(link)
+  const digest = await currentCachedChecksum(shared)
   try {
     try {
       await fsPromises.link(shared, temporary)
@@ -267,6 +269,7 @@ async function linkFile(
       return await copyIntoApp(shared, link, signal)
     }
     await fsPromises.rename(temporary, link)
+    await keepCachedChecksum(digest, [shared, link])
   } finally {
     // Also after a rename: one between two names of the same file, as when
     // another process made the same link first, leaves both names in place.

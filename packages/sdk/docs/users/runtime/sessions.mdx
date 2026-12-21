@@ -64,7 +64,14 @@ A request waiting on its own session's limit does not hold up other sessions: an
 
 Closing a session, or losing a caller's connection, cancels its queued and active requests and releases its leases. Its counts return to zero once the native work of its requests has stopped, and no other session's requests or models are touched.
 
-`getSessionUsage()` reports, for the owner and each open session, its limits, its `activeRequests` and `queuedRequests` with each request's id, kind, model and state, and the models it holds a lease on with their lease count. Only the owner may call it. The report holds ids, kinds, counts and times, and no prompts, inputs, outputs or grants. Memory and compute of a loaded model are shared by every session that holds a lease on it, and native work runs in one process, so the report does not divide memory, compute or device time by session; its `sharedResources` field says so.
+`getSessionUsage()` reports the owner and each session, a closing one included, in `sessions`. Only the owner may call it. Each entry holds:
+
+- the session's `sessionId` (`owner` for the owner), its `name` and `limits` when it has them, `openedAt` for every session but the owner, and `closing: true` while it is closing; a closing session leaves the report once its requests are cancelled and its leases released;
+- `activeRequests` and `queuedRequests`, the counts of its active and waiting requests;
+- `requests`, one entry per request with its `requestId`, `kind`, `modelId` when the request names a model, `state` (`queued` or `active`) and `since`, the time it entered that state;
+- `models`, the models it holds a lease on, each with `leases`: how many sessions, the owner included, hold a lease on that model.
+
+The report holds ids, kinds, counts and times, and no prompts, inputs, outputs or grants. Memory and compute of a loaded model are shared by every session that holds a lease on it, and native work runs in one process, so the report does not divide memory, compute or device time by session; its `sharedResources` field says so.
 
 ## Model leases
 
@@ -78,7 +85,7 @@ A loaded model records which sessions hold it.
 
 ## Owner-only operations
 
-[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver) and `mintSessionToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
+[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver), `mintSessionToken()` and `setHuggingFaceToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session that may load or download models downloads [gated and private Hugging Face files](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories) with the token the owner set. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
 
 ## Capability grants
 
@@ -140,10 +147,12 @@ await session.close()
 | Python | Owner and caller | `connect_session` of `tetherto.qvac_sdk` |
 | Kotlin, desktop JVM | Owner and caller; a Unix domain socket needs JDK 16 or newer | `connectSession` |
 | Kotlin, Android | Neither | — |
+| Swift, macOS | Owner and caller | `QvacSession.connect` |
+| Swift, iOS | Neither | — |
 | Expo / React Native | Neither | — |
 | Browser with `@qvac/sdk` | Neither | — |
 
-A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, and Kotlin's `connectSession` throws `UnsupportedOperationException` on Android. In a browser, a page can neither listen on nor open a socket: `mintSessionToken()` fails with `SessionEndpointUnavailableError` and `connectSession()` rejects with `SessionConnectUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
+A runtime on iOS or Android accepts no callers: `mintSessionToken()` fails with `SessionEndpointUnavailableError`. Only the app that owns the runtime can reach it there, and a worklet is a thread of the app's process, so a second worklet as a caller would not be isolated from the owner. To hand part of the app a limited handle, use `openSession()` with a grant. `connectSession()` of `@qvac/sdk` rejects with `SessionConnectUnavailableError` in React Native JavaScript and on Bare, Kotlin's `connectSession` throws `UnsupportedOperationException` on Android, and Swift's `QvacSession.connect` throws a `QvacError` of kind `.clientSessionConnectUnavailable` on iOS. In a browser, a page can neither listen on nor open a socket: `mintSessionToken()` fails with `SessionEndpointUnavailableError` and `connectSession()` rejects with `SessionConnectUnavailableError`. `openSession()`, which opens a session on the page's own worker, is not affected.
 
 ## Runtime loss
 
@@ -156,7 +165,50 @@ When the worker exits or the owner calls `close()`, every session ends:
 
 The endpoint errors carry `recoverable`. It is `true` only for an `EndpointConnectFailedError` whose `reason` is `timeout` or `capacity`: the runtime did not finish the handshake in time, or held its maximum number of [connections](#sessions-in-another-process), and connecting again with the same descriptor may succeed while it is unused. Every other endpoint error is final for that descriptor or session. `recoverable` says nothing about whether an interrupted request is safe to send again.
 
+The worker errors carry `recoverable` with the same meaning: the same call, made again, can succeed. It is `true` on `WorkerCrashedError` and `WorkerShutdownError`, because the next call starts a new worker. In React Native it is `false` when the worklet ended before its cleanup finished, on the `WorkerCrashedError` of the open calls, on the `WorkerShutdownError` of the open calls when `close()` stopped such a worklet, and on the `WorkerStartupError` of every later call: no worker can start in that process again, and the app has to be relaunched. [Readiness](/sdk/runtime/readiness#runtime-replacement) reports the same value as `runtime.recoverable` of the `stopped` state.
+
 The SDK does not reconnect a session or restart the worker. A caller whose runtime ended needs a new descriptor from the owner.
+
+### Runtime replacement
+
+A runtime that starts after another one ended is a new runtime: it has a new `runtimeId`, no sessions and no loaded models.
+
+- **In the owner's process**, the next call after the worker ended starts the replacement. Sessions of the earlier runtime stay ended; open new ones with `openSession()`.
+- **In a caller's process**, the owner of the replacement mints a new descriptor and hands it over on the channel it used for the first one, and the caller calls `connectSession()` again. A descriptor of the earlier runtime opens no session on the replacement. `connectSession()` never starts a runtime in the caller's process, and the new session has the grant the owner minted it with.
+- **Telling a replacement from a reconnect.** `session.runtimeId` of a handle from `connectSession()` names the start of the runtime it is on, and equals `runtime.runtimeId` in that runtime's [readiness](/sdk/runtime/readiness). When it differs from the one of the lost session, the runtime was replaced.
+- **Models.** A model ID is derived from the model's source and configuration, so the same model loaded on the replacement has the same ID. The ID names a loaded model only on the runtime it was loaded on: after a replacement, load the model again in the new session before using it.
+
+No request is sent again by the SDK. Each open call ends as follows when its runtime is lost, and the app decides whether to start it again:
+
+| Open call | In the owner's process | In a caller's process |
+|---|---|---|
+| A call that returns one result, such as `embed()` or `loadModel()` | Rejects with `WorkerCrashedError`, or `WorkerShutdownError` after `close()` | Rejects with `EndpointConnectionLostError` |
+| A download, from `downloadAsset()` or a `loadModel()` that fetches its file | Rejects with the same error. The bytes received stay in the cache, and the same call made again continues from them | Rejects with `EndpointConnectionLostError`. The runtime cancels the download as it does for `cancel()` |
+| A stream of results, such as `completion()`, `transcribeStream()`, `diffusion()` or `loggingStream()` | The stream throws the same error; what it yielded before stays valid | The stream throws `EndpointConnectionLostError`; what it yielded before stays valid |
+| `watchReadiness()` | Yields a last `stopped` state with reason `runtime-crashed` or `runtime-shutdown`, then ends | Yields a last `stopped` state with reason `runtime-disconnected`, then ends |
+
+A runtime that loses a caller's connection closes that caller's session: it cancels the session's requests and releases its model leases.
+
+### Native crashes and resource exhaustion
+
+What a fault in native code, or the operating system ending the runtime for memory, takes with it depends on where the runtime runs:
+
+| Host | What ends | What the app sees |
+|---|---|---|
+| Node.js, Bun, Electron | The worker process only | `WorkerCrashedError` on open calls, with `exitSignal` when a signal ended the worker. The next call starts a new worker. |
+| Python | The worker process only | `WorkerCrashedError` on open calls and on every later call, until the app connects again, which starts a new worker. |
+| Kotlin on Android, with the worker in a bound service that has its own `android:process` | The service's process only | The calls in flight fail, and the client ends its sessions with reason `crashed`. |
+| A caller of `connectSession()` | The owner's runtime; the caller keeps running | `EndpointConnectionLostError` on open calls. It needs a new descriptor. |
+| Bare with `@qvac/inference` | The app's process, because the runtime runs in it | Nothing: no code of the process runs afterwards. Run the runtime in a process of its own, and reach it with `connectSession()`, to keep the app alive. |
+| Expo and React Native, Swift, Kotlin on a desktop JVM, Kotlin on Android with the worklet in the app's process | The app's process, because the worklet is a thread of it | Nothing. The app has to be relaunched. |
+
+The runtime refuses these before they exhaust a resource, with an error the app can act on:
+
+- A model that does not fit the device, when the [fit policy](/sdk/models/assess-model-fit) says to refuse it.
+- A request beyond a session's [limits](#request-limits-and-usage): `SessionLimitExceededError`.
+- A caller connection beyond the [connection limit](#sessions-in-another-process): `EndpointConnectFailedError` with `reason` `capacity`.
+
+Memory a model allocates while it runs is not bounded by the runtime; running out of it ends the process as a native crash does.
 
 ## Example
 

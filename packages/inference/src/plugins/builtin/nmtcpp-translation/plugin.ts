@@ -1,5 +1,6 @@
 import TranslationNmtcpp, { type TranslationNmtcppFiles } from '@qvac/translation-nmtcpp'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { requestParams } from '@/schemas/request-base'
 import {
   definePlugin,
   defineHandler,
@@ -117,7 +118,12 @@ export const nmtPlugin = definePlugin({
       cancel: { scope: 'none' },
 
       handler: async function* (request, _inputStream, context) {
-        const stream = translate(request, request.requestId, request.sessionId, context)
+        const stream = translate(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
         try {
           let result = await stream.next()
 

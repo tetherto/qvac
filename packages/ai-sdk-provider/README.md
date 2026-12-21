@@ -2,14 +2,14 @@
 
 [Vercel AI SDK](https://ai-sdk.dev) provider for the [QVAC](https://qvac.tether.io) local AI runtime.
 
-QVAC is an open-source, cross-platform ecosystem for **local-first, peer-to-peer AI** — LLMs, embeddings, transcription, translation, speech, OCR, and image generation, all running on the user's own hardware. This package implements the native provider contracts for language, embedding, image, file-reference, transcription, and speech operations against a local `qvac serve --openai` runtime. It also re-exports QVAC's model metadata so callers can introspect typed model constants without an HTTP round-trip.
+QVAC is an open-source, cross-platform ecosystem for **local-first, peer-to-peer AI** — LLMs, embeddings, transcription, translation, speech, OCR, and image generation, all running on the user's own hardware. This package implements the native provider contracts for language, embedding, image, file-reference, transcription, and speech operations against a local `qvac sdk serve --openai` runtime. It also re-exports QVAC's model metadata so callers can introspect typed model constants without an HTTP round-trip.
 
 The provider is OpenAI-compatible by construction: the OpenAI-compatible transport is its fallback provider, while the SDK's native custom-provider composition adds QVAC-specific files, transcription, and speech capabilities. Existing OpenAI-shaped chat, completion, embedding, and image requests keep the same wire protocol.
 
 > **Runtime modes:**
 >
-> - **External** (default): the package wraps a `qvac serve --openai` HTTP endpoint that you run yourself.
-> - **Managed** (`mode: 'managed'`): the provider synthesizes an ephemeral config from a model list, then spawns (or reuses) a shared `qvac serve` on a free port and keeps it alive for as long as anything is using it, reaping it automatically once everyone is done. See [Managed mode](#managed-mode) below. Requires the optional [`@qvac/cli`](https://www.npmjs.com/package/@qvac/cli) peer dependency.
+> - **External** (default): the package wraps a `qvac sdk serve --openai` HTTP endpoint that you run yourself.
+> - **Managed** (`mode: 'managed'`): the provider synthesizes an ephemeral config from a model list, then spawns (or reuses) a shared `qvac-sdk serve` on a free port and keeps it alive for as long as anything is using it, reaping it automatically once everyone is done. See [Managed mode](#managed-mode) below. Requires the optional [`@qvac/sdk-tools`](https://www.npmjs.com/package/@qvac/sdk-tools) peer dependency.
 >
 > See the [QVAC-19194 epic](https://app.asana.com/1/45238840754660/task/1214968611313049).
 
@@ -35,7 +35,7 @@ Runtime requirements:
 
 ## Quickstart
 
-### 1. Run `qvac serve --openai`
+### 1. Run `qvac sdk serve --openai`
 
 You need [`@qvac/cli`](https://www.npmjs.com/package/@qvac/cli) installed and a minimal config that preloads at least one chat model:
 
@@ -53,10 +53,10 @@ cat > qvac.config.json <<'EOF'
 EOF
 
 export QVAC_API_KEY='replace-with-a-random-secret'
-qvac serve --openai --no-default --api-key "$QVAC_API_KEY"
+qvac sdk serve --openai --no-default --api-key "$QVAC_API_KEY"
 ```
 
-By default, `qvac serve` listens on `http://127.0.0.1:11435/v1`. `@qvac/cli` 0.18 and earlier default to `11434`.
+By default, `qvac sdk serve` listens on `http://127.0.0.1:11435/v1`. `@qvac/cli` 0.18 and earlier default to `11434`.
 
 ### 2. Use the provider
 
@@ -65,7 +65,7 @@ import { createQvac } from '@qvac/ai-sdk-provider'
 import { streamText } from 'ai'
 
 const qvac = createQvac({
-  baseURL: 'http://127.0.0.1:11435/v1', // match your `qvac serve` port
+  baseURL: 'http://127.0.0.1:11435/v1', // match your `qvac sdk serve` port
   apiKey: process.env.QVAC_API_KEY // must match the serve's --api-key value
 })
 
@@ -150,18 +150,22 @@ Per-request transcription `prompt` is supported. Language is selected when the Q
 
 ## Managed mode
 
-External mode (above) assumes you've already authored a `qvac.config.json` and have `qvac serve --openai` running in another terminal. **Managed mode removes both steps**: pass `mode: 'managed'` and a list of model constants, and the provider will synthesize an ephemeral config, spawn `qvac serve` on a free port, wait until it's healthy, and reap it automatically once nothing is using it.
+External mode (above) assumes you've already authored a `qvac.config.json` and have `qvac sdk serve --openai` running in another terminal. **Managed mode removes both steps**: pass `mode: 'managed'` and a list of model constants, and the provider will synthesize an ephemeral config, spawn `qvac-sdk serve` on a free port, wait until it's healthy, and reap it automatically once nothing is using it.
 
 The serve is **shared and self-cleaning**: a second session (or a separate tool) asking for the same models attaches to the already-warm serve instead of paying another cold start, and the serve is torn down by a detached supervisor a few minutes after the last user goes away. You never have to babysit a process — see [Shared serves & lifecycle](#shared-serves--lifecycle).
 
-Managed mode generates a cryptographically random API key for each new serve fleet, stores it in the private managed registry record, and reuses that record's key when attaching to the same fleet. The provider owns this key: a caller-supplied `authorization` header is replaced with the resolved managed key. The key only goes to a listener that has proved it holds it: a new serve reports the port it bound on a pipe only the provider can read, and a reused serve must answer the CLI's `/qvac/identity` challenge first. This needs a `@qvac/cli` that supports `--ready-fd`; an older one fails with `CliUpgradeRequiredError`.
+Managed mode generates a cryptographically random API key for each new serve fleet, stores it in the private managed registry record, and reuses that record's key when attaching to the same fleet. The provider owns this key: a caller-supplied `authorization` header is replaced with the resolved managed key. The key only goes to a listener that has proved it holds it: a new serve reports the port it bound on a pipe only the provider can read, and a reused serve must answer the serve's `/qvac/identity` challenge first. A `serveBinPath` binary without `--ready-fd` fails with `CliUpgradeRequiredError`.
 
 Custom `fetch` wrappers receive requests after managed authorization has been applied. Treat the `Authorization` header as secret material and do not log request headers.
 
 ```bash
-# Managed mode needs the QVAC CLI available (optional peer dependency):
-npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/cli@^0.20.0
+# Managed mode needs the QVAC SDK tools available (optional peer dependency):
+npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/sdk-tools
 ```
+
+Earlier releases ran the serve from `@qvac/cli`; install `@qvac/sdk-tools` when upgrading, or managed mode fails with `CliNotFoundError`. A `serveBinPath` that names the `qvac` bin from `@qvac/cli` runs the `@qvac/sdk-tools` peer instead when it is installed.
+
+The managed serve runs with `QVAC_APP_NAME=@qvac/cli`, the app name it used when it ran through `@qvac/cli`, so the model links and KV caches it already has carry over. Set `QVAC_APP_NAME` yourself to run it under another name; the provider then starts its own serve rather than reuse one under the default name.
 
 ```ts
 import { createQvac } from '@qvac/ai-sdk-provider'
@@ -203,7 +207,7 @@ interface QvacManagedOptions {
   servePort?: number // default: auto-allocate a free port
   serveHost?: string // default: '127.0.0.1'
   serveStartTimeout?: number // ms to wait for health; default: 180000
-  serveBinPath?: string // override the `qvac` binary; default: resolve @qvac/cli
+  serveBinPath?: string // override the `qvac-sdk` binary; default: resolve @qvac/sdk-tools
   reuse?: boolean // share/reuse a matching serve; default: true (false if servePort is pinned)
   serveIdleTimeout?: number // ms to keep a shared serve after its last user exits; default: 300000
   headers?: Record<string, string>
@@ -233,7 +237,7 @@ const res = await fetch(`${qvac.baseURL}/models`, {
 
 Treat it as secret material. The property is non-enumerable, so `{ ...provider }`, `Object.keys(provider)`, and object dumps never carry it; never log it or hand it to an untrusted process.
 
-Neither the detached runner nor the `qvac serve` it starts receives the key through argv: both read it from a one-shot `0600` file, so it cannot be recovered from `ps` or `/proc/<pid>/cmdline`. Every CLI in the supported `^0.20.0` peer range takes `--api-key-file`, so the argv fallback is reached only behind a `serveBinPath` override, whose version cannot be determined.
+Neither the detached runner nor the `qvac-sdk serve` it starts receives the key through argv: both read it from a one-shot `0600` file, so it cannot be recovered from `ps` or `/proc/<pid>/cmdline`. Every `@qvac/sdk-tools` release takes `--api-key-file`, so the argv fallback is reached only behind a `serveBinPath` override that the peer does not replace, whose version cannot be determined.
 
 ### Per-model configuration
 
@@ -255,13 +259,13 @@ const qvac = await createQvac({
 })
 ```
 
-Without this, every model uses `qvac serve`'s defaults — and the default `ctxSize` of 1024 is too small for an agent's tool-laden prompts.
+Without this, every model uses `qvac-sdk serve`'s defaults — and the default `ctxSize` of 1024 is too small for an agent's tool-laden prompts.
 
 ### Shared serves & lifecycle
 
-Managed mode runs `qvac serve` as a **shared, self-cleaning daemon** so that opening multiple sessions — or several tools at once — doesn't spawn a serve (and reload models into memory) for each one.
+Managed mode runs `qvac-sdk serve` as a **shared, self-cleaning daemon** so that opening multiple sessions — or several tools at once — doesn't spawn a serve (and reload models into memory) for each one.
 
-- **Fleet key & reuse.** Each managed provider derives a _fleet key_ from its exact serve config (model set + per-model `config` + bind host + `serveBinPath`). `createQvac` reuses any healthy serve with a matching key and only spawns a new one when none exists. Two sessions that request the same models share one process; two that request different models (or different `ctxSize`, host, or `qvac` binary) each get their own.
+- **Fleet key & reuse.** Each managed provider derives a _fleet key_ from its exact serve config (model set + per-model `config` + bind host + `serveBinPath` + a non-default `QVAC_APP_NAME`). `createQvac` reuses any healthy serve with a matching key and only spawns a new one when none exists. Two sessions that request the same models share one process; two that request different models (or different `ctxSize`, host, or `qvac-sdk` binary) each get their own.
 - **Detached supervisor.** The serve is owned by a small detached runner — not by your process — so it survives your script exiting and can be shared. The runner reaps the serve once **no consumer process has been alive for `serveIdleTimeout`** (default 5 min). A _consumer_ is a process that called `createQvac` and hasn't `close()`d or exited — liveness is tracked by those processes, **not** by request traffic. This means a tool that connects straight to `baseURL` (OpenCode, Cline, Aider) does **not** by itself keep the serve alive; the process that resolved the `baseURL` must stay alive for the duration (see [Using with coding agents](#using-with-coding-agents)).
 - **`close()` detaches, it doesn't kill.** Calling `provider.close()` (or leaving an `await using` scope) deregisters _your_ session. A serve still in use by another session keeps running; an unused one is reaped after the idle timeout. An abrupt exit (Ctrl-C, crash) is handled too — the runner prunes dead consumers automatically.
 - **Crash recovery.** If the underlying serve is gone when a request goes out (connection refused), the provider's `fetch` transparently re-resolves — reattaching to a healthy serve or spawning a fresh one — and retries that request once. Only connection-refused is retried, so a completion that the serve had already begun processing is never blindly replayed.
@@ -270,8 +274,8 @@ Managed mode runs `qvac serve` as a **shared, self-cleaning daemon** so that ope
 
 ### Behaviour notes
 
-- **Startup is gated on model preload.** `qvac serve` does not open its port until every preloaded model is ready, and a cold P2P download can take minutes — hence the generous default `serveStartTimeout`. Raise it for large models.
-- **External mode pays nothing.** The managed subsystem (and its `node:child_process` / `@qvac/cli` resolution) is dynamically imported only when `mode: 'managed'` is set.
+- **Startup is gated on model preload.** `qvac-sdk serve` does not open its port until every preloaded model is ready, and a cold P2P download can take minutes — hence the generous default `serveStartTimeout`. Raise it for large models.
+- **External mode pays nothing.** The managed subsystem (and its `node:child_process` / `@qvac/sdk-tools` resolution) is dynamically imported only when `mode: 'managed'` is set.
 - **Node 22+ and Bun.** The managed subsystem uses only portable `node:` APIs — no Bun-specific calls.
 - **Typed errors.** Managed setup throws structured errors you can `instanceof`-check: `UnknownManagedModelError`, `DuplicateManagedModelError`, `MultipleDefaultManagedModelsError`, `CliNotFoundError`, `ServeStartTimeoutError`, `ServeSpawnFailedError`, `ServeExitedError`, and `CliUpgradeRequiredError` (all extending `QvacManagedModeError`, with a `.code` from `QvacManagedErrorCode`). They're exported from the package root.
 
@@ -279,11 +283,11 @@ Managed mode runs `qvac serve` as a **shared, self-cleaning daemon** so that ope
 
 ## Using with coding agents
 
-QVAC's primary v1 use case is wiring local AI into coding agents (OpenCode, Cline, Aider, Continue, Roo). The OpenAI-compatible bridge works end-to-end, but a few `qvac serve` behaviours need explicit configuration before an agent harness will feel right.
+QVAC's primary v1 use case is wiring local AI into coding agents (OpenCode, Cline, Aider, Continue, Roo). The OpenAI-compatible bridge works end-to-end, but a few `qvac sdk serve` behaviours need explicit configuration before an agent harness will feel right.
 
 ### 1. Same-model requests queue instead of failing
 
-Coding agents routinely fire concurrent requests — typically a main chat completion plus a title, summary, or compaction call. `qvac serve` now queues same-model completion requests per loaded model context, so an agent can point both chat and utility calls at one serve alias and the utility call will wait its turn instead of failing with a native job-lock collision.
+Coding agents routinely fire concurrent requests — typically a main chat completion plus a title, summary, or compaction call. `qvac sdk serve` now queues same-model completion requests per loaded model context, so an agent can point both chat and utility calls at one serve alias and the utility call will wait its turn instead of failing with a native job-lock collision.
 
 ```json
 // qvac.config.json — agent-friendly setup
@@ -315,7 +319,7 @@ Then point your harness at the alias. For OpenCode 2.x, the session model and th
 
 You can still give the `title` agent a separate, lighter model if you want title calls to avoid waiting behind the main chat decode, but it is no longer required for correctness.
 
-**Managed-mode equivalent.** Instead of hand-authoring `qvac.config.json` and running `qvac serve` yourself, let [managed mode](#per-model-configuration) synthesize the same agent-friendly config and spawn the serve on a free port. Point OpenCode at the resolved `baseURL`:
+**Managed-mode equivalent.** Instead of hand-authoring `qvac.config.json` and running `qvac sdk serve` yourself, let [managed mode](#per-model-configuration) synthesize the same agent-friendly config and spawn the serve on a free port. Point OpenCode at the resolved `baseURL`:
 
 OpenCode fires the main `build` completion and the `title`/summary completion concurrently against the one alias; the per-model queue (section 1) serializes them instead of failing on a job-lock collision.
 
@@ -338,7 +342,7 @@ await new Promise<void>((resolve) => agent.on('exit', () => resolve()))
 // Leaving the `await using` scope detaches; the shared serve is idle-reaped a few minutes later.
 ```
 
-If you genuinely need the serve to outlive every QVAC-aware process (several independent tools attaching over time), keep a dedicated long-lived holder process open, or pin a `servePort` and run `qvac serve` yourself in [external mode](#external-mode).
+If you genuinely need the serve to outlive every QVAC-aware process (several independent tools attaching over time), keep a dedicated long-lived holder process open, or pin a `servePort` and run `qvac sdk serve` yourself in [external mode](#external-mode).
 
 ### 2. `ctxSize` defaults to 1024 — too small for agents
 
@@ -350,7 +354,7 @@ Reasoning-tuned models (Qwen3, DeepSeek-R1, etc.) emit `<think>…</think>` bloc
 
 ### 4. Local-model capability is the real ceiling
 
-The integration is plumbing — your local-model choice decides whether an agent actually works. Empirical findings from `qvac serve` + OpenCode testing:
+The integration is plumbing — your local-model choice decides whether an agent actually works. Empirical findings from `qvac sdk serve` + OpenCode testing:
 
 - **Q4-quantized 4B/8B Qwen3-Instruct** can hold a conversation but won't reliably _invoke_ tools. The model will say "let me search the docs" without emitting a tool call, then fabricate an answer.
 - **Cloud Qwen3.5-9B** (full precision, e.g. via OpenRouter) calls tools aggressively but still hallucinates content from tool results.
@@ -366,9 +370,9 @@ This is an industry-wide reality for local AI, not specific to QVAC. Calibrate u
 const qvac = createQvac() // uses DEFAULT_BASE_URL
 ```
 
-The default `baseURL` is `http://127.0.0.1:11435/v1`, the `qvac serve` default port. Against `@qvac/cli` 0.18 or earlier, which listen on `11434`, pass `baseURL` explicitly or start the serve with `--port 11435`.
+The default `baseURL` is `http://127.0.0.1:11435/v1`, the `qvac sdk serve` default port. Against `@qvac/cli` 0.18 or earlier, which listen on `11434`, pass `baseURL` explicitly or start the serve with `--port 11435`.
 
-In external mode, the provider's default `apiKey` is the literal string `'qvac'`. If `qvac serve` was started with `--api-key`, pass that exact key to `createQvac`; otherwise authenticated requests are rejected. Managed mode does not use this default: it generates and owns a random key for the spawned serve.
+In external mode, the provider's default `apiKey` is the literal string `'qvac'`. If `qvac sdk serve` was started with `--api-key`, pass that exact key to `createQvac`; otherwise authenticated requests are rejected. Managed mode does not use this default: it generates and owns a random key for the spawned serve.
 
 ---
 
@@ -419,7 +423,7 @@ Registry entries for engines without an OpenAI-shaped surface (VAD, classificati
 Factory returning a branded Vercel AI SDK provider. The return type depends on `mode`:
 
 - **External** (default): returns a `QvacProvider` **synchronously**. Wraps `createOpenAICompatible` with QVAC defaults.
-- **Managed** (`mode: 'managed'`): returns a `Promise<ManagedQvacProvider>` that resolves once the spawned `qvac serve` is healthy. See [Managed mode](#managed-mode).
+- **Managed** (`mode: 'managed'`): returns a `Promise<ManagedQvacProvider>` that resolves once the spawned `qvac-sdk serve` is healthy. See [Managed mode](#managed-mode).
 
 ```ts
 interface QvacExternalOptions {

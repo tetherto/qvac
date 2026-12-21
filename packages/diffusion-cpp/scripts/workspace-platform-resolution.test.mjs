@@ -4,7 +4,9 @@ import test from 'node:test'
 
 const root = new URL('../../../', import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const desktopPackages = Object.keys(manifest.optionalDependencies)
+const desktopPackages = Object.keys(manifest.optionalDependencies).filter((name) =>
+  name.startsWith(`${manifest.name}-`)
+)
 
 // Read pnpm's generated block mappings without installing a YAML parser.
 function entries(text, indent) {
@@ -52,9 +54,14 @@ for (const consumer of ['inference', 'sdk']) {
     assert.ok(snapshot, `missing published snapshot for ${manifest.name}@${version}`)
     const fields = entries(snapshot.block, 4)
     const optional = entries(fields.get('optionalDependencies')?.block ?? '', 6)
+    // pnpm suffixes locked versions with their peers: 0.39.0(@qvac/fabric-linux-x64@0.39.0).
     const releaseVersion = version.split('(')[0]
     for (const name of desktopPackages) {
-      assert.equal(optional.get(name)?.value, releaseVersion, `${name} must accompany the fallback`)
+      assert.equal(
+        optional.get(name)?.value.split('(')[0],
+        releaseVersion,
+        `${name} must accompany the fallback`
+      )
       assert.ok(packages.has(`${name}@${releaseVersion}`), `${name} must have a locked resolution`)
     }
   })

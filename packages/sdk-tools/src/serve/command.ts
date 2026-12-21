@@ -2,6 +2,7 @@ import type { Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
 import { DEFAULT_EXTENSION, EXTENSIONS } from '@/serve/extensions'
+import { sdkCommand } from '@/cli/command-name'
 
 interface ServeOptions {
   config?: string
@@ -10,6 +11,7 @@ interface ServeOptions {
   model: string[]
   apiKey?: string
   apiKeyFile?: string
+  hfTokenFile?: string
   allowUnauthenticated?: boolean
   cors?: boolean
   corsOrigin: string[]
@@ -47,11 +49,11 @@ export function registerServeCommand(program: Command): void {
     serveCmd
       .command('openai')
       .description(
-        'Deprecated: start the OpenAI-compatible REST API server with `qvac-sdk serve --openai --no-default`'
+        `Deprecated: start the OpenAI-compatible REST API server with \`${sdkCommand('serve --openai --no-default')}\``
       )
   ).action(async (_options: ServeOptions, command: Command) => {
     console.warn(
-      '`qvac-sdk serve openai` is deprecated. Use `qvac-sdk serve --openai --no-default`.'
+      `\`${sdkCommand('serve openai')}\` is deprecated. Use \`${sdkCommand('serve --openai --no-default')}\`.`
     )
     const merged = command.optsWithGlobals() as ServeOptions
     await runServe({ ...merged, openai: true, [DEFAULT_EXTENSION]: false })
@@ -88,6 +90,10 @@ function addServeOptions(command: Command): Command {
       'Read the Bearer token from a file instead of argv (keeps it out of the process list)'
     )
     .option('--allow-unauthenticated', 'Permit binding to a non-loopback host without an API key')
+    .option(
+      '--hf-token-file <path>',
+      'Read the Hugging Face access token for gated and private repositories from a file (default: the HF_TOKEN environment variable)'
+    )
     .option('--cors', 'Validate that explicit trusted CORS origins are configured')
     .option('--cors-origin <origin>', 'Trusted CORS origin (repeatable)', collect, [])
     .option(
@@ -137,6 +143,7 @@ async function runServe(options: ServeOptions): Promise<void> {
       model: options.model.length > 0 ? options.model : undefined,
       apiKey: options.apiKey,
       apiKeyFile: options.apiKeyFile,
+      hfTokenFile: options.hfTokenFile,
       allowUnauthenticated: options.allowUnauthenticated,
       cors: options.cors,
       corsOrigins: options.corsOrigin.length > 0 ? options.corsOrigin : undefined,
