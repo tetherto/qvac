@@ -375,6 +375,8 @@ class QVACRegistryClient extends ReadyResource {
    * network drop waits for the network to actually return instead of firing
    * (and timing out) against zero peers and burning the retry budget. Bounded
    * by RESUME_WAIT_MAX_MS. No-op when peer info is unavailable.
+   * Resolves true once a peer is replicating (or peer info is unavailable),
+   * false when `maxWaitMs` runs out first.
    */
   async _waitForPeers(core, signal, { maxWaitMs = RESUME_WAIT_MAX_MS, warn = true } = {}) {
     if (!core || !Array.isArray(core.peers)) return true
@@ -508,21 +510,23 @@ class QVACRegistryClient extends ReadyResource {
     }
     // A timeout while suspended or offline could not lift the cap; without a lift
     // here, _waitForPeers would wait out RESUME_WAIT_MAX_MS behind it.
-    if (
+    const mayLift =
       lift &&
       !lift.release &&
       Array.isArray(core.peers) &&
       core.peers.length === 0 &&
-      lift.received === lift.checked &&
-      !(await this._waitForPeers(core, signal, {
+      lift.received === lift.checked
+    if (mayLift) {
+      const peerArrived = await this._waitForPeers(core, signal, {
         maxWaitMs: this._liftGraceMs ?? LIFT_GRACE_MS,
         warn: false
-      }))
-    ) {
-      lift.release = this._liftPeerCap()
-      if (lift.release) {
-        if (lift.stopCounting) lift.stopCounting()
-        this.logger.info('No connected peer has the blob core; lifting the peer cap')
+      })
+      if (!peerArrived) {
+        lift.release = this._liftPeerCap()
+        if (lift.release) {
+          if (lift.stopCounting) lift.stopCounting()
+          this.logger.info('No connected peer has the blob core; lifting the peer cap')
+        }
       }
     }
     await this._waitForPeers(core, signal)
