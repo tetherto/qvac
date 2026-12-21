@@ -183,8 +183,8 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
       '@qvac/registry-client':
-        specifier: ^0.8.0
-        version: 0.8.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
+        specifier: ^0.8.0 || ^0.9.0
+        version: 0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
       bare-abort-controller:
         specifier: ^1.1.2
         version: 1.1.2
@@ -4048,8 +4048,9 @@ packages:
       hyperdb: ^4.16.1
       hyperswarm: ^4.14.0
 
-  '@qvac/registry-client@0.8.0':
-    resolution: {integrity: sha512-51hcPCs2SS4MFm9oWkqbxGLx1zfqtNOBRCh5n8igy+Ceay4UP7KrHsLZ7njK3l3JuNeWEjFYWnRq8iki1oWiDA==}
+  '@qvac/registry-client@0.9.0':
+    resolution: {integrity: sha512-7km6AMZkKs03qtbsTlQjZOjiBPSCNvE7Ye2BHqF3sf6YXvCH7ifE6COGAzJruiz4QZUcjk3zPc0TcACpg2AzQw==}
+    engines: {node: ^22.21.0 || >=24.9.0}
     hasBin: true
 
   '@qvac/registry-schema@0.2.0':
@@ -14899,7 +14900,7 @@ snapshots:
       - react-native-b4a
       - sodium-javascript
 
-  '@qvac/registry-client@0.8.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)':
+  '@qvac/registry-client@0.9.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)':
     dependencies:
       '@qvac/error': 0.1.1
       '@qvac/registry-schema': 0.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -14912,6 +14913,7 @@ snapshots:
       hyperblobs: 2.12.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
       hypercore-id-encoding: 1.3.0
       hypercore-stats: 2.4.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
+      hyperdht: 6.36.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
       hyperswarm: 4.17.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
       hyperswarm-stats: 1.3.1
       paparam: 1.15.0
