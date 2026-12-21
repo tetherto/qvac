@@ -16,7 +16,7 @@ import {
 export interface DecisionEngineConfig {
   /**
    * Required. `gpu` runs on one GPU device, chosen as in
-   * `@qvac/llm-llamacpp`, or on the CPU when none is eligible. `cpu` runs on
+   * `@qvac/embed-llamacpp`, or on the CPU when none is eligible. `cpu` runs on
    * the CPU only: no GPU backend is used.
    */
   device: "gpu" | "cpu";

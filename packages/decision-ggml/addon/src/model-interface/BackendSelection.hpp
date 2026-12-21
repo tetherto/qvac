@@ -9,10 +9,11 @@
 #include <ggml-backend.h>
 #include <llama.h>
 
-/// The single-backend choice of @qvac/embed-llamacpp's and
-/// @qvac/llm-llamacpp's BackendSelection, so `device: 'gpu'` picks the same
-/// backend in every addon. Decision has no `main_gpu`, `backend` override or
-/// split mode, so only the default cascade is kept.
+/// The single-backend choice of @qvac/embed-llamacpp's BackendSelection, so
+/// `device: 'gpu'` picks the backend embed picks. @qvac/llm-llamacpp's has the
+/// same cascade and also accepts WebGPU, for its browser build; decision has no
+/// browser build. Decision has no `main_gpu`, `backend` override or split mode,
+/// so only the default cascade is kept.
 namespace qvac_lib_inference_addon_decision::backend_selection {
 
 enum class BackendType : std::uint8_t { CPU, GPU };

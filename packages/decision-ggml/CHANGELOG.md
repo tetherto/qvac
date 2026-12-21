@@ -4,18 +4,19 @@
 
 ### Changed
 
-- `device: 'gpu'` now chooses one GPU device as `@qvac/llm-llamacpp` and
-  `@qvac/embed-llamacpp` do, instead of giving llama.cpp every registered GPU:
-  OpenCL on an Adreno GPU, else CUDA, else a discrete GPU (Vulkan, Metal), else
-  an integrated one. OpenCL on a non-Adreno GPU and RPC devices are not chosen;
+- `device: 'gpu'` now chooses one GPU device as `@qvac/embed-llamacpp` does
+  (`@qvac/llm-llamacpp` also accepts WebGPU, for its browser build), instead of
+  giving llama.cpp every registered GPU: OpenCL on an Adreno GPU, else CUDA,
+  else a discrete GPU (Vulkan, Metal), else an integrated one. OpenCL on a non-Adreno GPU and RPC devices are not chosen;
   with no eligible GPU the load runs on the CPU, with a warning naming the
   rejected devices. On Android with both OpenCL and Vulkan registered, the
   model no longer spans the same GPU twice; on a multi-GPU desktop it runs on
   one GPU instead of splitting its layers.
 - On OpenCL, flash attention is off, as in llm and embed.
 - The projector (`mmproj`) runs on the model's device rather than llama.cpp's
-  first GPU. On Android it runs on the GPU only from Adreno 800, as llm's and
-  embed's projector default; every other Android GPU keeps it on the CPU.
+  first GPU. On Android it runs on the GPU only when an Adreno 800-series or
+  newer GPU is detected, as llm's and embed's projector default; otherwise it
+  runs on the CPU.
 
 ## [0.4.1] - 2026-12-18
 
