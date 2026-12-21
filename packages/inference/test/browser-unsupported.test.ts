@@ -134,29 +134,20 @@ test('a runtime in a browser accepts no callers from another process', async (t)
   await socketSessionEndpoint.close()
 })
 
-test('a runtime without the native segmentation plugin refuses the load before downloading', async (t) => {
-  const load = loadModelRequestSchema.parse({
-    type: 'loadModel',
-    modelSrc: RTMDET_INS_M_COCO_F16.src,
-    modelType: 'ggml-instance-segmentation'
-  })
-  t.alike(await handleLoadModel(load), {
-    type: 'loadModel',
-    success: false,
-    error: new PluginNotFoundError('ggml-instance-segmentation').message
-  })
-})
-
-test('a runtime without the object pose plugin refuses the load before downloading', async (t) => {
-  const load = loadModelRequestSchema.parse({
-    type: 'loadModel',
-    modelSrc: 'registry://hf/worldground3d-2b-head-f16.gguf',
+for (const options of [
+  { modelType: 'ggml-instance-segmentation', modelSrc: RTMDET_INS_M_COCO_F16.src },
+  {
     modelType: 'ggml-object-pose',
+    modelSrc: 'registry://hf/worldground3d-2b-head-f16.gguf',
     modelConfig: { mode: 'grounding' }
+  }
+]) {
+  test(`a runtime without ${options.modelType} refuses the load before downloading`, async (t) => {
+    const load = loadModelRequestSchema.parse({ type: 'loadModel', ...options })
+    t.alike(await handleLoadModel(load), {
+      type: 'loadModel',
+      success: false,
+      error: new PluginNotFoundError(options.modelType).message
+    })
   })
-  t.alike(await handleLoadModel(load), {
-    type: 'loadModel',
-    success: false,
-    error: new PluginNotFoundError('ggml-object-pose').message
-  })
-})
+}

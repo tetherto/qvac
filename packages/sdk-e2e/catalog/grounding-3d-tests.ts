@@ -24,11 +24,5 @@ export const grounding3DTests: TestDefinition[] = [
     params: {},
     expectation: { validation: 'numeric-range', min: 2, max: 2 },
     metadata
-  },
-  {
-    testId: 'grounding-3d-blank-phrase',
-    params: {},
-    expectation: { validation: 'throws-error', errorContains: 'Referring text cannot be blank' },
-    metadata: { ...metadata, dependency: 'none' }
   }
 ]

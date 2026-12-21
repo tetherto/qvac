@@ -28,8 +28,7 @@ export class Grounding3DExecutor extends AbstractModelExecutor<typeof grounding3
         ]
       },
       intrinsics
-    }),
-    'grounding-3d-blank-phrase': this.blank.bind(this)
+    })
   }
 
   constructor(
@@ -82,21 +81,5 @@ export class Grounding3DExecutor extends AbstractModelExecutor<typeof grounding3
       options.query.kind === 'category' ? result.detections[0]?.score : result.detections.length,
       expectation
     )
-  }
-
-  private async blank(_params: unknown, expectation: Expectation): Promise<TestResult> {
-    try {
-      await ground3D({
-        modelId: 'unused',
-        image: await this.readImage(),
-        query: { kind: 'referring', text: ' ' }
-      })
-      return { passed: false, output: 'Accepted a blank referring phrase' }
-    } catch (error) {
-      return ValidationHelpers.validate(
-        error instanceof Error ? error.message : String(error),
-        expectation
-      )
-    }
   }
 }

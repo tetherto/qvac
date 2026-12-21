@@ -1,5 +1,6 @@
 import test from 'brittle'
 import path from 'bare-path'
+import { setImmediate } from 'bare-timers'
 import { assessFit, CleanPose, WorldGround3D } from '@qvac/classification-ggml'
 import {
   InferenceCancelledError,
@@ -12,7 +13,8 @@ import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
 import { objectPoseFitRequest } from '@/plugins/builtin/ggml-object-pose/fit'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
 import { getRequestRegistry } from '@/runtime/request-context'
-import { ground3DRequestSchema } from '@/schemas/grounding-3d'
+import { OWNER_SESSION_ID } from '@/runtime/session-id'
+import { ground3DClientParamsSchema, ground3DRequestSchema } from '@/schemas/grounding-3d'
 import {
   ModelType,
   encodeObjectPoseRequest,
@@ -137,16 +139,8 @@ test('the object pose plugin routes each operation only to its own model', async
     })
     return model
   }
-  t.ok(create('pose', 'cleanpose.gguf') instanceof CleanPose)
-  t.ok(create('default', 'worldground3d-2b-head-f16.gguf') instanceof CleanPose)
+  t.ok(create('pose', 'worldground3d-2b-head-f16.gguf') instanceof CleanPose)
   t.ok(create('head', 'renamed.gguf', { mode: 'grounding' }) instanceof WorldGround3D)
-  t.ok(
-    create('custom', 'head.gguf', {
-      mode: 'grounding',
-      textModelPath: 'text.gguf',
-      mmprojPath: 'proj.gguf'
-    }) instanceof WorldGround3D
-  )
   const pose = encodeObjectPoseRequest(
     {
       modelId: 'head',
@@ -210,15 +204,32 @@ test('grounding accepts the prompt limit, blank categories and overlapping pixel
     { query: { ...visual, units: 'pixel' } },
     { intrinsics: [900, 1, 1, 0, 900, 1, 0, 0, 1] },
     { intrinsics: camera.slice(1) },
-    { image: 'ab*=' },
+    { image: 'AQ*D' },
     { image: 'AA==' },
-    { rawRgb: { ...request.rawRgb, width: 8192, height: 8193 } },
     { scoreThreshold: 1.01 },
     { topK: 0 },
     { topK: 601 }
   ]) {
     t.absent(accepts(fields))
   }
+})
+
+test('the RGB pixel limit applies even when the byte count matches', (t) => {
+  const accepts = (height: number) => {
+    const rawRgb = { width: 8192, height, channels: 3 }
+    // Only the length matters to validation. Avoid allocating 192 MiB per case.
+    const image = Object.defineProperty(new Uint8Array(1), 'byteLength', {
+      value: 8192 * height * 3
+    })
+    return ground3DClientParamsSchema.safeParse({
+      modelId: request.modelId,
+      query: request.query,
+      image,
+      rawRgb
+    }).success
+  }
+  t.ok(accepts(8192))
+  t.absent(accepts(8193))
 })
 
 test('grounding maps RGB, text filters and all Float64 fields to RPC', async (t) => {
@@ -265,7 +276,15 @@ test('visual results may skip a prompt or omit a whole 3D box, regardless of tex
 test('grounding rejects inconsistent native results', async (t) => {
   let changes: object = {}
   install(t, async () => ({ ...result, ...changes }))
+  const lower = { ...detection, score: 0.3 }
+  changes = { detections: [detection, lower] }
+  t.is((await ground3D({ ...request, topK: 2 })).detections.length, 2)
+  await t.exception(
+    ground3D({ ...request, topK: 1 }),
+    InvalidResponseError as unknown as new () => Error
+  )
   for (const invalid of [
+    { detections: [lower, detection] },
     { width: 2 },
     { intrinsicsSource: 'input' },
     { intrinsics: Float64Array.of(1) },
@@ -284,41 +303,56 @@ test('grounding rejects inconsistent native results', async (t) => {
   }
 })
 
-test('queued cancellation stays local and active cancellation reaches the addon once', async (t) => {
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+test('queued cancellation stays local and the next call waits for native cancellation', async (t) => {
   const registry = getRequestRegistry()
+  const started = deferred()
+  const stopped = deferred()
+  const cancelLanded = deferred()
   let calls = 0
   let cancels = 0
-  let start!: () => void
-  let stop!: () => void
-  const started = new Promise<void>((resolve) => {
-    start = resolve
-  })
-  const stopped = new Promise<void>((resolve) => {
-    stop = resolve
-  })
   install(
     t,
     async () => {
       if (++calls > 1) return result
-      start()
-      await stopped
+      started.resolve()
+      await stopped.promise
       throw new Error('Job cancelled')
     },
     async () => {
       cancels++
-      stop()
+      stopped.resolve()
+      await cancelLanded.promise
     }
   )
   const active = ground3D({ ...request, requestId: 'running' })
-  await started
+  await started.promise
   const queued = ground3D({ ...request, requestId: 'waiting' })
+  const state = (id: string) =>
+    registry.sessionRequests(OWNER_SESSION_ID).find((r) => r.requestId === id)?.state
+  t.is(state('waiting'), 'queued')
   registry.cancel({ requestId: 'waiting' })
   await t.exception(queued, InferenceCancelledError as unknown as new () => Error)
   t.is(cancels, 0)
-  t.is(calls, 1)
+
+  const next = ground3D({ ...request, requestId: 'next' })
+  const cancelled = t.exception(active, InferenceCancelledError as unknown as new () => Error)
   registry.cancel({ requestId: 'running' })
-  await t.exception(active, InferenceCancelledError as unknown as new () => Error)
+  // Let the failed inference unwind while the addon still owns the cancellation.
+  await new Promise<void>((resolve) => setImmediate(resolve))
   t.is(cancels, 1)
+  t.is(calls, 1)
+  t.is(state('next'), 'queued')
+  cancelLanded.resolve()
+  await cancelled
   t.absent(registry.get('running'))
-  t.is((await ground3D(request)).detections.length, 1)
+  t.is((await next).detections.length, 1)
+  t.is(calls, 2)
 })

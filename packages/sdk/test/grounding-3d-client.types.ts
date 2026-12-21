@@ -2,7 +2,6 @@ import {
   ground3D,
   loadModel,
   ModelType,
-  PLUGIN_OBJECT_POSE,
   type Ground3DQuery,
   type Ground3DResult
 } from '../src/index'
@@ -14,8 +13,6 @@ const modelConfig: GgmlObjectPoseConfig = {
   mmprojPath: 'mmproj.gguf'
 }
 void loadModel({ modelType: ModelType.ggmlObjectPose, modelSrc: '/models/head.gguf', modelConfig })
-const plugin: '@qvac/sdk/ggml-object-pose/plugin' = PLUGIN_OBJECT_POSE
-void plugin
 const query: Ground3DQuery = {
   kind: 'visual',
   units: 'pixel',
