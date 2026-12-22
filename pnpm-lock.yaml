@@ -23,11 +23,11 @@ overrides:
   '@qvac/audiogen-ggml-darwin-arm64': '-'
   '@qvac/audiogen-ggml-darwin-x64': '-'
   '@qvac/audiogen-ggml-win32-x64': '-'
-  '@qvac/diffusion-cpp@0.40.0>@qvac/diffusion-cpp-linux-x64': '-'
-  '@qvac/diffusion-cpp@0.40.0>@qvac/diffusion-cpp-linux-arm64': '-'
-  '@qvac/diffusion-cpp@0.40.0>@qvac/diffusion-cpp-darwin-arm64': '-'
-  '@qvac/diffusion-cpp@0.40.0>@qvac/diffusion-cpp-darwin-x64': '-'
-  '@qvac/diffusion-cpp@0.40.0>@qvac/diffusion-cpp-win32-x64': '-'
+  '@qvac/diffusion-cpp@0.41.0>@qvac/diffusion-cpp-linux-x64': '-'
+  '@qvac/diffusion-cpp@0.41.0>@qvac/diffusion-cpp-linux-arm64': '-'
+  '@qvac/diffusion-cpp@0.41.0>@qvac/diffusion-cpp-darwin-arm64': '-'
+  '@qvac/diffusion-cpp@0.41.0>@qvac/diffusion-cpp-darwin-x64': '-'
+  '@qvac/diffusion-cpp@0.41.0>@qvac/diffusion-cpp-win32-x64': '-'
   llvm-runtime-resources-darwin>require-asset: ^1.2.4
   llvm-runtime-resources-linux>require-asset: ^1.2.4
   llvm-runtime-resources-win32>require-asset: ^1.2.4
@@ -110,7 +110,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -132,11 +132,11 @@ importers:
         version: 2.5.4
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.1
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
@@ -232,20 +232,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/audiogen-ggml:
     dependencies:
@@ -253,7 +253,7 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -278,11 +278,11 @@ importers:
         version: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.1
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
@@ -351,20 +351,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/bci-whispercpp:
     dependencies:
@@ -372,7 +372,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -388,11 +388,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.0
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.5.4)
@@ -470,25 +470,25 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/classification-ggml:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -519,11 +519,11 @@ importers:
         version: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -586,20 +586,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/cli:
     dependencies:
@@ -632,7 +632,7 @@ importers:
   packages/decision-ggml:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -645,11 +645,11 @@ importers:
         version: 3.1.2
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -733,20 +733,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/decoder-audio:
     dependencies:
@@ -824,7 +824,7 @@ importers:
   packages/diffusion-cpp:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -840,11 +840,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.1
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -937,25 +937,25 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/embed-llamacpp:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -968,11 +968,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -1056,20 +1056,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/error:
     devDependencies:
@@ -1134,7 +1134,7 @@ importers:
   packages/ggml-rpc-server:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       bare-net:
         specifier: ^2.3.2
@@ -1144,11 +1144,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -1214,20 +1214,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/inference:
     dependencies:
@@ -1336,52 +1336,52 @@ importers:
     devDependencies:
       '@qvac/asr-ggml':
         specifier: ^0.19.0
-        version: link:../asr-ggml
+        version: 0.19.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/audiogen-ggml':
         specifier: ^0.17.0
-        version: link:../audiogen-ggml
+        version: 0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/bci-whispercpp':
         specifier: ^0.22.0
-        version: link:../bci-whispercpp
+        version: 0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/classification-ggml':
         specifier: ^0.49.0
-        version: link:../classification-ggml
+        version: 0.49.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/decision-ggml':
         specifier: ^0.4.0
-        version: link:../decision-ggml
+        version: 0.4.1(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/decoder-audio':
         specifier: ^0.10.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.40.0
-        version: link:../diffusion-cpp
+        version: 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-darwin-arm64@0.40.0)(@qvac/fabric-darwin-x64@0.40.0)(@qvac/fabric-ios@0.40.0)(@qvac/fabric-linux-arm64@0.40.0)(@qvac/fabric-linux-x64@0.40.0)(@qvac/fabric-win32-x64@0.40.0)
       '@qvac/embed-llamacpp':
         specifier: ^0.66.0
-        version: link:../embed-llamacpp
+        version: 0.66.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/ggml-rpc-server':
         specifier: ^0.17.0
-        version: link:../ggml-rpc-server
+        version: 0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/langdetect-text':
         specifier: ^0.1.2
         version: 0.1.3
       '@qvac/llm-llamacpp':
         specifier: 0.82.0
-        version: link:../llm-llamacpp
+        version: 0.82.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/ocr-ggml':
         specifier: ^0.41.0
-        version: link:../ocr-ggml
+        version: 0.41.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/translation-nmtcpp':
         specifier: ^0.34.0
-        version: link:../translation-nmtcpp
+        version: 0.34.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/tts-ggml':
         specifier: ^0.22.0
-        version: link:../tts-ggml
+        version: 0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       '@qvac/turbovec-ggml':
         specifier: ^0.14.0
-        version: link:../turbovec-ggml
+        version: 0.14.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/vla-ggml':
         specifier: ^0.45.0
-        version: link:../vla-ggml
+        version: 0.45.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@types/brittle':
         specifier: ^3.5.0
         version: 3.5.0
@@ -1456,7 +1456,7 @@ importers:
   packages/llm-llamacpp:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -1472,11 +1472,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -1563,20 +1563,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/logging:
     dependencies:
@@ -1609,7 +1609,7 @@ importers:
   packages/model-fit:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       bare-fs:
         specifier: ^4.5.1
@@ -1625,11 +1625,11 @@ importers:
         version: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -1701,20 +1701,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/ocr-ggml:
     dependencies:
@@ -1722,7 +1722,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -1753,11 +1753,11 @@ importers:
         version: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.4.0
         version: 0.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -1829,20 +1829,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/qvac-ci:
     dependencies:
@@ -1895,7 +1895,7 @@ importers:
     devDependencies:
       '@qvac/turbovec-ggml':
         specifier: ^0.14.0
-        version: link:../turbovec-ggml
+        version: 0.14.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@types/brittle':
         specifier: ^3.5.0
         version: 3.5.0
@@ -2155,34 +2155,34 @@ importers:
     dependencies:
       '@qvac/asr-ggml':
         specifier: ^0.19.0
-        version: link:../asr-ggml
+        version: 0.19.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/audiogen-ggml':
         specifier: ^0.17.0
-        version: link:../audiogen-ggml
+        version: 0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/bci-whispercpp':
         specifier: ^0.22.0
-        version: link:../bci-whispercpp
+        version: 0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/classification-ggml':
         specifier: ^0.49.0
-        version: link:../classification-ggml
+        version: 0.49.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/decision-ggml':
         specifier: ^0.4.0
-        version: link:../decision-ggml
+        version: 0.4.1(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/decoder-audio':
         specifier: ^0.10.0
         version: link:../decoder-audio
       '@qvac/diffusion-cpp':
         specifier: ^0.40.0
-        version: link:../diffusion-cpp
+        version: 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-darwin-arm64@0.40.0)(@qvac/fabric-darwin-x64@0.40.0)(@qvac/fabric-ios@0.40.0)(@qvac/fabric-linux-arm64@0.40.0)(@qvac/fabric-linux-x64@0.40.0)(@qvac/fabric-win32-x64@0.40.0)
       '@qvac/embed-llamacpp':
         specifier: ^0.66.0
-        version: link:../embed-llamacpp
+        version: 0.66.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/error':
         specifier: ^0.1.1
         version: 0.1.1
       '@qvac/ggml-rpc-server':
         specifier: ^0.17.0
-        version: link:../ggml-rpc-server
+        version: 0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/inference':
         specifier: ^0.27.0
         version: link:../inference
@@ -2191,25 +2191,25 @@ importers:
         version: 0.1.3
       '@qvac/llm-llamacpp':
         specifier: 0.82.0
-        version: link:../llm-llamacpp
+        version: 0.82.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       '@qvac/logging':
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/ocr-ggml':
         specifier: ^0.41.0
-        version: link:../ocr-ggml
+        version: 0.41.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/translation-nmtcpp':
         specifier: ^0.34.0
-        version: link:../translation-nmtcpp
+        version: 0.34.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
       '@qvac/tts-ggml':
         specifier: ^0.22.0
-        version: link:../tts-ggml
+        version: 0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       '@qvac/turbovec-ggml':
         specifier: ^0.14.0
-        version: link:../turbovec-ggml
+        version: 0.14.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
       '@qvac/vla-ggml':
         specifier: ^0.45.0
-        version: link:../vla-ggml
+        version: 0.45.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-abort-controller:
         specifier: ^1.0.0
         version: 1.1.2
@@ -2547,7 +2547,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -2572,11 +2572,11 @@ importers:
         version: 2.4.6
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.1
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -2651,20 +2651,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/tts-ggml:
     dependencies:
@@ -2672,7 +2672,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -2706,11 +2706,11 @@ importers:
         version: 2.4.6
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/registry-client':
         specifier: ^0.6.1
         version: 0.6.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)
@@ -2785,33 +2785,33 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/turbovec-ggml:
     dependencies:
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -2898,20 +2898,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   packages/vla-ggml:
     dependencies:
@@ -2919,7 +2919,7 @@ importers:
         specifier: ^0.1.0
         version: 0.1.1
       '@qvac/fabric':
-        specifier: ^0.40.0
+        specifier: ^0.41.0
         version: link:../fabric
       '@qvac/infer-base':
         specifier: ^0.8.0
@@ -2935,11 +2935,11 @@ importers:
         version: 3.1.1
     devDependencies:
       '@qvac/fabric-android-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-ios':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@types/node':
         specifier: ^24.2.1
         version: 24.13.3
@@ -3017,20 +3017,20 @@ importers:
         version: 8.65.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
     optionalDependencies:
       '@qvac/fabric-darwin-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-darwin-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-arm64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-linux-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
       '@qvac/fabric-win32-x64':
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.41.0
+        version: 0.41.0
 
   plugins/openclaw:
     dependencies:
@@ -5826,9 +5826,169 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
+  '@qvac/asr-ggml@0.19.0':
+    resolution: {integrity: sha512-8As3OKZE385pAGglxWgd4KwDFwfPlk6EVR2aZpY3fvw/MUFYUFEg+1XNBLwF/Cm424dKTaT2aJsCfNAUJMeq7A==}
+    engines: {bare: '>=1.20.0'}
+    peerDependencies:
+      '@qvac/asr-ggml-android-arm64': 0.19.0
+      '@qvac/asr-ggml-ios': 0.19.0
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/asr-ggml-android-arm64':
+        optional: true
+      '@qvac/asr-ggml-ios':
+        optional: true
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/audiogen-ggml@0.17.0':
+    resolution: {integrity: sha512-cuu5Ned6tUvmKfU5oVt7ZGASmK0ldojjzQsn1K6SxDgZH/3o3XDoSakYVnUV4v2inKL+NFrfg1F7KxuxwdaMDA==}
+    engines: {bare: '>=1.19.0'}
+    hasBin: true
+    peerDependencies:
+      '@qvac/audiogen-ggml-android-arm64': 0.17.0
+      '@qvac/audiogen-ggml-ios': 0.17.0
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/audiogen-ggml-android-arm64':
+        optional: true
+      '@qvac/audiogen-ggml-ios':
+        optional: true
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/bci-whispercpp@0.22.0':
+    resolution: {integrity: sha512-e8YlFY9JMlm+HsZXEbHfkwb9Mw8XxzTjFz3SkUTgwRMBkMfWdrAHcrIQryhgr90fJDen45bzSkGrgVjHOUvTMw==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/classification-ggml@0.49.0':
+    resolution: {integrity: sha512-P2BGfgYRmFpbV2+u9VF18VoTn6ddenJfw23grCoP2VB3qUy/OXc2xOjNh4L0U4aDnO4WVhG/lvYFrJmp7uZpig==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/decision-ggml@0.4.1':
+    resolution: {integrity: sha512-3EcZKt7/32/mV6RZ8qVoCBgnvPx8/ksV6E2zPqQgkrPC9dfqyk60cHBdddPWRXWsQ1m8uzwI/r6oFVaqnXNIrg==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
   '@qvac/diagnostics@0.1.2':
     resolution: {integrity: sha512-rpNekTUH3uIHPFqRRWcWXEHzW2CZbJJodLfCecVSkzvVXCOm5SLnlP2sxGVTWL7Q/umD68jnTiHMr4h6tP+jUw==}
     deprecated: '@qvac/diagnostics is no longer maintained and has been removed from the QVAC monorepo. QVAC packages no longer depend on it.'
+
+  '@qvac/diffusion-cpp-darwin-arm64@0.40.0':
+    resolution: {integrity: sha512-tH/tcL6AqUaFfdyzPP/h/6do0FJcb1Sk6y0WNdr75Z1BPHOMrj60AmUrhRBTVCGR37EYPoXhE/vELI+hu+MjsA==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-arm64': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-arm64':
+        optional: true
+
+  '@qvac/diffusion-cpp-darwin-x64@0.40.0':
+    resolution: {integrity: sha512-qWXt4MUmpKbpIEhrKoP1Tabpf9CBqrRY4VxNkP1xV1c1VXVt4+ouL4eBeABaEFLjaowUNEoTi5ZLs8xb0WZJOA==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [darwin]
+    peerDependencies:
+      '@qvac/fabric-darwin-x64': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-darwin-x64':
+        optional: true
+
+  '@qvac/diffusion-cpp-linux-arm64@0.40.0':
+    resolution: {integrity: sha512-xx5xcA/3OW1FI7/wJlOksROnHa5GV1zFHf/RFuHC3cU+wM6R8eUhYnUyBBCr1TkYNUX8Zy1uMtzyaYgIGLveDg==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-arm64': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-arm64':
+        optional: true
+
+  '@qvac/diffusion-cpp-linux-x64@0.40.0':
+    resolution: {integrity: sha512-iQGmx+oN2JLlpeej/eN1K7LyyH4OSxQdVHBLGfcZ/37K23mZ9f/AJSiV1dY1IQ7hWWLmNko3CbPPjgEYjaHbjA==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+    peerDependencies:
+      '@qvac/fabric-linux-x64': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-linux-x64':
+        optional: true
+
+  '@qvac/diffusion-cpp-win32-x64@0.40.0':
+    resolution: {integrity: sha512-pKHlqPAH8zqkC6/fCuGM1+tN7FVzDoULMBaT+bmYg1yc8uswBMN3wJbgAprdL36GIJH/r/TlMdE+Y7DTswKM0g==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [win32]
+    peerDependencies:
+      '@qvac/fabric-win32-x64': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-win32-x64':
+        optional: true
+
+  '@qvac/diffusion-cpp@0.40.0':
+    resolution: {integrity: sha512-Cczt5SseAZwh5XRzKILYApsmGKXo9aNHrCunPCC3GOuTGObF8oLtBp/69/cZMRRVhKpKIjtpRRtMgR5Z8obcuQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/diffusion-cpp-android-arm64': 0.40.0
+      '@qvac/diffusion-cpp-ios': 0.40.0
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/diffusion-cpp-android-arm64':
+        optional: true
+      '@qvac/diffusion-cpp-ios':
+        optional: true
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/embed-llamacpp@0.66.0':
+    resolution: {integrity: sha512-uqLabUAR82QoeQgK+ef837p4LrI/ve8au3gq+O6kkuy7pFHSksH2yP5WfNkb8G7znx3sBQaumAdW3q8l8Tdy9w==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@qvac/error@0.1.1':
     resolution: {integrity: sha512-Xv7p1wnC/JmsKimGrkvXlcq+AHsG1r33f+uayANuEYe5ThFi+FR3txnN2UPjulwBdDorEnger9/+9ftShAFOAw==}
@@ -5837,8 +5997,18 @@ packages:
     resolution: {integrity: sha512-6g7ZWkzcvZI4R+znFu/RdBfaod7AVFkSqhxj0rM7gw/6fHcVJfefCfZtWx82Nwwrt1w9+FWIPxidnJ9BEkQqMA==}
     engines: {bare: '>=1.24.0'}
 
+  '@qvac/fabric-android-arm64@0.41.0':
+    resolution: {integrity: sha512-3IE1VyYTCNhBZKNYnOoj6nAfnh2bdHPxKDyHbi1mL/mxxmc+Bc3sbuwpM67GkS6mV6Yl8hNvNPdelm4+MFIR8g==}
+    engines: {bare: '>=1.24.0'}
+
   '@qvac/fabric-darwin-arm64@0.40.0':
     resolution: {integrity: sha512-ZvRD7KcZK0r2AouHuAyh9+XGfJBxfbO3C0hyXU+W7SY48Rf3Z1JR3V97lBSV/gGUnp/kWsX2CdR6YlCbdVarNw==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@qvac/fabric-darwin-arm64@0.41.0':
+    resolution: {integrity: sha512-96xEma0uGg7UKwYMruVv3np1tqhOkHeyqc7a+t5zbdZoA7vEAegZsVHr9wtqrAX+9bVjqGaq766N7gsCVxG/nw==}
     engines: {bare: '>=1.24.0'}
     cpu: [arm64]
     os: [darwin]
@@ -5849,12 +6019,29 @@ packages:
     cpu: [x64]
     os: [darwin]
 
+  '@qvac/fabric-darwin-x64@0.41.0':
+    resolution: {integrity: sha512-hRGl7KLS71i/1tAhA3+UPyuJLd4v1Kxngfiw7ep/HPg0yVQsvkLeafYLVJGJ0KMbgeY/7pLbz2FDP3mu1qfuqQ==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [darwin]
+
   '@qvac/fabric-ios@0.40.0':
     resolution: {integrity: sha512-u3TEvoJgJu5fDFGwxBdIIRk3QTG1NWI/9lsIfiscNwKnig0oJ8il6fBjjE5E1ee0xUKb1eowXMXAcjtQK5dizA==}
     engines: {bare: '>=1.24.0'}
 
+  '@qvac/fabric-ios@0.41.0':
+    resolution: {integrity: sha512-TGnHU2+blm7GmnCrmOmBT+GjhhCuiX+LFnzAUqiudun8Dn1xvW/Fb7x6z/URNPvtl7jEL07hfgJYSB7uBJUzqQ==}
+    engines: {bare: '>=1.24.0'}
+
   '@qvac/fabric-linux-arm64@0.40.0':
     resolution: {integrity: sha512-lx2x3jtnOde4U/2ZsLTODxW6m9vYJgFzEczmIH6HtcrETwldvHxsztJWYZpAfU4BF4Bf6zaZ8ZDC+1cWQJSbng==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@qvac/fabric-linux-arm64@0.41.0':
+    resolution: {integrity: sha512-dzdOxqr/McefFcyygNDP4tKlllhPNg0mogASYZqzOVzrM2YA2GAZ3kT1nKYnIuwXpu7sJ7hlNE3wG50TZVPRtg==}
     engines: {bare: '>=1.24.0'}
     cpu: [arm64]
     os: [linux]
@@ -5867,8 +6054,22 @@ packages:
     os: [linux]
     libc: [glibc]
 
+  '@qvac/fabric-linux-x64-cuda@0.41.0':
+    resolution: {integrity: sha512-Dc9l+6RPM3AKoUiO8wYKhy6rkBu3rC4WJtiQZp+FxzM/MeCdb7g9jep3/7kMLiZWYt+mYOgn+ZEGWzkG8OvGlw==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
   '@qvac/fabric-linux-x64@0.40.0':
     resolution: {integrity: sha512-YD/TiQFmmYQ79pX6DHmgaH3jecVDHRj4ttaQdLwaw17xJGmhxX0klg53ETvIZ864JY/nxkeZ4H9uywazqIJqOA==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@qvac/fabric-linux-x64@0.41.0':
+    resolution: {integrity: sha512-CEqC3ArtDuKH3s8xABaufb4SOA/eZgLsqaFJOAIYY/6cRAkP+dQFvz8TUf6qAw9H2BfMgNCPkjMkJ5v/YubOSA==}
     engines: {bare: '>=1.24.0'}
     cpu: [x64]
     os: [linux]
@@ -5880,6 +6081,36 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@qvac/fabric-win32-x64@0.41.0':
+    resolution: {integrity: sha512-XG491o8AVS0QSbXIvUH6025xEJEu0r9HQa8m0PzygLbgjxVYrghZYpYSIWLYkE1M0stlhzk6sSG0MEavxXoaXQ==}
+    engines: {bare: '>=1.24.0'}
+    cpu: [x64]
+    os: [win32]
+
+  '@qvac/fabric@0.40.0':
+    resolution: {integrity: sha512-j23H7lCxlUfiAwuN/1rumK/b8vimY0q+yQzDdAA0lvVSm+NMkrfNWcVl/dXU1XgVUu2FD6dTrS48xqvKmG8zoQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/ggml-rpc-server@0.17.0':
+    resolution: {integrity: sha512-ge2g6KdyKQDc0pQuvND4ubi6hCS3DOejXvn4vSNKDSwILlSv47SkBZ3Altf44XrrmSTpOUpib0ke5qo8nariPw==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
   '@qvac/infer-base@0.4.2':
     resolution: {integrity: sha512-Vm5V/3a0oMBdxjfUpZxXrV+xRMLHeXrnKjKwOJSh+y85nRi7Ux+8Iakj4QAsfbrsERWkSTxUQM34KlE9Rb4PdA==}
 
@@ -5889,8 +6120,32 @@ packages:
   '@qvac/langdetect-text@0.1.3':
     resolution: {integrity: sha512-VDvheNdJSmzdeHy/2GyYhPs76y26/n2v7/99sTJgQXJvmUuBIlfy0T4EK52w2eWeQAnmmBW7aQ9nGV/UF8m1Uw==}
 
+  '@qvac/llm-llamacpp@0.82.0':
+    resolution: {integrity: sha512-OrvPKQkfKAdpxuqrIjNI8/DDrPSnnkLVplUqnpM5YbHN1N0XR7d1CfI3sdJOEBXpeCpCm2VuU/7GShR1D9QOpg==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
   '@qvac/logging@0.1.1':
     resolution: {integrity: sha512-un8/b8JZBXRW/ljezFj3VGPxALhMvONeD62F/NHaU3TGs4SmdXWDcG65Aot+Bi4rIjaKQS5iY1P4WYGKU6Chew==}
+
+  '@qvac/ocr-ggml@0.41.0':
+    resolution: {integrity: sha512-Y3vrTEMq5hxD8DctVxNvLlwyD85rsnkk3UEfPSAhTOxCSVUK97Wn5v4sDHWY9DWk9IE4fqdYgT6OhjgIwDLWQA==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@qvac/registry-client@0.4.1':
     resolution: {integrity: sha512-BZz/7HASD1Wth/r8f7NpWF1bAihND04xKaRjJ2s31ujnQPHO0m04daM/PEiffzPPKYDHQTSGkecOh13451imlw==}
@@ -5919,6 +6174,63 @@ packages:
 
   '@qvac/registry-schema@0.3.0':
     resolution: {integrity: sha512-U5+oNXh34ngCnyTRCf1cjSjZcoacM3xixsPTwXv7jTQQUdvtEownb3mb+nClb7nEc/SlJDffPEy5kFj5D2Zxjg==}
+
+  '@qvac/translation-nmtcpp@0.34.0':
+    resolution: {integrity: sha512-LOI2v5nFgIKmvzSvKLac8RU8oPPQMmK92L90uek1UYbZ4n7XOQr/tgAkdrTfjCC7lpq+q1GZU64yHiZcEH81mQ==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+      bare-fetch: ^3.0.1
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+      bare-fetch:
+        optional: true
+
+  '@qvac/tts-ggml@0.22.0':
+    resolution: {integrity: sha512-lPHc1E/IVu1ir761GZhqx6GVcRHTNWpF8y4pv6efWPaU2KoKkGBmN5vlMNT11OoY0k9am9srxRQACtadtndrxg==}
+    engines: {bare: '>=1.19.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+      '@qvac/tts-ggml-android-arm64': 0.22.0
+      '@qvac/tts-ggml-ios': 0.22.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+      '@qvac/tts-ggml-android-arm64':
+        optional: true
+      '@qvac/tts-ggml-ios':
+        optional: true
+
+  '@qvac/turbovec-ggml@0.14.0':
+    resolution: {integrity: sha512-hogGe87JxVYRmrGm+i68ynizYaKyUt5E4I51uNKUgNXYdZrimeLsM/x2L1yjulx0/SS9+/UPC8MEtPf0bc0qiQ==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
+
+  '@qvac/vla-ggml@0.45.0':
+    resolution: {integrity: sha512-lCcn4l8tXD/E09X88YGd+UooX4IgW9X3mpdOM6g7bJfw7xusMuyVaJg0ktTZ6kOmxXsDkfvAu0HTQcWGfdYxDA==}
+    engines: {bare: '>=1.24.0'}
+    peerDependencies:
+      '@qvac/fabric-android-arm64': ^0.40.0
+      '@qvac/fabric-ios': ^0.40.0
+    peerDependenciesMeta:
+      '@qvac/fabric-android-arm64':
+        optional: true
+      '@qvac/fabric-ios':
+        optional: true
 
   '@react-native/asset-utils@0.88.1':
     resolution: {integrity: sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==}
@@ -16681,25 +16993,231 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
+  '@qvac/asr-ggml@0.19.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/audiogen-ggml@0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-ffmpeg: 1.5.0
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/bci-whispercpp@0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/classification-ggml@0.49.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-env: 3.0.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+
+  '@qvac/classification-ggml@0.49.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-env: 3.0.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+
+  '@qvac/decision-ggml@0.4.1(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+
   '@qvac/diagnostics@0.1.2':
     dependencies:
       bare-os: 3.9.3
       which-runtime: 1.4.0
     optional: true
 
+  '@qvac/diffusion-cpp-darwin-arm64@0.40.0(@qvac/fabric-darwin-arm64@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-arm64': 0.40.0
+    optional: true
+
+  '@qvac/diffusion-cpp-darwin-x64@0.40.0(@qvac/fabric-darwin-x64@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-darwin-x64': 0.40.0
+    optional: true
+
+  '@qvac/diffusion-cpp-linux-arm64@0.40.0(@qvac/fabric-linux-arm64@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-arm64': 0.40.0
+    optional: true
+
+  '@qvac/diffusion-cpp-linux-x64@0.40.0(@qvac/fabric-linux-x64@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-linux-x64': 0.40.0
+    optional: true
+
+  '@qvac/diffusion-cpp-win32-x64@0.40.0(@qvac/fabric-win32-x64@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-win32-x64': 0.40.0
+    optional: true
+
+  '@qvac/diffusion-cpp@0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-darwin-arm64@0.40.0)(@qvac/fabric-darwin-x64@0.40.0)(@qvac/fabric-ios@0.40.0)(@qvac/fabric-linux-arm64@0.40.0)(@qvac/fabric-linux-x64@0.40.0)(@qvac/fabric-win32-x64@0.40.0)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/diffusion-cpp-darwin-arm64': 0.40.0(@qvac/fabric-darwin-arm64@0.40.0)
+      '@qvac/diffusion-cpp-darwin-x64': 0.40.0(@qvac/fabric-darwin-x64@0.40.0)
+      '@qvac/diffusion-cpp-linux-arm64': 0.40.0(@qvac/fabric-linux-arm64@0.40.0)
+      '@qvac/diffusion-cpp-linux-x64': 0.40.0(@qvac/fabric-linux-x64@0.40.0)
+      '@qvac/diffusion-cpp-win32-x64': 0.40.0(@qvac/fabric-win32-x64@0.40.0)
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    transitivePeerDependencies:
+      - '@qvac/fabric-darwin-arm64'
+      - '@qvac/fabric-darwin-x64'
+      - '@qvac/fabric-linux-arm64'
+      - '@qvac/fabric-linux-x64'
+      - '@qvac/fabric-win32-x64'
+
+  '@qvac/embed-llamacpp@0.66.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+
   '@qvac/error@0.1.1': {}
 
-  '@qvac/fabric-android-arm64@0.40.0': {}
+  '@qvac/fabric-android-arm64@0.40.0':
+    optional: true
+
+  '@qvac/fabric-android-arm64@0.41.0': {}
 
   '@qvac/fabric-darwin-arm64@0.40.0':
+    optional: true
+
+  '@qvac/fabric-darwin-arm64@0.41.0':
     optional: true
 
   '@qvac/fabric-darwin-x64@0.40.0':
     optional: true
 
-  '@qvac/fabric-ios@0.40.0': {}
+  '@qvac/fabric-darwin-x64@0.41.0':
+    optional: true
+
+  '@qvac/fabric-ios@0.40.0':
+    optional: true
+
+  '@qvac/fabric-ios@0.41.0': {}
 
   '@qvac/fabric-linux-arm64@0.40.0':
+    optional: true
+
+  '@qvac/fabric-linux-arm64@0.41.0':
     optional: true
 
   '@qvac/fabric-linux-x64-cuda@0.40.0':
@@ -16707,13 +17225,54 @@ snapshots:
       '@qvac/fabric-linux-x64': 0.40.0
     optional: true
 
+  '@qvac/fabric-linux-x64-cuda@0.41.0':
+    dependencies:
+      '@qvac/fabric-linux-x64': 0.41.0
+    optional: true
+
   '@qvac/fabric-linux-x64@0.40.0':
     dependencies:
       '@qvac/fabric-linux-x64-cuda': 0.40.0
     optional: true
 
+  '@qvac/fabric-linux-x64@0.41.0':
+    dependencies:
+      '@qvac/fabric-linux-x64-cuda': 0.41.0
+    optional: true
+
   '@qvac/fabric-win32-x64@0.40.0':
     optional: true
+
+  '@qvac/fabric-win32-x64@0.41.0':
+    optional: true
+
+  '@qvac/fabric@0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)':
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+
+  '@qvac/ggml-rpc-server@0.17.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      bare-net: 2.3.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
 
   '@qvac/infer-base@0.4.2(bare-abort-controller@1.1.2)':
     dependencies:
@@ -16737,9 +17296,87 @@ snapshots:
     dependencies:
       tinyld: 1.3.4
 
+  '@qvac/llm-llamacpp@0.82.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
   '@qvac/logging@0.1.1':
     dependencies:
       bare-env: 3.0.1
+
+  '@qvac/ocr-ggml@0.41.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
+
+  '@qvac/ocr-ggml@0.41.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+      brittle: 3.19.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-tcp@2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-tcp
+      - react-native-b4a
 
   '@qvac/registry-client@0.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-url@2.4.6)':
     dependencies:
@@ -16891,6 +17528,137 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
+
+  '@qvac/translation-nmtcpp@0.34.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/translation-nmtcpp@0.34.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+      bare-fetch: 3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  '@qvac/tts-ggml@0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/langdetect-text': 0.1.3
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-https: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - react-native-b4a
+
+  '@qvac/tts-ggml@0.22.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/langdetect-text': 0.1.3
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-https: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-os: 3.9.3
+      bare-path: 3.1.1
+      bare-process: 4.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-url: 2.5.4
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - react-native-b4a
+
+  '@qvac/turbovec-ggml@0.14.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)':
+    dependencies:
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+
+  '@qvac/vla-ggml@0.45.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)':
+    dependencies:
+      '@qvac/error': 0.1.1
+      '@qvac/fabric': 0.40.0(@qvac/fabric-android-arm64@0.40.0)(@qvac/fabric-ios@0.40.0)
+      '@qvac/infer-base': 0.8.0
+      '@qvac/logging': 0.1.1
+      bare-fs: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
+      bare-path: 3.1.1
+    optionalDependencies:
+      '@qvac/fabric-android-arm64': 0.40.0
+      '@qvac/fabric-darwin-arm64': 0.40.0
+      '@qvac/fabric-darwin-x64': 0.40.0
+      '@qvac/fabric-ios': 0.40.0
+      '@qvac/fabric-linux-arm64': 0.40.0
+      '@qvac/fabric-linux-x64': 0.40.0
+      '@qvac/fabric-win32-x64': 0.40.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
 
   '@react-native/asset-utils@0.88.1': {}
 
@@ -18426,6 +19194,24 @@ snapshots:
       - bare-pipe
       - react-native-b4a
 
+  bare-fetch@3.2.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)):
+    dependencies:
+      bare-form-data: 1.2.2(bare-abort-controller@1.1.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-https: 3.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
+      bare-mime: 1.0.0
+      bare-performance: 2.1.1(bare-abort-controller@1.1.2)
+      bare-stream: 2.13.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+      bare-url: 2.5.4
+      bare-zlib: 1.4.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+    optionalDependencies:
+      bare-abort-controller: 1.1.2
+      bare-buffer: 3.6.2
+    transitivePeerDependencies:
+      - bare-events
+      - bare-pipe
+      - react-native-b4a
+
   bare-ffmpeg@1.5.0: {}
 
   bare-form-data@1.2.2(bare-abort-controller@1.1.2)(bare-events@2.9.1(bare-abort-controller@1.1.2)):
@@ -18597,6 +19383,19 @@ snapshots:
   bare-https@4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.4.6):
     dependencies:
       bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.4.6)
+      bare-tcp: 2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
+      bare-tls: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - bare-events
+      - bare-pipe
+      - bare-url
+      - react-native-b4a
+
+  bare-https@4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4):
+    dependencies:
+      bare-http1: 4.6.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))(bare-url@2.5.4)
       bare-tcp: 2.5.3(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-pipe@4.4.2(bare-abort-controller@1.1.2)(bare-buffer@3.6.2))
       bare-tls: 4.0.0(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
     transitivePeerDependencies:
