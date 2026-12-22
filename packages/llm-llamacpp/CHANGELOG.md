@@ -26,6 +26,7 @@
   `@qvac/fabric-ios` to `0.41.0` together.
 - RPC peers must match the new protocol: use `@qvac/ggml-rpc-server` 0.18.0 or
   newer.
+- The browser build compiles the fabric from the `v12429.5.0` tag.
 - This package needed no code change for the new fabric.
 
 ## [0.82.0] - 2026-12-17

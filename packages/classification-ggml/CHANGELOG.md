@@ -31,13 +31,13 @@ and this project adheres to
   `ggml-rpc-server` and its clients must come from the same release. Mobile
   apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
   `@qvac/fabric-ios` to `0.41.0` together.
-- This package needed no code change for the new fabric.
-- The models run on the Fabric vision engine, built from the qvac-fabric
-  revision pinned in `cmake/vision-source.json` against the installed
-  `@qvac/fabric` runtime, instead of the addon's own copy
+- The models except WorldGround3D run on the Fabric vision engine, built from
+  the qvac-fabric revision pinned in `cmake/vision-source.json` against the
+  installed `@qvac/fabric` runtime, instead of the addon's own copy
   ([#6372](https://github.com/tetherto/qvac/pull/6372)). `threads` accepts 1
   through 512, ggml's limit, instead of up to 1024, and the `workload` of a fit
   also sizes MegaLoc and WorldGround3D from the source image.
+- This package needed no code change for the new fabric.
 
 ## [0.49.0] - 2026-12-17
 
