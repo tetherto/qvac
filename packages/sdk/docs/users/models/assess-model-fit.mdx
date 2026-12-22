@@ -7,9 +7,9 @@ schemaType: HowTo
 
 ## Overview
 
-[`assessModelFit()`](/sdk/reference/api#assessmodelfit) answers one question before anything is downloaded: do these models fit in this device's memory when loaded together? For every model it runs the engine's own fitter, against the model where it is already on disk and otherwise against the registry's weightless description of it, tens of KB, the tensor list with no data section. Each fitter reports the memory its load takes on each device. The SDK sums that memory per device and compares the totals against what is free.
+[`assessModelFit()`](/sdk/reference/api#assessmodelfit) answers one question before anything is downloaded: do these models fit in this device's memory when loaded together? For every model it runs the engine's own fitter, against the model where it is already on disk and otherwise against the registry's weightless description of it, tens of KB, the tensor list with no data section. Each fitter reports the memory its load takes on each device. The SDK sums that memory per memory pool and compares each total against the memory available in the pool: its free or total memory, as the [settings](#settings) pick, minus `reserveBytes`, the memory to keep free. A llama.cpp load that places itself keeps the same `reserveBytes` free on every device, so the fitter plans within the memory the check allows. The engine's own fits-or-not answer is reported and plays no part.
 
-It is **advisory**. It never downloads weights or loads a model, and it does not block [`loadModel()`](/sdk/reference/api#loadmodel), reserve memory, pick a model for you, or make any claim about speed.
+The answer is **advisory**. A model that does not fit may still load and run, for instance when the system moves other memory out of the way, and a model that fits may still fail when other software takes memory first. It never downloads weights or loads a model, reserves memory, picks a model for you, or makes any claim about speed. Only a load under [`policy: 'refuse'`](#modelfit) acts on the answer.
 
 ## Functions
 
@@ -29,6 +29,8 @@ assessModelFit({
       modelConfig: { ctxSize: 8192 },
     },
   ],
+  strategy: "use-free-memory",
+  reserveBytes: 1024 ** 3,
 });
 ```
 
@@ -44,15 +46,50 @@ The engine's own plugin resolves that config, so the settings the fitter reads a
 
 Two fit-only fields describe a workload the load itself does not carry: `transcriptionWorkload` for MOSS-Transcribe and `ttsWorkload` for MOSS-TTS/TTSD and MOSS-SoundEffect.
 
+### Settings
+
+Two optional settings decide how fit is judged. Each one left out comes from the config's [`modelFit`](/sdk/configuration#modelfitconfig) group, then the default.
+
+| Setting | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `strategy` | `"use-free-memory"`, `"use-total-memory"` | `"use-free-memory"` | The memory each pool's limit is taken from: what is free right now, or all the memory the device has. Free memory answers "can I load this now?". Total memory answers "can this device run this at all?", whatever else is open. |
+| `reserveBytes` | whole number of bytes, 0 or more | `1073741824` (1 GiB) | The memory to keep free in every pool. Each pool's limit is the memory `strategy` picks minus this, and never below 0. |
+
+On iOS the limit is always taken from the memory the app may still take, whatever `strategy` says, because the system ends an app that takes more than it is given.
+
+The default reserve is the 1 GiB llama.cpp keeps free on each device by default. A llama.cpp completion or rerank load that places itself keeps `reserveBytes` free on every device instead, both when the fitter plans it and when the model loads, under every `policy`. Other engines size their loads from their settings alone, so the reserve only sets their limit.
+
+Under `use-total-memory`, a llama.cpp load still places itself in the memory that is free when it runs, so its rows, and the answer, depend on what else is open at that moment.
+
+#### Choosing a reserve
+
+To keep a share of memory free, such as 10%, read the free memory from [`getSystemResources({ sample: true })`](/sdk/reference/api#getsystemresources) and take 10% of the smallest figure:
+
+- main memory: `sample.memory.processAvailableBytes` where it is reported, as on iOS, and otherwise `sample.memory.totalBytes` minus `sample.memory.usedBytes`;
+- each GPU: `sample.gpus[].memoryTotalBytes` minus `memoryUsedBytes`.
+
+The [TypeScript example](#assess-before-download) does this.
+
+#### `reserveBytes` and `fitTarget`
+
+Setting both `reserveBytes` and a llama.cpp completion load's `fitTarget` can lead to unexpected results. llama.cpp places the model by `fitTarget`, the memory it leaves free, while the fit check judges it by `reserveBytes`. If `fitTarget` is smaller, the load can use memory the check holds back, and the answer is `does-not-fit`. So set only `reserveBytes` and leave `fitTarget` unset: the SDK then gives llama.cpp the same value.
+
+#### Known limits
+
+- On a Mac, the host pool takes the lowest free figure the Metal GPU and the CPU report, while llama.cpp plans against the CPU's figure. Near the edge the check can be stricter than the load and answer `does-not-fit` for a load llama.cpp would place.
+- Each llama.cpp model that places itself plans against the whole device, as if it were alone. Several such models assessed together can each take the room the others need, so a set's answer can be more pessimistic than loading them one after another.
+
 ## Returns
 
 ```ts
 {
   verdict: "fits" | "does-not-fit" | "unknown",
-  pools: [{ id, unified, usedBytes, freeBytes?, totalBytes? }],
+  settings: { strategy, reserveBytes },
+  pools: [{ id, unified, usedBytes, freeBytes?, totalBytes?, limitBytes? }],
   models: [
     {
       status: "fits" | "does-not-fit" | "unknown",
+      engineStatus: "fits" | "does-not-fit" | "unknown",
       devices: [{ id, name, unified, usedBytes, freeBytes?, totalBytes? }],
       stats: { ctxSize, gpuLayers } | {},
       reason?: string,
@@ -63,31 +100,36 @@ Two fit-only fields describe a workload the load itself does not carry: `transcr
 
 ### `verdict`
 
-The verdict for every model loaded together. For a single model it is that model's `status`. For several models:
+The verdict for every model loaded together, judged from the pools alone. For a single model it is that model's `status`.
 
 | Verdict | Meaning |
 | --- | --- |
-| `fits` | Every model fits alone, and in every pool the summed memory is within 90% of what is free. |
-| `does-not-fit` | A model does not fit alone, or in some pool the summed memory exceeds 90% of what is free. |
-| `unknown` | A model got no verdict, or a device reported no free memory. |
+| `does-not-fit` | Some pool needs more memory than it has available. |
+| `unknown` | No pool is short, but a model has no rows or a pool has no memory figure to judge against. |
+| `fits` | Every pool has the memory it needs available. |
 
-`does-not-fit` wins over `unknown`: when one model is `unknown` and another overflows a device, the set does not fit.
+`does-not-fit` wins over `unknown`: when one model is `unknown` and the others already need more than a pool has available, the set does not fit.
 
-Devices that share memory with the host, the CPU itself, an integrated GPU, Apple's Metal GPU, Android's OpenCL GPU and any device that reports no memory of its own, are counted as one pool against the host's free memory. On iOS the host's free memory is capped at the app's own limit. A discrete GPU is its own pool.
+### `settings`
+
+The settings the answer was judged with, after the call's own values, the config and the defaults are combined.
 
 ### `pools`
 
-The memory pools the verdict was judged on: `host` for the host's memory, and one pool per discrete GPU, keyed by its `id`. Each carries `usedBytes`, what the set takes from it, and `freeBytes` and `totalBytes`, the lowest figures reported for it. `unified` is true for the host pool.
+The memory pools the verdict was judged on. Devices that share memory with the host, the CPU itself, an integrated GPU, Apple's Metal GPU, Android's OpenCL GPU and any device that reports no memory of its own, form one pool, `host`. Each GPU with its own memory is its own pool, keyed by its `id`.
+
+Each pool carries `usedBytes`, what the set takes from it, and `freeBytes` and `totalBytes`, the lowest figures reported for it. A total of 0 counts as missing. A free figure of 0 counts as no memory left when the device reports its total, and as missing when it does not. `unified` is true for the host pool. `limitBytes` is the memory available to the models there: the free or total figure `strategy` picks, minus `reserveBytes`, and never below 0. It is absent when that figure is missing.
 
 ### `models`
 
 One entry per model, in input order: the engine addon's fit result, with that model's verdict alone as its `status`.
 
-- `status` — that model's verdict alone. A fitter judges each device apart, with the engine's own margin. A model whose rows share one pool, such as a Metal GPU and the CPU drawing on the host's memory, does not fit when that pool's summed memory exceeds 90% of what is free. A row alone in its pool, such as a discrete GPU, keeps the fitter's answer.
+- `status` — that model's verdict alone, by the same rule as `verdict` over its own rows. A model the engine cannot size has no rows and is `unknown`.
+- `engineStatus` — the engine's own answer, reported only: it plays no part in `status`. The engine judges each device apart, with reserves of its own.
 - `devices` — one row per device the load uses, the host last. `id` is the PCI bus ID where the backend reports one and the device name otherwise, so the same GPU matches across engines. `name` is the backend's device name, such as `CPU`, `CUDA0` or `MTL0`. `unified` marks memory the host owns. `usedBytes` is what the load takes there; `freeBytes` and `totalBytes` are what the device reported.
 - `stats` — for a llama.cpp model with a verdict, the context size and GPU layers the load resolves to: the ones the fitter settled on when it fits, the ones the load asked for when it does not. Empty for every other model.
 
-- `reason` — why the model has no verdict, present when `status` is `unknown`. Also present when `status` is `does-not-fit` because devices sharing one pool overflow it, naming the pool and what it needs of its free memory.
+- `reason` — why the model has no verdict, present when `status` is `unknown`. Also present when `status` is `does-not-fit`, naming the pool, what it needs, and how much more that is than it has available.
 
 A model the SDK cannot size has `status: "unknown"`, no rows, empty `stats` and a `reason`.
 
@@ -101,7 +143,7 @@ A verdict exists wherever the engine's own fitter runs: every platform that ship
 
 The fitter covers `llamacpp-completion`, `llamacpp-embedding`, `llamacpp-rerank`, `whispercpp-transcription`, `parakeet-transcription`, `moss-transcribe`, `bci-whispercpp-transcription`, `tts-ggml`, `audiogen-ggml`, `sdcpp-generation`, `ggml-ocr`, `nmtcpp-translation`, `ggml-classification`, `ggml-image-embedding`, `ggml-stereo-depth`, `ggml-object-pose` and `ggml-instance-segmentation`. Rerank is sized by the embedding engine with the rerank load's own context setup: one pass scores the whole batch, so the context is the batch size. A CPU load is `unknown`, and a model the load would refuse, such as an embedding model, throws. The translation fitter reads the model and vocabulary files themselves, so it answers for files on disk only. OCR sizes its weights alone, leaving the memory an image needs uncounted. Image classification and image embeddings size the weights and the compute one image takes: classification on the host, embeddings on the selected device and the host. Both read the model file itself, so they answer for files on disk only. Stereo depth sizes the weights and the compute one 1280x720 pair takes, on the selected device and then the host. That is the largest size BridgeDepth runs the model at, since a larger pair is downsampled first, but the bigger host buffers a larger pair needs are left out. It also answers for files on disk only. Object pose sizes the weights and the compute one CleanPose input takes, on the selected device and then the host. The input size is fixed, so the answer covers every call. It also answers for files on disk only. Instance segmentation sizes the weights, the fixed 640x640 RTMDet graph, and the host memory for a 1280x720 image with up to 100 masks, on the selected device and then the host. A larger image needs more host memory than that. It also answers for files on disk only. For `sdcpp-generation` the fitter covers image generation with any configured ESRGAN `upscaler`, video, standalone `mode: 'upscale'` and `mode: 'world'`; a world load needs a pre-built `sceneSrc`, and `world.fitSteps` sets how many walk steps the fit covers. On macOS and iOS it also sizes Core ML sidecars from their files, or before they are downloaded from the registry's file list and each bundle's model description.
 
-Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation, classification, image-embedding, stereo-depth, object-pose or instance-segmentation model not yet downloaded, MOSS-Speech, Qwen3-TTS, a TTS load with a LavaSR enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load naming an ESRGAN checkpoint not yet downloaded, a diffusion load pinned to one device, a diffusion Core ML sidecar that is not on disk and is neither in the registry catalog nor downloaded before, a FLUX.2 load with a Core ML denoiser before macOS 15 and iOS 18, split models, multimodal completion loads naming a projection model, a llama.cpp completion or embedding load that runs on the CPU, applies a `lora` adapter or sets `fit: false`, and any model whose registry description cannot be fetched within the [`fitStubBudgetMs`](/sdk/configuration) budget.
+Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation, classification, image-embedding, stereo-depth, object-pose or instance-segmentation model not yet downloaded, MOSS-Speech, Qwen3-TTS, a TTS load with a LavaSR enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load naming an ESRGAN checkpoint not yet downloaded, a diffusion load pinned to one device, a diffusion Core ML sidecar that is not on disk and is neither in the registry catalog nor downloaded before, a FLUX.2 load with a Core ML denoiser before macOS 15 and iOS 18, split models, multimodal completion loads naming a projection model, a llama.cpp completion or embedding load that runs on the CPU, applies a `lora` adapter or sets `fit: false`, and any model whose registry description cannot be fetched within the [`modelFit.stubBudgetMs`](/sdk/configuration#modelfitconfig) budget.
 
 ## Load-time check
 
@@ -109,22 +151,26 @@ Once the weights are on disk, [`loadModel()`](/sdk/reference/api#loadmodel) runs
 
 A fit that does not finish, because the fitter crashed or the process was killed, is retried on the next load with the same settings. A second one in a row resolves to `unknown` for a while. A fitter that does not return within 30 seconds resolves to `unknown` and the load continues. A fitter that rejects the load is logged and resolves to `unknown`, so the check never fails a load on its own. Cancelling a load during its fit stops it before the model loads. Verdicts appear on the SDK log stream as `[advisory-fit:…]` lines.
 
-[`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo) returns the outcome as `fitProbe`, in the same shape as an `assessModelFit()` result with one model: `verdict`, `pools`, and `models` holding the engine's own fit result.
+[`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo) returns the outcome as `fitProbe`, in the same shape as an `assessModelFit()` result with one model: `verdict`, `settings`, `pools`, and `models` holding the engine's own fit result.
 
-### `modelFitPolicy`
+### `modelFit`
 
-Pass it to `loadModel()` for one load, or set it in the engine config for every load.
+Pass a `modelFit` group to `loadModel()` for one load, or set it in the [config](/sdk/configuration#modelfitconfig) for every load. Each key set on the load replaces the config's value; a key left out keeps it.
 
-- `log` (default) — the verdict is reported and the load proceeds.
-- `refuse` — a load the fitter projects will not fit is rejected with `MODEL_FIT_REFUSED` before the addon allocates anything. Only `does-not-fit` refuses; `unknown` never does, so a load is never refused for lack of evidence.
+`policy` decides what happens to a load that does not fit:
+
+- `log` (default) — the answer is reported and the load proceeds.
+- `refuse` — a load that does not fit is rejected with `MODEL_FIT_REFUSED` before the addon allocates anything. Only `does-not-fit` refuses; `unknown` never does, so a load is never refused for lack of evidence. The error names the memory that is short, by how much, and the settings it was judged with.
 - `off` — the check does not run, and `fitProbe` is then absent.
+
+`strategy` and `reserveBytes` decide how fit is judged, as they do for [`assessModelFit()`](#settings). A llama.cpp load keeps `reserveBytes` free when it places the model.
 
 ```typescript
 await loadModel({
   modelSrc: QWEN3_8B_INST_Q4_K_M,
   modelType: 'llamacpp-completion',
   modelConfig: { ctxSize: 8192 },
-  modelFitPolicy: 'refuse'
+  modelFit: { policy: 'refuse', reserveBytes: 2 * 1024 ** 3 }
 })
 ```
 
@@ -132,7 +178,7 @@ await loadModel({
 
 ### Assess before download
 
-The following script asks which of five Qwen3 models fit this machine at 8192 tokens of context, printing each model's verdict against its size on disk, then the verdict for all five loaded together:
+The following script asks which of five Qwen3 models fit this machine at 8192 tokens of context, judged against free memory. The TypeScript and JavaScript versions keep 10% of the smallest free memory figure free, as [Choosing a reserve](#choosing-a-reserve) describes, and the Python and Kotlin versions keep 2 GiB free. It prints each model's verdict against its size on disk, then the verdict for all five loaded together, with what each pool needs and has available:
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>
@@ -170,7 +216,7 @@ The following script asks which of five Qwen3 models fit this machine at 8192 to
 
 ### Load-time check
 
-The following script loads gpt-oss-20B at 128k context with an f32 KV cache under `modelFitPolicy: 'refuse'`, so a `does-not-fit` verdict rejects the load, and reprints the `[advisory-fit:…]` verdicts from the SDK log stream:
+The following script loads gpt-oss-20B at 128k context with an f32 KV cache under `modelFit: { policy: 'refuse' }`, so a `does-not-fit` verdict rejects the load, and reprints the `[advisory-fit:…]` verdicts from the SDK log stream:
 
 <Tabs>
 <Tab value="js" label="JavaScript" default>

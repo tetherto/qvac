@@ -81,10 +81,12 @@ it loads depends on `preload`:
 `false` for explicit `{ "src", "type" }` entries. To force a lazy model to warm
 at startup, pass `--model <alias>` on the command line.
 
-`modelFitPolicy` sets what the engine fitter's verdict does to one alias's load:
-`log`, `refuse`, or `off`. It overrides the engine-level `modelFitPolicy` for
-that alias only. Under `refuse`, a load the fitter projects will not fit fails
-with `MODEL_FIT_REFUSED`.
+`modelFit` sets the fit check for one alias's load: `policy` (`log`, `refuse`
+or `off`), `strategy` and `reserveBytes`. Each key set there
+replaces the SDK config's `modelFit` value for that alias only. Under `refuse`,
+a load that does not fit fails with `MODEL_FIT_REFUSED`. `stubBudgetMs` is not
+taken per alias. An alias's `modelFitPolicy` is deprecated: it still sets the
+policy, unless `modelFit.policy` is set, and logs a warning.
 
 `config` takes the SDK's `loadModel` config keys (`ctxSize`, `gpuLayers`,
 `upscaler.modelSrc`).

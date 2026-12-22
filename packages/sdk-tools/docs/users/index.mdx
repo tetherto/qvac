@@ -366,13 +366,54 @@ Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a `
 | Option | Description |
 | --- | --- |
 | `--set <[target:]key=value>` | Config to judge with, for one model or model type, or for every model without a target (repeatable) |
+| `--strategy <strategy>` | Measure against the memory free right now (`use-free-memory`) or all the memory the device has (`use-total-memory`) |
+| `--reserve-bytes <bytes>` | The memory to keep free on every device, a whole number of bytes. A llama.cpp model that places itself keeps the same amount free |
 | `--catalog` | Judge every SDK model on its own, and list the models with no verdict apart, each with its reason |
 | `--json` | Output the answer as JSON, in the shape the `models/fit` route returns |
 | `-c, --config <path>` | Config file with `serve.models` aliases (default: auto-detect `qvac.config.*`) |
 
 A `--set` target is a model, or a model type such as `llamacpp-completion` for every model of that type. A model's own setting wins over its type's, and its type's over one for every model. A dotted key nests (`contextParams.useGpu=false`). A value is read as JSON when it parses and as a string otherwise. A companion source, such as `projectionModelSrc`, names an SDK model constant.
 
-The output gives each model's verdict alone, the context and GPU layers a language model was judged at, and the memory it takes on each device against what is free. An `unknown` model shows why it has no verdict, and a model whose devices each fit but overflow the pool they share names that pool. Then comes the verdict, with what the models take from each memory pool: for one model its own, for several all of them loaded together. A Metal GPU and the CPU share one pool, the host's memory.
+A setting flag left out comes from the [`modelFit`](/sdk/configuration#modelfitconfig) group of the SDK's config, then the defaults: `use-free-memory`, keeping 1073741824 bytes (1 GiB) free. The SDK reads its config from `QVAC_CONFIG_PATH`, or from `qvac.config.*` in the project folder. `--config` supplies only the `serve.models` aliases, so a `modelFit` group in the file it names applies only when that file is also the SDK's config. See [Assess model fit](/sdk/models/assess-model-fit#settings) for what each one does.
+
+The answer is advisory: a model that does not fit may still load and run, and one that fits may still fail when other software takes memory first.
+
+The first line gives the answer. An unknown answer ends with its reason. Then each memory gets a block: what the model needs there, what is available, and how much more it needs when it is short. A Metal GPU and the CPU share one memory, the main memory, so its need is split per device. A graphics card with its own memory gets its own block, named by the card. Last come the context and layers a language model was judged at, and the settings:
+
+```text
+✖ QWEN3_8B_INST_Q4_K_M does not fit on this machine.
+
+  Main memory
+    Needs:         35.2 GB (graphics 21.8 GB, processor 13.4 GB)
+    Available:     16.0 GB
+    Extra needed:  19.2 GB
+
+  Config:     51200 tokens of context, 999 layers on graphics
+  Judged by:  free memory, keeping 1.0 GB free
+```
+
+With several models, each model lists what it needs in each memory, then each memory gets one block for the whole set. A model that could not be measured says why, and the set's need adds "plus what" that model needs:
+
+```text
+✖ All 2 models together do not fit on this machine.
+
+  QWEN3_8B_INST_Q4_K_M
+    Main memory:  5.1 GB (graphics 4.7 GB, processor 0.4 GB)
+    Config:       1024 tokens of context, 37 layers on graphics
+
+  QWEN3_600M_INST_Q4
+    Main memory:  0.7 GB (graphics 0.7 GB, processor under 0.1 GB)
+    Config:       1024 tokens of context, 29 layers on graphics
+
+  Main memory
+    Needs:         5.8 GB
+    Available:     3.6 GB
+    Extra needed:  2.3 GB
+
+  Judged by:  total memory, keeping 14.4 GB free
+```
+
+GB here is 1024³ bytes, and each figure is rounded on its own. `--catalog` prints the settings, then one line per model with what it needs and what is available, then the models with no answer and why. `--json` prints the full answer.
 
 What to pass:
 
@@ -387,13 +428,16 @@ What to pass:
 | `0` | Fits. Catalog mode exits `0` once every model is judged. |
 | `1` | Error, such as a model that does not exist or an SDK refusal. |
 | `2` | Does not fit. |
-| `3` | Unknown: a model has no verdict, or a device reported no free memory. |
+| `3` | Unknown: a model has no verdict, or a device reported no memory figure to judge against. |
 
 #### Examples
 
 ```bash
 # One model at 8K context
 qvac sdk fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192
+
+# Whether this device can run it at all, keeping 2 GiB of its memory free
+qvac sdk fit QWEN3_8B_INST_Q4_K_M --strategy use-total-memory --reserve-bytes 2147483648
 
 # A translation model with its language pair
 qvac sdk fit BERGAMOT_DE_EN --set engine=Bergamot --set from=de --set to=en
