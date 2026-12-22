@@ -139,7 +139,7 @@ The blind peer prints its public key (z-base-32). Copy this key.
 
 **Storage**: `--max-storage` (MB, default 500000) caps what the blind peer keeps. Past the cap it garbage collects stored cores and never fetches them again. Set it to at least twice the registry blob set (`qvac_registry_total_blob_bytes`) and below the free disk space.
 
-**Metrics**: the blind peer serves Prometheus metrics on `127.0.0.1:9211` (`--metrics-port`, `0` to disable; `--metrics-host` to expose). See [Blind peer alerts](#layer-4-grafana-dashboard).
+**Metrics**: the blind peer serves Prometheus metrics on `127.0.0.1:9211` (`--metrics-port`, `0` to disable; `--metrics-host` to expose). See [Blind peer alerts](#layer-3-grafana-dashboard).
 
 ### Step 3: Authorize Writer RPC Clients
 
