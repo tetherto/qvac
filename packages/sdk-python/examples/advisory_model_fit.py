@@ -1,8 +1,8 @@
 """Python port of packages/sdk/examples/advisory-model-fit.ts.
 
-`modelFitPolicy` decides what the engine fitter's verdict does to a load:
-`log` (the default) reports it and loads anyway, `refuse` rejects a load the
-fitter projects will not fit, `off` skips the check.
+`model_fit["policy"]` decides what happens to a load that does not fit: `log`
+(the default) reports it and loads anyway, `refuse` rejects it, `off` skips
+the check.
 
 RUN: python examples/advisory_model_fit.py
 """
@@ -18,7 +18,7 @@ from tetherto.qvac_sdk.models import GPT_OSS_20B_INST_Q4_K_M
 
 
 async def print_fit_verdicts(t) -> None:
-    """Verdicts go to the SDK server log stream, not stdout."""
+    """Answers go to the SDK server log stream, not stdout."""
     with contextlib.suppress(asyncio.CancelledError, Exception):
         async for log in logging_stream(t, SDK_LOG_ID):
             if "[advisory-fit:" in log.message:
@@ -39,10 +39,10 @@ async def main() -> int:
                     "cacheTypeK": "f32",
                     "cacheTypeV": "f32",
                 },
-                model_fit_policy="refuse",
+                model_fit={"policy": "refuse"},
             )
 
-            print("▸ Loaded — the fitter projected this one to fit here")
+            print("▸ Loaded — the fit check passed this one here")
         except Exception as error:
             print(f"✖ {error}", file=sys.stderr)
             return 1
