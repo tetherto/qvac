@@ -97,8 +97,8 @@ interface TtsEngineTemplate {
 // packages/sdk/examples/tts. TTS is a multi-part assembly, so each template
 // pre-populates the engine's required auxiliary sources (schema-optional but
 // needed to actually run) — chatterbox's S3Gen, audio8's and moss's codec
-// decoders — that a bare model pick can't supply. Voice cloning stays a user
-// asset (placeholder).
+// decoders, qwen3-tts's projector — that a bare model pick can't supply.
+// Voice cloning stays a user asset (placeholder).
 export const TTS_ENGINE_TEMPLATES: Record<TtsEngine, TtsEngineTemplate> = {
   chatterbox: {
     label: 'Chatterbox (English, voice cloning)',
@@ -158,6 +158,17 @@ export const TTS_ENGINE_TEMPLATES: Record<TtsEngine, TtsEngineTemplate> = {
       ttsEngine: 'moss',
       language: 'en',
       mossCodecDecoderModelSrc: 'TTS_CODEC_DECODER_MOSS_TTS_F16'
+    }
+  },
+  'qwen3-tts': {
+    label: 'Qwen3-TTS (multilingual, voice cloning)',
+    hint: 'Talker + projector (1.7B Base); set referenceAudioSrc to the voice to clone.',
+    model: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M',
+    config: {
+      ttsEngine: 'qwen3-tts',
+      language: 'auto',
+      qwen3TtsCodecModelSrc: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0',
+      referenceAudioSrc: TTS_VOICE_PLACEHOLDER
     }
   }
 }

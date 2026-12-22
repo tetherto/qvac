@@ -10,6 +10,7 @@ import * as builtin from '@/plugins/builtin/index'
 import { clearSessions, openSession } from '@/runtime/session-registry'
 import { PluginDefinitionInvalidError, SessionNotOpenError as SessionNotOpen } from '@/errors'
 import {
+  BUILTIN_PLUGIN_PACKAGING,
   CAPABILITY_CONTRACTS,
   type CapabilityDeclaration,
   type Request,
@@ -107,6 +108,20 @@ test('every built-in handler belongs to exactly one capability contract', functi
       t.is(owners.length, 1, `${plugin.modelType}.${handlerName} is in one contract`)
     }
   }
+})
+
+test('the packaging table names the addon and contracts of every built-in plugin', function (t) {
+  const described = BUILTIN_PLUGINS.map((plugin) => ({
+    modelType: plugin.modelType,
+    addonPackage: plugin.addonPackage,
+    provides: (plugin.provides ?? []).map((contract) => `${contract.id}@${contract.version}`)
+  })).sort((a, b) => a.modelType.localeCompare(b.modelType))
+  const table = BUILTIN_PLUGIN_PACKAGING.map((entry) => ({
+    modelType: entry.modelType as string,
+    addonPackage: entry.addonPackage,
+    provides: entry.provides.map((contract) => `${contract.id}@${contract.version}`)
+  })).sort((a, b) => a.modelType.localeCompare(b.modelType))
+  t.alike(table, described)
 })
 
 test('the default plugin set reports every QVAC contract at its current major', function (t) {
