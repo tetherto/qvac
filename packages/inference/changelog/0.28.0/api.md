@@ -6,6 +6,7 @@ PR: [#6193](https://github.com/tetherto/qvac/pull/6193)
 
 ```typescript
 import { estimateObjectPose, loadModel, ModelType, unloadModel } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 const modelId = await loadModel({
   modelSrc: '/models/cleanpose-real275-f16.gguf',
@@ -63,6 +64,7 @@ PR: [#6277](https://github.com/tetherto/qvac/pull/6277)
 
 ```typescript
 import { loadModel, RTMDET_INS_M_COCO_F16, segmentImage, unloadModel } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 const modelId = await loadModel({ modelSrc: RTMDET_INS_M_COCO_F16 })
 try {
@@ -131,6 +133,7 @@ PR: [#6284](https://github.com/tetherto/qvac/pull/6284)
 
 ```ts
 import { openSession, loadModel, completion } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 const session = await openSession({ name: 'chat-assistant' })
 const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 60_000 } }
@@ -168,6 +171,7 @@ PR: [#6313](https://github.com/tetherto/qvac/pull/6313)
 
 ```typescript
 import { loadModel, vla, vlaHparams, vlaPreprocessMolmoAct2Image } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 const modelId = await loadModel({
   modelSrc: '/path/to/molmoact2-think.gguf',
@@ -299,6 +303,7 @@ PARAKEET_TRANSCRIBEPSY2_250M_Q4_0
 
 ```typescript
 import { loadModel, transcribe, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0 } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 // On macOS and iOS the model's encoder and decoder Core ML bundles are staged beside the GGUF.
 const modelId = await loadModel({
@@ -334,6 +339,7 @@ import {
   TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
   TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0
 } from '@qvac/inference'
+// Register the engine plugin first, with plugins([...]) or registerPlugin()
 
 const modelId = await loadModel({
   modelSrc: TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
