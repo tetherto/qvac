@@ -41,7 +41,7 @@ A fresh download that fails the check is discarded. A file already in the cache 
 
 ### Every addon runs on fabric 0.40
 
-0.27 shipped the fabric 0.38 addon set. This release moves every fabric addon to the 0.40 set. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves to protocol 123: a remote `@qvac/ggml-rpc-server` host must run 0.16.0 or later to serve this client.
+0.27 shipped the fabric 0.38 addon set. This release moves every fabric addon to the 0.40 set. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must run 0.17.x to serve this client.
 
 | Addon                       | 0.27.0    | 0.28.0    |
 | --------------------------- | --------- | --------- |
@@ -311,10 +311,6 @@ A `connectSession` handle has `runtimeId`, which a caller compares with the runt
 
 `specDraftTypeK` and `specDraftTypeV` set the KV cache type of the speculative draft context, which defaults to `f16`.
 
-### `qvac sdk <command>` from `@qvac/cli`
-
-`@qvac/cli` runs the SDK tools as `qvac sdk <command>`, such as `qvac sdk serve --openai` and `qvac sdk bundle`. `@qvac/sdk-tools/cli` exports `runSdkTools()` for that route.
-
 ### Python client
 
 ```python
@@ -364,7 +360,7 @@ for try await state in session.watchReadiness() { print(state.runtime.state) }
 ## Features
 
 - Audio files in WebM, MP4, Opus, OGA, MKA, MPEG, AIFF, CAF and 3GP are now decoded before transcription; before, they were read as raw PCM and returned an empty transcript. `SUPPORTED_AUDIO_FORMATS` lists them, and `qvac serve` names browser video recordings by their media type.
-- A download that runs out of disk space now fails at once with a `ModelLoadFailedError` that reports the full disk, instead of being retried as a timeout and suggesting `fallbackSrc`.
+- A download that runs out of disk space now fails at once with a `ModelLoadFailedError` that reports the full disk (registry `STORAGE_FULL`, 19005), instead of being retried as a timeout and suggesting `fallbackSrc`. A registry download also removes its partial file; an HTTP download keeps it so a later load can resume.
 - FLUX.2 on Core ML decodes with the registry's TAEF2 weights (`TAEF2_VAE`).
 
 ## Bug Fixes
@@ -372,11 +368,9 @@ for try await state in session.watchReadiness() { print(state.runtime.state) }
 - Plain-text transcripts put spaces between MOSS segments and Parakeet speaker turns.
 - The registry store and its Hyperswarm close 30 seconds after the last registry call and open again on the next one, so an idle app keeps no DHT node or peer connections.
 - Decision models load on CPU by default on Pixel devices, where they crashed on the GPU.
-- `checkWorkerAddons` reads bare-stow's own addons from its install instead of failing every bundle with `WorkerPackagesNotFoundError`.
 - A Swift stream session closes when its loop ends early, and a loop whose task is cancelled throws `CancellationError`.
 
 - The registry client (0.9) connects to at most 8 peers and runs 3 DHT queries at once, down from 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no data at that limit lifts it until the download ends.
-- A full disk during a model download fails at once with `STORAGE_FULL` (19005) and removes the partial file, instead of being retried for about 90 seconds as `REQUEST_TIMEOUT`.
 
 ## Model Changes
 

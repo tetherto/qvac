@@ -5,17 +5,15 @@ Release Date: 2026-12-21
 ## ✨ Features
 
 - Remove the legacy schema keys and response aliases. (see PR [#6302](https://github.com/tetherto/qvac/pull/6302)) - See [breaking changes](./breaking.md)
-- Run the AI SDK provider and the OpenCode and OpenClaw plugins on @qvac/sdk-tools. (see PR [#6320](https://github.com/tetherto/qvac/pull/6320)) - See [breaking changes](./breaking.md)
-- Remove the top-level qvac <command> forwards from @qvac/cli. (see PR [#6394](https://github.com/tetherto/qvac/pull/6394)) - See [breaking changes](./breaking.md)
 
 ## 🔌 API
 
-- Expose CleanPose object pose in the SDK. (see PR [#6193](https://github.com/tetherto/qvac/pull/6193)) - See [API changes](./api.md)
+- Expose CleanPose object pose in the SDK. (see PR [#6193](https://github.com/tetherto/qvac/pull/6193))
 - Expose token log-probabilities and final assistant message continuation through completion() and qvac serve. (see PR [#6200](https://github.com/tetherto/qvac/pull/6200)) - See [API changes](./api.md)
-- Run Diffusion Policy through the SDK. (see PR [#6278](https://github.com/tetherto/qvac/pull/6278)) - See [API changes](./api.md)
-- Keep past reasoning in history for models that use it. (see PR [#6279](https://github.com/tetherto/qvac/pull/6279)) - See [API changes](./api.md)
+- Run Diffusion Policy through the SDK. (see PR [#6278](https://github.com/tetherto/qvac/pull/6278))
+- Keep past reasoning in history for models that use it. (see PR [#6279](https://github.com/tetherto/qvac/pull/6279))
 - Run the SDK tools as qvac sdk <command> from @qvac/cli. (see PR [#6319](https://github.com/tetherto/qvac/pull/6319)) - See [API changes](./api.md)
-- Decode WebM, MP4, Opus and other recordings in the SDK. (see PR [#6325](https://github.com/tetherto/qvac/pull/6325)) - See [API changes](./api.md)
+- Decode WebM, MP4, Opus and other recordings in the SDK. (see PR [#6325](https://github.com/tetherto/qvac/pull/6325))
 - Package @qvac/inference beside other Bare workers and fail on conflicting native files. (see PR [#6326](https://github.com/tetherto/qvac/pull/6326)) - See [API changes](./api.md)
 - Download gated Hugging Face files with a token set at runtime. (see PR [#6329](https://github.com/tetherto/qvac/pull/6329)) - See [API changes](./api.md)
 - Run MolmoAct2 and MolmoAct2-Think through qvac serve. (see PR [#6361](https://github.com/tetherto/qvac/pull/6361)) - See [API changes](./api.md)
@@ -29,7 +27,7 @@ Release Date: 2026-12-21
 
 ## 📦 Models
 
-- Add Qwen3-TTS to the SDK text-to-speech engines. (see PR [#6404](https://github.com/tetherto/qvac/pull/6404)) - See [API changes](./api.md), [model changes](./models.md)
+- Add Qwen3-TTS to the SDK text-to-speech engines. (see PR [#6404](https://github.com/tetherto/qvac/pull/6404)) - See [model changes](./models.md)
   Added: TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M, TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q8_0, TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_BF16, TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0, TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16 (and 6 more)
 
 ## 📘 Docs
