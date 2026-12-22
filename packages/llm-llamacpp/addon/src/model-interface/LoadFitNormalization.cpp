@@ -35,6 +35,8 @@ namespace {
 
 constexpr std::string_view K_LEGACY_PARSER_NAME = "commonParamsParse";
 constexpr std::string_view K_VULKAN_DEVICE_PREFIX = "vulkan";
+// Fabric counts the output layer in `n_gpu_layers`, after the model's blocks.
+constexpr int64_t K_OUTPUT_LAYERS = 1;
 
 struct AddonRpcDeviceRegistry {
   std::mutex mutex;
@@ -448,6 +450,15 @@ joinDeviceNames(const backend_selection::SplitDeviceSelection& selection) {
   return joined;
 }
 
+uint32_t modelBlockCount(const ModelMetaData& metadata) {
+  const auto architecture = metadata.tryGetString("general.architecture");
+  if (!architecture.has_value()) {
+    return 0;
+  }
+  const std::string key = *architecture + ".block_count";
+  return metadata.tryGetU32(key.c_str()).value_or(0);
+}
+
 uint32_t trainedContext(const ModelMetaData& metadata) {
   const auto architecture = metadata.tryGetString("general.architecture");
   if (!architecture.has_value()) {
@@ -754,6 +765,11 @@ bool runsOnVulkanOnly(
                                     splitDevices,
                                     isVulkan,
                                     &backend_selection::SplitDevice::name);
+}
+
+bool offloadsEveryLayer(int32_t nGpuLayers, uint32_t blockCount) {
+  return nGpuLayers < 0 ||
+         (blockCount > 0 && nGpuLayers >= blockCount + K_OUTPUT_LAYERS);
 }
 
 std::string
@@ -2392,6 +2408,11 @@ NormalizedLoad normalizeLoadForFit(
             K_LEGACY_PARSER_NAME.data(),
             params.rope_freq_scale));
   }
+
+  // A block left on the CPU would take the deferred commit there.
+  result.vulkanOnly =
+      result.vulkanOnly &&
+      offloadsEveryLayer(result.params.n_gpu_layers, modelBlockCount(metadata));
 
   result.fitSnapshot =
       makeNormalizedFitSnapshot(result.params, trainedContext(metadata));

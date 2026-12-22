@@ -2751,9 +2751,26 @@ TEST(RunsOnVulkanOnlyTest, EveryDeviceOfASetMustBeVulkan) {
       lfn::runsOnVulkanOnly("XDNA0", {{.name = "XDNA0"}, {.name = "Vulkan0"}}));
 }
 
+TEST(OffloadsEveryLayerTest, CountsTheOutputLayerAfterTheBlocks) {
+  constexpr uint32_t blocks = 40;
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-1, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-2, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(blocks + 1, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(99, blocks));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(blocks, blocks));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(0, blocks));
+}
+
+TEST(OffloadsEveryLayerTest, UnknownBlockCountPassesOnlyANegativeCount) {
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-1, 0));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(99, 0));
+}
+
 // Fabric's --device parser refuses every name but "none" here, so the mock's
-// automatic split pins the devices.
+// automatic split pins the devices. baseConfig's 23 GPU layers hold 22 blocks
+// and the output layer.
 TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryPlacedDeviceOnVulkan) {
+  metadata_.setU32("llama.block_count", 22);
   const std::vector<std::pair<std::vector<std::string>, bool>> cases{
       {{"Vulkan0"}, true},
       {{"Vulkan0", "Vulkan1"}, true},
@@ -2771,6 +2788,26 @@ TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryPlacedDeviceOnVulkan) {
         backend({.type = backend_selection::GPU, .name = "Vulkan0"}, devices));
     EXPECT_EQ(result.vulkanOnly, vulkanOnly)
         << ::testing::PrintToString(devices);
+  }
+}
+
+TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryBlockOnTheGpu) {
+  metadata_.setU32("llama.block_count", 40);
+  const std::vector<std::pair<std::string, bool>> cases{
+      {"41", true}, {"-1", true}, {"40", false}, {"0", false}};
+  for (const auto& [gpuLayers, vulkanOnly] : cases) {
+    auto config = baseConfig();
+    config["split-mode"] = "layer";
+    config["gpu-layers"] = gpuLayers;
+    const auto result = lfn::normalizeLoadForFit(
+        "/tmp/model.gguf",
+        std::move(config),
+        metadata_,
+        {},
+        backend(
+            {.type = backend_selection::GPU, .name = "Vulkan0"},
+            {"Vulkan0", "Vulkan1"}));
+    EXPECT_EQ(result.vulkanOnly, vulkanOnly) << gpuLayers;
   }
 }
 
