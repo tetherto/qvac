@@ -1,11 +1,20 @@
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
+#include <optional>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
 
 #include "model-interface/LlamaLazyInitializeBackend.hpp"
 #include "test_common.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -18,9 +27,13 @@ constexpr const char* K_VULKAN_GDN_DEFERRED = "";
 constexpr const char* K_VULKAN_GDN_DEFERRED = "1";
 #endif
 
+// How long a waiting lease gets to show that it did not go through.
+constexpr std::chrono::milliseconds K_WAIT_PROBE{100};
+
 void setEnv(const char* name, const char* value) {
 #ifdef _WIN32
   _putenv_s(name, value == nullptr ? "" : value);
+  SetEnvironmentVariableA(name, value);
 #else
   if (value == nullptr) {
     unsetenv(name);
@@ -64,48 +77,92 @@ TEST(LlamaRaggedUbatchesDefault, InitKeepsCallerValue) {
   setEnv(K_RAGGED_ENV, nullptr);
 }
 
-class GdnDeferredDefaultTest : public ::testing::Test {
+class GdnDeferredLeaseTest : public ::testing::Test {
 protected:
-  void SetUp() override { reset(); }
-  void TearDown() override { reset(); }
-
-  static void reset() {
-    setEnv(K_GDN_DEFERRED_ENV, nullptr);
-    LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
-  }
+  void SetUp() override { setEnv(K_GDN_DEFERRED_ENV, nullptr); }
+  void TearDown() override { setEnv(K_GDN_DEFERRED_ENV, nullptr); }
 };
 
-TEST_F(GdnDeferredDefaultTest, VulkanLoadSetsTheDefaultOnDesktop) {
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
-  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
-  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
-}
-
-TEST_F(GdnDeferredDefaultTest, NonVulkanLoadRemovesTheAddonDefault) {
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
+TEST_F(GdnDeferredLeaseTest, VulkanLeaseSetsTheDefaultUntilReleased) {
+  {
+    const GdnDeferredLease lease(true);
+    EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
+  }
   EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "");
 }
 
-TEST_F(GdnDeferredDefaultTest, CallerValueSurvivesEveryLoad) {
+TEST_F(GdnDeferredLeaseTest, NonVulkanLeaseLeavesTheVariableUnset) {
+  const GdnDeferredLease lease(false);
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "");
+}
+
+TEST_F(GdnDeferredLeaseTest, OverlappingVulkanLeasesKeepTheDefaultToTheLast) {
+  std::optional<GdnDeferredLease> first(std::in_place, true);
+  {
+    const GdnDeferredLease second(true);
+  }
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
+  first.reset();
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "");
+}
+
+TEST_F(GdnDeferredLeaseTest, CallerValueSurvivesEveryLease) {
   for (const char* value : {"0", "1"}) {
     setEnv(K_GDN_DEFERRED_ENV, value);
-    LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
-    EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value);
-    LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
-    EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value);
+    for (const bool vulkanOnly : {true, false}) {
+      {
+        const GdnDeferredLease lease(vulkanOnly);
+      }
+      EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value) << vulkanOnly;
+    }
   }
 }
 
-TEST_F(GdnDeferredDefaultTest, CallerOverwriteOfTheAddonDefaultIsKept) {
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
-  setEnv(K_GDN_DEFERRED_ENV, "0");
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(false);
-  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "0");
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(true);
+TEST_F(GdnDeferredLeaseTest, CallerOverwriteDuringALeaseIsKept) {
+  {
+    const GdnDeferredLease lease(true);
+    setEnv(K_GDN_DEFERRED_ENV, "0");
+  }
   EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "0");
 }
+
+#ifndef __ANDROID__
+TEST_F(GdnDeferredLeaseTest, LeaseForTheOtherValueWaitsForTheHolder) {
+  std::optional<GdnDeferredLease> vulkan(std::in_place, true);
+  std::promise<void> started;
+  std::atomic<bool> acquired{false};
+  std::string valueSeen;
+  std::thread cpuLoad([&] {
+    started.set_value();
+    const GdnDeferredLease lease(false);
+    acquired = true;
+    valueSeen = envValue(K_GDN_DEFERRED_ENV);
+  });
+  started.get_future().wait();
+  std::this_thread::sleep_for(K_WAIT_PROBE);
+  EXPECT_FALSE(acquired.load());
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), K_VULKAN_GDN_DEFERRED);
+  vulkan.reset();
+  cpuLoad.join();
+  EXPECT_TRUE(acquired.load());
+  EXPECT_EQ(valueSeen, "");
+}
+#endif
+
+#ifdef _WIN32
+// Bare's os.setEnv writes only the process environment, which getenv misses.
+TEST_F(GdnDeferredLeaseTest, ProcessEnvironmentValueIsTheCallers) {
+  SetEnvironmentVariableA(K_GDN_DEFERRED_ENV, "0");
+  {
+    const GdnDeferredLease lease(true);
+    EXPECT_NE(envValue(K_GDN_DEFERRED_ENV), "1");
+  }
+  char value[2] = {};
+  EXPECT_EQ(
+      GetEnvironmentVariableA(K_GDN_DEFERRED_ENV, value, sizeof(value)), 1u);
+  EXPECT_STREQ(value, "0");
+}
+#endif
 
 class LlamaLazyInitializeBackendTest : public ::testing::Test {
 protected:

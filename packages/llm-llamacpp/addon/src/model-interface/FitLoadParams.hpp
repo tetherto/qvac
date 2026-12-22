@@ -22,9 +22,12 @@
 namespace qvac_lib_inference_addon_llama {
 
 // The load parameters a fit projects, normalized as the load does. Shared by
-// the Bare and browser fit so the two read a request the same way.
+// the Bare and browser fit so the two read a request the same way. Fabric's
+// fit reads LLAMA_GDN_DEFERRED, so the caller keeps `gdnDeferredLease` until
+// the fit is done.
 inline common_params normalizeFitLoad(
-    const std::string& modelPath, load_fit_normalization::ConfigMap config) {
+    const std::string& modelPath, load_fit_normalization::ConfigMap config,
+    std::optional<GdnDeferredLease>& gdnDeferredLease) {
   // Addon-only keys, consumed before llama.cpp's parser sees them, as at load.
   // image-max-megapixels only bounds decoding, so the fit just validates it.
   static_cast<void>(image_pixel_limit::takeMaxPixels(config));
@@ -41,7 +44,7 @@ inline common_params normalizeFitLoad(
       {},
       load_fit_normalization::productionDependencies(
           LlamaModel::llamaLogCallback));
-  LlamaLazyInitializeBackend::applyGdnDeferredDefault(normalized.vulkanOnly);
+  gdnDeferredLease.emplace(normalized.vulkanOnly);
   common_params params = std::move(normalized.params);
   speculative::applySpeculativeConfig(speculativeConfig, params);
   // The draft model (DFlash or an MTP head) is a second file the fit reads.

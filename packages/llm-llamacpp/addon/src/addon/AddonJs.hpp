@@ -701,9 +701,11 @@ inline FitResult runFit(FitRequest request) {
   }
 
   common_params loadParams;
+  std::optional<GdnDeferredLease> gdnDeferredLease;
   std::optional<std::string> unknownReason;
   try {
-    loadParams = normalizeFitLoad(modelPath, std::move(configFilemap));
+    loadParams =
+        normalizeFitLoad(modelPath, std::move(configFilemap), gdnDeferredLease);
     loadParams.embedding = false;
     unknownReason =
         fitUnknownReason(loadParams, request.minCtxSize, request.marginBytes);

@@ -1,15 +1,20 @@
 #include "LlamaLazyInitializeBackend.hpp"
 
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
-#include <string_view>
 
 #include <llama.h>
 #include <qvac-fabric.h>
 
 #include "LlamaModel.hpp"
 #include "utils/LoggingMacros.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using namespace qvac_lib_inference_addon_llama::logging;
 using namespace qvac_lib_inference_addon_cpp::logger;
@@ -25,12 +30,47 @@ constexpr bool K_DEFERS_GDN_ON_VULKAN = false;
 constexpr bool K_DEFERS_GDN_ON_VULKAN = true;
 #endif
 
-std::mutex g_gdnDeferredMutex;
-bool g_gdnDeferredOwned = false;
+struct GdnDeferredHolders {
+  std::mutex mutex;
+  std::condition_variable released;
+  int count = 0;
+  bool deferred = false;
+  bool ownsValue = false;
+};
+
+GdnDeferredHolders& gdnDeferredHolders() {
+  static GdnDeferredHolders holders;
+  return holders;
+}
+
+// Windows keeps two environments: the CRT one that getenv reads, and the
+// process one that libuv, and so Bare's os.setEnv, writes. Both count.
+#ifdef _WIN32
+std::optional<std::string> processEnvValue(const char* name) {
+  const DWORD size = GetEnvironmentVariableA(name, nullptr, 0);
+  if (size == 0) {
+    return std::nullopt;
+  }
+  std::string value(size, '\0');
+  value.resize(GetEnvironmentVariableA(name, value.data(), size));
+  return value;
+}
+#endif
+
+std::optional<std::string> envValue(const char* name) {
+#ifdef _WIN32
+  if (auto value = processEnvValue(name)) {
+    return value;
+  }
+#endif
+  const char* value = std::getenv(name);
+  return value == nullptr ? std::nullopt : std::optional<std::string>(value);
+}
 
 void setEnvValue(const char* name, const char* value) {
 #ifdef _WIN32
   _putenv_s(name, value);
+  SetEnvironmentVariableA(name, value);
 #else
   setenv(name, value, /*overwrite=*/1);
 #endif
@@ -39,9 +79,30 @@ void setEnvValue(const char* name, const char* value) {
 void unsetEnvValue(const char* name) {
 #ifdef _WIN32
   _putenv_s(name, "");
+  SetEnvironmentVariableA(name, nullptr);
 #else
   unsetenv(name);
 #endif
+}
+
+void setGdnDeferredDefault(GdnDeferredHolders& holders, bool deferred) {
+  holders.deferred = deferred;
+  holders.ownsValue = deferred && !envValue(K_GDN_DEFERRED_ENV).has_value();
+  if (holders.ownsValue) {
+    setEnvValue(K_GDN_DEFERRED_ENV, K_GDN_DEFERRED_ON);
+    QLOG_IF(
+        Priority::INFO,
+        "[LlamaModel] Vulkan load: LLAMA_GDN_DEFERRED=1 (set "
+        "LLAMA_GDN_DEFERRED=0 to keep the per-position snapshots)");
+  }
+}
+
+void clearGdnDeferredDefault(GdnDeferredHolders& holders) {
+  // The caller may have overwritten the addon's value since.
+  if (holders.ownsValue && envValue(K_GDN_DEFERRED_ENV) == K_GDN_DEFERRED_ON) {
+    unsetEnvValue(K_GDN_DEFERRED_ENV);
+  }
+  holders.ownsValue = false;
 }
 
 } // namespace
@@ -109,26 +170,25 @@ void LlamaLazyInitializeBackend::decrementRefCount() {
   }
 }
 
-void LlamaLazyInitializeBackend::applyGdnDeferredDefault(bool vulkanOnly) {
-  const std::lock_guard<std::mutex> lock(g_gdnDeferredMutex);
-  const char* current = std::getenv(K_GDN_DEFERRED_ENV);
-  // The caller may have overwritten or removed the addon's value since.
-  g_gdnDeferredOwned = g_gdnDeferredOwned && current != nullptr &&
-                       std::string_view(current) == K_GDN_DEFERRED_ON;
-  if (current != nullptr && !g_gdnDeferredOwned) {
-    return;
+GdnDeferredLease::GdnDeferredLease(bool vulkanOnly) {
+  const bool deferred = vulkanOnly && K_DEFERS_GDN_ON_VULKAN;
+  GdnDeferredHolders& holders = gdnDeferredHolders();
+  std::unique_lock<std::mutex> lock(holders.mutex);
+  holders.released.wait(lock, [&holders, deferred] {
+    return holders.count == 0 || holders.deferred == deferred;
+  });
+  if (holders.count == 0) {
+    setGdnDeferredDefault(holders, deferred);
   }
-  const bool wantsDeferred = vulkanOnly && K_DEFERS_GDN_ON_VULKAN;
-  if (wantsDeferred && !g_gdnDeferredOwned) {
-    setEnvValue(K_GDN_DEFERRED_ENV, K_GDN_DEFERRED_ON);
-    g_gdnDeferredOwned = true;
-    QLOG_IF(
-        Priority::INFO,
-        "[LlamaModel] Vulkan load: LLAMA_GDN_DEFERRED=1 (set "
-        "LLAMA_GDN_DEFERRED=0 to keep the per-position snapshots)");
-  } else if (!wantsDeferred && g_gdnDeferredOwned) {
-    unsetEnvValue(K_GDN_DEFERRED_ENV);
-    g_gdnDeferredOwned = false;
+  ++holders.count;
+}
+
+GdnDeferredLease::~GdnDeferredLease() {
+  GdnDeferredHolders& holders = gdnDeferredHolders();
+  const std::lock_guard<std::mutex> lock(holders.mutex);
+  if (--holders.count == 0) {
+    clearGdnDeferredDefault(holders);
+    holders.released.notify_all();
   }
 }
 
