@@ -25,9 +25,9 @@
 // decoding and between runs, for GPU backends (e.g. RADV Vulkan) whose batched
 // verification flips near-ties. Off by default: CI requires identical output.
 // QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT=1 lets only a second greedy run on
-// the same model differ. CI's Vulkan leg sets it: that run restores the history
-// checkpoint, whose recurrent state the deferred gated delta net commit saves
-// through a CPU replay, so it can flip a near-tie.
+// the same gated delta net model differ. CI's Vulkan leg sets it: that run
+// restores the history checkpoint, whose recurrent state the deferred gated
+// delta net commit saves through a CPU replay, so it can flip a near-tie.
 // Always on for Android: with quantized weights, a single token decodes through
 // the GPU's integer-dot matrix-vector path and a verify batch through the
 // matrix-matrix path, and their logits differ by more than a near-tie's margin.
@@ -86,13 +86,14 @@ const skipDspark = isMobile ? false : optIn('QVAC_RUN_SPECULATIVE_DSPARK', 'DSpa
 const DSPARK_DRAFT = 'LFM2.5-1.2B-Instruct-DSpark-Q8_0.gguf'
 const tolerateDivergence =
   platform === 'android' || readEnv('QVAC_SPECULATIVE_TOLERATE_DIVERGENCE') === '1'
-const tolerateRestoreDrift =
-  tolerateDivergence || readEnv('QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT') === '1'
+const restoreDriftRequested = readEnv('QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT') === '1'
 
 // `draft` is the `spec-draft-model`. The 27B variants download their models
 // on first use, so their tests get room for that.
+// `gatedDeltaNet` marks the targets whose recurrent state the deferred commit
+// keeps (the `qwen35` architecture).
 const VARIANTS = [
-  { label: 'MTP', target: MTP_MODEL, type: 'draft-mtp' },
+  { label: 'MTP', target: MTP_MODEL, type: 'draft-mtp', gatedDeltaNet: true },
   {
     label: 'DFlash',
     target: 'Qwen3-4B-Q4_K_M.gguf',
@@ -104,6 +105,7 @@ const VARIANTS = [
     label: 'MTP on Qwen3.8-27B',
     target: LARGE_TARGET,
     type: 'draft-mtp',
+    gatedDeltaNet: true,
     skip: skipLarge,
     timeout: 7_200_000
   },
@@ -111,6 +113,7 @@ const VARIANTS = [
     label: 'An external MTP head on Qwen3.8-27B',
     target: LARGE_TARGET,
     type: 'draft-mtp',
+    gatedDeltaNet: true,
     draft: 'mtp-Qwen3.8-27B-Q4_0.gguf',
     skip: skipLarge,
     timeout: 7_200_000
@@ -119,6 +122,7 @@ const VARIANTS = [
     label: 'DFlash2 on Qwen3.8-27B',
     target: LARGE_TARGET,
     type: 'draft-dflash',
+    gatedDeltaNet: true,
     draft: 'Qwen3.8-27B-DFlash2-Q8_0.gguf',
     skip: skipLarge,
     timeout: 7_200_000
@@ -138,6 +142,7 @@ const VARIANTS = [
     label: 'An external MTP head on Qwen3.5-2B',
     target: 'Qwen3.5-2B-Q4_0.gguf',
     type: 'draft-mtp',
+    gatedDeltaNet: true,
     draft: 'Qwen3.5-2B-MTP-Q4_0.gguf',
     skip: skipMtpHeads
   },
@@ -252,7 +257,7 @@ for (const variant of VARIANTS) {
 
         // Greedy speculative decoding is deterministic run to run.
         const second = await runOnce(model, PROMPT)
-        if (tolerateRestoreDrift) {
+        if (tolerateDivergence || (restoreDriftRequested && variant.gatedDeltaNet)) {
           t.is(second.stats.generatedTokens, 96, 'second greedy run keeps the token budget')
           if (second.output !== first.output) {
             const at = commonPrefixLength(second.output, first.output)
