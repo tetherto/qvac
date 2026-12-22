@@ -4,17 +4,20 @@
 
 ### Changed
 
-- On Linux and Windows, a load that places the model on Vulkan devices only
-  sets fabric's `LLAMA_GDN_DEFERRED=1`, so speculative decoding on gated
-  delta net models (`qwen35`, `qwen35moe` and `qwen4exp`) uses the deferred
-  commit: a verify step writes one recurrent state per sequence and replays
-  the accepted tokens, instead of one state per draft position. `assessFit` projects the same recurrent memory. A
-  `LLAMA_GDN_DEFERRED` value that the process sets itself is kept, and
-  `LLAMA_GDN_DEFERRED=0` keeps the per-position states. Android, CPU, CUDA,
-  Metal, OpenCL, XDNA, RPC and mixed loads are unchanged. Saving a deferred
-  state, as a cache checkpoint does, replays its pending rows on the CPU, so
-  greedy output that starts from a restored checkpoint can differ from a fresh
-  run where two tokens are nearly tied.
+- On Linux and Windows, a load that places the model on Vulkan devices only sets
+  fabric's `LLAMA_GDN_DEFERRED=1` while fabric creates its contexts, so
+  speculative decoding on gated delta net models (`qwen35`, `qwen35moe` and
+  `qwen4exp`) uses the deferred commit: a verify step writes one recurrent state
+  per sequence and replays the accepted tokens, instead of one state per draft
+  position. On `qwen4exp` it also splits speculative batches per sequence.
+  `assessFit` projects the same recurrent memory. A `LLAMA_GDN_DEFERRED` value
+  that the process sets itself is kept, and `LLAMA_GDN_DEFERRED=0` keeps the
+  per-position states. Android, CPU, CUDA, Metal, OpenCL, XDNA, RPC, mixed and
+  partially offloaded loads are unchanged. A load or fit that needs the other
+  setting waits until a load in progress has created its contexts. Saving a
+  deferred state, as a cache checkpoint does, replays its pending rows on the
+  CPU, so greedy output that starts from a restored checkpoint can differ from a
+  fresh run where two tokens are nearly tied.
 
 ## [0.83.0] - 2026-12-22
 
