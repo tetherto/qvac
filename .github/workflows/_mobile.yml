@@ -74,7 +74,8 @@ jobs:
     if: inputs.rows != '[]'
     name: check ${{ matrix.row.slug }}
     runs-on: ubuntu-latest
-    environment: release
+    # Runs whatever ref the dispatcher names, so ci-dev and never the release role.
+    environment: ci-dev
     timeout-minutes: 5
     permissions:
       contents: read
@@ -116,7 +117,7 @@ jobs:
     needs: check
     name: ${{ matrix.row.slug }} ${{ matrix.row.config }}
     runs-on: ${{ matrix.row.runner }}
-    environment: release
+    environment: ci-dev
     # No continue-on-error: a Device Farm failure must fail the run.
     timeout-minutes: ${{ matrix.row.timeout || 135 }}
     permissions:

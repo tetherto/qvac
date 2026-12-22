@@ -29,7 +29,8 @@ jobs:
     if: inputs.rows != '[]'
     name: ${{ matrix.row.slug }}
     runs-on: ${{ matrix.row.runner }}
-    environment: release
+    # Runs pull request or branch code, so ci-dev and never the release role.
+    environment: ci-dev
     timeout-minutes: ${{ matrix.row.timeout || 120 }}
     permissions:
       contents: read
@@ -71,6 +72,7 @@ jobs:
         with:
           mode: s3
           cache-bucket: ${{ secrets.MODEL_S3_BUCKET }}
+          dev-bucket: ${{ secrets.CI_CACHE_S3_BUCKET }}
           platform: ${{ matrix.row.platform }}
           arch: ${{ matrix.row.arch }}
       - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0

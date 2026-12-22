@@ -25,6 +25,10 @@ on:
         description: PR number whose own earlier legs reuse may take; empty for a branch build
         type: string
         default: ""
+      trusted:
+        description: The caller builds what a release or the cache warmer ships; honoured only on the default branch or a release-* branch
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -78,7 +82,9 @@ jobs:
     if: needs.plan.outputs.build != '[]'
     name: ${{ fromJSON(inputs.rows)[matrix.leg.i].slug }} ${{ fromJSON(inputs.rows)[matrix.leg.i].config }}
     runs-on: ${{ fromJSON(inputs.rows)[matrix.leg.i].runner }}
-    environment: release
+    # Only a trusted run gets the release role and writes the release caches; every other build runs as ci-dev, whose
+    # role reads those caches and writes its own bucket. Keep in step with env.TRUSTED below.
+    environment: ${{ (inputs.trusted && inputs.ref == '' && inputs.repository == '' && github.event_name != 'workflow_run' && github.event_name != 'pull_request_target' && github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release-'))) && 'release' || 'ci-dev' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -93,6 +99,7 @@ jobs:
       NX_DAEMON: "false"
       NX_NO_CLOUD: "true"
       pnpm_config_verify_deps_before_run: "false"
+      TRUSTED: ${{ inputs.trusted && inputs.ref == '' && inputs.repository == '' && github.event_name != 'workflow_run' && github.event_name != 'pull_request_target' && github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release-')) }}
     steps:
       - name: Checkout actions
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
@@ -139,6 +146,8 @@ jobs:
         with:
           mode: s3
           cache-bucket: ${{ secrets.MODEL_S3_BUCKET }}
+          dev-bucket: ${{ secrets.CI_CACHE_S3_BUCKET }}
+          trusted: ${{ env.TRUSTED }}
           platform: ${{ fromJSON(inputs.rows)[matrix.leg.i].platform }}
           arch: ${{ fromJSON(inputs.rows)[matrix.leg.i].arch }}
       - uses: ./.github/actions/setup-windows-host
@@ -161,12 +170,14 @@ jobs:
         with:
           arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
           cache-bucket: ${{ secrets.MODEL_S3_BUCKET }}
+          fallback-bucket: ${{ env.TRUSTED != 'true' && secrets.CI_CACHE_S3_BUCKET || '' }}
+      # An untrusted build uploads to the dev bucket only: release builds never read it.
       - if: steps.vulkan.outputs.upload-archive != ''
         shell: bash
         env:
           ARCHIVE: ${{ steps.vulkan.outputs.upload-archive }}
           KEY: ${{ steps.vulkan.outputs.upload-key }}
-          BUCKET: ${{ secrets.MODEL_S3_BUCKET }}
+          BUCKET: ${{ env.TRUSTED == 'true' && secrets.MODEL_S3_BUCKET || secrets.CI_CACHE_S3_BUCKET }}
         run: aws s3 cp "$ARCHIVE" "s3://$BUCKET/$KEY"
       # A provider's exported CMake config may find_dependency its toolkits, so the host's are here plus the configuration's.
       - if: contains(fromJSON(inputs.rows)[matrix.leg.i].toolchain.hostSetup[format('{0}-{1}', fromJSON(inputs.rows)[matrix.leg.i].platform, fromJSON(inputs.rows)[matrix.leg.i].arch)], 'cuda') || contains(fromJSON(inputs.rows)[matrix.leg.i].setup, 'cuda')

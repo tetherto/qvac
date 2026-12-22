@@ -6,7 +6,10 @@ inputs:
     description: s3 or files
     required: true
   cache-bucket:
-    description: S3 bucket, s3 mode; the job holds the credentials
+    description: S3 bucket of the release cache, s3 mode; the job holds the credentials
+    default: ""
+  dev-bucket:
+    description: S3 bucket an untrusted s3 run writes to; it only reads cache-bucket
     default: ""
   platform:
     description: Build platform, s3 mode
@@ -18,7 +21,7 @@ inputs:
     description: Package directory, files mode
     default: ""
   trusted:
-    description: true when the event may write the shared host cache, files mode
+    description: true when the run may write the shared caches, the release bucket in s3 mode or the host dir in files mode
     default: "false"
 
 runs:
@@ -28,6 +31,7 @@ runs:
       env:
         MODE: ${{ inputs.mode }}
         CACHE_BUCKET: ${{ inputs.cache-bucket }}
+        DEV_BUCKET: ${{ inputs.dev-bucket }}
         PLATFORM: ${{ inputs.platform }}
         ARCH: ${{ inputs.arch }}
         WORKDIR: ${{ inputs.workdir }}

@@ -326,7 +326,8 @@ jobs:
       group: sdk-e2e-${{ needs.context.outputs.pr || github.run_id }}-${{ needs.context.outputs.kind }}-mobile-${{ matrix.row.slug }}-${{ matrix.row.config }}
       cancel-in-progress: true
     runs-on: ${{ matrix.row.runner }}
-    environment: release
+    # Runs pull request or branch code, so ci-dev and never the release role.
+    environment: ci-dev
     timeout-minutes: ${{ matrix.row.timeout || 280 }}
     permissions:
       contents: read
