@@ -727,6 +727,12 @@ Use Holepunch's pre-built [Grafana dashboard](https://grafana.com/grafana/dashbo
 2. Import dashboard ID `22313`
 3. Add custom panels for QVAC metrics
 
+For the staging cluster this already exists as `QVAC Registry Overview`, provisioned by Ansible
+from [`qvac-registry-overview.json`](https://github.com/tetherto/qvac-devops/blob/main/ansible/roles/grafana_dashboards/files/qvac-registry-overview.json)
+in qvac-devops. Edit it there rather than in Grafana: the provisioning run overwrites changes made
+in the UI, and importing an exported copy replaces the dashboard rather than adding one, because
+Grafana matches on the uid.
+
 ## Reference
 
 ### Environment Variables
