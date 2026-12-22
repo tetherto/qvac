@@ -89,7 +89,7 @@ Custom plugins are consumed as npm packages. Install the package, enable it in y
 Install the plugin package in your project. For example:
 
 ```bash
-npm i qvac-echo-plugin
+npm i @qvac/echo-plugin
 ```
 </Step>
 
@@ -101,7 +101,7 @@ npm i qvac-echo-plugin
 {
   "plugins": [
     "@qvac/sdk/llamacpp-completion/plugin",
-    "qvac-echo-plugin/plugin" // [!code highlight]
+    "@qvac/echo-plugin/plugin" // [!code highlight]
   ]
 }
 ```
@@ -140,7 +140,7 @@ Custom plugins are consumed as npm packages. Install the package, enable it in y
 import { loadModel, unloadModel } from "@qvac/sdk";
 
 // 1. Import the API you need from the custom plugin package:
-import { echo, echoStream } from "qvac-echo-plugin";
+import { echo, echoStream } from "@qvac/echo-plugin";
 
 // 2. Load the model(s) required by the custom plugin:
 const modelId = await loadModel({

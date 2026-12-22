@@ -17,7 +17,7 @@ Example:
 
 ```json title="package.json"
 {
-  "name": "qvac-echo-plugin",
+  "name": "@qvac/echo-plugin",
   "exports": {
     ".": {
       "types": "./dist/client.d.ts",
@@ -36,7 +36,7 @@ Example:
 Keep client and plugin code split:
 
 <Files>
-  <Folder name="qvac-echo-plugin" defaultOpen>
+  <Folder name="echo-plugin" defaultOpen>
     <File name="package.json" />
     <Folder name="src" defaultOpen>
       <Folder name="client" defaultOpen>
@@ -161,7 +161,7 @@ Use workspace linking during development:
 bun link
 
 # In the SDK/app project
-bun link qvac-echo-plugin
+bun link @qvac/echo-plugin
 ```
 
 Then reference the plugin by package name.
