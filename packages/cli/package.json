@@ -1,6 +1,6 @@
 {
   "name": "@qvac/cli",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "QVAC command-line tool; runs the SDK tools as qvac sdk <command>",
   "author": "Tether",
   "license": "Apache-2.0",
@@ -46,7 +46,7 @@
     "sdk-source:workspace": "npm install --ignore-scripts ../sdk-tools"
   },
   "dependencies": {
-    "@qvac/sdk-tools": "^0.23.0"
+    "@qvac/sdk-tools": "^0.24.0"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",
