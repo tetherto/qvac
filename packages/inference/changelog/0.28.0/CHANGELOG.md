@@ -16,7 +16,6 @@ Release Date: 2026-12-21
 - Run in-process inference calls as a session and within a deadline. (see PR [#6284](https://github.com/tetherto/qvac/pull/6284)) - See [API changes](./api.md)
 - Accept specDraftTypeK and specDraftTypeV in the SDK. (see PR [#6285](https://github.com/tetherto/qvac/pull/6285)) - See [API changes](./api.md)
 - Run MolmoAct2 and MolmoAct2-Think through the SDK. (see PR [#6313](https://github.com/tetherto/qvac/pull/6313)) - See [API changes](./api.md)
-- Run the SDK tools as qvac sdk <command> from @qvac/cli. (see PR [#6319](https://github.com/tetherto/qvac/pull/6319)) - See [API changes](./api.md)
 - Decode WebM, MP4, Opus and other recordings in the SDK. (see PR [#6325](https://github.com/tetherto/qvac/pull/6325)) - See [API changes](./api.md)
 - Package @qvac/inference beside other Bare workers and fail on conflicting native files. (see PR [#6326](https://github.com/tetherto/qvac/pull/6326)) - See [API changes](./api.md)
 - Report a replaced runtime and a suspended or ended mobile worker through sessions and readiness. (see PR [#6327](https://github.com/tetherto/qvac/pull/6327)) - See [API changes](./api.md)
@@ -29,7 +28,7 @@ Release Date: 2026-12-21
 - Verify sha256Checksum for every model source. (see PR [#6252](https://github.com/tetherto/qvac/pull/6252)) - See [breaking changes](./breaking.md)
 - Space MOSS segments and Parakeet speaker turns in plain-text transcripts. (see PR [#6272](https://github.com/tetherto/qvac/pull/6272))
 - Close the registry store and swarm when idle. (see PR [#6405](https://github.com/tetherto/qvac/pull/6405))
-- Script RPC inventory test replies and load decision models on CPU on Pixel devices. (see PR [#6419](https://github.com/tetherto/qvac/pull/6419))
+- Load decision models on CPU on Pixel devices. (see PR [#6419](https://github.com/tetherto/qvac/pull/6419))
 
 ## 📦 Models
 
@@ -43,15 +42,12 @@ Release Date: 2026-12-21
 - Sync the Unsloth and Swift Qwen4 35B-A3B model constants. (see PR [#6311](https://github.com/tetherto/qvac/pull/6311)) - See [breaking changes](./breaking.md), [model changes](./models.md)
   Added: QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD, MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16, SWIFT_QWEN4_35B_A3B_MULTIMODAL_Q4_K_M_SHARD
   Removed: QWEN4_35B_A3B_MULTIMODAL_Q4_K_M, MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16
-- Register TranscribePsy2 models and Core ML sidecars. (see PR [#6344](https://github.com/tetherto/qvac/pull/6344)) - See [model changes](./models.md)
-  Added: PARAKEET_TRANSCRIBEPSY2_0_6B_F16, PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0, PARAKEET_TRANSCRIBEPSY2_250M_Q4_0 (and 2 more)
-- Load TranscribePsy 2 with its Core ML bundles and Clean Mode. (see PR [#6380](https://github.com/tetherto/qvac/pull/6380)) - See [API changes](./api.md), [model changes](./models.md)
-  Added: PARAKEET_TRANSCRIBEPSY2_0_6B_F16, PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0, PARAKEET_TRANSCRIBEPSY2_250M_Q8_0 (and 2 more)
+- Add TranscribePsy 2 (0.6B, 250M) and its Clean Mode GGUFs, with Core ML encoder/decoder bundles on macOS and iOS. (see PRs [#6344](https://github.com/tetherto/qvac/pull/6344), [#6380](https://github.com/tetherto/qvac/pull/6380), [#6421](https://github.com/tetherto/qvac/pull/6421), [#6444](https://github.com/tetherto/qvac/pull/6444)) - See [API changes](./api.md), [model changes](./models.md)
+  Added: PARAKEET_TRANSCRIBEPSY2_0_6B_F16, PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0, PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0, PARAKEET_TRANSCRIBEPSY2_250M_Q4_0, PARAKEET_TRANSCRIBEPSY2_250M_Q5_0, PARAKEET_TRANSCRIBEPSY2_250M_Q8_0, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_F16, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q8_0
 - Add Qwen3-TTS to the SDK text-to-speech engines. (see PR [#6404](https://github.com/tetherto/qvac/pull/6404)) - See [API changes](./api.md), [model changes](./models.md)
   Added: TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M, TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q8_0, TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_BF16, TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0, TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16 (and 6 more)
-- Register TranscribePsy2 0.6B Clean Mode GGUFs in the model registry. (see PR [#6421](https://github.com/tetherto/qvac/pull/6421))
-- Sync TranscribePsy2 Clean Mode, AmphionLive and Qwen3-TTS Core ML entries into the inference catalog. (see PR [#6444](https://github.com/tetherto/qvac/pull/6444)) - See [model changes](./models.md)
-  Added: PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_F16, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0, PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q8_0, QWEN3_0_6B_AMPHIONLIVE_BF16 (and 1 more)
+- Add the AmphionLive Qwen3 0.6B models. (see PR [#6444](https://github.com/tetherto/qvac/pull/6444)) - See [model changes](./models.md)
+  Added: QWEN3_0_6B_AMPHIONLIVE_BF16, QWEN3_0_6B_AMPHIONLIVE_Q8_0
 
 ## 📘 Docs
 
@@ -59,6 +55,4 @@ Release Date: 2026-12-21
 
 ## 🧹 Chores
 
-- Bump SDK addons to Fabric 0.39.0. (see PR [#6333](https://github.com/tetherto/qvac/pull/6333)) - See [breaking changes](./breaking.md)
-- Move the SDK onto @qvac/embed-llamacpp 0.64.0. (see PR [#6264](https://github.com/tetherto/qvac/pull/6264))
-- Move the SDK onto the fabric 0.40 addon set. (see PR [#6415](https://github.com/tetherto/qvac/pull/6415)) - See [breaking changes](./breaking.md)
+- Move `@qvac/inference` onto the fabric 0.40 addon set: `@qvac/llm-llamacpp` 0.82.0, `@qvac/embed-llamacpp` ^0.66.0, `@qvac/ggml-rpc-server` ^0.17.0, `@qvac/turbovec-ggml` ^0.14.0 and the other addons. (see PRs [#6264](https://github.com/tetherto/qvac/pull/6264), [#6333](https://github.com/tetherto/qvac/pull/6333), [#6415](https://github.com/tetherto/qvac/pull/6415)) - See [breaking changes](./breaking.md)

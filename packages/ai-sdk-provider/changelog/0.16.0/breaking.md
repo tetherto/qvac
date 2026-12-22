@@ -2,7 +2,7 @@
 
 ## Run the AI SDK provider and the OpenCode and OpenClaw plugins on @qvac/sdk-tools
 
-PR: [#6320](https://github.com/tetherto/qvac/pull/6320)
+PRs: [#6320](https://github.com/tetherto/qvac/pull/6320), [#6394](https://github.com/tetherto/qvac/pull/6394)
 
 **BEFORE:**
 
@@ -27,41 +27,24 @@ PR: [#6342](https://github.com/tetherto/qvac/pull/6342)
 **BEFORE:**
 
 ```typescript
-import {
-  DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD,
-  MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16,
-  DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0
-} from '@qvac/sdk'
+import { models } from '@qvac/ai-sdk-provider'
+
+models.DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD
+models.MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16
+models.DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0
 ```
 
 **AFTER:**
 
 ```typescript
-import {
-  DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD,
-  MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16,
-  DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4
-} from '@qvac/sdk'
+import { models } from '@qvac/ai-sdk-provider'
+
+models.DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD
+models.MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16
+models.DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4
 ```
 
----
-
-## Remove the top-level qvac <command> forwards from @qvac/cli
-
-PR: [#6394](https://github.com/tetherto/qvac/pull/6394)
-
-**BEFORE:**
-
-```bash
-qvac serve --openai   # runs, with a deprecation warning
-```
-
-**AFTER:**
-
-```bash
-qvac serve --openai   # error: `qvac serve` is now `qvac sdk serve`, with the same arguments. (exit 1)
-qvac sdk serve --openai
-```
+The `deepseek-v4.1-flash` catalog id now resolves to `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD`.
 
 ---
 
@@ -87,6 +70,6 @@ models.QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD
 models.MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16
 ```
 
-The `qwen4-35b-a3b` catalog id now resolves to `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD`, and `deepseek-v4.1-flash` resolves to `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD`.
+The `qwen4-35b-a3b` catalog id now resolves to `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD`.
 
 ---

@@ -5,7 +5,7 @@
 PR: [#6193](https://github.com/tetherto/qvac/pull/6193)
 
 ```typescript
-import { estimateObjectPose, loadModel, ModelType, unloadModel } from '@qvac/sdk'
+import { estimateObjectPose, loadModel, ModelType, unloadModel } from '@qvac/inference'
 
 const modelId = await loadModel({
   modelSrc: '/models/cleanpose-real275-f16.gguf',
@@ -62,7 +62,7 @@ curl -sS http://127.0.0.1:11435/v1/chat/completions \
 PR: [#6277](https://github.com/tetherto/qvac/pull/6277)
 
 ```typescript
-import { loadModel, RTMDET_INS_M_COCO_F16, segmentImage, unloadModel } from '@qvac/sdk'
+import { loadModel, RTMDET_INS_M_COCO_F16, segmentImage, unloadModel } from '@qvac/inference'
 
 const modelId = await loadModel({ modelSrc: RTMDET_INS_M_COCO_F16 })
 try {
@@ -167,7 +167,7 @@ const modelId = await loadModel({
 PR: [#6313](https://github.com/tetherto/qvac/pull/6313)
 
 ```typescript
-import { loadModel, vla, vlaHparams, vlaPreprocessMolmoAct2Image } from '@qvac/sdk'
+import { loadModel, vla, vlaHparams, vlaPreprocessMolmoAct2Image } from '@qvac/inference'
 
 const modelId = await loadModel({
   modelSrc: '/path/to/molmoact2-think.gguf',
@@ -197,49 +197,17 @@ for (const frame of cameraStream) {
 
 ---
 
-## Run the SDK tools as qvac sdk <command> from @qvac/cli
-
-PR: [#6319](https://github.com/tetherto/qvac/pull/6319)
-
-```typescript
-import { runSdkTools } from '@qvac/sdk-tools/cli'
-runSdkTools({ name: 'qvac sdk', args: ['serve', '--openai'] })
-```
-
-```bash
-qvac sdk serve --openai
-qvac sdk bundle
-```
-
----
-
 ## Decode WebM, MP4, Opus and other recordings in the SDK
 
 PR: [#6325](https://github.com/tetherto/qvac/pull/6325)
 
 ```typescript
-import { SUPPORTED_AUDIO_FORMATS, transcribe } from '@qvac/sdk'
+import { SUPPORTED_AUDIO_FORMATS, transcribe } from '@qvac/inference'
 
 SUPPORTED_AUDIO_FORMATS.includes('.webm') // true (was false)
 
 // A browser MediaRecorder upload now transcribes instead of returning "".
 const text = await transcribe({ modelId, audioChunk: '/tmp/recording.webm' })
-```
-
----
-
-## Package @qvac/inference beside other Bare workers and fail on conflicting native files
-
-PR: [#6326](https://github.com/tetherto/qvac/pull/6326)
-
-```typescript
-listBuiltinPlugins()                       // every built-in plugin: specifier, model type, addon, capabilities
-findBuiltinPlugins(['completion'])         // the plugins that provide these capability ids
-checkWorkerAddons({ ... })                 // compare native addons across worker bundles
-checkNativeArtifact({ ... })               // check the native files of a built APK or iOS app
-CONFIG_CANDIDATES                          // file names bundleSdk looks for as qvac.config
-bundleSdk({ plugins, otherWorkers })
-NativeDependencyConflictError (50626), UnknownCapabilityError (50624)
 ```
 
 ---
@@ -291,7 +259,7 @@ import {
   FLUX_2_KLEIN_4B_Q4_0,
   QWEN3_4B_Q4_K_M,
   FLUX_2_KLEIN_4B_VAE
-} from '@qvac/sdk'
+} from '@qvac/inference'
 
 const sidecars = 'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/'
 const { verdict, models } = await assessModelFit({
@@ -330,7 +298,7 @@ PARAKEET_TRANSCRIBEPSY2_250M_Q4_0
 ```
 
 ```typescript
-import { loadModel, transcribe, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0 } from '@qvac/sdk'
+import { loadModel, transcribe, PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0 } from '@qvac/inference'
 
 // On macOS and iOS the model's encoder and decoder Core ML bundles are staged beside the GGUF.
 const modelId = await loadModel({
@@ -365,7 +333,7 @@ import {
   textToSpeech,
   TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,
   TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0
-} from '@qvac/sdk'
+} from '@qvac/inference'
 
 const modelId = await loadModel({
   modelSrc: TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M,

@@ -56,6 +56,6 @@ QWEN4_35B_A3B_MULTIMODAL_Q4_K_M
 - [#6271](https://github.com/tetherto/qvac/pull/6271) - Add the MOSS transcribe models to the ai-sdk-provider catalog
 - [#6311](https://github.com/tetherto/qvac/pull/6311) - Sync the Unsloth and Swift Qwen4 35B-A3B model constants
 - [#6342](https://github.com/tetherto/qvac/pull/6342) - Sync the DeepSeek V4.1 Flash 1214 model constants
-- [#6380](https://github.com/tetherto/qvac/pull/6380) - Load TranscribePsy 2 with its Core ML bundles and Clean Mode
+- [#6344](https://github.com/tetherto/qvac/pull/6344), [#6380](https://github.com/tetherto/qvac/pull/6380), [#6421](https://github.com/tetherto/qvac/pull/6421), [#6444](https://github.com/tetherto/qvac/pull/6444) - Add TranscribePsy 2 (0.6B, 250M) and its Clean Mode GGUFs, with Core ML encoder/decoder bundles on macOS and iOS
 - [#6404](https://github.com/tetherto/qvac/pull/6404) - Add Qwen3-TTS to the SDK text-to-speech engines
-- [#6444](https://github.com/tetherto/qvac/pull/6444) - Sync TranscribePsy2 Clean Mode, AmphionLive and Qwen3-TTS Core ML entries into the inference catalog
+- [#6444](https://github.com/tetherto/qvac/pull/6444) - Add the AmphionLive Qwen3 0.6B models
