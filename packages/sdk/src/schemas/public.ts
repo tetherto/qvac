@@ -31,6 +31,20 @@ export {
 // without a hand-maintained per-addon list.
 export { configSchemaForModelType, MODEL_CONFIG_SCHEMA_BY_TYPE } from '@qvac/inference/surface'
 
-export { modelFitPolicySchema, type ModelFitPolicy } from '@qvac/inference/surface'
+export {
+  modelFitPolicySchema,
+  modelFitStrategySchema,
+  modelFitReserveBytesSchema,
+  modelFitCheckInputSchema,
+  loadModelFitSchema,
+  modelFitConfigSchema,
+  modelFitSettingsSchema,
+  type ModelFitPolicy,
+  type ModelFitStrategy,
+  type ModelFitCheckInput,
+  type LoadModelFit,
+  type ModelFitConfig,
+  type ModelFitSettings
+} from '@qvac/inference/surface'
 
 export { reasoningEffortSchema, type ReasoningEffort } from '@qvac/inference/surface'

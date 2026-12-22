@@ -29,21 +29,28 @@ function withModelType(candidate: AssessModelFitInput['models'][number]) {
  *
  * Each model's engine fitter runs against the registry's weightless description
  * of the model, or the model itself when it is on disk. The memory each load
- * takes is summed per memory pool and compared against what is free. Each
- * model's status is its verdict alone, which counts its rows that share one
- * pool, such as a Metal GPU and the CPU, together. A single model's verdict is
- * its status; a set does not fit when any model does not fit alone.
+ * needs is summed per memory pool and checked against the memory `strategy`
+ * picks, what is free right now or all the memory the device has, minus
+ * `reserveBytes`. Graphics that share the main memory, such as a Metal GPU, count
+ * toward it. A model or set does not fit when it needs more than is available
+ * in any pool. The engines' own answers are reported as `engineStatus` and
+ * play no part. iPhone and iPad always check against how much more memory the
+ * app may take. Each setting not passed comes from the config's `modelFit`.
+ *
+ * The answer is advisory. A model that does not fit may still load and run,
+ * and one that fits may still fail when other software takes memory later.
  *
  * `unknown` is the answer for a load that would start but cannot be sized: an
  * engine with no fitter, a load the fitter cannot project, a model with no
- * registry description that is not on disk, or a device that reported no free
- * memory.
+ * registry description that is not on disk, or a device that reported no
+ * memory figure to judge against.
  *
- * @param input - The models, each as `loadModel` takes it.
- * @returns The verdict for the set, the memory pools it was judged on, and
- *   each model's addon result: its status, device rows and stats, and a
- *   reason when its status is `unknown` or a shared pool makes it
- *   `does-not-fit`.
+ * @param input - The models, each as `loadModel` takes it, and the optional
+ *   `strategy` and `reserveBytes`.
+ * @returns The answer for the set, the settings it used, the memory pools it
+ *   was judged on with the memory available in each (`limitBytes`), and each
+ *   model's answer: its status, the engine's own `engineStatus`, device rows
+ *   and stats, and a reason when its status is `unknown` or `does-not-fit`.
  * @throws The error `loadModel` would throw for a load it refuses: no plugin
  *   for the model type, or a config the plugin refuses.
  * @throws {QvacErrorBase} With code `MODEL_FIT_REJECTED` when the engine
@@ -67,5 +74,10 @@ export async function assessModelFit(
     throw new InvalidResponseError('assessModelFit')
   }
 
-  return { verdict: response.verdict, pools: response.pools, models: response.models }
+  return {
+    verdict: response.verdict,
+    settings: response.settings,
+    pools: response.pools,
+    models: response.models
+  }
 }
