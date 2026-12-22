@@ -19,6 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { candidateTarballs, npm, release, run } from './packages.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const packages = resolve(here, '../..')
@@ -32,46 +33,6 @@ const { values: args } = parseArgs({
 })
 const dir = resolve(args.dir)
 const models = process.env.QVAC_PERF_MODELS || join(homedir(), '.qvac', 'models')
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-// npm.cmd needs a shell on Windows, which joins arguments unquoted: quote paths, and run nothing else through one.
-function run(cmd, argv, cwd) {
-  const shell = cmd === 'npm.cmd'
-  const quoted = shell ? argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : argv
-  return execFileSync(cmd, quoted, { cwd, stdio: ['ignore', 'pipe', 'inherit'], shell }).toString()
-}
-
-// deps: tarballs to build against, such as a release's @qvac/inference that is not published yet.
-function pack(pkg, out, deps = []) {
-  const cwd = join(packages, pkg)
-  run(npm, ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...deps], cwd)
-  run(npm, ['run', 'build'], cwd)
-  return join(
-    out,
-    JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', out], cwd))[0]
-      .filename
-  )
-}
-
-// Packed once per run, replacing older tarballs, so a rerun after a code change measures the new code.
-let tarballs
-function candidateTarballs() {
-  if (tarballs) return tarballs
-  const out = join(dir, 'tgz')
-  rmSync(out, { recursive: true, force: true })
-  mkdirSync(out, { recursive: true })
-  const inference = pack('inference', out)
-  tarballs = { inference, sdk: pack('sdk', out, [inference]) }
-  return tarballs
-}
-
-function release(spec) {
-  if (!/^[\w.+-]+$/.test(spec)) throw new Error(`expected a version or dist-tag, got ${spec}`)
-  const version = []
-    .concat(JSON.parse(run(npm, ['view', `@qvac/sdk@${spec}`, 'version', '--json'])))
-    .pop()
-  const published = JSON.parse(run(npm, ['view', '@qvac/sdk', 'time', '--json']))[version]
-  return { version, published }
-}
 
 function du(path) {
   if (!existsSync(path) || path.endsWith('.package-lock.json')) return 0 // npm's install record, not a package
@@ -142,7 +103,7 @@ function install(arm, spec) {
   rmSync(root, { recursive: true, force: true })
   mkdirSync(join(root, 'home'), { recursive: true })
   cpSync(join(here, 'null-plugin'), join(root, 'null-plugin'), { recursive: true })
-  const local = spec === 'local' && candidateTarballs()
+  const local = spec === 'local' && candidateTarballs(dir)
   const pinned = !local && release(spec)
   const pkg = {
     name: 'qvac-perf', // the same in both arms, so sizes differ only by what is installed
