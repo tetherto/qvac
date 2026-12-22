@@ -1,13 +1,13 @@
 // Kotlin port of packages/sdk/examples/advisory-model-fit.ts.
 //
-// `modelFitPolicy` decides what the engine fitter's verdict does to a load:
-// `LOG` (the default) reports it and loads anyway, `REFUSE` rejects a load the
-// fitter projects will not fit, `OFF` skips the check.
+// `modelFit.policy` decides what happens to a load that does not fit: `LOG`
+// (the default) reports it and loads anyway, `REFUSE` rejects it, `OFF` skips
+// the check.
 //
-// The load uses the generated typed llama.cpp request, so the policy and the
-// KV cache types are typed fields rather than JSON keys. The verdict log
-// listener is a child coroutine: cancelling it in `finally` unsubscribes the
-// log stream. A refusal arrives as the typed
+// The load uses the generated typed llama.cpp request, so the fit settings and
+// the KV cache types are typed fields rather than JSON keys. The log listener
+// is a child coroutine: cancelling it in `finally` unsubscribes the log
+// stream. A refusal arrives as the typed
 // `QvacKnownException.ServerModelFitRefused`, caught here because it is the
 // outcome this example demonstrates.
 //
@@ -17,11 +17,12 @@ import io.tether.qvac.sdk.QvacClient
 import io.tether.qvac.sdk.generated.Models
 import io.tether.qvac.sdk.generated.QvacKnownException
 import io.tether.qvac.sdk.generated.SDK_LOG_ID
+import io.tether.qvac.sdk.generated.schema.LoadModelFit
 import io.tether.qvac.sdk.generated.schema.LoadModelRequest
 import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequest
 import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestLlamacppCompletion
 import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestLlamacppCompletionModelConfig
-import io.tether.qvac.sdk.generated.schema.LoadModelSrcRequestLlamacppCompletionModelFitPolicy
+import io.tether.qvac.sdk.generated.schema.ModelFitPolicy
 import io.tether.qvac.sdk.jvm.JvmBareKitTransport
 import io.tether.qvac.sdk.models
 import io.tether.qvac.sdk.serverLogs
@@ -33,7 +34,7 @@ import kotlinx.coroutines.runBlocking
 
 fun main(): Unit = runBlocking {
     val client = QvacClient(JvmBareKitTransport.connect())
-    // Verdicts go to the SDK server log stream, not stdout.
+    // Answers go to the SDK server log stream, not stdout.
     val verdicts = launch {
         client.serverLogs(SDK_LOG_ID)
             .catch { }
@@ -53,13 +54,13 @@ fun main(): Unit = runBlocking {
                             cacheTypeK = "f32",
                             cacheTypeV = "f32",
                         ),
-                        modelFitPolicy = LoadModelSrcRequestLlamacppCompletionModelFitPolicy.REFUSE,
+                        modelFit = LoadModelFit(policy = ModelFitPolicy.REFUSE),
                     ),
                 ),
             ),
         )
         response.modelId ?: error(response.error ?: "loadModel failed")
-        println("▸ Loaded — the fitter projected this one to fit here")
+        println("▸ Loaded — the fit check passed this one here")
         true
     } catch (refused: QvacKnownException.ServerModelFitRefused) {
         System.err.println("✖ ${refused.message}")

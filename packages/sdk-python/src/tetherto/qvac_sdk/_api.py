@@ -17,7 +17,7 @@ import asyncio
 import uuid
 import warnings
 from collections.abc import AsyncIterator, Callable
-from typing import Annotated, Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, TypedDict, get_args, get_origin
 
 from pydantic import BaseModel, RootModel, ValidationError
 
@@ -89,6 +89,44 @@ from .schemas import (
 
 # Contract enum values; tests/test_api_literals.py holds them to the generated models.
 ModelFitPolicy = Literal["log", "refuse", "off"]
+ModelFitStrategy = Literal["use-free-memory", "use-total-memory"]
+
+
+class LoadModelFit(TypedDict, total=False):
+    """The fit check before one load. Each key set replaces the config's
+    `modelFit` value for this call."""
+
+    policy: ModelFitPolicy
+    strategy: ModelFitStrategy
+    reserve_bytes: int
+
+
+_MODEL_FIT_KEYS = {
+    "policy": "policy",
+    "strategy": "strategy",
+    "reserve_bytes": "reserveBytes",
+}
+
+
+def _model_fit_to_wire(model_fit: LoadModelFit) -> dict[str, Any]:
+    unknown = sorted(set(model_fit) - set(_MODEL_FIT_KEYS))
+    if unknown:
+        named = ", ".join(repr(key) for key in unknown)
+        raise RequestValidationError(f"loadModel model_fit has no {named}")
+    return {_MODEL_FIT_KEYS[key]: value for key, value in model_fit.items()}
+
+
+def _fit_with_deprecated_policy(
+    model_fit: LoadModelFit | None, model_fit_policy: ModelFitPolicy | None
+) -> LoadModelFit | None:
+    if model_fit_policy is None:
+        return model_fit
+    warnings.warn(
+        '`model_fit_policy` is deprecated. Use `model_fit={"policy": ...}`.',
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return {"policy": model_fit_policy, **(model_fit or {})}
 
 
 def _dump(model: Any) -> dict[str, Any]:
@@ -246,6 +284,7 @@ async def load_model(
     on_progress: Callable[[ModelProgressResponse], None] | None = None,
     request_id: str | None = None,
     seed: bool | None = None,
+    model_fit: LoadModelFit | None = None,
     model_fit_policy: ModelFitPolicy | None = None,
     logger: Any = None,
 ) -> str:
@@ -265,10 +304,15 @@ async def load_model(
     - `request_id` is client-generated when omitted and threaded onto the
       wire so `cancel(request_id=...)` can target this load; pass your own
       to hold the id before awaiting.
-    - `model_fit_policy` overrides, for this load, what the engine fitter's
-      verdict does: "log" reports it and loads anyway, "refuse" rejects a load
-      the fitter projects will not fit, "off" skips the check. Unset uses the
-      engine config ("log").
+    - `model_fit` sets the fit check for this load: `policy` ("log" loads a
+      model that does not fit and logs it, "refuse" stops it, "off" skips the
+      check), `strategy` ("use-free-memory" or "use-total-memory") and
+      `reserve_bytes`, the memory to keep free on every device, which llama.cpp
+      loads also keep free when they place the model.
+      Each key set replaces the config's `modelFit` value; a key left out keeps
+      it. Any other key raises RequestValidationError.
+    - `model_fit_policy` is deprecated, with a DeprecationWarning: it sets
+      `model_fit["policy"]` unless `model_fit` sets it.
     - `on_progress` switches to the streaming call shape and receives each
       ModelProgressResponse.
     - `logger` (anything stdlib-logging-shaped) starts a background logging
@@ -315,8 +359,9 @@ async def load_model(
             payload["modelName"] = model_name
         if seed is not None:
             payload["seed"] = seed
-        if model_fit_policy is not None:
-            payload["modelFitPolicy"] = model_fit_policy
+        fit = _fit_with_deprecated_policy(model_fit, model_fit_policy)
+        if fit is not None:
+            payload["modelFit"] = _model_fit_to_wire(fit)
     if model_config is not None:
         payload["modelConfig"] = _config_srcs_to_wire(model_config)
 
@@ -392,6 +437,8 @@ async def assess_model_fit(
     transport: Transport,
     *,
     models: list[dict[str, Any]],
+    strategy: ModelFitStrategy | None = None,
+    reserve_bytes: int | None = None,
 ) -> AssessModelFitResponse:
     """Ergonomic assessModelFit mirroring JS's `client/api/assess-model-fit.ts`:
     whether the given models fit in this device's memory when loaded together,
@@ -405,17 +452,27 @@ async def assess_model_fit(
       dict. `model_type` may be omitted when the descriptor names its engine
       (raises ModelTypeRequiredError otherwise).
 
+    - `strategy` measures against the memory free right now
+      ("use-free-memory") or all the memory the device has
+      ("use-total-memory"). `reserve_bytes` is the memory to keep free out of
+      that, in bytes. Each one left out comes from the config's
+      `modelFit` group, then the defaults: "use-free-memory", 1 GiB.
+
     Each model's engine fitter runs against the registry's weightless
     description of the model, or the model itself when it is on disk. The
-    memory each load takes is summed per device and compared against what is
-    free. The result carries the verdict for the set ("fits", "does-not-fit"
-    or "unknown") and each model's own verdict and stats. `unknown` is the
-    answer for a load that would start but cannot be sized: an engine with no
-    fitter, a load the fitter cannot project, a model with no registry
-    description that is not on disk, or a device that reported no free memory.
-    A load that load_model would refuse raises the same error: no plugin for
-    the model type, a config the plugin refuses, or a model the fitter cannot
-    read.
+    memory each load takes is summed per memory pool and compared against the
+    memory available there. The engines' own answers play no part. The result
+    carries the verdict for the set ("fits", "does-not-fit" or "unknown"), the
+    settings it was judged with, each pool with the memory available in it,
+    and each model's own verdict, the engine's own answer and stats. The
+    answer is advisory: a model that does not fit may still load and run.
+
+    `unknown` is the answer for a load that would start but cannot be sized:
+    an engine with no fitter, a load the fitter cannot project, a model with
+    no registry description that is not on disk, or a device that reported no
+    memory figure to judge against. A load that load_model would refuse raises
+    the same error: no plugin for the model type, a config the plugin refuses,
+    or a model the fitter cannot read.
     """
     try:
         # A loop, so the alias warning's stacklevel sees no comprehension frame.
@@ -423,6 +480,10 @@ async def assess_model_fit(
         for candidate in models:
             candidates.append(_fit_candidate_to_wire(candidate))
         payload: dict[str, Any] = {"type": "assessModelFit", "models": candidates}
+        if strategy is not None:
+            payload["strategy"] = strategy
+        if reserve_bytes is not None:
+            payload["reserveBytes"] = reserve_bytes
         request = AssessModelFitRequest.model_validate(payload)
     except ValidationError as error:
         raise RequestValidationError(

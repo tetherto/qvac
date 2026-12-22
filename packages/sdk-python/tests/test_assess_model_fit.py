@@ -19,10 +19,23 @@ from tetherto.qvac_sdk.models import (
 OK = {
     "type": "assessModelFit",
     "verdict": "fits",
-    "pools": [{"id": "host", "unified": True, "usedBytes": 1024, "freeBytes": 4096}],
+    "settings": {
+        "strategy": "use-free-memory",
+        "reserveBytes": 1073741824,
+    },
+    "pools": [
+        {
+            "id": "host",
+            "unified": True,
+            "usedBytes": 1024,
+            "freeBytes": 4096,
+            "limitBytes": 3686,
+        }
+    ],
     "models": [
         {
             "status": "fits",
+            "engineStatus": "fits",
             "devices": [
                 {
                     "id": "CPU",
@@ -64,11 +77,14 @@ async def test_assess_model_fit_returns_the_parsed_response():
         transport, models=[{"model_src": QWEN3_600M_INST_Q4}]
     )
     assert result.verdict.value == "fits"
+    assert result.settings.reserve_bytes == 1073741824
     [pool] = result.pools
     assert pool.id == "host"
     assert pool.used_bytes == 1024
+    assert pool.limit_bytes == 3686
     [model] = result.models
     assert model.status.value == "fits"
+    assert model.engine_status.value == "fits"
     [device] = model.devices
     assert device.name == "CPU"
     assert device.free_bytes == 4096
@@ -183,6 +199,31 @@ async def test_assess_model_fit_sends_only_the_models():
     transport = FakeTransport(response=OK)
     await api.assess_model_fit(transport, models=[{"model_src": QWEN3_600M_INST_Q4}])
     assert set(transport.sent) == {"type", "models"}
+
+
+async def test_assess_model_fit_sends_the_settings_in_wire_keys():
+    transport = FakeTransport(response=OK)
+    await api.assess_model_fit(
+        transport,
+        models=[{"model_src": QWEN3_600M_INST_Q4}],
+        strategy="use-total-memory",
+        reserve_bytes=0,
+    )
+    assert transport.sent["strategy"] == "use-total-memory"
+    assert transport.sent["reserveBytes"] == 0
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"reserve_bytes": -1}, {"reserve_bytes": 1.5}, {"strategy": "use-all-memory"}],
+)
+async def test_assess_model_fit_rejects_a_setting_out_of_range(settings: Any):
+    transport = FakeTransport(response=OK)
+    with pytest.raises(RequestValidationError, match="assessModelFit"):
+        await api.assess_model_fit(
+            transport, models=[{"model_src": QWEN3_600M_INST_Q4}], **settings
+        )
+    assert transport.sent is None
 
 
 async def test_assess_model_fit_rejects_an_unknown_candidate_key():
