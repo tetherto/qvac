@@ -53,12 +53,25 @@ export function testSuiteTarball(dir) {
   return testSuite
 }
 
-// A @qvac/sdk version or dist-tag's version and publish date.
+const view = (spec, field) => JSON.parse(run(npm, ['view', spec, field, '--json']) || 'null')
+
+// A @qvac/sdk version or dist-tag's version and the date its tree is installed as of: its publish date, or later when
+// a @qvac dependency it asks for was not published yet. A release train can publish the SDK before its engine.
 export function release(spec) {
   if (!/^[\w.+-]+$/.test(spec)) throw new Error(`expected a version or dist-tag, got ${spec}`)
-  const version = []
-    .concat(JSON.parse(run(npm, ['view', `@qvac/sdk@${spec}`, 'version', '--json'])))
-    .pop()
-  const published = JSON.parse(run(npm, ['view', '@qvac/sdk', 'time', '--json']))[version]
+  const version = [].concat(view(`@qvac/sdk@${spec}`, 'version')).pop()
+  let published = view('@qvac/sdk', 'time')[version]
+  const dependencies = view(`@qvac/sdk@${version}`, 'dependencies') ?? {}
+  for (const [name, range] of Object.entries(dependencies)) {
+    if (!name.startsWith('@qvac/')) continue
+    const times = view(name, 'time')
+    const first = []
+      .concat(view(`${name}@${range}`, 'version') ?? [])
+      .map((v) => times[v])
+      .sort()[0]
+    if (!first)
+      throw new Error(`@qvac/sdk@${version} asks for ${name}@${range}, which npm does not have`)
+    if (first > published) published = first
+  }
   return { version, published }
 }

@@ -1,6 +1,6 @@
 // Installs the two SDK versions side by side for the perf A/B.
 // Usage: node perf/setup.mjs [--dir perf-out] [--baseline latest] [--candidate local|<npm spec>] [--python]
-// Baseline: an npm release with its whole dependency tree as of its publish date.
+// Baseline: an npm release with its whole dependency tree as of its release (release() in packages.mjs).
 // Candidate: @qvac/sdk and @qvac/inference packed from this checkout into <dir>/tgz on every run.
 // --python also installs tetherto-qvac-sdk into <arm>/venv: the same version from PyPI, or built from this checkout.
 import {
