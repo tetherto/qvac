@@ -14,7 +14,7 @@ Release Date: 2026-12-21
 - Keep past reasoning in history for models that use it. (see PR [#6279](https://github.com/tetherto/qvac/pull/6279))
 - Run the SDK tools as qvac sdk <command> from @qvac/cli. (see PR [#6319](https://github.com/tetherto/qvac/pull/6319)) - See [API changes](./api.md)
 - Decode WebM, MP4, Opus and other recordings in the SDK. (see PR [#6325](https://github.com/tetherto/qvac/pull/6325))
-- Package @qvac/inference beside other Bare workers and fail on conflicting native files. (see PR [#6326](https://github.com/tetherto/qvac/pull/6326))
+- Package @qvac/inference beside other Bare workers and fail on conflicting native files. (see PR [#6326](https://github.com/tetherto/qvac/pull/6326)) - See [API changes](./api.md)
 - Download gated Hugging Face files with a token set at runtime. (see PR [#6329](https://github.com/tetherto/qvac/pull/6329)) - See [API changes](./api.md)
 - Run MolmoAct2 and MolmoAct2-Think through qvac serve. (see PR [#6361](https://github.com/tetherto/qvac/pull/6361)) - See [API changes](./api.md)
 

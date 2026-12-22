@@ -9,7 +9,7 @@ Release Date: 2026-12-21
 
 ## 🐞 Fixes
 
-- A `serveBinPath` naming the `qvac` bin runs `@qvac/sdk-tools`. (see PR [#6394](https://github.com/tetherto/qvac/pull/6394))
+- A `serveBinPath` naming the `qvac` bin runs `@qvac/sdk-tools`. (see PR [#6394](https://github.com/tetherto/qvac/pull/6394)) - See [breaking changes](./breaking.md)
 
 ## 📦 Models
 

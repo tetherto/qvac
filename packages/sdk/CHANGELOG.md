@@ -63,7 +63,27 @@ A fresh download that fails the check is discarded. A file already in the cache 
 | `@qvac/turbovec-ggml`       | `^0.12.0` | `^0.14.0` |
 | `@qvac/vla-ggml`            | `^0.42.0` | `^0.45.0` |
 
-`@qvac/llm-llamacpp` is pinned to exactly `0.82.0`.
+`@qvac/llm-llamacpp` is pinned to exactly `0.82.0`. Mobile apps move the fabric platform packages with the addons.
+
+**Before:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.38.0",
+  "@qvac/fabric-ios": "0.38.0",
+  "@qvac/turbovec-ggml": "^0.12.0"
+}
+```
+
+**After:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.40.0",
+  "@qvac/fabric-ios": "0.40.0",
+  "@qvac/turbovec-ggml": "^0.14.0"
+}
+```
 
 ### Installing on Node.js needs 22.21 or 24.9 and later
 

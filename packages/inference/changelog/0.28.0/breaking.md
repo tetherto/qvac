@@ -90,12 +90,14 @@ import {
 
 PRs: [#6333](https://github.com/tetherto/qvac/pull/6333), [#6415](https://github.com/tetherto/qvac/pull/6415)
 
-RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must run 0.17.x to serve this client.
+RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must run 0.17.x to serve this client. Mobile apps move `@qvac/fabric-android-arm64` and `@qvac/fabric-ios` with the addons.
 
 **BEFORE:**
 
 ```json
 {
+  "@qvac/fabric-android-arm64": "0.38.0",
+  "@qvac/fabric-ios": "0.38.0",
   "@qvac/turbovec-ggml": "^0.12.0",
   "@qvac/ggml-rpc-server": "^0.15.0"
 }
@@ -105,6 +107,8 @@ RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must r
 
 ```json
 {
+  "@qvac/fabric-android-arm64": "0.40.0",
+  "@qvac/fabric-ios": "0.40.0",
   "@qvac/turbovec-ggml": "^0.14.0",
   "@qvac/ggml-rpc-server": "^0.17.0"
 }
