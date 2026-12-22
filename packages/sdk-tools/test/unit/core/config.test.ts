@@ -374,27 +374,61 @@ describe('parseServeConfig nested companions', () => {
     assert.equal(cfg.models.get('eager')!.preload, true)
   })
 
-  it('carries a per-alias modelFitPolicy on both entry shapes', () => {
+  it('carries a per-alias modelFit on both entry shapes', () => {
     const cfg = parseServeConfig(
       {
         serve: {
           models: {
-            constant: { model: 'WHISPER_EN_TINY_Q8_0', modelFitPolicy: 'refuse' },
-            explicit: { src: 'placeholder', type: 'sdcpp-video', modelFitPolicy: 'off' },
+            constant: {
+              model: 'WHISPER_EN_TINY_Q8_0',
+              modelFit: { policy: 'refuse', reserveBytes: 2048 }
+            },
+            explicit: { src: 'placeholder', type: 'sdcpp-video', modelFit: { policy: 'off' } },
             unset: { model: 'WHISPER_EN_TINY_Q8_0' }
           }
         }
       },
       {}
     )
-    assert.equal(cfg.models.get('constant')!.modelFitPolicy, 'refuse')
-    assert.equal(cfg.models.get('explicit')!.modelFitPolicy, 'off')
-    assert.equal('modelFitPolicy' in cfg.models.get('unset')!, false)
+    assert.deepEqual(cfg.models.get('constant')!.modelFit, { policy: 'refuse', reserveBytes: 2048 })
+    assert.deepEqual(cfg.models.get('explicit')!.modelFit, { policy: 'off' })
+    assert.equal('modelFit' in cfg.models.get('unset')!, false)
   })
 
-  it('rejects a modelFitPolicy that is not one of the policies', () => {
+  it('rejects a modelFit value the SDK does not take, naming the key', () => {
     assert.throws(
-      () => resolveModelConstant('a', { model: 'WHISPER_EN_TINY_Q8_0', modelFitPolicy: 'warn' }),
+      () =>
+        resolveModelConstant('a', { model: 'WHISPER_EN_TINY_Q8_0', modelFit: { policy: 'warn' } }),
+      /serve\.models\.a\.modelFit\.policy: /
+    )
+    assert.throws(
+      () =>
+        resolveModelConstant('a', { model: 'WHISPER_EN_TINY_Q8_0', modelFit: { stubBudgetMs: 1 } }),
+      /serve\.models\.a\.modelFit: /
+    )
+  })
+
+  it('reads the deprecated modelFitPolicy as modelFit.policy, with a warning', (t) => {
+    const warn = t.mock.method(console, 'warn', () => {})
+    const model = 'WHISPER_EN_TINY_Q8_0'
+
+    assert.deepEqual(resolveModelConstant('a', { model, modelFitPolicy: 'refuse' }).modelFit, {
+      policy: 'refuse'
+    })
+    assert.match(
+      String(warn.mock.calls[0]?.arguments[0]),
+      /serve\.models\.a\.modelFitPolicy is deprecated\. Use serve\.models\.a\.modelFit\.policy\./
+    )
+    assert.deepEqual(
+      resolveModelConstant('a', {
+        model,
+        modelFitPolicy: 'refuse',
+        modelFit: { policy: 'off', reserveBytes: 2048 }
+      }).modelFit,
+      { policy: 'off', reserveBytes: 2048 }
+    )
+    assert.throws(
+      () => resolveModelConstant('a', { model, modelFitPolicy: 'warn' }),
       /serve\.models\.a\.modelFitPolicy: expected one of "log", "refuse", "off", got "warn"/
     )
   })

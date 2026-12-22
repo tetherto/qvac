@@ -1,6 +1,11 @@
 import { parseServeConfig } from '@/serve/core/config'
 import { loadModelConstants } from '@/serve/core/config/constants'
-import { assessNamedModels, fitModelType, type ModelFitResponse } from '@/serve/core/fit'
+import {
+  assessNamedModels,
+  fitModelType,
+  type FitCheck,
+  type ModelFitResponse
+} from '@/serve/core/fit'
 import { settingsFor, type FitSettings } from '@/fit/settings'
 
 type Model = ModelFitResponse['models'][number]
@@ -24,6 +29,8 @@ export interface CatalogMiss {
 
 export interface CatalogReport {
   object: 'model_fit_catalog'
+  /** The settings every answer was judged with. Absent when no model was assessed. */
+  settings?: ModelFitResponse['settings']
   withVerdict: CatalogVerdict[]
   withoutVerdict: CatalogMiss[]
 }
@@ -35,14 +42,16 @@ export function catalogModels(): string[] {
 
 /**
  * Judges every SDK model constant on its own, one at a time, with its engine
- * defaults and the settings that apply to it or its model type. A model the SDK refuses is listed
- * without a verdict, with the SDK's error. `serve.models` aliases take no part,
- * so an alias named like a constant never stands in for it.
+ * defaults, the config that applies to it or its model type, and the fit
+ * settings in `check`. A model the SDK refuses is listed without a verdict,
+ * with the SDK's error. `serve.models` aliases take no part, so an alias named
+ * like a constant never stands in for it.
  */
 export async function assessCatalog(
   settings: FitSettings,
   onProgress: (done: number, total: number, model: string) => void = () => {},
-  assess: typeof assessNamedModels = assessNamedModels
+  assess: typeof assessNamedModels = assessNamedModels,
+  check: FitCheck = {}
 ): Promise<CatalogReport> {
   const serveConfig = parseServeConfig({}, {})
   const models = catalogModels()
@@ -52,7 +61,8 @@ export async function assessCatalog(
     onProgress(index, models.length, model)
     try {
       const modelConfig = settingsFor(settings, model, fitModelType(serveConfig, model))
-      const result = await assess(serveConfig, [{ model, modelConfig }])
+      const result = await assess(serveConfig, [{ model, modelConfig }], check)
+      report.settings ??= result.settings
       const [entry] = result.models
       if (result.verdict === 'unknown' || entry === undefined) {
         report.withoutVerdict.push({ model, reason: entry?.reason ?? 'no reason given' })

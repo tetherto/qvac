@@ -15,6 +15,7 @@ export interface FitCandidate {
 export type FitRequest = Parameters<typeof assessModelFit>[0]['models'][number]
 type ModelType = FitRequest['modelType']
 type AssessResult = Awaited<ReturnType<typeof assessModelFit>>
+export type FitCheck = Omit<Parameters<typeof assessModelFit>[0], 'models'>
 
 export type ModelFitResponse = Omit<AssessResult, 'models'> & {
   object: 'model_fit'
@@ -35,8 +36,9 @@ export class FitInputError extends Error {
 }
 
 /**
- * Assesses named models as if loaded together. Each name resolves as a
- * `serve.models` alias first, then as an SDK model constant.
+ * Assesses named models as if loaded together, with the settings in `check`.
+ * Each name resolves as a `serve.models` alias first, then as an SDK model
+ * constant.
  *
  * @throws {FitInputError} When a candidate names no model, or a companion
  *   source in its config is not an SDK model constant.
@@ -44,10 +46,11 @@ export class FitInputError extends Error {
  */
 export async function assessNamedModels(
   serveConfig: ServeConfig,
-  candidates: readonly FitCandidate[]
+  candidates: readonly FitCandidate[],
+  check: FitCheck = {}
 ): Promise<ModelFitResponse> {
   const requests = candidates.map((candidate) => resolveFitCandidate(serveConfig, candidate))
-  const result = await assessModelFit({ models: requests })
+  const result = await assessModelFit({ models: requests, ...check })
   return {
     object: 'model_fit',
     ...result,
