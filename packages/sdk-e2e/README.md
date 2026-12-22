@@ -259,6 +259,20 @@ Each platform bundles the worker with the plugin included through its normal bui
   before `expo prebuild`, so the SDK's `withMobileBundle` Expo plugin discovers it and bundles the same plugin
   set as desktop, minus the rag plugin.
 
+**A second worker.** [`runners/js/shared/second-worker/worker.js`](./runners/js/shared/second-worker/worker.js)
+is a Bare worker of the test app that loads `@qvac/fabric`, the runtime the SDK's addons load too. The desktop
+consumer stows it beside the SDK worker for the `native-packaging-*` tests. A mobile app built with
+`QVAC_E2E_EXPO_BARE_KIT=1` lists it with expo-bare-kit, through
+[`runners/js/mobile/expo/with-second-worker.cjs`](./runners/js/mobile/expo/with-second-worker.cjs), so
+expo-bare-kit links its addons in the module that holds the SDK worker's; the SDK's own linker takes one worker.
+
+**Checking the built mobile app.** After `qvac-test build:consumer:android` or `build:consumer:ios`,
+`node scripts/check-mobile-artifact.mjs <android|ios>` reads `consumer.apk` or `consumer.ipa` with
+`checkNativeArtifact` and fails when a native addon a worker links, or a library such an addon ships beside it, has
+no file in the app. With `QVAC_E2E_EXPO_BARE_KIT=1` it also fails when the second worker shares no addon package
+with the SDK worker or the two ship one library with different contents. The `test:mobile` build phase runs it
+before the app goes to a device.
+
 **Local sequencing:** desktop and Electron share `qvac/` (the worker entry and bundle) and `qvac.config.json` at
 the project root. `forge.config.cjs` snapshots whatever's there before Electron overwrites it and restores it in
 `postPackage`, so `run:local:desktop` and `run:local:electron` can run in any order without clobbering each
