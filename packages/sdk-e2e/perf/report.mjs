@@ -2,9 +2,11 @@
 // worse), its 95% CI, a state and the layer it points at.
 // Exits 1 when a process failed or on a regression that turns the run red, which needs the metric's floor in --floors.
 // Usage: node perf/report.mjs [--dir perf-out] [--floors floors.json] [--accepted accepted.json] [--all]
+//   [--confirm confirm.ndjson]
 // --floors maps "<runtime> <metric>" to its floor; --accepted maps a baseline version to accepted ratios by
 // "<runtime> <metric>", measured from instead of 1 until that baseline is replaced; --all also uses rounds flagged
-// noisy (for a busy workstation).
+// noisy (for a busy workstation); --confirm names the records of a second A/B in <dir>, and a regression then turns the
+// run red only if that A/B finds it too.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -15,7 +17,8 @@ const { values: args } = parseArgs({
     dir: { type: 'string', default: 'perf-out' },
     floors: { type: 'string' },
     accepted: { type: 'string' },
-    all: { type: 'boolean', default: false }
+    all: { type: 'boolean', default: false },
+    confirm: { type: 'string' }
   }
 })
 const dir = resolve(args.dir)
@@ -61,79 +64,105 @@ const metrics = [
   { name: 'peak RSS MB', get: (r, rec) => rec.peakRssMb }
 ]
 
-const records = readFileSync(join(dir, 'records.ndjson'), 'utf8')
-  .trim()
-  .split('\n')
-  .map((l) => JSON.parse(l))
-const runtimes = {}
-for (const runtime of [...new Set(records.map((r) => r.runtime))]) {
-  const rounds = records.filter(
-    (r) => r.runtime === runtime && r.round > 0 && (r.clean || args.all)
-  )
-  const pairs = [...new Set(rounds.map((r) => r.round))]
-    .map((round) =>
-      ['baseline', 'candidate'].map((arm) => rounds.find((r) => r.round === round && r.arm === arm))
+const readRecords = (file) =>
+  readFileSync(join(dir, file), 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+function measure(records) {
+  const runtimes = {}
+  for (const runtime of [...new Set(records.map((r) => r.runtime))]) {
+    const rounds = records.filter(
+      (r) => r.runtime === runtime && r.round > 0 && (r.clean || args.all)
     )
-    .filter(([a, b]) => a?.result && b?.result)
-  if (pairs.length < MIN_PAIRS) {
-    runtimes[runtime] = {
-      pairs: pairs.length,
-      inconclusive: `only ${pairs.length} ${used}, need ${MIN_PAIRS}`
-    }
-    continue
-  }
-  // Different token counts make a completion different work: its tokens/s is skipped, and the per-token metrics still
-  // compare.
-  const workChanged = ['llama', 'qwen'].filter((m) =>
-    pairs.some(([a, b]) => a.result[m] && b.result[m] && a.result[m].tokens !== b.result[m].tokens)
-  )
-  const rows = []
-  for (const m of metrics) {
-    const values = pairs.map(([a, b]) => [m.get(a.result, a), m.get(b.result, b)])
-    // A workload only one version runs is skipped; one neither runs (cold start in Bare) is left out.
-    if (values.some(([a, b]) => absent(a) !== absent(b)))
-      rows.push({ name: m.name, state: 'skipped' })
-    if (values.some(([a, b]) => absent(a) || absent(b))) continue
-    if (m.name.endsWith(' tokens/s') && !m.addon && workChanged.includes(m.name.split(' ')[0])) {
-      rows.push({ name: m.name, state: 'skipped' })
+    const pairs = [...new Set(rounds.map((r) => r.round))]
+      .map((round) =>
+        ['baseline', 'candidate'].map((arm) =>
+          rounds.find((r) => r.round === round && r.arm === arm)
+        )
+      )
+      .filter(([a, b]) => a?.result && b?.result)
+    if (pairs.length < MIN_PAIRS) {
+      runtimes[runtime] = {
+        pairs: pairs.length,
+        inconclusive: `only ${pairs.length} ${used}, need ${MIN_PAIRS}`
+      }
       continue
     }
-    const key = `${runtime} ${m.name}`
-    const floor = floors[key] ?? FLOOR
-    const ci = compare(values, m.higherIsBetter)
-    // A zero baseline gives no finite ratio.
-    if (![ci.lo, ci.hi].every(Number.isFinite)) {
-      rows.push({ name: m.name, state: 'skipped' })
-      continue
+    // Different token counts make a completion different work: its tokens/s is skipped, and the per-token metrics still
+    // compare.
+    const workChanged = ['llama', 'qwen'].filter((m) =>
+      pairs.some(
+        ([a, b]) => a.result[m] && b.result[m] && a.result[m].tokens !== b.result[m].tokens
+      )
+    )
+    const rows = []
+    for (const m of metrics) {
+      const values = pairs.map(([a, b]) => [m.get(a.result, a), m.get(b.result, b)])
+      // A workload only one version runs is skipped; one neither runs (cold start in Bare) is left out.
+      if (values.some(([a, b]) => absent(a) !== absent(b)))
+        rows.push({ name: m.name, state: 'skipped' })
+      if (values.some(([a, b]) => absent(a) || absent(b))) continue
+      if (m.name.endsWith(' tokens/s') && !m.addon && workChanged.includes(m.name.split(' ')[0])) {
+        rows.push({ name: m.name, state: 'skipped' })
+        continue
+      }
+      const key = `${runtime} ${m.name}`
+      const floor = floors[key] ?? FLOOR
+      const ci = compare(values, m.higherIsBetter)
+      // A zero baseline gives no finite ratio.
+      if (![ci.lo, ci.hi].every(Number.isFinite)) {
+        rows.push({ name: m.name, state: 'skipped' })
+        continue
+      }
+      const from = accepted[key] ?? 1
+      const s = state({ lo: ci.lo / from, hi: ci.hi / from }, floor)
+      rows.push({
+        name: m.name,
+        addon: m.addon,
+        ...ci,
+        floor,
+        ...(from !== 1 && { accepted: from }),
+        state: s,
+        red: s === 'regression' && key in floors && floor <= REPORT_ONLY_FLOOR
+      })
     }
-    const from = accepted[key] ?? 1
-    const s = state({ lo: ci.lo / from, hi: ci.hi / from }, floor)
-    rows.push({
-      name: m.name,
-      addon: m.addon,
-      ...ci,
-      floor,
-      ...(from !== 1 && { accepted: from }),
-      state: s,
-      red: s === 'regression' && key in floors && floor <= REPORT_ONLY_FLOOR
-    })
+    // A mark the sampler missed is null; a slope needs the first and the last.
+    const slope = (rec) =>
+      rec.marksMb.length > 1 && rec.marksMb[0] != null && rec.marksMb.at(-1) != null
+        ? (rec.marksMb.at(-1) - rec.marksMb[0]) / (rec.marksMb.length - 1)
+        : null
+    const slopes = (arm) => pairs.map((pair) => slope(pair[arm])).filter((x) => x != null)
+    const memorySlopeMbPerCycle = {
+      baseline: slopes(0).length ? median(slopes(0)) : null,
+      candidate: slopes(1).length ? median(slopes(1)) : null
+    }
+    runtimes[runtime] = { pairs: pairs.length, metrics: rows, workChanged, memorySlopeMbPerCycle }
   }
-  // A mark the sampler missed is null; a slope needs the first and the last.
-  const slope = (rec) =>
-    rec.marksMb.length > 1 && rec.marksMb[0] != null && rec.marksMb.at(-1) != null
-      ? (rec.marksMb.at(-1) - rec.marksMb[0]) / (rec.marksMb.length - 1)
-      : null
-  const slopes = (arm) => pairs.map((pair) => slope(pair[arm])).filter((x) => x != null)
-  const memorySlopeMbPerCycle = {
-    baseline: slopes(0).length ? median(slopes(0)) : null,
-    candidate: slopes(1).length ? median(slopes(1)) : null
-  }
-  runtimes[runtime] = { pairs: pairs.length, metrics: rows, workChanged, memorySlopeMbPerCycle }
+  return runtimes
+}
+const records = readRecords('records.ndjson')
+const runtimes = measure(records)
+// A regression stays red only when the second A/B, in fresh processes, finds it again.
+const confirm = args.confirm ? readRecords(args.confirm) : null
+if (confirm) {
+  const again = measure(confirm)
+  for (const [runtime, r] of Object.entries(runtimes))
+    for (const row of r.metrics ?? [])
+      if (row.red) {
+        row.confirmed =
+          again[runtime]?.metrics?.find((x) => x.name === row.name)?.state === 'regression'
+        row.red = row.confirmed
+        // Too few clean pairs the second time is not the same as measuring the metric and not finding it again.
+        if (again[runtime]?.inconclusive) r.confirmInconclusive = again[runtime].inconclusive
+      }
 }
 
-// Layers, named only from states that settle them: Node regressing where Bare holds (no change or improvement) is
-// the SDK's own cost; Bare regressing where the addon's own stats hold is the inference engine; addon stats regressing
-// is the addon. An inconclusive comparison leaves the layer unclear.
+// Layers, named only from states that settle them: Python regressing where Node holds (no change or
+// improvement) is the Python client; Node regressing where Bare holds is the SDK's own cost; Bare regressing where
+// the addon's own stats hold is the inference engine; addon stats regressing is the addon. An inconclusive comparison
+// leaves the layer unclear.
 const stateOf = (runtime, name) => runtimes[runtime]?.metrics?.find((x) => x.name === name)?.state
 const holds = (s) => s === 'no change' || s === 'improvement'
 const layer = (s, cause, shared, other) =>
@@ -152,6 +181,8 @@ for (const [runtime, r] of Object.entries(runtimes)) {
       stateOf(runtime, `${model} ${name}`)
     )
     if (row.addon) row.layer = 'addon'
+    else if (runtime === 'python')
+      row.layer = layer(stateOf('node', row.name), 'Python client', 'shared with Node', 'Node')
     else if (runtime === 'node')
       row.layer = layer(stateOf('bare', row.name), 'SDK overhead', 'shared with Bare', 'Bare')
     // Only the LLMs have addon stats; heartbeat, embeddings and the null engine end in the engine.
@@ -181,22 +212,42 @@ const changedDefaults = ['llama', 'qwen'].filter(
     JSON.stringify(configs('baseline')[m].config) !== JSON.stringify(configs('candidate')[m].config)
 )
 const size = Object.fromEntries(
-  Object.keys(setup.baseline.size).map((k) => [
-    k,
-    {
-      baseline: setup.baseline.size[k],
-      candidate: setup.candidate.size[k],
-      delta: setup.candidate.size[k] - setup.baseline.size[k]
-    }
-  ])
+  Object.keys(setup.baseline.size)
+    .filter((k) => k in setup.candidate.size)
+    .map((k) => [
+      k,
+      {
+        baseline: setup.baseline.size[k],
+        candidate: setup.candidate.size[k],
+        delta: setup.candidate.size[k] - setup.baseline.size[k]
+      }
+    ])
+)
+// A failed process leaves its round unmeasured, so the run cannot claim no regression.
+const failed = [...records, ...(confirm ?? [])].filter((r) => r.code !== 0).length
+const failedIn = [
+  ...(records.some((r) => r.code !== 0) ? ['records.ndjson'] : []),
+  ...(confirm?.some((r) => r.code !== 0) ? [args.confirm] : [])
+]
+const red = Object.keys(runtimes).filter((k) => runtimes[k].metrics?.some((x) => x.red))
+const unconfirmed = Object.values(runtimes).some((r) =>
+  r.metrics?.some((x) => x.confirmed === false)
 )
 const verdict = {
   baseline: setup.baseline.version,
   candidate: setup.candidate.version,
-  regression: Object.values(runtimes).some((r) => r.metrics?.some((x) => x.red)),
-  // A failed process leaves its round unmeasured, so the run cannot claim no regression.
-  failed: records.filter((r) => r.code !== 0).length,
-  inconclusive: Object.keys(runtimes).filter((k) => runtimes[k].inconclusive),
+  regression: red.length > 0,
+  failed,
+  inconclusive: Object.keys(runtimes)
+    .filter((k) => runtimes[k].inconclusive)
+    .concat(
+      Object.keys(runtimes)
+        .filter((k) => runtimes[k].confirmInconclusive)
+        .map((k) => `${k} (second A/B)`)
+    ),
+  // The runtimes a second A/B measures again (--confirm) before a regression turns the run red; none once a process
+  // failed, since that alone fails the run.
+  flagged: confirm || failed ? [] : red,
   runtimes,
   changedDefaults,
   changedPackages,
@@ -211,15 +262,31 @@ const reportOnly = Object.values(runtimes).some((r) =>
 const outcome = verdict.regression
   ? 'regression'
   : verdict.failed
-    ? `${verdict.failed} failed processes (stderr in records.ndjson)`
-    : reportOnly
-      ? 'regression (report only)'
-      : verdict.inconclusive.length
-        ? `inconclusive for ${verdict.inconclusive.join(', ')}`
-        : 'no regression'
+    ? `${verdict.failed} failed processes (stderr in ${failedIn.join(' and ')})`
+    : unconfirmed
+      ? verdict.inconclusive.some((k) => k.endsWith('(second A/B)'))
+        ? `regression not confirmed: the second A/B was inconclusive for ${Object.keys(runtimes)
+            .filter((k) => runtimes[k].confirmInconclusive)
+            .join(', ')}`
+        : 'regression not confirmed by a second A/B'
+      : reportOnly
+        ? 'regression (report only)'
+        : verdict.inconclusive.length
+          ? `inconclusive for ${verdict.inconclusive.join(', ')}`
+          : 'no regression'
 const lines = [`## SDK perf: ${verdict.candidate} vs ${verdict.baseline}: ${outcome}`, '']
+const note = (x) =>
+  x.confirmed === false
+    ? ' (not confirmed)'
+    : x.confirmed
+      ? ' (confirmed)'
+      : x.state === 'regression' && !x.red
+        ? ' (report only)'
+        : ''
 for (const [runtime, r] of Object.entries(runtimes)) {
   lines.push(`### ${runtime} (${r.pairs} ${used})`, '')
+  if (r.confirmInconclusive)
+    lines.push(`The second A/B was inconclusive: ${r.confirmInconclusive}.`, '')
   if (r.inconclusive) {
     lines.push(`Inconclusive: ${r.inconclusive}.`, '')
     continue
@@ -234,7 +301,7 @@ for (const [runtime, r] of Object.entries(runtimes)) {
       continue
     }
     lines.push(
-      `| ${x.name} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} | ${(x.floor * 100).toFixed(0)}% | ${x.state}${x.state === 'regression' && !x.red ? ' (report only)' : ''}${x.accepted ? ` (from accepted ${pct(x.accepted)})` : ''} | ${x.layer ?? ''} |`
+      `| ${x.name} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} | ${(x.floor * 100).toFixed(0)}% | ${x.state}${note(x)}${x.accepted ? ` (from accepted ${pct(x.accepted)})` : ''} | ${x.layer ?? ''} |`
     )
   }
   const s = r.memorySlopeMbPerCycle
@@ -246,6 +313,11 @@ for (const [runtime, r] of Object.entries(runtimes)) {
     lines.push(`Work changed (token counts differ): ${r.workChanged.join(', ')}.`)
   lines.push('')
 }
+const pythonSkipped = ['baseline', 'candidate']
+  .map((arm) => setup[arm].pythonSkipped)
+  .filter(Boolean)
+if (pythonSkipped.length)
+  lines.push(`Python skipped: ${[...new Set(pythonSkipped)].join('; ')}.`, '')
 lines.push(
   '### Size (bytes)',
   '',
