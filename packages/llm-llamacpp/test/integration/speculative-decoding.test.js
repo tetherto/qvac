@@ -24,9 +24,10 @@
 // QVAC_SPECULATIVE_TOLERATE_DIVERGENCE=1 lets greedy output differ from plain
 // decoding and between runs, for GPU backends (e.g. RADV Vulkan) whose batched
 // verification flips near-ties. Off by default: CI requires identical output.
-// CI's Vulkan leg sets it: with the deferred gated delta net commit, a cache
-// checkpoint's recurrent state is saved through a CPU replay, so a run that
-// restores one can flip a near-tie.
+// QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT=1 lets only a second greedy run on
+// the same model differ. CI's Vulkan leg sets it: that run restores the history
+// checkpoint, whose recurrent state the deferred gated delta net commit saves
+// through a CPU replay, so it can flip a near-tie.
 // Always on for Android: with quantized weights, a single token decodes through
 // the GPU's integer-dot matrix-vector path and a verify batch through the
 // matrix-matrix path, and their logits differ by more than a near-tie's margin.
@@ -85,6 +86,8 @@ const skipDspark = isMobile ? false : optIn('QVAC_RUN_SPECULATIVE_DSPARK', 'DSpa
 const DSPARK_DRAFT = 'LFM2.5-1.2B-Instruct-DSpark-Q8_0.gguf'
 const tolerateDivergence =
   platform === 'android' || readEnv('QVAC_SPECULATIVE_TOLERATE_DIVERGENCE') === '1'
+const tolerateRestoreDrift =
+  tolerateDivergence || readEnv('QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT') === '1'
 
 // `draft` is the `spec-draft-model`. The 27B variants download their models
 // on first use, so their tests get room for that.
@@ -249,7 +252,7 @@ for (const variant of VARIANTS) {
 
         // Greedy speculative decoding is deterministic run to run.
         const second = await runOnce(model, PROMPT)
-        if (tolerateDivergence) {
+        if (tolerateRestoreDrift) {
           t.is(second.stats.generatedTokens, 96, 'second greedy run keeps the token budget')
           if (second.output !== first.output) {
             const at = commonPrefixLength(second.output, first.output)

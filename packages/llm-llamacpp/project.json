@@ -337,7 +337,7 @@
           ]
         },
         "linux-x64-vulkan": {
-          "args": "--set CUDA_VISIBLE_DEVICES=-1 --set QVAC_RUN_SPECULATIVE_DSPARK=1 --set QVAC_SPECULATIVE_TOLERATE_DIVERGENCE=1",
+          "args": "--set CUDA_VISIBLE_DEVICES=-1 --set QVAC_RUN_SPECULATIVE_DSPARK=1 --set QVAC_SPECULATIVE_TOLERATE_RESTORE_DRIFT=1",
           "ci": {
             "runner": "linux_ubuntu2404_x64_gpu"
           }
