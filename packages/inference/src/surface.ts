@@ -78,6 +78,8 @@ export {
   type SystemResourceSample,
   type SystemResources,
   CAPABILITY_CONTRACTS,
+  BUILTIN_PLUGIN_PACKAGING,
+  type BuiltinPluginPackaging,
   type CapabilityContract,
   type CapabilityDeclaration,
   type RuntimeCapability,

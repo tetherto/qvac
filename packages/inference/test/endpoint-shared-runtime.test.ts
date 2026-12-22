@@ -463,6 +463,47 @@ test('an owner that closes its runtime ends the connections and removes the sock
   })
 })
 
+test('a caller reaches the runtime that replaced a killed one only with a descriptor the new owner minted', async (t) => {
+  t.timeout(60_000)
+
+  await withProcesses(t, async ({ work, startOwner, startCaller }) => {
+    const first = await startOwner()
+    const watcherProcess = startCaller('watcher', first.access['watcher']!)
+    await resultOf(`${watcherProcess.resultFile}.ready`, 'the watcher to connect')
+
+    forceKill(first.owner)
+    await first.owner.exited
+    const lost = await resultOf(watcherProcess.resultFile, 'the watcher to report the lost runtime')
+    t.is(errorOf(lost['later'])['class'], 'EndpointConnectionLostError')
+    t.is(errorOf(lost['later'])['recoverable'], false, 'the caller needs a new descriptor')
+
+    fs.rmSync(path.join(work, 'owner.json'))
+    const second = await startOwner()
+    t.not(
+      second.access['unused']!['runtimeId'],
+      first.access['unused']!['runtimeId'],
+      'the replacement is a new start of the runtime'
+    )
+
+    t.comment('a descriptor of the killed runtime opens no session on its replacement')
+    const stale = await resultOf(
+      startCaller('connect', first.access['unused']!).resultFile,
+      'the caller with the old descriptor to fail'
+    )
+    t.is(stale['connected'], false)
+    t.is(errorOf(stale)['class'], 'EndpointConnectFailedError')
+
+    t.comment('a descriptor the new owner minted does')
+    const fresh = await resultOf(
+      startCaller('connect', second.access['unused']!).resultFile,
+      'the caller with the new descriptor to connect'
+    )
+    t.is(fresh['connected'], true)
+    t.is(fresh['sessionId'], second.access['unused']!['sessionId'])
+    t.is(fresh['runtimeId'], second.access['unused']!['runtimeId'], 'on the replacement runtime')
+  })
+})
+
 test('a runtime closed while its first mint is in progress leaves nothing listening', async (t) => {
   t.timeout(60_000)
 

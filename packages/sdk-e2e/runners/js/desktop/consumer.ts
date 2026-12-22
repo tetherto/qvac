@@ -8,8 +8,10 @@ import { createExecutor, type TestDefinition } from '@qvac/test-suite'
 import { createScratchDirectory, createStepBindings } from '../shared/step-bindings.js'
 import { profiler } from '@qvac/sdk'
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { ResourceManager } from '../shared/resource-manager.js'
+import { macosMajorFromDarwinRelease } from '../shared/utils/host-os-major.js'
 import { resolveBootstrapDeps, resolveBootstrapModels } from '../shared/bootstrap-deps.js'
 import { BatchCompletionExecutor } from '../shared/executors/batch-completion-executor.js'
 import { ModelLoadingExecutor } from '../shared/executors/model-loading-executor.js'
@@ -52,10 +54,12 @@ import { LifecycleExecutor } from '../shared/executors/lifecycle-executor.js'
 import { SystemResourcesExecutor } from '../shared/executors/system-resources-executor.js'
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { NoLingeringBareExecutor } from '../shared/executors/node/no-lingering-bare-executor.js'
+import { WorkerCrashExecutor } from '../shared/executors/node/worker-crash-executor.js'
 import { KvCacheRestartExecutor } from '../shared/executors/node/kv-cache-restart-executor.js'
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
 import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
+import { NativePackagingExecutor } from '../shared/executors/node/native-packaging-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -160,7 +164,12 @@ export const executor = createExecutor({
     new EmbeddingExecutor(resources),
     new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, false, process.platform),
+    new ModelFitExecutor(
+      resources,
+      false,
+      process.platform,
+      process.platform === 'darwin' ? macosMajorFromDarwinRelease(os.release()) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),
@@ -200,10 +209,12 @@ export const executor = createExecutor({
     new SystemResourcesExecutor(),
     new ConfigExecutor(),
     new NoLingeringBareExecutor(),
+    new WorkerCrashExecutor(resources),
     new KvCacheRestartExecutor(resources),
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
     new NodeSharedRuntimeExecutor(resources),
+    new NativePackagingExecutor(),
     new PluginExecutor(resources)
   ],
   profiling: {
