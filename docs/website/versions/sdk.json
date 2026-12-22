@@ -21,6 +21,11 @@
   ],
   "lines": [
     {
+      "version": "v0.28",
+      "ref": "release-train-sdk-0.28.0",
+      "sha": "a9014ea4fc880096c079b969e2c9343aa12a35db"
+    },
+    {
       "version": "v0.27",
       "ref": "release-train-sdk-0.27.0",
       "sha": "f8dba2625983d9a1856f4bd3e62c25be5033b113"
