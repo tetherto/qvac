@@ -180,11 +180,11 @@
     "@qvac/fabric": "^0.41.0"
   },
   "optionalDependencies": {
-    "@qvac/diffusion-cpp-linux-x64": "0.40.0",
-    "@qvac/diffusion-cpp-linux-arm64": "0.40.0",
-    "@qvac/diffusion-cpp-darwin-arm64": "0.40.0",
-    "@qvac/diffusion-cpp-darwin-x64": "0.40.0",
-    "@qvac/diffusion-cpp-win32-x64": "0.40.0",
+    "@qvac/diffusion-cpp-linux-x64": "0.41.0",
+    "@qvac/diffusion-cpp-linux-arm64": "0.41.0",
+    "@qvac/diffusion-cpp-darwin-arm64": "0.41.0",
+    "@qvac/diffusion-cpp-darwin-x64": "0.41.0",
+    "@qvac/diffusion-cpp-win32-x64": "0.41.0",
     "@qvac/fabric-linux-x64": "^0.41.0",
     "@qvac/fabric-linux-arm64": "^0.41.0",
     "@qvac/fabric-darwin-arm64": "^0.41.0",
