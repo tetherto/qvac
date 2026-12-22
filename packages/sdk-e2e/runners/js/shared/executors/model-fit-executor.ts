@@ -1,10 +1,23 @@
-import { assessModelFit, getLoadedModelInfo, loggingStream, SDK_LOG_ID } from '@qvac/sdk'
+import {
+  assessModelFit,
+  getLoadedModelInfo,
+  loadModel,
+  loggingStream,
+  SDK_LOG_ID,
+  SDK_SERVER_ERROR_CODES,
+  type AssessModelFitResult,
+  type ModelFitCheckInput,
+  type ModelFitSettings
+} from '@qvac/sdk'
 import { ValidationHelpers, type TestResult, type Expectation } from '@qvac/test-suite'
 import { AbstractModelExecutor } from './abstract-model-executor.js'
 import type { ResourceManager } from '../resource-manager.js'
 import {
   modelFitAssessTests,
+  modelFitInvalidSettings,
+  modelFitLlamaGpuReserve,
   modelFitProbeTests,
+  modelFitRefuseLoad,
   modelFitTests,
   modelFitTogether
 } from '../../../../catalog/model-fit-tests.js'
@@ -20,6 +33,92 @@ interface FitParams {
 
 interface TogetherParams {
   deps: string[]
+  check?: ModelFitCheckInput
+}
+
+interface InvalidSettingsParams {
+  dep: string
+  invalid: Record<string, unknown>[]
+}
+
+interface RefuseLoadParams {
+  dep: string
+  check: ModelFitCheckInput
+}
+
+interface GpuReserveParams {
+  dep: string
+  leaveBytes: number
+}
+
+const GIB = 1024 ** 3
+
+const DEFAULT_SETTINGS: ModelFitSettings = { strategy: 'use-free-memory' }
+
+type Pool = AssessModelFitResult['pools'][number]
+
+/** What the assessment and the load-time check both report. */
+interface FitAnswer {
+  verdict: string
+  settings: ModelFitSettings
+  pools: Pool[]
+  models: { status: string; engineStatus: string; devices: { usedBytes: number }[] }[]
+}
+
+/**
+ * What a pool keeps free and what that leaves: free memory, or total memory
+ * under `use-total-memory` off iOS, minus `reserveBytes`, or with none set the
+ * smaller of 1 GiB and 10% of that figure.
+ */
+function expectedLimit(
+  pool: Pool,
+  settings: ModelFitSettings,
+  appLimited: boolean
+): { reserveBytes?: number; limitBytes?: number } {
+  const base =
+    appLimited || settings.strategy === 'use-free-memory' ? pool.freeBytes : pool.totalBytes
+  if (base === undefined) return {}
+  const reserveBytes = settings.reserveBytes ?? Math.min(GIB, Math.floor(base * 0.1))
+  return { reserveBytes, limitBytes: Math.max(0, base - reserveBytes) }
+}
+
+function isShort(pool: Pool): boolean {
+  return pool.limitBytes !== undefined && pool.usedBytes > pool.limitBytes
+}
+
+/**
+ * The verdict owed from the pools alone: does-not-fit when a pool needs more
+ * than is available, unknown when there are no rows, a model has none, or a
+ * pool has no figure, fits otherwise.
+ */
+function expectedVerdict(answer: FitAnswer): string {
+  const { pools, models } = answer
+  if (pools.some(isShort)) return 'does-not-fit'
+  const unmeasured =
+    pools.length === 0 ||
+    models.some((model) => model.status === 'unknown') ||
+    pools.some((pool) => pool.limitBytes === undefined)
+  return unmeasured ? 'unknown' : 'fits'
+}
+
+function sameSettings(actual: ModelFitSettings, expected: ModelFitSettings): boolean {
+  return actual.strategy === expected.strategy && actual.reserveBytes === expected.reserveBytes
+}
+
+/** The settings asked for reach the answer, set what each pool has available, and decide the verdict. */
+function judgedChecks(
+  answer: FitAnswer,
+  settings: ModelFitSettings,
+  appLimited: boolean
+): Record<string, boolean> {
+  return {
+    settingsReported: sameSettings(answer.settings, settings),
+    availableFollowsSettings: answer.pools.every((pool) => {
+      const expected = expectedLimit(pool, answer.settings, appLimited)
+      return pool.reserveBytes === expected.reserveBytes && pool.limitBytes === expected.limitBytes
+    }),
+    verdictFollowsPools: answer.verdict === expectedVerdict(answer)
+  }
 }
 
 const MEASURED_VERDICTS = ['fits', 'does-not-fit']
@@ -58,18 +157,13 @@ function verdictMatches(
   return MEASURED_VERDICTS.includes(verdict)
 }
 
-interface FitRows {
-  pools: { usedBytes: number }[]
-  models: { status: string; devices: { usedBytes: number }[] }[]
-}
-
-/** A model with a verdict reports the devices it uses; an unknown one reports none. */
-function rowsMatchStatus(model: FitRows['models'][number]): boolean {
-  return model.status === 'unknown' ? model.devices.length === 0 : model.devices.length > 0
+/** A model the engine measured reports the devices it uses; one it could not reports none. */
+function rowsMatchStatus(model: FitAnswer['models'][number]): boolean {
+  return model.engineStatus === 'unknown' ? model.devices.length === 0 : model.devices.length > 0
 }
 
 /** The pools hold every model's rows, no more and no less. */
-function poolsSumRows(result: FitRows): boolean {
+function poolsSumRows(result: FitAnswer): boolean {
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
   const pooled = sum(result.pools.map((pool) => pool.usedBytes))
   const rows = sum(result.models.flatMap((model) => model.devices.map((row) => row.usedBytes)))
@@ -184,8 +278,178 @@ export class ModelFitExecutor extends AbstractModelExecutor<typeof modelFitTests
   protected handlers = {
     ...Object.fromEntries(modelFitAssessTests.map((t) => [t.testId, this.assess.bind(this)])),
     [modelFitTogether.testId]: this.together.bind(this),
-    ...Object.fromEntries(modelFitProbeTests.map((t) => [t.testId, this.probe.bind(this)]))
+    ...Object.fromEntries(modelFitProbeTests.map((t) => [t.testId, this.probe.bind(this)])),
+    [modelFitInvalidSettings.testId]: this.invalidSettings.bind(this),
+    [modelFitRefuseLoad.testId]: this.refuseLoad.bind(this),
+    [modelFitLlamaGpuReserve.testId]: this.gpuReserve.bind(this)
   } as never
+
+  /** On iOS the memory available is always taken from what the app may still take. */
+  private get appLimited(): boolean {
+    return this.hostOs === 'ios'
+  }
+
+  /** Each out-of-range or unknown setting is refused, and the error names it. */
+  async invalidSettings(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as InvalidSettingsParams
+    const load = await this.resources.loadParams(p.dep)
+    const wrong: string[] = []
+
+    for (const check of p.invalid) {
+      const key = Object.keys(check)[0] ?? ''
+      try {
+        await assessModelFit({ models: [load], ...check } as never)
+        wrong.push(`${JSON.stringify(check)} was accepted`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (!message.includes(key)) wrong.push(`${JSON.stringify(check)} failed with: ${message}`)
+      }
+    }
+
+    if (wrong.length > 0) {
+      return { passed: false, output: `Invalid settings mishandled: ${wrong.join('; ')}` }
+    }
+    return ValidationHelpers.validate(
+      `dep=${p.dep}, refused ${p.invalid.length} invalid settings`,
+      expectation as Expectation
+    )
+  }
+
+  /**
+   * With a reserve larger than any memory the assessment does not fit, and a
+   * load under `refuse` with the same settings is stopped with
+   * `MODEL_FIT_REFUSED`, naming the memory that is short. A llama load on the
+   * CPU reports no rows, so it is `unknown` and nothing is refused.
+   */
+  async refuseLoad(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as RefuseLoadParams
+
+    try {
+      const load = await this.resources.loadParams(p.dep)
+      const result = await assessModelFit({ models: [load], ...p.check } as never)
+      const settings = { ...DEFAULT_SETTINGS, ...p.check }
+      const checks = judgedChecks(result, settings, this.appLimited)
+      const summary =
+        `dep=${p.dep}, verdict=${result.verdict}, pools=${JSON.stringify(result.pools)}, ` +
+        `checks=${JSON.stringify(checks)}`
+
+      if (!Object.values(checks).every(Boolean)) {
+        return { passed: false, output: `Assessment mismatch: ${summary}` }
+      }
+
+      if (pinnedToCpu(load, this.hostLlamaOnCpu)) {
+        if (result.verdict !== 'unknown') {
+          return { passed: false, output: `A CPU load answered ${result.verdict}, owed unknown` }
+        }
+        return ValidationHelpers.validate(`${summary}, cpu=true`, expectation as Expectation)
+      }
+
+      if (result.verdict !== 'does-not-fit') {
+        return { passed: false, output: `The assessment did not refuse: ${summary}` }
+      }
+
+      // A load of a resident model shares it without a fit check.
+      await this.resources.evict(p.dep)
+      try {
+        const modelId = await loadModel({
+          ...load,
+          modelFit: { policy: 'refuse', ...p.check }
+        } as never)
+        this.resources.adoptTestLoad(modelId)
+        return { passed: false, output: `The load under refuse was not stopped: ${summary}` }
+      } catch (error) {
+        const code = (error as { code?: unknown }).code
+        const message = error instanceof Error ? error.message : String(error)
+        if (code !== SDK_SERVER_ERROR_CODES.MODEL_FIT_REFUSED || !message.includes('available')) {
+          return { passed: false, output: `Unexpected load error: ${String(code)}: ${message}` }
+        }
+        return ValidationHelpers.validate(
+          `${summary}, refused: ${message}`,
+          expectation as Expectation
+        )
+      }
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      return { passed: false, output: `Refuse check failed for dep="${p.dep}": ${errorMsg}` }
+    }
+  }
+
+  /**
+   * Sets a reserve that leaves `leaveBytes` on the graphics card with its own
+   * memory, less than the load needs. llama.cpp keeps the same reserve free,
+   * so it puts part of the model on the card and the rest in main memory: the
+   * assessment fits, the card holds some of the model within its limit, and a
+   * load under `refuse` with the same reserve goes through.
+   */
+  async gpuReserve(params: unknown, expectation: unknown): Promise<TestResult> {
+    const p = params as GpuReserveParams
+
+    try {
+      const load = await this.resources.loadParams(p.dep)
+      const unreserved = await assessModelFit({ models: [load] } as never)
+      const card = unreserved.pools.find((pool) => !pool.unified)
+      if (card?.freeBytes === undefined) {
+        return {
+          passed: false,
+          output: `No graphics card with its own memory: ${JSON.stringify(unreserved.pools)}`
+        }
+      }
+      if (card.usedBytes <= p.leaveBytes) {
+        return {
+          passed: false,
+          output: `The load needs ${card.usedBytes} bytes on the card, not more than the ${p.leaveBytes} left`
+        }
+      }
+
+      const check = { reserveBytes: card.freeBytes - p.leaveBytes }
+      const result = await assessModelFit({ models: [load], ...check } as never)
+      const onCard = result.pools.find((pool) => pool.id === card.id)
+      const host = result.pools.find((pool) => pool.unified)
+      const summary =
+        `dep=${p.dep}, reserveBytes=${check.reserveBytes}, verdict=${result.verdict}, ` +
+        `pools=${JSON.stringify(result.pools)}`
+
+      if (host !== undefined && isShort(host)) {
+        return {
+          passed: false,
+          output: `Main memory cannot hold the reserve and the rest of the model: ${summary}`
+        }
+      }
+
+      const checks = {
+        ...judgedChecks(result, { ...DEFAULT_SETTINGS, ...check }, this.appLimited),
+        fits: result.verdict === 'fits',
+        cardHoldsPart: onCard !== undefined && onCard.usedBytes > 0,
+        cardWithinLimit: onCard !== undefined && !isShort(onCard)
+      }
+      if (!Object.values(checks).every(Boolean)) {
+        const fitLog = reportFitLog(await this.fitLog.collect())
+        return {
+          passed: false,
+          output: `Assessment mismatch: ${summary}, checks=${JSON.stringify(checks)}${fitLog}`
+        }
+      }
+
+      // A load of a resident model shares it without a fit check.
+      await this.resources.evict(p.dep)
+      const modelId = await loadModel({
+        ...load,
+        modelFit: { policy: 'refuse', ...check }
+      } as never)
+      this.resources.adoptTestLoad(modelId)
+      const probe = (await getLoadedModelInfo({ modelId })).fitProbe
+      if (probe?.verdict !== 'fits') {
+        return {
+          passed: false,
+          output: `The load's own check answered ${probe?.verdict}: ${JSON.stringify(probe?.pools)}`
+        }
+      }
+      return ValidationHelpers.validate(`${summary}, loaded`, expectation as Expectation)
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      return { passed: false, output: `Reserve check failed for dep="${p.dep}": ${errorMsg}` }
+    }
+  }
 
   /**
    * Assesses the load this dep would run, without running it. A measured
@@ -208,14 +472,15 @@ export class ModelFitExecutor extends AbstractModelExecutor<typeof modelFitTests
       const cpu = pinnedToCpu(load, this.hostLlamaOnCpu)
       const checks = {
         oneModelAssessed: result.models.length === 1,
-        verdictMatches: verdictMatches(p.measured, cpu, model.status, this.unsizedHere(p)),
-        setFollowsTheModel: result.verdict === model.status || result.verdict === 'does-not-fit',
+        engineMatches: verdictMatches(p.measured, cpu, model.engineStatus, this.unsizedHere(p)),
+        setIsTheModel: result.verdict === model.status,
+        ...judgedChecks(result, DEFAULT_SETTINGS, this.appLimited),
         rowsMatchStatus: rowsMatchStatus(model),
         poolsSumRows: poolsSumRows(result)
       }
 
       const summary =
-        `dep=${p.dep}, verdict=${result.verdict}, model=${model.status}, cpu=${cpu}, ` +
+        `dep=${p.dep}, verdict=${result.verdict}, engine=${model.engineStatus}, cpu=${cpu}, ` +
         `devices=${JSON.stringify(model.devices)}, pools=${JSON.stringify(result.pools)}, ` +
         `stats=${JSON.stringify(model.stats)}, checks=${JSON.stringify(checks)}`
 
@@ -231,35 +496,36 @@ export class ModelFitExecutor extends AbstractModelExecutor<typeof modelFitTests
   }
 
   /**
-   * Assesses measured loads from different addons as one set. Each model must
-   * reach a verdict unless it runs on the CPU, and the set must too unless one
-   * does: a pool both use sums their rows.
+   * Assesses measured loads from different addons as one set, with the
+   * settings the case passes. Each engine must reach an answer unless its load
+   * runs on the CPU, and the set must too unless one does: a pool both use sums
+   * their rows, and the memory available in it follows the settings.
    */
   async together(params: unknown, expectation: unknown): Promise<TestResult> {
     const p = params as TogetherParams
 
     try {
       const loads = await Promise.all(p.deps.map((dep) => this.resources.loadParams(dep)))
-      const result = await assessModelFit({ models: loads } as never)
-      const verdicts = result.models.map((model) => model.status)
+      const result = await assessModelFit({ models: loads, ...p.check } as never)
+      const engines = result.models.map((model) => model.engineStatus)
       const cpu = loads.map((load) => pinnedToCpu(load, this.hostLlamaOnCpu))
       const fitLog = reportFitLog(await this.fitLog.collect())
 
-      const allFit = verdicts.every((verdict) => verdict === 'fits')
       const checks = {
         everyModelAssessed: result.models.length === loads.length,
-        everyVerdictMatches: verdicts.every((verdict, i) =>
-          verdictMatches(true, cpu[i] === true, verdict)
+        everyEngineMatches: engines.every((engine, i) =>
+          verdictMatches(true, cpu[i] === true, engine)
         ),
         setMeasured: cpu.some(Boolean) || MEASURED_VERDICTS.includes(result.verdict),
-        setFollowsTheModels:
-          result.verdict === 'does-not-fit' || result.verdict === (allFit ? 'fits' : 'unknown'),
+        ...judgedChecks(result, { ...DEFAULT_SETTINGS, ...p.check }, this.appLimited),
         everyModelReportsRows: result.models.every(rowsMatchStatus),
         poolsSumRows: poolsSumRows(result)
       }
 
       const summary =
-        `deps=${p.deps.join('+')}, verdict=${result.verdict}, models=${verdicts.join(',')}, ` +
+        `deps=${p.deps.join('+')}, settings=${JSON.stringify(result.settings)}, ` +
+        `verdict=${result.verdict}, engines=${engines.join(',')}, ` +
+        `models=${result.models.map((model) => model.status).join(',')}, ` +
         `pools=${JSON.stringify(result.pools)}, checks=${JSON.stringify(checks)}`
 
       if (!Object.values(checks).every(Boolean)) {
@@ -302,14 +568,16 @@ export class ModelFitExecutor extends AbstractModelExecutor<typeof modelFitTests
       const model = fit.models[0]
       const checks = {
         oneModelChecked: fit.models.length === 1,
-        verdictMatches:
-          model !== undefined && verdictMatches(p.measured, cpu, model.status, this.unsizedHere(p)),
+        engineMatches:
+          model !== undefined &&
+          verdictMatches(p.measured, cpu, model.engineStatus, this.unsizedHere(p)),
+        ...judgedChecks(fit, DEFAULT_SETTINGS, this.appLimited),
         rowsMatchStatus: model !== undefined && rowsMatchStatus(model),
         poolsSumRows: poolsSumRows(fit)
       }
 
       const summary =
-        `dep=${p.dep}, verdict=${fit.verdict}, model=${model?.status}, cpu=${cpu}, ` +
+        `dep=${p.dep}, verdict=${fit.verdict}, engine=${model?.engineStatus}, cpu=${cpu}, ` +
         `devices=${JSON.stringify(model?.devices)}, pools=${JSON.stringify(fit.pools)}, ` +
         `checks=${JSON.stringify(checks)}`
 

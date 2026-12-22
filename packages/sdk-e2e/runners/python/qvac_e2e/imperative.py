@@ -33,6 +33,7 @@ from tetherto.qvac_sdk.schemas import (
 )
 
 from .interpreter import _START_ON_WIRE_S, _snake
+from .model_fit import model_fit_invalid_settings, model_fit_refuse_load
 from .result import StepResult
 from .validation import validate
 
@@ -575,6 +576,8 @@ async def shared_runtime_replaced(
 #: testId -> the body that runs it on this client.
 IMPERATIVE: dict[str, Body] = {
     "completion-concurrent-overlap": completion_concurrent_overlap,
+    "model-fit-invalid-settings": model_fit_invalid_settings,
+    "model-fit-refuse-load": model_fit_refuse_load,
     "rpc-server-lifecycle": rpc_server_lifecycle,
     "rpc-server-empty-discovery": rpc_server_empty_discovery,
     "rpc-server-unknown-stop": rpc_server_unknown_stop,

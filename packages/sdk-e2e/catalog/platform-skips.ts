@@ -368,6 +368,14 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: ['model-fit-llm-gpu-reserve'],
+    skip: {
+      reason:
+        'Needs a graphics card with its own memory, which Apple and mobile graphics do not have; the desktop Linux and Windows legs check it, so the Electron and Snap passes leave it out',
+      platforms: ['desktop-macos', 'mobile', 'electron', 'snap']
+    }
+  },
+  {
     match: ['model-fit-probe-bci'],
     skip: {
       reason:

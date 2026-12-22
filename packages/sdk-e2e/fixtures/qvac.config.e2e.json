@@ -23,5 +23,5 @@
   "registryDownloadMaxRetries": 10,
   "registryStreamTimeoutMs": 600000,
   "rpcServerProvider": "@qvac/sdk/ggml-rpc-server/provider",
-  "fitStubBudgetMs": 120000
+  "modelFit": { "stubBudgetMs": 120000 }
 }
