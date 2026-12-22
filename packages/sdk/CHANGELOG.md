@@ -347,7 +347,7 @@ for try await state in session.watchReadiness() { print(state.runtime.state) }
 ## Features
 
 - Audio files in WebM, MP4, Opus, OGA, MKA, MPEG, AIFF, CAF and 3GP are now decoded before transcription; before, they were read as raw PCM and returned an empty transcript. `SUPPORTED_AUDIO_FORMATS` lists them, and `qvac serve` names browser video recordings by their media type.
-- A download that runs out of disk space now fails at once with a `ModelLoadFailedError` that reports the full disk (registry `STORAGE_FULL`, 19005), and the partial file is removed, instead of being retried as a timeout and suggesting `fallbackSrc`.
+- A download that runs out of disk space now fails at once with a `ModelLoadFailedError` that reports the full disk (registry `STORAGE_FULL`, 19005), instead of being retried as a timeout and suggesting `fallbackSrc`. A registry download also removes its partial file; an HTTP download keeps it so a later load can resume.
 - FLUX.2 on Core ML decodes with the registry's TAEF2 weights (`TAEF2_VAE`).
 
 ## Bug Fixes
