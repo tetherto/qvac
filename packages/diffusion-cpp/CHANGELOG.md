@@ -1,6 +1,10 @@
 # Changelog
 
-## [0.41.0] - 2026-12-22
+## [0.41.1] - 2026-12-22
+
+0.41.0 was not published: it pinned its desktop platform packages to 0.40.0,
+whose fabric peer conflicts with `@qvac/fabric` 0.41.0. 0.41.1 pins them to
+its own version ([#6453](https://github.com/tetherto/qvac/pull/6453)).
 
 ### Changed
 
