@@ -26,12 +26,13 @@ const sdk = await import(
 const { getModelCacheLayout } = await import(
   pathToFileURL(join(arm, 'node_modules/@qvac/inference/dist/model-cache-layout.js')).href
 )
-const layouts = MODELS.map((name) => {
+// A model the version's registry lacks is left out: the probe skips it too.
+const layouts = MODELS.filter((name) => sdk[name]).flatMap((name) => {
   const { registrySource, registryPath } = sdk[name]
   const item = sdk.models.find(
     (m) => m.registrySource === registrySource && m.registryPath === registryPath
   )
-  return { name, layout: getModelCacheLayout(item, process.platform, shortHash) }
+  return item ? [{ name, layout: getModelCacheLayout(item, process.platform, shortHash) }] : []
 })
 const cacheRoot = args['cache-root']
 writeFileSync(

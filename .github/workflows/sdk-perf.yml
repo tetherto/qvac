@@ -468,16 +468,19 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # A green job can still hold report-only regressions or runtimes too noisy to measure.
+          # A verdict that does not parse (a run cut off while writing it) reads as no verdict, not a stuck pending.
+          read_ok=true
           notes=$( (find verdicts -name verdict.json -exec cat {} + 2>/dev/null || true) | jq -rs '
             ([.[].inconclusive[]] | unique) as $i
             | ([.[].runtimes[].metrics[]? | select(.state == "regression" and (.red | not))] | length) as $r
             | [if $r > 0 then "\($r) report-only regressions" else empty end,
-               if ($i | length) > 0 then "inconclusive: \($i | join(", "))" else empty end] | join("; ")')
+               if ($i | length) > 0 then "inconclusive: \($i | join(", "))" else empty end] | join("; ")') ||
+            { read_ok=false; notes=; }
           state=success; description="No regression${notes:+; $notes}"
           [ "$RESULT" = success ] || { state=failure; description="Regression or failed run: see the summary"; }
           # A measurement whose verdicts cannot be read has nothing to report.
-          [ "$RESULT" != success ] || [ -n "$(find verdicts -name verdict.json 2>/dev/null)" ] ||
-            { state=error; description="No verdict found: re-run the PR's e2e to measure again"; }
+          [ "$RESULT" != success ] || { [ -n "$(find verdicts -name verdict.json 2>/dev/null)" ] && $read_ok; } ||
+            { state=error; description="No readable verdict: re-run the PR's e2e to measure again"; }
           [ "$RESULT" != cancelled ] || { state=error; description="Cancelled: re-run the PR's e2e to measure again"; }
           [ "$RESULT" != skipped ] || { state=error; description="No desktop pool measured: dispatch with one in platforms"; }
           # GitHub rejects a status description over 140 characters.
