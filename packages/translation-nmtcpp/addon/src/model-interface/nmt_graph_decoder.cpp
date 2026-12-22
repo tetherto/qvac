@@ -2,6 +2,7 @@
 #include "nmt_graph_decoder.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -636,7 +637,26 @@ struct ggml_cgraph* nmtBuildGraphDecoder(
   return gf;
 }
 
+#ifdef QVAC_TRANSLATION_NMTCPP_TESTING
+namespace {
+std::atomic<bool>& decodeFailureForTesting() {
+  static std::atomic<bool> fail{false};
+  return fail;
+}
+} // namespace
+
+void nmtSetDecodeFailureForTesting(bool fail) {
+  decodeFailureForTesting().store(fail);
+}
+#endif
+
 bool nmtDecodeGraph(nmt_context& ctx, nmt_batch& batch, nmt_state& state) {
+#ifdef QVAC_TRANSLATION_NMTCPP_TESTING
+  if (decodeFailureForTesting().load()) {
+    return false;
+  }
+#endif
+
   const auto n_tokens = batch.n_tokens;
 
   auto& kv_self = state.kv_self;
