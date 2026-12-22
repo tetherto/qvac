@@ -1,10 +1,12 @@
 import os from 'bare-os'
+import path from 'bare-path'
 import { ModelLoadFailedError } from '@/errors/index'
 import {
   CleanPose,
   WorldGround3D,
   assessFit as classificationAssessFit
 } from '@qvac/classification-ggml'
+import { worldGround3DFiles } from '@/models/worldground3d'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
 import {
   definePlugin,
@@ -33,11 +35,17 @@ export const objectPosePlugin = definePlugin({
   fitRequest: objectPoseFitRequest,
   assessFit: classificationAssessFit,
   async resolveConfig(config: ObjectPoseConfig, ctx) {
+    const filename = path.basename(ctx.modelSrc.replace(/[?#].*$/, ''))
+    const isGroundingHead = filename === worldGround3DFiles.modelPath
     if (
-      config.mode === 'grounding' &&
+      (config.mode === 'grounding' || isGroundingHead) &&
       (mobile || ctx.platform === 'ios' || ctx.platform === 'android')
     ) {
       throw new ModelLoadFailedError('WorldGround3D is available on desktop only')
+    }
+    // Refuse here, before the 3 GB bundle downloads. CleanPose cannot load this head.
+    if (isGroundingHead && config.mode !== 'grounding') {
+      throw new ModelLoadFailedError("WorldGround3D requires modelConfig.mode: 'grounding'")
     }
     return { config }
   },

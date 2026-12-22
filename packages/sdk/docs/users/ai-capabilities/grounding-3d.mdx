@@ -33,7 +33,7 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with WorldGround3D and [`estimateObjectPose()`](/sdk/ai-capabilities/object-pose) with CleanPose. For a custom worker, include `PLUGIN_OBJECT_POSE`.
 
-Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it loads CleanPose. A matching rule or request that selects `'pose'` clears any grounding paths set by earlier rules.
+Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it uses `'pose'`, which loads CleanPose and rejects the WorldGround3D head right away. A matching rule or request that selects `'pose'` clears any grounding paths set by earlier rules.
 
 `WORLDGROUND3D_2B_HEAD_F16` downloads the F16 detection head, Q8_0 text model and F16 vision projector together. The SDK infers the model type from the constant.
 

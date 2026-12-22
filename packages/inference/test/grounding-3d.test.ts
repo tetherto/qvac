@@ -181,6 +181,30 @@ test('grounding refuses mobile loads', async (t) => {
   }
 })
 
+test('a WorldGround3D head is refused before its download unless the mode is grounding', async (t) => {
+  const resolve = (modelSrc: string, config: object, platform: 'darwin' | 'ios' = 'darwin') =>
+    objectPosePlugin.resolveConfig(objectPosePlugin.loadConfigSchema.parse(config), {
+      modelType,
+      platform,
+      modelSrc,
+      resolveModelPath: async () => {
+        throw new Error('unexpected download')
+      }
+    })
+  const { src } = WORLDGROUND3D_2B_HEAD_F16
+  for (const modelSrc of [
+    src,
+    path.resolve('models/worldground3d-2b-head-f16.gguf'),
+    'https://example.com/worldground3d-2b-head-f16.gguf?download=true'
+  ]) {
+    await t.exception(resolve(modelSrc, {}), /mode: 'grounding'/)
+    await t.exception(resolve(modelSrc, { mode: 'pose' }), /mode: 'grounding'/)
+    await t.execution(resolve(modelSrc, { mode: 'grounding' }))
+  }
+  await t.exception(resolve(src, {}, 'ios'), /desktop only/)
+  await t.execution(resolve('cleanpose.gguf', {}))
+})
+
 test('grounding accepts the prompt limit, blank categories and overlapping pixel boxes', (t) => {
   const point = { type: 'point', x: 1000, y: 0 }
   const visual = { kind: 'visual', prompts: Array(100).fill(point) }
