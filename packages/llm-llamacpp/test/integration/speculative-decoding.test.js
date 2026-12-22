@@ -24,6 +24,9 @@
 // QVAC_SPECULATIVE_TOLERATE_DIVERGENCE=1 lets greedy output differ from plain
 // decoding and between runs, for GPU backends (e.g. RADV Vulkan) whose batched
 // verification flips near-ties. Off by default: CI requires identical output.
+// CI's Vulkan leg sets it: with the deferred gated delta net commit, a cache
+// checkpoint's recurrent state is saved through a CPU replay, so a run that
+// restores one can flip a near-tie.
 // Always on for Android: with quantized weights, a single token decodes through
 // the GPU's integer-dot matrix-vector path and a verify batch through the
 // matrix-matrix path, and their logits differ by more than a near-tie's margin.

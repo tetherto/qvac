@@ -12,7 +12,10 @@
   draft position. `assessFit` projects the same recurrent memory. A
   `LLAMA_GDN_DEFERRED` value that the process sets itself is kept, and
   `LLAMA_GDN_DEFERRED=0` keeps the per-position states. Android, CPU, CUDA,
-  Metal, OpenCL, XDNA, RPC and mixed loads are unchanged.
+  Metal, OpenCL, XDNA, RPC and mixed loads are unchanged. Saving a deferred
+  state, as a cache checkpoint does, replays its pending rows on the CPU, so
+  greedy output that starts from a restored checkpoint can differ from a fresh
+  run where two tokens are nearly tied.
 
 ## [0.83.0] - 2026-12-22
 
