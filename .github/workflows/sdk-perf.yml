@@ -1,7 +1,8 @@
 name: SDK perf
 
 # SDK perf check (packages/sdk-e2e/perf/README.md): nightly A/B of main against @qvac/sdk@latest and an A/A of the
-# release.
+# release on each GPU pool, plus a report-only A/B on an Android and an iOS phone. sdk-e2e.yml dispatches one A/B per
+# SDK release PR, which gets the qvac/sdk-perf status.
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -15,6 +16,15 @@ on:
       baseline:
         description: "@qvac/sdk version or dist-tag to compare against"
         default: latest
+      pr:
+        description: Release PR to report qvac/sdk-perf on; set by sdk-e2e.yml
+        default: ""
+      sha:
+        description: Commit to measure, the PR head; empty measures this ref
+        default: ""
+      platforms:
+        description: "Comma-separated pools and phones to run: macos, linux, windows, android, ios"
+        default: macos,linux,windows,android,ios
 
 permissions:
   contents: read
@@ -23,8 +33,9 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: sdk-perf-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: sdk-perf-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
+  # A release PR's newer head replaces its older run.
+  cancel-in-progress: ${{ inputs.pr != '' }}
 
 jobs:
   runner_names:
@@ -32,17 +43,77 @@ jobs:
       contents: read
     uses: ./.github/workflows/reusable-runner-names.yml
 
+  # The desktop pools and phones this run measures: all of them, unless a dispatch names some.
+  platforms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.pick.outputs.desktop }}
+      mobile: ${{ steps.pick.outputs.mobile }}
+    steps:
+      - id: pick
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'macos,linux,windows,android,ios' }}
+        run: |
+          picked=$(jq -cn --arg s "$PLATFORMS" '$s | split(",") | map(gsub("\\s"; "")) | map(select(. != ""))')
+          unknown=$(jq -r '. - ["macos","linux","windows","android","ios"] | join(", ")' <<< "$picked")
+          [ -z "$unknown" ] || { echo "::error::unknown platforms: $unknown"; exit 1; }
+          echo "desktop=$(jq -c '["macos","linux","windows"] - (["macos","linux","windows"] - .)' <<< "$picked")" >> "$GITHUB_OUTPUT"
+          echo "mobile=$(jq -c '["android","ios"] - (["android","ios"] - .)' <<< "$picked")" >> "$GITHUB_OUTPUT"
+
+  # Floors calibrated from the A/A history that scheduled runs keep as an artifact. Only scheduled runs' history is read:
+  # a dispatch may run PR code.
+  floors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      floors: ${{ steps.floors.outputs.floors }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: packages/sdk-e2e/perf
+          persist-credentials: false
+      # A dispatch measures without floors when the lookup fails; a scheduled run fails rather than start the history
+      # again.
+      - id: floors
+        continue-on-error: ${{ github.event_name != 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p history
+          runs=$(gh run list --workflow sdk-perf.yml --event schedule --branch main --limit 100 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=sdk-perf-history" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+            [ -z "$id" ] || { gh run download "$run" --name sdk-perf-history --dir history; break; }
+          done
+          floors=$(node packages/sdk-e2e/perf/calibrate.mjs --history history/history.ndjson)
+          echo "floors=$floors" >> "$GITHUB_OUTPUT"
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-history-before
+          path: history/
+          if-no-files-found: ignore
+
   perf:
-    needs: runner_names
+    needs: [runner_names, platforms, floors]
+    if: needs.platforms.outputs.desktop != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         check: ${{ fromJSON(inputs.check && format('["{0}"]', inputs.check) || '["ab","aa"]') }}
-    name: ${{ matrix.check }} (macos)
-    runs-on: ${{ needs.runner_names.outputs.macos_arm64_gpu }}
-    # Setup ~15 min, 12 rounds ~25 min.
-    timeout-minutes: 90
+        os: ${{ fromJSON(needs.platforms.outputs.desktop) }}
+    name: ${{ matrix.check }} (${{ matrix.os }})
+    runs-on: ${{ needs.runner_names.outputs[fromJSON('{"macos":"macos_arm64_gpu","linux":"linux_ubuntu2204_x64_gpu","windows":"win_2025_x64_gpu"}')[matrix.os]] }}
+    # A run's A/B and A/A take turns on a pool; run.mjs retries a round when another run's job shares the machine.
+    concurrency:
+      group: sdk-perf-${{ matrix.os }}-${{ inputs.pr || format('{0}-{1}', github.event_name, github.ref) }}
+      cancel-in-progress: false
+    # Setup ~20 min, 12 rounds of Node, Bare and Python ~35 min, and up to ~35 min more to confirm a regression.
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -51,6 +122,7 @@ jobs:
       # Where the e2e model cache keeps them, so its entries restore here.
       QVAC_PERF_MODELS: ${{ github.workspace }}/src/packages/sdk-e2e/.qvac-cache
       BASELINE: ${{ inputs.baseline || 'latest' }}
+      FLOORS: ${{ toJSON(fromJSON(needs.floors.outputs.floors || '{}')[matrix.os]) }}
     steps:
       - name: Manual Workspace Cleanup
         run: rm -rf "$GITHUB_WORKSPACE" && mkdir -p "$GITHUB_WORKSPACE"
@@ -59,6 +131,7 @@ jobs:
 
       - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
+          ref: ${{ inputs.sha || github.sha }}
           path: src
           persist-credentials: "false"
 
@@ -66,11 +139,15 @@ jobs:
         with:
           node-version: "22"
 
+      - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          python-version: "3.10"
+
       - name: Install both arms
         env:
           CANDIDATE: ${{ matrix.check == 'aa' && (inputs.baseline || 'latest') || 'local' }}
         run: |
-          node perf/setup.mjs --baseline "$BASELINE" --candidate "$CANDIDATE"
+          node perf/setup.mjs --baseline "$BASELINE" --candidate "$CANDIDATE" --python
           node perf/models-plan.mjs --cache-root src/packages/sdk-e2e/.qvac-cache --out "$RUNNER_TEMP/perf-models.json"
 
       # Restore only; a model the cache lacks downloads in the discarded warm-up round.
@@ -80,14 +157,24 @@ jobs:
           mode: restore
           plan: ${{ runner.temp }}/perf-models.json
 
-      # The A/A reports without floors or accepted ratios: its flags are false alarms, so only a failed process or
-      # report fails it.
+      # The A/A reports without floors or accepted ratios: its flags are the false alarms calibration counts, so only a
+      # failed process or report fails it.
       - name: Measure
         env:
           CHECK: ${{ matrix.check }}
         run: |
-          node perf/run.mjs
-          if [ "$CHECK" = aa ]; then node perf/report.mjs; else node perf/report.mjs --accepted perf/accepted.json; fi
+          node perf/run.mjs --runtimes node,bare,python
+          # An uncalibrated pool has no floors, so no regression turns the run red.
+          [ "$FLOORS" != null ] && echo "$FLOORS" > perf-out/floors.json || echo '{}' > perf-out/floors.json
+          if [ "$CHECK" = aa ]; then
+            node perf/report.mjs
+          elif ! node perf/report.mjs --accepted perf/accepted.json --floors perf-out/floors.json; then
+            # A regression turns the run red only when a second A/B of its runtimes, in fresh processes, finds it again.
+            flagged=$(node -p "require('./perf-out/verdict.json').flagged.join(',')")
+            [ -n "$flagged" ] || exit 1
+            node perf/run.mjs --runtimes "$flagged" --records confirm.ndjson
+            node perf/report.mjs --accepted perf/accepted.json --floors perf-out/floors.json --confirm confirm.ndjson
+          fi
 
       - name: Summary
         if: always()
@@ -97,7 +184,7 @@ jobs:
         if: always()
         uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          name: sdk-perf-${{ matrix.check }}-macos
+          name: sdk-perf-${{ matrix.check }}-${{ matrix.os }}
           path: |
             src/packages/sdk-e2e/perf-out/*.json
             src/packages/sdk-e2e/perf-out/*.ndjson
@@ -105,9 +192,302 @@ jobs:
           retention-days: "90"
           if-no-files-found: warn
 
+      # As in _desktop.yml: a cancelled or timed-out run can orphan a worker that keeps the workspace busy.
+      - name: Stop processes left in the workspace
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 2
+        working-directory: .
+        shell: powershell
+        run: |
+          $ws = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd('\') + '\'
+          Get-CimInstance Win32_Process | Where-Object {
+            $_.ProcessId -ne $PID -and (
+              ("$($_.ExecutablePath)" -replace '/', '\').StartsWith($ws, [StringComparison]::OrdinalIgnoreCase) -or
+              ("$($_.CommandLine)" -replace '/', '\').IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0
+            )
+          } | ForEach-Object {
+            Write-Host "::warning::Stopping leftover $($_.Name) (PID $($_.ProcessId)): $($_.CommandLine)"
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+          }
+
+  # Mobile: the candidate against the release measured on the same device model in an earlier scheduled run, or in
+  # this one when none is stored. Report only. Only scheduled runs' measurements are read: a dispatch may run PR code.
+  mobile-plan:
+    needs: platforms
+    if: inputs.check != 'aa' && needs.platforms.outputs.mobile != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rows: ${{ steps.plan.outputs.rows }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          sparse-checkout: packages/sdk-e2e
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          node-version: "22"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASELINE: ${{ inputs.baseline || 'latest' }}
+          PLATFORMS: ${{ join(fromJSON(needs.platforms.outputs.mobile), ',') }}
+        run: |
+          mkdir -p stored
+          runs=$(gh run list --workflow sdk-perf.yml --event schedule --branch main --limit 100 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=sdk-perf-mobile-baseline" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+            [ -z "$id" ] || { gh run download "$run" --name sdk-perf-mobile-baseline --dir stored; break; }
+          done
+          rows=$(node packages/sdk-e2e/perf/mobile/plan.mjs --baseline "$BASELINE" --stored stored --platforms "$PLATFORMS")
+          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-mobile-stored
+          path: stored/
+          if-no-files-found: ignore
+
+  mobile:
+    needs: [runner_names, mobile-plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        row: ${{ fromJSON(needs.mobile-plan.outputs.rows) }}
+    name: mobile ${{ matrix.row.arm }} (${{ matrix.row.platform }})
+    runs-on: ${{ needs.runner_names.outputs[matrix.row.platform == 'ios' && 'macos_26' || 'linux_ubuntu2204_x64'] }}
+    environment: release
+    # Report only: a failed round or Device Farm error shows as a failed leg without failing the run.
+    continue-on-error: true
+    # Build ~30 min, device wait up to 30, session up to 60, then uploads and stop.
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/packages/sdk-e2e
+    env:
+      PLATFORM: ${{ matrix.row.platform }}
+      ARM: ${{ matrix.row.arm }}
+      BASELINE: ${{ inputs.baseline || 'latest' }}
+      PROJECT_ARN: ${{ vars.SDK_DEVICE_FARM_PROJECT_ARN }}
+      MQTT_HOST: ${{ secrets.MQTT_HOST }}
+      MQTT_USERNAME: ${{ secrets.MQTT_USERNAME }}
+      MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
+      MQTT_CA_CERT: ${{ secrets.MQTT_CA_CERT }}
+      MQTT_PROTOCOL: ${{ vars.MQTT_PROTOCOL }}
+      MQTT_PORT: ${{ vars.MQTT_PORT }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          path: src
+          persist-credentials: "false"
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          node-version: "22"
+      - uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-west-2
+          role-duration-seconds: "7200"
+      - if: env.PLATFORM == 'android'
+        uses: tetherto/qvac-actions/setup-java@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          java-version: "17"
+      - if: env.PLATFORM == 'android'
+        uses: tetherto/qvac-actions/setup-android@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - if: env.PLATFORM == 'ios'
+        uses: tetherto/qvac-actions/setup-xcode@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          # As sdk-e2e.yml: Expo 58's expo-modules-jsi does not compile with the Swift in Xcode 26.3.
+          xcode-versions: "26.6"
+          brew-packages: ninja
+          gems: cocoapods
+          require-tools: xcodebuild pod ninja
+          sdk: iphoneos
+      - id: signing
+        if: env.PLATFORM == 'ios'
+        uses: tetherto/qvac-actions/ios-import-signing@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          certificate-base64: ${{ secrets.TEST_APP_APPLE_DISTRIBUTION_CERTIFICATE }}
+          certificate-password: ${{ secrets.APPLE_P12_PASSWORD }}
+          profile-base64: ${{ secrets.TEST_APP_APPLE_PROVISIONING_PROFILE }}
+          bundle-id: io.tether.test.qvac
+      - id: build
+        env:
+          IOS_SIGNING: ${{ env.PLATFORM == 'ios' && format('{0},{1},{2}', steps.signing.outputs.profile-uuid, steps.signing.outputs.export-method, secrets.APPLE_TEAM_ID) || '' }}
+        run: node perf/mobile/device.mjs build --platform "$PLATFORM" --arm "$ARM" --baseline "$BASELINE"
+      - id: app
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ env.PROJECT_ARN }}
+          type: ${{ steps.build.outputs.app-type }}
+          files: ${{ steps.build.outputs.app-path }}
+          name: ${{ steps.build.outputs.app-name }}
+          max-wait-seconds: "600"
+      - id: package
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ env.PROJECT_ARN }}
+          type: APPIUM_NODE_TEST_PACKAGE
+          files: ${{ steps.build.outputs.test-package }}
+      - id: spec
+        uses: tetherto/qvac-actions/devicefarm-upload@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          project-arn: ${{ env.PROJECT_ARN }}
+          type: APPIUM_NODE_TEST_SPEC
+          files: ${{ steps.build.outputs.specs }}
+      # One device model per pool: the report compares the versions only on the same model.
+      - id: pool
+        env:
+          POOLS: ${{ toJSON(fromJSON(vars[env.PLATFORM == 'ios' && 'SDK_PERF_IOS_DEVICE_FARM_POOLS' || 'SDK_PERF_ANDROID_DEVICE_FARM_POOLS'])) }}
+          APP_ARN: ${{ steps.app.outputs.arn }}
+          PACKAGE_ARN: ${{ steps.package.outputs.arn }}
+          SPECS: ${{ steps.spec.outputs.uploads }}
+          TIMEOUT: "60"
+          WORKDIR: sdk-perf
+          CONFIG: ${{ matrix.row.platform }}-${{ matrix.row.arm }}
+        run: >-
+          node ../../.github/scripts/devicefarm-pool-run.mjs schedule --
+          node perf/mobile/device.mjs produce --platform "$PLATFORM" --arm "$ARM"
+      # Fresh credentials: with expired ones the cancel fails and the run keeps billing.
+      - if: always() && steps.pool.outputs.run-count == '1'
+        uses: tetherto/qvac-actions/configure-aws-credentials@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-west-2
+      - if: (failure() || cancelled()) && steps.pool.outputs.run-count == '1'
+        uses: tetherto/qvac-actions/devicefarm-cancel-runs@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          run-arns: ${{ steps.pool.outputs.run-arns }}
+      - if: always() && steps.pool.outputs.run-count == '1'
+        env:
+          RUN_ARNS: ${{ steps.pool.outputs.run-arns }}
+        run: node ../../.github/scripts/devicefarm-pool-run.mjs stop
+      - if: always()
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-mobile-${{ matrix.row.arm }}-${{ matrix.row.platform }}
+          path: |
+            src/packages/sdk-e2e/perf-out/mobile/*.json
+            src/packages/sdk-e2e/perf-out/mobile/*-reports/
+          retention-days: "90"
+          if-no-files-found: warn
+
+  # Compares each platform and, on a scheduled run, keeps the release measurement the next nights reuse.
+  mobile-report:
+    needs: [mobile-plan, mobile]
+    if: always() && needs.mobile-plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: packages/sdk-e2e/perf
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          pattern: sdk-perf-mobile-*
+          path: perf-out/mobile
+          merge-multiple: "true"
+      - run: |
+          node packages/sdk-e2e/perf/mobile/report.mjs --dir perf-out/mobile
+          cat perf-out/mobile/summary.md >> "$GITHUB_STEP_SUMMARY"
+          # A release measured on another device model or OS is not kept, so the next night measures it again.
+          for platform in $(jq -r 'to_entries[] | select(.value.remeasure) | .key' perf-out/mobile/verdict.json); do
+            rm -f "perf-out/mobile/baseline-$platform.json"
+          done
+      - if: github.event_name == 'schedule'
+        uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-mobile-baseline
+          path: perf-out/mobile/baseline-*.json
+          retention-days: "90"
+          if-no-files-found: ignore
+
+  # Appends this night's A/A verdicts to the history the next runs calibrate from.
+  calibrate:
+    needs: perf
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: packages/sdk-e2e/perf
+          persist-credentials: false
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          pattern: sdk-perf-*
+          path: artifacts
+      - run: |
+          mkdir -p history
+          cp artifacts/sdk-perf-history-before/history.ndjson history/ 2>/dev/null || true
+          node packages/sdk-e2e/perf/calibrate.mjs --history history/history.ndjson --run "$GITHUB_RUN_ID" \
+            --add macos=artifacts/sdk-perf-aa-macos/verdict.json \
+            --add linux=artifacts/sdk-perf-aa-linux/verdict.json \
+            --add windows=artifacts/sdk-perf-aa-windows/verdict.json
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          name: sdk-perf-history
+          path: history/history.ndjson
+          retention-days: "90"
+          if-no-files-found: ignore
+
+  status:
+    needs: perf
+    # Also on cancel (a newer head, a manual cancel, a GPU job that never got a runner): error lets the PR's next e2e
+    # measure the head again.
+    if: ${{ always() && inputs.pr != '' && inputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        continue-on-error: true
+        with:
+          pattern: sdk-perf-ab-*
+          path: verdicts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          RESULT: ${{ needs.perf.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # A green job can still hold report-only regressions or runtimes too noisy to measure.
+          notes=$( (find verdicts -name verdict.json -exec cat {} + 2>/dev/null || true) | jq -rs '
+            ([.[].inconclusive[]] | unique) as $i
+            | ([.[].runtimes[].metrics[]? | select(.state == "regression" and (.red | not))] | length) as $r
+            | [if $r > 0 then "\($r) report-only regressions" else empty end,
+               if ($i | length) > 0 then "inconclusive: \($i | join(", "))" else empty end] | join("; ")')
+          state=success; description="No regression${notes:+; $notes}"
+          [ "$RESULT" = success ] || { state=failure; description="Regression or failed run: see the summary"; }
+          # A measurement whose verdicts cannot be read has nothing to report.
+          [ "$RESULT" != success ] || [ -n "$(find verdicts -name verdict.json 2>/dev/null)" ] ||
+            { state=error; description="No verdict found: re-run the PR's e2e to measure again"; }
+          [ "$RESULT" != cancelled ] || { state=error; description="Cancelled: re-run the PR's e2e to measure again"; }
+          [ "$RESULT" != skipped ] || { state=error; description="No desktop pool measured: dispatch with one in platforms"; }
+          # GitHub rejects a status description over 140 characters.
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=qvac/sdk-perf \
+            -f description="${description:0:140}" -f target_url="$RUN_URL" > /dev/null
+
   notify-on-failure:
     name: Open or update tracking issue
-    needs: perf
+    # A failed calibration too: the night's A/A would be lost, and floors expire with the history after 90 days.
+    needs: [perf, calibrate]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10

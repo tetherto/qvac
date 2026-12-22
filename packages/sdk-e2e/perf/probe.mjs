@@ -100,7 +100,10 @@ for (let i = 0; sdk.LLAMA_3_2_1B_INST_Q4_0 && i < 4; i++) {
   await complete(modelId, 32)
   await sdk.unloadModel({ modelId })
   console.log(JSON.stringify({ mark: i }))
-  await new Promise((resolve) => setTimeout(resolve, 500)) // lets the sampler read RSS at this mark
+  // Lets the sampler read RSS at this mark; on Windows a sample may be in flight, and the mark's own takes ~1 s.
+  await new Promise((resolve) =>
+    setTimeout(resolve, (bare ? Bare : process).platform === 'win32' ? 2500 : 500)
+  )
 }
 
 console.log(JSON.stringify({ result: out }))
