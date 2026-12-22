@@ -81,13 +81,4 @@ describe('uploading an object', () => {
     expect(store.keys.get(`${PREFIX}/sdk/v0.26/index.html`)).toEqual({ Body: 'earlier' })
     expect(store.keys.has(`${PREFIX}/${MANIFEST_FILE}`)).toBe(true)
   })
-
-  it('rewrites every key, without the condition, when asked to overwrite', async () => {
-    const store = new FakeStore()
-    await uploadObject(store, 'bucket', dir)
-    store.puts = []
-
-    expect(await uploadObject(store, 'bucket', dir, { overwrite: true })).toMatchObject({ written: 4, kept: 0 })
-    expect(store.puts.some((put) => 'IfNoneMatch' in put)).toBe(false)
-  })
 })

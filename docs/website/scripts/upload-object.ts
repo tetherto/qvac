@@ -4,7 +4,7 @@
  * CloudFront).
  *
  * Usage:
- *   bun run scripts/upload-object.ts <dist-objects/<id>> --bucket nonprod|prod [--overwrite]
+ *   bun run scripts/upload-object.ts <dist-objects/<id>> --bucket nonprod|prod
  *
  * The bucket name comes from `DOCS_BUCKET_<NONPROD|PROD>_NAME`. The credentials
  * come from the AWS SDK's default chain, never from the command line or the
@@ -19,14 +19,12 @@
  * before anything is written: the manifest comes from a build of release
  * content, and this job holds the bucket credentials.
  *
- * A key is never overwritten: every write carries `If-None-Match: *`, which the
- * production bucket's policy requires of CI, and a key that already exists is
- * kept as it is. `object.json` is written last and marks the object complete:
+ * A key is never overwritten: every write carries `If-None-Match: *`, which
+ * both buckets' policies require of CI, and a key that already exists is kept
+ * as it is. Nothing needs to overwrite one: an object's id changes with its
+ * content and with the site's commit, so every new build lands under new keys. `object.json` is written last and marks the object complete:
  * an object already carrying it is skipped, so a re-run after success writes
  * nothing, and a re-run after a failure finishes the upload.
- *
- * `--overwrite`, for the non-production bucket only, rewrites every key of the
- * object instead: a test upload of a branch replaces the one before it.
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -64,7 +62,6 @@ async function put(
   bucket: string,
   write: { key: string; type: string; cacheControl: string },
   body: Uint8Array,
-  overwrite: boolean,
 ): Promise<boolean> {
   try {
     await store.send(
@@ -74,12 +71,12 @@ async function put(
         Body: body,
         ContentType: write.type,
         CacheControl: write.cacheControl,
-        ...(overwrite ? {} : { IfNoneMatch: '*' }),
+        IfNoneMatch: '*',
       }),
     );
     return true;
   } catch (error) {
-    if (!overwrite && statusOf(error) === 412) return false;
+    if (statusOf(error) === 412) return false;
     throw error;
   }
 }
@@ -104,15 +101,13 @@ export async function uploadObject(
   store: ObjectStore,
   bucket: string,
   dir: string,
-  options: { overwrite?: boolean } = {},
 ): Promise<{ manifest: ObjectManifest; written: number; kept: number; skipped: boolean }> {
-  const overwrite = options.overwrite ?? false;
   const manifest: ObjectManifest = JSON.parse(await fs.readFile(path.join(dir, MANIFEST_FILE), 'utf-8'));
   const plan = uploadPlan(manifest);
   await assertInside(dir, plan.map(({ file }) => file));
   const marker = plan[plan.length - 1];
 
-  if (!overwrite && (await exists(store, bucket, marker.key))) {
+  if (await exists(store, bucket, marker.key)) {
     return { manifest, written: 0, kept: 0, skipped: true };
   }
 
@@ -120,9 +115,9 @@ export async function uploadObject(
   let kept = 0;
   const record = (wrote: boolean) => (wrote ? written++ : kept++);
   await inBatches(plan.slice(0, -1), BATCH_SIZE, async (write) => {
-    record(await put(store, bucket, write, await fs.readFile(path.join(dir, write.file)), overwrite));
+    record(await put(store, bucket, write, await fs.readFile(path.join(dir, write.file))));
   });
-  record(await put(store, bucket, marker, await fs.readFile(path.join(dir, MANIFEST_FILE)), overwrite));
+  record(await put(store, bucket, marker, await fs.readFile(path.join(dir, MANIFEST_FILE))));
   return { manifest, written, kept, skipped: false };
 }
 
@@ -130,19 +125,15 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dir = args.find((arg) => !arg.startsWith('--') && args[args.indexOf(arg) - 1] !== '--bucket');
   const bucket = args[args.indexOf('--bucket') + 1] as Bucket | undefined;
-  const overwrite = args.includes('--overwrite');
   if (!dir || !bucket || !(bucket in BUCKETS)) {
-    throw new Error('usage: upload-object.ts <dist-objects/<id>> --bucket nonprod|prod [--overwrite]');
-  }
-  if (overwrite && bucket !== 'nonprod') {
-    throw new Error('--overwrite is for the nonprod bucket only: a production object is never rewritten');
+    throw new Error('usage: upload-object.ts <dist-objects/<id>> --bucket nonprod|prod');
   }
   const variable = `DOCS_BUCKET_${BUCKETS[bucket]}_NAME`;
   const name = process.env[variable]?.trim();
   if (!name) throw new Error(`${variable} is not set`);
 
   const store = new S3Client({ region: process.env.AWS_REGION?.trim() || DEFAULT_REGION });
-  const { manifest, written, kept, skipped } = await uploadObject(store, name, dir, { overwrite });
+  const { manifest, written, kept, skipped } = await uploadObject(store, name, dir);
   const line = `${manifest.path}@${manifest.version} object ${manifest.id}`;
   if (skipped) {
     console.log(`${line} is already in the ${bucket} bucket; nothing to do`);
@@ -151,8 +142,7 @@ async function main(): Promise<void> {
   console.log(
     `Uploaded ${line} to the ${bucket} bucket: ${manifest.files.length} files, ` +
       `${written} keys written` +
-      (kept > 0 ? `, ${kept} already there and kept` : '') +
-      (overwrite ? ' (overwrite)' : ''),
+      (kept > 0 ? `, ${kept} already there and kept` : ''),
   );
 }
 

@@ -29,7 +29,7 @@ run-name: Pin documentation lines from ${{ inputs.branch }}
 # that environment alone (GitHub OIDC), so no workflow a branch can edit ever
 # gets the bucket credentials. A branch can still start this workflow, but
 # only with main's code, which uploads new objects under new ids, overwrites
-# none (the production bucket refuses it), and serves nothing until a
+# none (both buckets refuse it), and serves nothing until a
 # reviewed pin PR merges. No job that holds credentials may ever run code
 # from the release branch: the build stays in `pin`, which holds none.
 #
@@ -336,8 +336,8 @@ jobs:
           role-to-assume: ${{ secrets.DOCS_OBJECTS_ROLE_ARN }}
           aws-region: eu-central-1
 
-      # Every key is written with `If-None-Match: *`: the production bucket
-      # refuses CI any write without it, so no live object can change.
+      # Every key is written with `If-None-Match: *`: both buckets refuse CI
+      # any write without it, so no live object can change.
       - name: Upload to both buckets
         id: upload
         working-directory: docs/website

@@ -2,18 +2,21 @@ name: Docs Objects Test
 
 run-name: Test object of ${{ inputs.line }} from ${{ github.ref_name }}
 
-# Builds one published line's object from the branch it is dispatched on and
-# uploads it to the non-production bucket, so staging and the test sites can
+# Builds one published line's object from the `docs/**` branch it is
+# dispatched on and uploads it to the non-production bucket, so staging and the test sites can
 # serve it before anything reaches production (docs/website/docs-workflow.md,
 # "Testing objects"). Dispatch it by hand: Actions → Docs Objects Test → Run
 # workflow, "Use workflow from: <your branch>".
 #
 # The object is the line's pinned content built with the branch's site code,
-# the same build the pin workflow runs. Its key is rewritten if it already
-# exists (`--overwrite`), so a test upload replaces the one before it.
+# the same build the pin workflow runs. Nothing is overwritten: the object's
+# id changes with the branch's commit, so each test lands under new keys, and
+# a re-run of the same commit keeps the files already there. Like production,
+# the non-production bucket refuses CI any replacement, so a test can never
+# change an object staging is serving.
 #
-# It runs in the `docs-objects-nonprod` environment, which any branch may use
-# with no approval, and assumes the non-production CI role through GitHub
+# It runs in the `docs-objects-nonprod` environment, which `docs/**` branches
+# may use with no approval, and assumes the non-production CI role through GitHub
 # OIDC: that role writes to the non-production bucket only, so nothing here
 # can reach production. Production uploads stay in docs-pin-update.yml, from
 # main only.
@@ -89,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           for object in dist-objects/*/; do
-            bun run scripts/upload-object.ts "$object" --bucket nonprod --overwrite
+            bun run scripts/upload-object.ts "$object" --bucket nonprod
             jq -r '"Uploaded `\(.path)/\(.version)/\(.id)/` to nonprod. To serve it, pin the line to object `\(.id)` on the site under test."' \
               "$object/object.json" >> "$GITHUB_STEP_SUMMARY"
           done

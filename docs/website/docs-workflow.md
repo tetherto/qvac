@@ -473,9 +473,8 @@ the objects are exactly the lines the pin names, then assumes the CI role
 through GitHub OIDC (the `docs-objects` environment, `main` only, no
 reviewers) and uploads each object to both buckets with
 `scripts/upload-object.ts`. The credentials are short-lived, and none is
-stored. Every key is written with `If-None-Match: *`, and the production
-bucket refuses CI any write without it, so no upload can change a live
-object. Nothing serves an object until a shell references its id, so
+stored. Every key is written with `If-None-Match: *`, and both buckets
+refuse CI any write without it, so no upload can change a live object. Nothing serves an object until a shell references its id, so
 uploading before review is harmless, and promotion copies nothing.
 
 The `publish` job checks that the pin commit records exactly the ids
@@ -532,17 +531,19 @@ and lines:
 ### Testing objects
 
 `.github/workflows/docs-objects-test.yml` puts an object in the non-production
-bucket without a pin or a pull request. Dispatch it by hand from any branch
-with a line (`sdk@v0.26`): it builds the line's object with that branch's site
-code and uploads it with `--overwrite`, so a test upload replaces the one
-before it. To serve it, pin the line to the object's id, shown in the run's
-summary, on the site under test.
+bucket without a pin or a pull request. Dispatch it by hand from a `docs/**`
+branch with a line (`sdk@v0.26`): it builds the line's object with that
+branch's site code and uploads it. To serve it, pin the line to the object's
+id, shown in the run's summary, on the site under test.
 
-It runs in the `docs-objects-nonprod` environment, which any branch may use
-with no approval, and assumes a CI role that writes to the non-production
-bucket only. Anyone with write access to the repository can therefore change
-what staging and the test sites serve, which none of them exposes publicly;
-production stays out of reach.
+Nothing is overwritten. The id changes with the branch's commit, so each test
+lands under new keys, and a re-run of the same commit keeps the files already
+there. Like production, the non-production bucket refuses CI any replacement,
+so a test can never change an object staging is serving.
+
+It runs in the `docs-objects-nonprod` environment, which `docs/**` branches
+may use with no approval, and assumes a CI role that writes to the
+non-production bucket only. Production stays out of reach.
 
 ### 3. The release guard and the publish workflows
 
