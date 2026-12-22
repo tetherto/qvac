@@ -103,7 +103,12 @@ const waitRequest = (requestId: string, sessionId?: string) =>
 async function connectOutcome(descriptor: string): Promise<Json> {
   try {
     const session = await connectSession(descriptor, { client: mode })
-    const result = { connected: true, sessionId: session.sessionId, grant: session.grant }
+    const result = {
+      connected: true,
+      sessionId: session.sessionId,
+      grant: session.grant,
+      runtimeId: session.runtimeId
+    }
     await session.close()
     return result
   } catch (error) {

@@ -7,6 +7,8 @@ export interface BundleFileHeader {
   main?: string
   imports?: Record<string, unknown>
   resolutions?: Record<string, unknown>
+  /** Files the bundle carries, by module path. */
+  files?: Record<string, string>
 }
 
 /** Writes a bare-pack bundle wrapped the way bare-stow writes `bundle.cjs`. */
@@ -21,6 +23,7 @@ export function writeBundleFile(bundlePath: string, header: BundleFileHeader = {
       typeof imports === 'object' && imports !== null ? imports : {}
     ])
   ) as Bundle['resolutions']
+  for (const [key, data] of Object.entries(header.files ?? {})) bundle.write(key, data)
 
   fs.mkdirSync(path.dirname(bundlePath), { recursive: true })
   fs.writeFileSync(bundlePath, `module.exports = ${JSON.stringify(bundle.toBuffer().toString())}\n`)

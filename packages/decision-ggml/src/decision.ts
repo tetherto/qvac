@@ -14,7 +14,7 @@ import {
  * creation.
  */
 export interface DecisionEngineConfig {
-  /** Required. `cpu` keeps every layer on the CPU. */
+  /** Required. `cpu` runs on the CPU only: no GPU backend is used. */
   device: "gpu" | "cpu";
   gpu_layers?: NumericLike;
   /** Context size; unset fits the model to free device memory. */

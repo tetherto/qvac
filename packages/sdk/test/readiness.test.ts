@@ -90,6 +90,7 @@ test('a killed worker ends the watch as stopped and the next runtime has a new i
   const last = watch.states[watch.states.length - 1]!
   t.is(last.runtime.state, 'stopped')
   t.is(last.runtime.reason, 'runtime-crashed')
+  t.is(last.runtime.recoverable, true, 'the next call starts a runtime')
   t.is(last.runtime.runtimeId, runtimeId, 'the last state names the runtime that ended')
   t.ok(last.runtime.errorCode !== undefined, 'the crash error code is reported')
   t.ok(

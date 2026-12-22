@@ -115,6 +115,29 @@ TEST(DecisionEngineConfigTest, CpuKeepsEveryLayerAndTheProjectorOnTheCpu) {
   EXPECT_FALSE(p.mmproj_use_gpu);
 }
 
+TEST(DecisionEngineConfigTest, CpuGivesLlamaNoGpuDevice) {
+  // Layers on the CPU are not enough: with no device list llama.cpp takes
+  // every registered GPU, and the scheduler offloads large batches to them.
+  // `cpu` must be llm-llamacpp's and embed-llamacpp's `--device none`.
+  common_params p = params({{"device", "cpu"}});
+  ASSERT_EQ(p.devices.size(), 1U);
+  EXPECT_EQ(p.devices[0], nullptr);
+  EXPECT_EQ(p.split_mode, LLAMA_SPLIT_MODE_NONE);
+  EXPECT_EQ(p.main_gpu, -1);
+
+  const llama_model_params model = common_model_params_to_llama(p);
+  ASSERT_NE(model.devices, nullptr) << "an unset list means every GPU";
+  EXPECT_EQ(model.devices[0], nullptr) << "the list llama.cpp reads is empty";
+}
+
+TEST(DecisionEngineConfigTest, GpuLeavesTheDeviceListToUpstream) {
+  const common_params defaults{};
+  const common_params p = params({{"device", "gpu"}});
+  EXPECT_TRUE(p.devices.empty());
+  EXPECT_EQ(p.split_mode, defaults.split_mode);
+  EXPECT_EQ(p.main_gpu, defaults.main_gpu);
+}
+
 TEST(DecisionEngineConfigTest, UnsetOptionsAreLeftToUpstream) {
   const common_params defaults{};
   const common_params p = params({{"device", "gpu"}});

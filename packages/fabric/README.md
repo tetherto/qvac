@@ -235,6 +235,6 @@ matching Fabric release.
 
 Diffusion integration requires the 160-byte tensor-name layout from `qvac-fabric`
 `12429.2.0#2`. Rebuild all native consumers and backend modules together; RPC
-clients and servers must use protocol 123. Linux ARM64 CUDA builds also package
+clients and servers must use protocol 124. Linux ARM64 CUDA builds also package
 the Spark attention dependencies and their license notices; Jetson builds retain
 their CUDA 12 path.

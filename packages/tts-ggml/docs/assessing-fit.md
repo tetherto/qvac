@@ -33,7 +33,7 @@ fit.reason // set when `unknown`, e.g. 'compute-path-not-supported'
 
 On an iOS device every unified row shares the app's own memory limit, `os_proc_available_memory()`. Each such row's free memory is capped at that limit, and a load whose unified rows together take more than the limit less the margin does not fit. A limit of 0 means the app has none left.
 
-`unknown` is a load the fitter cannot size, and it carries no rows. `reason` names why: `compute-path-not-supported` for supertonic outside the fused graph path it models, which is a validated GPU, or a CPU without the Accelerate pointwise kernels; `coreml-memory-estimate-unavailable` for a CosyVoice3 or Parler load with Core ML sidecars; or `measurement-failed` for a load whose memory the engine fails to measure.
+`unknown` is a load the fitter cannot size, and it carries no rows. `reason` names why: `compute-path-not-supported` for a supertonic load on a GPU that cannot run every operation the model uses; `coreml-memory-estimate-unavailable` for a CosyVoice3 or Parler load with Core ML sidecars; or `measurement-failed` for a load whose memory the engine fails to measure.
 
 ## Engine inputs
 

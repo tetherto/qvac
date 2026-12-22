@@ -544,6 +544,24 @@ describe('bundleSdk', () => {
     assert.ok(Object.keys(resolutions).some((key) => key.endsWith('/sdk/dist/worker.js')))
   })
 
+  it('checks the addons bare-stow brings into the bundle where the bare-stow that bundled it is installed', async (t) => {
+    const { projectRoot, configPath } = fakeBundleSdkProject(t)
+    writeFile(
+      path.join(projectRoot, 'node_modules', 'bare-stow', 'package.json'),
+      JSON.stringify({
+        name: 'bare-stow',
+        version: '0.0.1',
+        exports: { './package': './package.json' }
+      })
+    )
+
+    const result = await bundleSdk({ projectRoot, configPath, quiet: true })
+
+    const signals = result.verification?.addons.find((addon) => addon.name === 'bare-signals')
+    assert.ok(signals !== undefined)
+    assert.ok(!signals.packageRoot.startsWith(projectRoot), signals.packageRoot)
+  })
+
   it("copies an outside SDK's addon resources beside the offloaded binary", async (t) => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-bundle-outside-')))
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))

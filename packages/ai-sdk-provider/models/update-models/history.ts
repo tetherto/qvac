@@ -1,7 +1,9 @@
 import fs from 'fs'
 
-import type { CurrentModel, ProcessedModel } from './types.ts'
+import type { CurrentModel, ProcessedModel, PublishedExport } from './types.ts'
 import { getCommitHash } from './utils.ts'
+
+const REGISTRY_SOURCE_PATTERN = /registrySource:\s*(['"`])([^'"`]+)\1/
 
 export function loadCurrentModels(outputFile: string): CurrentModel[] {
   try {
@@ -27,7 +29,8 @@ export function loadCurrentModels(outputFile: string): CurrentModel[] {
       if (match[2] && match[4]) {
         currentModels.push({
           name: match[2],
-          registryPath: match[4]
+          registryPath: match[4],
+          ...registrySourceOf(match[0])
         })
       }
     }
@@ -38,6 +41,18 @@ export function loadCurrentModels(outputFile: string): CurrentModel[] {
     console.warn('⚠️  Could not load current models:', message)
     return []
   }
+}
+
+function registrySourceOf(entry: string): { registrySource?: string } {
+  const source = entry.match(REGISTRY_SOURCE_PATTERN)?.[2]
+  return source ? { registrySource: source } : {}
+}
+
+export function loadPublishedExports(outputFile: string): PublishedExport[] {
+  const names = loadPublishedNames(outputFile)
+  return loadCurrentModels(outputFile).filter(
+    (m): m is PublishedExport => names.has(m.name) && m.registrySource !== undefined
+  )
 }
 
 export function compareModels(
