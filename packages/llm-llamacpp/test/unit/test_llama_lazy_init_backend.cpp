@@ -150,17 +150,48 @@ TEST_F(GdnDeferredLeaseTest, LeaseForTheOtherValueWaitsForTheHolder) {
 #endif
 
 #ifdef _WIN32
+namespace {
 // Bare's os.setEnv writes only the process environment, which getenv misses.
-TEST_F(GdnDeferredLeaseTest, ProcessEnvironmentValueIsTheCallers) {
-  SetEnvironmentVariableA(K_GDN_DEFERRED_ENV, "0");
+std::string processEnvValue(const char* name) {
+  std::string value(GetEnvironmentVariableA(name, nullptr, 0), '\0');
+  value.resize(GetEnvironmentVariableA(
+      name, value.data(), static_cast<DWORD>(value.size())));
+  return value;
+}
+} // namespace
+
+TEST_F(GdnDeferredLeaseTest, ProcessEnvironmentValueReachesGetenv) {
+  for (const char* value : {"0", "1"}) {
+    for (const bool vulkanOnly : {true, false}) {
+      setEnv(K_GDN_DEFERRED_ENV, nullptr);
+      SetEnvironmentVariableA(K_GDN_DEFERRED_ENV, value);
+      {
+        const GdnDeferredLease lease(vulkanOnly);
+        EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value) << vulkanOnly;
+      }
+      EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), value) << vulkanOnly;
+      EXPECT_EQ(processEnvValue(K_GDN_DEFERRED_ENV), value) << vulkanOnly;
+    }
+  }
+}
+
+TEST_F(GdnDeferredLeaseTest, ProcessEnvironmentOverwriteDuringALeaseIsKept) {
   {
     const GdnDeferredLease lease(true);
-    EXPECT_NE(envValue(K_GDN_DEFERRED_ENV), "1");
+    SetEnvironmentVariableA(K_GDN_DEFERRED_ENV, "0");
   }
-  char value[2] = {};
-  EXPECT_EQ(
-      GetEnvironmentVariableA(K_GDN_DEFERRED_ENV, value, sizeof(value)), 1u);
-  EXPECT_STREQ(value, "0");
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "0");
+  EXPECT_EQ(processEnvValue(K_GDN_DEFERRED_ENV), "0");
+}
+
+TEST_F(GdnDeferredLeaseTest, ProcessEnvironmentRemovalDuringALeaseIsKept) {
+  setEnv(K_GDN_DEFERRED_ENV, "1");
+  {
+    const GdnDeferredLease lease(true);
+    SetEnvironmentVariableA(K_GDN_DEFERRED_ENV, nullptr);
+  }
+  EXPECT_EQ(envValue(K_GDN_DEFERRED_ENV), "");
+  EXPECT_EQ(processEnvValue(K_GDN_DEFERRED_ENV), "");
 }
 #endif
 

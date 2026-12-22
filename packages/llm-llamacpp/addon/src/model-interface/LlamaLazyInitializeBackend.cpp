@@ -43,8 +43,13 @@ GdnDeferredHolders& gdnDeferredHolders() {
   return holders;
 }
 
-// Windows keeps two environments: the CRT one that getenv reads, and the
-// process one that libuv, and so Bare's os.setEnv, writes. Both count.
+std::optional<std::string> envValue(const char* name) {
+  const char* value = std::getenv(name);
+  return value == nullptr ? std::nullopt : std::optional<std::string>(value);
+}
+
+// Windows keeps two environments: the CRT one that getenv, and so fabric,
+// reads, and the process one that libuv, and so Bare's os.setEnv, writes.
 #ifdef _WIN32
 std::optional<std::string> processEnvValue(const char* name) {
   const DWORD size = GetEnvironmentVariableA(name, nullptr, 0);
@@ -57,14 +62,13 @@ std::optional<std::string> processEnvValue(const char* name) {
 }
 #endif
 
-std::optional<std::string> envValue(const char* name) {
+void syncEnvValueFromProcess([[maybe_unused]] const char* name) {
 #ifdef _WIN32
-  if (auto value = processEnvValue(name)) {
-    return value;
+  const std::optional<std::string> value = processEnvValue(name);
+  if (value != envValue(name)) {
+    _putenv_s(name, value ? value->c_str() : "");
   }
 #endif
-  const char* value = std::getenv(name);
-  return value == nullptr ? std::nullopt : std::optional<std::string>(value);
 }
 
 void setEnvValue(const char* name, const char* value) {
@@ -86,6 +90,7 @@ void unsetEnvValue(const char* name) {
 }
 
 void setGdnDeferredDefault(GdnDeferredHolders& holders, bool deferred) {
+  syncEnvValueFromProcess(K_GDN_DEFERRED_ENV);
   holders.deferred = deferred;
   holders.ownsValue = deferred && !envValue(K_GDN_DEFERRED_ENV).has_value();
   if (holders.ownsValue) {
@@ -98,6 +103,7 @@ void setGdnDeferredDefault(GdnDeferredHolders& holders, bool deferred) {
 }
 
 void clearGdnDeferredDefault(GdnDeferredHolders& holders) {
+  syncEnvValueFromProcess(K_GDN_DEFERRED_ENV);
   // The caller may have overwritten the addon's value since.
   if (holders.ownsValue && envValue(K_GDN_DEFERRED_ENV) == K_GDN_DEFERRED_ON) {
     unsetEnvValue(K_GDN_DEFERRED_ENV);
