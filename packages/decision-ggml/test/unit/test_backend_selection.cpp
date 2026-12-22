@@ -86,6 +86,9 @@ const MockDevice kAdreno830OpenCl{
     "QUALCOMM Adreno(TM) 830",
     "OpenCL",
     GGML_BACKEND_DEVICE_TYPE_GPU};
+// Some drivers' OpenCL device name carries no tier.
+const MockDevice kAdrenoOpenClNoTier{
+    "GPUOpenCL", "QUALCOMM Adreno(TM)", "OpenCL", GGML_BACKEND_DEVICE_TYPE_GPU};
 const MockDevice kAdreno830Vulkan{
     "Vulkan0", "Adreno (TM) 830", "Vulkan", GGML_BACKEND_DEVICE_TYPE_IGPU};
 const MockDevice kAdreno740Vulkan{
@@ -101,10 +104,22 @@ const MockDevice kRtxVulkan{
     GGML_BACKEND_DEVICE_TYPE_GPU};
 const MockDevice kRtxCuda{
     "CUDA0", "NVIDIA GeForce RTX 5090", "CUDA", GGML_BACKEND_DEVICE_TYPE_GPU};
+const MockDevice kRtx4090Vulkan{
+    "Vulkan1",
+    "NVIDIA GeForce RTX 4090",
+    "Vulkan",
+    GGML_BACKEND_DEVICE_TYPE_GPU};
 const MockDevice kIntelVulkan{
     "Vulkan1", "Intel(R) Graphics", "Vulkan", GGML_BACKEND_DEVICE_TYPE_IGPU};
+// ggml-metal always reports a discrete GPU.
 const MockDevice kMetal{
-    "MTL0", "Apple M4", "MTL", GGML_BACKEND_DEVICE_TYPE_IGPU};
+    "MTL0", "Apple M4", "MTL", GGML_BACKEND_DEVICE_TYPE_GPU};
+// A family decision does not run, e.g. SYCL.
+const MockDevice kSycl{
+    "SYCL0", "Intel(R) Arc(TM) A770", "SYCL", GGML_BACKEND_DEVICE_TYPE_GPU};
+// Known as Vulkan only through its registry name.
+const MockDevice kVulkanByRegistry{
+    "GPU0", "AMD Radeon RX 7900", "Vulkan", GGML_BACKEND_DEVICE_TYPE_GPU};
 const MockDevice kRpc{
     "RPC[10.0.0.2:50052]", "RPC", "RPC", GGML_BACKEND_DEVICE_TYPE_GPU};
 
@@ -152,6 +167,22 @@ TEST(DecisionBackendSelectionTest, MetalIsChosen) {
   EXPECT_EQ(chooseGpuBackend(registry.interface()).name, "mtl0");
 }
 
+TEST(DecisionBackendSelectionTest, TwoCardsOfOneBackendTakeTheFirst) {
+  MockRegistry registry({kCpu, kRtxVulkan, kRtx4090Vulkan});
+  EXPECT_EQ(chooseGpuBackend(registry.interface()).device, registry.handle(1));
+}
+
+TEST(DecisionBackendSelectionTest, AnUnknownFamilyIsRejected) {
+  MockRegistry registry({kCpu, kSycl});
+  EXPECT_EQ(chooseGpuBackend(registry.interface()).type, BackendType::CPU);
+  EXPECT_TRUE(logged(registry, GGML_LOG_LEVEL_WARN, "rejected SYCL0 (SYCL)"));
+}
+
+TEST(DecisionBackendSelectionTest, TheRegistryNameIdentifiesTheFamily) {
+  MockRegistry registry({kCpu, kVulkanByRegistry});
+  EXPECT_EQ(chooseGpuBackend(registry.interface()).name, "gpu0");
+}
+
 TEST(DecisionBackendSelectionTest, RpcIsNeverChosenAutomatically) {
   MockRegistry registry({kCpu, kRpc, kRtxVulkan});
   EXPECT_EQ(chooseGpuBackend(registry.interface()).name, "vulkan0");
@@ -179,6 +210,16 @@ TEST(DecisionBackendSelectionTest, ParsesTheAdrenoTier) {
   EXPECT_EQ(parseAdrenoVersion("qualcomm adreno(tm) 830"), 830);
   EXPECT_EQ(parseAdrenoVersion("adreno (tm) 740"), 740);
   EXPECT_EQ(parseAdrenoVersion("mali-g715"), std::nullopt);
+  EXPECT_EQ(parseAdrenoVersion("qualcomm adreno(tm)"), std::nullopt);
+}
+
+TEST(DecisionBackendSelectionTest, TheAdrenoTierIsTheHighestAcrossDevices) {
+  // As llm reads it: the OpenCL device is chosen, the tier comes from Vulkan.
+  MockRegistry registry({kCpu, kAdreno830Vulkan, kAdrenoOpenClNoTier});
+  const ChosenBackend chosen = chooseGpuBackend(registry.interface());
+  EXPECT_EQ(chosen.name, "gpuopencl");
+  EXPECT_EQ(chosen.adrenoVersion, 830);
+  EXPECT_TRUE(projectorPlacement(chosen, true).onGpu);
 }
 
 TEST(DecisionBackendSelectionTest, AndroidProjectorOnGpuOnlyFromAdreno800) {
@@ -186,13 +227,23 @@ TEST(DecisionBackendSelectionTest, AndroidProjectorOnGpuOnlyFromAdreno800) {
   MockRegistry adreno740({kAdreno740Vulkan});
   MockRegistry mali({kMaliVulkan});
   MockRegistry rtx({kRtxVulkan});
-  EXPECT_TRUE(projectorOnGpu(chooseGpuBackend(adreno830.interface()), true));
-  EXPECT_FALSE(projectorOnGpu(chooseGpuBackend(adreno740.interface()), true));
-  EXPECT_FALSE(projectorOnGpu(chooseGpuBackend(mali.interface()), true));
+  const auto placement = [](MockRegistry& registry, bool android) {
+    return projectorPlacement(chooseGpuBackend(registry.interface()), android);
+  };
+  EXPECT_TRUE(placement(adreno830, true).onGpu);
+  EXPECT_STREQ(placement(adreno830, true).reason, "auto-default, Adreno 800+");
+  EXPECT_FALSE(placement(adreno740, true).onGpu);
+  EXPECT_STREQ(placement(adreno740, true).reason, "auto-default, Adreno <800");
+  EXPECT_FALSE(placement(mali, true).onGpu);
+  EXPECT_STREQ(placement(mali, true).reason, "auto-default, Mali GPU");
+  EXPECT_FALSE(placement(rtx, true).onGpu);
+  EXPECT_STREQ(
+      placement(rtx, true).reason, "auto-default, non-Adreno-800+ GPU");
   // Off Android the projector follows the model.
-  EXPECT_TRUE(projectorOnGpu(chooseGpuBackend(mali.interface()), false));
-  EXPECT_TRUE(projectorOnGpu(chooseGpuBackend(rtx.interface()), false));
-  EXPECT_FALSE(projectorOnGpu(ChosenBackend{}, false));
+  EXPECT_TRUE(placement(mali, false).onGpu);
+  EXPECT_TRUE(placement(rtx, false).onGpu);
+  EXPECT_STREQ(placement(rtx, false).reason, "auto-default");
+  EXPECT_FALSE(projectorPlacement(ChosenBackend{}, false).onGpu);
 }
 
 TEST(DecisionUseBackendTest, PinsTheModelAndProjectorToTheChosenDevice) {
@@ -220,13 +271,15 @@ TEST(DecisionUseBackendTest, KeepsTheRequestedGpuLayers) {
   EXPECT_EQ(params.n_gpu_layers, 12);
 }
 
-TEST(DecisionUseBackendTest, OpenClTurnsFlashAttentionOff) {
+TEST(DecisionUseBackendTest, OpenClKeepsUpstreamsFlashAttention) {
+  // Flash attention is left at upstream's automatic choice; llm does not turn
+  // it off on OpenCL either.
   MockRegistry registry({kAdreno830OpenCl});
   common_params params =
       DecisionEngineModel::loadParams("/m.gguf", {{"device", "gpu"}});
   DecisionEngineModel::useBackend(
       params, chooseGpuBackend(registry.interface()), true);
-  EXPECT_EQ(params.flash_attn_type, LLAMA_FLASH_ATTN_TYPE_DISABLED);
+  EXPECT_EQ(params.flash_attn_type, common_params{}.flash_attn_type);
   EXPECT_TRUE(params.mmproj_use_gpu) << "Adreno 830 runs the projector";
 }
 

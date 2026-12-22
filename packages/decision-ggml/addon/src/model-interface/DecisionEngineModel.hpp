@@ -108,6 +108,10 @@ public:
   /// Waits for the load.
   std::string info();
 
+  /// @brief The device the load chose ("none" for the CPU), as
+  /// backend_selection names it. Waits for the load.
+  std::string backendName();
+
   /// @brief Maps addon load options to upstream's parameters. Throws
   /// InvalidConfiguration for an unknown key or a bad value.
   static common_params loadParams(
@@ -121,8 +125,8 @@ public:
   mediaLimits(const std::unordered_map<std::string, std::string>& config);
 
   /// @brief Puts a `device: 'gpu'` load on @p chosen, as llm and embed do: the
-  /// model and the projector on that one device (the projector on the CPU for
-  /// an Android GPU below Adreno 800), flash attention off on OpenCL. A CPU
+  /// model and the projector on that one device (on Android the projector runs
+  /// on the GPU only for a detected Adreno 800-series or newer GPU). A CPU
   /// choice, when no GPU is eligible, is the `cpu` load.
   static void useBackend(
       common_params& params,
@@ -148,6 +152,7 @@ private:
   std::optional<LlamaBackendsHandle> backends_;
   std::unique_ptr<qvac_lib_inference_addon_decision::DecisionContext> context_;
   std::string info_;
+  std::string backendName_;
 
   /// Live jobs and how to stop each one's run (see JobCancelRegistry).
   mutable JobCancelRegistry liveJobs_;

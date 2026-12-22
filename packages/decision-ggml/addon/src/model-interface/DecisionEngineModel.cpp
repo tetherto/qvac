@@ -1,5 +1,7 @@
 #include "DecisionEngineModel.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <limits>
 #include <stdexcept>
@@ -40,6 +42,15 @@ void keepOnCpu(common_params& params) {
   // which would run media encoding on the GPU.
   params.mmproj_use_gpu = false;
   params.mmproj_device = nullptr;
+}
+
+// Device names as backend_selection reports them.
+std::string lowerCopy(const char* value) {
+  std::string lower = value != nullptr ? value : "";
+  std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return lower;
 }
 
 #ifdef __ANDROID__
@@ -285,31 +296,28 @@ void DecisionEngineModel::useBackend(
     keepOnCpu(params);
     return;
   }
-  // One device, as llm and embed pin `--device <name>`: with no list,
-  // llama.cpp would take every registered GPU, on Android the same GPU twice
-  // (OpenCL and Vulkan).
+  // One device, as llm and embed pin `--device <name>`. With no list,
+  // llama.cpp takes every discrete GPU it finds, so a multi-GPU host splits
+  // the layers across its cards, and it does not rule out OpenCL on a
+  // non-Adreno GPU. Flash attention is left at upstream's automatic choice:
+  // embed turns it off on OpenCL, llm does not.
   params.devices = {chosen.device, nullptr};
   params.split_mode = LLAMA_SPLIT_MODE_NONE;
   params.main_gpu = 0;
-  if (chosen.isOpenCl) {
-    // Flash attention is not reliably supported on OpenCL.
-    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-    qvac_lib_inference_addon_decision::logging::llamaLogCallback(
-        GGML_LOG_LEVEL_INFO,
-        "[DecisionEngine] OpenCL backend selected: flash attention off\n",
-        nullptr);
-  }
   // The projector goes on the model's device, not on llama.cpp's first GPU,
   // which may be another backend.
-  params.mmproj_use_gpu = backend_selection::projectorOnGpu(chosen, android);
-  params.mmproj_device = params.mmproj_use_gpu ? chosen.device : nullptr;
+  const backend_selection::ProjectorPlacement projector =
+      backend_selection::projectorPlacement(chosen, android);
+  params.mmproj_use_gpu = projector.onGpu;
+  params.mmproj_device = projector.onGpu ? chosen.device : nullptr;
   if (!params.mmproj.path.empty()) {
+    // llm's and embed's log line, so one pattern finds it in every addon.
     qvac_lib_inference_addon_decision::logging::llamaLogCallback(
         GGML_LOG_LEVEL_INFO,
         string_format(
-            "[DecisionEngine] multimodal projector backend: %s\n",
-            params.mmproj_use_gpu ? chosen.name.c_str()
-                                  : "CPU (Android GPU other than Adreno 800+)")
+            "[DecisionEngine] multimodal projector backend: %s (%s)\n",
+            projector.onGpu ? ("GPU " + chosen.name).c_str() : "CPU",
+            projector.reason)
             .c_str(),
         nullptr);
   }
@@ -356,6 +364,11 @@ void DecisionEngineModel::load(const common_params& params) {
                 qvac_lib_inference_addon_decision::logging::llamaLogCallback)),
         K_ANDROID);
   }
+  // Read off the params the context gets, so it reports where the model runs.
+  const ggml_backend_dev_t device =
+      selected.devices.empty() ? nullptr : selected.devices.front();
+  backendName_ =
+      device != nullptr ? lowerCopy(ggml_backend_dev_name(device)) : "none";
   context_ = std::make_unique<DecisionContext>(selected, mediaLimits_);
   info_ = context_->info();
 }
@@ -363,6 +376,11 @@ void DecisionEngineModel::load(const common_params& params) {
 std::string DecisionEngineModel::info() {
   initLoader_.waitForLoadInitialization();
   return info_;
+}
+
+std::string DecisionEngineModel::backendName() {
+  initLoader_.waitForLoadInitialization();
+  return backendName_;
 }
 
 std::any DecisionEngineModel::process(const std::any& input) {

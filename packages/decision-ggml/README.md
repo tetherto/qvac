@@ -112,7 +112,7 @@ example.
 
 | Key | Meaning |
 | --- | --- |
-| `device` | Required: `gpu` or `cpu`. `gpu` runs on one GPU device, chosen as in `@qvac/embed-llamacpp` (`@qvac/llm-llamacpp` also accepts WebGPU, for its browser build): OpenCL on an Adreno GPU (flash attention off), else CUDA, else a discrete GPU (Vulkan, Metal), else an integrated one; with no eligible GPU it runs on the CPU. The projector runs on the same device. On Android, it runs on the GPU only when an Adreno 800-series or newer GPU is detected; otherwise it runs on the CPU. `cpu` runs the model and the projector on the CPU only: no GPU backend is used. |
+| `device` | Required: `gpu` or `cpu`. `gpu` runs on one GPU device, chosen as in `@qvac/embed-llamacpp` (`@qvac/llm-llamacpp` also accepts WebGPU, for its browser build): OpenCL on an Adreno GPU, else CUDA, else a discrete GPU (Vulkan, Metal), else an integrated one; with no eligible GPU it runs on the CPU. The projector runs on the same device. On Android, it runs on the GPU only when an Adreno 800-series or newer GPU is detected; otherwise it runs on the CPU. There is no key to override this. `cpu` runs the model and the projector on the CPU only: no GPU backend is used. |
 | `gpu_layers` | Layers to offload on `gpu`. |
 | `ctx_size`, `batch_size`, `ubatch_size` | Context and batch sizes. Unset values are left to upstream (the context fits free device memory), except for a non-causal model (Laya): it reads each question's whole input in one pass, so its micro-batch follows `batch_size`, which is then the longest input (2048 tokens unless set). |
 | `threads` | CPU threads, at most the device's CPU count; `0` uses every CPU. |

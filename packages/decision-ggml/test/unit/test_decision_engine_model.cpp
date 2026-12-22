@@ -987,6 +987,25 @@ protected:
   std::unique_ptr<DecisionEngineModel> model_;
 };
 
+TEST(DecisionEngineLoadTest, AGpuLoadRunsOnTheDeviceSelectionChooses) {
+  const std::string openjev = fixture("tinyopenjev-for-testing-Q8_0.gguf");
+  if (openjev.empty()) {
+    GTEST_SKIP() << "decision fixtures not found (set DECISION_TEST_MODELS)";
+  }
+  DecisionEngineModel gpu(openjev, {{"device", "gpu"}, {"ctx_size", "512"}});
+  // The backends are registered once the model has loaded.
+  const std::string loaded = gpu.backendName();
+  const std::string chosen =
+      qvac_lib_inference_addon_decision::backend_selection::chooseGpuBackend(
+          qvac_lib_inference_addon_decision::backend_selection::
+              registryInterface(nullptr))
+          .name;
+  EXPECT_EQ(loaded, chosen) << "load() applies the backend selection";
+
+  DecisionEngineModel cpu(openjev, {{"device", "cpu"}, {"ctx_size", "512"}});
+  EXPECT_EQ(cpu.backendName(), "none");
+}
+
 TEST_F(DecisionEngineModelTest, ReportsCapabilities) {
   const json info = json::parse(model_->info());
   EXPECT_EQ(info.at("decision_type"), "openjev");

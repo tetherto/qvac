@@ -108,6 +108,8 @@ ChosenBackend chooseGpuBackend(const BackendInterface& bckI) {
   std::vector<ChosenBackend> gpu;
   std::vector<ChosenBackend> igpu;
   std::vector<std::string> rejected;
+  std::optional<int> adrenoVersion;
+  bool maliGpu = false;
 
   for (size_t i = 0; i < bckI.ggml_backend_dev_count(); ++i) {
     const ggml_backend_dev_t dev = bckI.ggml_backend_dev_get(i);
@@ -134,6 +136,27 @@ ChosenBackend chooseGpuBackend(const BackendInterface& bckI) {
       continue;
     }
     candidate.isOpenCl = hasBackendFamily(candidate.name, registry, "opencl");
+    const bool eligibleOpenCl =
+        candidate.isOpenCl &&
+        candidate.description.find("adreno") != std::string::npos;
+    const bool eligible =
+        eligibleOpenCl ||
+        (!candidate.isOpenCl &&
+         (hasBackendFamily(candidate.name, registry, "cuda") ||
+          hasBackendFamily(candidate.name, registry, "vulkan") ||
+          hasMetalFamily(candidate.name, registry)));
+    if (eligible) {
+      // Across every eligible device, as llm does: one Adreno shows up as both
+      // an OpenCL and a Vulkan device, and only one name may carry its tier.
+      if (const std::optional<int> tier =
+              parseAdrenoVersion(candidate.description);
+          tier.has_value() && (!adrenoVersion.has_value() ||
+                               tier.value() > adrenoVersion.value())) {
+        adrenoVersion = tier;
+      }
+      maliGpu =
+          maliGpu || candidate.description.find("mali") != std::string::npos;
+    }
     if (candidate.isOpenCl) {
       // OpenCL is only reliable on Adreno.
       if (candidate.description.find("adreno") == std::string::npos) {
@@ -163,7 +186,10 @@ ChosenBackend chooseGpuBackend(const BackendInterface& bckI) {
     if (!bucket->empty()) {
       log(GGML_LOG_LEVEL_INFO,
           string_format("Chosen %s: %s", label, bucket->front().name.c_str()));
-      return bucket->front();
+      ChosenBackend chosen = bucket->front();
+      chosen.adrenoVersion = adrenoVersion;
+      chosen.maliGpu = maliGpu;
+      return chosen;
     }
   }
 
@@ -192,16 +218,24 @@ std::optional<int> parseAdrenoVersion(const std::string& gpuDescription) {
   return std::nullopt;
 }
 
-bool projectorOnGpu(const ChosenBackend& chosen, bool android) {
+ProjectorPlacement
+projectorPlacement(const ChosenBackend& chosen, bool android) {
   if (chosen.type != BackendType::GPU) {
-    return false;
+    return {.onGpu = false, .reason = "the model runs on the CPU"};
   }
   if (!android) {
-    return true;
+    return {.onGpu = true, .reason = "auto-default"};
   }
-  const std::optional<int> adreno = parseAdrenoVersion(chosen.description);
-  return adreno.has_value() &&
-         adreno.value() >= K_ADRENO_PROJECTOR_GPU_THRESHOLD;
+  if (chosen.adrenoVersion.has_value() &&
+      chosen.adrenoVersion.value() >= K_ADRENO_PROJECTOR_GPU_THRESHOLD) {
+    return {.onGpu = true, .reason = "auto-default, Adreno 800+"};
+  }
+  return {
+      .onGpu = false,
+      .reason = chosen.maliGpu ? "auto-default, Mali GPU"
+                : chosen.adrenoVersion.has_value()
+                    ? "auto-default, Adreno <800"
+                    : "auto-default, non-Adreno-800+ GPU"};
 }
 
 } // namespace qvac_lib_inference_addon_decision::backend_selection

@@ -46,6 +46,11 @@ struct ChosenBackend {
   bool isOpenCl = false;
   /// Lowercased device description, e.g. "adreno (tm) 830".
   std::string description;
+  /// The highest Adreno tier among the eligible GPU devices, as llm reads it:
+  /// OpenCL's device name may carry no tier where Vulkan's does.
+  std::optional<int> adrenoVersion;
+  /// Whether an eligible GPU device is a Mali, for the projector log.
+  bool maliGpu = false;
 };
 
 /// @brief Choose the GPU device for a `device: 'gpu'` load, as embed and llm
@@ -59,10 +64,18 @@ ChosenBackend chooseGpuBackend(const BackendInterface& bckI);
 /// llm and embed parse it; nullopt for a non-Adreno GPU.
 std::optional<int> parseAdrenoVersion(const std::string& gpuDescription);
 
+/// Where the multimodal projector runs, and why, for the load log.
+struct ProjectorPlacement {
+  bool onGpu = false;
+  const char* reason = "";
+};
+
 /// @brief Whether the multimodal projector runs on the GPU the model was given,
-/// as llm's and embed's default (QVAC-21867): on Android only Adreno 800+
-/// encodes faster on the GPU, so every other Android GPU keeps the projector on
-/// the CPU. Elsewhere it follows the model.
-bool projectorOnGpu(const ChosenBackend& chosen, bool android);
+/// as llm's and embed's default (QVAC-21867): on Android only a detected
+/// Adreno 800-series or newer GPU encodes faster on the GPU, so the projector
+/// runs on the CPU otherwise. Elsewhere it follows the model. There is no
+/// override: decision has no `mmproj_use_gpu` key.
+ProjectorPlacement
+projectorPlacement(const ChosenBackend& chosen, bool android);
 
 } // namespace qvac_lib_inference_addon_decision::backend_selection
