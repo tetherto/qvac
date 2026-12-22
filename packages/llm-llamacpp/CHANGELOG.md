@@ -6,10 +6,9 @@
 
 - On Linux and Windows, a load that places the model on Vulkan devices only
   sets fabric's `LLAMA_GDN_DEFERRED=1`, so speculative decoding on gated
-  delta net models (`qwen35`, `qwen35moe` and, from `@qvac/fabric` 0.41,
-  `qwen4exp`) uses the deferred commit: a verify step writes one recurrent
-  state per sequence and replays the accepted tokens, instead of one state per
-  draft position. `assessFit` projects the same recurrent memory. A
+  delta net models (`qwen35`, `qwen35moe` and `qwen4exp`) uses the deferred
+  commit: a verify step writes one recurrent state per sequence and replays
+  the accepted tokens, instead of one state per draft position. `assessFit` projects the same recurrent memory. A
   `LLAMA_GDN_DEFERRED` value that the process sets itself is kept, and
   `LLAMA_GDN_DEFERRED=0` keeps the per-position states. Android, CPU, CUDA,
   Metal, OpenCL, XDNA, RPC and mixed loads are unchanged. Saving a deferred
