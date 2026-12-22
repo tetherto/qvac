@@ -2,8 +2,9 @@ import type { AbortSignal } from 'bare-abort-controller'
 
 import { ModelFitRejectedError } from '@/errors/index'
 import { runFit as runFitDefault, type FitRunResult } from '@/model-fit/run/run'
-import { describePool } from '@/model-fit/describe'
-import { sharedPoolOverflow, USABLE_SHARE } from '@/model-fit/sum'
+import type { AddonFit } from '@/model-fit/run/engine'
+import { describeOverLimit } from '@/model-fit/describe'
+import { judgeModel, type FitJudging } from '@/model-fit/sum'
 import type { ModelFitModelResult } from '@/schemas/assess-model-fit'
 import { ModelType } from '@/schemas/index'
 import type { FitLoad } from '@/schemas/plugin'
@@ -11,21 +12,42 @@ import type { FitLoad } from '@/schemas/plugin'
 /** Why a fitter that answered `unknown` gave no reason of its own. */
 export const ENGINE_UNSIZED = 'the engine fitter could not size this load'
 
+const UNMEASURED = 'a device reported no memory figure to judge against'
+
 export interface FitLoadOptions {
   signal?: AbortSignal
   runFit?: typeof runFitDefault
 }
 
 export function unknownFit(reason: string): ModelFitModelResult {
-  return { status: 'unknown', devices: [], stats: {}, reason }
+  return { status: 'unknown', engineStatus: 'unknown', devices: [], stats: {}, reason }
+}
+
+function judge(fit: AddonFit, judging: FitJudging): ModelFitModelResult {
+  const { reason: engineReason, ...rows } = fit
+  if (fit.devices.length === 0) {
+    return {
+      ...rows,
+      status: 'unknown',
+      engineStatus: fit.status,
+      reason: engineReason ?? ENGINE_UNSIZED
+    }
+  }
+
+  const { status, over } = judgeModel(fit.devices, judging)
+  const reason =
+    status === 'does-not-fit'
+      ? over.map((pool) => describeOverLimit(pool, judging)).join('; ')
+      : status === 'unknown'
+        ? UNMEASURED
+        : undefined
+  return { ...rows, status, engineStatus: fit.status, ...(reason !== undefined && { reason }) }
 }
 
 /**
- * The fitter's answer for one load, through the plugin of the engine that
- * would run it. Its status is the model's verdict alone: the fitter's, and
- * `does-not-fit` when devices sharing one pool overflow it. An `unknown` answer
- * always carries a reason, the fitter's own when it gives one, and so does a
- * `does-not-fit` from a shared pool, naming the pool.
+ * The answer for one load, through the plugin of the engine that would run
+ * it. An `unknown` answer always carries a reason, and a `does-not-fit` names
+ * the memory that is short.
  *
  * @throws {ModelFitRejectedError} When the fitter cannot assess the load: it
  *   rejects the model or the request, or the engine fails to run it. The error
@@ -34,6 +56,7 @@ export function unknownFit(reason: string): ModelFitModelResult {
 export async function fitLoad(
   modelType: string,
   load: FitLoad,
+  judging: FitJudging,
   options: FitLoadOptions = {}
 ): Promise<ModelFitModelResult> {
   const { getPlugin } = await import('@/plugins/registry')
@@ -45,7 +68,7 @@ export async function fitLoad(
     return unknownFit('a transcriptionWorkload sizes MOSS transcription only')
   }
 
-  const plan = plugin.fitRequest(load)
+  const plan = plugin.fitRequest({ ...load, reserveBytes: judging.settings.reserveBytes })
   if ('unknown' in plan) return unknownFit(plan.unknown)
 
   let outcome: FitRunResult
@@ -60,14 +83,5 @@ export async function fitLoad(
   }
   if (outcome.status === 'unknown') return unknownFit(`${outcome.reason}: ${outcome.message}`)
 
-  const { fit } = outcome
-  if (fit.status === 'unknown') return { ...fit, reason: fit.reason ?? ENGINE_UNSIZED }
-
-  const overflow = fit.status === 'fits' ? sharedPoolOverflow(fit) : undefined
-  if (overflow === undefined) return fit
-  return {
-    ...fit,
-    status: 'does-not-fit',
-    reason: `devices sharing one pool need more than ${USABLE_SHARE * 100}% of its free memory: ${describePool(overflow)}`
-  }
+  return judge(outcome.fit, judging)
 }

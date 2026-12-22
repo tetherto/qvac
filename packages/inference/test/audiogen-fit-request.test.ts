@@ -27,7 +27,8 @@ test('ACE-Step: carries the four stages and the load placement', (t) => {
     ditPath: '/models/dit.gguf',
     vaePath: '/models/vae.gguf',
     gpuLayers: 99,
-    threads: 4
+    threads: 4,
+    marginBytes: 0
   })
 })
 
@@ -62,7 +63,8 @@ test('MiniMax: carries the pair, and the device wins over the GPU switch', (t) =
     engine: 'minimax',
     lmPath: '/models/mm3-lm.gguf',
     synthPath: '/models/mm3-synth.gguf',
-    device: 'cpu'
+    device: 'cpu',
+    marginBytes: 0
   })
   t.is(
     requestOf(audiogenFitRequest(load({ engine: 'minimax', useGpu: true }, pair)))?.['gpuLayers'],
@@ -82,7 +84,8 @@ test('MiniMax: the Core ML profile reaches the fitter', (t) => {
     lmPath: '/models/mm3-lm.gguf',
     synthPath: '/models/mm3-synth.gguf',
     gpuLayers: 0,
-    ...coreml
+    ...coreml,
+    marginBytes: 0
   })
 })
 
@@ -99,7 +102,8 @@ test('MiniMax: the Core ML conditioner reaches the fitter', (t) => {
       lmPath: '/models/mm3-lm.gguf',
       synthPath: '/models/mm3-synth.gguf',
       device: 'gpu',
-      coremlConditionerPath
+      coremlConditionerPath,
+      marginBytes: 0
     }
   )
 })

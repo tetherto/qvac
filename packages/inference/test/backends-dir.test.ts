@@ -64,7 +64,7 @@ test('load: the plugin never receives backendsDir', async (t) => {
     modelSrc: modelFile(),
     modelType: PLUGIN_TYPE,
     modelConfig: { backendsDir: '/backends', threads: 4 },
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as never)
 
   t.ok(response.success, response.error)
@@ -81,7 +81,7 @@ test('load: a load that differs only in backendsDir shares the loaded model', as
       modelSrc,
       modelType: PLUGIN_TYPE,
       modelConfig,
-      modelFitPolicy: 'off'
+      modelFit: { policy: 'off' }
     } as never)
 
   const plain = await loadWith({ threads: 4 })
@@ -135,7 +135,7 @@ test('reload: a reload that sets only backendsDir leaves the model shareable', a
         modelSrc: '',
         modelType: PLUGIN_TYPE,
         modelConfig: {},
-        modelFitPolicy: 'off'
+        modelFit: { policy: 'off' }
       }
     } as never,
     { sessionId: 'B' }

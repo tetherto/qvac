@@ -19,7 +19,9 @@ import { rerankFitRequest } from './fit'
 import { transformRerankConfig } from './helpers'
 
 function createRerankModel(params: CreateModelParams): Reranker {
-  const config = { ...transformRerankConfig(rerankConfigSchema.parse(params.modelConfig)) }
+  const config = {
+    ...transformRerankConfig(rerankConfigSchema.parse(params.modelConfig), params.reserveBytes)
+  }
   if (isMobile()) {
     const stripped = stripMultiGpuKeys(config)
     if (stripped.length > 0) {

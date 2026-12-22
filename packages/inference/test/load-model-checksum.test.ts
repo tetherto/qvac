@@ -283,7 +283,7 @@ function useFakePlugin(t: { teardown(fn: () => void | Promise<void>): void }) {
 }
 
 function load(modelSrc: { src: string; sha256Checksum?: string }) {
-  return loadModel({ modelSrc, modelType: FAKE_TYPE, modelFitPolicy: 'off' })
+  return loadModel({ modelSrc, modelType: FAKE_TYPE, modelFit: { policy: 'off' } })
 }
 
 // The SDK client marks a profiled call with this field; the engine then resolves with stats.
@@ -295,7 +295,7 @@ async function profiledLoad(src: string, sha256Checksum: string) {
     modelSrc: src,
     sha256Checksum,
     modelType: FAKE_TYPE,
-    modelFitPolicy: 'off',
+    modelFit: { policy: 'off' },
     ...PROFILED
   } as Request)) as { success: boolean; modelId?: string; error?: string }
 }

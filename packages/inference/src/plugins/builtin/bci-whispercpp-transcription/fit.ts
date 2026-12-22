@@ -1,6 +1,7 @@
 import type { BciFitRequest } from '@qvac/bci-whispercpp'
 
 import { gpuLayersFromGate } from '@/model-fit/gpu'
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import { audioSeconds, decoderCount } from '@/plugins/builtin/asr-ggml/fit'
 import type { BciConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
@@ -22,7 +23,8 @@ export function bciFitRequest(load: FitLoad): FitRequestPlan {
       gpuDevice: config.contextParams.gpuDevice
     }),
     ...(decoders !== undefined && { decoders }),
-    ...(seconds !== undefined && { audioSeconds: seconds })
+    ...(seconds !== undefined && { audioSeconds: seconds }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

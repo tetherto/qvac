@@ -54,7 +54,7 @@ test('loadModel: a cancel during the fit check stops the load before the addon r
           modelSrc: modelPath,
           modelType: ModelType.llamacppCompletion,
           modelConfig: {},
-          modelFitPolicy: 'log'
+          modelFit: { policy: 'log' }
         }
       } as never,
       { request: { signal: controller.signal, requestId: 'req-fit-cancel' } }

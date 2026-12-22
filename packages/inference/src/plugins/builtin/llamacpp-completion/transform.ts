@@ -1,3 +1,4 @@
+import { fitTargetMiB } from '@/model-fit/margin'
 import { type LlmConfig } from '@/schemas/index'
 
 const NATIVE_KEYS: Partial<Record<keyof LlmConfig, string>> = {
@@ -63,6 +64,12 @@ const JS_ONLY_KEYS = new Set(['modelType', 'systemPrompt'])
 function toNativeValue(value: unknown): string {
   if (Array.isArray(value)) return value.join(', ')
   return String(value)
+}
+
+/** The config with `fitTarget` set to the reserve, unless the config sets its own. */
+export function withFitTarget(llmConfig: LlmConfig, reserveBytes: number | undefined): LlmConfig {
+  if (reserveBytes === undefined || llmConfig.fitTarget !== undefined) return llmConfig
+  return { ...llmConfig, fitTarget: fitTargetMiB(reserveBytes) }
 }
 
 /** Converts an LlmConfig into the flat string-keyed map the C++ addon expects. */

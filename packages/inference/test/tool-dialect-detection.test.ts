@@ -313,7 +313,7 @@ async function loadWith(
       modelSrc: modelPath,
       modelType,
       modelConfig,
-      modelFitPolicy: 'off'
+      modelFit: { policy: 'off' }
     }
   } as never)
   return modelId

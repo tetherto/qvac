@@ -37,7 +37,7 @@ import { batchCompletion } from '@/plugins/builtin/llamacpp-completion/ops/batch
 import { finetune } from '@/plugins/builtin/llamacpp-completion/ops/finetune'
 import { calcTokens } from '@/plugins/builtin/llamacpp-completion/ops/calc-tokens'
 import { translate } from '@/plugins/ops/translate'
-import { transformLlmConfig } from '@/plugins/builtin/llamacpp-completion/transform'
+import { transformLlmConfig, withFitTarget } from '@/plugins/builtin/llamacpp-completion/transform'
 import { llmFitRequest } from '@/plugins/builtin/llamacpp-completion/fit'
 import { attachModelExecutionMs } from '@/profiling/model-execution'
 import { getModelConfig } from '@/runtime/model-registry'
@@ -150,7 +150,7 @@ export const llmPlugin = definePlugin({
   },
 
   createModel(params: CreateModelParams): PluginModelResult {
-    const llmConfig = (params.modelConfig ?? {}) as LlmConfig
+    const llmConfig = withFitTarget((params.modelConfig ?? {}) as LlmConfig, params.reserveBytes)
 
     const { model } = createLlmModel(
       params.modelId,

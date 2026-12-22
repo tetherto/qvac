@@ -72,7 +72,7 @@ function load(modelId: string, sessionId: string, signal?: AbortSignal) {
         modelSrc: '',
         modelType: PLUGIN_TYPE,
         modelConfig: {},
-        modelFitPolicy: 'off'
+        modelFit: { policy: 'off' }
       }
     } as never,
     {

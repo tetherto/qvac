@@ -16,7 +16,7 @@ import {
   UNTRACKED_REQUEST_TYPES
 } from '@/schemas/index'
 import { z } from 'zod'
-import { formatZodError } from '@/utils/zod-error'
+import { formatZodError, narrowToRequestType } from '@/utils/zod-error'
 import os from 'bare-os'
 import Buffer from 'bare-buffer'
 import { PassThrough } from 'bare-stream'
@@ -269,7 +269,7 @@ function prepareRequest<T extends Request>(input: T, options?: AbortableRPCOptio
     validated = requestSchema.parse(applyDeviceDefaults(request))
   } catch (error) {
     if (error instanceof z.ZodError) {
-      throw new RequestValidationFailedError(formatZodError(error))
+      throw new RequestValidationFailedError(formatZodError(narrowToRequestType(error)))
     }
     throw error
   }

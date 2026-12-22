@@ -141,3 +141,11 @@ test('Reranker device patterns and explicit device choices override the GPU defa
   t.is(transformRerankConfig(resolve({}, true)).device, 'cpu')
   t.is(transformRerankConfig(resolve({ device: 'gpu' }, true)).device, 'gpu')
 })
+
+test('transformRerankConfig: the load keeps the reserve free as fit-target, in whole MiB', (t) => {
+  const config = rerankConfigSchema.parse({ device: 'gpu' })
+  const fitTarget = (reserveBytes?: number) =>
+    new Map(Object.entries(transformRerankConfig(config, reserveBytes))).get('fit-target')
+  t.is(fitTarget(2 * 1024 ** 3), '2048')
+  t.absent(fitTarget(), 'no reserve, no fit-target')
+})
