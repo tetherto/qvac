@@ -2,8 +2,14 @@ import path from 'bare-path'
 import { ModelLoadFailedError } from '@/errors/index'
 import { fitModelPath } from '@/model-fit/model-path'
 import { worldGround3DFiles } from '@/models/worldground3d'
-import { resolvedObjectPoseConfigSchema } from '@/schemas/object-pose'
+import { resolvedObjectPoseConfigSchema, type ObjectPoseConfig } from '@/schemas/object-pose'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
+
+export function checkObjectPoseBackend({ mode, backend }: ObjectPoseConfig) {
+  if (mode === 'grounding' && backend && /^opencl/i.test(backend.trim())) {
+    throw new ModelLoadFailedError('WorldGround3D does not support OpenCL')
+  }
+}
 
 // The fitter and the loader must select the same model and companion files.
 export function objectPoseOptions({
@@ -14,6 +20,7 @@ export function objectPoseOptions({
   modelConfig?: unknown
 }) {
   const config = resolvedObjectPoseConfigSchema.parse(modelConfig ?? {})
+  checkObjectPoseBackend(config)
   const { mode, backend, threads, textModelPath, mmprojPath } = config
   const options = {
     modelPath,
@@ -21,9 +28,6 @@ export function objectPoseOptions({
     ...(threads !== undefined && { threads })
   }
   if (mode === 'pose') return { mode, options } as const
-  if (backend && /^opencl/i.test(backend.trim())) {
-    throw new ModelLoadFailedError('WorldGround3D does not support OpenCL')
-  }
   const dir = path.dirname(modelPath)
   return {
     mode,

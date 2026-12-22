@@ -23,7 +23,7 @@ import {
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
 import { estimateObjectPose } from './ops/estimate-object-pose'
 import { ground3D } from './ops/ground-3d'
-import { objectPoseFitRequest, objectPoseOptions } from './fit'
+import { checkObjectPoseBackend, objectPoseFitRequest, objectPoseOptions } from './fit'
 
 const mobile = os.platform() === 'ios' || os.platform() === 'android'
 
@@ -47,6 +47,7 @@ export const objectPosePlugin = definePlugin({
     if (isGroundingHead && config.mode !== 'grounding') {
       throw new ModelLoadFailedError("WorldGround3D requires modelConfig.mode: 'grounding'")
     }
+    checkObjectPoseBackend(config)
     return { config }
   },
   createModel(params) {

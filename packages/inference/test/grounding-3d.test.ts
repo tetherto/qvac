@@ -181,7 +181,7 @@ test('grounding refuses mobile loads', async (t) => {
   }
 })
 
-test('a WorldGround3D head is refused before its download unless the mode is grounding', async (t) => {
+test('object pose checks the mode, platform and backend during config resolution', async (t) => {
   const resolve = (modelSrc: string, config: object, platform: 'darwin' | 'ios' = 'darwin') =>
     objectPosePlugin.resolveConfig(objectPosePlugin.loadConfigSchema.parse(config), {
       modelType,
@@ -202,6 +202,10 @@ test('a WorldGround3D head is refused before its download unless the mode is gro
     await t.execution(resolve(modelSrc, { mode: 'grounding' }))
   }
   await t.exception(resolve(src, {}, 'ios'), /desktop only/)
+  await t.exception(resolve(src, { mode: 'grounding', backend: 'OpenCL0' }), /OpenCL/)
+  await t.exception(resolve('renamed.gguf', { mode: 'grounding', backend: ' opencl0 ' }), /OpenCL/)
+  await t.execution(resolve(src, { mode: 'grounding', backend: 'CPU' }))
+  await t.execution(resolve('cleanpose.gguf', { backend: 'OpenCL0' }))
   await t.execution(resolve('cleanpose.gguf', {}))
 })
 
