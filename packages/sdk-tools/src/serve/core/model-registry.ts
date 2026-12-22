@@ -1,5 +1,5 @@
 import type { ModelConstant } from '@qvac/sdk'
-import type { ModelFitPolicy } from '@qvac/sdk/schemas'
+import type { LoadModelFit } from '@qvac/sdk/schemas'
 
 const STATES = {
   IDLE: 'idle',
@@ -16,7 +16,7 @@ export interface ModelEntry {
   modelSrc: string | ModelConstant
   sdkType: string
   endpointCategory: string
-  modelFitPolicy?: ModelFitPolicy
+  modelFit?: LoadModelFit
   fallbackSrc?: string
   config: Record<string, unknown>
   state: ModelState
@@ -39,7 +39,7 @@ export interface ModelRegistry {
       modelSrc: string | ModelConstant
       sdkType: string
       endpointCategory: string
-      modelFitPolicy?: ModelFitPolicy
+      modelFit?: LoadModelFit
       fallbackSrc?: string
       config: Record<string, unknown>
     }
@@ -67,7 +67,7 @@ export function createModelRegistry(): ModelRegistry {
       modelSrc: string | ModelConstant
       sdkType: string
       endpointCategory: string
-      modelFitPolicy?: ModelFitPolicy
+      modelFit?: LoadModelFit
       fallbackSrc?: string
       config: Record<string, unknown>
     }
@@ -80,7 +80,7 @@ export function createModelRegistry(): ModelRegistry {
       modelSrc: opts.modelSrc,
       sdkType: opts.sdkType,
       endpointCategory: opts.endpointCategory,
-      ...(opts.modelFitPolicy !== undefined && { modelFitPolicy: opts.modelFitPolicy }),
+      ...(opts.modelFit !== undefined && { modelFit: opts.modelFit }),
       ...(opts.fallbackSrc !== undefined && { fallbackSrc: opts.fallbackSrc }),
       config: opts.config,
       state: STATES.IDLE,

@@ -1,5 +1,10 @@
 import { getModelByPath, type ModelConstant } from '@qvac/sdk'
-import { modelFitPolicySchema, type ModelFitPolicy } from '@qvac/sdk/schemas'
+import {
+  loadModelFitSchema,
+  modelFitPolicySchema,
+  type LoadModelFit,
+  type ModelFitPolicy
+} from '@qvac/sdk/schemas'
 import type { ResolvedModelEntry, ServeConfig } from '@/serve/core/config/types'
 import { SDCPP_VIDEO_TYPE, resolveSdcppVideoAlias } from '@/serve/core/config/aliases/sdcpp-video'
 import { endpointCategoryFor } from '@/serve/core/config/endpoint-category'
@@ -11,7 +16,9 @@ export interface ConstantModelEntry {
   type?: string
   default?: boolean
   preload?: boolean
-  modelFitPolicy?: string
+  modelFit?: unknown
+  /** @deprecated Use `modelFit.policy`. */
+  modelFitPolicy?: unknown
   fallbackSrc?: string
   config?: Record<string, unknown>
 }
@@ -21,7 +28,9 @@ export interface ExplicitModelEntry {
   type: string
   default?: boolean
   preload?: boolean
-  modelFitPolicy?: string
+  modelFit?: unknown
+  /** @deprecated Use `modelFit.policy`. */
+  modelFitPolicy?: unknown
   fallbackSrc?: string
   config?: Record<string, unknown>
 }
@@ -146,7 +155,7 @@ export function resolveModelConstant(alias: string, entry: ConstantModelEntry): 
     endpointCategory: resolved.endpointCategory,
     isDefault: entry.default === true,
     preload: entry.preload !== false,
-    ...modelFitPolicyOf(alias, entry.modelFitPolicy),
+    ...modelFitOf(alias, entry),
     ...fallbackSrcOf(alias, entry.fallbackSrc, model),
     config: resolveModelConfig(alias, resolved.config)
   }
@@ -179,26 +188,45 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
     endpointCategory: resolved.endpointCategory,
     isDefault: entry.default === true,
     preload: entry.preload === true,
-    ...modelFitPolicyOf(alias, entry.modelFitPolicy),
+    ...modelFitOf(alias, entry),
     ...fallbackSrcOf(alias, entry.fallbackSrc, modelSrc),
     config: resolveModelConfig(alias, resolved.config)
   }
 }
 
-function modelFitPolicyOf(
+function modelFitOf(
   alias: string,
-  value: string | undefined
-): { modelFitPolicy?: ModelFitPolicy } {
-  if (value === undefined) return {}
+  entry: ConstantModelEntry | ExplicitModelEntry
+): { modelFit?: LoadModelFit } {
+  const policy = deprecatedPolicyOf(alias, entry.modelFitPolicy)
+  if (entry.modelFit === undefined) {
+    return policy === undefined ? {} : { modelFit: { policy } }
+  }
+  const parsed = loadModelFitSchema.safeParse(entry.modelFit)
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((issue) => {
+      const at = issue.path.length > 0 ? `.${issue.path.join('.')}` : ''
+      return `serve.models.${alias}.modelFit${at}: ${issue.message}`
+    })
+    throw new Error(problems.join('; '))
+  }
+  return { modelFit: { ...(policy !== undefined && { policy }), ...parsed.data } }
+}
+
+function deprecatedPolicyOf(alias: string, value: unknown): ModelFitPolicy | undefined {
+  if (value === undefined) return undefined
   const parsed = modelFitPolicySchema.safeParse(value)
   if (!parsed.success) {
     throw new Error(
       `serve.models.${alias}.modelFitPolicy: expected one of ${modelFitPolicySchema.options
         .map((option) => `"${option}"`)
-        .join(', ')}, got "${value}"`
+        .join(', ')}, got ${JSON.stringify(value)}`
     )
   }
-  return { modelFitPolicy: parsed.data }
+  console.warn(
+    `serve.models.${alias}.modelFitPolicy is deprecated. Use serve.models.${alias}.modelFit.policy.`
+  )
+  return parsed.data
 }
 
 function fallbackSrcOf(

@@ -18,16 +18,36 @@ const fitCandidate = z.strictObject({
     )
 })
 
+const strategy = z
+  .enum(['use-free-memory', 'use-total-memory'])
+  .describe(
+    'The memory models are measured against: what is free right now, or all the memory the device has.'
+  )
+
+const reserveBytes = z
+  .number()
+  .int()
+  .nonnegative()
+  .describe(
+    'The memory to keep free on every device, in bytes. llama.cpp loads keep the same amount free.'
+  )
+
 /** Mirrors the SDK's `assessModelFit()` input, with models named rather than sourced. */
 export const modelFitBody = z.strictObject({
   models: z
     .array(fitCandidate)
     .min(1)
     .max(MAX_FIT_MODELS)
-    .describe('Models to assess as if loaded at the same time.')
+    .describe('Models to assess as if loaded at the same time.'),
+  strategy: strategy.optional(),
+  reserveBytes: reserveBytes.optional()
 })
 
 const verdict = z.enum(['fits', 'does-not-fit', 'unknown'])
+
+const settings = z
+  .looseObject({ strategy, reserveBytes })
+  .describe('The settings the answer was judged with.')
 
 // Loose, so a field the SDK adds later still reaches the client through the
 // response serializer.
@@ -51,13 +71,22 @@ const pool = z.looseObject({
   unified: z.boolean().describe('Whether this is the host pool.'),
   usedBytes: z.number().describe("The sum of every model's rows in this pool."),
   freeBytes: z.number().optional().describe('The lowest free figure reported for the pool.'),
-  totalBytes: z.number().optional().describe('The lowest total figure reported for the pool.')
+  totalBytes: z.number().optional().describe('The lowest total figure reported for the pool.'),
+  limitBytes: z
+    .number()
+    .optional()
+    .describe(
+      'The memory available to the models in this pool: the figure `strategy` picks, minus `reserveBytes`, and never below 0. Absent when that figure is missing.'
+    )
 })
 
 const modelResult = z.looseObject({
   model: z.string().describe('The alias or constant name as requested.'),
   status: verdict.describe(
-    "This model's verdict alone: the engine fitter's, and `does-not-fit` when its rows sharing one memory pool take more than 90% of that pool's free memory."
+    "This model's answer alone, from its rows: `does-not-fit` when it needs more than is available in a memory, `unknown` when it has no rows or a memory has no figure, `fits` otherwise."
+  ),
+  engineStatus: verdict.describe(
+    "The engine's own answer for this model. Reported only: it plays no part in `status`."
   ),
   devices: z
     .array(device)
@@ -75,20 +104,21 @@ const modelResult = z.looseObject({
     .string()
     .optional()
     .describe(
-      'Why the model has no verdict, or why devices that each fit do not fit together. Present when `status` is `unknown`, and when it is `does-not-fit` because devices sharing one memory pool overflow it.'
+      'Why the model has no answer, or which memory it does not fit. Present when `status` is `unknown`, and when it is `does-not-fit` because of a memory limit.'
     )
 })
 
 export const modelFitResult = z.looseObject({
   object: z.literal('model_fit'),
-  verdict: verdict.describe('The verdict for every model loaded together.'),
+  verdict: verdict.describe('The answer for every model loaded together.'),
+  settings,
   pools: z
     .array(pool)
-    .describe('The memory pools the verdict was judged on, with what the set takes from each.'),
+    .describe('The memory pools the answer was judged on, with what the set takes from each.'),
   models: z
     .array(modelResult)
     .describe(
-      "One entry per model, in request order: the engine addon's fit result, with the model's verdict alone as its `status`."
+      "One entry per model, in request order: the engine addon's fit result, with the model's own answer as its `status`."
     )
 })
 

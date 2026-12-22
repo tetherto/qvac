@@ -145,7 +145,7 @@ describe('load-manager', () => {
     assert.equal(reg.getEntry('m')?.sdkModelId, 'sdk-1')
   })
 
-  it('forwards an alias modelFitPolicy to the SDK load, and omits it when unset', async () => {
+  it('forwards an alias modelFit to the SDK load, and omits it when unset', async () => {
     const reg = createModelRegistry()
     const base = {
       sdkType: 'llamacpp',
@@ -155,7 +155,7 @@ describe('load-manager', () => {
     reg.register('strict', {
       ...base,
       modelSrc: 'hyper://example.invalid/strict',
-      modelFitPolicy: 'refuse'
+      modelFit: { policy: 'refuse', reserveBytes: 2048 }
     })
     reg.register('plain', { ...base, modelSrc: 'hyper://example.invalid/plain' })
 
@@ -169,8 +169,8 @@ describe('load-manager', () => {
     await mgr.load('strict')
     await mgr.load('plain')
 
-    assert.equal(seen[0]?.modelFitPolicy, 'refuse')
-    assert.equal(seen[1] !== undefined && 'modelFitPolicy' in seen[1], false)
+    assert.deepEqual(seen[0]?.modelFit, { policy: 'refuse', reserveBytes: 2048 })
+    assert.equal(seen[1] !== undefined && 'modelFit' in seen[1], false)
   })
 
   it('forwards an alias fallbackSrc to the SDK load, and omits it when unset', async () => {

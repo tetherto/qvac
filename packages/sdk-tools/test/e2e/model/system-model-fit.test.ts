@@ -31,10 +31,12 @@ interface SystemResult {
 interface FitResult {
   object: string
   verdict: string
-  pools: Array<{ id: string; unified: boolean; usedBytes: number }>
+  settings: { strategy: string; reserveBytes: number }
+  pools: Array<{ id: string; unified: boolean; usedBytes: number; limitBytes?: number }>
   models: Array<{
     model: string
     status: string
+    engineStatus: string
     devices: Array<{ id: string; name: string; unified: boolean; usedBytes: number }>
     stats: Record<string, unknown>
     reason?: string
@@ -43,15 +45,27 @@ interface FitResult {
 
 const FIT_EXIT_CODES: Record<string, number> = { fits: 0, 'does-not-fit': 2, unknown: 3 }
 
-// Free and total memory move between two calls, so the answer is compared
-// without them.
+const TOTAL_MEMORY = {
+  strategy: 'use-total-memory',
+  reserveBytes: 2147483648
+} as const
+
+// Free memory moves between two calls, so the answer is compared without it.
+// Under use-total-memory the memory available stays put and is compared too.
 function answer(result: FitResult) {
   return {
     verdict: result.verdict,
-    pools: result.pools.map(({ id, unified, usedBytes }) => ({ id, unified, usedBytes })),
-    models: result.models.map(({ model, status, stats, reason, devices }) => ({
+    settings: result.settings,
+    pools: result.pools.map(({ id, unified, usedBytes, limitBytes }) => ({
+      id,
+      unified,
+      usedBytes,
+      limitBytes
+    })),
+    models: result.models.map(({ model, status, engineStatus, stats, reason, devices }) => ({
       model,
       status,
+      engineStatus,
       stats,
       reason,
       devices: devices.map(({ id, name, unified, usedBytes }) => ({ id, name, unified, usedBytes }))
@@ -135,18 +149,47 @@ describe('qvac system and models/fit: real host', () => {
     }
   })
 
+  it('judges by the settings the request names, and reports them', async () => {
+    const res = await fit({ models: [{ model: ALIAS }], ...TOTAL_MEMORY })
+    assert.equal(res.statusCode, 200, res.payload)
+
+    const body = res.json() as FitResult
+    assert.deepEqual(body.settings, TOTAL_MEMORY)
+    assert.ok(VERDICTS.includes(body.models[0]!.engineStatus))
+    for (const pool of body.pools) {
+      assert.equal(typeof pool.limitBytes, 'number', `pool ${pool.id} has no memory available`)
+    }
+  })
+
+  it('answers a negative reserve with a 400', async () => {
+    const res = await fit({ models: [{ model: ALIAS }], reserveBytes: -1 })
+    assertStatusAndError(res, 400, 'invalid_request')
+  })
+
   it('gives the same answer as qvac-sdk fit for the same input', async (t) => {
     const res = await fit({
       models: [
         { model: ALIAS, modelConfig: { ctxSize: 4096 } },
         { model: 'EMBEDDINGGEMMA_300M_Q4_0' }
-      ]
+      ],
+      ...TOTAL_MEMORY
     })
     assert.equal(res.statusCode, 200, res.payload)
     const fromRoute = res.json() as FitResult
 
     const cli = await runCli(
-      ['fit', ALIAS, 'EMBEDDINGGEMMA_300M_Q4_0', '--set', `${ALIAS}:ctxSize=4096`, '--json'],
+      [
+        'fit',
+        ALIAS,
+        'EMBEDDINGGEMMA_300M_Q4_0',
+        '--set',
+        `${ALIAS}:ctxSize=4096`,
+        '--strategy',
+        TOTAL_MEMORY.strategy,
+        '--reserve-bytes',
+        String(TOTAL_MEMORY.reserveBytes),
+        '--json'
+      ],
       { cwd: await writeConfigDir(t, FIT_CONFIG), timeoutMs: 120_000 }
     )
     const fromCli = JSON.parse(cli.stdout) as FitResult
