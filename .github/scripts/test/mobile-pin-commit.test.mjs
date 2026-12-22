@@ -143,21 +143,48 @@ test('an unrelated SHA needs fork-ci approval', async () => {
   assert.equal((await result).why, 'a commit with fork-ci approval')
 })
 
-test('builtCommit reads a PR build from its run name and nothing else from a workflow_run', () => {
+test('builtCommit reads a PR build from its run name and nothing else from a workflow_run', async () => {
   const prRun = {
+    id: 99,
     path: PR_BUILD,
     event: 'workflow_run',
     head_sha: DISPATCHED,
     display_title: `PR build and test ${HEAD}`
   }
-  assert.equal(builtCommit(prRun), HEAD)
-  assert.equal(builtCommit({ ...prRun, display_title: 'PR build and test main' }), '')
-  const dispatched = { ...prRun, event: 'workflow_dispatch', display_title: 'PR build and test main' }
-  assert.equal(builtCommit(dispatched), DISPATCHED)
-  assert.equal(builtCommit({ path: '.github/workflows/sdk-e2e.yml', event: 'workflow_run', head_sha: HEAD }), '')
+  const none = fake()
+  assert.equal(await builtCommit(prRun, none.get), HEAD)
+  assert.equal(await builtCommit({ ...prRun, display_title: 'PR build and test main' }, none.get), '')
+  const plain = { ...prRun, event: 'workflow_dispatch', display_title: 'PR build and test main' }
+  assert.equal(await builtCommit(plain, none.get), DISPATCHED)
+  const sdkE2e = { path: '.github/workflows/sdk-e2e.yml', event: 'workflow_run', head_sha: HEAD }
+  assert.equal(await builtCommit(sdkE2e, none.get), '')
   const branchRun = { path: '.github/workflows/publish-gpr.yml', event: 'workflow_dispatch', head_sha: HEAD }
-  assert.equal(builtCommit(branchRun), HEAD)
-  assert.equal(builtCommit(null), '')
+  assert.equal(await builtCommit(branchRun, none.get), HEAD)
+  assert.equal(await builtCommit(null, none.get), '')
+  assert.deepEqual(none.calls, [])
+})
+
+// A dispatch's sha input lands in the run name either way, but only a dispatch that also names the PR builds it.
+test('builtCommit believes a dispatched PR build only when its own status proves the commit', async () => {
+  const dispatched = {
+    id: 99,
+    path: PR_BUILD,
+    event: 'workflow_dispatch',
+    head_sha: DISPATCHED,
+    display_title: `PR build and test ${HEAD}`
+  }
+  const status = (url) => ({
+    [`commits/${HEAD}/status`]: { statuses: [{ context: 'qvac/pr-build-test', target_url: url }] }
+  })
+  const run = 'https://github.com/tetherto/qvac/actions/runs'
+  assert.equal(await builtCommit(dispatched, fake().get), '')
+  assert.equal(await builtCommit(dispatched, fake(status(`${run}/99`)).get), HEAD)
+  assert.equal(await builtCommit(dispatched, fake(status(`${run}/12`)).get), '')
+  assert.equal(await builtCommit(dispatched, fake(status(`${run}/199`)).get), '')
+  const own = fake()
+  const selfNamed = { ...dispatched, display_title: `PR build and test ${DISPATCHED}` }
+  assert.equal(await builtCommit(selfNamed, own.get), DISPATCHED)
+  assert.deepEqual(own.calls, [])
 })
 
 test('the prebuild run must have built the pinned commit', async () => {
@@ -172,6 +199,10 @@ test('the prebuild run must have built the pinned commit', async () => {
 
   const moved = { 'pulls/7': pr(HEAD, REPO), 'actions/runs/99': prRun(OTHER) }
   await assert.rejects(pinWith(moved, { ref: 'refs/pull/7/head', prebuildRunId: '99' }).result, /run 99 built b{40}/)
+
+  // A dispatch given sha but no PR builds its own branch, whatever its run name says.
+  const named = { 'pulls/7': pr(HEAD, REPO), 'actions/runs/99': { ...prRun(HEAD), event: 'workflow_dispatch' } }
+  await assert.rejects(pinWith(named, { ref: 'refs/pull/7/head', prebuildRunId: '99' }).result, /cannot tell/)
 
   const unknown = { 'actions/runs/99': { path: '.github/workflows/sdk-e2e.yml', event: 'workflow_run' } }
   await assert.rejects(pinWith(unknown, { prebuildRunId: '99' }).result, /cannot tell which commit/)

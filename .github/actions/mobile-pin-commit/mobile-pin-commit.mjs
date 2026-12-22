@@ -12,6 +12,7 @@ import { PR_BUILD, builtSha } from '../../scripts/prebuild-reuse.mjs'
 const SHA = /^[0-9a-f]{40}$/
 const PULL = /^refs\/pull\/(\d+)\/head$/
 const NAME = /^(refs\/(heads|tags)\/)?[A-Za-z0-9][A-Za-z0-9._/+-]*$/
+const BUILD_STATUS = 'qvac/pr-build-test'
 
 export class Refusal extends Error {}
 
@@ -31,10 +32,17 @@ export function parseRef(ref) {
   return { kind: 'name', candidates: [`refs/heads/${value}`, `refs/tags/${value}`] }
 }
 
-// The commit a prebuild run built. A PR build is a workflow_run of the default branch, so its head_sha is the default
-// branch's; the PR head it built is in its run name. Empty when the run does not say.
-export function builtCommit(run) {
-  if (run?.path === PR_BUILD && builtSha(run)) return builtSha(run)
+// The commit a prebuild run built, or '' when the run does not prove it. A PR build is a workflow_run of the default
+// branch, so its head_sha is the default branch's and the PR head it built is in its run name. A dispatch puts its sha
+// input in that name too, but builds it only when it also names the PR, and then posts qvac/pr-build-test on that
+// commit linking back to the run; without the PR it builds its own head_sha.
+export async function builtCommit(run, get) {
+  const named = run?.path === PR_BUILD ? builtSha(run) : ''
+  if (named) {
+    if (run.event === 'workflow_run' || named === run.head_sha) return named
+    const status = (await get(`commits/${named}/status`))?.statuses?.find((s) => s?.context === BUILD_STATUS)
+    return String(status?.target_url ?? '').endsWith(`/actions/runs/${run.id}`) ? named : ''
+  }
   if (run?.event === 'workflow_run') return ''
   return SHA.test(run?.head_sha ?? '') ? run.head_sha : ''
 }
@@ -107,8 +115,13 @@ export async function pin({ ref, dispatchedSha, repo, prebuildRunId, get }) {
   if (prebuildRunId) {
     const run = await get(`actions/runs/${prebuildRunId}`)
     if (!run) throw new Refusal(`${repo} has no workflow run ${prebuildRunId}`)
-    const built = builtCommit(run)
-    if (!built) throw new Refusal(`cannot tell which commit run ${prebuildRunId} built`)
+    const built = await builtCommit(run, get)
+    if (!built) {
+      throw new Refusal(
+        `cannot tell which commit run ${prebuildRunId} built. ` +
+          'Use the run linked from the qvac/pr-build-test status on the commit under test.'
+      )
+    }
     if (built !== sha) {
       throw new Refusal(
         `run ${prebuildRunId} built ${built}, but ref '${ref || dispatchedSha}' is ${sha}. ` +
