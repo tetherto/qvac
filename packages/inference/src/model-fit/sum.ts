@@ -1,14 +1,20 @@
 import type { AddonFitDevice } from '@/model-fit/run/engine'
 import type { ModelFitPool, ModelFitVerdict } from '@/schemas/assess-model-fit'
-
-/**
- * The share of a pool's free memory a set of models may take. The rest absorbs
- * what the machine allocates between the check and the loads.
- */
-export const USABLE_SHARE = 0.9
+import type { ModelFitSettings } from '@/schemas/model-fit-settings'
+import { isIOS } from '@/runtime/state'
 
 /** The pool of host memory: the host CPU's row and every GPU that shares it. */
 export const HOST_POOL = 'host'
+
+export interface FitJudging {
+  settings: ModelFitSettings
+  /** The device caps what one app may take, as iOS does: limits use the free figure. */
+  appLimited: boolean
+}
+
+export function judgingFor(settings: ModelFitSettings): FitJudging {
+  return { settings, appLimited: isIOS() }
+}
 
 export interface ModelAnswer {
   status: ModelFitVerdict
@@ -20,14 +26,8 @@ export interface CombinedFit {
   pools: ModelFitPool[]
 }
 
-interface PoolSum extends ModelFitPool {
-  /** How many rows the pool holds. */
-  rows: number
-}
-
 interface PoolTally {
   usedBytes: number
-  rows: number
   free: number[]
   total: number[]
 }
@@ -36,80 +36,90 @@ function lowest(figures: readonly number[]): number | undefined {
   return figures.length > 0 ? Math.min(...figures) : undefined
 }
 
-function isOver(pool: ModelFitPool): boolean {
-  return pool.freeBytes !== undefined && pool.usedBytes > pool.freeBytes * USABLE_SHARE
+function addFigures(tally: PoolTally, device: AddonFitDevice): void {
+  const total = device.totalBytes ?? 0
+  if (total > 0) tally.total.push(total)
+  const free = device.freeBytes
+  if (free !== undefined && (free > 0 || total > 0)) tally.free.push(free)
+}
+
+/** The figure a pool's limit is taken from, under the strategy in force. */
+export function limitBase(
+  pool: Pick<ModelFitPool, 'freeBytes' | 'totalBytes'>,
+  judging: FitJudging
+): number | undefined {
+  return judging.appLimited || judging.settings.strategy === 'use-free-memory'
+    ? pool.freeBytes
+    : pool.totalBytes
 }
 
 /**
- * Sums rows into memory pools. A device joins the pool of its `id`, or the host
- * pool when `unified`. A pool's free and total memory are the lowest figures
- * reported for it.
+ * Sums rows into memory pools and sets each pool's limit. A device joins the
+ * pool of its `id`, or the host pool when `unified`. A pool's free and total
+ * memory are the lowest figures reported for it.
  */
-function sumPools(devices: readonly AddonFitDevice[]): PoolSum[] {
-  const totals = new Map<string, PoolTally>()
+export function sumPools(devices: readonly AddonFitDevice[], judging: FitJudging): ModelFitPool[] {
+  const tallies = new Map<string, PoolTally>()
   for (const device of devices) {
     const key = device.unified ? HOST_POOL : device.id
-    const pool = totals.get(key) ?? { usedBytes: 0, rows: 0, free: [], total: [] }
-    pool.usedBytes += device.usedBytes
-    pool.rows += 1
-    if (device.freeBytes !== undefined) pool.free.push(device.freeBytes)
-    if (device.totalBytes !== undefined) pool.total.push(device.totalBytes)
-    totals.set(key, pool)
+    const tally = tallies.get(key) ?? { usedBytes: 0, free: [], total: [] }
+    tally.usedBytes += device.usedBytes
+    addFigures(tally, device)
+    tallies.set(key, tally)
   }
 
-  return [...totals].map(([id, { usedBytes, rows, free, total }]) => {
+  return [...tallies].map(([id, { usedBytes, free, total }]) => {
     const freeBytes = lowest(free)
     const totalBytes = lowest(total)
+    const base = limitBase({ freeBytes, totalBytes }, judging)
+    const limitBytes =
+      base === undefined ? undefined : Math.max(0, base - judging.settings.reserveBytes)
     return {
       id,
       unified: id === HOST_POOL,
       usedBytes,
-      rows,
       ...(freeBytes !== undefined && { freeBytes }),
-      ...(totalBytes !== undefined && { totalBytes })
+      ...(totalBytes !== undefined && { totalBytes }),
+      ...(limitBytes !== undefined && { limitBytes })
     }
   })
 }
 
-/**
- * The pool two or more of a model's rows share and overflow, if any. An addon
- * judges each device apart with its engine's margin, so a model whose rows
- * share one pool, such as a Metal GPU and the CPU drawing on the host's memory,
- * can fit each device and still take more than `USABLE_SHARE` of the pool's
- * free memory. A row alone in its pool keeps the addon's answer.
- */
-export function sharedPoolOverflow(model: ModelAnswer): ModelFitPool | undefined {
-  const overflowing = sumPools(model.devices).find((pool) => pool.rows > 1 && isOver(pool))
-  if (overflowing === undefined) return undefined
-  const { rows: _rows, ...pool } = overflowing
-  return pool
+export function isOverLimit(pool: ModelFitPool): boolean {
+  return pool.limitBytes !== undefined && pool.usedBytes > pool.limitBytes
 }
 
 /**
- * Sums what a set of models takes on each memory pool and judges the set
- * against what is free. Each model's `status` is its verdict alone, which
- * counts a `sharedPoolOverflow` as `does-not-fit`.
- *
- * One model's verdict is its `status`. A set does not fit when any pool takes
- * more than `USABLE_SHARE` of its free memory or any model does not fit alone.
- * Usage known so far is a lower bound, so either holds whatever the unknown
- * models add. Otherwise the set is `unknown` when any model is unknown or any
- * pool has no free figure.
+ * The answer for what the pools hold. Any pool over its limit means
+ * `does-not-fit`: usage known so far is a lower bound, so this holds whatever
+ * an unmeasured model adds. Otherwise the answer is `unknown` when there are
+ * no rows, a model has none, or a pool has no figure to set its limit from.
  */
-export function combineFits(models: readonly ModelAnswer[]): CombinedFit {
-  const pools: ModelFitPool[] = sumPools(models.flatMap((model) => model.devices)).map(
-    ({ rows: _rows, ...pool }) => pool
-  )
-
-  const [only] = models
-  if (models.length === 1 && only !== undefined) return { verdict: only.status, pools }
-
-  if (pools.some(isOver) || models.some((model) => model.status === 'does-not-fit')) {
-    return { verdict: 'does-not-fit', pools }
-  }
-
+function verdictFor(pools: readonly ModelFitPool[], unmeasuredModel: boolean): ModelFitVerdict {
+  if (pools.some(isOverLimit)) return 'does-not-fit'
   const unmeasured =
-    models.some((model) => model.status === 'unknown') ||
-    pools.some((pool) => pool.freeBytes === undefined)
-  return { verdict: unmeasured ? 'unknown' : 'fits', pools }
+    unmeasuredModel || pools.length === 0 || pools.some((pool) => pool.limitBytes === undefined)
+  return unmeasured ? 'unknown' : 'fits'
+}
+
+export function judgeModel(
+  devices: readonly AddonFitDevice[],
+  judging: FitJudging
+): { status: ModelFitVerdict; pools: ModelFitPool[]; over: ModelFitPool[] } {
+  const pools = sumPools(devices, judging)
+  return { status: verdictFor(pools, false), pools, over: pools.filter(isOverLimit) }
+}
+
+/**
+ * Sums what a set of models takes on each memory pool and judges the set by
+ * the same rule as one model. A model whose `status` is `unknown` has no rows
+ * to add, so the set is `unknown` unless a pool is already over its limit.
+ */
+export function combineFits(models: readonly ModelAnswer[], judging: FitJudging): CombinedFit {
+  const pools = sumPools(
+    models.flatMap((model) => model.devices),
+    judging
+  )
+  const unmeasuredModel = models.some((model) => model.status === 'unknown')
+  return { verdict: verdictFor(pools, unmeasuredModel), pools }
 }

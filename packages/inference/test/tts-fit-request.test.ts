@@ -29,7 +29,8 @@ test('chatterbox: carries the S3Gen checkpoint and the KV cache settings', (t) =
     s3genModelPath: '/models/s3gen.gguf',
     nGpuLayers: 1,
     nCtx: 2048,
-    kvCacheType: 'q8_0'
+    kvCacheType: 'q8_0',
+    marginBytes: 0
   })
 })
 
@@ -78,7 +79,8 @@ test('MOSS: projects the declared workload and its load controls', (t) => {
     referenceSamples: 24000,
     streaming: true,
     threads: 4,
-    streamChunkTokens: 8
+    streamChunkTokens: 8,
+    marginBytes: 0
   })
 })
 
@@ -117,7 +119,8 @@ test('MOSS-SoundEffect: projects the declared clip', (t) => {
     nGpuLayers: 0,
     prompt: 'Rain on a tin roof.',
     seconds: 8,
-    steps: 20
+    steps: 20,
+    marginBytes: 0
   })
 })
 
@@ -150,7 +153,8 @@ test('CosyVoice: finds its companions beside the checkpoint', (t) => {
     cosyvoiceFlowModelPath: path.join(dir, 'cv-flow-q8.gguf'),
     cosyvoiceHiftModelPath: path.join(dir, 'cv-hift-f16.gguf'),
     cosyvoiceVoiceModelPath: path.join(dir, 'voice.gguf'),
-    nGpuLayers: 0
+    nGpuLayers: 0,
+    marginBytes: 0
   })
 
   fs.rmSync(path.join(dir, 'voice.gguf'))
@@ -197,7 +201,8 @@ test('supertonic: carries the precision and f16 weight override the fitter sizes
     nGpuLayers: 0,
     precision: 'f16',
     f16Weights: 1,
-    steps: 4
+    steps: 4,
+    marginBytes: 0
   })
 })
 
@@ -209,7 +214,8 @@ test('parler: carries the decoder sidecar policy', (t) => {
     engineType: 'parler',
     parlerModelPath: '/models/parler-mini-v1-q8_0.gguf',
     nGpuLayers: 0,
-    coremlDecoder: true
+    coremlDecoder: true,
+    marginBytes: 0
   })
 })
 

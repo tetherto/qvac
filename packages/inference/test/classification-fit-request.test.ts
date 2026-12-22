@@ -29,7 +29,7 @@ function requestOf(plan: FitRequestPlan): Record<string, unknown> | undefined {
 test('classification: carries the load model and no placement', (t) => {
   const plan = classificationFitRequest(load(MOBILENET, { topK: 5 }))
 
-  t.alike(requestOf(plan), { modelPath: MOBILENET })
+  t.alike(requestOf(plan), { modelPath: MOBILENET, marginBytes: 0 })
 })
 
 test('classification: a config modelPath wins over the load model', (t) => {
@@ -54,13 +54,15 @@ test('image embedding: carries the model and the load placement', (t) => {
   t.alike(requestOf(plan), {
     modelPath: MEGALOC,
     backend: 'MTL0',
-    threads: 4
+    threads: 4,
+    marginBytes: 0
   })
 })
 
 test('image embedding: an empty config leaves placement to the addon', (t) => {
   t.alike(requestOf(imageEmbeddingFitRequest(load(MEGALOC, undefined))), {
-    modelPath: MEGALOC
+    modelPath: MEGALOC,
+    marginBytes: 0
   })
 })
 
@@ -73,14 +75,14 @@ test('image embedding: a relative load model path is made absolute', (t) => {
 test('instance segmentation: carries the model and the load placement', (t) => {
   const plan = instanceSegmentationFitRequest(load(RTMDET, { backend: 'MTL0', threads: 4 }))
 
-  t.alike(requestOf(plan), { modelPath: RTMDET, backend: 'MTL0', threads: 4 })
+  t.alike(requestOf(plan), { modelPath: RTMDET, backend: 'MTL0', threads: 4, marginBytes: 0 })
 })
 
 test('instance segmentation: resolves the path and leaves default placement and workload to the addon', (t) => {
   const modelPath = 'models/rtmdet-ins-m.gguf'
   const plan = instanceSegmentationFitRequest(load(modelPath, undefined))
 
-  t.alike(requestOf(plan), { modelPath: path.resolve(modelPath) })
+  t.alike(requestOf(plan), { modelPath: path.resolve(modelPath), marginBytes: 0 })
 })
 
 test('instance segmentation: the plugin sizes loads with the classification fitter', (t) => {
@@ -94,13 +96,15 @@ test('stereo depth: carries the model and the load placement', (t) => {
   t.alike(requestOf(plan), {
     modelPath: BRIDGEDEPTH,
     backend: 'MTL0',
-    threads: 4
+    threads: 4,
+    marginBytes: 0
   })
 })
 
 test('stereo depth: an empty config leaves placement and input size to the addon', (t) => {
   t.alike(requestOf(stereoDepthFitRequest(load(BRIDGEDEPTH, undefined))), {
-    modelPath: BRIDGEDEPTH
+    modelPath: BRIDGEDEPTH,
+    marginBytes: 0
   })
 })
 

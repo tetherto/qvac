@@ -17,6 +17,7 @@ import { ENGINE_UNSIZED } from '@/model-fit/fit-load'
 import type { AddonFit } from '@/model-fit/run/engine'
 import { registerPlugin, unregisterPlugin } from '@/plugins/registry'
 import { ModelType } from '@/schemas/index'
+import { DEFAULT_MODEL_FIT_SETTINGS } from '@/schemas/model-fit-settings'
 import type { FitLoad, QvacPlugin } from '@/schemas/plugin'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-model-fit-assess-${os.pid()}`)
@@ -81,9 +82,34 @@ test('assess: models that fit together fit', async (t) => {
     { modelSrc: second, modelType: ModelType.llamacppCompletion }
   ])
 
+  const judged = { ...onHost(8), engineStatus: 'fits' }
   t.is(result.verdict, 'fits')
-  t.alike(result.models, [onHost(8), onHost(8)], "each model is its addon's result")
-  t.alike(result.pools, [{ id: 'host', unified: true, usedBytes: 16 * GIB, freeBytes: 32 * GIB }])
+  t.alike(result.settings, DEFAULT_MODEL_FIT_SETTINGS)
+  t.alike(result.models, [judged, judged], "each model is its addon's result")
+  t.alike(result.pools, [
+    {
+      id: 'host',
+      unified: true,
+      usedBytes: 16 * GIB,
+      freeBytes: 32 * GIB,
+      limitBytes: 31 * GIB
+    }
+  ])
+})
+
+test('assess: the settings passed reach the check and the answer', async (t) => {
+  const model = modelFile('model.gguf')
+  withPlugin(t, fakePlugin(new Map([[model, { ...onHost(8), status: 'does-not-fit' }]])))
+  const candidate = { modelSrc: model, modelType: ModelType.llamacppCompletion }
+
+  const plain = await assessModelFit([candidate])
+  const tight = await assessModelFit([candidate], { reserveBytes: 30 * GIB })
+
+  t.is(plain.verdict, 'fits', "the engine's does-not-fit plays no part")
+  t.is(plain.models[0]?.engineStatus, 'does-not-fit')
+  t.alike(tight.settings, { ...DEFAULT_MODEL_FIT_SETTINGS, reserveBytes: 30 * GIB })
+  t.is(tight.verdict, 'does-not-fit', '8 GiB is over 32 GiB minus 30 GiB')
+  t.is(tight.pools[0]?.limitBytes, 2 * GIB)
 })
 
 test('assess: models that fit alone may not fit together', async (t) => {
@@ -163,6 +189,7 @@ test('assess: an engine with no fitter is unknown, and so is the set', async (t)
   t.is(result.verdict, 'unknown')
   t.alike(result.models[1], {
     status: 'unknown',
+    engineStatus: 'unknown',
     devices: [],
     stats: {},
     reason: `no fitter for model type ${ModelType.ggmlClassification}`
@@ -186,6 +213,7 @@ test('assess: an engine that builds a fit request but has no fitter is unknown',
   t.alike(result.models, [
     {
       status: 'unknown',
+      engineStatus: 'unknown',
       devices: [],
       stats: {},
       reason: `no fitter for model type ${ModelType.ggmlClassification}`
@@ -202,7 +230,7 @@ test('assess: an engine fitter that answers unknown without a reason gets one', 
     { modelSrc: model, modelType: ModelType.llamacppCompletion }
   ])
 
-  t.alike(result.models, [{ ...unsized, reason: ENGINE_UNSIZED }])
+  t.alike(result.models, [{ ...unsized, engineStatus: 'unknown', reason: ENGINE_UNSIZED }])
 })
 
 test("assess: an engine fitter's own reason for unknown is kept", async (t) => {
@@ -219,7 +247,7 @@ test("assess: an engine fitter's own reason for unknown is kept", async (t) => {
     { modelSrc: model, modelType: ModelType.llamacppCompletion }
   ])
 
-  t.alike(result.models, [unsized])
+  t.alike(result.models, [{ ...unsized, engineStatus: 'unknown' }])
 })
 
 test('assess: a split model is unknown, and the rest of the set is still assessed', async (t) => {
@@ -246,11 +274,12 @@ test('assess: a split model is unknown, and the rest of the set is still assesse
   t.alike(result.models, [
     {
       status: 'unknown',
+      engineStatus: 'unknown',
       devices: [],
       stats: {},
       reason: 'the fitter reads one model file, and this model is split'
     },
-    onHost(1)
+    { ...onHost(1), engineStatus: 'fits' }
   ])
 })
 

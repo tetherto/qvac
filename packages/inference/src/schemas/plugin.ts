@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type Buffer from 'bare-buffer'
 import type { TurboVecIndexProvider } from '@/plugins/turbovec-index'
 import type {
-  ModelFitModelResult,
+  EngineFitResult,
   TranscriptionFitWorkload,
   TtsFitWorkload
 } from '@/schemas/assess-model-fit'
@@ -146,6 +146,12 @@ export interface CreateModelParams {
   modelConfig?: Record<string, unknown> | undefined
   modelName?: string | undefined
   artifacts?: Record<string, string> | undefined
+  /**
+   * The memory to keep free on every device, from the fit settings in force.
+   * A plugin whose engine places the model to fit free memory keeps this much
+   * free, so the load matches what the fit check judged.
+   */
+  reserveBytes?: number | undefined
 }
 
 /**
@@ -215,6 +221,8 @@ export interface FitLoad {
   isShardedModel: boolean
   transcriptionWorkload?: TranscriptionFitWorkload | undefined
   ttsWorkload?: TtsFitWorkload | undefined
+  /** The memory to keep free on every device, as `CreateModelParams.reserveBytes`. */
+  reserveBytes?: number | undefined
 }
 
 export type FitRequestPlan = { request: unknown } | { unknown: string }
@@ -240,7 +248,7 @@ export interface QvacPlugin<
    * host that ships one engine never resolves the others. It takes what
    * `fitRequest` built and resolves to the addon's fit result.
    */
-  assessFit?: (request: never) => Promise<ModelFitModelResult>
+  assessFit?: (request: never) => Promise<EngineFitResult>
   handlers: Record<string, PluginHandlerDefinition>
   /**
    * The capability contracts this plugin provides. Reference an entry of

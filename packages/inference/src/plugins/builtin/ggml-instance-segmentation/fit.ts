@@ -1,5 +1,6 @@
 import type { ClassificationFitRequest } from '@qvac/classification-ggml'
 
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import { fitModelPath } from '@/model-fit/model-path'
 import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
@@ -14,7 +15,8 @@ export function instanceSegmentationFitRequest(load: FitLoad): FitRequestPlan {
   const request: ClassificationFitRequest = {
     modelPath: load.modelPath && fitModelPath(load.modelPath),
     ...(backend !== undefined && { backend }),
-    ...(threads !== undefined && { threads })
+    ...(threads !== undefined && { threads }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

@@ -1,5 +1,5 @@
 import test from 'brittle'
-import { transformLlmConfig } from '@/plugins/builtin/llamacpp-completion/transform'
+import { transformLlmConfig, withFitTarget } from '@/plugins/builtin/llamacpp-completion/transform'
 import { toNativeGenerationParams } from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { llmConfigSchema } from '@/schemas/llamacpp-config'
 
@@ -259,4 +259,15 @@ test('toNativeGenerationParams: a JSON-schema response format becomes json_schem
     { seed: 1, json_schema: JSON.stringify(schema), parallel_tool_calls: true }
   )
   t.alike(toNativeGenerationParams(undefined, { type: 'text' }), { parallel_tool_calls: true })
+})
+
+test('withFitTarget: the load keeps the reserve free, in whole MiB', (t) => {
+  const config = withFitTarget(makeConfig({ gpuLayers: 99 }), 3 * 1024 * 1024 * 1024)
+  t.is(transformLlmConfig(config)['fit-target'], '3072')
+  t.is(withFitTarget(makeConfig(), 1)['fitTarget'], 1, 'one byte keeps a whole MiB free')
+})
+
+test("withFitTarget: a load's own fitTarget stays, and no reserve leaves the config as it is", (t) => {
+  t.is(withFitTarget(makeConfig({ fitTarget: 256 }), 1024 ** 3)['fitTarget'], 256)
+  t.absent(withFitTarget(makeConfig(), undefined)['fitTarget'])
 })

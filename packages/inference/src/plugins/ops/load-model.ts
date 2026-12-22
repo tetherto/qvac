@@ -37,7 +37,13 @@ import {
 } from '@/errors/index'
 import { ensureAddonLoggerReady, getPlugin } from '@/plugins/index'
 import { runLoadFitCheck } from '@/model-fit/load-check'
-import { refusesLoad, resolveModelFitPolicy, runsProbe } from '@/schemas/model-fit-policy'
+import {
+  loadFitWithDeprecatedKeys,
+  refusesLoad,
+  resolveModelFitPolicy,
+  resolveModelFitSettings,
+  runsProbe
+} from '@/schemas/model-fit-settings'
 import { getConfig } from '@/runtime/state'
 import { resolveToolDialectMatch } from '@/utils/tools/dialect'
 import { promises as fsPromises } from 'bare-fs'
@@ -76,7 +82,9 @@ async function loadModelLocked(
   options?: LoadModelOptions
 ): Promise<LoadModelResult> {
   const { modelId, modelPath, options: modelOptions, artifacts, modelName } = params
-  const { modelConfig, modelType: rawModelType, modelFitPolicy } = modelOptions
+  const { modelConfig, modelType: rawModelType } = modelOptions
+  const { modelFit, warnings } = loadFitWithDeprecatedKeys(modelOptions)
+  for (const warning of warnings) logger.warn(warning)
 
   // Normalize modelType to canonical form (handles aliases and custom types)
   const modelType = normalizeModelType(rawModelType)
@@ -141,7 +149,9 @@ async function loadModelLocked(
   // Runs after config resolution and path validation so it sees the same state
   // the real load uses, and before `createModel()` so it never competes with
   // the native load for device memory.
-  const fitPolicy = resolveModelFitPolicy(modelFitPolicy, getConfig().modelFitPolicy)
+  const configuredFit = getConfig().modelFit
+  const fitPolicy = resolveModelFitPolicy(modelFit?.policy, configuredFit?.policy)
+  const fitSettings = resolveModelFitSettings(modelFit, configuredFit)
   const request = options?.request
   const fitCheck = runsProbe(fitPolicy)
     ? await runLoadFitCheck(
@@ -151,7 +161,8 @@ async function loadModelLocked(
           modelPath,
           modelConfig,
           artifacts,
-          isShardedModel
+          isShardedModel,
+          settings: fitSettings
         },
         request !== undefined ? { signal: request.signal } : {}
       )
@@ -182,7 +193,8 @@ async function loadModelLocked(
       modelPath,
       modelConfig: modelConfig,
       modelName,
-      artifacts
+      artifacts,
+      reserveBytes: fitSettings.reserveBytes
     }) as { model: AnyModel }
 
     await result.model.load(false)

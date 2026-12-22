@@ -92,7 +92,7 @@ async function load(name: string): Promise<{ success: boolean; modelId?: string 
     modelSrc: modelFile(name),
     modelType: MODEL_TYPE,
     modelConfig: {},
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as never)
   if (response.type !== 'loadModel') throw new Error(`unexpected ${response.type}`)
   return response as { success: boolean; modelId?: string }
@@ -189,7 +189,7 @@ test('readiness: a load past its deadline stores the error the caller receives',
       modelSrc: modelFile('deadline.bin'),
       modelType: MODEL_TYPE,
       modelConfig: {},
-      modelFitPolicy: 'off',
+      modelFit: { policy: 'off' },
       deadline: { loadMs: 30 }
     } as never)
   } catch (error) {
@@ -458,7 +458,7 @@ async function setupGranted(t: { teardown(fn: () => Promise<void>): void }) {
     modelSrc: modelFile('granted-completion.bin'),
     modelType: COMPLETION_MODEL_TYPE,
     modelConfig: {},
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as never)
   const completion = completionResponse as { modelId?: string }
   openSession('embed-only', undefined, ['embedding/embed'])
@@ -532,7 +532,7 @@ test('readiness: a watch from a granted session receives only filtered states', 
     modelSrc: modelFile('granted-completion-2.bin'),
     modelType: COMPLETION_MODEL_TYPE,
     modelConfig: {},
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as never)
   await load('granted-embed-2.bin')
   await new Promise<void>((resolve) => setTimeout(resolve, 20))

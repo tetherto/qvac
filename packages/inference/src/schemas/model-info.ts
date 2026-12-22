@@ -159,7 +159,7 @@ export const loadedModelInfoSchema = z
     fitProbe: modelFitProbeSchema
       .optional()
       .describe(
-        "Outcome of the engine fitter's check that ran ahead of this load. Absent when the load set `modelFitPolicy: 'off'`."
+        "Outcome of the fit check that ran ahead of this load. Absent when the load ran with `modelFit.policy: 'off'`."
       )
   })
   .meta({ title: 'LoadedModelInfo' })

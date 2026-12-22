@@ -2,12 +2,13 @@ import path from 'bare-path'
 
 import { ModelTypeRequiredError, PluginNotFoundError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
-import { describeAccounting } from '@/model-fit/describe'
+import { describeAccounting, describeSettings } from '@/model-fit/describe'
 import type { FitStubUnavailableReason } from '@/model-fit/description/fetch'
 import { resolveLoadFromStubs } from '@/model-fit/description/resolve-load'
 import { fitLoad, unknownFit } from '@/model-fit/fit-load'
-import { combineFits } from '@/model-fit/sum'
+import { combineFits, judgingFor, type FitJudging } from '@/model-fit/sum'
 import { getConfig } from '@/runtime/state'
+import { resolveModelFitSettings, type ModelFitCheckInput } from '@/schemas/model-fit-settings'
 import type {
   AssessModelFitResult,
   ModelFitCandidate,
@@ -59,11 +60,14 @@ export function noStubDetail(reason: FitStubUnavailableReason, message?: string)
  * The fitter's answer for one candidate, run against the model on disk or the
  * registry's weightless description of it.
  */
-async function fitCandidate(candidate: ModelFitCandidate): Promise<ModelFitModelResult> {
+async function fitCandidate(
+  candidate: ModelFitCandidate,
+  judging: FitJudging
+): Promise<ModelFitModelResult> {
   const modelType = modelTypeOf(candidate)
   if (!isCanonicalModelType(modelType)) throw new PluginNotFoundError(modelType)
 
-  const budgetMs = getConfig().fitStubBudgetMs
+  const budgetMs = getConfig().modelFit?.stubBudgetMs
   const resolved = await resolveLoadFromStubs(
     {
       modelType,
@@ -81,14 +85,18 @@ async function fitCandidate(candidate: ModelFitCandidate): Promise<ModelFitModel
   }
 
   try {
-    return await fitLoad(modelType, {
-      modelPath: resolved.modelPath,
-      modelConfig: resolved.modelConfig,
-      artifacts: resolved.artifacts,
-      isShardedModel: isSplitSource(candidate.modelSrc),
-      transcriptionWorkload: candidate.transcriptionWorkload,
-      ttsWorkload: candidate.ttsWorkload
-    })
+    return await fitLoad(
+      modelType,
+      {
+        modelPath: resolved.modelPath,
+        modelConfig: resolved.modelConfig,
+        artifacts: resolved.artifacts,
+        isShardedModel: isSplitSource(candidate.modelSrc),
+        transcriptionWorkload: candidate.transcriptionWorkload,
+        ttsWorkload: candidate.ttsWorkload
+      },
+      judging
+    )
   } finally {
     await resolved.release()
   }
@@ -98,7 +106,9 @@ async function fitCandidate(candidate: ModelFitCandidate): Promise<ModelFitModel
  * Whether a set of models fits when loaded together.
  *
  * Each model's fitter runs in turn, so a set never holds several fitters open
- * at once, and the answers are combined per memory pool against what is free.
+ * at once, and the answers are combined per memory pool against the limits
+ * the settings set. Each setting comes from `check`, then the config's
+ * `modelFit`, then its default.
  *
  * A load that `loadModel` would refuse throws the error that load would throw:
  * no plugin for the model type, a config its schema or plugin refuses, or the
@@ -115,16 +125,21 @@ async function fitCandidate(candidate: ModelFitCandidate): Promise<ModelFitModel
  * @throws The plugin's own error when it refuses the load.
  */
 export async function assessModelFit(
-  candidates: readonly ModelFitCandidate[]
+  candidates: readonly ModelFitCandidate[],
+  check: ModelFitCheckInput = {}
 ): Promise<AssessModelFitResult> {
+  const settings = resolveModelFitSettings(check, getConfig().modelFit)
+  const judging = judgingFor(settings)
   const models: ModelFitModelResult[] = []
-  for (const candidate of candidates) models.push(await fitCandidate(candidate))
+  for (const candidate of candidates) models.push(await fitCandidate(candidate, judging))
 
-  const { verdict, pools } = combineFits(models)
+  const { verdict, pools } = combineFits(models, judging)
   const rows = models.map((model, index) => {
     const why = model.reason === undefined ? '' : ` (${model.reason})`
     return { label: `model ${index + 1} ${model.status}${why}`, devices: model.devices }
   })
-  getEngineLogger().info(`[model-fit] ${verdict} — ${describeAccounting(pools, rows)}`)
-  return { verdict, pools, models }
+  getEngineLogger().info(
+    `[model-fit] ${verdict} (${describeSettings(judging)}) — ${describeAccounting(pools, rows)}`
+  )
+  return { verdict, settings, pools, models }
 }

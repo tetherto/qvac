@@ -3,6 +3,7 @@ import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 import { modelTypeInputSchema } from '@/schemas/model-types'
 import { transcribeParamsSchema } from '@/schemas/transcription'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
+import { modelFitCheckInputSchema, modelFitSettingsSchema } from '@/schemas/model-fit-settings'
 
 export const transcriptionFitWorkloadSchema = transcribeParamsSchema
   .pick({ prompt: true, hotwords: true, maxNewTokens: true })
@@ -17,7 +18,8 @@ export type TranscriptionFitWorkload = z.infer<typeof transcriptionFitWorkloadSc
 /**
  * `unknown` is the answer for a load that would start but cannot be sized: the
  * engine has no fitter, cannot project this load, has no registry description
- * of a model that is not on disk, or a device reported no free memory.
+ * of a model that is not on disk, or a device reported no memory figure to
+ * judge against.
  */
 export const modelFitVerdictSchema = z.enum(['fits', 'does-not-fit', 'unknown'])
 
@@ -87,7 +89,8 @@ export const assessModelFitInputSchema = z.strictObject({
   models: z
     .array(modelFitCandidateSchema)
     .min(1)
-    .describe('Models to assess as if loaded at the same time.')
+    .describe('Models to assess as if loaded at the same time.'),
+  ...modelFitCheckInputSchema.shape
 })
 
 export const llamaFitStatsSchema = z
@@ -116,22 +119,31 @@ export const modelFitDeviceSchema = z
   })
   .meta({ title: 'ModelFitDevice' })
 
-/** The result the engine's addon returns from `assessFit`, with why an `unknown` load has no verdict. */
-export const modelFitModelResultSchema = z
-  .object({
-    status: modelFitVerdictSchema.describe(
-      "This model's verdict alone: the engine fitter's, and `does-not-fit` when its rows sharing one memory pool take more than 90% of that pool's free memory."
-    ),
-    devices: z
-      .array(modelFitDeviceSchema)
-      .describe('One row per device the load uses, the host last. Empty when unknown.'),
-    stats: modelFitStatsSchema,
-    reason: z
-      .string()
-      .optional()
-      .describe(
-        'Why the model has no verdict, or why devices that each fit do not fit together. Present when `status` is `unknown`, and when it is `does-not-fit` because devices sharing one memory pool overflow it.'
-      )
+const MODEL_STATUS_DESCRIPTION =
+  "This model's answer alone, from its rows: `does-not-fit` when it needs more than is available in a memory, `unknown` when it has no rows or a memory has no figure, `fits` otherwise."
+
+const ENGINE_STATUS_DESCRIPTION =
+  "The engine's own answer for this model. Reported only: it plays no part in `status`."
+
+/** The result an engine's addon returns from `assessFit`. */
+export const engineFitResultSchema = z.object({
+  status: modelFitVerdictSchema,
+  devices: z
+    .array(modelFitDeviceSchema)
+    .describe('One row per device the load uses, the host last. Empty when unknown.'),
+  stats: modelFitStatsSchema,
+  reason: z
+    .string()
+    .optional()
+    .describe(
+      'Why the model has no answer, or which memory is short. Present when `status` is `unknown` or `does-not-fit`.'
+    )
+})
+
+export const modelFitModelResultSchema = engineFitResultSchema
+  .extend({
+    status: modelFitVerdictSchema.describe(MODEL_STATUS_DESCRIPTION),
+    engineStatus: modelFitVerdictSchema.describe(ENGINE_STATUS_DESCRIPTION)
   })
   .meta({ title: 'ModelFitModelResult' })
 
@@ -143,26 +155,36 @@ export const modelFitPoolSchema = z
     unified: z.boolean().describe('Whether this is the host pool.'),
     usedBytes: z.number().describe("The sum of every model's rows in this pool."),
     freeBytes: z.number().optional().describe('The lowest free figure reported for the pool.'),
-    totalBytes: z.number().optional().describe('The lowest total figure reported for the pool.')
+    totalBytes: z.number().optional().describe('The lowest total figure reported for the pool.'),
+    limitBytes: z
+      .number()
+      .optional()
+      .describe(
+        'The memory available to the models in this pool: the figure `strategy` picks, minus `reserveBytes`, and never below 0. Absent when that figure is missing.'
+      )
   })
   .meta({ title: 'ModelFitPool' })
 
 export const assessModelFitResultSchema = z.object({
-  verdict: modelFitVerdictSchema.describe('The verdict for every model loaded together.'),
+  verdict: modelFitVerdictSchema.describe('The answer for every model loaded together.'),
+  settings: modelFitSettingsSchema.describe('The settings the answer was judged with.'),
   pools: z
     .array(modelFitPoolSchema)
-    .describe('The memory pools the verdict was judged on, with what the set takes from each.'),
+    .describe('The memory pools the answer was judged on, with what the set takes from each.'),
   models: z.array(modelFitModelResultSchema).describe('One entry per model, in input order.')
 })
 
 /**
- * What `getLoadedModelInfo` reports of the fit check that ran ahead of a load:
- * the assessment of that one load against free memory. It carries its own
- * titles because every title in the contract names one schema.
+ * What `getLoadedModelInfo` reports of the fit check that ran ahead of a load.
+ * It carries its own titles because every title in the contract names one
+ * schema.
  */
 export const modelFitProbeSchema = z
   .object({
-    verdict: modelFitVerdictSchema.describe('The verdict for this load against free memory.'),
+    verdict: modelFitVerdictSchema.describe('The answer for this load.'),
+    settings: modelFitSettingsSchema
+      .meta({ title: 'ModelFitProbeSettings' })
+      .describe('The settings the answer was judged with.'),
     pools: z
       .array(modelFitPoolSchema.meta({ title: 'ModelFitProbePool' }))
       .describe('The memory pools the verdict was judged on, with what the load takes from each.'),
@@ -202,6 +224,7 @@ export type ModelFitStats = z.infer<typeof modelFitStatsSchema>
 export type ModelFitDevice = z.infer<typeof modelFitDeviceSchema>
 export type ModelFitPool = z.infer<typeof modelFitPoolSchema>
 export type ModelFitCandidate = z.infer<typeof modelFitCandidateSchema>
+export type EngineFitResult = z.infer<typeof engineFitResultSchema>
 export type ModelFitModelResult = z.infer<typeof modelFitModelResultSchema>
 export type ModelFitProbe = z.infer<typeof modelFitProbeSchema>
 export type AssessModelFitInput = z.input<typeof assessModelFitInputSchema>

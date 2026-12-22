@@ -1,5 +1,6 @@
 import type { OcrFitRequest } from '@qvac/ocr-ggml'
 
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import { ocrParamsFor } from '@/plugins/builtin/ggml-ocr/params'
 import { isMobile } from '@/runtime/state'
 import type { OCRConfig } from '@/schemas/index'
@@ -18,6 +19,6 @@ export function ocrFitRequest(load: FitLoad): FitRequestPlan {
   const params = ocrParamsFor(detectorPath, load.modelPath, config)
   // A mobile load drops the multi-GPU keys before it runs.
   if (isMobile()) stripMultiGpuKeys(params)
-  const request: OcrFitRequest = params
+  const request: OcrFitRequest = { ...params, marginBytes: FIT_MARGIN_BYTES }
   return { request }
 }
