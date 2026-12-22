@@ -142,4 +142,7 @@ async function main() {
   else throw new Error(`mode must be restore or save, got "${mode}"`)
 }
 
-main().catch((error) => core.setFailed(message(error)))
+// A request that timed out leaves its socket open, which would keep Node running after main().
+main()
+  .catch((error) => core.setFailed(message(error)))
+  .finally(() => process.stdout.write('', () => process.exit()))
