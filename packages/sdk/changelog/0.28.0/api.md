@@ -125,22 +125,6 @@ history.push({
 
 ---
 
-## Run in-process inference calls as a session and within a deadline
-
-PR: [#6284](https://github.com/tetherto/qvac/pull/6284)
-
-```ts
-import { openSession, loadModel, completion } from '@qvac/inference'
-
-const session = await openSession({ name: 'chat-assistant' })
-const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 60_000 } }
-const modelId = await loadModel({ modelSrc, modelType: 'llm' }, rpcOptions)
-await completion({ modelId, history, rpcOptions }).text
-await session.close() // releases the lease; the model unloads unless another holder remains
-```
-
----
-
 ## Accept specDraftTypeK and specDraftTypeV in the SDK
 
 PR: [#6285](https://github.com/tetherto/qvac/pull/6285)
@@ -193,22 +177,6 @@ for (const frame of cameraStream) {
   });
   depthCache = result.depthCache; // result.depthBins: Int32Array of depthCodes cells
 }
-```
-
----
-
-## Run the SDK tools as qvac sdk <command> from @qvac/cli
-
-PR: [#6319](https://github.com/tetherto/qvac/pull/6319)
-
-```typescript
-import { runSdkTools } from '@qvac/sdk-tools/cli'
-runSdkTools({ name: 'qvac sdk', args: ['serve', '--openai'] })
-```
-
-```bash
-qvac sdk serve --openai
-qvac sdk bundle
 ```
 
 ---

@@ -20,11 +20,7 @@ await loadModel({ modelSrc, modelConfig: { ctxSize: 4096, mainGpu: 0 } })
 for await (const p of handle.progressStream) console.log(p.globalSteps)
 ```
 
-Removed exports:
-
-- SDK: `createLegacyKeyWarner`, `renameLegacyModelConfigKeys`, `LegacyKeyWarn`.
-- `@qvac/inference/surface`: `CamelCaseVideoClientParams`, `CamelCaseQvacConfig`. The request and config types under their regular names, such as `VideoClientParams` and `QvacConfig`, accept camelCase keys only.
-- Kotlin: the `@Deprecated` snake_case properties, and the generated type names spelled with snake_case.
+Removed from `@qvac/inference/surface`: `createLegacyKeyWarner`, `renameLegacyModelConfigKeys`, `LegacyKeyWarn`, `CamelCaseVideoClientParams`, `CamelCaseQvacConfig`. The request and config types under their regular names, such as `VideoClientParams` and `QvacConfig`, accept camelCase keys only.
 
 The `fine-tuning` capability contract moves to major 3, and `audio-generation` and `audio-understanding` move to major 2, because their responses no longer carry the snake_case aliases. Delegated peers on an older version cannot serve these capabilities to clients on this one.
 
@@ -90,22 +86,32 @@ import {
 
 ---
 
-## Bump SDK addons to Fabric 0.39.0
+## Move the addon peer dependencies from the fabric 0.38 set to the fabric 0.40 set
 
-PR: [#6333](https://github.com/tetherto/qvac/pull/6333)
+PRs: [#6333](https://github.com/tetherto/qvac/pull/6333), [#6415](https://github.com/tetherto/qvac/pull/6415)
+
+RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must run 0.17.x to serve this client. Mobile apps move `@qvac/fabric-android-arm64` and `@qvac/fabric-ios` with the addons.
 
 **BEFORE:**
 
-```sh
-# RPC server using protocol 122
-npm install @qvac/ggml-rpc-server@0.15.0
+```json
+{
+  "@qvac/fabric-android-arm64": "0.38.0",
+  "@qvac/fabric-ios": "0.38.0",
+  "@qvac/turbovec-ggml": "^0.12.0",
+  "@qvac/ggml-rpc-server": "^0.15.0"
+}
 ```
 
 **AFTER:**
 
-```sh
-# RPC server using protocol 123
-npm install @qvac/ggml-rpc-server@0.16.0
+```json
+{
+  "@qvac/fabric-android-arm64": "0.40.0",
+  "@qvac/fabric-ios": "0.40.0",
+  "@qvac/turbovec-ggml": "^0.14.0",
+  "@qvac/ggml-rpc-server": "^0.17.0"
+}
 ```
 
 ---
@@ -132,32 +138,6 @@ import {
   MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16,
   DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4
 } from '@qvac/inference/models'
-```
-
----
-
-## Move the SDK onto the fabric 0.40 addon set
-
-PR: [#6415](https://github.com/tetherto/qvac/pull/6415)
-
-**BEFORE:**
-
-```json
-{
-  "@qvac/fabric-android-arm64": "0.39.0",
-  "@qvac/fabric-ios": "0.39.0",
-  "@qvac/turbovec-ggml": "^0.13.0"
-}
-```
-
-**AFTER:**
-
-```json
-{
-  "@qvac/fabric-android-arm64": "0.40.0",
-  "@qvac/fabric-ios": "0.40.0",
-  "@qvac/turbovec-ggml": "^0.14.0"
-}
 ```
 
 ---
