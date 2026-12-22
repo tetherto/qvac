@@ -12,12 +12,7 @@ file(GLOB VISION_TEST_SOURCES CONFIGURE_DEPENDS "${vision_dir}/test/unit/*_test.
 set(TEST_SOURCES
   ${VISION_TEST_SOURCES}
   backend_env.cpp
-  ${VISION_ADDON_SOURCES}
-  worldground3d_test.cpp
-  worldground3d_detect_test.cpp
-  worldground3d_head_test.cpp
-  worldground3d_input_test.cpp
-  worldground3d_decode_test.cpp
+  worldground3d_adapter_test.cpp
 )
 
 add_executable(addon-test ${TEST_SOURCES})
@@ -44,6 +39,7 @@ target_link_libraries(
   addon-test
   PRIVATE
     fabric-vision
+    mtmd
     qvac-fabric::headers
     ${qvac_fabric_target}_module
     GTest::gtest
@@ -86,6 +82,7 @@ if(NOT WIN32)
 endif()
 
 add_test(NAME ClassificationModelTests COMMAND addon-test)
+# Local CTest runs with the full WorldGround3D reference bundle can exceed 13 minutes on CPU.
 set_tests_properties(ClassificationModelTests PROPERTIES
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  TIMEOUT 600)
+  TIMEOUT 1800)
