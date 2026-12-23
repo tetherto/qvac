@@ -156,7 +156,7 @@ test('fabric exports its own C API on every platform', () => {
 // in libcommon's jinja engine: four functions, and the vtables and typeinfo of
 // the value classes it constructs and catches. ELF names; Mach-O adds a '_'.
 const SERVER_CONTEXT_JINJA = [
-  '_ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_b',
+  '_ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_j',
   '_ZN5jinja6string6appendERKS0_',
   '_ZNK5jinja6string3strEv',
   '_ZNK5jinja9statement7executeERNS_7contextE',
