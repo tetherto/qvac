@@ -1,3 +1,4 @@
+#include <any>
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -79,6 +80,14 @@ bool awaitCancelledWorker(
   const bool finished = done.load();
   worker.join();
   return finished;
+}
+
+/// A cancel predicate for a request that cancels at its `n`th check (the
+/// prompt loop checks twice per batch). Use it instead of a sleep followed by
+/// a context stop: `processPrompt` clears a stop sent before its run starts,
+/// as a leftover of an earlier run.
+std::function<bool()> cancelAtCheck(int n, int& checks) {
+  return [n, &checks] { return ++checks >= n; };
 }
 
 llama_pos seqPosMax(LlamaModel& model, llama_seq_id seqId = 0) {
@@ -1592,22 +1601,16 @@ TEST(
       longBody + R"("}])";
   cancellable.prefill = true;
   cancellable.cacheKey = cachePath.string();
-
-  std::atomic<bool> done{false};
-  std::thread worker([&] {
-    try {
-      model->processPrompt(cancellable);
-    } catch (...) {
-      // Treat any cancel-surface exception as a completed cancel for this test.
-    }
-    done.store(true);
-  });
-
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  baseCtx->stop();
-
-  ASSERT_TRUE(awaitCancelledWorker(worker, done))
-      << "worker did not unwind within 120s of cancel";
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  cancellable.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
+  try {
+    model->processPrompt(cancellable);
+  } catch (...) {
+    // Treat any cancel-surface exception as a completed cancel for this test.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
 
   EXPECT_GT(baseCtx->getNPast(), 0);
   EXPECT_LE(baseCtx->getNPast(), preRequestNPast)
@@ -1748,6 +1751,13 @@ TEST(
   EXPECT_FALSE(output.empty())
       << "the request inherited a stop flag left before it started";
   EXPECT_GT(baseCtx->getNPast(), 0) << "the request decoded nothing";
+
+  // The untagged entry the browser binding runs every prompt through.
+  baseCtx->stop();
+  ASSERT_NO_THROW(
+      output = std::any_cast<std::string>(model->process(std::any(next))));
+  EXPECT_FALSE(output.empty())
+      << "the untagged request inherited a stop flag left before it started";
 }
 
 // ============================================================================
@@ -1964,20 +1974,16 @@ TEST(
       longBody + R"("}])";
   divergent.prefill = true;
   divergent.cacheKey = cachePath.string();
-
-  std::atomic<bool> done{false};
-  std::thread worker([&] {
-    try {
-      model->processPrompt(divergent);
-    } catch (...) {
-      // Treat any cancel-surface exception as a completed cancel for this test.
-    }
-    done.store(true);
-  });
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  baseCtx->stop();
-  ASSERT_TRUE(awaitCancelledWorker(worker, done))
-      << "worker did not unwind within 120s of cancel";
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  divergent.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
+  try {
+    model->processPrompt(divergent);
+  } catch (...) {
+    // Treat any cancel-surface exception as a completed cancel for this test.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
 
   EXPECT_EQ(sequenceStateSnapshotFilesWritten(), filesBefore)
       << "a pure-attention divergent request must not write a snapshot file";
@@ -2048,12 +2054,9 @@ TEST(
       R"({"role":"user","content":")" +
       longBody + R"("}])";
   divergent.prefill = true;
-  // Cancel at a chosen check of the prompt loop (one per token at batch size
-  // 1), not after a sleep: `processPrompt` clears a stop sent before its run
-  // starts, as a leftover of an earlier run.
   constexpr int kCancelAtCheck = 20;
   int checks = 0;
-  divergent.cancelRequested = [&checks] { return ++checks >= kCancelAtCheck; };
+  divergent.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
   try {
     (void)model->processPrompt(divergent);
   } catch (const std::exception&) {

@@ -329,11 +329,12 @@ private:
   // test_internal_peers.hpp.
   friend class LlamaModelTestPeer;
 
-  // Impl without mutexes. `clearStaleStop` drops a stop flag a cancel left in
-  // the previous run's tail; only an entry that has not armed a cancel of its
-  // own for this run may pass it (the tagged path clears before it arms).
-  std::string
-  processPromptImpl(const Prompt& prompt, bool clearStaleStop = false);
+  // Body of `process(input)`. The tagged single path passes `clearStaleStop`
+  // false: it clears earlier, before it re-issues a parked cancel.
+  std::any processInput(const std::any& input, bool clearStaleStop);
+
+  // Impl without mutexes.
+  std::string processPromptImpl(const Prompt& prompt, bool clearStaleStop);
 
   /// Observes the scheduler `seqId` each request is admitted on, in input
   /// order, at slot admission — before the slot decodes anything. Runs on the

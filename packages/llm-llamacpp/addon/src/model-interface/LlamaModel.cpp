@@ -647,10 +647,8 @@ void LlamaModel::cancelImpl() const {
   // scheduler method called from a cancel issued inside that callback
   // self-deadlocks. The counters are also what keeps cancel state
   // isolated per engine: only the engine with work in flight gets its
-  // stop flag set. A cancel that lands while a run unwinds can still leave
-  // the flag set after the run consumed it, so each single-prompt entry
-  // clears it before its run is counted (`processSinglePath`,
-  // `processPrompt`).
+  // stop flag set (see `processPromptImpl` for a cancel landing in a run's
+  // tail).
   if (state_ && state_->batchScheduler_ && activeBatchJobs_.load() > 0) {
     state_->batchScheduler_->requestCancelAll();
   }
@@ -733,6 +731,10 @@ void LlamaModel::jobStarting(const qvac_lib_inference_addon_cpp::JobId id) {
 }
 
 std::any LlamaModel::process(const std::any& input) {
+  return processInput(input, /*clearStaleStop=*/true);
+}
+
+std::any LlamaModel::processInput(const std::any& input, bool clearStaleStop) {
   std::shared_lock lock(stateMtx_);
   if (input.type() != typeid(Prompt) &&
       input.type() != typeid(std::vector<Prompt>)) {
@@ -775,7 +777,7 @@ std::any LlamaModel::process(const std::any& input) {
         "Finetuning not available in standalone test build");
   }
 #endif
-  return {processPromptImpl(prompt)};
+  return {processPromptImpl(prompt, clearStaleStop)};
 }
 
 bool LlamaModel::isConcurrentEligible(const Prompt& prompt) {
@@ -845,7 +847,7 @@ std::any LlamaModel::process(
       // lands and the request cancels with the usual rollback.
       cancelById(id);
     }
-    return process(input);
+    return processInput(input, /*clearStaleStop=*/false);
   };
   if (isSingle) {
     const auto& prompt = std::any_cast<const Prompt&>(input);
@@ -1297,7 +1299,7 @@ LlamaModel::resolveChatAndTools(const Prompt& prompt) {
 
 std::string LlamaModel::processPrompt(const Prompt& prompt) {
   std::shared_lock lock(stateMtx_);
-  return processPromptImpl(prompt, true);
+  return processPromptImpl(prompt, /*clearStaleStop=*/true);
 }
 
 std::string
@@ -1308,9 +1310,9 @@ LlamaModel::processPromptImpl(const Prompt& prompt, bool clearStaleStop) {
   if (clearStaleStop) {
     // A cancel that lands while the previous run unwinds (its rollback runs
     // after the loop consumed the flag, and the run counter still counts it)
-    // sets the flag again. Nothing else can set it while no run is counted,
-    // so clearing it here, before this run is counted, drops only that
-    // leftover and never a cancel meant for this run.
+    // sets the flag again. Cleared before this run is counted, so a cancel
+    // meant for this run lands after the clear. Untagged entries only: the
+    // tagged path clears before it re-issues a parked cancel.
     state_->llmContext_->resetStopFlag();
   }
   activeSingleJobs_.fetch_add(1);
