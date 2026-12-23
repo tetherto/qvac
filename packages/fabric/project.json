@@ -21,22 +21,22 @@
       "configurations": {
         "linux-x64": {
           "commands": [
-            "dpkg -s libibverbs-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev)"
+            "dpkg -s libibverbs-dev librdmacm-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev librdmacm-dev)"
           ]
         },
         "linux-x64-gpu": {
           "commands": [
-            "dpkg -s libibverbs-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev)"
+            "dpkg -s libibverbs-dev librdmacm-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev librdmacm-dev)"
           ]
         },
         "linux-arm64": {
           "commands": [
-            "dpkg -s libibverbs-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev)"
+            "dpkg -s libibverbs-dev librdmacm-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev librdmacm-dev)"
           ]
         },
         "linux-arm64-2404": {
           "commands": [
-            "dpkg -s libibverbs-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev)"
+            "dpkg -s libibverbs-dev librdmacm-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libibverbs-dev librdmacm-dev)"
           ]
         }
       }

@@ -318,23 +318,25 @@ test('optionalDependencies are injected at publish, not declared in the source m
   assert.equal(packageJson.peerDependencies, undefined)
 })
 
-test('Linux prebuilds enable RDMA and install its build dependency', () => {
+test('Linux prebuilds enable RDMA and install its build dependencies', () => {
   const fabric = vcpkgJson.dependencies.find((dependency) => dependency.name === 'qvac-fabric')
   assert.ok(fabric)
   assert.ok(
     fabric.features.some((feature) => feature.name === 'rpc-rdma' && feature.platform === 'linux')
   )
-  // Every Linux build configuration installs it through ci:system.
+  // Every Linux build configuration installs them through ci:system.
   const linux = Object.keys(projectJson.targets.build.configurations).filter((c) =>
     c.startsWith('linux-')
   )
   assert.ok(linux.length > 0)
   for (const config of linux) {
     const commands = projectJson.targets['ci:system'].configurations[config]?.commands ?? []
-    assert.ok(
-      commands.some((c) => /(?:^|\s)libibverbs-dev(?:\s|\)|$)/.test(c)),
-      config
-    )
+    for (const name of ['libibverbs-dev', 'librdmacm-dev']) {
+      assert.ok(
+        commands.some((c) => new RegExp(`install -y .*\\b${name}(?:\\s|\\)|$)`).test(c)),
+        `${config}: ${name}`
+      )
+    }
   }
 })
 
