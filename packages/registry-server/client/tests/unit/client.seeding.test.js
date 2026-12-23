@@ -917,6 +917,43 @@ test('a seeder connection that opens after its download released is closed', asy
   t.is(client._seederConnections.size, 0)
 })
 
+test('seeders still queued when a download releases are not dialled', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  for (let i = 0; i < 4; i++) {
+    const seeder = await createClient(t, bootstrap)
+    await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+    await seeder.seedBlob(binding)
+  }
+
+  const client = await createClient(t, bootstrap, null, { swarm: { maxPeers: 1 } })
+  const swarm = client.hyperswarm
+  const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, binding)
+  await swarm.flush()
+  const queued = [...swarm.peers.values()].filter((peer) => peer.queued)
+  t.ok(queued.length > 0, 'the peer cap holds seeders back')
+
+  const dialled = []
+  const connect = swarm._connect.bind(swarm)
+  swarm._connect = (peerInfo, ...args) => {
+    dialled.push(peerInfo)
+    return connect(peerInfo, ...args)
+  }
+
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+  t.is(swarm._queue.length, 0, 'the queue is emptied')
+  for (let i = 0; i < 50 && swarm.connections.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  t.absent(
+    queued.some((peer) => dialled.includes(peer)),
+    'the freed slot goes to none of them'
+  )
+})
+
 test('a client that seeds also gives its seeder slot back', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t, 2)
   const [served, own] = bindings
@@ -1031,6 +1068,34 @@ test('a peer cap lifted while a peer is served is restored with that peer counte
   releaseSlot()
   releaseSlot()
   t.is(swarm.maxPeers, 2)
+})
+
+test('served peers do not count towards the most a lift dials', (t) => {
+  const peers = new Map()
+  for (let i = 0; i < 80; i++) peers.set(String(i), { queued: i >= 70 })
+  const swarm = {
+    maxPeers: 8,
+    connecting: 0,
+    connections: new Set(),
+    peers,
+    _queue: { length: 10 }
+  }
+
+  const releaseSlots = []
+  for (let i = 0; i < 62; i++) {
+    swarm.connections.add(`served-${i}`)
+    releaseSlots.push(reservePeerSlot(swarm))
+  }
+  for (let i = 0; i < 8; i++) swarm.connections.add(`dialled-${i}`)
+  t.is(swarm.maxPeers, 70, 'above the most a lift raises a cap to')
+
+  const releaseLift = liftPeerCap(swarm)
+  t.ok(releaseLift, 'the cap still lifts for the peers the client dials')
+  t.is(swarm.maxPeers, 80, 'to the peers found')
+
+  releaseLift()
+  for (const releaseSlot of releaseSlots) releaseSlot()
+  t.is(swarm.maxPeers, 8)
 })
 
 test('the last unseed keeps inbound peers until a running download releases', async (t) => {

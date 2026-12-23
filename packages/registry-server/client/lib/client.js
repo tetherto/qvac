@@ -13,6 +13,7 @@ const {
   createSwarm,
   liftPeerCap,
   reservePeerSlot,
+  forgetQueuedPeers,
   forgetSuspendedQueue
 } = require('./swarm')
 const IdEnc = require('hypercore-id-encoding')
@@ -203,10 +204,7 @@ class QVACRegistryClient extends ReadyResource {
   // up. A peer also found on a core's own topic serves the registry and stays.
   // A seeder that fetches from this client over the same connection dials again.
   _keepSeederConnection(conn, peerInfo) {
-    const topics = (peerInfo && peerInfo.topics) || []
-    const seeder =
-      topics.length > 0 && topics.every((topic) => this._seedTopics.has(b4a.toString(topic, 'hex')))
-    if (!seeder) return true
+    if (!this._isSeeder(peerInfo)) return true
     if (this._activeLookups.size === 0) {
       conn.destroy()
       return false
@@ -216,9 +214,17 @@ class QVACRegistryClient extends ReadyResource {
     return true
   }
 
+  _isSeeder(peerInfo) {
+    const topics = (peerInfo && peerInfo.topics) || []
+    if (topics.length === 0 || !this._seedTopics) return false
+    return topics.every((topic) => this._seedTopics.has(b4a.toString(topic, 'hex')))
+  }
+
   _dropSeederConnectionsIfIdle() {
-    if (!this._seederConnections || this._seederConnections.size === 0) return
     if (this._activeLookups?.size > 0) return
+    // Before the connections close: each freed slot would go to a queued seeder.
+    forgetQueuedPeers(this.hyperswarm, (peerInfo) => this._isSeeder(peerInfo))
+    if (!this._seederConnections) return
     for (const conn of this._seederConnections) conn.destroy()
     this._seederConnections.clear()
   }
