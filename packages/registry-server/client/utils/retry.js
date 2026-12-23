@@ -15,22 +15,33 @@
  * @returns {Promise<unknown>}
  */
 async function withRetry(fn, opts = {}) {
-  const { maxRetries = 3, retryCodes = [], onRetry, beforeRetry, logger } = opts
-  // Zero would skip the loop and resolve without ever running `fn`.
-  const attempts = maxRetries >= 1 ? maxRetries : 1
+  const { retryCodes = [], onRetry, beforeRetry, logger } = opts
+  const maxRetries = attemptsFrom(opts.maxRetries ?? 3)
 
-  for (let attempt = 1; attempt <= attempts; attempt++) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       return await fn()
     } catch (err) {
       const isRetriable = retryCodes.length > 0 && retryCodes.includes(err && err.code)
-      if (!isRetriable || attempt >= attempts) throw err
+      if (!isRetriable || attempt >= maxRetries) throw err
       logger &&
-        logger.warn(`Retrying after ${err.code} (attempt ${attempt}/${attempts}): ${err.message}`)
+        logger.warn(
+          `Retrying after ${err.code} (attempt ${attempt}${Number.isFinite(maxRetries) ? `/${maxRetries}` : ''}): ${err.message}`
+        )
       if (onRetry) await onRetry()
       if (beforeRetry) await beforeRetry()
     }
   }
+}
+
+function attemptsFrom(value) {
+  let requested
+  try {
+    requested = Number(value)
+  } catch {
+    return 1
+  }
+  return requested >= 1 ? Math.floor(requested) : 1
 }
 
 module.exports = { withRetry }

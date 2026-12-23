@@ -12,6 +12,7 @@ const sodium = require('sodium-universal')
 const b4a = require('b4a')
 const IdEnc = require('hypercore-id-encoding')
 const QVACRegistryClient = require('../../lib/client')
+const { createSwarm, liftPeerCap, reservePeerSlot } = require('../../lib/swarm')
 const { ERR_CODES } = require('../../utils/error')
 
 const BLOB_BYTES = 5 * 64 * 1024 + 1234
@@ -24,6 +25,10 @@ function cancellation() {
     aborted: false,
     addEventListener(event, listener) {
       if (event === 'abort') listeners.push(listener)
+    },
+    removeEventListener(event, listener) {
+      const index = listeners.indexOf(listener)
+      if (index !== -1) listeners.splice(index, 1)
     }
   }
 
@@ -85,7 +90,7 @@ async function createWriter(t, bootstrap, blobCount = 1) {
 async function createClient(t, bootstrap, storage, opts = {}) {
   class TestnetClient extends QVACRegistryClient {
     _createSwarm() {
-      return new Hyperswarm({ bootstrap })
+      return createSwarm(this._swarmOpts, { bootstrap })
     }
   }
 
@@ -393,6 +398,35 @@ test('downloadBlobBlocks keeps a complete blob when its signal is already aborte
   t.is(await storedBlocks(client, binding), binding.blockLength, 'the stored blocks stay')
 })
 
+test('downloadBlobBlocks reports a full disk instead of retrying a timeout', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  await writer.close()
+  const client = await createClient(t, bootstrap)
+
+  let watched = null
+  const watchStorageFull = client._watchStorageFull
+  client._watchStorageFull = (core) => {
+    watched = core
+    return watchStorageFull.call(client, core)
+  }
+  const fetchBlocks = client._fetchBlobBlocks
+  let attempts = 0
+  client._fetchBlobBlocks = (...args) => {
+    attempts++
+    setTimeout(() => {
+      const cause = Object.assign(new Error('write failed'), { code: 'ENOSPC' })
+      watched.emit('verification-error', new Error('could not store block', { cause }))
+    }, 100)
+    return fetchBlocks.apply(client, args)
+  }
+
+  const err = await rejection(client.downloadBlobBlocks(binding, { timeout: 5000, maxRetries: 3 }))
+  t.is(err && err.code, ERR_CODES.STORAGE_FULL)
+  t.is(attempts, 1, 'not retried')
+  t.is(watched.listenerCount('verification-error'), 0, 'the storage watch is removed')
+})
+
 test('close during downloadBlobBlocks rejects instead of reporting the blocks stored', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
@@ -411,7 +445,7 @@ test('close during downloadBlobBlocks rejects instead of reporting the blocks st
   await fetching
   await client.close()
   const err = await pending
-  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
 })
 
 test('close during a retry wait rejects instead of waiting for peers', async (t) => {
@@ -432,7 +466,7 @@ test('close during a retry wait rejects instead of waiting for peers', async (t)
   await waiting
   await client.close()
   const err = await pending
-  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
 })
 
 test('close while a download waits for an earlier release reports a closed client', async (t) => {
@@ -463,7 +497,7 @@ test('close while a download waits for an earlier release reports a closed clien
   await client.close()
   release()
   const err = await pending
-  t.is(err && err.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
 })
 
 test('downloadBlobBlocks treats null options as none', async (t) => {
@@ -772,18 +806,18 @@ test('close during seedBlob settles the call and later calls report a closed cli
   const seeding = rejection(client.seedBlob(binding))
   await client.close()
   const err = await seeding
-  t.ok(err === null || err.code === ERR_CODES.CLIENT_CLOSED, 'the pending seed settles')
+  t.ok(err === null || err.code === ERR_CODES.FAILED_TO_CONNECT, 'the pending seed settles')
 
   const afterSeed = await rejection(client.seedBlob(binding))
-  t.is(afterSeed && afterSeed.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(afterSeed && afterSeed.code, ERR_CODES.FAILED_TO_CONNECT)
   const afterUnseed = await rejection(client.unseedBlob(binding))
-  t.is(afterUnseed && afterUnseed.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(afterUnseed && afterUnseed.code, ERR_CODES.FAILED_TO_CONNECT)
   const afterDownload = await rejection(downloadAndHash(t, client, binding))
-  t.is(afterDownload && afterDownload.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(afterDownload && afterDownload.code, ERR_CODES.FAILED_TO_CONNECT)
   const afterModel = await rejection(client.downloadModel('models/model.bin', 's3'))
-  t.is(afterModel && afterModel.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(afterModel && afterModel.code, ERR_CODES.FAILED_TO_CONNECT)
   const afterClear = await rejection(client.clearBlob(binding))
-  t.is(afterClear && afterClear.code, ERR_CODES.CLIENT_CLOSED)
+  t.is(afterClear && afterClear.code, ERR_CODES.FAILED_TO_CONNECT)
   t.alike(client.getSeededBlobs(), [])
 })
 
@@ -798,7 +832,7 @@ test('close during unseedBlob settles the call', async (t) => {
   const unseeding = rejection(client.unseedBlob(binding))
   await client.close()
   const err = await unseeding
-  t.ok(err === null || err.code === ERR_CODES.CLIENT_CLOSED, 'the pending unseed settles')
+  t.ok(err === null || err.code === ERR_CODES.FAILED_TO_CONNECT, 'the pending unseed settles')
   t.alike(client.getSeededBlobs(), [])
 })
 
@@ -952,13 +986,51 @@ test('maxSeedPeers must be a positive integer', async (t) => {
   }
 })
 
-test('a maxSeedPeers above the default leaves room for outbound connections', (t) => {
-  const maxPeers = (maxSeedPeers) =>
-    QVACRegistryClient.prototype._swarmOptions.call({ _maxSeedPeers: maxSeedPeers }).maxPeers
+test('a served peer does not use up a connection the client dials with', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  const dialled = seeder.hyperswarm.maxPeers
 
-  t.is(maxPeers(32), 64, "the default keeps hyperswarm's own limit")
-  t.is(maxPeers(1), 64, 'a smaller cap does not lower it')
-  t.ok(maxPeers(100) > 100, 'a larger cap raises it past the served peers')
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+
+  const receiver = await createClient(t, bootstrap)
+  receiver._activeLookups.add({})
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256)
+  t.is(seeder._inboundConnections.size, 1, 'the receiver dialled in')
+  t.is(seeder.hyperswarm.maxPeers, dialled + 1, 'the cap grows by the served peer')
+
+  await receiver.close()
+  for (let i = 0; i < 50 && seeder._inboundConnections.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(seeder.hyperswarm.maxPeers, dialled, 'and shrinks back when it leaves')
+})
+
+test('a peer cap lifted while a peer is served is restored with that peer counted', (t) => {
+  const swarm = {
+    maxPeers: 2,
+    connecting: 0,
+    connections: new Set(['a', 'b']),
+    peers: new Map([
+      ['a', {}],
+      ['b', {}],
+      ['c', { queued: true }],
+      ['d', { queued: true }]
+    ]),
+    _queue: { length: 2 }
+  }
+
+  const releaseLift = liftPeerCap(swarm)
+  t.is(swarm.maxPeers, 4, 'lifted to the peers found')
+  const releaseSlot = reservePeerSlot(swarm)
+  t.is(swarm.maxPeers, 5)
+  releaseLift()
+  t.is(swarm.maxPeers, 3, 'the configured cap plus the served peer')
+  releaseSlot()
+  releaseSlot()
+  t.is(swarm.maxPeers, 2)
 })
 
 test('the last unseed keeps inbound peers until a running download releases', async (t) => {

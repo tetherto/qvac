@@ -83,6 +83,7 @@ const hfModels = await client.findModels({
   - `options`:
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
+    - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
     - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written, unless `keepBlocks` is set. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` drops the blocks, unless `keepBlocks` is set or the blob is seeded
@@ -117,6 +118,7 @@ result.artifact.stream.pipe(fs.createWriteStream('./model.ggml'))
   - `options`:
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
+    - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
     - `clearBlocksOnCancel`: Same as for `downloadModel`
@@ -151,7 +153,7 @@ By default the client only downloads: it joins the swarm as a client and drops a
 - `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing; `seedBlob` and `unseedBlob` reject a `blockLength` other than the seeded one with `INVALID_BLOB_BINDING`, and `seedBlob` rejects a range that overlaps another seeded blob the same way. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
 - `unseedBlob(blobBinding, { clearBlocks = true })`: Stops announcing and serving the blob, then deletes its blocks unless `clearBlocks` is `false`. Other seeded blobs, including ones on the same core, keep being served. A no-op for a blob that is not seeded, apart from the clear.
 - `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string.
-- `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does.
+- `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does. A full disk rejects with `STORAGE_FULL`.
 
 ```javascript
 const client = new QVACRegistryClient({ storage: '/path/to/persistent/storage' })
@@ -174,7 +176,7 @@ Things to know:
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
 - `keepBlocks` and `downloadBlobBlocks` only stop their own call from dropping the blocks. Until the blob is seeded, another download of it without `keepBlocks`, running at the same time or later, still drops them when it finishes, and `seedBlob` then rejects with `BLOB_BLOCKS_MISSING`.
 - Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished.
-- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished.
+- At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished. Served peers do not count against `swarm.maxPeers`, which stays the limit on the peers this device dials.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
 
 ## CLI
@@ -354,10 +356,14 @@ node examples/profile-download.js "model/path"
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
   - `name`: Logger name for identification
+- `swarm`: Hyperswarm limits. The defaults keep the number of UDP NAT mappings low enough for phone hotspots and carrier NATs; raise them for faster downloads on unrestricted networks.
+  - `maxPeers`: Most peers to stay connected to (default `8`). A download stalled at this cap (an `outputFile` attempt that times out with no new blocks since the previous timeout, or a stream with nothing after half its `timeout`) lifts it to the number of registry peers found (at most `64`) until that download ends, in case none of the connected peers holds the model. Connections made meanwhile stay open until they close, so after a lift the client can stay connected to up to `64` peers.
+  - `maxParallel`: Most peer connections attempted at once (default `3`)
+  - `dhtConcurrency`: Most DHT queries in flight during a lookup (default `3`)
 
 ### Storage Configuration
 
-By default, the client uses a temporary directory created in `os.tmpdir()` with a unique name. Temporary storage is used for replicating registry metadata and is separate from downloaded model files. The temporary storage is not automatically cleaned up on exit and should be manually removed if needed. If you need persistent storage or want to control the location:
+By default, the client uses a temporary directory created in `os.tmpdir()` with a unique name. Temporary storage is used for replicating registry metadata and is separate from downloaded model files. `close()` removes it, and a failed `ready()` removes it itself; it stays if closing the corestore fails, and a process that exits without closing the client leaves it behind. If you need persistent storage or want to control the location:
 
 ```javascript
 const client = new QVACRegistryClient({
@@ -373,20 +379,21 @@ const client = new QVACRegistryClient({
 
 ## Error Handling
 
-The client uses custom error codes in the range 19001-20000. All errors extend `QvacErrorRegistryClient`.
+The client uses custom error codes in the range 19001-20000. Registry errors, including an invalid `swarm` option, are `QvacErrorRegistryClient` instances; invalid download or lookup arguments and cancelled downloads throw a plain `Error`.
 
 ### Error Codes
 
-| Code  | Name                 | Description                      | When Thrown                                                                                                                                                                                                      |
-| ----- | -------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 19001 | FAILED_TO_CONNECT    | Connection to registry failed    | Missing core key, network issues during initialization                                                                                                                                                           |
-| 19002 | FAILED_TO_CLOSE      | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                                                                                          |
-| 19003 | MODEL_NOT_FOUND      | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                                                                                                      |
-| 19004 | INVALID_BLOB_BINDING | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob                                      |
-| 19005 | BLOB_BLOCKS_MISSING  | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                                                               |
-| 19006 | BLOB_SEEDED          | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                                                             |
-| 19007 | CLIENT_CLOSED        | Client is closed or closing      | A download, `clearBlob`, `seedBlob` or `unseedBlob` called on a closed client, or `close()` ran while a seed, an unseed or `downloadBlobBlocks` was pending or while a download was starting or waiting to retry |
-| 19008 | INVALID_OPTIONS      | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                                                             |
+| Code  | Name                  | Description                      | When Thrown                                                                                                                                                                 |
+| ----- | --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization, or a call on a closed client, including one closed while a seed, an unseed or a download was pending                |
+| 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                                                     |
+| 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                                                                 |
+| 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, has an unknown key, or a field isn't a positive integer                                                                                            |
+| 19005 | STORAGE_FULL          | Not enough disk space            | The disk filled up during a download; not retried, and a partial `outputFile` is removed                                                                                    |
+| 19006 | INVALID_BLOB_BINDING  | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob |
+| 19007 | BLOB_BLOCKS_MISSING   | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                          |
+| 19008 | BLOB_SEEDED           | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                        |
+| 19009 | INVALID_OPTIONS       | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                        |
 
 ### Error Handling Example
 

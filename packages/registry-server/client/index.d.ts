@@ -73,7 +73,7 @@ export interface QVACDownloadResult {
 export interface QVACDownloadOptions {
   timeout?: number
   peerTimeout?: number
-  maxRetries?: number
+  maxRetries?: number | null
   outputFile?: string
   onProgress?: (progress: {
     downloaded: number
@@ -90,7 +90,7 @@ export interface QVACDownloadOptions {
 
 export interface QVACBlobDownloadOptions {
   timeout?: number
-  maxRetries?: number
+  maxRetries?: number | null
   outputFile?: string
   onProgress?: (progress: {
     downloaded: number
@@ -138,6 +138,16 @@ export interface QVACRegistryClientOptions {
   corestoreOpts?: { wait?: boolean }
   /** Most peers served at once while seeding. Defaults to 32. */
   maxSeedPeers?: number
+  swarm?: QVACRegistrySwarmOptions
+}
+
+export interface QVACRegistrySwarmOptions {
+  /** Most peers to stay connected to (default `8`). */
+  maxPeers?: number
+  /** Most peer connections attempted at once (default `3`). */
+  maxParallel?: number
+  /** Most DHT queries in flight during a lookup (default `3`). */
+  dhtConcurrency?: number
 }
 
 export interface QVACModelQuery {
