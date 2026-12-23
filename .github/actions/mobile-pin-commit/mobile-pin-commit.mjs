@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Resolves a mobile run's ref to one commit, once, and refuses it unless it is this repository's code or a fork commit
 // with fork-ci approval on that exact SHA. Every later job checks out the SHA this returns: a ref resolved again later
-// could name a newer commit nobody approved. Load it from the default branch, never the ref under test.
+// could name a newer commit nobody approved. Load it from the dispatched branch, never the ref under test.
 
 import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 import { isApproved } from '../pr-check-trust/pr-check-trust.mjs'
-import { PR_BUILD, builtSha } from '../../scripts/prebuild-reuse.mjs'
+import { BRANCH_EVENTS, PR_BUILD, builtSha } from '../../scripts/prebuild-reuse.mjs'
 
 const SHA = /^[0-9a-f]{40}$/
 const PULL = /^refs\/pull\/(\d+)\/head$/
@@ -56,7 +56,10 @@ export async function builtCommit(run, get) {
     if (run.event === 'workflow_run' || named === run.head_sha) return named
     return (await statusLinks(named, run.id, get)) ? named : ''
   }
-  if (run?.event === 'workflow_run') return ''
+  // Any other run built its own head_sha, but only a branch event on this repository's own code counts, as in
+  // prebuild-reuse.mjs's trusted(): a fork's pull_request run built whatever its own workflow files said.
+  if (!BRANCH_EVENTS.includes(run?.event)) return ''
+  if (!run?.repository?.id || run.head_repository?.id !== run.repository.id) return ''
   return SHA.test(run?.head_sha ?? '') ? run.head_sha : ''
 }
 

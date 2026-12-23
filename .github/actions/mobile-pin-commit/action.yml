@@ -1,5 +1,5 @@
 name: Pin mobile test commit
-description: Pin a mobile run's ref to one commit and refuse an unapproved fork commit. Load it from the default branch.
+description: Pin a mobile run's ref to one commit and refuse an unapproved fork commit. Load it from the dispatched branch, never the ref under test.
 
 inputs:
   ref:

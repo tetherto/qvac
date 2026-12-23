@@ -154,12 +154,20 @@ test('builtCommit reads a PR build from its run name and nothing else from a wor
   const none = fake()
   assert.equal(await builtCommit(prRun, none.get), HEAD)
   assert.equal(await builtCommit({ ...prRun, display_title: 'PR build and test main' }, none.get), '')
-  const plain = { ...prRun, event: 'workflow_dispatch', display_title: 'PR build and test main' }
+  const own = { repository: { id: 1 }, head_repository: { id: 1 } }
+  const plain = { ...prRun, ...own, event: 'workflow_dispatch', display_title: 'PR build and test main' }
   assert.equal(await builtCommit(plain, none.get), DISPATCHED)
   const sdkE2e = { path: '.github/workflows/sdk-e2e.yml', event: 'workflow_run', head_sha: HEAD }
   assert.equal(await builtCommit(sdkE2e, none.get), '')
-  const branchRun = { path: '.github/workflows/publish-gpr.yml', event: 'workflow_dispatch', head_sha: HEAD }
+  const branchRun = { ...own, path: '.github/workflows/publish-gpr.yml', event: 'workflow_dispatch', head_sha: HEAD }
   assert.equal(await builtCommit(branchRun, none.get), HEAD)
+  assert.equal(await builtCommit({ ...branchRun, event: 'schedule' }, none.get), HEAD)
+  // Only a branch event on this repository's own code, as prebuild-reuse.mjs's trusted() requires.
+  const forkPr = { ...branchRun, event: 'pull_request', head_repository: { id: 2 } }
+  assert.equal(await builtCommit(forkPr, none.get), '')
+  assert.equal(await builtCommit({ ...forkPr, event: 'workflow_dispatch' }, none.get), '')
+  assert.equal(await builtCommit({ ...branchRun, event: 'pull_request' }, none.get), '')
+  assert.equal(await builtCommit({ ...branchRun, repository: undefined, head_repository: undefined }, none.get), '')
   assert.equal(await builtCommit(null, none.get), '')
   assert.deepEqual(none.calls, [])
 })
