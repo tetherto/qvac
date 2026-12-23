@@ -13,6 +13,8 @@ const SHA = /^[0-9a-f]{40}$/
 const PULL = /^refs\/pull\/(\d+)\/head$/
 const NAME = /^(refs\/(heads|tags)\/)?[A-Za-z0-9][A-Za-z0-9._/+-]*$/
 const BUILD_STATUS = 'qvac/pr-build-test'
+// GitHub keeps at most 1000 statuses per commit and context, newest first.
+const STATUS_PAGES = 10
 
 export class Refusal extends Error {}
 
@@ -32,6 +34,18 @@ export function parseRef(ref) {
   return { kind: 'name', candidates: [`refs/heads/${value}`, `refs/tags/${value}`] }
 }
 
+// Whether any qvac/pr-build-test status on the commit links to the run. Only a PR build of that commit posts one, and
+// a later build only adds to the history, so the newest status alone would wrongly disown an older run.
+async function statusLinks(sha, runId, get) {
+  const suffix = `/actions/runs/${runId}`
+  for (let page = 1; page <= STATUS_PAGES; page++) {
+    const statuses = (await get(`commits/${sha}/statuses?per_page=100&page=${page}`)) ?? []
+    if (statuses.some((s) => s?.context === BUILD_STATUS && String(s.target_url ?? '').endsWith(suffix))) return true
+    if (statuses.length < 100) return false
+  }
+  return false
+}
+
 // The commit a prebuild run built, or '' when the run does not prove it. A PR build is a workflow_run of the default
 // branch, so its head_sha is the default branch's and the PR head it built is in its run name. A dispatch puts its sha
 // input in that name too, but builds it only when it also names the PR, and then posts qvac/pr-build-test on that
@@ -40,8 +54,7 @@ export async function builtCommit(run, get) {
   const named = run?.path === PR_BUILD ? builtSha(run) : ''
   if (named) {
     if (run.event === 'workflow_run' || named === run.head_sha) return named
-    const status = (await get(`commits/${named}/status`))?.statuses?.find((s) => s?.context === BUILD_STATUS)
-    return String(status?.target_url ?? '').endsWith(`/actions/runs/${run.id}`) ? named : ''
+    return (await statusLinks(named, run.id, get)) ? named : ''
   }
   if (run?.event === 'workflow_run') return ''
   return SHA.test(run?.head_sha ?? '') ? run.head_sha : ''

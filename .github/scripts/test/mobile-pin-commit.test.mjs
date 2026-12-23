@@ -173,14 +173,22 @@ test('builtCommit believes a dispatched PR build only when its own status proves
     head_sha: DISPATCHED,
     display_title: `PR build and test ${HEAD}`
   }
-  const status = (url) => ({
-    [`commits/${HEAD}/status`]: { statuses: [{ context: 'qvac/pr-build-test', target_url: url }] }
-  })
   const run = 'https://github.com/tetherto/qvac/actions/runs'
+  const build = (id, context = 'qvac/pr-build-test') => ({ context, target_url: `${run}/${id}` })
+  const history = (...pages) =>
+    Object.fromEntries(pages.map((p, i) => [`commits/${HEAD}/statuses?per_page=100&page=${i + 1}`, p]))
   assert.equal(await builtCommit(dispatched, fake().get), '')
-  assert.equal(await builtCommit(dispatched, fake(status(`${run}/99`)).get), HEAD)
-  assert.equal(await builtCommit(dispatched, fake(status(`${run}/12`)).get), '')
-  assert.equal(await builtCommit(dispatched, fake(status(`${run}/199`)).get), '')
+  assert.equal(await builtCommit(dispatched, fake(history([build(99)])).get), HEAD)
+  assert.equal(await builtCommit(dispatched, fake(history([build(12)])).get), '')
+  assert.equal(await builtCommit(dispatched, fake(history([build(199)])).get), '')
+  assert.equal(await builtCommit(dispatched, fake(history([build(99, 'qvac/sdk-e2e')])).get), '')
+  // A newer build of the same commit is listed first; the older run's own status still proves it.
+  assert.equal(await builtCommit(dispatched, fake(history([build(120), build(99)])).get), HEAD)
+  const fullPage = Array.from({ length: 100 }, (_, i) => build(1000 + i))
+  assert.equal(await builtCommit(dispatched, fake(history(fullPage, [build(99)])).get), HEAD)
+  const short = fake(history([build(120)], [build(99)]))
+  assert.equal(await builtCommit(dispatched, short.get), '', 'a page under 100 is the last')
+  assert.deepEqual(short.calls, [`commits/${HEAD}/statuses?per_page=100&page=1`])
   const own = fake()
   const selfNamed = { ...dispatched, display_title: `PR build and test ${DISPATCHED}` }
   assert.equal(await builtCommit(selfNamed, own.get), DISPATCHED)
