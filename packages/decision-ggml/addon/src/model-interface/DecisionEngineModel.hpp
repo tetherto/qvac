@@ -11,6 +11,7 @@
 
 #include <llama/common/common.h>
 
+#include "BackendSelection.hpp"
 #include "DecisionContext.hpp"
 #include "LlamaLazyInitializeBackend.hpp"
 #include "inference-addon-cpp/InitLoader.hpp"
@@ -107,6 +108,10 @@ public:
   /// Waits for the load.
   std::string info();
 
+  /// @brief The device the load chose ("none" for the CPU), as
+  /// backend_selection names it. Waits for the load.
+  std::string backendName();
+
   /// @brief Maps addon load options to upstream's parameters. Throws
   /// InvalidConfiguration for an unknown key or a bad value.
   static common_params loadParams(
@@ -119,12 +124,25 @@ public:
   static qvac_lib_inference_addon_decision::MediaLimits
   mediaLimits(const std::unordered_map<std::string, std::string>& config);
 
+  /// @brief Puts a `device: 'gpu'` load on @p chosen, as llm and embed do: the
+  /// model and the projector on that one device (on Android the projector runs
+  /// on the GPU only for a detected Adreno 800-series or newer GPU). A CPU
+  /// choice, when no GPU is eligible, is the `cpu` load.
+  static void useBackend(
+      common_params& params,
+      const qvac_lib_inference_addon_decision::backend_selection::ChosenBackend&
+          chosen,
+      bool android);
+
 private:
   void load(const common_params& params);
   DecisionEngineResult run(const std::string& requestJson, JobId id);
 
   std::string backendsDir_;
   std::string openclCacheDir_;
+  /// `device: 'gpu'`: the backend is chosen at load, once the backends are
+  /// registered.
+  bool gpuRequested_;
   qvac_lib_inference_addon_decision::MediaLimits mediaLimits_;
 
   // Backends (and their log routing, and the Android OpenCL cache location)
@@ -134,6 +152,7 @@ private:
   std::optional<LlamaBackendsHandle> backends_;
   std::unique_ptr<qvac_lib_inference_addon_decision::DecisionContext> context_;
   std::string info_;
+  std::string backendName_;
 
   /// Live jobs and how to stop each one's run (see JobCancelRegistry).
   mutable JobCancelRegistry liveJobs_;
