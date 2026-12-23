@@ -301,6 +301,7 @@ See the `examples/` folder for complete working examples:
 - `download-blob.js`: Download a blob directly using known blob coordinates
 - `download-all-models.js`: Download all models in the registry
 - `profile-download.js`: Profile download performance with network/connection/hypercore stats
+- `download-write-lag.js`: Show how far the output file trails a download's progress, and the silent time after 100%
 
 Run examples:
 
@@ -311,6 +312,7 @@ node examples/download-model.js
 node examples/download-blob.js
 node examples/download-all-models.js
 node examples/profile-download.js "model/path"
+node examples/download-write-lag.js
 ```
 
 ## Configuration
