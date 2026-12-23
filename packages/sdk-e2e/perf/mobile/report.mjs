@@ -1,5 +1,5 @@
 // Compares the mobile candidate with the release measured on the same device model and OS: per metric the ratio of
-// medians (above 1 = candidate worse) and its 95% CI over rounds. Report only: it never fails the run, and gives no
+// medians (above 1 = candidate worse) and its 95% interval over rounds. Report only: it never fails the run, and gives no
 // regression or improvement state until a mobile A/A calibrates a floor, since the two sessions often run on different
 // units of the model. A device model or OS change marks the stored release measurement for re-measuring.
 // Usage: node perf/mobile/report.mjs [--dir perf-out/mobile]; reads <arm>-<platform>.json, writes verdict.json and
@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { bytes, bytesDelta, pct, values } from '../format.mjs'
 import { compareSamples, median } from '../stats.mjs'
 
 const { values: args } = parseArgs({
@@ -43,7 +44,6 @@ const read = (arm, platform) => {
   const file = join(dir, `${arm}-${platform}.json`)
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 }
-const pct = (x) => `${((x - 1) * 100).toFixed(1)}%`
 const verdict = {}
 const lines = []
 for (const platform of ['android', 'ios']) {
@@ -81,15 +81,17 @@ for (const platform of ['android', 'ios']) {
   v.changedDefaults =
     JSON.stringify(a.rounds[0]?.llama?.config) !== JSON.stringify(b.rounds[0]?.llama?.config)
   lines.push(
-    `${v.device}, ${rounds(a).length} and ${rounds(b).length} rounds. Report only: ratio and CI, with no state until ` +
-      'a mobile A/A calibrates a floor.',
+    `${v.device}, ${rounds(a).length} and ${rounds(b).length} rounds. Report only: no state until a mobile ` +
+      'A/A calibrates a floor. Change: above 0 the candidate is worse, tokens/s included.',
     '',
-    '| Metric | Change | 95% CI |',
-    '| --- | --- | --- |',
-    ...v.metrics.map((x) => `| ${x.name} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} |`),
+    '| Metric | Baseline → candidate | Change | 95% interval |',
+    '| --- | --- | --- | --- |',
+    ...v.metrics.map(
+      (x) => `| ${x.name} | ${values(x)} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} |`
+    ),
     '',
     `Cold start (one per app session): ${a.coldMs?.toFixed(0)} → ${b.coldMs?.toFixed(0)} ms. ` +
-      `App size: ${a.appBytes} → ${b.appBytes} bytes (${b.appBytes - a.appBytes >= 0 ? '+' : ''}${b.appBytes - a.appBytes}).`
+      `App size: ${bytes(a.appBytes)} → ${bytes(b.appBytes)}, ${bytesDelta(a.appBytes, b.appBytes)}.`
   )
   if (v.memoryNotCompared) lines.push(`Peak memory not compared: ${v.memoryNotCompared}.`)
   if (v.workChanged) lines.push('Work changed (token counts differ): llama.')

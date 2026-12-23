@@ -32,8 +32,8 @@ A ratio above 1 means the candidate is worse. A metric is a regression when its 
 1 + floor, 5% unless `--floors` sets it. It turns the run red only with a floor of at most 15% from `--floors`, and
 then only if a second A/B of its runtime in fresh processes finds it again: CI reruns the flagged runtimes with
 `perf:run -- --runtimes <runtimes> --records confirm.ndjson` and reports with `--confirm confirm.ndjson`. A failed
-process turns the run red too. A runtime with too few clean rounds reads _inconclusive_, and a workload only one
-version runs reads _skipped_. The layer column points at the cause:
+process turns the run red too. A metric whose interval crosses the floor reads _inconclusive_, and so does a runtime
+with too few clean rounds; a workload only one version runs reads _skipped_. The layer column points at the cause:
 
 - **Python client**: Python regressed and Node held, which includes the `bare-sidecar` Bare the client starts the
   worker on; _shared with Node_ when both regressed.
@@ -93,10 +93,10 @@ versions only when both ran on the same model.
 
 The perf app (`perf/mobile`) is built apart from the e2e app and runs 13 rounds in one session: heartbeat, embeddings,
 and the Llama load, TTFT, inter-token latency and tokens/s, with the app's peak memory (PSS on Android, footprint on
-iOS) during each round. Round 0 is a warm-up. Each metric gets a ratio of medians and a 95% CI over rounds, with no
-regression state until a mobile A/A calibrates a floor: the two sessions often run on different units of the model. Peak
-memory is compared only when both sessions measured the same kind (Android falls back from PSS to USS). Cold start (one
-per session) and app size are listed without a CI.
+iOS) during each round. Round 0 is a warm-up. Each metric gets a ratio of medians and a 95% interval over rounds, with
+no regression state until a mobile A/A calibrates a floor: the two sessions often run on different units of the model.
+Peak memory is compared only when both sessions measured the same kind (Android falls back from PSS to USS). Cold start
+(one per session) and app size are listed without an interval.
 
 To run it on a phone, start the broker `run:local` uses (WebSockets on port 8080, see `../README.md`), then for each
 arm:

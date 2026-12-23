@@ -1,5 +1,5 @@
 // Turns <dir>/records.ndjson into <dir>/verdict.json and <dir>/summary.md: per metric a ratio (above 1 = candidate
-// worse), its 95% CI, a state and the layer it points at.
+// worse), its 95% interval, a state and the layer it points at.
 // Exits 1 when a process failed or on a regression that turns the run red, which needs the metric's floor in --floors.
 // Usage: node perf/report.mjs [--dir perf-out] [--floors floors.json] [--accepted accepted.json] [--all]
 //   [--confirm confirm.ndjson]
@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { bytes, bytesDelta, pct, values as shown } from './format.mjs'
 import { compare, median, state } from './stats.mjs'
 
 const { values: args } = parseArgs({
@@ -255,7 +256,6 @@ const verdict = {
 }
 writeFileSync(join(dir, 'verdict.json'), JSON.stringify(verdict, null, 2))
 
-const pct = (x) => `${((x - 1) * 100).toFixed(1)}%`
 const reportOnly = Object.values(runtimes).some((r) =>
   r.metrics?.some((x) => x.state === 'regression' && !x.red)
 )
@@ -292,16 +292,16 @@ for (const [runtime, r] of Object.entries(runtimes)) {
     continue
   }
   lines.push(
-    '| Metric | Change | 95% CI | Floor | State | Layer |',
-    '| --- | --- | --- | --- | --- | --- |'
+    '| Metric | Baseline → candidate | Change | 95% interval | Floor | State | Layer |',
+    '| --- | --- | --- | --- | --- | --- | --- |'
   )
   for (const x of r.metrics) {
     if (x.state === 'skipped') {
-      lines.push(`| ${x.name} | | | | skipped | |`)
+      lines.push(`| ${x.name} | | | | | skipped | |`)
       continue
     }
     lines.push(
-      `| ${x.name} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} | ${(x.floor * 100).toFixed(0)}% | ${x.state}${note(x)}${x.accepted ? ` (from accepted ${pct(x.accepted)})` : ''} | ${x.layer ?? ''} |`
+      `| ${x.name} | ${shown(x)} | ${pct(x.ratio)} | ${pct(x.lo)} … ${pct(x.hi)} | ${(x.floor * 100).toFixed(0)}% | ${x.state}${note(x)}${x.accepted ? ` (from accepted ${pct(x.accepted)})` : ''} | ${x.layer ?? ''} |`
     )
   }
   const s = r.memorySlopeMbPerCycle
@@ -313,19 +313,24 @@ for (const [runtime, r] of Object.entries(runtimes)) {
     lines.push(`Work changed (token counts differ): ${r.workChanged.join(', ')}.`)
   lines.push('')
 }
+if (Object.values(runtimes).some((r) => r.metrics))
+  lines.push(
+    "Change: above 0 the candidate is worse, tokens/s included. It is the median of each round's own change, so " +
+      'it can differ from the two medians beside it. 95% interval: the changes these rounds are consistent with. ' +
+      '_regression_ or _improvement_: all of it is past the floor; _no change_: all of it is within the floor; ' +
+      '_inconclusive_: it crosses the floor, so these rounds cannot tell.',
+    ''
+  )
 const pythonSkipped = ['baseline', 'candidate']
   .map((arm) => setup[arm].pythonSkipped)
   .filter(Boolean)
 if (pythonSkipped.length)
   lines.push(`Python skipped: ${[...new Set(pythonSkipped)].join('; ')}.`, '')
-lines.push(
-  '### Size (bytes)',
-  '',
-  '| Item | Baseline | Candidate | Delta |',
-  '| --- | --- | --- | --- |'
-)
+lines.push('### Size', '', '| Item | Baseline | Candidate | Delta |', '| --- | --- | --- | --- |')
 for (const [k, v] of Object.entries(size))
-  lines.push(`| ${k} | ${v.baseline} | ${v.candidate} | ${v.delta} |`)
+  lines.push(
+    `| ${k} | ${bytes(v.baseline)} | ${bytes(v.candidate)} | ${bytesDelta(v.baseline, v.candidate)} |`
+  )
 if (changedDefaults.length)
   lines.push('', `Changed default model config: ${changedDefaults.join(', ')}.`)
 if (changedPackages.length)
