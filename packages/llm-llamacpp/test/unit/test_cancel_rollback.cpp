@@ -2048,20 +2048,19 @@ TEST(
       R"({"role":"user","content":")" +
       longBody + R"("}])";
   divergent.prefill = true;
-
-  std::atomic<bool> done{false};
-  std::thread worker([&] {
-    try {
-      model->processPrompt(divergent);
-    } catch (...) {
-      // Treat any cancel-surface exception as a completed cancel for this test.
-    }
-    done.store(true);
-  });
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  baseCtx->stop();
-  ASSERT_TRUE(awaitCancelledWorker(worker, done))
-      << "worker did not unwind within 120s of cancel";
+  // Cancel at a chosen check of the prompt loop (one per token at batch size
+  // 1), not after a sleep: `processPrompt` clears a stop sent before its run
+  // starts, as a leftover of an earlier run.
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  divergent.cancelRequested = [&checks] { return ++checks >= kCancelAtCheck; };
+  try {
+    (void)model->processPrompt(divergent);
+  } catch (const std::exception&) {
+    // How the cancel surfaces does not matter; the state it leaves does.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
 
   const llama_pos afterCancelNPast = baseCtx->getNPast();
   EXPECT_GT(afterCancelNPast, 0)
@@ -2106,19 +2105,32 @@ TEST(
   ASSERT_GT(preRequestNPast, 0)
       << "test setup: a keyless prefill keeps its state";
 
-  std::atomic<bool> observed{false};
+  // The first piece can be the opener the template forced (`<think>\n` for
+  // Qwen3), sent before any token is generated. It marks where the prompt
+  // ends; cancel only once generated tokens have streamed after it.
+  constexpr int kCancelAtPiece = 6;
+  int pieces = 0;
+  llama_pos promptEndNPast = -1;
   LlamaModel::Prompt cancellable;
   cancellable.input =
       R"([{"role":"user","content":"Remember the clean baseline."},)"
       R"({"role":"user","content":"Start answering, then cancel."}])";
   cancellable.outputCallback = [&](const std::string&) {
-    if (!observed.exchange(true)) {
+    if (++pieces == 1) {
+      promptEndNPast = baseCtx->getNPast();
+    }
+    if (pieces == kCancelAtPiece) {
       baseCtx->stop();
     }
   };
 
   ASSERT_NO_THROW(model->processPrompt(cancellable));
-  ASSERT_TRUE(observed.load()) << "test did not reach the streaming callback";
-  EXPECT_GT(baseCtx->getNPast(), preRequestNPast)
-      << "cancel must commit the processed prompt and streamed tokens";
+  ASSERT_GE(pieces, kCancelAtPiece)
+      << "test setup: generation must stream enough pieces to cancel";
+  ASSERT_GT(promptEndNPast, preRequestNPast)
+      << "the processed prompt stays resident";
+  // Each piece after the first is at least one sampled token, and all but the
+  // last were decoded before the cancel.
+  EXPECT_GE(baseCtx->getNPast(), promptEndNPast + kCancelAtPiece - 2)
+      << "cancel must keep the streamed tokens after the prompt";
 }
