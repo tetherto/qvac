@@ -647,8 +647,10 @@ void LlamaModel::cancelImpl() const {
   // scheduler method called from a cancel issued inside that callback
   // self-deadlocks. The counters are also what keeps cancel state
   // isolated per engine: only the engine with work in flight gets its
-  // stop flag set, so an idle engine never carries a stale flag into
-  // its next run.
+  // stop flag set. A cancel that lands while a run unwinds can still leave
+  // the flag set after the run consumed it, so each single-prompt entry
+  // clears it before its run is counted (`processSinglePath`,
+  // `processPrompt`).
   if (state_ && state_->batchScheduler_ && activeBatchJobs_.load() > 0) {
     state_->batchScheduler_->requestCancelAll();
   }
@@ -1295,13 +1297,22 @@ LlamaModel::resolveChatAndTools(const Prompt& prompt) {
 
 std::string LlamaModel::processPrompt(const Prompt& prompt) {
   std::shared_lock lock(stateMtx_);
-  return processPromptImpl(prompt);
+  return processPromptImpl(prompt, true);
 }
 
-std::string LlamaModel::processPromptImpl(const Prompt& prompt) {
+std::string
+LlamaModel::processPromptImpl(const Prompt& prompt, bool clearStaleStop) {
   // Held for the whole request so an explicit `saveCache` waits for it and
   // writes its committed result, never a request in progress.
   std::scoped_lock singleRunLock(singleRunMtx_);
+  if (clearStaleStop) {
+    // A cancel that lands while the previous run unwinds (its rollback runs
+    // after the loop consumed the flag, and the run counter still counts it)
+    // sets the flag again. Nothing else can set it while no run is counted,
+    // so clearing it here, before this run is counted, drops only that
+    // leftover and never a cancel meant for this run.
+    state_->llmContext_->resetStopFlag();
+  }
   activeSingleJobs_.fetch_add(1);
   ScopeGuard jobGuard([this] { activeSingleJobs_.fetch_sub(1); });
   state_->lastRun_.store(
