@@ -965,8 +965,9 @@ test('the documented route is the one docs/ci/MOBILE-ON-DEMAND.md tells people t
   assert.match(docs, /prebuild_run_id/, 'the docs must document the input')
   const contractDispatch = docs.split('### Packages on the CI contract\n')[1]?.split('### Quick start')[0]
   assert.ok(contractDispatch, 'the CI contract dispatch example must exist')
-  assert.match(contractDispatch, /--ref main \\\n\s+-f packages=\$PKG -f ref="refs\/pull\/\$PR\/head"/,
-    'fork PRs must dispatch an upstream workflow that checks out the PR head')
+  assert.match(contractDispatch, /SHA=\$\(gh pr view "\$PR" .*--jq \.headRefOid\)/, 'SHA must be the PR head')
+  assert.match(contractDispatch, /--ref main \\\n\s+-f packages=\$PKG -f ref="\$SHA"/,
+    'fork PRs must dispatch an upstream workflow pinned to the PR head commit')
   // The GPR pin stays documented for the cross-branch / published cases.
   assert.match(docs, /@tetherto\/<addon>-mono/)
 })
