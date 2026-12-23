@@ -217,6 +217,20 @@ describe('writeStreamingResponse', () => {
     assert.equal(terminal.response.status, 'incomplete')
     assert.equal(terminal.response.incomplete_details.reason, 'max_output_tokens')
   })
+
+  it('sends response.created with an empty output list', async () => {
+    const holder = createStreamResponse()
+    const p = baseHandlerParams('resp_stream_created')
+    const result = fakeStreamCompletion({ tokens: ['a'], toolCalls: [], text: 'a' })
+
+    await writeStreamingResponse(holder.res, p, () => result)
+    const events = parseSseJsonEvents(holder.raw) as Array<Record<string, unknown>>
+
+    // The OpenAI client's `responses.stream()` builds its snapshot from this object.
+    const created = events[0] as { type: string; response: { output?: unknown[] } }
+    assert.equal(created.type, 'response.created')
+    assert.deepEqual(created.response.output, [])
+  })
 })
 
 describe('writeStreamingResponse: reasoning', () => {
