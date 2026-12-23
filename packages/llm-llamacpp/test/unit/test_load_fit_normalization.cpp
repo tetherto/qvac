@@ -2736,6 +2736,94 @@ TEST(RunsOnNpuOnlyTest, GpuOnlyOrEmptyIsNotAnNpuLoad) {
   EXPECT_FALSE(lfn::runsOnNpuOnly({}));
 }
 
+TEST(RunsOnVulkanOnlyTest, SelectedDeviceDecidesASingleDeviceLoad) {
+  EXPECT_TRUE(lfn::runsOnVulkanOnly("Vulkan0", {}));
+  for (const std::string name : {"CUDA0", "MTL0", "GPUOpenCL", "XDNA0"}) {
+    EXPECT_FALSE(lfn::runsOnVulkanOnly(name, {})) << name;
+  }
+}
+
+TEST(RunsOnVulkanOnlyTest, EveryDeviceOfASetMustBeVulkan) {
+  EXPECT_TRUE(
+      lfn::runsOnVulkanOnly(
+          "Vulkan0", {{.name = "Vulkan0"}, {.name = "vulkan1"}}));
+  EXPECT_FALSE(
+      lfn::runsOnVulkanOnly("XDNA0", {{.name = "XDNA0"}, {.name = "Vulkan0"}}));
+}
+
+TEST(OffloadsEveryLayerTest, CountsTheOutputLayerAfterTheBlocks) {
+  constexpr uint32_t blocks = 40;
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-1, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-2, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(blocks + 1, blocks));
+  EXPECT_TRUE(lfn::offloadsEveryLayer(99, blocks));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(blocks, blocks));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(0, blocks));
+}
+
+TEST(OffloadsEveryLayerTest, UnknownBlockCountPassesOnlyANegativeCount) {
+  EXPECT_TRUE(lfn::offloadsEveryLayer(-1, 0));
+  EXPECT_FALSE(lfn::offloadsEveryLayer(99, 0));
+}
+
+// Fabric's --device parser refuses every name but "none" here, so the mock's
+// automatic split pins the devices. baseConfig's 23 GPU layers hold 22 blocks
+// and the output layer.
+TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryPlacedDeviceOnVulkan) {
+  metadata_.setU32("llama.block_count", 22);
+  const std::vector<std::pair<std::vector<std::string>, bool>> cases{
+      {{"Vulkan0"}, true},
+      {{"Vulkan0", "Vulkan1"}, true},
+      {{"RPC0", "Vulkan0"}, false},
+      {{"CUDA0", "Vulkan0"}, false},
+      {{"XDNA0", "Vulkan0"}, false}};
+  for (const auto& [devices, vulkanOnly] : cases) {
+    auto config = baseConfig();
+    config["split-mode"] = "layer";
+    const auto result = lfn::normalizeLoadForFit(
+        "/tmp/model.gguf",
+        std::move(config),
+        metadata_,
+        {},
+        backend({.type = backend_selection::GPU, .name = "Vulkan0"}, devices));
+    EXPECT_EQ(result.vulkanOnly, vulkanOnly)
+        << ::testing::PrintToString(devices);
+  }
+}
+
+TEST_F(LoadFitNormalizationTest, VulkanOnlyNeedsEveryBlockOnTheGpu) {
+  metadata_.setU32("llama.block_count", 40);
+  const std::vector<std::pair<std::string, bool>> cases{
+      {"41", true}, {"-1", true}, {"40", false}, {"0", false}};
+  for (const auto& [gpuLayers, vulkanOnly] : cases) {
+    auto config = baseConfig();
+    config["split-mode"] = "layer";
+    config["gpu-layers"] = gpuLayers;
+    const auto result = lfn::normalizeLoadForFit(
+        "/tmp/model.gguf",
+        std::move(config),
+        metadata_,
+        {},
+        backend(
+            {.type = backend_selection::GPU, .name = "Vulkan0"},
+            {"Vulkan0", "Vulkan1"}));
+    EXPECT_EQ(result.vulkanOnly, vulkanOnly) << gpuLayers;
+  }
+}
+
+TEST_F(LoadFitNormalizationTest, CpuFallbackIsNotVulkanOnly) {
+  auto config = baseConfig();
+  config["split-mode"] = "layer";
+  const auto result = lfn::normalizeLoadForFit(
+      "/tmp/model.gguf",
+      std::move(config),
+      metadata_,
+      {},
+      backend({.type = backend_selection::GPU, .name = "Vulkan0"}, {}));
+  EXPECT_EQ(result.runtimeBackendDevice, 0);
+  EXPECT_FALSE(result.vulkanOnly);
+}
+
 // Fabric's --device parser refuses any device name in the unit tests but
 // "none", so XDNA0 sits in the mock's automatic split, which pins the devices
 // without --device. Both defaults read only the participating device names.

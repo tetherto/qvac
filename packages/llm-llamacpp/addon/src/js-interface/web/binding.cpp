@@ -457,7 +457,9 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(
     const char* path, const char* config, int hasMinCtxSize, double minCtxSize,
     int hasMarginBytes, double marginBytes) {
   try {
-    const common_params params = normalizeFitLoad(path, parseConfig(config));
+    std::optional<GdnDeferredLease> gdnDeferredLease;
+    const common_params params =
+        normalizeFitLoad(path, parseConfig(config), gdnDeferredLease);
     std::optional<std::string> reason = fitUnknownReason(
         params,
         hasMinCtxSize != 0 ? std::optional<double>{minCtxSize} : std::nullopt,
