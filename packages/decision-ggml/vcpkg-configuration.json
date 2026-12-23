@@ -1,5 +1,6 @@
 {
   "default-registry": {
+    "reference": "QVAC-29784/ace-flash-validation",
     "kind": "git",
     "baseline": "e31be272ecdf9f20970302ebf8a2943d47803001",
     "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git"
