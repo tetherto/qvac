@@ -55,6 +55,7 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 | [`qv-sdk-pr-status`](../qv-sdk-pr-status/SKILL.md) | Team SDK pod PR dashboard. | SDK pod PR queue. **Manual:** `/qv-sdk-pr-status` |
 | [`qv-sdk-changelog`](../qv-sdk-changelog/SKILL.md) | Changelogs for SDK pod packages (tag-based GitFlow). | Release prep, `CHANGELOG_LLM.md`. **Auto** |
 | [`qv-sdk-backmerge`](../qv-sdk-backmerge/SKILL.md) | Open backmerge PR (release version bump + changelog → `main`). | After SDK release PR; often chained from `qv-sdk-pr-create`. **Auto** |
+| [`qv-sdk-release-highlights`](../qv-sdk-release-highlights/SKILL.md) | Draft the Slack release post: header links and a Highlights reply, from the release's changelog files. | After an SDK train publishes. **Auto** |
 | [`qv-release-train`](../qv-release-train/SKILL.md) | Release a train's packages (`.github/release-trains.json`) from one branch and one publish run. | Packages of a train moving together. **Auto** |
 | [`qv-sdk-e2e-create`](../qv-sdk-e2e-create/SKILL.md) | Scaffold e2e tests in `packages/sdk-e2e` for new/changed public APIs. | Adding consumer-facing SDK APIs. **Auto** |
 | [`qv-sdk-update-models`](../qv-sdk-update-models/SKILL.md) | Regen the inference `models.ts` from live registry and open a `[mod]` PR; optional provider cascade. | After registry model updates; `/qv-sdk-update-models`. **Manual** |
@@ -167,6 +168,7 @@ Rule nudge: `.cursor/rules/qip-triage.mdc`
 | Addon release changelog | `qv-addon-changelog` |
 | Roll out a new qvac-fabric version | `qv-fabric-rollout` |
 | Backmerge after SDK release | `qv-sdk-backmerge` |
+| Slack post for a published SDK release | `qv-sdk-release-highlights` |
 | Release the packages of a release train together | `qv-release-train` |
 | Sync CLI/provider/OpenCode/OpenClaw to SDK | `qv-agent-stack-sync` |
 | New SDK e2e tests | `qv-sdk-e2e-create` |
