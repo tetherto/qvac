@@ -585,7 +585,7 @@ A blind peer never fetches garbage collected blocks again, so raising `--max-sto
 
 ## Monitoring
 
-Four layers of operational visibility, each independently deployable.
+Three layers of operational visibility, each independently deployable.
 
 ### Layer 1: In-Process Prometheus /metrics Endpoint
 
@@ -667,7 +667,7 @@ scrape_configs:
 
 **Security:** Port 9210 is chosen to avoid confusion with Prometheus's own port 9090 and to sit next to pm2-prometheus-exporter on 9209. The endpoint binds to `127.0.0.1` by default. When exposing on a private network via `--metrics-host`, restrict access with firewall rules, VPN/overlay network ACLs (WireGuard, Tailscale, Nebula), or a VPC security group. Do not expose to the public internet.
 
-Swarm-level health is reported by the server itself, on the same port: `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` and `qvac_registry_blob_core_peers` give the peers holding a full copy of each core and the peers mid-download. A separate hyper-health-check sidecar was used for this before that logic moved into the server, and is no longer run.
+Swarm-level health is reported by the server itself, on the same port: `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` and `qvac_registry_blob_core_peers` give the peers holding a full copy of each core and the peers mid-download.
 
 ### Layer 2: PM2 Ecosystem Config
 
