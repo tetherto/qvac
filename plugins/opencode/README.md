@@ -227,12 +227,12 @@ nothing is torn down when OpenCode exits.
 
 - OpenCode 2.x. The plugin uses the V2 plugin API (`@opencode/plugin`) and does
   not load in OpenCode 1.x.
-- [`@qvac/ai-sdk-provider@^0.15.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
+- [`@qvac/ai-sdk-provider@^0.16.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
   for managed mode (AI SDK 7). The host proxies on behalf of the managed serve,
   so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
   [Provider compatibility](#provider-compatibility).
-- [`@qvac/sdk-tools@^0.23.0`](https://www.npmjs.com/package/@qvac/sdk-tools)
-  available so the host can run `qvac-sdk serve` (SDK 0.27 runtime). It runs as
+- [`@qvac/sdk-tools@^0.24.0`](https://www.npmjs.com/package/@qvac/sdk-tools)
+  available so the host can run `qvac-sdk serve` (SDK 0.28 runtime). It runs as
   app `@qvac/cli`, so model links and KV caches from earlier plugin releases
   carry over.
 - Node.js 22 or newer.
