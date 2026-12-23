@@ -836,6 +836,32 @@ test('close during unseedBlob settles the call', async (t) => {
   t.alike(client.getSeededBlobs(), [])
 })
 
+test('a download release that runs during close keeps the blocks of a seeded blob', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const storage = await tmp(t)
+  const client = await createClient(t, bootstrap, storage)
+
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+
+  // Stands in for a cancelled download that releases while close() tears down.
+  const destroy = client.hyperswarm.destroy.bind(client.hyperswarm)
+  client.hyperswarm.destroy = async (...args) => {
+    const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+    await core.ready()
+    const end = binding.blockOffset + binding.blockLength
+    await client._releaseDownload(core, null, null, binding.blockOffset, end)
+    return destroy(...args)
+  }
+  await client.close()
+
+  const reopened = await createClient(t, bootstrap, storage)
+  t.is(await storedBlocks(reopened, binding), binding.blockLength, 'the blocks are still stored')
+  await reopened.seedBlob(binding)
+  t.alike(reopened.getSeededBlobs(), [binding], 'and the blob seeds again')
+})
+
 test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
@@ -973,6 +999,44 @@ test('a client that seeds also gives its seeder slot back', async (t) => {
   t.is(seeder._inboundConnections.size, 0, 'the slot is free while the client keeps seeding')
 
   t.is(await downloadAndHash(t, seeder, own), own.sha256, 'and the client still serves its blob')
+})
+
+test('a client that seeds a blob does not redial its other seeders after a download of it', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+  await writer.close()
+
+  const swarm = client.hyperswarm
+  const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, binding)
+  await swarm.flush()
+  t.is(client._seederConnections.size, 1, 'the other seeder is connected')
+
+  const dialled = []
+  const connect = swarm._connect.bind(swarm)
+  swarm._connect = (peerInfo, ...args) => {
+    dialled.push(peerInfo)
+    return connect(peerInfo, ...args)
+  }
+
+  // The client's own seed keeps the blob's topic joined after the release.
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+  // Longer than hyperswarm's first retry backoff.
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  // The writer went offline while connected, so hyperswarm does redial that one.
+  const seederKey = seeder.hyperswarm.keyPair.publicKey
+  t.absent(
+    dialled.some((peer) => b4a.equals(peer.publicKey, seederKey)),
+    'the closed seeder is not dialled again'
+  )
 })
 
 test('a seeder that dialled in and hung up is dialled back while a download needs it', async (t) => {

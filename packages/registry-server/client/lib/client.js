@@ -124,7 +124,7 @@ class QVACRegistryClient extends ReadyResource {
     this._inboundConnections = new Set()
     this._activeLookups = new Set()
     this._seedTopics = new Set()
-    this._seederConnections = new Set()
+    this._seederConnections = new Map()
 
     const maxSeedPeers = opts.maxSeedPeers ?? DEFAULT_MAX_SEED_PEERS
     if (!Number.isInteger(maxSeedPeers) || maxSeedPeers < 1) {
@@ -206,12 +206,21 @@ class QVACRegistryClient extends ReadyResource {
   _keepSeederConnection(conn, peerInfo) {
     if (!this._isSeeder(peerInfo)) return true
     if (this._activeLookups.size === 0) {
-      conn.destroy()
+      this._closeSeederConnection(conn, peerInfo)
       return false
     }
-    this._seederConnections.add(conn)
+    // An earlier drop turned redialling off for this peer.
+    peerInfo.reconnect(true)
+    this._seederConnections.set(conn, peerInfo)
     conn.once('close', () => this._seederConnections.delete(conn))
     return true
+  }
+
+  // Hyperswarm redials a closed peer while one of its topics is joined, and a
+  // blob this client seeds keeps its topic joined after a download of it released.
+  _closeSeederConnection(conn, peerInfo) {
+    peerInfo.reconnect(false)
+    conn.destroy()
   }
 
   _isSeeder(peerInfo) {
@@ -225,7 +234,9 @@ class QVACRegistryClient extends ReadyResource {
     // Before the connections close: each freed slot would go to a queued seeder.
     forgetQueuedPeers(this.hyperswarm, (peerInfo) => this._isSeeder(peerInfo))
     if (!this._seederConnections) return
-    for (const conn of this._seederConnections) conn.destroy()
+    for (const [conn, peerInfo] of this._seederConnections) {
+      this._closeSeederConnection(conn, peerInfo)
+    }
     this._seederConnections.clear()
   }
 
@@ -1884,7 +1895,6 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
-    this._seeds?.clear()
     this._activeLookups?.clear()
     this._seedTopics?.clear()
     this._seederConnections?.clear()
@@ -1915,6 +1925,10 @@ class QVACRegistryClient extends ReadyResource {
         failure ??= e
       }
     }
+
+    // After the store: a download release still running until then must find
+    // its blob seeded, or it clears blocks the next seedBlob expects.
+    this._seeds?.clear()
 
     if (this._tempStorage && storeClosed) {
       this.logger.debug('Removing temp storage', { storage: this._tempStorage })
