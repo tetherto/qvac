@@ -95,7 +95,7 @@
       "description": "Enable openmp on Android."
     },
     "rpc-rdma": {
-      "description": "Enable libibverbs/RDMA auto-negotiation for ggml RPC on Linux builds. Requires the system libibverbs development headers and library.",
+      "description": "Enable libibverbs/RDMA auto-negotiation for ggml RPC on Linux builds. Requires the system libibverbs development headers and library; the port fetches the librdmacm header when backends are runtime-loaded modules.",
       "supports": "linux"
     },
     "rpc-server": {
