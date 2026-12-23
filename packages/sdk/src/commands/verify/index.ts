@@ -143,6 +143,14 @@ export interface VerifyBundleResult {
 }
 
 export async function verifyBundle(options: VerifyBundleOptions): Promise<VerifyBundleResult> {
+  return verifyBundleWrittenBy(options, undefined)
+}
+
+/** `verifyBundle` for a bundle that the bare-stow in `writerDir` wrote. */
+export async function verifyBundleWrittenBy(
+  options: VerifyBundleOptions,
+  writerDir: string | undefined
+): Promise<VerifyBundleResult> {
   const { projectRoot, addonsSource, hosts } = options
   const resolvedAddonsSource = path.isAbsolute(addonsSource)
     ? addonsSource
@@ -203,6 +211,7 @@ export async function verifyBundle(options: VerifyBundleOptions): Promise<Verify
             bundlePath: resolvedAddonsSource,
             projectRoot,
             hosts,
+            bareStowDir: writerDir,
             diagnostics
           })
         : await collectAddonsFromNodeModules({

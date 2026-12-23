@@ -4,7 +4,7 @@ Run [OpenClaw](https://openclaw.ai) against a **local, on-device** QVAC model.
 The plugin registers a `qvac` provider, lists models from the shared QVAC model
 catalog, and starts `qvac-sdk serve --openai --no-default` itself when the
 provider is used.
-Requires `@qvac/sdk-tools` 0.23.0 or newer.
+Requires `@qvac/sdk-tools` 0.24.0 or newer.
 
 ## Install
 
