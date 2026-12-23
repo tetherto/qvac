@@ -196,8 +196,8 @@ npm install
 npm run build   # bare-make generate/build/install, then npm run link:platform
 ```
 
-Linux builds require the libibverbs and librdmacm development packages
-(`libibverbs-dev` and `librdmacm-dev` on Debian/Ubuntu). On **linux-x64** a ROCm/TheRock SDK is also required, discovered
+Linux builds require the libibverbs development package (`libibverbs-dev` on
+Debian/Ubuntu). On **linux-x64** a ROCm/TheRock SDK is also required, discovered
 via `ROCM_PATH` or `/opt/rocm`. The `hip` port is deterministic — it hard-fails
 rather than installing empty, so that the vcpkg binary cache cannot conflate a
 no-HIP build with a real one under the same ABI hash. The `hip` dependency is

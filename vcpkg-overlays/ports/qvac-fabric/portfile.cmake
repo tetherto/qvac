@@ -370,6 +370,25 @@ if(BUILD_RPC_RDMA)
 
   message(STATUS "qvac-fabric: rpc-rdma feature ON - requiring system libibverbs")
   set(BUILD_RPC_RDMA_TRANSPORT ON)
+
+  # The RPC module loads librdmacm at run time, so building it needs only
+  # rdma_cma.h. Fetch that header instead of requiring librdmacm-dev, which the
+  # self-hosted runners cannot install. v39.0 is Ubuntu 22.04's rdma-core.
+  # A build without DL links librdmacm and still needs the system package.
+  if(DL_BACKENDS)
+    vcpkg_from_github(
+      OUT_SOURCE_PATH QVAC_RDMA_CORE_SOURCE_PATH
+      REPO linux-rdma/rdma-core
+      REF v39.0
+      SHA512 a003cae24cff6791a6281b1ab7cc1823fb08a74e03231bf846f8ebbd5fa447c8dd900357493108f6a2b22fd5dabd657fe42e1ce2f65a01746ce47a3222815459
+    )
+    set(QVAC_RDMACM_INCLUDE_DIR "${CURRENT_BUILDTREES_DIR}/rdmacm-include")
+    file(COPY "${QVAC_RDMA_CORE_SOURCE_PATH}/librdmacm/rdma_cma.h"
+      DESTINATION "${QVAC_RDMACM_INCLUDE_DIR}/rdma")
+    string(APPEND VCPKG_CXX_FLAGS " -isystem ${QVAC_RDMACM_INCLUDE_DIR}")
+    # Satisfies fabric's find_library check; a DL module does not link it.
+    list(APPEND PLATFORM_OPTIONS -DRDMACM_LIB:STRING=rdmacm)
+  endif()
 else()
   message(STATUS "qvac-fabric: rpc-rdma feature OFF - building RPC over TCP only")
 endif()
@@ -547,6 +566,9 @@ endforeach()
 set(QVAC_LICENSE_FILES "${SOURCE_PATH}/LICENSE")
 if(QVAC_CUTLASS_SOURCE_PATH)
   list(APPEND QVAC_LICENSE_FILES "${QVAC_CUTLASS_SOURCE_PATH}/LICENSE.txt")
+endif()
+if(QVAC_RDMA_CORE_SOURCE_PATH)
+  list(APPEND QVAC_LICENSE_FILES "${QVAC_RDMA_CORE_SOURCE_PATH}/COPYING.BSD_MIT")
 endif()
 if(SPARK_FLASH_SOURCE_PATH)
   file(MAKE_DIRECTORY "${CURRENT_PACKAGES_DIR}/share/${PORT}")
