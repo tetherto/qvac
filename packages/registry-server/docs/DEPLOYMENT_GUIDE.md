@@ -139,7 +139,7 @@ The blind peer prints its public key (z-base-32). Copy this key.
 
 **Storage**: `--max-storage` (MB, default 500000) caps what the blind peer keeps. Past the cap it garbage collects stored cores and never fetches them again. Set it to at least twice the registry blob set (`qvac_registry_total_blob_bytes`) and below the free disk space.
 
-**Metrics**: the blind peer serves Prometheus metrics on `127.0.0.1:9211` (`--metrics-port`, `0` to disable; `--metrics-host` to expose). See [Blind peer alerts](#layer-4-grafana-dashboard).
+**Metrics**: the blind peer serves Prometheus metrics on `127.0.0.1:9211` (`--metrics-port`, `0` to disable; `--metrics-host` to expose). See [Blind peer alerts](#layer-3-grafana-dashboard).
 
 ### Step 3: Authorize Writer RPC Clients
 
@@ -585,7 +585,7 @@ A blind peer never fetches garbage collected blocks again, so raising `--max-sto
 
 ## Monitoring
 
-Four layers of operational visibility, each independently deployable.
+Three layers of operational visibility, each independently deployable.
 
 ### Layer 1: In-Process Prometheus /metrics Endpoint
 
@@ -667,27 +667,9 @@ scrape_configs:
 
 **Security:** Port 9210 is chosen to avoid confusion with Prometheus's own port 9090 and to sit next to pm2-prometheus-exporter on 9209. The endpoint binds to `127.0.0.1` by default. When exposing on a private network via `--metrics-host`, restrict access with firewall rules, VPN/overlay network ACLs (WireGuard, Tailscale, Nebula), or a VPC security group. Do not expose to the public internet.
 
-### Layer 2: hyper-health-check Sidecar
+Swarm-level health is reported by the server itself, on the same port: `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` and `qvac_registry_blob_core_peers` give the peers holding a full copy of each core and the peers mid-download.
 
-Run [hyper-health-check](https://github.com/holepunchto/hyper-health-check) as a separate PM2 process to independently verify that cores are discoverable and downloadable from the swarm. The server might report healthy internals while peers cannot actually reach it.
-
-```bash
-pm2 start node_modules/.bin/hyper-health-check -- run \
-  --core <VIEW_CORE_KEY>:registry-view \
-  --core <BLOB_CORE_KEY>:blob-models \
-  --port 9091 \
-  --grace-period 600000
-```
-
-The 10-minute grace period accommodates replication lag after model additions — blind peers need time to download multi-GB blobs before being flagged as unhealthy.
-
-**Exposed metrics (on port 9091):**
-
-- `hyper_health_peers_total` — peers swarming each core
-- `hyper_health_peers_with_all_data_total` — peers with full replication
-- `hyper_health_ips_with_all_data_total` — unique IPs with full data (geographic diversity)
-
-### Layer 3: PM2 Ecosystem Config
+### Layer 2: PM2 Ecosystem Config
 
 The repository includes `ecosystem.config.js` for standardized PM2 process management:
 
@@ -695,9 +677,16 @@ The repository includes `ecosystem.config.js` for standardized PM2 process manag
 pm2 start ecosystem.config.js
 ```
 
-This starts both the registry server (with metrics on port 9210, loopback by default) and the health-check sidecar (on port 9091). For remote Prometheus scraping, edit the `args` field to add `--metrics-host <private-ip|0.0.0.0>` and ensure the port is firewalled to trusted scrapers only.
+This starts the registry server, with metrics on port 9210, loopback by default. For remote Prometheus scraping, edit the `args` field to add `--metrics-host <private-ip|0.0.0.0>` and ensure the port is firewalled to trusted scrapers only.
 
-**Per-deployment customization:** Override `--core` flags for the health-check app via PM2 environment variables or by editing the `args` field.
+**Retiring the health-check sidecar:** a node provisioned before the sidecar was removed still runs it, because deployment only reloads the registry process and never reads `ecosystem.config.js`. Removing the app from that file does not stop a process pm2 is already managing. On each such node, once:
+
+```bash
+pm2 delete health-check
+pm2 save
+```
+
+`pm2 save` is what keeps it from returning on the next boot, where the saved process list is used to resurrect apps.
 
 **Process-level metrics:** Install `pm2-prometheus-exporter` for CPU, memory, heap, event loop latency, restarts, and uptime metrics:
 
@@ -705,15 +694,15 @@ This starts both the registry server (with metrics on port 9210, loopback by def
 pm2 install pm2-prometheus-exporter
 ```
 
-This exposes process metrics on `localhost:9209` alongside the application-level metrics from Layers 1 and 2.
+This exposes process metrics on `localhost:9209` alongside the application-level metrics from Layer 1.
 
-### Layer 4: Grafana Dashboard
+### Layer 3: Grafana Dashboard
 
 Use Holepunch's pre-built [Grafana dashboard](https://grafana.com/grafana/dashboards/22313-hypercore-hyperswarm/) (ID: 22313) as a baseline. It includes panels for Hypercore, Hyperswarm, HyperDHT, UDX, and Node.js process stats.
 
 **Add QVAC-specific panels for:**
 
-- **Model availability:** `qvac_registry_model_count`, `hyper_health_peers_with_all_data_total`
+- **Model availability:** `qvac_registry_model_count`, `qvac_registry_blob_core_seeders`
 - **Storage:** `qvac_registry_total_blob_bytes` (view-derived logical size), `sum(qvac_registry_blob_core_byte_length)` (on-disk per node)
 - **Replication durability:** `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` — alert when either drops below a redundancy floor (e.g. `< 2`). Gap between `blob_core_peers` and `blob_core_seeders` surfaces peers mid-download.
 - **RPC activity:** `rate(qvac_registry_rpc_requests_total[5m])`, error ratio
