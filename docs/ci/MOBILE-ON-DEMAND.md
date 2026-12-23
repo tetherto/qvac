@@ -47,9 +47,9 @@ them as `prebuilds-<dir>`:
 PKG=llm-llamacpp   # package directory, packages/<PKG>
 PR=1234
 SHA=$(gh pr view "$PR" --repo tetherto/qvac --json headRefOid --jq .headRefOid)
-# The PR build runs on main, so its run is found from the status it sets on the PR head, not by commit.
+# The PR build runs on main, so its run is found from the passing status it sets on the PR head, not by commit.
 RUN_ID=$(gh api "repos/tetherto/qvac/commits/$SHA/status" \
-  --jq '.statuses[] | select(.context == "qvac/pr-build-test") | .target_url | split("/") | last')
+  --jq '.statuses[] | select(.context == "qvac/pr-build-test" and .state == "success") | .target_url | split("/") | last')
 
 gh workflow run mobile-tests.yml --repo tetherto/qvac --ref main \
   -f packages=$PKG -f ref="$SHA" \
@@ -109,6 +109,7 @@ jq -r '(.android//{})|[..|strings]|unique|.[]' packages/$PKG/test/mobile/test-gr
 | `Set package or prebuild_run_id, not both` | clear whichever of the two you did not mean |
 | the prebuild step cannot find `prebuilds-<dir>` in the run | that run did not build your addon (Nx builds only affected ones), or it has not finished |
 | `Mobile tests refused: PR #<n> is from a fork and its head <sha> has no fork-ci approval` | approve `fork-ci` on that commit's `PR build and test` run, then dispatch again |
+| `Mobile tests refused: <sha> is not on the dispatched branch, not the head of a same-repo PR, and has no fork-ci approval` | for this repository's own commit, dispatch from the branch that contains it or pass the branch name as `ref`; for a fork PR, approve `fork-ci` on that commit's `PR build and test` run |
 | `Mobile tests refused: run <id> built <sha>, but ref '<ref>' is <sha>` | the PR moved on since that run; look up the run for the current head as Route A does, or set `ref` to the commit the run built |
 
 ### Inputs
