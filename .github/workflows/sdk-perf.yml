@@ -139,9 +139,23 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
-        with:
-          python-version: "3.10"
+      # setup-python cannot install on the self-hosted macOS and Windows runners.
+      - name: Install Python
+        working-directory: ${{ runner.temp }}
+        env:
+          RELEASE: "20261215"
+          VERSION: "3.12.16"
+          BUILD: ${{ fromJSON('{"macos":"aarch64-apple-darwin","linux":"x86_64-unknown-linux-gnu","windows":"x86_64-pc-windows-msvc"}')[matrix.os] }}
+          SHA256: ${{ fromJSON('{"macos":"608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255","linux":"482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad","windows":"51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da"}')[matrix.os] }}
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o python.tar.gz \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/$RELEASE/cpython-$VERSION%2B$RELEASE-$BUILD-install_only_stripped.tar.gz"
+          sum=$(node -p "crypto.createHash('sha256').update(fs.readFileSync('python.tar.gz')).digest('hex')")
+          [ "$sum" = "$SHA256" ] || { echo "::error::python.tar.gz is $sum, expected $SHA256"; exit 1; }
+          rm -rf python
+          tar -xzf python.tar.gz
+          [ "$RUNNER_OS" = Windows ] && bin=python || bin=python/bin
+          echo "$RUNNER_TEMP/$bin" >> "$GITHUB_PATH"
 
       - name: Install both arms
         env:
