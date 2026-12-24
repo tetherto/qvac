@@ -13311,6 +13311,27 @@
     "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
   },
   {
+    "source": "https://huggingface.co/tarruda/qwen3-tts-gguf/resolve/08f1dcd0a5e7be8868690ffb11767135e270897b/qwen3-tts-customvoice-q8.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B CustomVoice Q8_0 talker for multilingual speech synthesis with preset voices and style instructions",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-customvoice", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B CustomVoice F16 mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
+    "source": "https://huggingface.co/tarruda/qwen3-tts-gguf/resolve/08f1dcd0a5e7be8868690ffb11767135e270897b/mmproj-qwen3-tts-customvoice-f16.gguf",
+    "engine": "tts-ggml",
+    "description": "F16 projector with the acoustic code predictor, waveform decoder, and preset voice conditioning for Qwen3-TTS 12Hz 1.7B CustomVoice",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-customvoice", "gguf"],
+    "notes": "Pair with the Qwen3-TTS 12Hz 1.7B CustomVoice Q8_0 talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
     "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF-llama.cpp/resolve/6b5176aafef43ef219f99c5d28a9a2dccaa743a8/Qwen3-TTS-12Hz-1.7B-CustomVoice.bf16.gguf",
     "engine": "tts-ggml",
     "description": "Qwen3-TTS 12Hz 1.7B CustomVoice BF16 talker for multilingual speech synthesis with preset voices and style instructions",
