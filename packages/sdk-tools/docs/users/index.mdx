@@ -223,7 +223,7 @@ qvac sdk configure --modality decision
 
 The picker includes MOSS-SoundEffect and MOSS-Speech starters. MOSS-SoundEffect uses the model source URL with `ttsEngine: "moss-sfx"`; MOSS-Speech includes its codec source. Their conversation and sound-effect controls are available through the [SDK Text-to-Speech API](/sdk/ai-capabilities/text-to-speech); the OpenAI speech endpoint does not represent those controls.
 
-The Qwen3-TTS starter names the 1.7B Base talker and its projector (`qwen3TtsCodecModelSrc`) and clones the voice in `referenceAudioSrc`; add `referenceText`, the recording's transcript, for transcript-conditioned cloning. Qwen3-TTS emits 24 kHz audio and streams on both speech endpoints. A CustomVoice or VoiceDesign checkpoint takes `voice` or `instruct` in the alias `config` instead of a recording.
+The Qwen3-TTS starter names the 1.7B Base talker and its projector (`qwen3TtsCodecModelSrc`) and clones the voice in `referenceAudioSrc`; add `referenceText`, the recording's transcript, for transcript-conditioned cloning. Qwen3-TTS emits 24 kHz audio and streams on both speech endpoints. A CustomVoice or VoiceDesign checkpoint takes `voice` or `instruct` in the alias `config` instead of a recording. Leave `instruct` out of the `config` of a 1.7B CustomVoice or VoiceDesign alias to let each request send its own in `instructions`; VoiceDesign needs one or the other.
 
 Single-artifact modalities, including chat, embedding, transcription, image, and decision, are runnable as written. Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder. Set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for non-TTY use `--yes` / `--modality`.
 

@@ -1008,8 +1008,12 @@ When `voice` is omitted, the configured **`serve.openai.audio.speech.defaultVoic
   - `voice` (optional, defaults to `defaultVoice`) — an OpenAI built-in voice name (`alloy`, `ash`, `ballad`, `coral`, `echo`, `fable`, `onyx`, `nova`, `sage`, `shimmer`, `verse`, `marin`, `cedar`), any other string, or a custom voice reference `{ "id": "voice_1234" }`. The object form routes the same way as its `id` string.
   - `response_format` (optional) — `wav` (default), `pcm` (raw 16-bit signed little-endian PCM, mono), or `mp3` / `opus` / `aac` / `flac`. The encoded formats are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`; when ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac sdk doctor`). The default stays `wav` so synthesis works on hosts without ffmpeg.
   - `stream_format` (optional) — `audio` (default, one audio body) or `sse` (see [Streaming](#streaming-stream_format-sse)). Other values return `400 invalid_stream_format`.
-  - `instructions` (optional) — forwarded to a CosyVoice3 alias (`ttsEngine: "cosyvoice3"`) as the engine's per-request `instruct` control: a raw natural-language instruction such as a Chinese dialect, emotion or speaking style, applied to this synthesis only. It is forwarded only when the alias configures no conditioning of its own: an alias whose `config` sets `instruct`, `emotion` or a non-moderate `pace` keeps that choice, since a per-request instruction would replace it. Other engines do not take it per request: a Qwen3-TTS alias reads its instruction from its own `config.instruct`, which only the 1.7B CustomVoice and VoiceDesign checkpoints accept. In both of those cases it is an ignored param.
-- **Accepted but ignored:** `speed`, and `instructions` unless the alias is a CosyVoice3 one without configured conditioning (a warning is logged; ignored keys are echoed in the success response via the `X-QVAC-Ignored-Params` header).
+  - `instructions` (optional) — a raw natural-language instruction for this synthesis only, forwarded as the engine's per-request `instruct` control to an alias that configures no conditioning of its own:
+    - **CosyVoice3** (`ttsEngine: "cosyvoice3"`): a Chinese dialect, emotion or speaking style. An alias whose `config` sets `instruct`, `emotion` or a non-moderate `pace` keeps that choice, since a per-request instruction would replace it.
+    - **Qwen3-TTS** (`ttsEngine: "qwen3-tts"`): a delivery style on 1.7B CustomVoice, where it combines with a configured `voice`, or the voice description on 1.7B VoiceDesign, which needs one from the request or from `config.instruct`. An alias whose `config` sets `instruct` or `referenceAudioSrc` keeps that choice. Otherwise a Base or 0.6B CustomVoice checkpoint, which takes no instruction, returns `400 unsupported_instructions`.
+
+    With a configured choice, or on any other engine, it is an ignored param.
+- **Accepted but ignored:** `speed`, and `instructions` unless the alias is a CosyVoice3 or Qwen3-TTS one without configured conditioning (a warning is logged; ignored keys are echoed in the success response via the `X-QVAC-Ignored-Params` header).
 
 ### Response
 
@@ -1082,6 +1086,7 @@ ffplay -f s16le -ar 24000 -ac 1 speech.pcm  # rate/channels come from the respon
 | 400  | `missing_voice`               | `voice` not sent and `defaultVoice` is `null`, or `voice` is neither a string nor `{ "id": "..." }`     |
 | 400  | `invalid_response_format`     | Anything other than `wav` / `pcm` / `mp3` / `opus` / `aac` / `flac`                                     |
 | 400  | `invalid_stream_format`       | `stream_format` is not `audio` or `sse`                                                                 |
+| 400  | `unsupported_instructions`    | `instructions` sent to a Qwen3-TTS checkpoint that takes none (Base, 0.6B CustomVoice)                  |
 | 400  | `unsupported_response_format` | `stream_format: "sse"` with `mp3` / `opus` / `aac` / `flac`                                             |
 | 400  | `invalid_model_type`          | Alias is not a `speech` model                                                                           |
 | 404  | `model_not_found`             | No `voices` mapping, no hyphen alias, no bare alias matches                                             |

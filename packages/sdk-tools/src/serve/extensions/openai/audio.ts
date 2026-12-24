@@ -4,6 +4,8 @@
 //   2) serve.models["${model}-${voice}"]
 //   3) serve.models[model]
 
+import { TextToSpeechStreamFailedError } from '@qvac/sdk'
+import { HttpError } from '@/serve/lib/http-error'
 import { ENCODED_SPEECH_FORMATS, type EncodedSpeechFormat } from '@/serve/lib/audio-transcode'
 
 const NATIVE_FORMATS = new Set(['wav', 'pcm'])
@@ -96,27 +98,74 @@ export function pcmContentType(sampleRate: number): string {
 }
 
 // OpenAI's `instructions` steers the voice in natural language, which is what
-// CosyVoice3's per-request `instruct` control does, so it is forwarded there
-// verbatim (a raw instruction string). No other engine takes a free-text
-// control, so elsewhere the route keeps treating it as an ignored param.
+// the per-request `instruct` control of CosyVoice3 and Qwen3-TTS does, so it is
+// forwarded there verbatim (a raw instruction string). No other engine takes a
+// free-text control, so elsewhere the route keeps treating it as an ignored
+// param.
 //
-// A per-request `instruct` replaces the alias's own conditioning for that
-// synthesis, so it is forwarded only to an alias that configures none: when
-// the operator set `instruct`, `emotion` or a non-moderate `pace`, that choice
-// stands and a client's habitual `instructions` text stays an ignored param.
+// It is forwarded only to an alias whose config leaves that choice open;
+// otherwise the operator's choice stands and a client's habitual `instructions`
+// text stays an ignored param.
 export function speechInstructFor(
   config: Record<string, unknown> | undefined,
   instructions: unknown
 ): string | undefined {
-  if (config?.['ttsEngine'] !== 'cosyvoice3' || typeof instructions !== 'string') return undefined
-  const pace = config['pace']
-  const configuresControl =
-    config['instruct'] !== undefined ||
-    config['emotion'] !== undefined ||
-    (pace !== undefined && pace !== 'moderate')
-  if (configuresControl) return undefined
+  if (config === undefined || typeof instructions !== 'string') return undefined
+  if (!takesRequestInstruct(config)) return undefined
   const trimmed = instructions.trim()
   return trimmed.length > 0 ? trimmed : undefined
+}
+
+function takesRequestInstruct(config: Record<string, unknown>): boolean {
+  if (config['instruct'] !== undefined) return false
+  switch (config['ttsEngine']) {
+    case 'cosyvoice3': {
+      // One control per synthesis, and `moderate` disengages the pace channel.
+      const pace = config['pace']
+      return config['emotion'] === undefined && (pace === undefined || pace === 'moderate')
+    }
+    case 'qwen3-tts':
+      // Only a Base checkpoint clones from a recording, and Base takes no
+      // instruction. A preset `voice` picks the speaker, not the delivery, so
+      // it combines with one.
+      return config['referenceAudioSrc'] === undefined
+    default:
+      return false
+  }
+}
+
+// Which Qwen3-TTS checkpoint an alias loads is known only to the engine, since
+// the source may be any path or URL. It refuses an instruction before any audio,
+// and the addon's error reaches the server without a code, so this prefix
+// identifies it.
+const QWEN3_TTS_INSTRUCT_REJECTED = 'this Qwen3-TTS checkpoint takes no instruct'
+
+/**
+ * Runs a synthesis that carries a client's `instructions`, answering a `400`
+ * when the loaded checkpoint does not take them. Without a forwarded `instruct`
+ * the same engine error is the operator's configuration, and passes through.
+ */
+export async function withInstructErrors<T>(
+  instruct: string | undefined,
+  run: () => Promise<T>
+): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    if (instruct === undefined || !isInstructRejection(err)) throw err
+    throw new HttpError(
+      400,
+      'unsupported_instructions',
+      'This Qwen3-TTS checkpoint does not take "instructions"; only 1.7B CustomVoice and 1.7B VoiceDesign do. Omit "instructions" or use one of those.'
+    )
+  }
+}
+
+// `textToSpeech()` rejects with the worker's error, while a
+// `textToSpeechStream()` session wraps it as `cause`.
+function isInstructRejection(err: unknown): boolean {
+  const source = err instanceof TextToSpeechStreamFailedError ? err.cause : err
+  return source instanceof Error && source.message.startsWith(QWEN3_TTS_INSTRUCT_REJECTED)
 }
 
 // Voice + model → alias lookup key. The route tries this first and falls

@@ -339,6 +339,27 @@ describe('speechInstructFor', () => {
     }
   })
 
+  it('forwards instructions to a Qwen3-TTS alias, also one with a preset voice', () => {
+    const qwen = { ttsEngine: 'qwen3-tts' }
+    assert.equal(speechInstructFor(qwen, '  Sad, quiet whisper. '), 'Sad, quiet whisper.')
+    assert.equal(speechInstructFor({ ...qwen, voice: 'ryan' }, 'speak softly'), 'speak softly')
+    assert.equal(speechInstructFor(qwen, '   '), undefined)
+  })
+
+  it('keeps the instruction or cloned voice configured on a Qwen3-TTS alias', () => {
+    for (const configured of [
+      { instruct: 'A warm low voice.' },
+      { referenceAudioSrc: './me.wav' },
+      { referenceAudioSrc: './me.wav', referenceText: 'Hello.' }
+    ]) {
+      assert.equal(
+        speechInstructFor({ ttsEngine: 'qwen3-tts', ...configured }, 'speak softly'),
+        undefined,
+        JSON.stringify(configured)
+      )
+    }
+  })
+
   it('returns undefined for other engines, blank text, and non-strings', () => {
     assert.equal(speechInstructFor({ ttsEngine: 'chatterbox' }, 'speak softly'), undefined)
     assert.equal(speechInstructFor(undefined, 'speak softly'), undefined)

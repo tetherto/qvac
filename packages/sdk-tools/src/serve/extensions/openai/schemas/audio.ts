@@ -109,8 +109,9 @@ export const audioSpeechBody = z
   })
   .passthrough()
 
-// `instructions` is not here: the speech route forwards it to CosyVoice3 as
-// the per-request `instruct` control and only ignores it on other engines.
+// `instructions` is not here: the speech route forwards it to CosyVoice3
+// and Qwen3-TTS as the per-request `instruct` control and only ignores it on
+// other engines or when the alias configures its own.
 export const SPEECH_UNSUPPORTED_PARAMS = ['speed'] as const
 
 export const voiceObject = z.object({
