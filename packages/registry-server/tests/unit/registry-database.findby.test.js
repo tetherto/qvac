@@ -261,6 +261,24 @@ test('findBy({ engine, name }) - engine index + name in-memory filter', async (t
   }
 })
 
+test('findBy({ name, quantization }) - applies both filters', async (t) => {
+  const ctx = await createDB(t)
+
+  try {
+    const models = await ctx.db.findBy({ name: 'LLAMA', quantization: 'q4_k_m' })
+    t.alike(
+      models.map((m) => m.path),
+      ['models/llama-3.2-1b-instruct-q4_k_m.gguf'],
+      'returns only the q4_k_m model whose filename matches, ignoring case'
+    )
+
+    const noModels = await ctx.db.findBy({ name: 'whisper', quantization: 'q4_k_m' })
+    t.is(noModels.length, 0, 'returns empty when no q4_k_m model matches the name')
+  } finally {
+    await cleanup(ctx)
+  }
+})
+
 test('findModelsByEngineQuantization() - direct compound index access', async (t) => {
   const ctx = await createDB(t)
 

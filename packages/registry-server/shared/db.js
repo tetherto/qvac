@@ -115,7 +115,7 @@ class RegistryDatabase extends ReadyResource {
       models = await this.db.find(`@${QVAC_MAIN_REGISTRY}/model`, {}).toArray()
     }
 
-    if (name && engine) {
+    if (name && (engine || quantization)) {
       models = models.filter((m) =>
         m.path?.split('/').pop()?.toLowerCase().includes(name.toLowerCase())
       )
