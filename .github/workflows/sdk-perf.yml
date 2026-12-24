@@ -139,7 +139,6 @@ jobs:
         with:
           node-version: "22"
 
-      # Uses the runner's own Python: setup-python cannot install on the self-hosted macOS and Windows runners.
       - name: Install both arms
         env:
           CANDIDATE: ${{ matrix.check == 'aa' && (inputs.baseline || 'latest') || 'local' }}
