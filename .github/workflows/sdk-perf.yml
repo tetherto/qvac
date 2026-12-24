@@ -139,10 +139,6 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
-        with:
-          python-version: "3.10"
-
       - name: Install both arms
         env:
           CANDIDATE: ${{ matrix.check == 'aa' && (inputs.baseline || 'latest') || 'local' }}
