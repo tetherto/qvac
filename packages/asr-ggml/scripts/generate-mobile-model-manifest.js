@@ -10,6 +10,9 @@ const REGISTRY_PREFIX_2026_07_01 = 'qvac_models_compiled/ggml/parakeet/2026-07-0
 const REGISTRY_PREFIX_STREAMING = 'qvac_models_compiled/ggml/parakeet/2026-05-20'
 const REGISTRY_PREFIX_INDIC = 'qvac_models_compiled/ggml/indic_conformer/2026-08-07'
 const REGISTRY_PREFIX_UNIFIED = 'qvac_models_compiled/ggml/parakeet/2026-08-13'
+const REGISTRY_PREFIX_SUPERTONIC = 'qvac_models_compiled/ggml/supertonic/2026-06-15'
+const HF_BOTPSY_BASE =
+  'https://huggingface.co/qvac/BotPsy-0.8B-GGUFs/resolve/17bb36aa29c58fcde8e321aaaad3f2f7372aa655'
 const DEFAULT_EXPIRES_IN = '604800'
 
 const outputPath = path.resolve(__dirname, '../test/mobile/testAssets/model-manifest.json')
@@ -38,7 +41,13 @@ const MODELS = {
     'diar_streaming_sortformer_4spk-v2.1.q8_0.gguf',
     REGISTRY_PREFIX_STREAMING
   ),
-  indicConformerQ4: model('indic-conformer-ctc.q4_0.gguf', REGISTRY_PREFIX_INDIC)
+  indicConformerQ4: model('indic-conformer-ctc.q4_0.gguf', REGISTRY_PREFIX_INDIC),
+  supertonic3Q4: model('supertonic3-q4_0.gguf', REGISTRY_PREFIX_SUPERTONIC),
+  // A public model, so its pinned URL needs no presigning.
+  botpsyQ4: {
+    name: 'botpsy-0.8b-q4_k_m-imat.gguf',
+    url: `${HF_BOTPSY_BASE}/botpsy-0.8b-q4_k_m-imat.gguf`
+  }
 }
 
 // Keyed by the mobile RUNNER FUNCTION NAME exported from
@@ -47,8 +56,8 @@ const MODELS = {
 // explicit entry. Runners that intentionally need no model use [].
 //
 // All parakeet test files carry a `parakeet-` filename prefix in the unified
-// package (whisper's kept the unprefixed names), so every runner here is
-// `runParakeet…`. Do not drop the prefix when porting entries from the retired
+// package (whisper's kept the unprefixed names), so every Parakeet runner here
+// is `runParakeet…`. Do not drop the prefix when porting entries from the retired
 // transcription-parakeet package. scripts/validate-mobile-tests.js enforces
 // that every key below is an exported runner.
 //
@@ -56,6 +65,7 @@ const MODELS = {
 // prestage generator builds a separate public-HuggingFace manifest and retains
 // the device-side network fallback used by the whisper parent lane.
 const TEST_MODELS = {
+  runConversationTest: [MODELS.tdtQ4, MODELS.botpsyQ4, MODELS.supertonic3Q4],
   // MOSS-Transcribe runs through the Parakeet interface; its fit cases on a
   // device are the model-free request checks.
   runMossFitTest: [],
@@ -111,6 +121,8 @@ function model(name, prefix) {
 }
 
 function presignModel(bucket, entry, expiresIn) {
+  if (entry.url) return { name: entry.name, url: entry.url }
+
   const url = execFileSync(
     'aws',
     ['s3', 'presign', `s3://${bucket}/${entry.s3Key}`, '--expires-in', expiresIn],
@@ -141,7 +153,7 @@ function main() {
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true })
   fs.writeFileSync(outputPath, JSON.stringify(manifest, null, 2) + '\n')
-  console.log(`Wrote ${outputPath} with ${signed.size} presigned model URL(s)`)
+  console.log(`Wrote ${outputPath} with ${signed.size} model URL(s)`)
 }
 
 if (require.main === module) main()
