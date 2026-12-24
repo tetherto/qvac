@@ -1,5 +1,6 @@
 import test from 'brittle'
 import { models as catalog } from '@/models/registry/models'
+import { nameCatalogModels } from '@/models/update-models/codegen'
 import { keepNewestCoremlBuilds } from '@/models/update-models/coreml-builds'
 import type { ProcessedModel } from '@/models/update-models/types'
 
@@ -51,6 +52,24 @@ test('keepNewestCoremlBuilds keeps only the newest dated build of each bundle', 
     ],
     'the order of registry entries does not matter'
   )
+})
+
+test('Klein multifunction chunks keep their published names across the storage move', (t) => {
+  const oldRoot = 'qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_mf'
+  const newRoot = 'qvac_models_compiled/ggml/flux2-klein-4b/2026-12-24/klein4b_mf'
+  const rows = [1, 2, 3, 4, 5].flatMap((chunk) =>
+    ['analytics/coremldata.bin', 'coremldata.bin', 'model.mil', 'weights/weight.bin'].map((file) =>
+      model(`${oldRoot}/chunk${chunk}.mlmodelc/${file}`)
+    )
+  )
+  const rebuilt = rows.map(({ registryPath }) =>
+    model(registryPath.replace(`${oldRoot}/`, `${newRoot}/flux2_klein_4b_mf_`))
+  )
+  const kept = keepNewestCoremlBuilds([...rows, ...rebuilt])
+  t.alike(paths(kept), paths(rebuilt))
+  const names = (entries: ProcessedModel[]) => nameCatalogModels(entries).map((m) => m.name)
+  t.alike(names(kept), names(rows))
+  t.is(new Set(names(kept)).size, 20)
 })
 
 test('keepNewestCoremlBuilds tells bundles apart by directory and source', (t) => {

@@ -24,10 +24,17 @@ export interface CoremlComponentPath {
 }
 
 export function parseCoremlComponentPath(registryPath: string): CoremlComponentPath | undefined {
-  const match = COREML_BUNDLE_COMPONENT_RE.exec(registryPath)
+  // The Klein multifunction rebuild moved from coreml/ to ggml/ and prefixed
+  // each chunk. Keep its original bundle identity and published component names
+  // while the catalog still downloads from the exact registry path.
+  const catalogPath = registryPath.replace(
+    /^qvac_models_compiled\/ggml\/(flux2-klein-4b\/\d{4}-\d{2}-\d{2}\/klein4b_mf\/)flux2_klein_4b_mf_(chunk\d+\.mlmodelc\/)/,
+    'qvac_models_compiled/coreml/$1$2'
+  )
+  const match = COREML_BUNDLE_COMPONENT_RE.exec(catalogPath)
   if (!match?.[1] || !match[2] || !match[3]) return undefined
   const [, stem, kind, component] = match
-  const parents = registryPath.slice(0, match.index).split('/').filter(Boolean)
+  const parents = catalogPath.slice(0, match.index).split('/').filter(Boolean)
 
   let buildAt = -1
   for (let i = parents.length - 1; i >= 0 && buildAt < 0; i--) {
