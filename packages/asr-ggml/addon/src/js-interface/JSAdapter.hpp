@@ -10,6 +10,7 @@
 
 #include <js.h>
 
+#include "model-interface/cohere/CohereTranscribeConfig.hpp"
 #include "model-interface/moss/MossTranscribeConfig.hpp"
 #include "model-interface/parakeet/ParakeetConfig.hpp"
 #include "model-interface/whisper/WhisperConfig.hpp"
@@ -24,6 +25,7 @@ enum class EngineType {
   Whisper,
   Parakeet,
   MossTranscribe,
+  CohereTranscribe,
 };
 
 class JSAdapter {
@@ -56,6 +58,14 @@ public:
 
   // Per-call prompt / hotwords / maxNewTokens, read from the runJob object.
   moss::MossTranscribeRequest readMossTranscribeRequest(
+      qvac_lib_inference_addon_cpp::js::Object job, js_env_t* env);
+
+  cohere::CohereTranscribeConfig buildCohereTranscribeConfig(
+      qvac_lib_inference_addon_cpp::js::Object configurationParams,
+      js_env_t* env);
+
+  // Per-call language / clean, read from the runJob object.
+  cohere::CohereTranscribeRequest readCohereTranscribeRequest(
       qvac_lib_inference_addon_cpp::js::Object job, js_env_t* env);
 
 private:

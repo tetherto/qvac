@@ -226,6 +226,17 @@ void [
 const mossConfig: ASRGgml.MossTranscribeConfig = { backend: "cuda", useGPU: false };
 void mossConfig;
 
+const cohereOptions: ASRGgmlOptions = {
+  files: { model: "/models/cohere.gguf", encoder: "/models/mmproj-cohere.gguf" },
+  config: { engine: "cohere-transcribe", cohereTranscribeConfig: { backend: "metal" } },
+};
+void cohereOptions;
+const cohereRunOptions: ASRGgml.CohereTranscribeRunOptions = { language: "de", clean: true };
+void cohereRunOptions;
+// @ts-expect-error Russian is not one of the model's languages.
+const cohereLanguage: ASRGgml.CohereTranscribeLanguage = "ru";
+void cohereLanguage;
+
 const mossFit: ASRGgml.MossTranscribeFitRequest = {
   engine: "moss-transcribe",
   modelPath: "/models/moss-transcribe.gguf",

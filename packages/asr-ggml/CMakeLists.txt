@@ -73,6 +73,7 @@ target_sources(
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetConfig.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/moss/MossTranscribeModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cohere/CohereTranscribeModel.cpp
 )
 
 target_include_directories(

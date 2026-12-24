@@ -30,8 +30,9 @@ build option of its own and `speech-cpp` is built without backend features:
 ## Enabling the GPU
 
 Every engine defaults to CPU: whisper needs `contextParams.use_gpu: true`,
-parakeet needs `parakeetConfig.useGPU: true` and moss-transcribe needs
-`mossTranscribeConfig.useGPU: true`.
+parakeet needs `parakeetConfig.useGPU: true`, moss-transcribe needs
+`mossTranscribeConfig.useGPU: true` and cohere-transcribe needs
+`cohereTranscribeConfig.useGPU: true`.
 
 ## Parakeet backend selection
 
@@ -85,7 +86,9 @@ encoder sidecar; see
 [Core ML encoder sidecars](#core-ml-apple)), and
 `modelType` (`'whisper'`, or the Parakeet family detected from the GGUF:
 `'ctc'`, `'tdt'`, `'rnnt'`, `'eou'`, `'nemotron'`, `'sortformer'`,
-`'nemotron-diarization'`, or `'moss-transcribe'`). Whisper
+`'nemotron-diarization'`, `'moss-transcribe'` or `'cohere-transcribe'`). For
+cohere-transcribe, `encoderBackend` is `CPU` when the audio encoder did not fit
+on the selected GPU. Whisper
 additionally reports
 `gpuMemTotalMb` / `gpuMemFreeMb`. This differs from
 `RuntimeStats.backendDevice`, which is the native numeric device-class code.

@@ -25,7 +25,7 @@ Every verb has one signature and one meaning regardless of engine.
 | --- | --- |
 | `new ASRGgml({ files, config?, engine?, enableStats?, logger?, exclusiveRun? })` | Resolves the engine, validates model files and the engine config vocabulary. Throws on any problem — nothing is deferred to `load()`. |
 | `load()` | Creates the native instance and activates the model. Calling it on a loaded instance unloads first. Throws `INSTANCE_DESTROYED` after `destroy()`. |
-| `run(audio, options?)` | Batch transcription. Returns a `QvacResponse`; drain it with `onUpdate(cb)` (push) or `iterate()` (pull). `options` (`hotwords`, `prompt`, `maxNewTokens`) is moss-transcribe only; the other engines reject a non-empty object. |
+| `run(audio, options?)` | Batch transcription. Returns a `QvacResponse`; drain it with `onUpdate(cb)` (push) or `iterate()` (pull). `options` belong to one engine and the others reject them: see [moss-transcribe](moss-transcribe.md#batch-run-with-hotwords) and [cohere-transcribe](cohere-transcribe.md#batch-run). |
 | `runStreaming(audio, opts?)` | Duplex/VAD-segmented streaming. Resolves once the native session is open; `opts` is the engine's streaming vocabulary. |
 | `reload(newConfig?)` | Applies an engine-scoped partial config in place where possible. Rejects with `NOT_SUPPORTED` (6019) on an engine whose driver has no native reload. |
 | `cancel(jobId?)` | Cancels the active job **and fails it**, so a draining `iterate()` throws. The native verb takes no id; `jobId` is accepted for source compatibility only. |
@@ -33,7 +33,7 @@ Every verb has one signature and one meaning regardless of engine.
 | `addon` | The native interface, or `undefined` before `load()` (not cleared by `unload()`, as in both pre-merge packages). Escape hatch for a native hard cancel that stops the decode *without* failing the job (what the SDK's model-wide `cancel` uses). Not otherwise part of the supported surface. |
 | `unload()` / `destroy()` | Release the model / retire the instance. |
 | `getState()` | `{ configLoaded, weightsLoaded, destroyed }`. |
-| `getEngineType()` | `'whisper'` \| `'parakeet'` \| `'moss-transcribe'`. |
+| `getEngineType()` | `'whisper'` \| `'parakeet'` \| `'moss-transcribe'` \| `'cohere-transcribe'`. |
 | `getBackendInfo()` | `BackendInfo` or `null` before `load()`. Parakeet reports `supportsCacheAwareStreaming` for the loaded checkpoint. |
 | `pause()` / `unpause()` | Always reject with `NOT_SUPPORTED` (6019). No engine implements a correct pause/resume. |
 
@@ -43,6 +43,7 @@ Every verb has one signature and one meaning regardless of engine.
 | --- | --- | --- |
 | `files.model` | — | **Required.** Path to the `.bin` (whisper) or `.gguf` (parakeet) checkpoint. Must exist. |
 | `files.vadModel` | — | Whisper streaming only: path to the Silero VAD model. Must exist if given. |
+| `files.encoder` | — | Required by cohere-transcribe, ignored by the other engines: path to the audio encoder GGUF (`mmproj`). |
 | `config` | — | Engine-scoped config; **must** carry `engine` when present. |
 | `engine` | — | Alias for `config.engine`, used when `config` is omitted. |
 | `enableStats` | `true` | Attach `RuntimeStats` to the job-end payload. |
@@ -74,9 +75,10 @@ whisper that is `config.path` when set, otherwise `files.model`; parakeet only
 ever loads `files.model`.
 
 `getEngineType()` reports the resolved engine; `ASRGgml.ENGINE_WHISPER`,
-`ASRGgml.ENGINE_PARAKEET` and `ASRGgml.ENGINE_MOSS_TRANSCRIBE` are available as
-statics. A MOSS-Transcribe-Diarize GGUF sniffs as parakeet, so pass
-`engine: 'moss-transcribe'` explicitly.
+`ASRGgml.ENGINE_PARAKEET`, `ASRGgml.ENGINE_MOSS_TRANSCRIBE` and
+`ASRGgml.ENGINE_COHERE_TRANSCRIBE` are available as statics. A
+MOSS-Transcribe-Diarize or Cohere Transcribe GGUF sniffs as parakeet, so pass
+`engine: 'moss-transcribe'` or `engine: 'cohere-transcribe'` explicitly.
 
 ## Audio input
 
@@ -155,3 +157,5 @@ Engine-specific segment fields:
 - MOSS-Transcribe-Diarize segments carry `speaker` (the model's `"S01"`,
   `"S02"`, ... label) and `speakerId` (the same speaker, 0-based), with
   `start`/`end` in seconds.
+- Cohere Transcribe 2.0 segments carry text and the approximate `start`/`end`
+  of an audio chunk of at most 35 seconds.

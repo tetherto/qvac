@@ -11,6 +11,7 @@ const types_1 = require("./lib/types");
 const driver_1 = require("./engines/whisper/driver");
 const driver_2 = require("./engines/parakeet/driver");
 const driver_3 = require("./engines/moss/driver");
+const driver_4 = require("./engines/cohere/driver");
 const GGUF_MAGIC = [0x47, 0x47, 0x55, 0x46]; // ASCII "GGUF"
 /**
  * Creates one serialized queue lane. `"onReturn"` releases the slot when
@@ -93,7 +94,8 @@ function sniffEngine(modelPath) {
 function isKnownEngine(value) {
     return (value === "whisper" ||
         value === "parakeet" ||
-        value === driver_3.ENGINE_MOSS_TRANSCRIBE);
+        value === driver_3.ENGINE_MOSS_TRANSCRIBE ||
+        value === driver_4.ENGINE_COHERE_TRANSCRIBE);
 }
 /**
  * The model file the driver will actually open. Whisper's
@@ -125,6 +127,7 @@ class ASRGgml {
     static ENGINE_WHISPER = "whisper";
     static ENGINE_PARAKEET = "parakeet";
     static ENGINE_MOSS_TRANSCRIBE = driver_3.ENGINE_MOSS_TRANSCRIBE;
+    static ENGINE_COHERE_TRANSCRIBE = driver_4.ENGINE_COHERE_TRANSCRIBE;
     static ERR_CODES = error_1.ERR_CODES;
     /** Chunk cadences (ms) Nemotron streaming accepts; see `runStreaming()`. */
     static NEMOTRON_STREAMING_CHUNK_MS = constants_1.NEMOTRON_STREAMING_CHUNK_MS;
@@ -202,6 +205,11 @@ class ASRGgml {
         if (this._engineType === driver_3.ENGINE_MOSS_TRANSCRIBE) {
             this._driver = new driver_3.MossTranscribeDriver(ctx, files, config || {
                 engine: driver_3.ENGINE_MOSS_TRANSCRIBE,
+            });
+        }
+        else if (this._engineType === driver_4.ENGINE_COHERE_TRANSCRIBE) {
+            this._driver = new driver_4.CohereTranscribeDriver(ctx, files, config || {
+                engine: driver_4.ENGINE_COHERE_TRANSCRIBE,
             });
         }
         else if (this._engineType === "parakeet") {
@@ -352,7 +360,7 @@ class ASRGgml {
             if (!isKnownEngine(configEngine)) {
                 throw new error_1.QvacErrorAddonASRGgml({
                     code: error_1.ERR_CODES.INVALID_ENGINE,
-                    adds: 'config.engine must be "whisper", "parakeet" or "moss-transcribe"',
+                    adds: 'config.engine must be "whisper", "parakeet", "moss-transcribe" or "cohere-transcribe"',
                 });
             }
             return configEngine;
