@@ -47,17 +47,23 @@ them as `prebuilds-<dir>`:
 PKG=llm-llamacpp   # package directory, packages/<PKG>
 PR=1234
 SHA=$(gh pr view "$PR" --repo tetherto/qvac --json headRefOid --jq .headRefOid)
-RUN_ID=$(gh run list --repo tetherto/qvac --workflow pr-build-test.yml --commit "$SHA" \
-  --limit 1 --json databaseId --jq '.[0].databaseId')
+# The PR build runs on main, so its run is found from the passing status it sets on the PR head, not by commit.
+RUN_ID=$(gh api "repos/tetherto/qvac/commits/$SHA/status" \
+  --jq '.statuses[] | select(.context == "qvac/pr-build-test" and .state == "success") | .target_url | split("/") | last')
 
 gh workflow run mobile-tests.yml --repo tetherto/qvac --ref main \
-  -f packages=$PKG -f ref="refs/pull/$PR/head" \
+  -f packages=$PKG -f ref="$SHA" \
   -f platform=Android \
   -f devices_custom="Google Pixel 9 Pro" \
   -f device_model_operator=EQUALS \
   -f tests=<runnerName> \
   -f prebuild_run_id="${RUN_ID:?refusing to dispatch with an empty run id}"
 ```
+
+The run tests exactly `$SHA`. It pins the commit before anything else runs,
+refuses a fork commit without `fork-ci` approval on that SHA, and refuses a
+`prebuild_run_id` run that built a different commit, so push nothing in between
+or look both up again.
 
 **Route B, a branch build or a release.** Dispatch `publish-gpr.yml` with
 `-f packages=<dir>` on the branch; it publishes
@@ -102,6 +108,9 @@ jq -r '(.android//{})|[..|strings]|unique|.[]' packages/$PKG/test/mobile/test-gr
 | `no EQUALS match on Device Farm for: <model>` | not a fleet model name; the error lists the models there are |
 | `Set package or prebuild_run_id, not both` | clear whichever of the two you did not mean |
 | the prebuild step cannot find `prebuilds-<dir>` in the run | that run did not build your addon (Nx builds only affected ones), or it has not finished |
+| `Mobile tests refused: PR #<n> is from a fork and its head <sha> has no fork-ci approval` | approve `fork-ci` on that commit's `PR build and test` run, then dispatch again |
+| `Mobile tests refused: <sha> is not on the dispatched branch, not the head of a same-repo PR, and has no fork-ci approval` | for this repository's own commit, dispatch from the branch that contains it or pass the branch name as `ref`; for a fork PR, approve `fork-ci` on that commit's `PR build and test` run |
+| `Mobile tests refused: run <id> built <sha>, but ref '<ref>' is <sha>` | the PR moved on since that run; look up the run for the current head as Route A does, or set `ref` to the commit the run built |
 
 ### Inputs
 
@@ -113,10 +122,10 @@ jq -r '(.android//{})|[..|strings]|unique|.[]' packages/$PKG/test/mobile/test-gr
 | **devices_custom** | A free-text field for one **or more** device models, comma-separated (e.g. `Google Pixel 9 Pro, Samsung Galaxy S25 Ultra`). When set, it **overrides** the dropdown. |
 | **device_model_operator** | How the model name is matched: `EQUALS` (**default**: that exact fleet model only) or `CONTAINS` (any model containing the value). |
 | **tests** | Optional test filter; see [below](#the-tests-filter). Empty = the full mobile suite. |
-| **prebuild_run_id** | The `pr-build-test.yml` run whose `prebuilds-<dir>` bundle to install. **This is the route for testing your own PR on a device.** A run without that bundle fails the run instead of quietly resolving `@latest`. Mutually exclusive with `package`. |
+| **prebuild_run_id** | The `pr-build-test.yml` run whose `prebuilds-<dir>` bundle to install. **This is the route for testing your own PR on a device.** A run without that bundle fails the run instead of quietly resolving `@latest`. It must be the run that built the commit `ref` pins. Mutually exclusive with `package`. |
 | **package** | Which *published* build to install: `@qvac/<name>@<version>`, or a `@tetherto/<name>-mono@<version>` build from `publish-gpr.yml`. Empty with no `prebuild_run_id` installs the published `@latest`, *not* your branch. |
 | **dependency_prebuild_run_id** | A run whose provider bundle (`prebuilds-fabric` for the fabric consumers) replaces the published provider on the device. Empty takes it from the `prebuild_run_id` run when that run built it. |
-| **ref** | Git ref to check out for the **test harness / app** (not the native binary). Empty uses the branch you dispatch from. |
+| **ref** | Branch, tag, `refs/pull/<n>/head` or full SHA to check out for the **test harness / app** (not the native binary). Pinned to one commit when the run starts; a fork commit needs `fork-ci` approval on that SHA. Empty uses the branch you dispatch from. |
 
 ### Which devices to run on
 
