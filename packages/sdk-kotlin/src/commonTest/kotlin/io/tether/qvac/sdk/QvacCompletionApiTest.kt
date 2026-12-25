@@ -96,6 +96,7 @@ class QvacCompletionApiTest {
         val cases = listOf(
             Triple(think + answer + "Paris", "Paris", "Recall."),
             Triple("to=user<|message|>A\nB", "A\nB", ""),
+            Triple(think + answer + "Paris<|eom|><|start|>assistant to=us", "Paris", "Recall."),
             Triple(think + call, "", "Recall."),
             Triple("Send it to=user today", "Send it to=user today", ""),
         )

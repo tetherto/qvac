@@ -655,6 +655,7 @@ def test_glimmer_turn_splits_into_answer_and_reasoning():
     cases = [
         (think + answer + "Paris", "Paris", "Recall."),
         ("to=user<|message|>A\nB", "A\nB", ""),
+        (think + answer + "Paris<|eom|><|start|>assistant to=us", "Paris", "Recall."),
         (think + call, "", "Recall."),
         ("Send it to=user today", "Send it to=user today", ""),
     ]

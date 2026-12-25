@@ -26,6 +26,7 @@ import {
   GLIMMER_CALLS,
   GLIMMER_END,
   GLIMMER_HEADER,
+  GLIMMER_HEADER_OPEN,
   GLIMMER_MESSAGE,
   GLIMMER_START
 } from '@/utils/tools/parsers/glimmer'
@@ -106,6 +107,8 @@ type DialectSpec = {
   // Text the prompt ends with that belongs to the first frame's opener. It is
   // read as if the model had written it, so every frame opens the same way.
   promptedStart?: string
+  /** Opens every message header, so an unfinished tail starting with it is markup. */
+  headerOpen?: string
 }
 
 // Longest call name held after a tool header before it is released as text.
@@ -223,7 +226,8 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
     contentFrames: [glimmerMessageTo('user'), glimmerMessageTo('commentary')],
     dropTokens: [GLIMMER_START, GLIMMER_END],
     toolHeader: GLIMMER_HEADER,
-    promptedStart: GLIMMER_START
+    promptedStart: GLIMMER_START,
+    headerOpen: GLIMMER_HEADER_OPEN
   }
 }
 
@@ -1504,7 +1508,8 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   function drainTails(events: CompletionEvent[]) {
     if (state === 'content' && contentTail) {
       // A message header cut off before its end is markup, not text.
-      const headerCutOff = dropTokens.some((token) => contentTail.startsWith(token))
+      const headerCutOff =
+        dialectSpec.headerOpen !== undefined && contentTail.startsWith(dialectSpec.headerOpen)
       if (!headerCutOff) emitContent(events, contentTail)
       contentTail = ''
     } else if (state === 'thinkingFraming' && thinkingFramingTail) {
@@ -1517,7 +1522,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       emitContent(events, contentFramingTail)
       contentFramingTail = ''
     } else if (state === 'toolHeader') {
-      if (toolHeaderTail) emitContent(events, toolHeaderTail)
+      if (toolHeaderTail && !dialectSpec.headerOpen) emitContent(events, toolHeaderTail)
       toolHeaderTail = ''
       state = 'content'
     }

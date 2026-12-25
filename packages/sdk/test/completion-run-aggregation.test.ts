@@ -207,7 +207,7 @@ test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-cal
   const glimmer = buildFinalFromEvents(
     [
       done(
-        ' to=self<|message|>Recall.<|eom|><|start|>assistant to=commentary<|message|>Looking.<|eom|><|start|>assistant to=user<|message|>Paris'
+        ' to=self<|message|>Recall.<|eom|><|start|>assistant to=commentary<|message|>Looking.<|eom|><|start|>assistant to=user<|message|>Paris<|eom|><|start|>assistant to=us'
       )
     ],
     new Map()

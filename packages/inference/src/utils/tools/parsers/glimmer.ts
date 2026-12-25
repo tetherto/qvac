@@ -7,16 +7,11 @@
 //    </atem:invoke>
 //    </atem:function_calls>`
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
-import {
-  acceptToolCall,
-  coerceByParameterTypes,
-  parameterAllowsNull,
-  parameterTypes,
-  type ParserResult
-} from '@/utils/tools/shared'
-import { readStructured } from '@/utils/tools/repair'
+import { acceptToolCall, type ParserResult } from '@/utils/tools/shared'
+import { coerceArgValue } from '@/utils/tools/parsers/glm'
 
-export const GLIMMER_START = '<|start|>assistant'
+export const GLIMMER_HEADER_OPEN = '<|start|>'
+export const GLIMMER_START = `${GLIMMER_HEADER_OPEN}assistant`
 export const GLIMMER_HEADER = `${GLIMMER_START} to=`
 export const GLIMMER_MESSAGE = '<|message|>'
 export const GLIMMER_END = '<|eom|>'
@@ -26,48 +21,12 @@ export const GLIMMER_CALLS = '<atem:function_calls>'
 // is that message's text.
 const MESSAGE_REGEX =
   /(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)(?:<\|eom\|>|(?=<\|start\|>assistant to=)|$)/g
+// Values are written unescaped, so a close tag ends a call or a value only where
+// the next tag follows or the message ends.
 const INVOKE_REGEX =
-  /<atem:invoke name="([^"]*)">([\s\S]*?)<\/atem:invoke>(?=\s*(?:<atem:invoke |<\/atem:function_calls>|$))/g
-// Values are written unescaped, so a close tag ends one only where the next tag follows.
+  /<atem:invoke name="([^"]*)">([\s\S]*?)<\/atem:invoke>(?=\s*(?:<atem:invoke |(?:<\/atem:function_calls>\s*)?$))/g
 const PARAMETER_REGEX =
   /<atem:parameter name="([^"]*)">([\s\S]*?)<\/atem:parameter>(?=\s*(?:<atem:parameter |$))/g
-
-function coerceBySchemaType(raw: string, type: string, lenient: boolean): unknown {
-  if (type === 'string') return raw
-  if (lenient && (type === 'array' || type === 'object')) {
-    const structured = readStructured(raw, new Set([type]))
-    if (structured === null) throw new Error(`invalid ${type} value`)
-    return structured
-  }
-  const value: unknown = JSON.parse(raw)
-  const ok =
-    type === 'integer'
-      ? Number.isInteger(value)
-      : type === 'array'
-        ? Array.isArray(value)
-        : type === 'object'
-          ? value !== null && typeof value === 'object' && !Array.isArray(value)
-          : typeof value === type
-  if (!ok) throw new Error(`expected ${type}, got ${raw}`)
-  return value
-}
-
-// The template writes strings as they are, whitespace included, and every other value as JSON.
-function coerceValue(raw: string, schema: unknown): unknown {
-  if (raw.trim() === 'null' && parameterAllowsNull(schema)) return null
-  const types = parameterTypes(schema)
-  if (types.length > 0) {
-    const lenient = !types.includes('string')
-    return coerceByParameterTypes(raw, types, (value, type) =>
-      coerceBySchemaType(value, type, lenient)
-    )
-  }
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return raw
-  }
-}
 
 function parseArguments(body: string, tool: Tool | undefined): Record<string, unknown> {
   const properties = tool?.parameters?.properties ?? {}
@@ -75,7 +34,7 @@ function parseArguments(body: string, tool: Tool | undefined): Record<string, un
   const rest = body.replace(PARAMETER_REGEX, (_match, key: string, raw: string) => {
     let value: unknown
     try {
-      value = coerceValue(raw, properties[key])
+      value = coerceArgValue(raw, properties[key])
     } catch (error) {
       throw new Error(`${key}: ${error instanceof Error ? error.message : String(error)}`)
     }

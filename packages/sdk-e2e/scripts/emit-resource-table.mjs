@@ -22,6 +22,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 // the whole `build` fails there before a single test runs.
 const load = (relative) => import(pathToFileURL(resolve(here, relative)).href)
 
+// The committed table must not depend on a local-only model.
+delete process.env['QVAC_E2E_GLIMMER_MODEL']
+
 const { RESOURCE_TABLE } = await load('../dist/catalog/resource-table.js')
 const { PLATFORM_POLICY } = await load('../dist/catalog/platform-policy.js')
 

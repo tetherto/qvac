@@ -777,7 +777,7 @@ private let glimmerTurn = try! NSRegularExpression(
 // expression as the JS SDK's normalizeAssistantCacheContent.
 private let glimmerMessage = try! NSRegularExpression(
     pattern: #"(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)"#
-        + #"(?:<\|eom\|>|(?=<\|start\|>assistant to=)|\z)"#)
+        + #"(?:<\|eom\|>(?:<\|start\|>[^<\n]*\z)?|(?=<\|start\|>assistant to=)|\z)"#)
 
 private func isGlimmerTurn(_ raw: String) -> Bool {
     glimmerTurn.firstMatch(in: raw, range: NSRange(location: 0, length: (raw as NSString).length)) != nil

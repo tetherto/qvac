@@ -26,9 +26,10 @@ function inklingAnswer(raw: string): string {
 // A raw Muse Glimmer turn is messages addressed to a recipient; the prompt holds
 // the start of the first one. Messages to `self` are reasoning and those opening
 // with `<atem:function_calls>` are tool calls; the rest is the answer.
+// A header cut off after the last message is dropped with it.
 const GLIMMER_TURN_RE = /^\s*(?:<\|start\|>assistant )?to=[^<\n]{1,256}<\|message\|>/
 const GLIMMER_MESSAGE_RE =
-  /(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)(?:<\|eom\|>|(?=<\|start\|>assistant to=)|$)/g
+  /(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)(?:<\|eom\|>(?:<\|start\|>[^<\n]*$)?|(?=<\|start\|>assistant to=)|$)/g
 
 function glimmerAnswer(raw: string): string {
   return raw.replace(GLIMMER_MESSAGE_RE, (_match, recipient: string, body: string) =>

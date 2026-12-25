@@ -1670,6 +1670,13 @@ test('inkling: a call streamed char by char leaks no name or markers', (t) => {
   t.is(n.getAccumulated().thinkingText, 'Need the weather.')
 })
 
+test('inkling: a one-word answer with no content marker is shown', (t) => {
+  const n = createCompletionNormalizer(inklingConfig())
+  pushAll(n, chars('<|message_model|>Hello'))
+  n.finish({ stopReason: 'eos' })
+  t.is(n.getAccumulated().contentText, 'Hello')
+})
+
 test('inkling: parallel calls are both made', (t) => {
   const n = createCompletionNormalizer(inklingConfig())
   const second = INKLING_CALL.replace(/Tokyo/g, 'Paris')
@@ -3048,7 +3055,15 @@ test('glimmer: a reply with no message header is the answer', (t) => {
 })
 
 test('glimmer: a turn cut off inside a message header shows no markup', (t) => {
-  for (const text of ['', ' to=us', GLIMMER_THINK + '<|start|>assistant to=us']) {
+  const cutHeaders = [
+    '',
+    ' to=us',
+    ' to=get_weather<|message|>',
+    GLIMMER_THINK + '<|start|>',
+    GLIMMER_THINK + '<|start|>assistant to=us',
+    GLIMMER_THINK + '<|start|>assistant to=get_weather<|message|>'
+  ]
+  for (const text of cutHeaders) {
     for (const got of runGlimmer(text)) t.is(got.content, '', JSON.stringify(text))
   }
 })

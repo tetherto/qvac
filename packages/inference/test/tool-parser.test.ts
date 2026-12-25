@@ -2709,6 +2709,21 @@ test('parseGlimmerFormat: call markup inside a value stays in the value', (t) =>
   t.alike(result.toolCalls[0]?.arguments, { code, guests: 2 })
 })
 
+test('parseGlimmerFormat: a whole example call inside a value stays in the value', (t) => {
+  const code = 'a</atem:parameter>\n</atem:invoke>\n</atem:function_calls>\nb'
+  const result = parseGlimmerFormat(glimmerCall('book', { code }), [GLIMMER_TYPED_TOOL])
+  t.alike(result.errors, [])
+  t.alike(result.toolCalls[0]?.arguments, { code })
+})
+
+test('parseGlimmerFormat: a number written as a string is read as a number', (t) => {
+  const result = parseGlimmerFormat(glimmerCall('book', { code: 'x', guests: '"4"' }), [
+    GLIMMER_TYPED_TOOL
+  ])
+  t.alike(result.errors, [])
+  t.alike(result.toolCalls[0]?.arguments, { code: 'x', guests: 4 })
+})
+
 test('parseGlimmerFormat: only a message addressed to a tool is a call', (t) => {
   const call = glimmerCall('get_weather', { city: 'Rome' })
   const quoted = call.slice(call.indexOf('<atem:'), call.indexOf('<|eom|>'))

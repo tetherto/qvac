@@ -67,6 +67,7 @@ import os
         let cases: [(String, String, String)] = [
             (think + answer + "Paris", "Paris", "Recall."),
             ("to=user<|message|>A\nB", "A\nB", ""),
+            (think + answer + "Paris<|eom|><|start|>assistant to=us", "Paris", "Recall."),
             (think + call, "", "Recall."),
             ("Send it to=user today", "Send it to=user today", ""),
         ]

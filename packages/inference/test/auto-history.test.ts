@@ -299,6 +299,12 @@ test('auto kv-cache history: Glimmer turns normalize to the streamed answer', (t
       GLIMMER_THINK + GLIMMER_ANSWER + 'Write to=self<|message|>',
       'Write to=self<|message|>'
     ],
+    [
+      'next header cut off',
+      GLIMMER_THINK + GLIMMER_ANSWER + 'Paris<|eom|><|start|>assistant to=us',
+      'Paris'
+    ],
+    ['next header only opened', GLIMMER_THINK + GLIMMER_ANSWER + 'Paris<|eom|><|start|>', 'Paris'],
     ['reasoning cut off', ' to=self<|message|>still thinking', ''],
     ['no header', 'Send it to=user today', 'Send it to=user today']
   ]

@@ -57,7 +57,7 @@ _GLIMMER_TURN_RE = re.compile(
 )
 _GLIMMER_MESSAGE_RE = re.compile(
     r"(?:\A\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>(.*?)"
-    r"(?:<\|eom\|>|(?=<\|start\|>assistant to=)|\Z)",
+    r"(?:<\|eom\|>(?:<\|start\|>[^<\n]*\Z)?|(?=<\|start\|>assistant to=)|\Z)",
     re.DOTALL,
 )
 

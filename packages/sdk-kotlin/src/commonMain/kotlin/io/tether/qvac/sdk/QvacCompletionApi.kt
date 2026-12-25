@@ -742,7 +742,7 @@ private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match
 private val glimmerTurn = Regex("^\\s*(?:<\\|start\\|>assistant )?to=[^<\\n]{1,256}<\\|message\\|>")
 private val glimmerMessage = Regex(
     "(?:^\\s*|<\\|start\\|>assistant )to=([^<\\n]{1,256})<\\|message\\|>([\\s\\S]*?)" +
-        "(?:<\\|eom\\|>|(?=<\\|start\\|>assistant to=)|\\z)",
+        "(?:<\\|eom\\|>(?:<\\|start\\|>[^<\\n]*\\z)?|(?=<\\|start\\|>assistant to=)|\\z)",
 )
 
 private fun String.glimmerAnswer(): String = glimmerMessage.replace(this) { match ->
