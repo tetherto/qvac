@@ -2040,11 +2040,12 @@ The following OpenAI parameters are forwarded to the model on each request:
 | `max_tokens` | `predict` | Maximum tokens to generate |
 | `max_completion_tokens` | `predict` | Alias for `max_tokens` |
 | `top_p` | `topP` | Nucleus sampling threshold |
+| `top_k` | `topK` | Top-k sampling token limit |
 | `seed` | `seed` | Random seed for deterministic output |
 | `frequency_penalty` | `frequencyPenalty` | Penalize frequent tokens |
 | `presence_penalty` | `presencePenalty` | Penalize already-present tokens |
-| `reasoning_budget` | `reasoningBudget` | Boolean toggle for hybrid-thinking models: `true` keeps reasoning on, `false` disables it. Despite the name, it does not take a positive token cap — only the booleans (or their numeric equivalents `-1`/`0`). |
-| `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, or another level with `reasoning_budget: false`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
+| `reasoning_budget` | `reasoningBudget` | Per-request reasoning-channel token budget: `true` / `-1` keeps reasoning unrestricted, `false` / `0` disables it, and any positive integer (up to `2147483647`) caps the reasoning channel at that many tokens. |
+| `reasoning_effort` | `reasoningEffort` | Choose `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. `none` turns reasoning off on chat templates that support it, as `reasoning_budget: false` does. GPT-OSS templates ignore it and still reason. Any other level needs a chat template that supports it and reasoning enabled. `none` with `reasoning_budget: true`, `-1`, or a positive integer, or another level with `reasoning_budget: false` / `0`, returns `400 invalid_reasoning_effort`. Omit the field to use the model default. |
 | `logprobs`, `top_logprobs` | `topLogprobs` | `logprobs: true` returns `choices[].logprobs.content`: each content token with its `logprob`, `bytes` and `top_logprobs` (0 to 20) alternatives, on the blocking response or on each streamed chunk. Computed from the raw logits, before temperature or any other sampler. Reasoning, tool-call and end-of-turn tokens are left out. `top_logprobs` without `logprobs: true` returns `400 invalid_logprobs`. |
 
 `stop` takes a string or an array of up to 4 strings. Generation ends at the first match in `content`, the match is cut from the output, and `finish_reason` is `stop` (`tool_calls` when the model called a tool before the match). Matching is case-sensitive and does not look at `reasoning_content`. When streaming, text that could be the start of a stop string is held back until it is ruled out.
@@ -2060,7 +2061,7 @@ Models that emit `<think>…</think>` blocks (e.g. Qwen3.5) have their reasoning
 - **Blocking** — the reasoning is returned in `choices[0].message.reasoning_content`; `content` carries only the final answer.
 - **Streaming** — reasoning arrives as `choices[0].delta.reasoning_content` chunks, interleaved with the regular `delta.content` chunks.
 
-`reasoning_content` is present only when the model actually produced a reasoning block. Set `reasoning_budget: false` (see above) to disable reasoning entirely. Numeric `0` is also accepted; positive token caps are not.
+`reasoning_content` is present only when the model actually produced a reasoning block. Set `reasoning_budget: false` (or `0`) to disable reasoning entirely, or pass a positive integer (up to `2147483647`) to cap the reasoning channel at that many tokens.
 
 Send it back as `reasoning_content` on the assistant message in the next request: models whose chat templates keep past reasoning (e.g. Qwen 4) render it, others drop it, and the KV cache key ignores it.
 
@@ -2204,7 +2205,7 @@ curl http://localhost:11435/v1/responses \
   }'
 ```
 
-The same generation parameters (`temperature`, `top_p`, `seed`, `max_output_tokens` / `max_tokens`, `frequency_penalty`, `presence_penalty`, `reasoning_budget`) and the same `response_format` rules as `/v1/chat/completions` apply.
+The same generation parameters (`temperature`, `top_p`, `top_k`, `seed`, `max_output_tokens` / `max_tokens`, `frequency_penalty`, `presence_penalty`, `reasoning_budget`) and the same `response_format` rules as `/v1/chat/completions` apply.
 
 **Opt-in KV cache:** send `X-QVAC-KV-Cache-Key: <stable-session-key>` on every request in a conversation, or put the key in the body:
 
