@@ -436,6 +436,7 @@ jobs:
       always() && !cancelled() && needs.github-release.result == 'success' && needs.publish.outputs.published_version != '' &&
       contains(fromJSON(needs.select.outputs.matrices).publish.*.project, '@qvac/sdk')
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
