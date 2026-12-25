@@ -48,6 +48,7 @@ class ParakeetInterface {
     _onStreamEndComplete;
     _endStreamingInFlight;
     _bufferedAudio;
+    _destroying = null;
     _bufferedBytes;
     _config;
     constructor(binding, configurationParams, outputCallback, stateCallback = null) {
@@ -182,15 +183,15 @@ class ParakeetInterface {
             throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_LOAD_WEIGHTS, normalized.message, error);
         }
     }
-    activate() {
+    async activate() {
         try {
-            this._binding.activate(this._handle);
+            // The browser binding loads asynchronously.
+            await this._binding.activate(this._handle);
             this._setState(state.LISTENING);
-            return Promise.resolve();
         }
         catch (error) {
             const normalized = normalizeError(error);
-            return Promise.reject(createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_ACTIVATE, normalized.message, error));
+            throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_ACTIVATE, normalized.message, error);
         }
     }
     getBackendInfo() {
@@ -360,7 +361,17 @@ class ParakeetInterface {
     async unload() {
         await this.destroyInstance();
     }
-    async destroyInstance() {
+    /**
+     * Overlapping calls share one destroy: the binding's may finish
+     * asynchronously, and the handle must reach it once.
+     */
+    destroyInstance() {
+        this._destroying ??= this._destroyInstance().finally(() => {
+            this._destroying = null;
+        });
+        return this._destroying;
+    }
+    async _destroyInstance() {
         try {
             if (this._handle === null)
                 return;
@@ -370,7 +381,7 @@ class ParakeetInterface {
                 }
                 catch { }
             }
-            this._binding.destroyInstance(this._handle);
+            await this._binding.destroyInstance(this._handle);
             this._handle = null;
             this._activeJobId = null;
             this._resolveStreamEndWaiter();

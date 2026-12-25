@@ -403,6 +403,45 @@ TEST_F(ParakeetModelTest, CancelBeforeProcessAnyDoesNotPoisonNextRun) {
   EXPECT_TRUE(result.has_value());
 }
 
+// A host that cannot call cancel() during a job polls its own flag through
+// the hook; a true return fails the job as cancel() does.
+TEST_F(ParakeetModelTest, CancelRequestedHookCancelsTheJob) {
+  ParakeetModel m(cfg);
+  int polls = 0;
+  m.setCancelRequestedHook([&polls] {
+    ++polls;
+    return true;
+  });
+  try {
+    m.process(std::any(ParakeetModel::Input(4000, 0.0f)));
+    FAIL() << "a cancel the hook requests must fail the job";
+  } catch (const qvac_errors::StatusError& e) {
+    EXPECT_STREQ(e.what(), "Job cancelled");
+  }
+  EXPECT_EQ(polls, 1);
+}
+
+TEST_F(ParakeetModelTest, CancelRequestedHookIsPolledOnlyDuringAJob) {
+  ParakeetModel m(cfg);
+  int polls = 0;
+  m.setCancelRequestedHook([&polls] {
+    ++polls;
+    return false;
+  });
+  EXPECT_NO_THROW(m.process(std::any(ParakeetModel::Input(4000, 0.0f))));
+  EXPECT_GT(polls, 0);
+  const int afterJob = polls;
+  // The non-job overload runs outside a job generation: no cancel applies.
+  m.setCancelRequestedHook([&polls] {
+    ++polls;
+    return true;
+  });
+  EXPECT_NO_THROW(m.process(ParakeetModel::Input(4000, 0.0f)));
+  EXPECT_EQ(polls, afterJob);
+  m.setCancelRequestedHook(nullptr);
+  EXPECT_NO_THROW(m.process(std::any(ParakeetModel::Input(4000, 0.0f))));
+}
+
 // ─────────────────────────────────────────────────────────────────────
 //  RuntimeStats shape + accumulation
 // ─────────────────────────────────────────────────────────────────────
@@ -705,6 +744,34 @@ TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
   stop.store(true, std::memory_order_relaxed);
   canceller.join();
   EXPECT_GT(cancels.load(), 0);
+}
+
+// A cancel the hook reports after the job started (here just before the
+// engine call) fails the job at the check after the engine returns, and the
+// next job runs.
+TEST_F(
+    ParakeetModelTest,
+    GgufCancelRequestedDuringAJobFailsItAfterTheDecodeIfAvailable) {
+  const auto path = gguf_test_path();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+  ParakeetModel m(cfg);
+  ASSERT_NO_THROW(m.load());
+  const ParakeetModel::Input input(16000, 0.0f);
+  bool cancelled = false;
+  m.setInferenceHookForTesting([&cancelled] { cancelled = true; });
+  m.setCancelRequestedHook([&cancelled] { return cancelled; });
+  try {
+    m.process(std::any(input));
+    FAIL() << "a cancel requested during the job must fail it";
+  } catch (const qvac_errors::StatusError& e) {
+    EXPECT_STREQ(e.what(), "Job cancelled");
+  }
+  m.setInferenceHookForTesting(nullptr);
+  cancelled = false;
+  EXPECT_NO_THROW(m.process(std::any(input)));
 }
 
 // An engine failure leaves process() as InferenceFailed, which the

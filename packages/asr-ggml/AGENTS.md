@@ -2,23 +2,26 @@
 
 The addon ships two runtimes from one package: the native Bare addon and the
 browser build (WebAssembly + WebGPU) for Whisper transcription and VAD
-streaming. Both compile the same Whisper engine C++, streaming processor
-included (`cmake/engine-sources.cmake`), and the same Whisper from
+streaming, and Parakeet transcription and diarization of whole recordings.
+Both compile the same Whisper and Parakeet engine C++, streaming processor
+included (`cmake/engine-sources.cmake`), and the same speech engines from
 `cmake/qvac-addon/speech-source.json`, so engine changes reach the browser
 without browser changes. Read `docs/browser.md` before touching the browser
 path.
 
 What still needs browser work, and how to check it:
 
-- New or changed Whisper addon methods: update the native binding
+- New or changed Whisper or Parakeet addon methods: update the native binding
   (`addon/src/js-interface/binding.cpp`, `addon/src/addon/AddonJs.hpp`, `src/`)
   and the browser binding (`binding.browser.js`,
   `addon/src/js-interface/web/binding.cpp`) together. A new `qvac_web_*`
   export also goes in the exported functions list in `web/CMakeLists.txt`, or
   the browser engine cannot call it.
-- Whisper output, config or backend-info fields: the browser binding mirrors
-  `whisperTranscriptToJsObject`, `JSAdapter::buildWhisperConfig` and the
-  Whisper arm of `getBackendInfo`, so mirror the change there.
+- Output, config or backend-info fields: the browser binding mirrors
+  `whisperTranscriptToJsObject` and `transcriptToJsObject` (with the Parakeet
+  VAD and end-of-turn handlers), `JSAdapter::buildWhisperConfig` and
+  `JSAdapter::buildParakeetConfig`, and both arms of `getBackendInfo`, so
+  mirror the change there.
 - Whisper streaming options or events: the browser binding mirrors
   `detail::parseWhisperStreamingConfig`, the streaming output handlers in
   `AddonJs.hpp` and `StreamingProcessor::Config::maxSpeechSamples` (its
@@ -31,6 +34,7 @@ What still needs browser work, and how to check it:
   and `browser/retryable-module.js` are the LLM addon's files: change both
   copies together.
 - Browser behaviour changes: cover them in `test/unit/browser-binding.test.js`
-  and update `docs/browser.md` in place.
+  (Whisper) or `test/unit/browser-binding-parakeet.test.js` (Parakeet) and
+  update `docs/browser.md` in place.
 - Run the lint and unit-test scripts in `package.json`. For browser C++
   changes, also run the web build script.
