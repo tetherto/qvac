@@ -1022,6 +1022,56 @@ TEST_F(WhisperModelTest, ModelProcessWithCallback) {
   EXPECT_TRUE(result.empty() || result.size() > 0);
 }
 
+TEST_F(WhisperModelTest, AnyInputCancelHookStopsTheRun) {
+  if (!hasValidModelPath()) {
+    GTEST_SKIP()
+        << "Skipping: whisper model file not available for process test";
+  }
+  WhisperModel model(createTestConfig());
+  model.load();
+
+  int polls = 0;
+  WhisperModel::AnyInput input;
+  input.input = std::vector<float>(16000 * 2, 0.0f);
+  input.cancelRequested = [&polls] {
+    polls += 1;
+    return true;
+  };
+
+  try {
+    model.process(std::any(std::move(input)));
+    FAIL() << "Expected the cancel hook to stop the run";
+  } catch (const std::runtime_error& e) {
+    EXPECT_STREQ(e.what(), "Job cancelled");
+  }
+  EXPECT_GT(polls, 0);
+}
+
+TEST_F(WhisperModelTest, AnyInputCancelHookEndsWithItsRun) {
+  if (!hasValidModelPath()) {
+    GTEST_SKIP()
+        << "Skipping: whisper model file not available for process test";
+  }
+  WhisperModel model(createTestConfig());
+  model.load();
+
+  int polls = 0;
+  WhisperModel::AnyInput first;
+  first.input = std::vector<float>(16000 * 2, 0.0f);
+  first.cancelRequested = [&polls] {
+    polls += 1;
+    return false;
+  };
+  EXPECT_NO_THROW(model.process(std::any(std::move(first))));
+  const int pollsDuringRun = polls;
+  EXPECT_GT(pollsDuringRun, 0);
+
+  WhisperModel::AnyInput second;
+  second.input = std::vector<float>(16000 * 2, 0.0f);
+  EXPECT_NO_THROW(model.process(std::any(std::move(second))));
+  EXPECT_EQ(polls, pollsDuringRun);
+}
+
 TEST_F(WhisperModelTest, ModelSetWeightsForFile) {
   auto config = createTestConfig();
   WhisperModel model(config);

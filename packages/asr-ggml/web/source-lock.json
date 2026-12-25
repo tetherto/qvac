@@ -1,0 +1,27 @@
+{
+  "fabric": {
+    "version": "12429.5.0",
+    "commit": "24a61c22477b65b6a6dee98d68c15f11e48ebe8c",
+    "url": "https://codeload.github.com/tetherto/qvac-fabric/tar.gz/refs/tags/v12429.5.0",
+    "sha256": "cb53c568920235b255857c63e86d57c9c491afdcdb36141f7132f1fe74c78cb8",
+    "qvacFabric": "0.41.0"
+  },
+  "inferenceAddonCpp": {
+    "version": "1.7.0",
+    "commit": "4d2d95696a787009a3d6bc991090fdbd88380fb0",
+    "tree": "1773dff0464ebd5853c57a4f9cb8f335c82ec97f",
+    "url": "https://github.com/tetherto/qvac.git",
+    "subdir": "packages/inference-addon-cpp/src"
+  },
+  "emscripten": {
+    "version": "4.0.23",
+    "commit": "c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56",
+    "url": "https://codeload.github.com/emscripten-core/emsdk/tar.gz/c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56",
+    "sha256": "96765e55337d957e9182215ca72f666d8c7fabdc0d1d9fa98234343882084101"
+  },
+  "dawn": {
+    "version": "v20260908.214631",
+    "url": "https://github.com/google/dawn/releases/download/v20260908.214631/emdawnwebgpu_pkg-v20260908.214631.zip",
+    "sha256": "9c36eb46ada070b9cc0de2bdfd04c1fa1a1fd852cc1ebb371e96e68e1efe6c3c"
+  }
+}

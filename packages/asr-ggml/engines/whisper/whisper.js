@@ -230,7 +230,7 @@ class WhisperInterface {
     }
     async activate() {
         try {
-            this._binding.activate(this._requiredHandle());
+            await this._binding.activate(this._requiredHandle());
             this._setState(state.LISTENING);
         }
         catch (err) {
@@ -372,7 +372,7 @@ class WhisperInterface {
                 }
             }
             catch { }
-            this._binding.destroyInstance(this._handle);
+            await this._binding.destroyInstance(this._handle);
             this._handle = null;
             this._bufferedAudio = [];
             this._bufferedBytes = 0;

@@ -41,10 +41,10 @@ export interface WhisperBinding {
     createInstance(owner: WhisperInterface, configurationParams: WhisperConfigurationParams, outputCb: NativeOutputCallback, transitionCb: TransitionCallback | null): NativeHandle;
     reload?(handle: NativeHandle, configurationParams: WhisperConfigurationParams): Promise<void> | void;
     loadWeights(handle: NativeHandle, weightsData: unknown): void;
-    activate(handle: NativeHandle): void;
+    activate(handle: NativeHandle): Promise<void> | void;
     cancel(handle: NativeHandle): Promise<void> | void;
     runJob(handle: NativeHandle, data: AudioData): boolean;
-    destroyInstance(handle: NativeHandle): void;
+    destroyInstance(handle: NativeHandle): Promise<void> | void;
     startStreaming(handle: NativeHandle, config: StreamingConfig): void;
     appendStreamingAudio(handle: NativeHandle, data: AudioData): boolean;
     endStreaming(handle: NativeHandle): StreamingTeardown | undefined;

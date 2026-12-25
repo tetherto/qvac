@@ -132,6 +132,10 @@
             {
               "command": "node ../../.github/scripts/check-linux-module-cxx-runtime.mjs --fabric-host linux-x64 prebuilds/linux-x64",
               "forwardAllArgs": false
+            },
+            {
+              "command": "pnpm run build:web",
+              "forwardAllArgs": false
             }
           ]
         },
@@ -532,7 +536,10 @@
           "tagPrefix": "asr-ggml",
           "platformPackages": true,
           "nameTransform": "rename-prefix"
-        }
+        },
+        "prebuildExtraDirs": [
+          "web"
+        ]
       }
     }
   },
