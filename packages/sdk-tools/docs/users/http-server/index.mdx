@@ -2648,8 +2648,9 @@ When `voice` is omitted, the configured **`serve.openai.audio.speech.defaultVoic
 | `voice` | Voice id; defaults to `defaultVoice`. | No |
 | `response_format` | `wav` (default), `pcm` (raw 16-bit signed little-endian PCM, mono), or `mp3` / `opus` / `aac` / `flac`. | No |
 | `stream_format` | `audio` (default, one audio body) or `sse` (see [Streaming](#streaming-stream_format-sse)). Other values return `400 invalid_stream_format`. | No |
+| `instructions` | Natural-language voice control for this synthesis, on a CosyVoice3 or Qwen3-TTS alias that configures no conditioning of its own. On Qwen3-TTS, 1.7B CustomVoice reads it as a delivery style and 1.7B VoiceDesign as the voice description; Base and 0.6B CustomVoice take none and return `400 unsupported_instructions`. | No |
 
-The encoded formats (`mp3`, `opus`, `aac`, `flac`) are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`. When ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac sdk doctor`); unknown values return `400 invalid_response_format`. The default stays `wav` so synthesis works on hosts without ffmpeg. `speed` and `instructions` are accepted but ignored — dropped fields are echoed back in the `X-QVAC-Ignored-Params` response header.
+The encoded formats (`mp3`, `opus`, `aac`, `flac`) are produced by transcoding the synthesized audio through **`ffmpeg`**, which must be on the server's `PATH`. When ffmpeg is absent they return `503 transcode_unavailable` (use `wav`/`pcm` or install ffmpeg — see `qvac sdk doctor`); unknown values return `400 invalid_response_format`. The default stays `wav` so synthesis works on hosts without ffmpeg. `speed` is accepted but ignored, and so is `instructions` on other engines or when the alias `config` sets its own conditioning (`instruct`, `emotion` or a non-moderate `pace` on CosyVoice3; `instruct` or `referenceAudioSrc` on Qwen3-TTS) — dropped fields are echoed back in the `X-QVAC-Ignored-Params` response header.
 
 ##### Response
 

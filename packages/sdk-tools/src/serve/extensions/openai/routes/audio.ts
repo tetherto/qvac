@@ -30,7 +30,8 @@ import {
   mapResponseFormat,
   pcmContentType,
   speechAliasKey,
-  speechInstructFor
+  speechInstructFor,
+  withInstructErrors
 } from '@/serve/extensions/openai/audio'
 import {
   buildStreamingWavHeader,
@@ -139,22 +140,30 @@ as usual; a failure after it arrives as a final \`{ "error": ... }\` event.
 **Error codes:** \`400\` \`missing_input\`, \`input_too_long\`,
 \`missing_voice\`, \`invalid_response_format\`, \`invalid_stream_format\`,
 \`unsupported_response_format\`, \`unsupported_stream_format\`,
-\`invalid_model_type\`; \`404\`
+\`invalid_model_type\`, \`unsupported_instructions\`; \`404\`
 \`model_not_found\`; \`502\` \`speech_empty\`, \`transcode_failed\`; \`503\`
 \`transcode_unavailable\`, \`model_not_ready\`.
 
-**\`instructions\`** reaches a CosyVoice3 alias (\`ttsEngine\` \`cosyvoice3\`)
-as the engine's per-request \`instruct\` control, a raw natural-language
-instruction such as a Chinese dialect, emotion or speaking style, when the
-alias configures no conditioning of its own. An alias whose config sets
-\`instruct\`, \`emotion\` or a non-moderate \`pace\` keeps that choice, and
-other engines do not take it per request (a Qwen3-TTS alias reads its
-instruction from its own \`config.instruct\`, which only the 1.7B CustomVoice
-and VoiceDesign checkpoints accept); in both cases it is an ignored param.
+**\`instructions\`** reaches a CosyVoice3 or Qwen3-TTS alias (\`ttsEngine\`
+\`cosyvoice3\` / \`qwen3-tts\`) as the engine's per-request \`instruct\`
+control, a raw natural-language instruction, when the alias configures no
+conditioning of its own.
+
+- **CosyVoice3**: a Chinese dialect, emotion or speaking style. An alias whose
+  config sets \`instruct\`, \`emotion\` or a non-moderate \`pace\` keeps that
+  choice.
+- **Qwen3-TTS**: a delivery style on 1.7B CustomVoice, where it combines with a
+  configured \`voice\`, or the voice description on 1.7B VoiceDesign, which needs
+  one from the request or from \`config.instruct\`. An alias whose config sets
+  \`instruct\` or \`referenceAudioSrc\` keeps that choice. Otherwise a Base or
+  0.6B CustomVoice checkpoint, which takes no instruction, returns
+  \`400 unsupported_instructions\`.
+
+With a configured choice, or on any other engine, it is an ignored param.
 
 **Ignored params** (logged, returned in \`X-QVAC-Ignored-Params\` header):
-\`speed\`; \`instructions\` unless the alias is a CosyVoice3 one without
-configured conditioning.
+\`speed\`; \`instructions\` unless the alias is a CosyVoice3 or Qwen3-TTS one
+without configured conditioning.
 `.trim(),
   voices: `
 List the configured TTS voices. Returns the OpenAI \`voice\` names mapped under
@@ -494,21 +503,23 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       )
 
       if (streamFormat === 'sse') {
-        await streamSpeech(req, reply, {
-          sdkModelId,
-          input,
-          format: formatMapping.format === 'pcm' ? 'pcm' : 'wav',
-          fallbackSampleRate: resolveSampleRate(registryEntry.config),
-          ignoredParams,
-          ...(instruct !== undefined ? { instruct } : {}),
-          ...(openai.textToSpeechStreamOverride !== undefined
-            ? { streamFn: openai.textToSpeechStreamOverride }
-            : {})
-        })
+        await withInstructErrors(instruct, () =>
+          streamSpeech(req, reply, {
+            sdkModelId,
+            input,
+            format: formatMapping.format === 'pcm' ? 'pcm' : 'wav',
+            fallbackSampleRate: resolveSampleRate(registryEntry.config),
+            ignoredParams,
+            ...(instruct !== undefined ? { instruct } : {}),
+            ...(openai.textToSpeechStreamOverride !== undefined
+              ? { streamFn: openai.textToSpeechStreamOverride }
+              : {})
+          })
+        )
         return
       }
 
-      const result = textToSpeech({
+      const result = (openai.textToSpeechOverride ?? textToSpeech)({
         modelId: sdkModelId,
         text: input,
         inputType: 'text',
@@ -520,8 +531,10 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       req.bindCancel(result.requestId)
 
       const samples: number[] = []
-      for await (const sample of result.bufferStream) samples.push(sample)
-      await result.done
+      await withInstructErrors(instruct, async () => {
+        for await (const sample of result.bufferStream) samples.push(sample)
+        await result.done
+      })
 
       // The engine reports the rate it actually emitted. Fall back to the
       // config heuristic only when the run produced no audio, since that
@@ -654,7 +667,7 @@ interface StreamSpeechOptions {
   format: 'wav' | 'pcm'
   fallbackSampleRate: number
   ignoredParams: string[]
-  /** CosyVoice3 per-request natural-language control (OpenAI `instructions`). */
+  /** CosyVoice3 / Qwen3-TTS per-request natural-language control (OpenAI `instructions`). */
   instruct?: string
   streamFn?: typeof textToSpeechStream
 }

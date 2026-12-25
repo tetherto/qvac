@@ -1485,7 +1485,7 @@ Closing the socket early drops the rest of the transcript.
 | ----------------- | -------- | ----------------------------------------------------------------- |
 | `model`           | Yes      | A `serve.models` alias of a TTS model                             |
 | `response_format` | No       | `pcm` (default) or `wav`, which adds a streaming WAV header first |
-| `instructions`    | No       | CosyVoice3 only: natural-language voice control                   |
+| `instructions`    | No       | CosyVoice3 and Qwen3-TTS: natural-language voice control          |
 
 Send text in as many `input_text.delta` events as you like, then `input_text.done`.
 Before the first audio the server announces the format. Audio follows as binary frames of
@@ -1495,9 +1495,12 @@ MOSS-Speech are batch-only; use `POST /v1/audio/speech` for them.
 An open socket holds its model until the input ends, so other requests on the same alias
 wait behind it; a quiet socket holds it until `input_timeout` (60 s).
 
-`instructions` works as on `POST /v1/audio/speech`: a CosyVoice3 alias gets it as the
-engine's per-request `instruct` control unless the alias configures `instruct`, `emotion` or
-a non-moderate `pace` of its own. Otherwise it is logged and ignored.
+`instructions` works as on `POST /v1/audio/speech`: a CosyVoice3 or Qwen3-TTS
+alias gets it as the engine's per-request `instruct` control. It is logged and ignored on
+other engines, and when the alias configures its own `instruct`, `emotion` or non-moderate
+`pace` (CosyVoice3), or `instruct` or `referenceAudioSrc` (Qwen3-TTS). A Qwen3-TTS checkpoint
+that takes no instruction (Base, 0.6B CustomVoice) fails before any audio with
+`unsupported_instructions`.
 
 ```text
 → {"type":"input_text.delta","delta":"Hello "}
@@ -1552,6 +1555,7 @@ closes the socket:
 | `1008` | `invalid_event`                                   | A frame the endpoint does not take              |
 | `1008` | `input_timeout`                                   | No frame for 60 s before the input ended        |
 | `1008` | `output_timeout`                                  | Speech: over 1 MiB of audio unread for 60 s     |
+| `1008` | `unsupported_instructions`                        | Speech: the Qwen3-TTS checkpoint takes none     |
 | `1009` | `input_too_large`                                 | The socket's input passed 100 MiB               |
 | `1009` | none, no `error` event                            | A single message over 4 MiB                     |
 | `1011` | `speech_empty`                                    | Speech: the run produced no audio               |

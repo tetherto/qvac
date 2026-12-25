@@ -41,6 +41,8 @@ export interface OpenAIState {
   ) => Promise<string | sdk.TranscribeSegment[]> & { requestId: string }
   /** Test seam — overrides `completion()` from `@qvac/sdk` when set. */
   completionOverride?: typeof sdk.completion
+  /** Test seam — overrides `textToSpeech()` from `@qvac/sdk` when set. */
+  textToSpeechOverride?: typeof sdk.textToSpeech
   /** Test seam — overrides `textToSpeechStream()` from `@qvac/sdk` when set. */
   textToSpeechStreamOverride?: typeof sdk.textToSpeechStream
   /** Test seam — overrides `diffusion()` from `@qvac/sdk` when set. */
