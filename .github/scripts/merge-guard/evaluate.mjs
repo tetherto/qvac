@@ -59,10 +59,15 @@ export function resolveCheck(check, runs) {
       byName.get(job.name).push(job)
     }
   const producerDone = runs.length > 0 && runs.every((r) => r.status === 'completed')
-  if (byName.size === 0)
-    return producerDone
-      ? { result: check.skipped ? 'skipped' : 'failure', jobs: [], note: 'not run' }
-      : { result: 'pending', jobs: [] }
+  if (byName.size === 0) {
+    // A fork's runs wait, jobless, for a maintainer to approve them; approving reruns them and starts the guard.
+    if (runs[0]?.conclusion === 'action_required') return { result: 'pending', jobs: [], note: 'awaiting approval' }
+    if (!producerDone) return { result: 'pending', jobs: [] }
+    if (check.skipped) return { result: 'skipped', jobs: [], note: 'not run' }
+    // A job that failed first kept this one from starting, so the status names that job.
+    const cause = runs[0].jobs.filter((j) => j.status === 'completed' && FAILED.has(j.conclusion))
+    return { result: 'failure', jobs: cause.map((j) => ({ ...j, outcome: 'failure' })), note: 'not run' }
+  }
   const picked = [...byName.values()].map((jobs) => jobs.find((j) => !(j.status === 'completed' && j.conclusion === 'skipped')) ?? jobs[0])
   const outcome = (j) => (j.status !== 'completed' ? 'pending' : FAILED.has(j.conclusion) ? 'failure' : j.conclusion === 'skipped' ? 'skipped' : 'success')
   const results = picked.map(outcome)
@@ -83,7 +88,10 @@ export function verdict(resolved) {
     }))]
   if (failed.length) return { state: 'failure', description: `failed: ${names(failed).join(', ')}` }
   if (pending.length)
-    return { state: 'pending', description: `waiting: ${[...new Set(pending.map((c) => c.producer))].join(', ')}` }
+    return {
+      state: 'pending',
+      description: `waiting: ${[...new Set(pending.map((c) => c.producer + (c.note ? ` (${c.note})` : '')))].join(', ')}`
+    }
   return { state: 'success', description: `${resolved.length} required checks passed` }
 }
 
@@ -183,6 +191,8 @@ async function producerRuns(gh, env, file, pr) {
   ]
     .filter((r) => r.path === path)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
+    // A newer run of this commit (a label, a reopen) cancelled it: no result, and its unexpanded matrix jobs never rerun.
+    .filter((r, i) => i === 0 || r.conclusion !== 'cancelled')
   for (const run of runs) run.jobs = await gh.all(`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest`, 'jobs')
   return runs
 }
