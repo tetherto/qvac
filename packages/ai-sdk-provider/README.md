@@ -144,6 +144,8 @@ const transcript = await transcribe({
 })
 ```
 
+If a complete audio clip occupies part of a Node.js `Buffer`, pass `buffer.subarray(start, end)` to `transcribe` or `uploadFile`. Both send only the selected bytes.
+
 Per-request transcription `prompt` is supported. Language is selected when the QVAC model is loaded, and speech speed, instructions, and language are not consumed by the current local engines; the provider returns structured warnings when callers supply those options.
 
 ---

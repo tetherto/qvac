@@ -309,6 +309,35 @@ test('uploadFile accepts every file data variant and forwards per-call options',
   assert.equal(uploaded[3]?.headers.get('x-trace-id'), 'upload-4')
 })
 
+test('file uploads and transcriptions send only the selected Buffer range', async () => {
+  const uploaded: number[][] = []
+  const provider = createQvac({
+    baseURL: 'http://127.0.0.1:55555/v1',
+    fetch: async (_input, init) => {
+      assert.ok(init?.body instanceof FormData)
+      const file = init.body.get('file')
+      assert.ok(file instanceof Blob)
+      uploaded.push(Array.from(new Uint8Array(await file.arrayBuffer())))
+      return init.body.has('model')
+        ? Response.json({ text: 'hello' })
+        : Response.json({ id: 'file-1' })
+    }
+  })
+
+  const recording = Buffer.alloc(5)
+  recording.set([10, 20, 30, 40, 50])
+  const clip = recording.subarray(1, 4)
+  await provider.files().uploadFile({ data: { type: 'data', data: clip }, mediaType: 'audio/wav' })
+  await provider
+    .transcriptionModel('whisper-local')
+    .doGenerate({ audio: clip, mediaType: 'audio/wav' })
+
+  assert.deepEqual(uploaded, [
+    [20, 30, 40],
+    [20, 30, 40]
+  ])
+})
+
 test('uploadFile rejects an unknown file data variant without a build-time break', async () => {
   const files = createQvac({
     baseURL: 'http://127.0.0.1:55555/v1',
