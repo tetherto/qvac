@@ -24,11 +24,20 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   behave as natively, except for the differences listed in `docs/browser.md`:
   for example, the engine runs one thread, and `assessFit()` returns `unknown`,
   because WebGPU reports no device memory.
+- The browser build runs Whisper with voice activity detection (VAD) on whole
+  recordings. The VAD model is read from the origin private file system, like
+  the Whisper model.
 
 ### Changed
 
 - Whisper reads a run's audio in place instead of copying the whole recording
   before transcribing, which lowers peak memory for long recordings.
+
+### Fixed
+
+- A `reload()` that changes only the Whisper VAD model now makes the next run
+  use the new VAD model. Before, Whisper kept the VAD model it had first opened
+  until a context key changed.
 
 ## [0.20.0] - 2026-12-22
 
