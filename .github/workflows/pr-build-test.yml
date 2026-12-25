@@ -78,6 +78,8 @@ jobs:
     with:
       targets: ci:setup,build,cpp:lint,cpp:build,cpp:tests,test:integration,test:backend
       combine: desktop=test:integration+test:backend
+      # Keep the full project list, but send desktop rows only once to stay under the 1 MiB job output limit.
+      matrix-keys: build,build:baseline,build:providers,build:baseline:providers,cpp:lint,cpp:lint:providers,cpp:tests,cpp:tests:baseline,desktop
       packages: ${{ inputs.packages }}
       event: ${{ needs.context.outputs.event }}
 

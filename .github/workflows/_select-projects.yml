@@ -16,6 +16,10 @@ on:
         description: Extra matrices for targets sharing a job, e.g. desktop=test:integration+test:backend
         type: string
         default: ""
+      matrix-keys:
+        description: Comma-separated matrix keys to return after combining targets. Empty returns all matrices.
+        type: string
+        default: ""
       configs:
         description: Comma-separated configurations to keep, e.g. ios-arm64; empty keeps every configuration
         type: string
@@ -96,6 +100,7 @@ jobs:
           TARGETS: ${{ inputs.targets }}
           PACKAGES: ${{ inputs.packages }}
           COMBINE: ${{ inputs.combine }}
+          MATRIX_KEYS: ${{ inputs.matrix-keys }}
           CONFIGS: ${{ inputs.configs }}
           LABELS: ${{ inputs.labels }}
           TAGS: ${{ inputs.tags }}
