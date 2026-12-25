@@ -101,9 +101,10 @@ Android and iOS apps declare their platform packages directly. See
 [Installation](docs/installation.md).
 
 In a browser, bundlers pick the WebAssembly build through the package's
-`browser` field. It runs Whisper, with voice activity detection, in a Dedicated
-Worker on WebGPU, reads models from the origin private file system and needs its
-`prebuilds/web` assets served with the app. See [Browser](docs/browser.md).
+`browser` field. It runs Whisper, with voice activity detection and live
+streaming, in a Dedicated Worker on WebGPU, reads models from the origin private
+file system and needs its `prebuilds/web` assets served with the app. See
+[Browser](docs/browser.md).
 
 ## Quickstart
 
