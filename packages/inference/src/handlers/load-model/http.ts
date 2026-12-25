@@ -356,15 +356,39 @@ async function performHttpDownload(
   const isOk = response.status >= 200 && response.status <= 299
 
   if (!isOk) {
-    // 416 Range Not Satisfiable — the partial on disk is already the whole file.
+    // 416 Range Not Satisfiable — the partial on disk is the whole file, or longer than it.
     if (response.status === 416 && startOffset > 0) {
       response.body.destroy()
-      logger.info(`✅ File already completely downloaded`)
-      // A partial longer than the file also gets a 416, so only trust a size the server confirms.
       const unsatisfied = /^bytes \*\/(\d+)$/.exec(String(response.headers['content-range'] ?? ''))
-      if (unsatisfied?.[1] !== undefined && parseInt(unsatisfied[1]) === startOffset) {
-        meta.totalBytes = startOffset
+      let serverSize = unsatisfied?.[1] === undefined ? undefined : parseInt(unsatisfied[1])
+      // Only the server's size tells the two apart. Hugging Face and Apache leave it out of a 416.
+      if (serverSize === undefined) {
+        delete headers['Range']
+        const head = await safeFetch(url, {
+          method: 'HEAD',
+          headers,
+          timeoutMs: connectionTimeout,
+          enforceSecureTransport,
+          ...(signal && { signal })
+        })
+        head.body.resume()
+        const length = parseInt(String(head.headers['content-length']))
+        if (head.status >= 200 && head.status <= 299 && length > 0) serverSize = length
       }
+      if (serverSize !== undefined && serverSize !== startOffset) {
+        logger.warn(`⚠️ Partial does not match the file size, starting fresh download`)
+        await fsPromises.unlink(modelPath)
+        return performHttpDownload(
+          url,
+          modelPath,
+          downloadKey,
+          requireSecureTransport,
+          progressCallback,
+          signal
+        )
+      }
+      logger.info(`✅ File already completely downloaded`)
+      if (serverSize !== undefined) meta.totalBytes = startOffset
       // Send 100% progress for already complete file
       if (progressCallback) {
         progressCallback({
