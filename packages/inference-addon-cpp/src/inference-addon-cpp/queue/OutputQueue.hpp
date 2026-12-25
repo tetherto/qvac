@@ -29,8 +29,10 @@ struct Error : std::string {
 
 class OutputQueue {
   std::mutex mtx_;
-  /// Each entry carries the originating JobId so consumers can correlate events.
+  /// Each entry carries the originating JobId so consumers can correlate
+  /// events.
   std::vector<std::pair<JobId, std::any>> outputQueue_;
+  bool retired_ = false;
 
   const model::IModel& model_;
   /// Non-null when the model reports per-job observed stats; discovered from
@@ -40,6 +42,9 @@ class OutputQueue {
 
   void queueOutput(std::any&& output, JobId id) {
     std::scoped_lock lk{mtx_};
+    if (retired_) {
+      return;
+    }
     outputQueue_.emplace_back(id, std::move(output));
     outputCallback_.notify();
   }
@@ -52,6 +57,15 @@ public:
         outputCallback_(outputCallback) {}
 
   ~OutputQueue() = default;
+
+  /// Environment shutdown abandons output, including entries produced later.
+  /// Call without holding the callback's state mutex: queueOutput notifies
+  /// the callback while holding this queue's mutex.
+  void retire() {
+    std::scoped_lock lk{mtx_};
+    retired_ = true;
+    outputQueue_.clear();
+  }
 
   bool empty() {
     std::scoped_lock lk{mtx_};
@@ -82,7 +96,8 @@ public:
           return;
         }
       } else {
-        QLOG(logger::Priority::WARNING,
+        QLOG(
+            logger::Priority::WARNING,
             "Model has no per-job stats (IModelJobStats); using the "
             "whole-model snapshot for a tagged job");
       }
