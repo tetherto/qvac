@@ -127,7 +127,7 @@ test('transformMessages: an answer quoting a channel opener keeps its reasoning'
   )
 })
 
-test('extractAssistantReasoning: think blocks, unclosed tails and Inkling thinking', (t) => {
+test('extractAssistantReasoning: think blocks, unclosed tails, Inkling and Glimmer', (t) => {
   t.is(extractAssistantReasoning('<think>\nplan\n</think>\n\nParis.'), 'plan')
   t.is(extractAssistantReasoning('<think>a</think>\n<THINK> b </THINK>y'), 'a\n\nb')
   t.is(extractAssistantReasoning('<think>a</think>Wrap it in <think>b</think>.'), 'a')
@@ -137,6 +137,12 @@ test('extractAssistantReasoning: think blocks, unclosed tails and Inkling thinki
   t.is(
     extractAssistantReasoning(
       '<|message_model|><|content_thinking|>plan<|end_message|><|message_model|><|content_text|>Paris.<|end_message|>'
+    ),
+    'plan'
+  )
+  t.is(
+    extractAssistantReasoning(
+      ' to=self<|message|>plan<|eom|><|start|>assistant to=user<|message|>Paris.'
     ),
     'plan'
   )

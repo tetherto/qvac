@@ -739,6 +739,17 @@ private fun String.inklingAnswer(): String = inklingMarkup.replace(this) { match
     }
 }
 
+private val glimmerTurn = Regex("^\\s*(?:<\\|start\\|>assistant )?to=[^<\\n]{1,256}<\\|message\\|>")
+private val glimmerMessage = Regex(
+    "(?:^\\s*|<\\|start\\|>assistant )to=([^<\\n]{1,256})<\\|message\\|>([\\s\\S]*?)" +
+        "(?:<\\|eom\\|>|(?=<\\|start\\|>assistant to=)|\\z)",
+)
+
+private fun String.glimmerAnswer(): String = glimmerMessage.replace(this) { match ->
+    val body = match.groups[2]?.value.orEmpty()
+    if (match.groups[1]?.value == "self" || body.startsWith("<atem:function_calls>")) "" else body
+}
+
 private val leadingThinkOpen = Regex("^\\s*<think>", RegexOption.IGNORE_CASE)
 private val channelThinkingOpeners = listOf("<|channel>thought", "<|channel|>analysis<|message|>")
 
@@ -749,6 +760,9 @@ private val leadingThink = Regex("^(?:\\s*<think>[\\s\\S]*?(?:</think>|\\z))+", 
 internal fun String.extractAssistantReasoning(closedOnly: Boolean = false): String {
     val bodies = if (trimStart().startsWith("<|message_model|>")) {
         inklingMarkup.findAll(this).filter { it.groups[1]?.value == "thinking" }
+            .map { it.groups[2]?.value.orEmpty() }
+    } else if (glimmerTurn.containsMatchIn(this)) {
+        glimmerMessage.findAll(this).filter { it.groups[1]?.value == "self" }
             .map { it.groups[2]?.value.orEmpty() }
     } else {
         // Only the run of blocks the turn opens with; a later <think> is answer text.
@@ -761,7 +775,11 @@ internal fun String.extractAssistantReasoning(closedOnly: Boolean = false): Stri
 }
 
 internal fun String.normalizeAssistantCacheContent(): String {
-    val content = if (trimStart().startsWith("<|message_model|>")) inklingAnswer() else this
+    val content = when {
+        trimStart().startsWith("<|message_model|>") -> inklingAnswer()
+        glimmerTurn.containsMatchIn(this) -> glimmerAnswer()
+        else -> this
+    }
     return content.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
         .replace(Regex("<think>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
         .trim()

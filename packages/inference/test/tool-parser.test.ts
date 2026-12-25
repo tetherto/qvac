@@ -6,6 +6,7 @@ import { parseQwen35Format } from '@/utils/tools/parsers/qwen35'
 import { parseGemma4NativeFormat } from '@/utils/tools/parsers/gemma4native'
 import { parseDsmlFormat } from '@/utils/tools/parsers/dsml'
 import { parseInklingFormat } from '@/utils/tools/parsers/inkling'
+import { parseGlimmerFormat } from '@/utils/tools/parsers/glimmer'
 const weatherTool: Tool = {
   type: 'function',
   name: 'weather',
@@ -2651,4 +2652,88 @@ test('parseToolCalls: a bare call beside one to an undeclared tool is not calls'
   }
   const alone = parseToolCalls(unknown, [getWeatherTool], 'json')
   t.is(alone.errors[0]?.code, 'UNKNOWN_TOOL')
+})
+
+// --- glimmer ---
+
+function glimmerCall(name: string, params: Record<string, string>) {
+  const body = Object.entries(params)
+    .map(([key, value]) => `<atem:parameter name="${key}">${value}</atem:parameter>\n`)
+    .join('')
+  return `<|start|>assistant to=${name}<|message|><atem:function_calls>\n<atem:invoke name="${name}">\n${body}</atem:invoke>\n</atem:function_calls><|eom|>`
+}
+
+const GLIMMER_TYPED_TOOL: Tool = {
+  type: 'function',
+  name: 'book',
+  description: 'Book a table',
+  parameters: {
+    type: 'object',
+    properties: {
+      code: { type: 'string' },
+      guests: { type: 'integer' },
+      outside: { type: 'boolean' },
+      tags: { type: 'array' }
+    },
+    required: ['code']
+  }
+}
+
+test('matchToolDialectFromName: Muse Glimmer files → glimmer', (t) => {
+  t.is(
+    matchToolDialectFromName(undefined, '/cache/abc_Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf'),
+    'glimmer'
+  )
+})
+
+test('parseGlimmerFormat: values are typed by the schema, strings kept as written', (t) => {
+  const result = parseGlimmerFormat(
+    glimmerCall('book', { code: ' 007 ', guests: '4', outside: 'true', tags: '["a","b"]' }),
+    [GLIMMER_TYPED_TOOL]
+  )
+  t.alike(result.errors, [])
+  t.alike(result.toolCalls[0]?.arguments, {
+    code: ' 007 ',
+    guests: 4,
+    outside: true,
+    tags: ['a', 'b']
+  })
+})
+
+test('parseGlimmerFormat: call markup inside a value stays in the value', (t) => {
+  const code = 'a</atem:parameter> b</atem:invoke> c</atem:function_calls> d'
+  const result = parseGlimmerFormat(glimmerCall('book', { code, guests: '2' }), [
+    GLIMMER_TYPED_TOOL
+  ])
+  t.alike(result.errors, [])
+  t.alike(result.toolCalls[0]?.arguments, { code, guests: 2 })
+})
+
+test('parseGlimmerFormat: only a message addressed to a tool is a call', (t) => {
+  const call = glimmerCall('get_weather', { city: 'Rome' })
+  const quoted = call.slice(call.indexOf('<atem:'), call.indexOf('<|eom|>'))
+  for (const recipient of ['self', 'user', 'commentary']) {
+    t.is(
+      parseGlimmerFormat(` to=${recipient}<|message|>${quoted}<|eom|>`, pythonicTools).matched,
+      false,
+      recipient
+    )
+  }
+  const result = parseGlimmerFormat(` to=self<|message|>${quoted}<|eom|>${call}`, pythonicTools)
+  t.is(result.toolCalls.length, 1)
+})
+
+test('parseGlimmerFormat: a call cut off mid-value is an error, not a call', (t) => {
+  const call = glimmerCall('get_weather', { city: 'Rome' })
+  const result = parseGlimmerFormat(call.slice(0, call.indexOf('me</atem')), pythonicTools)
+  t.is(result.toolCalls.length, 0)
+  t.is(result.errors[0]?.code, 'PARSE_ERROR')
+})
+
+test('parseGlimmerFormat: a value of the wrong type is an error naming the parameter', (t) => {
+  const result = parseGlimmerFormat(glimmerCall('book', { code: 'x', guests: 'four' }), [
+    GLIMMER_TYPED_TOOL
+  ])
+  t.is(result.toolCalls.length, 0)
+  t.ok(result.errors[0]?.message.includes('guests'))
 })

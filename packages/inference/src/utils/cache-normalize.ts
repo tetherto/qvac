@@ -23,17 +23,31 @@ function inklingAnswer(raw: string): string {
   )
 }
 
+// A raw Muse Glimmer turn is messages addressed to a recipient; the prompt holds
+// the start of the first one. Messages to `self` are reasoning and those opening
+// with `<atem:function_calls>` are tool calls; the rest is the answer.
+const GLIMMER_TURN_RE = /^\s*(?:<\|start\|>assistant )?to=[^<\n]{1,256}<\|message\|>/
+const GLIMMER_MESSAGE_RE =
+  /(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)(?:<\|eom\|>|(?=<\|start\|>assistant to=)|$)/g
+
+function glimmerAnswer(raw: string): string {
+  return raw.replace(GLIMMER_MESSAGE_RE, (_match, recipient: string, body: string) =>
+    recipient === 'self' || body.startsWith('<atem:function_calls>') ? '' : body
+  )
+}
+
 /**
  * Canonicalize assistant message text for the auto-cache key.
  *
  * The server saves raw stream text (with think tags when `captureThinking` is
  * on), while `final.contentText` only aggregates `contentDelta` events.
- * Reducing a raw Inkling turn to its answer, stripping think blocks (paired
- * and unclosed-trailing) and trimming lets callers push back either shape
- * and still hit the cache.
+ * Reducing a raw Inkling or Glimmer turn to its answer, stripping think blocks
+ * (paired and unclosed-trailing) and trimming lets callers push back either
+ * shape and still hit the cache.
  */
 export function normalizeAssistantCacheContent(content: string): string {
   if (content.trimStart().startsWith(INKLING_MESSAGE)) content = inklingAnswer(content)
+  else if (GLIMMER_TURN_RE.test(content)) content = glimmerAnswer(content)
   return content.replace(THINK_BLOCK_RE, '').replace(UNCLOSED_TRAILING_THINK_RE, '').trim()
 }
 
@@ -43,7 +57,7 @@ const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
 // `<think>` later in the answer is text, not reasoning.
 const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
 
-// The bodies of a raw turn's `<think>` (or Inkling thinking) blocks, in order.
+// The bodies of a raw turn's `<think>` blocks (or Inkling or Glimmer reasoning), in order.
 // `closedOnly` leaves out an unclosed trailing block, which can hold tool calls
 // or the promoted answer.
 export function extractAssistantReasoning(content: string, closedOnly = false): string {
@@ -51,6 +65,10 @@ export function extractAssistantReasoning(content: string, closedOnly = false): 
   if (content.trimStart().startsWith(INKLING_MESSAGE)) {
     for (const match of content.matchAll(INKLING_MARKUP_RE)) {
       if (match[1] === 'thinking' && match[2]) parts.push(match[2].trim())
+    }
+  } else if (GLIMMER_TURN_RE.test(content)) {
+    for (const match of content.matchAll(GLIMMER_MESSAGE_RE)) {
+      if (match[1] === 'self' && match[2]) parts.push(match[2].trim())
     }
   } else {
     const head = LEADING_THINK_RE.exec(content)?.[0] ?? ''
@@ -76,12 +94,13 @@ export function hasOpenThinkTail(content: string): boolean {
 }
 
 // Whether the turn opens with its reasoning inline (think block, Inkling,
-// Gemma 4 or Harmony frame, closed or cut off), so sending `reasoning` as well
+// Glimmer, Gemma 4 or Harmony frame, closed or cut off), so sending `reasoning` as well
 // would render it twice. A frame quoted later in the answer is text.
 export function hasInlineReasoning(content: string): boolean {
   const head = content.trimStart()
   return (
     head.startsWith(INKLING_MESSAGE) ||
+    GLIMMER_TURN_RE.test(head) ||
     /^<think>/i.test(head) ||
     CHANNEL_THINKING_OPENERS.some((opener) => head.startsWith(opener))
   )

@@ -89,6 +89,23 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun glimmerTurnSplitsIntoAnswerAndReasoning() {
+        val think = " to=self<|message|>Recall.<|eom|>"
+        val answer = "<|start|>assistant to=user<|message|>"
+        val call = "<|start|>assistant to=f<|message|><atem:function_calls></atem:function_calls>"
+        val cases = listOf(
+            Triple(think + answer + "Paris", "Paris", "Recall."),
+            Triple("to=user<|message|>A\nB", "A\nB", ""),
+            Triple(think + call, "", "Recall."),
+            Triple("Send it to=user today", "Send it to=user today", ""),
+        )
+        for ((raw, content, reasoning) in cases) {
+            assertEquals(content, raw.normalizeAssistantCacheContent())
+            assertEquals(reasoning, raw.extractAssistantReasoning())
+        }
+    }
+
+    @Test
     fun cacheableContentIsTheInklingAnswer() {
         val think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
         fun answer(text: String) = "<|message_model|><|content_text|>$text<|end_message|>"

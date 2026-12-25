@@ -88,5 +88,23 @@ export const RECORDED_TOOL_OUTPUT: RecordedToolOutput[] = [
       thinking:
         'No.\n\n391 is not a prime number because it has factors other than 1 and itself, specifically 17 and 23.'
     }
+  },
+  {
+    file: 'Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf',
+    architecture: 'muse-glimmer',
+    dialect: 'glimmer',
+    addon: '@qvac/llm-llamacpp@0.82.0',
+    recordedOn: '2026-12-25',
+    platform: 'darwin-arm64',
+    parallelCalls: true,
+    reasons: true,
+    raw: {
+      toolCall:
+        ' to=self<|message|>We need to answer: What\'s the weather in Paris right now?\n\nWe have a tool get_weather with city parameter.\n\nWe should call it.\n\nProbably need to use tool.\n\nWe must follow format: invoke function.\n\nEmit to get_weather recipient? Valid recipients: "self", "commentary", "[func_name] (e.g., get_weather)", "user".\n\nSo recipient should be "get_weather".\n\nContent is XML invocation.\n\n<|eom|><|start|>assistant to=commentary<|message|>I\'ll check the current weather in Paris for you.<|eom|><|start|>assistant to=get_weather<|message|><atem:function_calls>\n<atem:invoke name="get_weather">\n<atem:parameter name="city">Paris</atem:parameter>\n</atem:invoke>\n</atem:function_calls>',
+      parallelToolCalls:
+        ' to=self<|message|>We need to answer: What\'s the weather in Tokyo and in Paris?\n\nWe have tool get_weather. Need to call for Tokyo and Paris. They are independent, so we can make parallel tool calls.\n\nWe need to emit them across separate messages in same assistant turn, one per message.\n\nFormat: recipient is function name: "get_weather"\n\nWe need to invoke.\n\nFirst message: commentary? Probably we should say something? The instructions: Valid recipients: "self", "commentary", "[func_name] (e.g., get_weather)", "user".\n\nSo we need to do parallel tool calls. Emit them across separate messages in same assistant turn.\n\nSo we should send two messages, each with get_weather invocation.\n\nProbably first a commentary? But that might break parallelism? Typically you can send commentary then tool calls? Safer to just send tool calls directly, maybe two messages.\n\nThe system expects tool outputs next.\n\nLet\'s do:\n\n<|eom|><|start|>assistant to=commentary<|message|>I\'ll check the current weather for both Tokyo and Paris.<|eom|><|start|>assistant to=get_weather<|message|><atem:function_calls>\n<atem:invoke name="get_weather">\n<atem:parameter name="city">Tokyo</atem:parameter>\n</atem:invoke>\n</atem:function_calls><|eom|><|start|>assistant to=get_weather<|message|><atem:function_calls>\n<atem:invoke name="get_weather">\n<atem:parameter name="city">Paris</atem:parameter>\n</atem:invoke>\n</atem:function_calls>',
+      thinking:
+        ' to=self<|message|>We need to answer: Is 391 a prime number? Answer yes or no and why, briefly.\n\nWe need to determine primality of 391.\n\n391 = ? 391 / 17 = 23. Indeed 17*23 = 391. 17*20=340, 17*3=51, total 391. Yes.\n\nSo not prime. It\'s composite.\n\nAnswer: No, because 391 = 17 × 23.\n\nBriefly.\n\nProbably just that.\n\nUser asks: Is 391 a prime number? Answer yes or no and why, briefly.\n\nThus answer: No, 391 = 17 × 23.\n\nThat\'s it.\n\nBut need to consider: Is there any trick? Maybe the system expects something? This seems trivial. Possibly test of reasoning? Possibly user wants simple answer.\n\nWe should answer succinctly.\n\nProbably "No, because 391 = 17 × 23."\n\nThat satisfies.\n\nCould there be nuance? Prime number definition: >1 with only divisors 1 and itself. 391 has divisors.\n\nYes.\n\nWe should output just that.\n\nMake sure formatting simple.\n\nProbably no extra fluff.\n\nPotential instruction: Answer yes or no and why, briefly.\n\nThus final answer: No, 391 = 17 × 23.\n\nDone.\n\nCheck if any hidden instruction? The system says "You are Muse Spark, a friendly AI Assistant." No special constraints.\n\nProbably answer straightforward.\n\nWe must not overthink.\n\nProbably ensure not to add extra paragraphs? Brief.\n\nThus final output: No, because 391 = 17 × 23.\n\nThat\'s best.\n\nPotential alternative: No. 391 is divisible by 17 (and 23).\n\nEither fine.\n\nProbably answer: No — 391 = 17 × 23.\n\nDone.\n\nShould we consider capitalization? Fine.\n\nMake final answer concise.\n\nProbably user testing hallucination? Some models might think 391 is prime? Actually 391 looks prime-ish. But it\'s 17*23.\n\nYes.\n\nAnswer.\n\nWe need to produce final channel.<|eom|><|start|>assistant to=user<|message|>No, because 391 = 17 × 23.'
+    }
   }
 ]

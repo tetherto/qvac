@@ -2963,3 +2963,100 @@ test('logprobs: a long buffered JSON reply is scored in linear time', (t) => {
   t.ok(Date.now() - started < 1000, 'linear in the reply length')
   t.alike(deltas, [[tokens.join(''), tokens]])
 })
+
+// --- glimmer ---
+
+const GLIMMER_THINK = ' to=self<|message|>Need the weather.<|eom|>'
+const GLIMMER_CALL_BODY =
+  '<atem:function_calls>\n<atem:invoke name="get_weather">\n<atem:parameter name="city">Tokyo</atem:parameter>\n</atem:invoke>\n</atem:function_calls>'
+const GLIMMER_CALL = `<|start|>assistant to=get_weather<|message|>${GLIMMER_CALL_BODY}`
+
+// Streams `text` whole and one character at a time, as the plugin does.
+function runGlimmer(text: string, overrides?: Partial<NormalizerConfig>) {
+  const config = baseConfig({
+    capabilities: TEXT_PARSE_CAPS,
+    tools: [GET_WEATHER_TOOL],
+    toolDialect: 'glimmer',
+    captureThinking: true,
+    ...overrides
+  })
+  return [[text], chars(text)].map((tokens) => {
+    const n = createCompletionNormalizer(config)
+    const events = [
+      ...pushAll(n, tokens),
+      ...n.finish({
+        stopReason: 'eos',
+        toolCalls: parseToolCalls(text, config.tools, 'glimmer').toolCalls
+      })
+    ]
+    return {
+      content: n.getAccumulated().contentText,
+      thinking: n.getAccumulated().thinkingText,
+      cities: events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments['city']] : [])),
+      errors: events.filter((e) => e.type === 'toolError').length
+    }
+  })
+}
+
+test('glimmer: messages to self are reasoning and messages to the user are the answer', (t) => {
+  for (const got of runGlimmer(GLIMMER_THINK + '<|start|>assistant to=user<|message|>Sunny.')) {
+    t.alike(got, { content: 'Sunny.', thinking: 'Need the weather.', cities: [], errors: 0 })
+  }
+})
+
+test('glimmer: commentary is shown and the calls after it are made', (t) => {
+  const text =
+    GLIMMER_THINK +
+    '<|start|>assistant to=commentary<|message|>Checking.<|eom|>' +
+    GLIMMER_CALL +
+    '<|eom|>' +
+    GLIMMER_CALL.replace('Tokyo', 'Paris')
+  for (const got of runGlimmer(text)) {
+    t.alike(got, {
+      content: 'Checking.',
+      thinking: 'Need the weather.',
+      cities: ['Tokyo', 'Paris'],
+      errors: 0
+    })
+  }
+})
+
+test('glimmer: a call quoted in reasoning or in the answer is not made', (t) => {
+  const text = ` to=self<|message|>${GLIMMER_CALL_BODY}<|eom|><|start|>assistant to=user<|message|>Like ${GLIMMER_CALL_BODY}`
+  for (const got of runGlimmer(text)) {
+    t.alike(got, {
+      content: `Like ${GLIMMER_CALL_BODY}`,
+      thinking: GLIMMER_CALL_BODY,
+      cities: [],
+      errors: 0
+    })
+  }
+})
+
+test('glimmer: without tools or captureThinking only the answer is left', (t) => {
+  const text = GLIMMER_THINK + '<|start|>assistant to=user<|message|>Hi there'
+  for (const got of runGlimmer(text, { tools: [], captureThinking: false })) {
+    t.is(got.content, 'Hi there')
+    t.absent(got.thinking)
+  }
+})
+
+test('glimmer: a reply with no message header is the answer', (t) => {
+  for (const text of ['{"city":"Tokyo"}', 'Send it to=user today']) {
+    for (const got of runGlimmer(text, { tools: [] })) t.is(got.content, text)
+  }
+})
+
+test('glimmer: a turn cut off inside a message header shows no markup', (t) => {
+  for (const text of ['', ' to=us', GLIMMER_THINK + '<|start|>assistant to=us']) {
+    for (const got of runGlimmer(text)) t.is(got.content, '', JSON.stringify(text))
+  }
+})
+
+test('glimmer: a call cut off mid-value is an error, not a call', (t) => {
+  const text = GLIMMER_CALL.slice(10, GLIMMER_CALL.indexOf('kyo</atem'))
+  for (const got of runGlimmer(text.slice(text.indexOf(' to=')))) {
+    t.alike(got.cities, [])
+    t.is(got.errors, 1)
+  }
+})

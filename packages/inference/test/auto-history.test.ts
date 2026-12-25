@@ -286,3 +286,46 @@ test('auto kv-cache history: text quoting the Inkling header is kept', (t) => {
   const text = 'The header is <|message_model|>.'
   t.is(normalizeAssistantCacheContent(text), text)
 })
+
+const GLIMMER_THINK = ' to=self<|message|>Recall.<|eom|>'
+const GLIMMER_ANSWER = '<|start|>assistant to=user<|message|>'
+
+test('auto kv-cache history: Glimmer turns normalize to the streamed answer', (t) => {
+  const cases: Array<[string, string, string]> = [
+    ['reasoning and answer', GLIMMER_THINK + GLIMMER_ANSWER + 'Paris', 'Paris'],
+    ['answer only', ' to=user<|message|>Paris', 'Paris'],
+    [
+      'answer quoting a header',
+      GLIMMER_THINK + GLIMMER_ANSWER + 'Write to=self<|message|>',
+      'Write to=self<|message|>'
+    ],
+    ['reasoning cut off', ' to=self<|message|>still thinking', ''],
+    ['no header', 'Send it to=user today', 'Send it to=user today']
+  ]
+  for (const [name, raw, answer] of cases) {
+    t.is(normalizeAssistantCacheContent(raw), answer, name)
+    t.is(normalizeAssistantCacheContent(raw.trim()), answer, `${name}: trimmed`)
+
+    const n = createCompletionNormalizer({
+      capabilities: { toolCalling: 'none', thinkingFraming: 'thinkTags' },
+      tools: [],
+      captureThinking: true,
+      emitRawDeltas: false,
+      toolDialect: 'glimmer'
+    })
+    n.push(raw)
+    n.finish({ stopReason: 'eos' })
+    t.is(normalizeAssistantCacheContent(n.getAccumulated().contentText), answer, `${name}: stream`)
+  }
+})
+
+test('auto kv-cache history: a Glimmer tool turn keeps its commentary only', (t) => {
+  t.is(
+    normalizeAssistantCacheContent(
+      GLIMMER_THINK +
+        '<|start|>assistant to=commentary<|message|>Checking.<|eom|>' +
+        '<|start|>assistant to=get_weather<|message|><atem:function_calls>\n</atem:function_calls>'
+    ),
+    'Checking.'
+  )
+})

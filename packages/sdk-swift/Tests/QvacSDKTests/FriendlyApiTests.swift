@@ -60,6 +60,22 @@ import os
         }
     }
 
+    @Test func splitsAGlimmerTurnIntoAnswerAndReasoning() {
+        let think = " to=self<|message|>Recall.<|eom|>"
+        let answer = "<|start|>assistant to=user<|message|>"
+        let call = "<|start|>assistant to=f<|message|><atem:function_calls></atem:function_calls>"
+        let cases: [(String, String, String)] = [
+            (think + answer + "Paris", "Paris", "Recall."),
+            ("to=user<|message|>A\nB", "A\nB", ""),
+            (think + call, "", "Recall."),
+            ("Send it to=user today", "Send it to=user today", ""),
+        ]
+        for (raw, content, reasoning) in cases {
+            #expect(cacheableContent(raw) == content)
+            #expect(assistantReasoning(raw) == reasoning)
+        }
+    }
+
     @Test func reducesAnInklingTurnToItsAnswerForTheCache() {
         let think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
         func answer(_ text: String) -> String { "<|message_model|><|content_text|>\(text)<|end_message|>" }

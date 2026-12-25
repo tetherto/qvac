@@ -22,6 +22,13 @@ import {
   INKLING_THINKING,
   INKLING_TOOL_JSON
 } from '@/utils/tools/parsers/inkling'
+import {
+  GLIMMER_CALLS,
+  GLIMMER_END,
+  GLIMMER_HEADER,
+  GLIMMER_MESSAGE,
+  GLIMMER_START
+} from '@/utils/tools/parsers/glimmer'
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
 import {
   CALL_FIRST_KEYS,
@@ -96,6 +103,9 @@ type DialectSpec = {
   // and goes into the tool frame when a call follows; the header never
   // reaches content.
   toolHeader?: string
+  // Text the prompt ends with that belongs to the first frame's opener. It is
+  // read as if the model had written it, so every frame opens the same way.
+  promptedStart?: string
 }
 
 // Longest call name held after a tool header before it is released as text.
@@ -125,6 +135,14 @@ const TOOL_CALL_FRAME: FrameSpec = {
   open: '<tool_call>',
   close: '</tool_call>',
   skipValues: { open: '<arg_value>', close: '</arg_value>', after: '</arg_key>' }
+}
+
+function glimmerMessageTo(recipient: string): FrameSpec {
+  return {
+    open: GLIMMER_HEADER + recipient + GLIMMER_MESSAGE,
+    close: GLIMMER_END,
+    endsBefore: GLIMMER_HEADER
+  }
 }
 
 const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
@@ -197,6 +215,15 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
     dropTokens: [INKLING_END, '<|content_model_end_sampling|>'],
     toolHeader: INKLING_HEADER,
     callEndsTurn: true
+  },
+  glimmer: {
+    // Values are written unescaped, so only the end of the message closes a call.
+    toolFrames: [{ open: GLIMMER_MESSAGE + GLIMMER_CALLS, close: GLIMMER_END }],
+    thinkingFrames: [glimmerMessageTo('self')],
+    contentFrames: [glimmerMessageTo('user'), glimmerMessageTo('commentary')],
+    dropTokens: [GLIMMER_START, GLIMMER_END],
+    toolHeader: GLIMMER_HEADER,
+    promptedStart: GLIMMER_START
   }
 }
 
@@ -538,6 +565,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
   const dialect: Dialect = config.toolDialect ?? 'hermes'
   const dialectSpec = DIALECT_SPECS[dialect]
+  contentTail = dialectSpec.promptedStart ?? ''
 
   const toolFrames: readonly FrameSpec[] = useToolFraming ? dialectSpec.toolFrames : []
   let bareJsonPossible = useToolFraming && dialectSpec.bareJsonCalls === true
@@ -845,7 +873,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     for (const m of markers) {
       const i = buf.indexOf(m)
       if (i < 0) continue
-      if (best === null || i < best.idx) best = { idx: i, marker: m }
+      if (best === null || i < best.idx || (i === best.idx && m.length > best.marker.length)) {
+        best = { idx: i, marker: m }
+      }
     }
     return best
   }
@@ -1379,6 +1409,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       const hit = findEarliestMarker(buf, contentMarkers)
       if (hit) {
         emitContent(events, buf.slice(0, hit.idx))
+        // The start of a longer marker (`<|start|>assistant to=…`): wait for the rest.
+        const fromHit = buf.slice(hit.idx)
+        if (contentMarkers.some((m) => m.length > fromHit.length && m.startsWith(fromHit))) {
+          contentTail = fromHit
+          return
+        }
         buf = buf.slice(hit.idx + hit.marker.length)
         // A marker inside a string of a held bare JSON call is part of the argument.
         if (bareJsonOpenObject?.inString) {
@@ -1467,7 +1503,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   // Emits tail bytes held back while a marker might still be arriving.
   function drainTails(events: CompletionEvent[]) {
     if (state === 'content' && contentTail) {
-      emitContent(events, contentTail)
+      // A message header cut off before its end is markup, not text.
+      const headerCutOff = dropTokens.some((token) => contentTail.startsWith(token))
+      if (!headerCutOff) emitContent(events, contentTail)
       contentTail = ''
     } else if (state === 'thinkingFraming' && thinkingFramingTail) {
       emitThinking(events, thinkingFramingTail)

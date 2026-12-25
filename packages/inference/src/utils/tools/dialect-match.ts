@@ -24,6 +24,7 @@ export function matchToolDialectFromName(
   if (/deepseek[-_. ]?v(?:4|3[._-]?2)(?![0-9])/.test(tag)) return 'dsml'
   if (/lfm[_-]?\d/.test(tag)) return 'pythonic'
   if (/inkling/.test(tag)) return 'inkling'
+  if (/glimmer/.test(tag)) return 'glimmer'
   // Not a size: `glm-4-9b` is GLM-4, whose calls are not key/value pairs.
   if (/glm[-_.]?(?:4[._-]?[5-9]|5)(?![0-9]|b(?![a-z]))/.test(tag)) return 'glm'
   return undefined
@@ -42,6 +43,7 @@ const ARCHITECTURE_DIALECTS = new Map<string, ToolDialect>([
   ['lfm2moe', 'pythonic'],
   ['inkling2', 'inkling'],
   ['inkling2_loop', 'inkling'],
+  ['muse-glimmer', 'glimmer'],
   ['glm4moe', 'glm'],
   ['glm5-next', 'glm']
 ])
