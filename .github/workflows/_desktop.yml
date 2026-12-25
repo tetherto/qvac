@@ -45,7 +45,8 @@ jobs:
     if: inputs.rows != '[]'
     name: ${{ matrix.row.slug }} ${{ matrix.row.target }} ${{ matrix.row.config }}
     runs-on: ${{ matrix.row.runner }}
-    environment: release
+    # Runs pull request or branch code, so ci-dev and never the release role.
+    environment: ci-dev
     timeout-minutes: ${{ matrix.row.timeout || 180 }}
     permissions:
       contents: read
@@ -100,6 +101,7 @@ jobs:
         with:
           arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
           cache-bucket: ${{ secrets.MODEL_S3_BUCKET }}
+          fallback-bucket: ${{ secrets.CI_CACHE_S3_BUCKET }}
       # The native dependencies come prebuilt, so only the toolkits the configuration itself asks for.
       - if: contains(matrix.row.setup, 'cuda')
         uses: ./.github/actions/setup-cuda

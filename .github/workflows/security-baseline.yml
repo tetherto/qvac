@@ -91,6 +91,7 @@ jobs:
           .github/scripts/test/bare-toolchain.test.mjs
           .github/scripts/test/cpp-tests-baseline.test.mjs
           .github/scripts/test/cpp-build-cache.test.mjs
+          .github/scripts/test/ci-dev-environment.test.mjs
           .github/scripts/test/cpp-lint-selection.test.mjs
           .github/scripts/test/install-scripts-policy.test.mjs
           .github/scripts/test/prebuild-status.test.mjs
