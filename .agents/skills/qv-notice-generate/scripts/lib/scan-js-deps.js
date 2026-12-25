@@ -79,15 +79,18 @@ function collectWorkspaceSiblings (manifest, manifestsByName, releasedTogether) 
 // taken from `npm pack` tarballs of the workspace, so nothing in the
 // repository is rewritten and `--omit=dev` applies to the whole tree (a
 // linked sibling would bring its own node_modules, dev packages included).
-function installWithWorkspaceSiblings (pkg, siblings, manifestsByName) {
-  const scanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-notice-'))
+// The caller owns `scanDir` and removes it, so a failed pack or install
+// leaves no tarball or token-bearing .npmrc behind.
+function installWithWorkspaceSiblings (pkg, siblings, manifestsByName, scanDir) {
   const tarballs = {}
   for (const name of siblings) {
     const out = exec(
       `npm pack --ignore-scripts --json --pack-destination "${scanDir}"`,
       { cwd: manifestsByName.get(name).dir }
     )
-    tarballs[name] = `file:${path.join(scanDir, JSON.parse(out)[0].filename)}`
+    // npm 10 prints an array, npm 12 an object keyed by package name.
+    const [packed] = Object.values(JSON.parse(out))
+    tarballs[name] = `file:${path.join(scanDir, packed.filename)}`
   }
 
   const withTarballs = (deps) => deps && Object.fromEntries(
@@ -103,8 +106,7 @@ function installWithWorkspaceSiblings (pkg, siblings, manifestsByName) {
   }
   fs.writeFileSync(path.join(scanDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   writeNpmrc(scanDir)
-  exec('npm install --ignore-scripts --omit=dev --omit=peer', { cwd: scanDir, stdio: 'ignore' })
-  return scanDir
+  exec('npm install --ignore-scripts --omit=dev --omit=peer', { cwd: scanDir })
 }
 
 // Walk `npm ls --json`. Skip extraneous / invalid / missing nodes so peer
@@ -169,7 +171,8 @@ async function scanJsDeps (pkgDir, log) {
     if (siblings.size > 0) {
       console.log(`  npm install with workspace ${[...siblings].join(', ')} for ${path.basename(pkgDir)}...`)
       try {
-        scanDir = installWithWorkspaceSiblings(pkg, siblings, manifestsByName)
+        scanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-notice-'))
+        installWithWorkspaceSiblings(pkg, siblings, manifestsByName, scanDir)
       } catch (err) {
         log.push(`[JS] npm install with workspace siblings failed for ${pkgDir}: ${err.message}\n${err.stderr || ''}`)
         return []
