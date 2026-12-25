@@ -46,3 +46,18 @@ test('the browser build pins the Fabric source of the installed @qvac/fabric', (
     )
   }
 })
+
+test('the browser service proof and the native Fabric PoC pin the same commit', () => {
+  const { fabric } = readJson(path.join(packageRoot, 'web/server-poc-lock.json'))
+  const port = readFileSync(
+    path.join(fabricRoot, 'poc/overlay-ports/qvac-fabric/portfile.cmake'),
+    'utf8'
+  )
+  assert.match(fabric.commit, /^[a-f0-9]{40}$/)
+  assert.match(fabric.sha256, /^[a-f0-9]{64}$/)
+  assert.equal(fabric.commit, port.match(/^\s*REF\s+(\S+)/m)?.[1])
+  assert.equal(
+    fabric.url,
+    `https://github.com/tetherto/qvac-fabric/archive/${fabric.commit}.tar.gz`
+  )
+})

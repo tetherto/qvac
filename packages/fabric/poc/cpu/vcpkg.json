@@ -1,0 +1,15 @@
+{
+  "dependencies": [
+    {
+      "name": "qvac-fabric",
+      "default-features": false,
+      "features": ["llama", "server-service", "vector-index"]
+    },
+    "qvac-lint-cpp"
+  ],
+  "features": {
+    "server-service": {
+      "description": "Enable the server service for CPU-only PoC validation"
+    }
+  }
+}

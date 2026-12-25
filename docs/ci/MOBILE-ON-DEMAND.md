@@ -36,7 +36,11 @@ published `@latest`. A package that links a native provider (every fabric
 consumer) gets the provider's `prebuilds-<provider>` bundle from the
 `prebuild_run_id` run when that run built the provider too;
 `dependency_prebuild_run_id` names another run to take it from, and without
-either the device uses the published provider. A second dispatch for the same
+either the device uses the published provider. The framework generates both mobile
+bundles, but the explicit provider artifact overrides only the dispatched platform.
+The other bundle uses its normal exact-version registry package; an iOS artifact
+does not need to contain Android binaries. Missing hosts for the dispatched
+platform still fail the run. A second dispatch for the same
 package on the same branch cancels the first.
 
 **Route A, your PR.** The PR's `PR build and test` run (`pr-build-test.yml`)

@@ -59,12 +59,26 @@ function assertStoppedByFullContext(t, stats, output) {
   )
 }
 
+// The SDK recognizes a context overflow only by the addon's guard message
+// (`isAddonContextOverflowError` in the inference package), so the rejection
+// must keep that form for the SDK to raise CONTEXT_OVERFLOW with its sizes.
+const SDK_OVERFLOW_GUARD =
+  /^\[(?:TextLlm|MtmdLlm)\] context overflow at (?:batch )?prefill step[^\r\n]*$/
+
+function assertSdkRecognizesOverflow(t, message) {
+  t.ok(
+    SDK_OVERFLOW_GUARD.test(message.trim()),
+    `the rejection keeps the guard message the SDK recognizes, got: ${message}`
+  )
+}
+
 // First prefill guard: the prompt does not fit on its own, so the message
 // reports prompt tokens alone.
 function assertPromptAloneRejected(t, err) {
   const message = (err && err.message) || String(err)
   t.ok(err, 'a prompt larger than the context window is rejected')
   t.ok(/context overflow/i.test(message), `the rejection says the context is full, got: ${message}`)
+  assertSdkRecognizesOverflow(t, message)
   t.ok(
     /prompt tokens \d+[,\s]+max context tokens \d+/i.test(message),
     `the rejection reports prompt tokens against the window, got: ${message}`
@@ -78,6 +92,7 @@ function assertCachedFollowUpRejected(t, err) {
   const message = (err && err.message) || String(err)
   t.ok(err, 'a follow-up that no longer fits beside the cache is rejected')
   t.ok(/context overflow/i.test(message), `the rejection says the context is full, got: ${message}`)
+  assertSdkRecognizesOverflow(t, message)
   t.ok(
     /cached tokens \d+ plus prompt tokens \d+ exceeds? the max context tokens \d+/i.test(message),
     `the rejection names the cached tokens it counted, got: ${message}`

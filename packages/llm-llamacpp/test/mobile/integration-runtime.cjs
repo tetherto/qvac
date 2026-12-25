@@ -195,4 +195,10 @@ async function runIntegrationModule(relativeModulePath) {
   return { modulePath, summary: null }
 }
 
+// The mobile worklet can return an RPC result before Bare emits beforeExit.
+global.__checkIntegrationResult = function checkIntegrationResult(result) {
+  if (_integrationFatalError) throw _integrationFatalError
+  return result
+}
+
 global.runIntegrationModule = runIntegrationModule
