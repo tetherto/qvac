@@ -121,7 +121,7 @@ class QVACRegistryClient extends ReadyResource {
     this._metadataReady = null
     this._pendingReleases = new Map()
     this._seeds = new Map()
-    this._inboundConnections = new Set()
+    this._inboundConnections = new Map()
     this._activeLookups = new Set()
     this._seedTopics = new Set()
     this._seederConnections = new Map()
@@ -134,6 +134,18 @@ class QVACRegistryClient extends ReadyResource {
       })
     }
     this._maxSeedPeers = maxSeedPeers
+
+    const lookupSeeders = opts.lookupSeeders ?? true
+    if (typeof lookupSeeders !== 'boolean') {
+      throw new QvacErrorRegistryClient({
+        code: ERR_CODES.INVALID_OPTIONS,
+        adds: 'lookupSeeders must be a boolean'
+      })
+    }
+    this._lookupSeedTopics = lookupSeeders
+    this._seedingPaused = false
+    this._seedingSwitch = Promise.resolve()
+    this._seedingSettled = Promise.resolve()
 
     this.storage = this.registryConfig.getRegistryStorage(opts.storage)
     this._tempStorage = this.registryConfig.tempStoragePath || null
@@ -205,7 +217,7 @@ class QVACRegistryClient extends ReadyResource {
   // A seeder that fetches from this client over the same connection dials again.
   _keepSeederConnection(conn, peerInfo) {
     if (!this._isSeeder(peerInfo)) return true
-    if (this._activeLookups.size === 0) {
+    if (!this._needsSeeder(peerInfo)) {
       this._closeSeederConnection(conn, peerInfo)
       return false
     }
@@ -229,28 +241,40 @@ class QVACRegistryClient extends ReadyResource {
     return topics.every((topic) => this._seedTopics.has(b4a.toString(topic, 'hex')))
   }
 
+  // Seeders stay while a download runs. A seeder fetches over the connection
+  // this client dialled too, so a pause keeps only those a running download found.
+  _needsSeeder(peerInfo) {
+    if (!this._activeLookups || this._activeLookups.size === 0) return false
+    return !this._seedingPaused || this._lookupsThatFound(peerInfo).length > 0
+  }
+
   _dropSeederConnectionsIfIdle() {
-    if (this._activeLookups?.size > 0) return
     // Before the connections close: each freed slot would go to a queued seeder.
-    forgetQueuedPeers(this.hyperswarm, (peerInfo) => this._isSeeder(peerInfo))
+    forgetQueuedPeers(
+      this.hyperswarm,
+      (peerInfo) => this._isSeeder(peerInfo) && !this._needsSeeder(peerInfo)
+    )
     if (!this._seederConnections) return
     for (const [conn, peerInfo] of this._seederConnections) {
+      if (this._needsSeeder(peerInfo)) continue
+      this._seederConnections.delete(conn)
       this._closeSeederConnection(conn, peerInfo)
     }
-    this._seederConnections.clear()
   }
 
   // Peers dial in only while a blob is announced; a peer acting on a stale
   // announcement after the last unseed is turned away.
   _acceptInbound(conn, peerInfo) {
-    if (this._seeds.size === 0 || this._inboundConnections.size >= this._maxSeedPeers) {
+    if (!this._isServing() || this._inboundConnections.size >= this._maxSeedPeers) {
       conn.destroy()
       return false
     }
-    this._inboundConnections.add(conn)
+    this._inboundConnections.set(conn, peerInfo)
     // A served peer must not use up a connection the device needs for its own downloads.
     const releaseSlot = reservePeerSlot(this.hyperswarm)
-    conn.once('close', () => {
+    // Ahead of hyperswarm's own close handler, which dials a queued peer into
+    // any free slot: the reserved one must be gone by then.
+    conn.prependOnceListener('close', () => {
       releaseSlot()
       this._inboundConnections.delete(conn)
       this._redialSeeder(peerInfo)
@@ -262,17 +286,25 @@ class QVACRegistryClient extends ReadyResource {
   // in first carries this client's download over that connection, so when it
   // hangs up the lookups that found it run again and dial it back.
   _redialSeeder(peerInfo) {
-    const topics = (peerInfo && peerInfo.topics) || []
-    if (topics.length === 0 || this._activeLookups.size === 0) return
-    const found = new Set(topics.map((topic) => b4a.toString(topic, 'hex')))
-    for (const lookup of this._activeLookups) {
-      if (!lookup.topic || !found.has(b4a.toString(lookup.topic, 'hex'))) continue
+    for (const lookup of this._lookupsThatFound(peerInfo)) {
       // A lookup already running may have passed the peer while it was connected.
       lookup
         .flushed()
         .then(() => lookup.refresh())
         .catch(noop)
     }
+  }
+
+  // The running downloads a peer may be a source of: those whose lookup found it.
+  _lookupsThatFound(peerInfo) {
+    const topics = (peerInfo && peerInfo.topics) || []
+    if (topics.length === 0 || !this._activeLookups || this._activeLookups.size === 0) return []
+    const found = new Set(topics.map((topic) => b4a.toString(topic, 'hex')))
+    const lookups = []
+    for (const lookup of this._activeLookups) {
+      if (lookup.topic && found.has(b4a.toString(lookup.topic, 'hex'))) lookups.push(lookup)
+    }
+    return lookups
   }
 
   async _connectMetadataCore() {
@@ -1311,6 +1343,7 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   _lookupSeeders(core, blobBinding) {
+    if (this._lookupSeedTopics === false) return null
     const topic = this._seedTopic(
       core.discoveryKey,
       blobBinding.blockOffset,
@@ -1458,14 +1491,17 @@ class QVACRegistryClient extends ReadyResource {
 
       // No await between the block check and the registration: a download
       // finishing in between would otherwise clear the blocks just checked.
-      const topic = this._seedTopic(core.discoveryKey, start, end - start)
       seed = {
-        discovery: this.hyperswarm.join(topic, { server: true, client: false }),
+        topic: this._seedTopic(core.discoveryKey, start, end - start),
+        discovery: null,
         core,
         start,
         end,
+        uploadedBytes: 0,
         blobBinding: { ...blobBinding, coreKey: IdEnc.normalize(key) }
       }
+      if (!this._seedingPaused) this._announceSeed(seed)
+      this._countUploads(seed)
       this._seeds.set(id, seed)
       this.logger.info('Seeding blob', {
         discoveryKey: IdEnc.normalize(core.discoveryKey),
@@ -1473,7 +1509,7 @@ class QVACRegistryClient extends ReadyResource {
         end
       })
 
-      await seed.discovery.flushed()
+      if (seed.discovery) await seed.discovery.flushed()
       this._assertOpen()
     } catch (err) {
       // A caller told the seed failed must not be left serving it.
@@ -1481,20 +1517,117 @@ class QVACRegistryClient extends ReadyResource {
         this._seeds.delete(id)
         this._dropInboundIfIdle()
       }
-      if (seed) await seed.discovery.destroy().catch(noop)
+      if (seed) await this._unannounceSeed(seed)
       await core.close().catch(noop)
       throw err
     }
   }
 
+  _announceSeed(seed) {
+    seed.discovery = this.hyperswarm.join(seed.topic, { server: true, client: false })
+  }
+
+  async _unannounceSeed(seed) {
+    const discovery = seed.discovery
+    seed.discovery = null
+    if (discovery) await discovery.destroy().catch(noop)
+  }
+
+  // Hypercore reports every block sent on each session of the core; a core
+  // holds many blobs, so only the blocks of this seed's range are its uploads.
+  _countUploads(seed) {
+    seed.core.on('upload', (index, byteLength) => {
+      if (index < seed.start || index >= seed.end) return
+      seed.uploadedBytes += byteLength
+      // A listener that throws would otherwise throw inside hypercore's replication.
+      try {
+        this.emit('upload', {
+          blobBinding: { ...seed.blobBinding },
+          bytes: byteLength,
+          uploadedBytes: seed.uploadedBytes
+        })
+      } catch (err) {
+        this.logger.warn('An upload listener threw', { error: err?.message })
+      }
+    })
+  }
+
+  _isServing() {
+    return !this._seedingPaused && !!this._seeds && this._seeds.size > 0
+  }
+
+  /**
+   * Stops announcing and serving every seeded blob. The blobs stay seeded, so
+   * their blocks are kept and `resumeSeeding` needs no download.
+   */
+  async pauseSeeding() {
+    await this._switchSeeding(true)
+  }
+
+  /** Announces and serves the seeded blobs again after `pauseSeeding`. */
+  async resumeSeeding() {
+    await this._switchSeeding(false)
+  }
+
+  get seedingPaused() {
+    return this._seedingPaused
+  }
+
+  // Switches apply in call order, so the later call wins. Only the switch is
+  // queued, not its DHT work: a pause must not wait for a resume still announcing.
+  _switchSeeding(paused) {
+    const applied = this._seedingSwitch.then(() => this._applySeedingSwitch(paused))
+    this._seedingSwitch = applied.catch(noop)
+    return applied.then((switched) => switched.settled)
+  }
+
+  // Resolves once the switch is in effect; `settled` follows its announcements.
+  async _applySeedingSwitch(paused) {
+    await this.ready()
+    this._assertOpen()
+    // A repeated call waits for the announcements of the one that switched.
+    if (this._seedingPaused === paused) return { settled: this._seedingSettled }
+    this._seedingPaused = paused
+    const seeds = [...this._seeds.values()]
+
+    let settled
+    if (paused) {
+      this.logger.info('Paused seeding', { blobs: seeds.length })
+      this._dropInboundIfIdle()
+      this._dropSeederConnectionsIfIdle()
+      settled = Promise.all(seeds.map((seed) => this._unannounceSeed(seed))).then(noop)
+    } else {
+      this.logger.info('Resumed seeding', { blobs: seeds.length })
+      for (const seed of seeds) {
+        if (!seed.discovery) this._announceSeed(seed)
+      }
+      settled = this._seedsAnnounced(seeds)
+    }
+    // Each caller gets the failure from its own promise.
+    settled.catch(noop)
+    this._seedingSettled = settled
+    return { settled }
+  }
+
+  async _seedsAnnounced(seeds) {
+    await Promise.all(seeds.map((seed) => (seed.discovery ? seed.discovery.flushed() : null)))
+    this._assertOpen()
+  }
+
   // A connected peer could keep fetching from a store that announces nothing.
   // Hyperswarm keeps one connection per peer, so a peer that dialled in may be
   // the source of a running download: the drop waits for downloads to release.
+  // A pause has to stop uploads at once, so it keeps only the peers that a
+  // running download found as seeders.
   _dropInboundIfIdle() {
-    if (!this._seeds || this._seeds.size > 0) return
-    if (this._activeLookups && this._activeLookups.size > 0) return
-    for (const conn of this._inboundConnections) conn.destroy()
-    this._inboundConnections.clear()
+    if (this._isServing() || !this._inboundConnections) return
+    const downloading = !!this._activeLookups && this._activeLookups.size > 0
+    for (const [conn, peerInfo] of this._inboundConnections) {
+      if (downloading && !this._seedingPaused) continue
+      if (downloading && this._lookupsThatFound(peerInfo).length > 0) continue
+      this._inboundConnections.delete(conn)
+      conn.destroy()
+    }
   }
 
   /**
@@ -1521,7 +1654,7 @@ class QVACRegistryClient extends ReadyResource {
         end
       })
       this._dropInboundIfIdle()
-      await seed.discovery.destroy().catch(noop)
+      await this._unannounceSeed(seed)
       await seed.core.close().catch(noop)
     }
 
@@ -1546,10 +1679,12 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
-  /** The bindings of the blobs this client currently announces and serves. */
+  /** The bindings of the seeded blobs, paused or not, with the bytes each has sent. */
   getSeededBlobs() {
     const seeded = []
-    for (const seed of this._seeds.values()) seeded.push({ ...seed.blobBinding })
+    for (const seed of this._seeds.values()) {
+      seeded.push({ ...seed.blobBinding, uploadedBytes: seed.uploadedBytes })
+    }
     return seeded
   }
 
@@ -1649,6 +1784,8 @@ class QVACRegistryClient extends ReadyResource {
     if (storage.error) throw storage.error
 
     const { cachedBlocks, totalBlocks } = await this._checkBlobProgress(core, blobBinding)
+    // The range fetches during the scan above, before anything waits on a full disk.
+    if (storage.error && !(signal && signal.aborted)) throw storage.error
     const totalBytes = blobBinding.byteLength || 0
     const timeoutMs = readTimeout(options)
     let downloadedBytes = Math.floor((cachedBlocks * totalBytes) / totalBlocks)
@@ -1673,14 +1810,12 @@ class QVACRegistryClient extends ReadyResource {
           clearTimeout(timer)
           timer = setTimeout(stalled, timeoutMs)
           downloadedBytes += bytes
-          if (options.onProgress) {
-            options.onProgress({
-              downloaded: totalBytes ? Math.min(downloadedBytes, totalBytes) : downloadedBytes,
-              total: totalBytes,
-              cachedBlocks,
-              totalBlocks
-            })
-          }
+          this._reportProgress(options, {
+            downloaded: totalBytes ? Math.min(downloadedBytes, totalBytes) : downloadedBytes,
+            total: totalBytes,
+            cachedBlocks,
+            totalBlocks
+          })
         }
         core.on('download', onBlock)
 
@@ -1710,6 +1845,17 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
+  // A callback that throws inside hypercore's 'download' event cuts the block's
+  // handling short and stalls the download, so no progress report may throw.
+  _reportProgress(options, progress) {
+    if (!options.onProgress) return
+    try {
+      options.onProgress(progress)
+    } catch (err) {
+      this.logger.warn('onProgress threw', { error: err?.message })
+    }
+  }
+
   async _streamBlobToFile(blobs, core, blobPointer, filePath, options, storage) {
     const { cachedBlocks, totalBlocks, totalBytes } = await this._checkBlobProgress(
       core,
@@ -1726,8 +1872,8 @@ class QVACRegistryClient extends ReadyResource {
     const bytesPerBlock = totalBlocks > 0 ? totalBytes / totalBlocks : 0
     let downloadedBytes = Math.floor(cachedBlocks * bytesPerBlock)
 
-    if (options.onProgress && downloadedBytes > 0) {
-      options.onProgress({
+    if (downloadedBytes > 0) {
+      this._reportProgress(options, {
         downloaded: downloadedBytes,
         total: totalBytes,
         cachedBlocks,
@@ -1741,15 +1887,12 @@ class QVACRegistryClient extends ReadyResource {
         index < blobPointer.blockOffset + blobPointer.blockLength
       ) {
         downloadedBytes += bytes
-        const capped = Math.min(downloadedBytes, totalBytes)
-        if (options.onProgress) {
-          options.onProgress({
-            downloaded: capped,
-            total: totalBytes,
-            cachedBlocks,
-            totalBlocks
-          })
-        }
+        this._reportProgress(options, {
+          downloaded: Math.min(downloadedBytes, totalBytes),
+          total: totalBytes,
+          cachedBlocks,
+          totalBlocks
+        })
       }
     }
 

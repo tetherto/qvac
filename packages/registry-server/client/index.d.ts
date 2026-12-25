@@ -127,6 +127,21 @@ export interface QVACUnseedOptions {
   clearBlocks?: boolean
 }
 
+export type QVACSeededBlob = QVACBlobRange &
+  Partial<QVACBlobBinding> & {
+    coreKey: string
+    /** Bytes of the blob sent to peers since `seedBlob`. */
+    uploadedBytes: number
+  }
+
+export interface QVACSeedUpload {
+  blobBinding: QVACBlobRange & Partial<QVACBlobBinding> & { coreKey: string }
+  /** Bytes of the block just sent. */
+  bytes: number
+  /** Bytes of the blob sent to peers since `seedBlob`. */
+  uploadedBytes: number
+}
+
 export interface QVACBlobDownloadResult {
   artifact: QVACDownloadedArtifact & { totalSize: number }
 }
@@ -138,6 +153,8 @@ export interface QVACRegistryClientOptions {
   corestoreOpts?: { wait?: boolean }
   /** Most peers served at once while seeding. Defaults to 32. */
   maxSeedPeers?: number
+  /** Whether downloads also dial devices that seed the blob (default `true`). */
+  lookupSeeders?: boolean
   swarm?: QVACRegistrySwarmOptions
 }
 
@@ -215,7 +232,15 @@ export class QVACRegistryClient extends ReadyResource {
   /** Stops announcing and serving a blob, then clears its blocks unless `clearBlocks` is `false`. */
   unseedBlob(blobBinding: QVACBlobRange, opts?: QVACUnseedOptions): Promise<void>
   /** The bindings passed to `seedBlob` that are still seeded, with `coreKey` as a z-base-32 string. */
-  getSeededBlobs(): Array<QVACBlobRange & Partial<QVACBlobBinding> & { coreKey: string }>
+  getSeededBlobs(): QVACSeededBlob[]
+  /** Stops announcing and serving every seeded blob; they stay seeded and keep their blocks. */
+  pauseSeeding(): Promise<void>
+  /** Announces and serves the seeded blobs again. */
+  resumeSeeding(): Promise<void>
+  readonly seedingPaused: boolean
+  /** Emitted for every block of a seeded blob sent to a peer. */
+  on(event: 'upload', listener: (upload: QVACSeedUpload) => void): this
+  on(event: string | symbol, listener: (...args: any[]) => void): this
   /** Fetches a blob's blocks into the corestore and keeps them, without writing a file. */
   downloadBlobBlocks(
     blobBinding: QVACBlobRange & { byteLength?: number },

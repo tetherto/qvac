@@ -152,7 +152,9 @@ By default the client only downloads: it joins the swarm as a client and drops a
 
 - `seedBlob(blobBinding)`: Announces the blob as a server and serves its blocks to peers that ask. Every block must already be in the corestore, otherwise it rejects with `BLOB_BLOCKS_MISSING`. Calling it again for a seeded blob does nothing; `seedBlob` and `unseedBlob` reject a `blockLength` other than the seeded one with `INVALID_BLOB_BINDING`, and `seedBlob` rejects a range that overlaps another seeded blob the same way. Resolves once the announcement has been attempted; an offline device stays registered and announces when the network returns.
 - `unseedBlob(blobBinding, { clearBlocks = true })`: Stops announcing and serving the blob, then deletes its blocks unless `clearBlocks` is `false`. Other seeded blobs, including ones on the same core, keep being served. A no-op for a blob that is not seeded, apart from the clear.
-- `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string.
+- `getSeededBlobs()`: Returns the bindings currently seeded, with `coreKey` as a z-base-32 string and `uploadedBytes`, the bytes of the blob sent to peers since `seedBlob`.
+- `pauseSeeding()` / `resumeSeeding()`: Stop and restart announcing and serving every seeded blob. A paused blob stays seeded, so its blocks are kept and resuming downloads nothing. A pause disconnects the peers that dialled in and the seeders this device dialled, except one that a download still running on this device found as a seeder, which stays until that download finishes. Peers found on the blob core's own topic stay connected and can still fetch stored blocks. `seedingPaused` tells which state the client is in; a blob seeded while paused is announced on resume.
+- `client.on('upload', ({ blobBinding, bytes, uploadedBytes }) => {})`: Emitted for every block of a seeded blob sent to a peer.
 - `downloadBlobBlocks(blobBinding, options)`: Fetches a blob's blocks into the corestore and keeps them, without writing a file. Use it to seed a blob whose file was downloaded earlier without `keepBlocks`. Takes `timeout` (longest wait for the next block, default: 30000), `maxRetries`, `onProgress`, `signal` and `clearBlocksOnCancel`, as `downloadBlob` does. A full disk rejects with `STORAGE_FULL`.
 
 ```javascript
@@ -171,13 +173,16 @@ Things to know:
 
 - The client keeps no seed list. After a restart, open the same `storage` and call `seedBlob` again for each blob; nothing is downloaded again. With the default temporary storage the kept blocks are removed on `close()`.
 - A seeded blob is announced on a topic of its own, derived from the blob core and the blob's block range, never on the core's topic. Downloads look up both, so a blob stays downloadable from seeders while the registry's peers are unreachable. Clients older than this feature do not look up that topic and only download from the registry's peers.
+- A seeder that was offline while the registry added to the blob core serves the blob only to devices that know the core no further than it does. A device that already holds the newer core gets `REQUEST_TIMEOUT` from it, until the seeder has reached a registry peer or a device with the newer blocks.
+- A download dials the devices that seed the blob, and they see the downloader's IP address and which blob it asks for. The constructor option `lookupSeeders: false` turns this off; downloads then dial the registry's peers only. On a device that seeds, a peer that dialled in can still serve a download and see which blob it asks for.
 - A device holds a read-only replica: peers verify every block against the registry's signature, and nothing a peer sends can change the core.
 - Seeding publishes the device's IP address and the fact that it holds the blob to anyone who looks up its topic.
 - While a blob is seeded its blocks are never dropped by a download of the same blob, a cancel or `clearBlob`; only `unseedBlob` clears them.
 - `keepBlocks` and `downloadBlobBlocks` only stop their own call from dropping the blocks. Until the blob is seeded, another download of it without `keepBlocks`, running at the same time or later, still drops them when it finishes, and `seedBlob` then rejects with `BLOB_BLOCKS_MISSING`.
-- Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished. The device keeps listening for connections until `close()`, so a peer that still knows its address can reach it and is then refused.
+- Replication runs both ways on every connection. A peer that dialled in while a blob is seeded, or a seeder this device dialled for a download, can fetch any block the device's corestore holds for a core it knows the key of, such as a blob kept with `keepBlocks` but not seeded; `uploadedBytes` counts only the blocks of seeded blobs. Once nothing is seeded, new peers are refused and the peers that dialled in are disconnected, after any download this device is still running has finished. The device keeps listening for connections until `close()`, so a peer that still knows its address can reach it and is then refused.
 - At most `maxSeedPeers` peers (constructor option, default 32) are served at once; further peers are refused until one disconnects. A downloader closes its connections to seeders once its downloads have finished. Served peers do not count against `swarm.maxPeers`, which stays the limit on the peers this device dials.
 - `unseedBlob` deletes the blocks, but the disk space only returns when the storage engine compacts.
+- The pause is not stored, and `uploadedBytes` starts from zero at each `seedBlob`: a client opened again seeds and counts from scratch.
 
 ## CLI
 
@@ -353,6 +358,7 @@ node examples/profile-download.js "model/path"
 - `storage`: Path for local storage (defaults to temporary directory in `os.tmpdir()`, removed on `close()`, or `REGISTRY_STORAGE` env var if set). Seeding needs a path of your own, so kept blocks outlive the process.
 - `registryCoreKey`: z-base-32 or hex string of the hypercore key (defaults to `QVAC_REGISTRY_CORE_KEY` env var).
 - `maxSeedPeers`: Most peers served at once while seeding (default: 32). See [Seeding](#seeding).
+- `lookupSeeders`: Whether downloads also dial devices that seed the blob (default: `true`). See [Seeding](#seeding).
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
   - `name`: Logger name for identification
@@ -393,7 +399,7 @@ The client uses custom error codes in the range 19001-20000. Registry errors, in
 | 19006 | INVALID_BLOB_BINDING  | Blob binding is malformed        | `seedBlob`, `unseedBlob` or `downloadBlobBlocks` got a binding without a valid `coreKey`, `blockOffset` or `blockLength`, or one whose range does not match the seeded blob |
 | 19007 | BLOB_BLOCKS_MISSING   | Blob is not fully stored         | `seedBlob` called for a blob whose blocks are not all in the corestore, or `downloadBlobBlocks` ended without them                                                          |
 | 19008 | BLOB_SEEDED           | Blob is being seeded             | `clearBlob` called for a seeded blob                                                                                                                                        |
-| 19009 | INVALID_OPTIONS       | Invalid option                   | `maxSeedPeers` is not a positive integer, or `downloadBlobBlocks` got options that are not an object                                                                        |
+| 19009 | INVALID_OPTIONS       | Invalid option                   | `maxSeedPeers` is not a positive integer, `lookupSeeders` is not a boolean, or `downloadBlobBlocks` got options that are not an object                                      |
 
 ### Error Handling Example
 

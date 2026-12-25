@@ -122,6 +122,10 @@ async function storedBlocks(client, binding) {
   return blocks
 }
 
+function seededBindings(client) {
+  return client.getSeededBlobs().map(({ uploadedBytes, ...binding }) => binding)
+}
+
 function announcesAsServer(client) {
   const swarm = client.hyperswarm
   return swarm.listening !== null || [...swarm._discovery.values()].some((d) => d.isServer)
@@ -187,7 +191,7 @@ test('a seeded blob downloads on a second client with the writer offline', async
   await downloadAndHash(t, seeder, binding, { keepBlocks: true })
   await seeder.seedBlob(binding)
   await seeder.seedBlob(binding)
-  t.alike(seeder.getSeededBlobs(), [binding], 'the blob is listed once')
+  t.alike(seeder.getSeededBlobs(), [{ ...binding, uploadedBytes: 0 }], 'the blob is listed once')
 
   const replica = seeder.corestore.get({ key: IdEnc.decode(binding.coreKey) })
   await replica.ready()
@@ -253,6 +257,259 @@ test('unseedBlob with clearBlocks false keeps the blocks and drops connected pee
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'seeding again serves them')
 })
 
+test('pauseSeeding stops serving and keeps the blobs seeded', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'served while seeded')
+
+  await seeder.pauseSeeding()
+  await seeder.pauseSeeding()
+  t.ok(seeder.seedingPaused, 'the client reports the pause')
+  t.is(seeder.getSeededBlobs().length, 1, 'the blob stays seeded')
+  t.is(seeder._inboundConnections.size, 0, 'peers that dialled in are disconnected')
+  t.absent(
+    [...seeder.hyperswarm._discovery.values()].some((d) => d.isServer),
+    'no topic is announced'
+  )
+
+  const err = await rejection(downloadAndHash(t, receiver, binding, UNREACHABLE))
+  t.ok(err, 'a paused blob is not served')
+
+  await downloadAndHash(t, seeder, binding)
+  t.is(
+    await storedBlocks(seeder, binding),
+    binding.blockLength,
+    'a plain download keeps its blocks'
+  )
+
+  await seeder.resumeSeeding()
+  t.absent(seeder.seedingPaused, 'the client reports the resume')
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'served again after resume')
+})
+
+test('a blob seeded while paused is announced on resume', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.pauseSeeding()
+  await seeder.seedBlob(binding)
+  await writer.close()
+  t.absent(
+    [...seeder.hyperswarm._discovery.values()].some((d) => d.isServer),
+    'nothing is announced while paused'
+  )
+
+  const receiver = await createClient(t, bootstrap)
+  const err = await rejection(downloadAndHash(t, receiver, binding, UNREACHABLE))
+  t.ok(err, 'not served while paused')
+
+  await seeder.resumeSeeding()
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'served after resume')
+
+  await seeder.pauseSeeding()
+  await seeder.unseedBlob(binding)
+  await seeder.resumeSeeding()
+  t.alike(seeder.getSeededBlobs(), [], 'a blob unseeded while paused stays unseeded')
+  t.is(await storedBlocks(seeder, binding), 0, 'and its blocks are cleared')
+})
+
+test('a pause and a resume called together leave the blob served', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  await Promise.all([seeder.pauseSeeding(), seeder.resumeSeeding()])
+  t.absent(seeder.seedingPaused, 'the later call wins')
+
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'the blob is served')
+})
+
+test('a pause does not wait for a resume that is still announcing', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await seeder.pauseSeeding()
+
+  // An announcement the DHT has not answered yet.
+  let answer = null
+  const announceSeed = seeder._announceSeed
+  seeder._announceSeed = (seed) => {
+    announceSeed.call(seeder, seed)
+    seed.discovery.flushed = () => new Promise((resolve) => (answer = resolve))
+  }
+
+  const resumed = seeder.resumeSeeding()
+  const paused = seeder.pauseSeeding()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  t.ok(seeder.seedingPaused, 'the pause is in effect')
+  t.absent(
+    [...seeder.hyperswarm._discovery.values()].some((d) => d.isServer),
+    'no topic is announced'
+  )
+
+  answer()
+  await Promise.all([resumed, paused])
+  t.ok(seeder.seedingPaused, 'and holds once the resume has settled')
+
+  seeder._announceSeed = announceSeed
+  await seeder.resumeSeeding()
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'a later resume serves it')
+})
+
+test('a pause with a download running keeps only the peers that download found', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [wanted, own] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, wanted, { keepBlocks: true })
+  await seeder.seedBlob(wanted)
+
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, own, { keepBlocks: true })
+  await client.seedBlob(own)
+  await writer.close()
+
+  // Both dial the client for its blob and stay connected; only the seeder holds the blob it wants.
+  const receiver = await createClient(t, bootstrap)
+  for (const peer of [seeder, receiver]) {
+    peer._activeLookups.add({})
+    t.is(await downloadAndHash(t, peer, own), own.sha256)
+  }
+  t.is(client._inboundConnections.size, 2, 'both dialled in')
+
+  const core = client.corestore.get({ key: IdEnc.decode(wanted.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, wanted)
+  await client.hyperswarm.flush()
+
+  await client.pauseSeeding()
+  const kept = [...client._inboundConnections.values()].map((peerInfo) => peerInfo.publicKey)
+  t.alike(kept, [seeder.hyperswarm.keyPair.publicKey], 'only the seeder of the wanted blob stays')
+
+  const err = await rejection(downloadAndHash(t, receiver, own, UNREACHABLE))
+  t.ok(err, 'the other peer is no longer served')
+
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+  t.is(client._inboundConnections.size, 0, 'and the seeder goes once the download released')
+})
+
+test('a pause closes a seeder this client dialled that no running download found', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 3)
+  const [own, earlier, running] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, own, { keepBlocks: true })
+  await client.seedBlob(own)
+
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, earlier, { keepBlocks: true })
+  await seeder.seedBlob(earlier)
+
+  // A download of another blob is still running when the one that dialled the seeder ends.
+  const core = client.corestore.get({ key: IdEnc.decode(running.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, running)
+  t.is(await downloadAndHash(t, client, earlier), earlier.sha256)
+  await client.hyperswarm.flush()
+  t.is(client._seederConnections.size, 1, 'the seeder stays connected for the running download')
+  await writer.close()
+
+  await client.pauseSeeding()
+  t.is(client._seederConnections.size, 0, 'the pause closes it')
+
+  const err = await rejection(downloadAndHash(t, seeder, own, UNREACHABLE))
+  t.ok(err, 'the seeder cannot fetch the paused blob over that connection')
+  t.is(client.getSeededBlobs()[0].uploadedBytes, 0, 'and nothing was sent')
+
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+})
+
+test('a seeded blob counts the bytes it sends to peers', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [binding, other] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await downloadAndHash(t, seeder, other, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await seeder.seedBlob(other)
+  await writer.close()
+
+  const uploads = []
+  seeder.on('upload', (upload) => {
+    uploads.push(upload)
+    throw new Error('a listener that throws')
+  })
+
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'sha256 matches')
+
+  const [seeded, untouched] = seeder.getSeededBlobs()
+  t.ok(seeded.uploadedBytes >= binding.byteLength, 'the served blob counts its bytes')
+  t.is(untouched.uploadedBytes, 0, 'another blob on the same core counts none')
+  t.ok(uploads.length > 0, 'uploads are reported as they happen')
+  t.ok(
+    uploads.every((upload) => upload.blobBinding.blockOffset === binding.blockOffset),
+    'each upload names its blob'
+  )
+  t.is(
+    uploads.reduce((sum, upload) => sum + upload.bytes, 0),
+    seeded.uploadedBytes,
+    'the reported bytes add up to the total'
+  )
+  t.is(uploads[uploads.length - 1].uploadedBytes, seeded.uploadedBytes, 'with a running total')
+
+  await seeder.pauseSeeding()
+  await seeder.resumeSeeding()
+  t.is(seeder.getSeededBlobs()[0].uploadedBytes, seeded.uploadedBytes, 'a pause keeps the count')
+})
+
+test('lookupSeeders false downloads from the registry peers only', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+
+  const receiver = await createClient(t, bootstrap, null, { lookupSeeders: false })
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'downloads from the writer')
+  t.is(seeder.getSeededBlobs()[0].uploadedBytes, 0, 'the seeder sent nothing')
+  t.is(receiver._seedTopics.size, 0, 'no seed topic was looked up')
+
+  await writer.close()
+  const err = await rejection(downloadAndHash(t, receiver, binding, UNREACHABLE))
+  t.ok(err, 'the seeder is not used with the writer offline')
+})
+
+test('lookupSeeders must be a boolean', async (t) => {
+  for (const lookupSeeders of [0, 1, 'false']) {
+    let err = null
+    try {
+      new QVACRegistryClient({ storage: await tmp(t), logger: { enabled: false }, lookupSeeders })
+    } catch (e) {
+      err = e
+    }
+    t.is(err && err.code, ERR_CODES.INVALID_OPTIONS, `rejects ${JSON.stringify(lookupSeeders)}`)
+  }
+})
+
 test('seedBlob fails when the blocks are not all stored', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -304,7 +561,7 @@ test('a seeded blob rejects a binding with another blockLength', async (t) => {
   const unseedError = await rejection(client.unseedBlob(shorter))
   t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
 
-  t.alike(client.getSeededBlobs(), [binding], 'the blob stays seeded')
+  t.alike(seededBindings(client), [binding], 'the blob stays seeded')
   t.is(await storedBlocks(client, binding), binding.blockLength, 'and keeps its blocks')
 })
 
@@ -425,6 +682,49 @@ test('downloadBlobBlocks reports a full disk instead of retrying a timeout', asy
   t.is(err && err.code, ERR_CODES.STORAGE_FULL)
   t.is(attempts, 1, 'not retried')
   t.is(watched.listenerCount('verification-error'), 0, 'the storage watch is removed')
+})
+
+test('downloadBlobBlocks reports a disk that fills while it counts the stored blocks', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  await writer.close()
+  const client = await createClient(t, bootstrap)
+
+  let watched = null
+  const watchStorageFull = client._watchStorageFull
+  client._watchStorageFull = (core) => {
+    watched = core
+    return watchStorageFull.call(client, core)
+  }
+  const checkBlobProgress = client._checkBlobProgress
+  client._checkBlobProgress = (...args) => {
+    const cause = Object.assign(new Error('write failed'), { code: 'ENOSPC' })
+    watched.emit('verification-error', new Error('could not store block', { cause }))
+    return checkBlobProgress.apply(client, args)
+  }
+
+  const err = await rejection(client.downloadBlobBlocks(binding, { timeout: 500, maxRetries: 1 }))
+  t.is(err && err.code, ERR_CODES.STORAGE_FULL, 'not a timeout')
+})
+
+test('a progress callback that throws does not stall the download', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  const options = {
+    timeout: 2000,
+    maxRetries: 1,
+    onProgress() {
+      throw new Error('a callback that throws')
+    }
+  }
+
+  t.is(await downloadAndHash(t, client, binding, options), binding.sha256, 'the file is written')
+  await client.downloadBlobBlocks(binding, options)
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'every block is stored')
+
+  // Blocks already stored are reported before the first one arrives.
+  t.is(await downloadAndHash(t, client, binding, options), binding.sha256, 'nor a resumed one')
 })
 
 test('close during downloadBlobBlocks rejects instead of reporting the blocks stored', async (t) => {
@@ -593,7 +893,7 @@ test('a range that overlaps a seeded blob from another offset does not clear it'
   const unseedError = await rejection(client.unseedBlob(inside))
   t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
 
-  t.alike(client.getSeededBlobs(), [binding], 'the blob stays seeded')
+  t.alike(seededBindings(client), [binding], 'the blob stays seeded')
   t.is(await storedBlocks(client, binding), binding.blockLength, 'and keeps its blocks')
 })
 
@@ -763,7 +1063,7 @@ test('a download release that starts during seedBlob waits for its outcome', asy
   const releasing = client._releaseDownload(core, null, null, binding.blockOffset, end)
   await Promise.all([seeding, releasing])
 
-  t.alike(client.getSeededBlobs(), [binding], 'the blob is seeded')
+  t.alike(seededBindings(client), [binding], 'the blob is seeded')
   t.is(await storedBlocks(client, binding), binding.blockLength, 'and its blocks were not cleared')
 })
 
@@ -781,7 +1081,7 @@ test('unseeding one blob leaves another on the same core served', async (t) => {
   await writer.close()
 
   await seeder.unseedBlob(first)
-  t.alike(seeder.getSeededBlobs(), [second], 'only the other blob is listed')
+  t.alike(seededBindings(seeder), [second], 'only the other blob is listed')
   t.is(await storedBlocks(seeder, second), second.blockLength, 'its blocks are untouched')
 
   const receiver = await createClient(t, bootstrap)
@@ -859,7 +1159,7 @@ test('a download release that runs during close keeps the blocks of a seeded blo
   const reopened = await createClient(t, bootstrap, storage)
   t.is(await storedBlocks(reopened, binding), binding.blockLength, 'the blocks are still stored')
   await reopened.seedBlob(binding)
-  t.alike(reopened.getSeededBlobs(), [binding], 'and the blob seeds again')
+  t.alike(seededBindings(reopened), [binding], 'and the blob seeds again')
 })
 
 test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
@@ -1107,6 +1407,39 @@ test('a served peer does not use up a connection the client dials with', async (
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
   t.is(seeder.hyperswarm.maxPeers, dialled, 'and shrinks back when it leaves')
+})
+
+test('a served peer gives its slot back before the swarm fills the free one', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  const dialled = seeder.hyperswarm.maxPeers
+
+  const listeners = []
+  const conn = {
+    destroy() {},
+    on(event, listener) {
+      if (event === 'close') listeners.push(listener)
+    },
+    once(event, listener) {
+      this.on(event, listener)
+    },
+    prependOnceListener(event, listener) {
+      if (event === 'close') listeners.unshift(listener)
+    }
+  }
+
+  // Hyperswarm adds its close handler before it hands the connection over,
+  // and that handler dials a queued peer when the cap leaves room.
+  let capAtClose = null
+  conn.on('close', () => (capAtClose = seeder.hyperswarm.maxPeers))
+  t.ok(seeder._acceptInbound(conn, { topics: [] }), 'the peer is served')
+  t.is(seeder.hyperswarm.maxPeers, dialled + 1)
+
+  for (const listener of listeners.splice(0)) listener()
+  t.is(capAtClose, dialled, 'the cap is back before the swarm looks at it')
 })
 
 test('a peer cap lifted while a peer is served is restored with that peer counted', (t) => {

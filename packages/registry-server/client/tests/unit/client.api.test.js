@@ -23,6 +23,8 @@ test('client api surface', async (t) => {
   t.ok(QVACRegistryClient.prototype.seedBlob, 'has seedBlob method')
   t.ok(QVACRegistryClient.prototype.unseedBlob, 'has unseedBlob method')
   t.ok(QVACRegistryClient.prototype.getSeededBlobs, 'has getSeededBlobs method')
+  t.ok(QVACRegistryClient.prototype.pauseSeeding, 'has pauseSeeding method')
+  t.ok(QVACRegistryClient.prototype.resumeSeeding, 'has resumeSeeding method')
   t.ok(QVACRegistryClient.prototype.downloadBlobBlocks, 'has downloadBlobBlocks method')
 })
 
