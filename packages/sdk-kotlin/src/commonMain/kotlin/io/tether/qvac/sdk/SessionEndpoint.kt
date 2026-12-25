@@ -74,6 +74,7 @@ suspend fun connectSession(
         sessionId = admitted.sessionId,
         name = null,
         grant = admitted.grant,
+        runtimeId = connection.runtimeId,
         transport = transport,
         json = defaultClientJson,
         untrack = {},
@@ -128,6 +129,11 @@ internal class EndpointConnection private constructor(
     // Set by the handshake; it names the session in the connection-lost error.
     @Volatile
     private var sessionId = ""
+
+    /** The runtime that proved it holds the token. */
+    @Volatile
+    var runtimeId = ""
+        private set
 
     private val rpc = WorkerRpc(
         // The runtime never ends only its sending side, so the end of its data
@@ -193,6 +199,7 @@ internal class EndpointConnection private constructor(
         if (!equalText(answer.proof, runtimeProof)) {
             throw connectFailed("wrong-runtime", "the process at the address did not prove that it holds the token")
         }
+        runtimeId = answer.runtimeId
         val proof = computeProof(keys.key, PROOF_ROLE_CALLER, descriptor.address, callerNonce, answer.nonce)
         val admitted = handshakeCall(
             endpointJson.encodeToJsonElement(EndpointProveRequest.serializer(), EndpointProveRequest(proof = proof)).jsonObject,

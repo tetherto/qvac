@@ -21,9 +21,26 @@ public final class Worker: @unchecked Sendable {
     /// Stops the worker with the models it holds and starts a new one.
     public func restart() async throws {
         await client.close()
+        try await replace()
+    }
+
+    /// Starts a new worker after the current one was terminated. A worklet terminated while it
+    /// held a model never reports its exit, and a close waits for that report, so the close of
+    /// the ended worker gets a deadline.
+    public func replaceEnded() async throws {
+        _ = try? await withTimeout(Self.endedCloseTimeoutSeconds) { [client] in
+            await client.close()
+            return true
+        }
+        try await replace()
+    }
+
+    private func replace() async throws {
         let next = try await start()
         current.withLock { $0 = next }
     }
+
+    private static let endedCloseTimeoutSeconds = 10.0
 
     public func close() async {
         await client.close()

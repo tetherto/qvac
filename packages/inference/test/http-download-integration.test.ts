@@ -10,7 +10,8 @@ import {
   downloadModelFromHttp,
   transferEndedEarly,
   parseContentRange,
-  isResumableTransferError
+  isResumableTransferError,
+  isStorageFullError
 } from '@/handlers/load-model/http'
 import { partialDownloadPath } from '@/handlers/load-model/download-lock'
 import {
@@ -683,6 +684,16 @@ test('isResumableTransferError: integrity and insecure failures are terminal, tr
   const quota = new Error('storage')
   quota.name = 'QuotaExceededError'
   t.absent(isResumableTransferError(quota), 'a full quota')
+  const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+    code: 'ENOSPC'
+  })
+  t.absent(isResumableTransferError(diskFull), 'a full disk')
+  const rocksdbFull = new Error('Batch was not applied', {
+    cause: new Error('IO error: No space left on device')
+  })
+  t.ok(isStorageFullError(rocksdbFull), 'a full disk in an error cause')
+  t.ok(isStorageFullError(new Error('There is not enough space on the disk.')), 'Windows wording')
+  t.ok(isStorageFullError(new Error('Disc quota exceeded')), 'BSD quota wording')
   // OPFS reports a file another writer holds this way; that holder lets go.
   const locked = new Error('locked')
   locked.name = 'NoModificationAllowedError'

@@ -108,11 +108,34 @@ TEST(DecisionEngineConfigTest, MapsLoadOptionsToUpstreamParams) {
   EXPECT_EQ(p.sleep_idle_seconds, -1) << "idle sleep stays off";
 }
 
-TEST(DecisionEngineConfigTest, CpuKeepsEveryLayerAndTheProjectorOnTheCpu) {
-  const common_params p =
+TEST(DecisionEngineConfigTest, CpuGivesLlamaNoGpuDevice) {
+  // Layers on the CPU are not enough: with no device list llama.cpp takes
+  // every registered GPU, and the scheduler offloads large batches to them.
+  // `cpu` must be llm-llamacpp's and embed-llamacpp's `--device none`, for the
+  // projector too.
+  common_params p =
       params({{"device", "cpu"}, {"gpu_layers", "99"}, {"mmproj", "/p.gguf"}});
   EXPECT_EQ(p.n_gpu_layers, 0);
   EXPECT_FALSE(p.mmproj_use_gpu);
+  EXPECT_EQ(p.mmproj_device, nullptr);
+  ASSERT_EQ(p.devices.size(), 1U);
+  EXPECT_EQ(p.devices[0], nullptr);
+  EXPECT_EQ(p.split_mode, LLAMA_SPLIT_MODE_NONE);
+  EXPECT_EQ(p.main_gpu, -1);
+
+  const llama_model_params model = common_model_params_to_llama(p);
+  ASSERT_NE(model.devices, nullptr) << "an unset list means every GPU";
+  EXPECT_EQ(model.devices[0], nullptr) << "the list llama.cpp reads is empty";
+}
+
+TEST(DecisionEngineConfigTest, GpuLeavesTheDeviceToTheLoad) {
+  // The GPU device is chosen when the model loads, once the backends are
+  // registered (DecisionEngineModel::useBackend, test_backend_selection.cpp).
+  const common_params defaults{};
+  const common_params p = params({{"device", "gpu"}});
+  EXPECT_TRUE(p.devices.empty());
+  EXPECT_EQ(p.split_mode, defaults.split_mode);
+  EXPECT_EQ(p.main_gpu, defaults.main_gpu);
 }
 
 TEST(DecisionEngineConfigTest, UnsetOptionsAreLeftToUpstream) {
@@ -963,6 +986,25 @@ protected:
 
   std::unique_ptr<DecisionEngineModel> model_;
 };
+
+TEST(DecisionEngineLoadTest, AGpuLoadRunsOnTheDeviceSelectionChooses) {
+  const std::string openjev = fixture("tinyopenjev-for-testing-Q8_0.gguf");
+  if (openjev.empty()) {
+    GTEST_SKIP() << "decision fixtures not found (set DECISION_TEST_MODELS)";
+  }
+  DecisionEngineModel gpu(openjev, {{"device", "gpu"}, {"ctx_size", "512"}});
+  // The backends are registered once the model has loaded.
+  const std::string loaded = gpu.backendName();
+  const std::string chosen =
+      qvac_lib_inference_addon_decision::backend_selection::chooseGpuBackend(
+          qvac_lib_inference_addon_decision::backend_selection::
+              registryInterface(nullptr))
+          .name;
+  EXPECT_EQ(loaded, chosen) << "load() applies the backend selection";
+
+  DecisionEngineModel cpu(openjev, {{"device", "cpu"}, {"ctx_size", "512"}});
+  EXPECT_EQ(cpu.backendName(), "none");
+}
 
 TEST_F(DecisionEngineModelTest, ReportsCapabilities) {
   const json info = json::parse(model_->info());

@@ -343,7 +343,7 @@ test('imageFilesFor: hands the sidecars and tiny autoencoder to the addon', (t) 
   )
 })
 
-test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t) => {
+test('sdcppFitRequest: passes every Core ML component to the native fitter', (t) => {
   for (const artifacts of [
     { coremlUnetModelPath: '/models/unet.mlmodelc' },
     { coremlDiffusionModelPath: '/models/klein4b_512' },
@@ -356,9 +356,52 @@ test('sdcppFitRequest: a Core ML load is unknown without asking the fitter', (t)
       artifacts,
       isShardedModel: false
     })
-    t.ok('unknown' in plan, JSON.stringify(artifacts))
-    t.ok('unknown' in plan && /Core ML/.test(plan.unknown))
+    t.ok('request' in plan, JSON.stringify(artifacts))
+    const request = 'request' in plan ? (plan.request as DiffusionFitRequest) : undefined
+    t.alike(request?.files, imageFilesFor('/models/sd21.gguf', artifacts))
   }
+})
+
+// The engine reads the image sizes a FLUX.2 Core ML denoiser accepts from its
+// model description, which Core ML gives without a load from macOS 15 and
+// iOS 18 on; earlier, the fitter would reject a load that runs.
+test('sdcppFitRequest: a FLUX.2 Core ML denoiser is unknown before macOS 15 and iOS 18', (t) => {
+  const flux2 = {
+    coremlDiffusionModelPath: '/models/klein4b_512',
+    llmModelPath: '/models/qwen3.gguf'
+  }
+  const load = (artifacts: Record<string, string>) => ({
+    modelPath: '/models/flux2.gguf',
+    modelConfig: { mode: 'diffusion' as const },
+    artifacts,
+    isShardedModel: false
+  })
+
+  const before = sdcppFitRequest(load(flux2), 23)
+  t.ok('unknown' in before && /macOS 15/.test(before.unknown), JSON.stringify(before))
+  const alias = sdcppFitRequest(
+    load({ coremlUnetModelPath: '/models/klein4b_512', llmModelPath: '/models/qwen3.gguf' }),
+    23
+  )
+  t.ok('unknown' in alias, 'the denoiser alias too')
+
+  t.ok('request' in sdcppFitRequest(load(flux2), 24), 'sized from macOS 15 and iOS 18 on')
+  t.ok('request' in sdcppFitRequest(load(flux2), undefined), 'sized off Apple')
+  t.ok(
+    'request' in sdcppFitRequest(load({ coremlUnetModelPath: '/models/unet.mlmodelc' }), 23),
+    'an SD UNet, sized without its description'
+  )
+  t.ok(
+    'request' in
+      sdcppFitRequest(
+        load({
+          coremlTextEncoderModelPath: '/models/qwen3_te_512',
+          llmModelPath: '/models/qwen3.gguf'
+        }),
+        23
+      ),
+    'a FLUX.2 load with only the Core ML text encoder'
+  )
 })
 
 test('sdcppFitRequest: the tiny autoencoder alone is sized by the fitter', (t) => {

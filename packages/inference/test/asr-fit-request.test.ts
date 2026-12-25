@@ -109,6 +109,18 @@ test('parakeet: an explicit long-form window reaches the projection', (t) => {
   })
 })
 
+test('parakeet: Clean Mode reaches the projection', (t) => {
+  for (const cleanMode of [true, false]) {
+    const plan = parakeetFitRequest(load('/models/transcribepsy2-0.6b-q8_0.gguf', { cleanMode }))
+    t.alike(requestOf(plan), {
+      engine: 'parakeet',
+      modelPath: '/models/transcribepsy2-0.6b-q8_0.gguf',
+      gpuLayers: 0,
+      cleanMode
+    })
+  }
+})
+
 test('parakeet: prewarm and energy-VAD tuning stay out of the projection', (t) => {
   // The addon's fit request has no field for either: the prewarm pass encodes
   // `prewarmAudioSeconds` of audio, well inside the 300 s the projection
