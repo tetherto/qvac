@@ -139,8 +139,9 @@ async function main() {
       params.pipelineType = pipeline
     }
     // QVAC-19942: opt into a specific ggml backend (cpu | vulkan) so the
-    // quality benchmark can confirm Vulkan output matches CPU. Defaults to the
-    // addon default (cpu) when the flag is omitted.
+    // quality benchmark can confirm Vulkan output matches CPU. Without the
+    // flag the addon default applies, which is Metal for EasyOCR on
+    // Apple-silicon macOS, so CPU runs pass it explicitly.
     if (backendDevice) {
       params.backendDevice = backendDevice
     }

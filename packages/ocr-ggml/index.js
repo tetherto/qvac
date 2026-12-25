@@ -11,6 +11,7 @@ const error_1 = require("./lib/error");
 Object.defineProperty(exports, "QvacErrorAddonOcrGgml", { enumerable: true, get: function () { return error_1.QvacErrorAddonOcrGgml; } });
 Object.defineProperty(exports, "ERR_CODES", { enumerable: true, get: function () { return error_1.ERR_CODES; } });
 const main_gpu_1 = require("./lib/main-gpu");
+const default_device_1 = require("./lib/default-device");
 const fit_1 = require("./fit");
 var fit_2 = require("./fit");
 Object.defineProperty(exports, "assessFit", { enumerable: true, get: function () { return fit_2.assessFit; } });
@@ -152,7 +153,6 @@ class OcrGgml {
             "recognizerBatchSize",
             "nThreads",
             "pipelineType",
-            "backendDevice",
             "gpuDevice",
             "main-gpu",
             "main_gpu",
@@ -161,6 +161,10 @@ class OcrGgml {
             if (this.params[field] !== undefined) {
                 configurationParams[field] = this.params[field];
             }
+        }
+        const backendDevice = (0, default_device_1.resolveBackendDevice)(this.params);
+        if (backendDevice !== undefined) {
+            configurationParams.backendDevice = backendDevice;
         }
         if (this.params.backendsDir !== undefined) {
             configurationParams.backendsDir = this.params.backendsDir;

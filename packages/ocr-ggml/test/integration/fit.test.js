@@ -1,6 +1,7 @@
 'use strict'
 
 const test = require('brittle')
+const os = require('bare-os')
 const path = require('bare-path')
 const { assessFit } = require('../..')
 const { ensureModelPath, ensureDoctrModels, platform, createOcrGgml } = require('./utils')
@@ -65,6 +66,20 @@ test('assessFit uses the requested gpuDevice when selecting a backend', async (t
   if (onGpu(automatic) && explicit.devices.length === 1) {
     t.not(explicit.devices[0].id, automatic.devices[0].id, 'explicit GPU index changes placement')
   }
+})
+
+test('assessFit places an unset backendDevice where load() does', async (t) => {
+  const paths = await easyOcrPaths()
+  const defaulted = await assessFit(paths)
+  const appleSilicon = platform === 'darwin' && os.arch() === 'arm64'
+  const expected = await assessFit({ ...paths, backendDevice: appleSilicon ? 'metal' : 'cpu' })
+
+  t.is(defaulted.status, expected.status, 'same verdict as the default device')
+  t.alike(
+    defaulted.devices.map((row) => row.id),
+    expected.devices.map((row) => row.id),
+    'same placement as the default device'
+  )
 })
 
 test('assessFit recognizes actual DocTR detector and CPU-assist placement', async (t) => {

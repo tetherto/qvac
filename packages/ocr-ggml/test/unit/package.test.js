@@ -31,7 +31,8 @@ test('published entrypoints only require declared runtime dependencies', (t) => 
     'addonLogging.js',
     'fit.js',
     'binding.js',
-    'lib/error.js'
+    'lib/error.js',
+    'lib/default-device.js'
   ]
   const requireRe = /require\((["'])([^"']+)\1\)/g
 
