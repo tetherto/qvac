@@ -48,6 +48,8 @@ interface Server {
   requestedRange: () => boolean
   shortRangeRequests: () => number
   served416: () => boolean
+  // Requests answered with the whole file by the default route.
+  fullRequests: () => number
   close: () => Promise<void>
 }
 
@@ -56,6 +58,7 @@ async function startServer(): Promise<Server> {
   let sawRange = false
   let shortRangeRequests = 0
   let sent416 = false
+  let fullRequests = 0
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/'
     if (url === '/redirect') {
@@ -157,7 +160,9 @@ async function startServer(): Promise<Server> {
       const start = match && match[1] ? parseInt(match[1]) : 0
       if (start >= CONTENT.length) {
         sent416 = true
-        res.writeHead(416, { 'content-range': `bytes */${CONTENT.length}` })
+        // Hugging Face's CDN and Apache send no Content-Range with a 416.
+        if (url === '/unstated-416.bin') res.writeHead(416)
+        else res.writeHead(416, { 'content-range': `bytes */${CONTENT.length}` })
         res.end()
         return
       }
@@ -170,6 +175,7 @@ async function startServer(): Promise<Server> {
       res.end(chunk)
       return
     }
+    fullRequests++
     res.writeHead(200, { 'content-length': String(CONTENT.length) })
     res.end(CONTENT)
   })
@@ -181,6 +187,7 @@ async function startServer(): Promise<Server> {
     requestedRange: () => sawRange,
     shortRangeRequests: () => shortRangeRequests,
     served416: () => sent416,
+    fullRequests: () => fullRequests,
     close: () => new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }
@@ -624,7 +631,7 @@ test('downloadModelFromHttp: an empty file with a 0 marker is not used offline',
   await t.exception(() => downloadModelFromHttp(url))
 })
 
-test('downloadModelFromHttp: a 416 for a file longer than the server has is not marked', async (t) => {
+test('downloadModelFromHttp: a 416 for a file longer than the server has is downloaded again', async (t) => {
   const cacheDir = useTestCacheDir()
   fs.rmSync(cacheDir, { recursive: true, force: true })
   const server = await startServer()
@@ -641,7 +648,48 @@ test('downloadModelFromHttp: a 416 for a file longer than the server has is not 
 
   await downloadModelFromHttp(url)
   t.ok(server.served416(), 'the server answered 416')
-  t.absent(fs.existsSync(completeMarkerPath(modelPath)), 'no marker for a size the server denies')
+  t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the file matches the server')
+  t.ok(fs.existsSync(completeMarkerPath(modelPath)), 'the new download wrote the marker')
+})
+
+test('downloadModelFromHttp: a 416 with no size replaces a longer partial', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const url = `${server.base}/unstated-416.bin`
+  const modelPath = await downloadModelFromHttp(url)
+  fs.rmSync(modelPath)
+  fs.rmSync(completeMarkerPath(modelPath))
+  fs.writeFileSync(partialDownloadPath(modelPath), Buffer.concat([CONTENT, Buffer.alloc(10)]))
+
+  await downloadModelFromHttp(url)
+  t.ok(server.served416(), 'the server answered 416')
+  t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the file matches the server')
+})
+
+test('downloadModelFromHttp: a 416 with no size keeps a whole partial', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const url = `${server.base}/unstated-416.bin`
+  const modelPath = await downloadModelFromHttp(url)
+  fs.renameSync(modelPath, partialDownloadPath(modelPath))
+  fs.rmSync(completeMarkerPath(modelPath))
+
+  await downloadModelFromHttp(url)
+  t.ok(server.served416(), 'the server answered 416')
+  t.is(server.fullRequests(), 1, 'the whole file was fetched only the first time')
+  t.ok(fs.existsSync(completeMarkerPath(modelPath)), 'the size from HEAD wrote the marker')
 })
 
 test('unloadModel: clearStorage removes the complete marker with the model', async (t) => {
