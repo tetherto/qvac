@@ -13205,6 +13205,39 @@
     "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
   },
   {
+    "source": "s3:///qvac_models_compiled/ggml/qwen4-35b-a3b-dflash2/2026-12-21/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DFlash2 draft model for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "dflash2", "qwen4", "draft"],
+    "notes": "Speculative-decoding drafter, not a standalone model. Load a Qwen4 35B-A3B entry with spec_type draft-dflash and this file as the draft model (draftModelSrc in the SDK). params is the target's size. Converted from RadixArk/Qwen4-35B-A3B-Dflash2. Requires an @qvac/llm-llamacpp release on qvac-fabric >= 12429.5.0.",
+    "link": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen4-35b-a3b-dflash2/2026-12-21/Qwen4-35B-A3B-DFlash2-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DFlash2 draft model for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "35B-A3B",
+    "tags": ["generation", "dflash2", "qwen4", "draft"],
+    "notes": "Speculative-decoding drafter, not a standalone model. Load a Qwen4 35B-A3B entry with spec_type draft-dflash and this file as the draft model (draftModelSrc in the SDK). params is the target's size. Converted from RadixArk/Qwen4-35B-A3B-Dflash2. Requires an @qvac/llm-llamacpp release on qvac-fabric >= 12429.5.0.",
+    "link": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen4-35b-a3b-dflash2/2026-12-21/Qwen4-35B-A3B-DFlash2-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DFlash2 draft model for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "dflash2", "qwen4", "draft"],
+    "notes": "Speculative-decoding drafter, not a standalone model. Load a Qwen4 35B-A3B entry with spec_type draft-dflash and this file as the draft model (draftModelSrc in the SDK). params is the target's size. Converted from RadixArk/Qwen4-35B-A3B-Dflash2. Requires an @qvac/llm-llamacpp release on qvac-fabric >= 12429.5.0.",
+    "link": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8"
+  },
+  {
     "source": "s3:///qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
     "engine": "ggml-instance-segmentation",
     "description": "RTMDet-Ins-m instance segmentation for 80 COCO classes, with a bounding box and pixel mask per object",
