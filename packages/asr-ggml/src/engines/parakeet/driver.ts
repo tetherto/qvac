@@ -255,6 +255,10 @@ export function assertNoRunOptions(
   });
 }
 
+function jobCancelled(): Error {
+  return new QvacErrorAddonASRGgml(ERR_CODES_PARAKEET.JOB_CANCELLED);
+}
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -306,6 +310,24 @@ export class ParakeetDriver implements AsrDriver {
 
   private readonly ctx: DriverContext;
   private readonly _files: { model: string };
+  // The response a cancel() is ending. While the cancel is in flight its
+  // stream stops feeding audio and fails with "Job cancelled" as soon as its
+  // source yields, ends or fails, without waiting for the cancel to return.
+  // It does not end the session, which the cancel is already tearing down.
+  private _cancelling: unknown = null;
+  // The open streaming session, until it is done: a cancel marks it closing,
+  // so a run started after the cancel waits for it instead of being refused,
+  // and, once the cancel has torn the session down, abandons it, so that wait
+  // does not hang on a source that never yields again. Kept here, not looked
+  // up by the active job, because unload() and destroy() fail the job before
+  // they cancel. `cancel` is the addon cancel tearing the session down: the
+  // session is not done until it returns, because the addon refuses a new
+  // session while it runs, even after the response has failed.
+  private _liveSession: {
+    close: () => void;
+    abandon: () => void;
+    cancel: Promise<void> | null;
+  } | null = null;
 
   constructor(
     ctx: DriverContext,
@@ -373,12 +395,21 @@ export class ParakeetDriver implements AsrDriver {
   }
 
   async cancelActive(jobId?: number): Promise<void> {
-    if (this.addon?.cancel) await this.addon.cancel(jobId);
-    if (this.ctx.job.active) {
-      this.ctx.job.fail(
-        new QvacErrorAddonASRGgml(ERR_CODES_PARAKEET.JOB_CANCELLED),
-      );
+    const cancelling = this.ctx.job.active;
+    this._cancelling = cancelling;
+    const session = this._liveSession;
+    session?.close();
+    try {
+      if (this.addon?.cancel) {
+        const cancel = this.addon.cancel(jobId);
+        if (session) session.cancel = cancel.catch(() => {});
+        await cancel;
+      }
+    } finally {
+      if (this._cancelling === cancelling) this._cancelling = null;
     }
+    session?.abandon();
+    if (this.ctx.job.active) this.ctx.job.fail(jobCancelled());
   }
 
   async status(): Promise<string> {
@@ -470,10 +501,21 @@ export class ParakeetDriver implements AsrDriver {
     const markClosing = (): void => {
       closing = true;
     };
+    let abandon = (): void => {};
+    const abandoned = new Promise<void>((resolve) => {
+      abandon = resolve;
+    });
+    const liveSession: NonNullable<ParakeetDriver["_liveSession"]> = {
+      close: markClosing,
+      abandon,
+      cancel: null,
+    };
+    this._liveSession = liveSession;
 
     try {
       await addon.startStreaming(streamingOpts);
     } catch (error) {
+      if (this._liveSession === liveSession) this._liveSession = null;
       this.ctx.job.fail(asError(error));
       throw error;
     }
@@ -487,13 +529,24 @@ export class ParakeetDriver implements AsrDriver {
       // down, or fail, a session opened since.
       if (!this._owns(response)) return;
       markClosing();
+      if (this._cancelling === response) {
+        this.ctx.job.fail(jobCancelled());
+        return;
+      }
       const teardown = this.addon?.endStreaming().catch(() => {});
       this.ctx.job.fail(asError(error));
       await teardown;
     });
 
     const responseDone = response.await();
-    const done = Promise.allSettled([responseDone, pumpDone]).then(() => {});
+    const done = Promise.race([
+      Promise.allSettled([responseDone, pumpDone]).then(() => {}),
+      abandoned,
+    ])
+      .then(() => liveSession.cancel)
+      .then(() => {
+        if (this._liveSession === liveSession) this._liveSession = null;
+      });
 
     return {
       response,
@@ -591,11 +644,20 @@ export class ParakeetDriver implements AsrDriver {
     for await (const chunk of audio) {
       // A cancelled session's source must not feed, or end, the next one.
       if (!this._owns(response)) return;
+      if (this._cancelling === response) {
+        markClosing();
+        this.ctx.job.fail(jobCancelled());
+        return;
+      }
       if (chunk.length === 0) continue;
       await addon.appendStreamingAudio(chunk);
     }
     markClosing();
     if (!this._owns(response)) return;
+    if (this._cancelling === response) {
+      this.ctx.job.fail(jobCancelled());
+      return;
+    }
     this.ctx.logger.debug(
       "Audio stream completed; closing duplex streaming session",
     );

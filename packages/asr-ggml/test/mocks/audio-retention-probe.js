@@ -3,8 +3,8 @@
 // Run as `bare --expose-gc audio-retention-probe.js <mode>`: hands audio to the
 // browser binding over a fake engine and reports, on stdout as JSON, whether
 // the audio staged for an engine call was still reachable while the engine
-// ran it. Modes: whisper and parakeet (one batch job), whisper-stream (one
-// stream step).
+// ran it. Modes: whisper and parakeet (one batch job), whisper-stream and
+// parakeet-stream (one stream step).
 const binding = require('../../binding.browser.js')
 const { MOUNTED_FILES_KEY } = require('../../browser/model-files.js')
 const { FakeFile, fakeEngines } = require('./browserEngine.js')
@@ -65,7 +65,7 @@ async function main() {
   let ended
   const done = new Promise((resolve) => (ended = resolve))
   const params =
-    mode === 'parakeet'
+    mode === 'parakeet' || mode === 'parakeet-stream'
       ? { engineType: 'parakeet', modelPath: '/models/m.bin' }
       : {
           engineType: 'whisper',
@@ -82,6 +82,14 @@ async function main() {
       type: 'audio',
       input: new Uint8Array(new Float32Array(1 << 19).buffer),
       audio_format: 'f32le'
+    })
+    binding.endStreaming(handle)
+  } else if (mode === 'parakeet-stream') {
+    const started = binding.startStreaming(handle, {})
+    await started
+    await binding.appendStreamingAudio(handle, {
+      type: 'audio',
+      input: new Float32Array(1 << 18)
     })
     binding.endStreaming(handle)
   } else {
