@@ -959,4 +959,15 @@ describe('createRagBackend', () => {
       path.join('/data/qvac', 'serve', 'vector-stores')
     )
   })
+
+  it('keeps vector stores under QVAC_HOME_DIR, read when asked, without a model cache', (t) => {
+    const previous = process.env['QVAC_HOME_DIR']
+    t.after(() => {
+      if (previous === undefined) delete process.env['QVAC_HOME_DIR']
+      else process.env['QVAC_HOME_DIR'] = previous
+    })
+    const home = path.join(os.tmpdir(), 'qvac-home')
+    process.env['QVAC_HOME_DIR'] = home
+    assert.equal(vectorStoreDirFor(undefined), path.join(home, '.qvac', 'serve', 'vector-stores'))
+  })
 })

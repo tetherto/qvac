@@ -392,10 +392,12 @@ async function gone<T>(read: () => Promise<T>): Promise<T | null> {
 
 /**
  * The KV cache folder of the app this server runs as: the same home the Node SDK
- * gives its worker (Snap's HOME can be revision-scoped), and the app name it sends.
+ * gives its worker (`QVAC_HOME_DIR`, which serve sets from the config's
+ * homeDirectory, then SNAP_USER_COMMON, as Snap's HOME can be revision-scoped),
+ * and the app name it sends.
  */
 export function defaultKvCacheDir(): string {
-  const home = process.env['SNAP_USER_COMMON'] || homedir()
+  const home = process.env['QVAC_HOME_DIR'] || process.env['SNAP_USER_COMMON'] || homedir()
   const appName = process.env['QVAC_APP_NAME']?.trim() || SDK_TOOLS_APP_NAME
   return join(home, '.qvac', 'apps', getAppFolderName(appName), 'kv-cache')
 }

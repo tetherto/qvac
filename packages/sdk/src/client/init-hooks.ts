@@ -5,6 +5,7 @@ import { SetConfigFailedError } from '@/utils/errors-client'
 const logger = getClientLogger()
 
 type ResolveConfigFn = () => Promise<QvacConfig | undefined>
+type HomeDir = string | ((config: QvacConfig | undefined) => string)
 
 // Minimal RPC interface for config initialization
 // Using loose types to avoid Buffer type conflicts between Node/Bare runtimes
@@ -55,15 +56,17 @@ async function sendInitMessage(
  * @param rpc - The RPC client instance
  * @param resolveConfig - Runtime-specific config resolver function
  * @param runtimeContext - Runtime context (platform, device info)
- * @param homeDir - Folder the worker keeps `.qvac` in
+ * @param homeDir - Folder the worker keeps `.qvac` in, or a function that
+ *   picks it from the resolved config
  */
 export async function initializeConfig(
   rpc: RPCClient,
   resolveConfig: ResolveConfigFn,
   runtimeContext: RuntimeContext,
-  homeDir: string
+  homeDir: HomeDir
 ) {
   const config = await resolveConfig()
+  const home = typeof homeDir === 'function' ? homeDir(config) : homeDir
 
   if (config) {
     applyClientLoggerSettings(config)
@@ -73,7 +76,7 @@ export async function initializeConfig(
   logger.info('📱 Runtime context:', runtimeContext)
 
   try {
-    await sendInitMessage(rpc, config, runtimeContext, homeDir)
+    await sendInitMessage(rpc, config, runtimeContext, home)
     logger.info('✅ Initialization complete')
   } catch (error) {
     logger.error('❌ Initialization failed:', error)
