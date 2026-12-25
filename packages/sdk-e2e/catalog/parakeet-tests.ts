@@ -136,12 +136,12 @@ export const parakeetTdtMultiSegment = createParakeetTest(
   180000
 )
 
-// Invalid MP3 — FFmpeg fails to decode it
+// Music-only MP3 with cover art: the decoder skips the picture stream
 export const parakeetTdtMusic = createParakeetTest(
   'parakeet-tdt-music',
   'parakeet-tdt',
   'only-music.mp3',
-  { validation: 'throws-error', errorContains: 'Invalid data' },
+  { validation: 'type', expectedType: 'string' },
   60000
 )
 
@@ -478,7 +478,10 @@ export const parakeetTranscribePsy2LargeDeWav = createParakeetTest(
 
 // macOS / iOS only: the EU-sub GGUF with its Core ML bundles staged beside it,
 // and the batch run has to report that it encoded on Core ML rather than on
-// ggml.
+// ggml. On macOS the bundles load in the background and a call runs on ggml
+// until they are ready, so a first call checks the transcript only.
+const [usePsy2, psy2Audio, ...psy2Run] = parakeetSteps('parakeet-transcribepsy2')
+
 export const parakeetTranscribePsy2CoremlWav: TestDefinition = {
   testId: 'parakeet-transcribepsy2-coreml-wav',
   params: { audioFileName: 'transcription-short-wav.wav' },
@@ -489,7 +492,18 @@ export const parakeetTranscribePsy2CoremlWav: TestDefinition = {
     estimatedDurationMs: 300000
   },
   steps: [
-    ...parakeetSteps('parakeet-transcribepsy2'),
+    usePsy2,
+    psy2Audio,
+    {
+      call: {
+        method: 'transcribe',
+        params: { modelId: '$model', audioChunk: '$audio' },
+        as: 'firstRun'
+      }
+    },
+    { project: { from: '$firstRun', path: 'text', as: 'firstText' } },
+    { assert: { on: '$firstText', use: 'expectation' } },
+    ...psy2Run,
     { project: { from: '$run', path: 'stats.encoderUsedCoreml', as: 'encoderUsedCoreml' } },
     { assert: { on: '$encoderUsedCoreml', named: 'valueIn', with: { values: [1] } } }
   ]

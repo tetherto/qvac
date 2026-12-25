@@ -1,7 +1,7 @@
-import path from 'node:path'
 import type Bundle from 'bare-bundle'
 import { DEFAULT_HOSTS } from '@/commands/bundle/constants'
 import { buildNestedPathIndex } from '@/commands/bundle/addons'
+import { createBundlePaths } from '@/commands/bundle/bundle-paths'
 import { bundleRoot, readBundle } from '@/commands/bundle/read-bundle'
 import {
   createLimiter,
@@ -11,6 +11,7 @@ import {
   type CollectDiagnostics,
   type NativeAddon
 } from '@/commands/verify/addon-source'
+import { resolveBareStowDir } from '@/commands/verify/bare-kit-runtime'
 
 /** bare-pack resolves a linked native addon to this prefix instead of a module path. */
 const LINKED_PREFIX = 'linked:'
@@ -34,12 +35,8 @@ function platformOf(host: string): string {
   return host.split('-')[0] ?? host
 }
 
-/**
- * The version in the copy of `packageJsonPath` the bundle carries, if it
- * carries one: the version of the package the bundle was built against.
- */
-function bundledVersion(bundle: Bundle, root: string, packageJsonPath: string) {
-  const key = '/' + path.relative(root, packageJsonPath).split(path.sep).join('/')
+/** The version in the bundle's copy of the package.json at `key`: the one it was built against. */
+function bundledVersion(bundle: Bundle, key: string) {
   const data = bundle.read(key)
   if (data === null || data === undefined) return undefined
   try {
@@ -69,13 +66,15 @@ export interface CollectAddonsFromBundleOptions {
   projectRoot: string
   /** Omitting these leaves `linkedHosts` unset, so every host stays checked. */
   hosts?: string[]
+  /** The bare-stow that wrote the bundle. Defaults to the one the project's SDK installs. */
+  bareStowDir?: string | undefined
   diagnostics?: CollectDiagnostics
 }
 
 export async function collectAddonsFromBundle(
   options: CollectAddonsFromBundleOptions
 ): Promise<NativeAddon[]> {
-  const { bundlePath, projectRoot, hosts, diagnostics } = options
+  const { bundlePath, projectRoot, hosts, bareStowDir, diagnostics } = options
 
   let bundle: Bundle
   try {
@@ -93,13 +92,21 @@ export async function collectAddonsFromBundle(
   }
 
   const root = bundleRoot(main, projectRoot)
-  const pathsByPackage = buildNestedPathIndex(resolutions, root)
+  const paths = createBundlePaths(Object.keys(resolutions), root, () => {
+    if (bareStowDir !== undefined) return bareStowDir
+    try {
+      return resolveBareStowDir(projectRoot)
+    } catch {
+      return undefined
+    }
+  })
+  const pathsByPackage = buildNestedPathIndex(resolutions, root, paths.toPath)
   const analysed = analyseLinkedHosts({
     resolutions,
     main,
     imports,
     hosts: hosts ?? [],
-    projectRoot: root,
+    toPath: paths.toPath,
     pathsByPackage
   })
 
@@ -123,7 +130,7 @@ export async function collectAddonsFromBundle(
     }
     if (result.isAddon && result.addon) {
       if (analysed !== null) result.addon.linkedHosts = analysed.get(candidate) ?? []
-      const bundled = bundledVersion(bundle, root, candidate)
+      const bundled = bundledVersion(bundle, paths.toKey(candidate))
       if (diagnostics !== undefined && bundled !== undefined && bundled !== result.addon.version) {
         diagnostics.versionMismatches.push({
           name: pkgName,
@@ -158,7 +165,7 @@ interface AnalyseLinkedHostsOptions {
   main: string | undefined
   imports: Record<string, unknown>
   hosts: string[]
-  projectRoot: string
+  toPath: (key: string) => string
   pathsByPackage: Map<string, Set<string>>
 }
 
@@ -185,7 +192,7 @@ interface MapLinkedHostsOptions {
   main: string | undefined
   imports: Record<string, unknown>
   hosts: string[]
-  projectRoot: string
+  toPath: (key: string) => string
 }
 
 /**
@@ -201,7 +208,7 @@ interface MapLinkedHostsOptions {
  * Null leaves every host checked, as if no analysis had run.
  */
 function mapLinkedHosts(options: MapLinkedHostsOptions): Map<string, string[]> | null {
-  const { resolutions, main, imports, hosts, projectRoot } = options
+  const { resolutions, main, imports, hosts, toPath } = options
 
   if (hosts.length === 0) return null
   if (main === undefined || !Object.prototype.hasOwnProperty.call(resolutions, main)) return null
@@ -215,7 +222,7 @@ function mapLinkedHosts(options: MapLinkedHostsOptions): Map<string, string[]> |
     const platform = platformOf(host)
     let owners = ownersByPlatform.get(platform)
     if (owners === undefined) {
-      owners = linkedOwnersOn(resolutions, main, platform, projectRoot)
+      owners = linkedOwnersOn(resolutions, main, platform, toPath)
       ownersByPlatform.set(platform, owners)
     }
 
@@ -242,7 +249,7 @@ function linkedOwnersOn(
   resolutions: Record<string, unknown>,
   main: string,
   platform: string,
-  projectRoot: string
+  toPath: (key: string) => string
 ): Set<string> | null {
   const owners = new Set<string>()
   const seen = new Set<string>()
@@ -274,7 +281,7 @@ function linkedOwnersOn(
 
     const owner = edges[PACKAGE_KEY]
     if (typeof owner !== 'string') return null
-    owners.add(path.join(projectRoot, owner))
+    owners.add(toPath(owner))
   }
 
   return owners

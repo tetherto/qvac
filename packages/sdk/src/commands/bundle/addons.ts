@@ -16,17 +16,19 @@ const NODE_MODULES_RE = /\/node_modules\/(@[^/]+\/[^/]+|[^/]+)(?=\/)/g
 
 export function buildNestedPathIndex(
   resolutions: Record<string, unknown>,
-  projectRoot: string
+  projectRoot: string,
+  toPath: (key: string) => string = (key) => path.join(projectRoot, key)
 ): Map<string, Set<string>> {
   const index = new Map<string, Set<string>>()
   for (const key of Object.keys(resolutions)) {
     for (const match of key.matchAll(NODE_MODULES_RE)) {
       const pkgName = match[1]
-      if (!pkgName) continue
+      // Not a package: `.bin`, bare-stow's `.bare-stow`.
+      if (!pkgName || pkgName.startsWith('.')) continue
       const idx = match.index
       if (idx === undefined) continue
       const marker = `/node_modules/${pkgName}/`
-      const candidate = path.join(projectRoot, key.slice(1, idx + marker.length), 'package.json')
+      const candidate = toPath(key.slice(0, idx + marker.length) + 'package.json')
       let set = index.get(pkgName)
       if (!set) {
         set = new Set()
