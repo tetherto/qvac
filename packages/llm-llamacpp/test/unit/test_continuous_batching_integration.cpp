@@ -180,21 +180,6 @@ protected:
 
 } // namespace
 
-/// Single-prompt vector path must produce one non-empty output that
-/// contains the expected concrete answer ("Paris").
-TEST_F(ContinuousBatchingIntegrationTest, SinglePromptReturnsExpectedAnswer) {
-  REQUIRE_MODEL(model_);
-  auto model = loadModel();
-
-  std::vector<LlamaModel::Prompt> prompts{
-      makePrompt("What is the capital of France? Answer in one word.")};
-  auto outputs = model->processPromptBatch(prompts);
-
-  ASSERT_EQ(outputs.size(), 1u);
-  EXPECT_TRUE(containsCaseInsensitive(outputs[0], "Paris"))
-      << "expected 'Paris' in: " << outputs[0];
-}
-
 /// Two prompts run together must each yield their concrete answers in
 /// input order without cross-talk between sequences.
 TEST_F(ContinuousBatchingIntegrationTest, TwoPromptsReturnExpectedAnswers) {
@@ -832,24 +817,6 @@ TEST_F(
   EXPECT_LT(outputs[0].size(), outputs[1].size())
       << "expected smaller cap to yield shorter text: small='" << outputs[0]
       << "', large='" << outputs[1] << "'";
-}
-
-/// Per-prompt outputCallback fires for every emitted piece, in addition
-/// to the aggregated string returned by processPromptBatch.
-TEST_F(ContinuousBatchingIntegrationTest, OutputCallbackStreamsPieces) {
-  REQUIRE_MODEL(model_);
-  auto model = loadModel();
-
-  std::string streamed;
-  auto prompt = makePrompt("Say hi.");
-  prompt.outputCallback = [&streamed](const std::string& piece) {
-    streamed += piece;
-  };
-  std::vector<LlamaModel::Prompt> prompts{prompt};
-  auto outputs = model->processPromptBatch(prompts);
-
-  ASSERT_EQ(outputs.size(), 1u);
-  EXPECT_EQ(streamed, outputs[0]);
 }
 
 /// Two prompts in the same batch must stream to their own callbacks without

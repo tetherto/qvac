@@ -39,6 +39,17 @@ inline double getStatValue(
   return 0.0;
 }
 
+inline bool hasStat(
+    const qvac_lib_inference_addon_cpp::RuntimeStats& stats,
+    const std::string& key) {
+  for (const auto& stat : stats) {
+    if (stat.first == key) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Get the appropriate device string for the current platform.
  * Uses CPU on Darwin x64 (Intel Mac) to avoid GPU initialization issues.
