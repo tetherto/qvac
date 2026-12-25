@@ -1,6 +1,7 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import { z } from 'zod'
 import { logLevelSchema } from '@/schemas/logging-stream'
 import { decisionConfigBaseSchema } from '@/schemas/decision'
@@ -65,6 +66,7 @@ export const deviceConfigDefaultsSchema = z
     [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema.optional(),
     [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema.optional(),
     [ModelType.ggmlObjectPose]: objectPoseConfigSchema.optional(),
+    [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema.optional(),
     [ModelType.whispercppTranscription]: whisperConfigSchema.partial().optional(),
     [ModelType.parakeetTranscription]: parakeetConfigSchema.partial().optional(),
     [ModelType.mossTranscribe]: mossTranscribeConfigSchema.optional(),

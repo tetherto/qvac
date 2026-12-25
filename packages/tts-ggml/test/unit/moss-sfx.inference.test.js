@@ -225,7 +225,7 @@ test('MOSS-SFX: voice and conditioning fields are rejected per call', async (t) 
   await model.load()
   await t.exception(
     model.run({ type: 'text', input: 'x', referenceAudio: '/abs/voice.wav' }),
-    /audio8-only/
+    /audio8\/qwen3-tts-only/
   )
   await t.exception(model.run({ type: 'text', input: 'x', emotion: 'happy' }))
   t.is(binding.jobs.length, 0, 'no job queued')

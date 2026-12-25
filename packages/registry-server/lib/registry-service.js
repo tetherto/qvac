@@ -65,6 +65,7 @@ class RegistryService extends ReadyResource {
     this._statfs = opts.statfs || fsPromises.statfs
     this.skipStorageCheck = opts.skipStorageCheck ?? false
     this.clearAfterReseed = opts.clearAfterReseed ?? false
+    this.reseedProgressTimeout = opts.reseedProgressTimeout
     this.compactionIntervalMs = opts.compactionIntervalMs ?? 60 * 60 * 1000
     this.blobCoreGeneration = this.config.getBlobCoreGeneration(opts.blobCoreGeneration)
     this.activeBlobCoreLabel = this.blobCoreGeneration
@@ -275,7 +276,7 @@ class RegistryService extends ReadyResource {
     this.view.core.download({ start: 0, end: -1 })
 
     if (this.blindPeerKeys.length > 0) {
-      await this._setupBlindPeering()
+      await this._setupBlindPeering({ requireSeed: false })
     }
 
     // Eagerly open the blob core on writer/indexer nodes so that per-core
@@ -424,7 +425,7 @@ class RegistryService extends ReadyResource {
     }
   }
 
-  async _setupBlindPeering() {
+  async _setupBlindPeering({ requireSeed = true } = {}) {
     if (this.blindPeering || this.blindPeerKeys.length === 0) return
 
     this.logger.info(
@@ -434,10 +435,15 @@ class RegistryService extends ReadyResource {
       'RegistryService: initializing blind peer replication'
     )
 
+    // blind-peering sends each core to 2 mirrors by default, but the reseed
+    // tracker waits for every configured blind peer to hold it.
     this.blindPeering = new BlindPeering(this.swarm, this.store, {
-      mirrors: this.blindPeerKeys
+      mirrors: this.blindPeerKeys,
+      pick: this.blindPeerKeys.length
     })
-    this.reseedTracker = new ReseedTracker(this.blindPeerKeys, this.logger)
+    this.reseedTracker = new ReseedTracker(this.blindPeerKeys, this.logger, {
+      progressTimeout: this.reseedProgressTimeout
+    })
     this._mirroredCoreIds.clear()
 
     await this.blindPeering.addAutobase(this.base)
@@ -460,7 +466,7 @@ class RegistryService extends ReadyResource {
       }
     }
 
-    await this._waitForInitialSeeding()
+    await this._waitForInitialSeeding({ requireSeed })
   }
 
   async reseed(options = {}) {
@@ -494,11 +500,22 @@ class RegistryService extends ReadyResource {
     await this._setupBlindPeering()
   }
 
-  async _waitForInitialSeeding() {
+  async _waitForInitialSeeding({ requireSeed }) {
     if (!this.reseedTracker) return
 
     this.logger.info('RegistryService: waiting for blind peers to finish initial sync')
-    await this.reseedTracker.waitForComplete()
+    try {
+      await this.reseedTracker.waitForComplete()
+    } catch (err) {
+      if (requireSeed || this.closing) throw err
+      // A blind peer that garbage collected a blob core never fetches it again,
+      // so waiting on it would stop the registry from starting.
+      this.logger.error(
+        { error: err.message },
+        'RegistryService: blind peers did not finish initial sync, starting without it'
+      )
+      return
+    }
     this.logger.info('RegistryService: blind peers finished initial sync')
   }
 
@@ -845,6 +862,7 @@ class RegistryService extends ReadyResource {
       const { blobs, core } = await this._getOrCreateBlobsCore(this.activeBlobCoreLabel)
       const pointer = await this._uploadFileToHyperblobs(blobs, localPath)
       const fitBlob = await this._uploadFitBlob(blobs, localPath, outputDir, modelEntry.engine)
+      const uploadedLength = core.length
 
       await this._mirrorBlobCore(core)
 
@@ -862,32 +880,7 @@ class RegistryService extends ReadyResource {
 
       this._scheduleTotalsRefresh()
 
-      if (this.reseedTracker) {
-        await this.reseedTracker.waitForComplete()
-        this.logger.info(
-          {
-            core: core.key.toString('hex').substring(0, 16) + '...',
-            blocks: core.length
-          },
-          'Blob core replicated to blind peers'
-        )
-
-        if (this.clearAfterReseed && core.length > 0) {
-          const blockCount = core.length
-
-          await core.clear(0, blockCount)
-
-          // Force a small delay to let storage update
-          await new Promise((resolve) => setTimeout(resolve, 100))
-
-          this.logger.info(
-            {
-              blocks: blockCount
-            },
-            'Cleared blob blocks after reseed'
-          )
-        }
-      }
+      await this._confirmBlindPeerReplication(core, uploadedLength)
 
       this.logger.info(
         {
@@ -901,6 +894,44 @@ class RegistryService extends ReadyResource {
     } finally {
       await this._cleanupPath(outputDir)
     }
+  }
+
+  async _confirmBlindPeerReplication(core, length) {
+    const tracker = this.reseedTracker
+    if (!tracker || length === 0) return
+
+    const coreId = core.key.toString('hex').substring(0, 16) + '...'
+
+    try {
+      await tracker.waitForCore(core, length)
+    } catch (err) {
+      // Close and reseed destroy the tracker; that is not a replication failure.
+      if (this.closing || tracker !== this.reseedTracker) return
+      // The model is already committed, so an unreachable blind peer, or one that
+      // garbage collected this core and never refetches it, must not fail the ingest.
+      this.logger.error(
+        { core: coreId, blocks: length, error: err.message },
+        'Blind peers did not confirm the blob core, keeping the local copy'
+      )
+      return
+    }
+
+    this.logger.info({ core: coreId, blocks: length }, 'Blob core replicated to blind peers')
+
+    if (!this.clearAfterReseed || this.closing) return
+
+    // Only up to the confirmed length: a concurrent ingest may have appended since.
+    try {
+      await core.clear(0, length)
+    } catch (err) {
+      this.logger.warn(
+        { core: coreId, blocks: length, error: err.message },
+        'Failed to clear blob blocks after reseed'
+      )
+      return
+    }
+
+    this.logger.info({ core: coreId, blocks: length }, 'Cleared blob blocks after reseed')
   }
 
   async _addAdditionalIndexers() {

@@ -52,13 +52,16 @@ test('textToSpeechStream preserves Uint8Array fragments', (t) => {
 })
 
 test('textToSpeechStream validates the per-request voice rules before opening the RPC', async (t) => {
-  // A per-request recording must bring its own transcript.
-  const missingTranscript = await captureValidationError({
+  // A transcript that trims to nothing never reaches an engine. Whether a
+  // recording needs a transcript at all depends on the engine (Audio8 yes,
+  // Qwen3-TTS no), so the server op checks that once the model is known.
+  const blankTranscript = await captureValidationError({
     modelId: 'audio8',
-    referenceAudioSrc: '/voices/someone-else.wav'
+    referenceAudioSrc: '/voices/someone-else.wav',
+    referenceText: '   '
   })
-  t.ok(missingTranscript instanceof RequestValidationFailedError)
-  t.ok((missingTranscript as Error).message.includes('referenceText'))
+  t.ok(blankTranscript instanceof RequestValidationFailedError)
+  t.ok((blankTranscript as Error).message.includes('referenceText'))
 
   // `instruct` is a CosyVoice3 control, and CosyVoice3 takes one control per synthesis.
   const twoControls = await captureValidationError({

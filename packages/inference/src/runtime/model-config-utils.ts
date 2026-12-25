@@ -1,6 +1,7 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
 import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import type { ZodSchema } from 'zod'
 import {
   ModelType,
@@ -32,6 +33,7 @@ export const CANONICAL_TO_ALIAS: Record<CanonicalModelType, string> = {
   [ModelType.ggmlImageEmbedding]: 'ggml-image-embedding',
   [ModelType.ggmlStereoDepth]: 'ggml-stereo-depth',
   [ModelType.ggmlObjectPose]: 'ggml-object-pose',
+  [ModelType.ggmlInstanceSegmentation]: 'ggml-instance-segmentation',
   [ModelType.whispercppTranscription]: 'whisper',
   [ModelType.bciWhispercppTranscription]: 'bci',
   [ModelType.parakeetTranscription]: 'parakeet',
@@ -54,6 +56,7 @@ export const MODEL_CONFIG_SCHEMAS: Partial<Record<CanonicalModelType, ZodSchema>
   [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
   [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
+  [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema,
   [ModelType.whispercppTranscription]: whisperConfigSchema,
   [ModelType.bciWhispercppTranscription]: bciConfigSchema,
   [ModelType.parakeetTranscription]: parakeetRuntimeConfigSchema.passthrough(),
@@ -86,6 +89,7 @@ export const BUILTIN_DEVICE_PATTERNS: DevicePattern[] = [
     defaults: {
       [ModelType.llamacppCompletion]: { device: 'cpu' },
       [ModelType.llamacppEmbedding]: { device: 'cpu' },
+      [ModelType.llamacppDecision]: { device: 'cpu' },
       [ModelType.llamacppRerank]: { device: 'cpu' }
     }
   }

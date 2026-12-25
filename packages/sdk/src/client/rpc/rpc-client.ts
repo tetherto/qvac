@@ -17,6 +17,7 @@ import {
   recordFailure,
   untilAborted,
   EndpointConnectionLostError,
+  isSessionHandleEnded,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -47,7 +48,6 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
-  isSessionEnded,
   sessionOf,
   type SessionConnection,
   type SessionRecord
@@ -274,7 +274,7 @@ function connectionLost(record: SessionRecord, cause: unknown): unknown {
   if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
     return cause
   }
-  if (!isSessionEnded(record)) return cause
+  if (!isSessionHandleEnded(record)) return cause
   return new EndpointConnectionLostError(record.sessionId, cause)
 }
 

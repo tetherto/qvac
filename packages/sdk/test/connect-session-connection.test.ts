@@ -1,7 +1,7 @@
 import test from 'brittle'
 import net from 'node:net'
 import RPC from 'bare-rpc'
-import { ENDPOINT_CLOSE_TIMEOUT_MS } from '@qvac/inference/surface'
+import { ENDPOINT_CLOSE_TIMEOUT_MS, type Readiness } from '@qvac/inference/surface'
 import { connectionSessionRecord } from '@/client/connect-session'
 import { duplex, stream } from '@/client/rpc/rpc-client'
 import { createSessionHandle } from '@/client/session'
@@ -37,14 +37,35 @@ function onRequest(req: RPC.IncomingRequest): void {
     input.on('data', (chunk: Buffer) => output.write(chunk))
     return
   }
-  const request = JSON.parse(req.data.toString()) as { type: string; id?: string }
+  const request = JSON.parse(req.data.toString()) as {
+    type: string
+    id?: string
+    sessionId?: string
+  }
   if (request.type === 'heartbeat') {
     req.reply(JSON.stringify({ type: 'heartbeat', number: 1 }), 'utf-8')
   } else if (request.type === 'loggingStream' && request.id === 'burst') {
     void writeBurst(req.createResponseStream())
   } else if (request.type === 'loggingStream') {
     req.createResponseStream().on('error', () => {})
+  } else if (request.type === 'watchReadiness') {
+    const output = req.createResponseStream()
+    output.on('error', () => {})
+    if (request.sessionId === SILENT_WATCH_SESSION) return
+    output.write(JSON.stringify({ type: 'watchReadiness', readiness: READY }) + '\n')
   }
+}
+
+const RUNTIME_ID = 'runtime-a'
+/** A session whose readiness watch the listener opens and never writes to. */
+const SILENT_WATCH_SESSION = 'silent-watch'
+
+const READY: Readiness = {
+  runtime: { runtimeId: RUNTIME_ID, state: 'active' },
+  capabilities: [{ id: 'embedding', version: 1, state: 'ready', modelIds: ['model-a'] }],
+  models: [
+    { modelId: 'model-a', runtimeId: RUNTIME_ID, modelType: 'embed', state: 'ready', changedAt: 1 }
+  ]
 }
 
 const BURST_LINES = 20
@@ -88,7 +109,7 @@ async function connect(listener: Listener, sessionId = 'connected-session') {
   await new Promise<void>((resolve) => socket.once('connect', () => resolve()))
   const rpc = new RPC(socket, () => {})
   const record = connectionSessionRecord(socket, rpc, sessionId)
-  return { socket, record, session: createSessionHandle(record, undefined, []) }
+  return { socket, record, session: createSessionHandle(record, undefined, [], RUNTIME_ID) }
 }
 
 /** Options of a call made as the session, as the handle stamps them. */
@@ -236,6 +257,50 @@ test('requests in flight when the connection drops fail with EndpointConnectionL
     t.ok(later instanceof SessionInvalidatedError, 'a later call fails locally')
     t.is((later as InstanceType<typeof SessionInvalidatedError>).reason, 'disconnected')
   }
+})
+
+test('a readiness watch whose connection drops ends as stopped with reason runtime-disconnected', async function (t) {
+  const listener = await startListener(t)
+  const { session } = await connect(listener)
+  t.is(session.runtimeId, RUNTIME_ID, 'the handle names the runtime it is connected to')
+
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of session.watchReadiness()) {
+      states.push(readiness)
+      if (states.length === 1) void listener.close()
+    }
+  })()
+  await within(watching, 2000, 'the watch after the connection dropped')
+
+  t.is(states.length, 2, 'the state the runtime sent, then the stopped one')
+  const last = states[1]!
+  t.is(last.runtime.state, 'stopped')
+  t.is(last.runtime.reason, 'runtime-disconnected')
+  t.is(last.runtime.recoverable, false, 'this caller needs a new descriptor')
+  t.is(last.runtime.runtimeId, RUNTIME_ID, 'the stopped state names the runtime that was lost')
+  t.is(last.models[0]?.state, 'unloaded')
+  t.is(last.models[0]?.reason, 'runtime-disconnected')
+  t.alike(last.capabilities[0]?.modelIds, [], 'no capability is ready')
+})
+
+test('a readiness watch whose connection drops before its first state ends as stopped', async function (t) {
+  const listener = await startListener(t)
+  const { session } = await connect(listener, SILENT_WATCH_SESSION)
+
+  const states: Readiness[] = []
+  const watching = (async () => {
+    for await (const readiness of session.watchReadiness()) states.push(readiness)
+  })()
+  await new Promise<void>((resolve) => setTimeout(resolve, 50))
+  void listener.close()
+  await within(watching, 2000, 'the watch after the connection dropped')
+
+  t.is(states.length, 1, 'only the stopped state')
+  t.is(states[0]!.runtime.state, 'stopped')
+  t.is(states[0]!.runtime.reason, 'runtime-disconnected')
+  t.is(states[0]!.runtime.recoverable, false)
+  t.is(states[0]!.runtime.runtimeId, RUNTIME_ID)
 })
 
 test('close() twice: the second is refused and a later call fails as closed', async function (t) {
