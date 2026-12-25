@@ -218,8 +218,11 @@ const cachedSecondTurn = glimmerTest(
       ],
       kvCache: CACHE_KEY
     }),
-    project('second', 'stats.cacheTokens', 'cacheTokens'),
-    check('cacheTokens', 'atLeast', { value: 1 }),
+    // `promptTokens` counts what the turn had to evaluate. The second prompt holds the first, so
+    // it is only the smaller number when the cache was reused.
+    project('first', 'stats.promptTokens', 'firstEvaluated'),
+    project('second', 'stats.promptTokens', 'secondEvaluated'),
+    { compare: { left: '$firstEvaluated', right: '$secondEvaluated', named: 'greaterThan' } },
     project('second', 'text', 'answer'),
     checkExpectation('answer')
   ],
