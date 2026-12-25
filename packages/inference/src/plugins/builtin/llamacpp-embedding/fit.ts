@@ -1,5 +1,6 @@
 import type { EmbedFitRequest } from '@qvac/embed-llamacpp'
 
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import type { EmbedConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 import { transformEmbedConfig } from '@/plugins/builtin/llamacpp-embedding/transform'
@@ -24,7 +25,8 @@ export function embedFitRequest(load: FitLoad): FitRequestPlan {
   const request: EmbedFitRequest = {
     modelPath: load.modelPath,
     config: config as unknown as Record<string, string>,
-    ...(projectionModel !== undefined && { projectionModel })
+    ...(projectionModel !== undefined && { projectionModel }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

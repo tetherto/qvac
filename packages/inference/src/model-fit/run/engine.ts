@@ -1,11 +1,11 @@
-import type { ModelFitDevice, ModelFitModelResult } from '@/schemas/assess-model-fit'
+import type { EngineFitResult, ModelFitDevice } from '@/schemas/assess-model-fit'
 import type { QvacPlugin } from '@/schemas/plugin'
 
 /** One device a load uses, as every addon's `assessFit` reports it. */
 export type AddonFitDevice = ModelFitDevice
 
 /** The result every addon's `assessFit` returns. */
-export type AddonFit = ModelFitModelResult
+export type AddonFit = EngineFitResult
 
 /** A request for the fitter of the plugin that owns `addonPackage`. */
 export interface FitProbeRequest {

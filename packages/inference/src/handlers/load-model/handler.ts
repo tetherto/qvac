@@ -30,6 +30,7 @@ import {
   HuggingFaceTokenRejectedError,
   HuggingFaceTokenRequiredError,
   InferenceCancelledError,
+  ModelFitRefusedError,
   ModelLeasedError,
   ModelReconfiguredError,
   ModelTypeMismatchError,
@@ -279,7 +280,9 @@ export async function handleLoadModel(
       log.info(`loadModel cancelled requestId=${requestId}`)
       throw error
     }
-    if (error instanceof ModelReconfiguredError) throw error
+    if (error instanceof ModelReconfiguredError || error instanceof ModelFitRefusedError) {
+      throw error
+    }
     // The app asks the user for a token on one and for a different token on the other.
     if (
       error instanceof HuggingFaceTokenRequiredError ||

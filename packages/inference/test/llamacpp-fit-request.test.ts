@@ -248,3 +248,34 @@ test('rerank: a split model is unknown', (t) => {
   })
   t.ok('unknown' in plan)
 })
+
+test('completion: the reserve reaches the fitter as fit-target, rounded up to a whole MiB', (t) => {
+  const plan = llmFitRequest({
+    modelPath: '/models/model.gguf',
+    modelConfig: COMPLETION_CONFIG,
+    isShardedModel: false,
+    reserveBytes: 1024 * 1024 * 1024 + 1
+  })
+  t.is(llmRequest(plan)?.config?.['fit-target'], '1025')
+})
+
+test("completion: a load's own fitTarget stays as the load set it", (t) => {
+  const plan = llmFitRequest({
+    modelPath: '/models/model.gguf',
+    modelConfig: { ...COMPLETION_CONFIG, fitTarget: 256 },
+    isShardedModel: false,
+    reserveBytes: 4 * 1024 * 1024 * 1024
+  })
+  t.is(llmRequest(plan)?.config?.['fit-target'], '256')
+})
+
+test('rerank: the reserve reaches the fitter as fit-target', (t) => {
+  const plan = rerankFitRequest({
+    modelPath: '/models/model.gguf',
+    modelConfig: { device: 'gpu' },
+    isShardedModel: false,
+    reserveBytes: 2 * 1024 * 1024 * 1024
+  })
+  const request = 'request' in plan ? (plan.request as EmbedFitRequest) : undefined
+  t.is(request?.config?.['fit-target'], '2048')
+})

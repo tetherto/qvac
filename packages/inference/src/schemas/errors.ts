@@ -314,9 +314,7 @@ const errorDefinitions: ErrorCodesMap = {
   [ERROR_CODES.MODEL_FIT_REFUSED]: {
     name: 'MODEL_FIT_REFUSED',
     message: (modelType: string, reason: string, detail?: string) =>
-      `${modelType}: the engine fitter projects this load will not fit (${reason})${
-        detail ? `: ${detail}` : ''
-      }`
+      `${modelType}: the fit check refused this load (${reason})${detail ? `: ${detail}` : ''}`
   },
   [ERROR_CODES.MODEL_FIT_REJECTED]: {
     name: 'MODEL_FIT_REJECTED',

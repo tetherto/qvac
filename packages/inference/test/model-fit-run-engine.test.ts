@@ -4,10 +4,10 @@ import { z } from 'zod'
 
 import { callEngineFit } from '@/model-fit/run/engine'
 import { registerPlugin, unregisterPlugin } from '@/plugins/registry'
-import type { ModelFitModelResult } from '@/schemas/assess-model-fit'
+import type { EngineFitResult } from '@/schemas/assess-model-fit'
 import type { QvacPlugin } from '@/schemas/plugin'
 
-const result: ModelFitModelResult = { status: 'fits', devices: [], stats: {} }
+const result: EngineFitResult = { status: 'fits', devices: [], stats: {} }
 
 function plugin(overrides: Partial<QvacPlugin>): QvacPlugin {
   return {

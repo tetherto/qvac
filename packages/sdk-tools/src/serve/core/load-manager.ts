@@ -4,7 +4,7 @@ import {
   cancel as sdkCancel
 } from '@qvac/sdk'
 import type { ModelConstant } from '@qvac/sdk'
-import type { ModelFitPolicy } from '@qvac/sdk/schemas'
+import type { LoadModelFit } from '@qvac/sdk/schemas'
 import type { ModelRegistry } from '@/serve/core/model-registry'
 import type { Logger } from '@/logger'
 import { isLifecycleBlockedError } from '@/serve/core/lifecycle'
@@ -18,7 +18,7 @@ export type LoadModelFn = (opts: {
   modelSrc: string | ModelConstant
   modelType: string
   modelConfig: Record<string, unknown>
-  modelFitPolicy?: ModelFitPolicy
+  modelFit?: LoadModelFit
   fallbackSrc?: string
 }) => Promise<string>
 
@@ -208,7 +208,7 @@ export function createLoadManager(
         modelSrc: entry.modelSrc,
         modelType: entry.sdkType,
         modelConfig,
-        ...(entry.modelFitPolicy !== undefined && { modelFitPolicy: entry.modelFitPolicy }),
+        ...(entry.modelFit !== undefined && { modelFit: entry.modelFit }),
         ...(entry.fallbackSrc !== undefined && { fallbackSrc: entry.fallbackSrc })
       }) as Promise<string> & { requestId?: string }
       rec.requestId = loaded.requestId ?? null

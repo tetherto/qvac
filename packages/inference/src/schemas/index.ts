@@ -96,9 +96,22 @@ export {
 export { runtimeContextSchema, type RuntimeContext } from '@/schemas/runtime-context'
 export {
   modelFitPolicySchema,
+  modelFitStrategySchema,
+  modelFitReserveBytesSchema,
+  modelFitCheckInputSchema,
+  loadModelFitSchema,
+  modelFitConfigSchema,
+  modelFitSettingsSchema,
   DEFAULT_MODEL_FIT_POLICY,
-  type ModelFitPolicy
-} from '@/schemas/model-fit-policy'
+  DEFAULT_MODEL_FIT_SETTINGS,
+  DEFAULT_FIT_STUB_BUDGET_MS,
+  type ModelFitPolicy,
+  type ModelFitStrategy,
+  type ModelFitCheckInput,
+  type LoadModelFit,
+  type ModelFitConfig,
+  type ModelFitSettings
+} from '@/schemas/model-fit-settings'
 export * from '@/schemas/model-info'
 export * from '@/schemas/system-resources'
 export * from '@/schemas/model-src-utils'

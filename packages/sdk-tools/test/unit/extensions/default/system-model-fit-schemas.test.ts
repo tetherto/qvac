@@ -66,16 +66,54 @@ describe('modelFitBody', () => {
   })
 })
 
+describe('modelFitBody settings', () => {
+  it('takes the two fit settings, each optional', () => {
+    assert.equal(
+      modelFitBody.safeParse({
+        models: [{ model: 'm' }],
+        strategy: 'use-total-memory',
+        reserveBytes: 0
+      }).success,
+      true
+    )
+    assert.equal(
+      modelFitBody.safeParse({ models: [{ model: 'm' }], reserveBytes: 2147483648 }).success,
+      true
+    )
+  })
+
+  it('refuses a setting out of range or not one of its values', () => {
+    const models = [{ model: 'm' }]
+    assert.deepEqual(issuePaths({ models, strategy: 'use-all-memory' }), ['strategy'])
+    assert.deepEqual(issuePaths({ models, engineVerdict: 'respect' }), [''])
+    assert.deepEqual(issuePaths({ models, reserveBytes: -1 }), ['reserveBytes'])
+    assert.deepEqual(issuePaths({ models, reserveBytes: 1.5 }), ['reserveBytes'])
+  })
+})
+
+const SETTINGS = { strategy: 'use-free-memory', reserveBytes: 1073741824 }
+
 describe('modelFitResult', () => {
-  it('carries the pools and each model with its device rows', () => {
+  it('carries the settings, the pools with their limits, and each model with its device rows', () => {
     const result = modelFitResult.safeParse({
       object: 'model_fit',
       verdict: 'fits',
-      pools: [{ id: 'host', unified: true, usedBytes: 1024, freeBytes: 4096, totalBytes: 8192 }],
+      settings: SETTINGS,
+      pools: [
+        {
+          id: 'host',
+          unified: true,
+          usedBytes: 1024,
+          freeBytes: 4096,
+          totalBytes: 8192,
+          limitBytes: 3686
+        }
+      ],
       models: [
         {
           model: 'a',
           status: 'fits',
+          engineStatus: 'fits',
           devices: [{ id: 'CPU', name: 'CPU', unified: true, usedBytes: 1024, freeBytes: 4096 }],
           stats: {}
         }
@@ -89,8 +127,9 @@ describe('modelFitResult', () => {
       modelFitResult.safeParse({
         object: 'model_fit',
         verdict: 'fits',
+        settings: SETTINGS,
         pools: [],
-        models: [{ model: 'a', status: 'fits', devices: [], stats }]
+        models: [{ model: 'a', status: 'fits', engineStatus: 'fits', devices: [], stats }]
       }).success
 
     assert.equal(withStats({ ctxSize: 8192, gpuLayers: 37 }), true)
@@ -103,8 +142,18 @@ describe('modelFitResult', () => {
     const parsed = modelFitResult.parse({
       object: 'model_fit',
       verdict: 'unknown',
+      settings: SETTINGS,
       pools: [],
-      models: [{ model: 'a', status: 'unknown', devices: [], stats: {}, reason: 'no fitter' }]
+      models: [
+        {
+          model: 'a',
+          status: 'unknown',
+          engineStatus: 'unknown',
+          devices: [],
+          stats: {},
+          reason: 'no fitter'
+        }
+      ]
     })
     assert.equal(parsed.models[0]?.reason, 'no fitter')
   })
@@ -113,8 +162,18 @@ describe('modelFitResult', () => {
     const parsed = modelFitResult.parse({
       object: 'model_fit',
       verdict: 'unknown',
+      settings: SETTINGS,
       pools: [],
-      models: [{ model: 'a', status: 'unknown', devices: [], stats: {}, newField: 1 }],
+      models: [
+        {
+          model: 'a',
+          status: 'unknown',
+          engineStatus: 'unknown',
+          devices: [],
+          stats: {},
+          newField: 1
+        }
+      ],
       later: true
     })
     assert.equal((parsed as Record<string, unknown>)['later'], true)

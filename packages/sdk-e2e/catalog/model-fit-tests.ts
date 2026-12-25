@@ -1,5 +1,7 @@
 import type { TestDefinition } from '@qvac/test-suite'
 
+const GIB = 1024 ** 3
+
 /**
  * Host OSes where an engine's fitter may answer `unknown` for this load. On
  * Apple, `@qvac/tts-ggml` 0.17.2 and `@qvac/audiogen-ggml` 0.12.1 return an
@@ -140,15 +142,59 @@ export const modelFitProbeImageEmbedding = probeCase('image-embedding', 'image-e
 /**
  * Two measured engines assessed as one set, so their rows from two addons are
  * pooled together: a device both use is one pool, and the set reaches a verdict
- * unless one of them runs on the CPU.
+ * unless one of them runs on the CPU. It is judged against total memory,
+ * keeping 2 GiB free, so the settings a call passes reach the answer and set
+ * what each pool has available; every other case runs on the defaults.
  */
 export const modelFitTogether: TestDefinition = {
   testId: 'model-fit-llm-and-tts',
-  params: { deps: ['llm', 'tts-chatterbox'] },
+  params: {
+    deps: ['llm', 'tts-chatterbox'],
+    check: { strategy: 'use-total-memory', reserveBytes: 2 * GIB }
+  },
   expectation: { validation: 'type', expectedType: 'string' },
   suites: ['smoke'],
   retryOnFailure: true,
   metadata: { category: 'model-fit', dependency: 'none', estimatedDurationMs: 30000 }
+}
+
+/** A negative or fractional reserve and an unknown strategy are refused before anything runs. */
+export const modelFitInvalidSettings: TestDefinition = {
+  testId: 'model-fit-invalid-settings',
+  params: {
+    dep: 'llm',
+    invalid: [{ reserveBytes: -1 }, { reserveBytes: 1.5 }, { strategy: 'use-all-memory' }]
+  },
+  expectation: { validation: 'type', expectedType: 'string' },
+  retryOnFailure: true,
+  metadata: { category: 'model-fit', dependency: 'none', estimatedDurationMs: 20000 }
+}
+
+/**
+ * With a reserve larger than any device's memory nothing fits: the assessment
+ * says so, and a load under `refuse` with the same settings is stopped before
+ * it starts. The load-time check reads the model files, so the case declares
+ * its dep to have them.
+ */
+export const modelFitRefuseLoad: TestDefinition = {
+  testId: 'model-fit-refuse-load',
+  params: { dep: 'llm', check: { reserveBytes: 1024 * 1024 * GIB } },
+  expectation: { validation: 'type', expectedType: 'string' },
+  metadata: { category: 'model-fit', dependency: 'llm', estimatedDurationMs: 20000 }
+}
+
+/**
+ * A reserve that leaves about 2 GiB in the smallest pool, for a llama load
+ * that places itself. llama.cpp keeps the same reserve free, so the check and
+ * the load agree: the assessment fits with every pool within its limit, and a
+ * load under `refuse` with the same reserve goes through. A load on the CPU is
+ * `unknown`.
+ */
+export const modelFitLlamaKeepsReserve: TestDefinition = {
+  testId: 'model-fit-llm-keeps-reserve',
+  params: { dep: 'llm', leaveBytes: 2 * GIB },
+  expectation: { validation: 'type', expectedType: 'string' },
+  metadata: { category: 'model-fit', dependency: 'llm', estimatedDurationMs: 30000 }
 }
 
 export const modelFitAssessTests = [
@@ -188,4 +234,11 @@ export const modelFitProbeTests = [
   modelFitProbeImageEmbedding
 ]
 
-export const modelFitTests = [...modelFitAssessTests, modelFitTogether, ...modelFitProbeTests]
+export const modelFitTests = [
+  ...modelFitAssessTests,
+  modelFitTogether,
+  ...modelFitProbeTests,
+  modelFitInvalidSettings,
+  modelFitLlamaKeepsReserve,
+  modelFitRefuseLoad
+]

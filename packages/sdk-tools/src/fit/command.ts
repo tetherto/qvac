@@ -16,22 +16,42 @@ export function registerFitCommand(program: Command): void {
       collect,
       []
     )
+    .option(
+      '--strategy <strategy>',
+      'Measure against memory free right now (use-free-memory) or all the memory the device has (use-total-memory)'
+    )
+    .option('--reserve-bytes <bytes>', 'The memory to keep free on every device, in bytes')
     .option('--catalog', 'Judge every SDK model on its own, and list the ones with no verdict')
     .option('--json', 'Output the answer as JSON')
     .addHelpText(
       'after',
       `
+Settings not given come from the SDK config's modelFit group, then the defaults:
+use-free-memory, keeping 1073741824 bytes (1 GiB) free. The SDK config is
+QVAC_CONFIG_PATH, or qvac.config.* in the
+project folder; --config supplies only the serve.models aliases.
+
+The answer is advisory: a model that does not fit may still load and run.
+
 Exit status: 0 fits, 2 does not fit, 3 unknown, 1 error. --catalog exits 0 once every model is judged.
 
 Examples:
   ${sdkCommand('fit QWEN3_8B_INST_Q4_K_M --set ctxSize=8192')}
+  ${sdkCommand('fit QWEN3_8B_INST_Q4_K_M --strategy use-total-memory --reserve-bytes 2147483648')}
   ${sdkCommand('fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0')}
   ${sdkCommand('fit --catalog --set llamacpp-completion:ctxSize=0 --json')}`
     )
     .action(
       async (
         models: string[],
-        options: { config?: string; set: string[]; catalog?: boolean; json?: boolean }
+        options: {
+          config?: string
+          set: string[]
+          strategy?: string
+          reserveBytes?: string
+          catalog?: boolean
+          json?: boolean
+        }
       ) => {
         try {
           const { runFit } = await import('@/fit/index')
@@ -40,6 +60,8 @@ Examples:
             config: options.config,
             models,
             set: options.set,
+            strategy: options.strategy,
+            reserveBytes: options.reserveBytes,
             catalog: options.catalog,
             json: options.json
           })

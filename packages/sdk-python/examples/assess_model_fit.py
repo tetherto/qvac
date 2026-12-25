@@ -6,8 +6,11 @@ nothing is fetched beyond tens of KB, loaded or reserved.
 
 Each model gets its own verdict and the memory it takes on each device, and
 the set gets one verdict for all of them loaded together, with what it takes
-from each memory pool. `unknown` is a valid answer: show it as "can't say",
-never as "no".
+from each memory pool and the memory available there. `unknown` is a valid
+answer: show it as "can't say", never as "no".
+
+`strategy` and `reserve_bytes` set how fit is judged. Left out, they come
+from the config's `modelFit` group, then the defaults.
 
 RUN: python examples/assess_model_fit.py
 """
@@ -38,6 +41,9 @@ CANDIDATES = [
     QWEN3_8_27B_MULTIMODAL_UD_Q8_K_XL,
 ]
 
+# The memory to keep free on every device. llama.cpp keeps the same amount free.
+RESERVE_BYTES = 2 * 1024**3
+
 VERDICT_MARK = {"fits": "✔", "does-not-fit": "✖", "unknown": "?"}
 
 
@@ -59,8 +65,15 @@ async def main() -> int:
                     }
                     for model in CANDIDATES
                 ],
+                strategy="use-free-memory",
+                reserve_bytes=RESERVE_BYTES,
             )
 
+            settings = result.settings
+            print(
+                f"▸ Judged with {settings.strategy.value}, "
+                f"keeping {gib(settings.reserve_bytes)} free"
+            )
             print(f"▸ At {CONTEXT_TOKENS} tokens of context, each model alone")
             for candidate, model in zip(CANDIDATES, result.models):
                 mark = VERDICT_MARK[model.status.value]
@@ -73,12 +86,15 @@ async def main() -> int:
 
             print(f"\n▸ All five loaded together: {result.verdict.value}")
             for pool in result.pools:
-                free = (
-                    "no free figure"
-                    if pool.free_bytes is None
-                    else f"of {gib(pool.free_bytes)} free"
+                available = (
+                    "available unknown"
+                    if pool.limit_bytes is None
+                    else f"{gib(pool.limit_bytes)} available"
                 )
-                print(f"  {pool.id.ljust(14)} {gib(pool.used_bytes).rjust(10)} {free}")
+                print(
+                    f"  {pool.id.ljust(14)} needs {gib(pool.used_bytes).rjust(10)}, "
+                    f"{available}"
+                )
         except Exception as error:
             print(f"✖ {error}", file=sys.stderr)
             return 1

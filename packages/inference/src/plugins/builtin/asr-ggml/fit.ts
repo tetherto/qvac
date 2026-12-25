@@ -5,6 +5,7 @@ import type {
 } from '@qvac/asr-ggml'
 
 import { gpuLayersFromGate } from '@/model-fit/gpu'
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import type { MossTranscribeConfig, ParakeetConfig, WhisperConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 
@@ -48,7 +49,8 @@ export function mossTranscribeFitRequest(load: FitLoad): FitRequestPlan {
     // An explicit selector projects on that device and overrides the GPU gate,
     // as it does at load; a missing device rejects the fit.
     ...(config.backend !== undefined && { backend: config.backend }),
-    ...(config.threads !== undefined && { threads: config.threads })
+    ...(config.threads !== undefined && { threads: config.threads }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }
@@ -74,7 +76,8 @@ export function whisperFitRequest(load: FitLoad): FitRequestPlan {
       gpuDevice: config.contextParams.gpuDevice
     }),
     ...(decoders !== undefined && { decoders }),
-    ...(seconds !== undefined && { audioSeconds: seconds })
+    ...(seconds !== undefined && { audioSeconds: seconds }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }
@@ -130,7 +133,8 @@ export function parakeetFitRequest(load: FitLoad): FitRequestPlan {
     // Only a streaming load holds a live session, so outside one the chunk
     // cadence describes no allocation the projection should cover.
     ...(config.streaming === true &&
-      config.streamingChunkMs !== undefined && { nemotronChunkMs: config.streamingChunkMs })
+      config.streamingChunkMs !== undefined && { nemotronChunkMs: config.streamingChunkMs }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

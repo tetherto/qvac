@@ -347,13 +347,19 @@ curl -sS -X POST http://localhost:11435/qvac/v1/runtime/suspend \
 Ask whether models fit in the host's memory when loaded together, before loading them, backed
 by the SDK's `assessModelFit()`. Nothing is downloaded or loaded: each model's weightless
 registry description is fetched (tens of KB) and the engine's own fitter runs against it. The
-memory each load takes is summed per device and compared against what is free.
+memory each load takes is summed per memory pool and compared against the memory available in
+the pool. The engine's own fits-or-not answer is reported and plays no part.
 
-| Field                  | Type       | Required | Meaning                                                  |
-| ---------------------- | ---------- | -------- | -------------------------------------------------------- |
-| `models`               | `object[]` | Yes      | Up to 16 models, assessed as if loaded at the same time  |
-| `models[].model`       | `string`   | Yes      | A `serve.models` alias, or an SDK model constant name    |
-| `models[].modelConfig` | `object`   | No       | Config to assess with, merged over an alias's own config |
+| Field                  | Type       | Required | Meaning                                                                                        |
+| ---------------------- | ---------- | -------- | ---------------------------------------------------------------------------------------------- |
+| `models`               | `object[]` | Yes      | Up to 16 models, assessed as if loaded at the same time                                        |
+| `models[].model`       | `string`   | Yes      | A `serve.models` alias, or an SDK model constant name                                          |
+| `models[].modelConfig` | `object`   | No       | Config to assess with, merged over an alias's own config                                       |
+| `strategy`             | `string`   | No       | `use-free-memory` measures against what is free now, `use-total-memory` against all of it      |
+| `reserveBytes`         | `integer`  | No       | The memory to keep free on every device, in bytes. A llama.cpp load keeps the same amount free |
+
+A setting left out comes from the SDK config's `modelFit` group, then the defaults:
+`use-free-memory`, keeping 1 GiB free. On iOS the limit is always taken from the memory the app may still take.
 
 An alias is assessed with the config it would load with. `modelConfig` is merged over it key
 by key, nested objects included, so `{"ctxSize": 32768}` asks about a longer context and an
@@ -362,24 +368,28 @@ companion sources in `modelConfig` (every `*Src` key, such as `llmModelSrc` or `
 and every entry of a `*Srcs` list) must name SDK model constants, so a request
 never makes the server read a path or URL of its choosing.
 
-The answer is advisory. `verdict` is `fits`, `does-not-fit` or `unknown` for every model loaded
-together. `unknown` means the load would start but cannot be sized: an engine with no fitter, a
+The answer is advisory: a model that does not fit may still load and run, and one that fits may
+still fail when other software takes memory first. `verdict` is `fits`, `does-not-fit` or
+`unknown` for every model loaded together. `unknown` means the load would start but cannot be sized: an engine with no fitter, a
 load the fitter cannot project, a model with no registry description that is not on disk, or a
-device that reported no free memory. A `modelConfig` the engine's schema refuses is a 400. Any other
-load that `loadModel` would refuse fails the request.
+device that reported no memory figure to judge against. A `modelConfig` the engine's schema
+refuses is a 400. Any other load that `loadModel` would refuse fails the request.
 
-`pools` gives each memory pool the verdict was judged on, with what the set takes from it and the
-lowest free and total figures reported for it. Every device that shares the host's memory joins
-the `host` pool; a GPU with its own memory is a pool of its own, keyed by its `id`. A single
-model's `verdict` is its own `status`. A set of models does not fit when any model does not fit
-alone or any pool would use more than 90% of its free memory.
+`settings` gives the settings the answer was judged with. `pools` gives each memory pool the
+verdict was judged on, with what the set takes from it, the lowest free and total figures reported
+for it (a total of 0 counts as missing, and so does a free figure of 0 from a device that reports no total), and `limitBytes`, the memory available to the models
+there: the figure `strategy` picks, minus `reserveBytes`, never below 0, and absent when that figure
+is missing. Every device that shares the host's memory joins the `host` pool; a GPU with its own
+memory is a pool of its own, keyed by its `id`. The set does not fit when any pool needs more
+than it has available. Otherwise it is `unknown` when a model has no rows or a pool has no
+`limitBytes`, and it fits when neither holds. A single model's `verdict` is its own `status`.
 
 `models` carries each entry's engine fit result, in request order: its `status`, the model's
-verdict alone, which is `does-not-fit` when rows sharing one pool, such as a Metal GPU and the
-CPU, would together use more than 90% of its free memory; one row per
-device the load uses (the host last), and its `stats`: the context size and GPU layers for a
-llama.cpp load with a verdict, empty otherwise. An `unknown` entry carries a `reason` saying why
-it has no verdict, and so does a `does-not-fit` from a shared pool, naming the pool. A row's `id`
+verdict alone by the same rule over its own rows; its `engineStatus`, the engine's own answer,
+reported only; one row per device the load uses (the host last), and its `stats`: the context size
+and GPU layers for a llama.cpp load with a verdict, empty otherwise. An `unknown` entry carries a
+`reason` saying why it has no verdict, and so does a `does-not-fit` entry, naming the pool and how
+much more it needs than it has available. A row's `id`
 is the PCI bus ID where the backend reports one, so the same GPU matches across engines.
 
 `qvac sdk fit` answers the same question from the terminal, with the same answer for the same input.
@@ -394,26 +404,30 @@ curl -sS http://localhost:11435/qvac/v1/models/fit \
 {
   "object": "model_fit",
   "verdict": "fits",
+  "settings": { "strategy": "use-free-memory", "reserveBytes": 1073741824 },
   "pools": [
     {
       "id": "0000:00:04.0",
       "unified": false,
       "usedBytes": 1082130432,
       "freeBytes": 15230566400,
-      "totalBytes": 16037969920
+      "totalBytes": 16037969920,
+      "limitBytes": 13707509760
     },
     {
       "id": "host",
       "unified": true,
       "usedBytes": 234881024,
       "freeBytes": 27416264704,
-      "totalBytes": 34355544064
+      "totalBytes": 34355544064,
+      "limitBytes": 24674638233
     }
   ],
   "models": [
     {
       "model": "my-llm",
       "status": "fits",
+      "engineStatus": "fits",
       "devices": [
         {
           "id": "0000:00:04.0",
@@ -447,7 +461,7 @@ curl -sS http://localhost:11435/qvac/v1/models/fit \
 | 400  | `too_many_models`      | `models` carries more than 16 entries                                           |
 | 400  | `invalid_model_src`    | A companion source in `modelConfig` is not an SDK constant                      |
 | 400  | `invalid_model_config` | An entry's config is one the engine's schema refuses                            |
-| 400  | `invalid_request`      | The body carries an unknown field                                               |
+| 400  | `invalid_request`      | The body carries an unknown field, or a setting out of range                    |
 | 404  | `model_not_found`      | An entry names neither an alias nor an SDK model constant                       |
 | 500  | `model_fit_failed`     | The SDK assessment failed, or an entry is another load `loadModel` would refuse |
 

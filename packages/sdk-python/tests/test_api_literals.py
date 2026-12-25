@@ -6,6 +6,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import get_args
 
+import pytest
+
 from tetherto.qvac_sdk import _api as api
 from tetherto.qvac_sdk._generated import models as generated
 
@@ -14,12 +16,21 @@ def _enum_values(enum: type[Enum]) -> set[str]:
     return {member.value for member in enum}
 
 
-def test_model_fit_policy_matches_every_load_request():
-    enums = [
-        getattr(generated, name)
-        for name in dir(generated)
-        if name.startswith("LoadModel") and name.endswith("ModelFitPolicy")
-    ]
-    assert enums
-    for enum in enums:
-        assert _enum_values(enum) == set(get_args(api.ModelFitPolicy)), enum.__name__
+@pytest.mark.parametrize(
+    ("generated_name", "literal"),
+    [
+        ("ModelFitPolicy", api.ModelFitPolicy),
+        ("ModelFitStrategy", api.ModelFitStrategy),
+    ],
+)
+def test_model_fit_literals_match_the_generated_enums(generated_name, literal):
+    enum = getattr(generated, generated_name)
+    assert _enum_values(enum) == set(get_args(literal))
+
+
+def test_load_model_fit_keys_match_the_generated_model():
+    fields = {
+        field.alias or name
+        for name, field in generated.LoadModelFit.model_fields.items()
+    }
+    assert fields == set(api._MODEL_FIT_KEYS.values())

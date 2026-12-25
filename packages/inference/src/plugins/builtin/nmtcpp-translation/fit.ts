@@ -1,5 +1,6 @@
 import type TranslationNmtcpp from '@qvac/translation-nmtcpp'
 
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import { nmtConfigFor, nmtFilesFor } from '@/plugins/builtin/nmtcpp-translation/load-files'
 import type { NmtConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
@@ -11,7 +12,8 @@ export function nmtFitRequest(load: FitLoad): FitRequestPlan {
 
   const request: TranslationNmtcpp.FitRequest = {
     files,
-    config: nmtConfigFor(config, files.pivotModel)
+    config: nmtConfigFor(config, files.pivotModel),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

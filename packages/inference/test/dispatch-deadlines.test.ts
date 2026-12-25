@@ -304,7 +304,7 @@ test('loadModel fails with boundary "load" when the native load outlasts loadMs'
         type: 'loadModel',
         modelType: ModelType.llamacppCompletion,
         modelSrc: modelPath,
-        modelFitPolicy: 'off',
+        modelFit: { policy: 'off' },
         deadline: { loadMs: 60, runMs: 1 }
       } as unknown as Request)
     )

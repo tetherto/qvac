@@ -6,8 +6,11 @@
 //
 // Each model gets its own status and the memory it takes on each device, and
 // the set gets one verdict for all of them loaded together, with what it takes
-// from each memory pool. `unknown` is a valid answer: show it as "can't say",
-// never as "no".
+// from each memory pool and the memory available there. `unknown` is a valid
+// answer: show it as "can't say", never as "no".
+//
+// `strategy` and `reserveBytes` set how fit is judged. Left out, they come
+// from the config's `modelFit` group, then the defaults.
 //
 // The request and response are the generated typed models: each candidate
 // carries the model's full descriptor (as the JS and Python SDKs send a model
@@ -25,6 +28,7 @@ import io.tether.qvac.sdk.generated.schema.AssessModelFitRequestModelsItemModelS
 import io.tether.qvac.sdk.generated.schema.AssessModelFitRequestModelsItemModelSrc1E6973DC
 import io.tether.qvac.sdk.generated.schema.AssessModelFitRequestModelsItemModelType
 import io.tether.qvac.sdk.generated.schema.ModelFitModelResultStatus
+import io.tether.qvac.sdk.generated.schema.ModelFitStrategy
 import io.tether.qvac.sdk.jvm.JvmBareKitTransport
 import io.tether.qvac.sdk.models
 import kotlinx.coroutines.runBlocking
@@ -35,6 +39,9 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // The fitter sizes the load as `loadModel` would run it, context included.
 private const val CONTEXT_TOKENS = 8192
+
+// The memory to keep free on every device. llama.cpp keeps the same amount free.
+private const val RESERVE_BYTES = 2L shl 30
 
 // A ladder ending well past what a laptop has, so one screen shows every verdict.
 private val CANDIDATES = listOf(
@@ -57,9 +64,13 @@ fun main(): Unit = runBlocking {
                         modelConfig = mapOf("ctxSize" to JsonPrimitive(CONTEXT_TOKENS)),
                     )
                 },
+                strategy = ModelFitStrategy.USEFREEMEMORY,
+                reserveBytes = RESERVE_BYTES,
             ),
         )
 
+        val settings = result.settings
+        println("▸ Judged with ${wireName(settings.strategy)}, keeping ${gib(settings.reserveBytes.toDouble())} free")
         println("▸ At $CONTEXT_TOKENS tokens of context, each model alone")
         CANDIDATES.zip(result.models).forEach { (candidate, model) ->
             val mark = when (model.status) {
@@ -76,8 +87,8 @@ fun main(): Unit = runBlocking {
 
         println("\n▸ All five loaded together: ${wireName(result.verdict)}")
         result.pools.forEach { pool ->
-            val free = pool.freeBytes?.let { "of ${gib(it)} free" } ?: "no free figure"
-            println("  ${pool.id.padEnd(14)} ${gib(pool.usedBytes).padStart(10)} $free")
+            val available = pool.limitBytes?.let { "${gib(it)} available" } ?: "available unknown"
+            println("  ${pool.id.padEnd(14)} needs ${gib(pool.usedBytes).padStart(10)}, $available")
         }
     } finally {
         client.close()

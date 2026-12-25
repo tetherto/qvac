@@ -5,12 +5,15 @@ models fit in this device's memory when loaded together? For every model it runs
 the engine's own fitter, against the model where it is already on disk and
 otherwise against the registry's weightless description of it, tens of KB, the
 tensor list and the settings with no data section. Each fitter reports the memory
-its load takes on each device. The SDK sums that memory per device and compares
-the totals against what is free. It never downloads weights and never loads a
-model.
+its load takes on each device. The SDK sums that memory per memory pool and
+compares each total against the memory available in the pool, its free or
+total memory minus a reserve. The engine's own fits-or-not answer is reported
+and plays no part. It never downloads weights and never loads a model.
 
-It is **advisory**. It does not block `loadModel`, reserve memory, choose a model
-for you, or make any claim about speed.
+The answer is **advisory**. A model that does not fit may still load and run,
+and a model that fits may still fail when other software takes memory first. It
+does not reserve memory, choose a model for you, or make any claim about speed.
+Only a load under `modelFit.policy: 'refuse'` acts on it.
 
 ## Usage
 
@@ -33,11 +36,11 @@ if (result.verdict === 'does-not-fit') {
 }
 
 for (const pool of result.pools) {
-  console.log(pool.id, pool.usedBytes, pool.freeBytes)
+  console.log(pool.id, pool.usedBytes, pool.limitBytes)
 }
 
 for (const model of result.models) {
-  console.log(model.status, model.devices)
+  console.log(model.status, model.engineStatus, model.devices)
 }
 ```
 
@@ -55,15 +58,41 @@ to the file itself where it is already on disk. Two fit-only fields describe a
 workload the load does not carry: `transcriptionWorkload` for MOSS-Transcribe and
 `ttsWorkload` for MOSS-TTS/TTSD and MOSS-SoundEffect.
 
+### Settings
+
+Two optional settings decide how fit is judged, per call or in the config's
+`modelFit` group. A value on the call wins over the config, and the config over
+the default.
+
+- `strategy`: `use-free-memory` (default) measures against what is free right
+  now; `use-total-memory` against all the memory the device has.
+- `reserveBytes`: the memory to keep free on every device, in bytes, default
+  1 GiB, the margin llama.cpp keeps free by default. The engine's load step
+  hands the resolved value to `createModel` and `fitRequest` as
+  `reserveBytes`; the llama.cpp completion and rerank plugins pass it to the
+  addon as `fit-target` in whole MiB, rounded up, under every policy, so the
+  planner leaves the same memory free that the check holds back. A completion
+  config's own `fitTarget` is left as set. Embedding loads pin `gpuLayers`, so
+  the planner does not place them, and the other engines have no planner.
+
+`modelFit.stubBudgetMs` in the config, default 40000, bounds the registry fetch
+of each model's description. The deprecated top-level keys `modelFitPolicy` and
+`fitStubBudgetMs` still validate. The engine's `setConfig` moves them into
+`modelFit` unless `modelFit` sets them, and logs a warning. A load's deprecated
+`modelFitPolicy` is folded into `modelFit.policy` the same way in the engine's
+load step, so it takes effect for every client.
+
 ## Result
 
 ```typescript
 {
   verdict: 'fits' | 'does-not-fit' | 'unknown',
-  pools: [{ id, unified, usedBytes, freeBytes?, totalBytes? }],
+  settings: { strategy, reserveBytes },
+  pools: [{ id, unified, usedBytes, freeBytes?, totalBytes?, limitBytes? }],
   models: [
     {
       status: 'fits' | 'does-not-fit' | 'unknown',
+      engineStatus: 'fits' | 'does-not-fit' | 'unknown',
       devices: [{ id, name, unified, usedBytes, freeBytes?, totalBytes? }],
       stats: { ctxSize, gpuLayers } | {}
     }
@@ -71,25 +100,29 @@ workload the load does not carry: `transcriptionWorkload` for MOSS-Transcribe an
 }
 ```
 
-`verdict` is the answer for every model loaded together. `pools` holds the
-memory pools it was judged on: `host` for the host's memory, and one pool per
-GPU with its own memory, keyed by the GPU's `id`. Each carries what the set takes
-from it and the lowest free and total figures reported for it.
+`verdict` is the answer for every model loaded together. `settings` holds the
+settings it was judged with, after the call, the config and the defaults are
+combined. `pools` holds the memory pools it was judged on: `host` for the host's
+memory, and one pool per GPU with its own memory, keyed by the GPU's `id`. Each
+carries what the set takes from it, the lowest free and total figures reported
+for it, and `limitBytes`, the memory available to the models there.
 
 `models` holds one entry per model, in input order: the engine addon's
-`assessFit` result. `status` is that model's verdict alone, `devices` has one row
+`assessFit` result. `status` is that model's verdict alone, `engineStatus` is the
+engine's own answer, reported only, `devices` has one row
 per device its load uses with the host last. For a llama.cpp model with a
 verdict, `stats` holds the context size and GPU layers the load resolves to: the
 ones the fitter settled on when it fits, the ones the load asked for when it does
 not. It is empty for every other model. A model the SDK cannot size has
 `status: 'unknown'`, no rows, empty `stats` and a `reason` saying why. A model
-that does not fit because devices sharing one pool overflow it also carries a
-`reason`, naming the pool and what it needs of its free memory.
+that does not fit also carries a `reason`, naming the pool, what it needs, and
+how much more that is than it has available.
 
 `unknown` means the SDK cannot say. Show it as "can't say", never as "no". It is
 the answer for a load that would start but cannot be sized: an engine with no
 fitter, a load the fitter cannot project, a model with no registry description
-that is not on disk, or a device that reported no free memory.
+that is not on disk, or a device that reported no memory figure to judge
+against.
 
 A load that `loadModel` would refuse makes `assessModelFit` throw the same
 error: no plugin for the model type, or a config the plugin's schema or
@@ -103,44 +136,53 @@ model that loads it, with the companion in its `modelConfig`.
 
 Each addon's `assessFit` returns its own verdict and one row per device its load
 uses, with the fields `id`, `name`, `unified`, `usedBytes`, `freeBytes` and
-`totalBytes`.
+`totalBytes`. Every fit request that takes a `marginBytes` gets 0
+(`FIT_MARGIN_BYTES` in `src/model-fit/margin.ts`), so the rows add no extra
+headroom on top of an engine's internal reserves. `freeBytes` and `totalBytes`
+are the device figures with no margin taken off, so the reserve is counted once,
+in the limit. The addon's own verdict is kept as `engineStatus` and is not read
+again.
 
 `id` is the device's PCI bus ID where the backend reports one, and its name
 otherwise, so the same GPU matches across addons built on different backends.
 `unified` marks memory the host owns: the CPU, an integrated GPU, Apple's Metal
 GPU, Android's OpenCL GPU, and any device that reports no memory of its own. The
 host row comes last, and its free memory is what the OS would grant a new
-allocation; on iOS it is capped at the app's own limit.
+allocation; on iOS it is the memory the app may still take.
 
 The SDK groups the rows of every model into pools. Every unified row joins the
 host pool; any other row joins the pool of its `id`. A pool's use is the sum of
-its rows' `usedBytes`. Its free memory is the lowest figure reported for it.
+its rows' `usedBytes`. Its free and total memory are the lowest figures reported
+for it. A total of 0 counts as missing. A free figure of 0 counts when the row
+reports its total: on iOS the addons cap free memory at what the app may still
+take, which can be 0.
 
-A model's `status` is its verdict alone. The fitter applies the engine's own
-margin to each device apart, so a model whose rows share one pool, such as a
-Metal GPU and the CPU drawing on the host's memory, can fit every device and
-still overflow the pool. Its `status` is `does-not-fit` when its rows in one pool
-use more than 90% of that pool's free memory. A row alone in its pool, such as a
-discrete GPU, keeps the fitter's answer.
+The memory available in each pool, `limitBytes`, is
+`max(0, base - reserveBytes)`. The base is the pool's free memory under
+`use-free-memory`, and its total memory under `use-total-memory`. On iOS the
+base is always the free memory, because the system ends an app that takes more
+than it is given. A pool with no figure for its base has no `limitBytes`. A GPU
+with its own memory keeps the same reserve as the host. The reserve is taken
+once per pool, however many models share it.
 
-For a single model, `verdict` is that model's `status`. For several models:
+The same rule gives each model's `status`, over its own rows, and the set's
+`verdict`, over every row:
 
 ```text
-any pool uses more than 90% of its free memory  → does-not-fit
-any model does not fit alone                    → does-not-fit
-otherwise, any model unknown or any pool with
-  no free figure                                → unknown
+any pool needs more than it has available       → does-not-fit
+otherwise, no rows, any model unknown, or any
+  pool with no base figure                      → unknown
 otherwise                                       → fits
 ```
 
-Each fitter's margin covers its own model, so the set holds back 10% of every
-pool for what the machine allocates between the check and the loads.
-`does-not-fit` wins over `unknown`: the use known so far is a lower bound, so a
-pool already overflowing stays overflowing whatever an unknown model adds.
+For a single model, `verdict` is that model's `status`. `does-not-fit` wins over
+`unknown`: the use known so far is a lower bound, so a pool already short stays
+short whatever an unknown model adds.
 
-A fitter's own `does-not-fit` stands even where the sums fit. The fitter knows
-things the byte totals do not carry, such as no device being able to hold the
-placement.
+The engine judges each device apart, so a model whose rows share one pool, such
+as a Metal GPU and the CPU drawing on the host's memory, can fit every device by
+the engine's count and still need more than the pool has. Summing per pool
+catches that even for one model.
 
 ## Supported surface
 
@@ -205,7 +247,7 @@ LavaSR enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load
 naming an ESRGAN checkpoint not yet downloaded (the catalog's `.pth` checkpoints
 have no registry description), a split model, a multimodal completion load
 naming a projection model, and any model whose registry description cannot be
-fetched within `fitStubBudgetMs`.
+fetched within `modelFit.stubBudgetMs`.
 
 ## Relationship to the load-time check
 
@@ -218,6 +260,10 @@ is `unknown` and list every pool and every device row. `assessModelFit` logs the
 same accounting as a `[model-fit]` line. Unlike `assessModelFit`, the load check never throws: a fitter
 that rejects the load is logged and the verdict is `unknown`.
 
-`modelFitPolicy` decides what the load check's verdict does: `log` (the default)
-reports it, `refuse` rejects a `does-not-fit` load with `MODEL_FIT_REFUSED`
-before the addon allocates anything, and `off` skips the check.
+`loadModel` takes a `modelFit` group, merged key by key over the config's.
+`modelFit.policy` decides what the load check's verdict does: `log` (the
+default) reports it, `refuse` rejects a `does-not-fit` load with
+`MODEL_FIT_REFUSED` before the addon allocates anything, and `off` skips the
+check. The refusal names the pool that is short, by how much, and the settings
+it was judged with. `strategy` and `reserveBytes` judge the load as they judge
+an `assessModelFit` call.

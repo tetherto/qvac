@@ -35,7 +35,8 @@ test('whisper: carries the VAD model, flash attention, and the decoder count', (
     vadModelPath: '/models/vad.bin',
     flashAttn: true,
     gpuDevice: 1,
-    decoders: 5
+    decoders: 5,
+    marginBytes: 0
   })
 })
 
@@ -72,7 +73,8 @@ test('parakeet: carries threads and the streaming chunk cadence', (t) => {
     modelPath: '/models/parakeet.gguf',
     gpuLayers: 1,
     threads: 6,
-    nemotronChunkMs: 320
+    nemotronChunkMs: 320,
+    marginBytes: 0
   })
 })
 
@@ -105,7 +107,8 @@ test('parakeet: an explicit long-form window reaches the projection', (t) => {
     modelPath: '/models/transcribepsy-250m-eu-sub.gguf',
     gpuLayers: 0,
     longFormWindowFrames: 375,
-    longFormContextFrames: -1
+    longFormContextFrames: -1,
+    marginBytes: 0
   })
 })
 
@@ -116,7 +119,8 @@ test('parakeet: Clean Mode reaches the projection', (t) => {
       engine: 'parakeet',
       modelPath: '/models/transcribepsy2-0.6b-q8_0.gguf',
       gpuLayers: 0,
-      cleanMode
+      cleanMode,
+      marginBytes: 0
     })
   }
 })
@@ -140,7 +144,8 @@ test('parakeet: prewarm and energy-VAD tuning stay out of the projection', (t) =
   t.alike(requestOf(plan), {
     engine: 'parakeet',
     modelPath: '/models/parakeet.gguf',
-    gpuLayers: 0
+    gpuLayers: 0,
+    marginBytes: 0
   })
 })
 
@@ -169,7 +174,8 @@ test('MOSS: projects the declared recording and matching decoding options', (t) 
     maxNewTokens: 0,
     gpuLayers: 1,
     backend: 'cuda',
-    threads: 4
+    threads: 4,
+    marginBytes: 0
   })
 })
 
@@ -195,7 +201,8 @@ test('parakeet: an explicit backend selector reaches the projection', (t) => {
     engine: 'parakeet',
     modelPath: '/models/parakeet.gguf',
     gpuLayers: 0,
-    backend: 'CUDA0'
+    backend: 'CUDA0',
+    marginBytes: 0
   })
 })
 

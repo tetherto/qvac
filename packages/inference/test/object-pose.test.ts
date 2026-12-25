@@ -29,7 +29,7 @@ test('CleanPose load and fit use the same local checkpoint and device', (t) => {
   t.alike(request.modelConfig, modelConfig)
   t.alike(
     objectPosePlugin.fitRequest?.({ modelPath: modelSrc, modelConfig, isShardedModel: false }),
-    { request: { modelPath: path.resolve(modelSrc), ...modelConfig } }
+    { request: { modelPath: path.resolve(modelSrc), ...modelConfig, marginBytes: 0 } }
   )
   t.absent(loadModelOptionsToRequestSchema.safeParse({ modelType }).success)
 })
