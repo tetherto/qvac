@@ -138,7 +138,7 @@ jobs:
         with:
           node-version: lts/*
       - name: Set up pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # 4.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # 6.1.1
         with:
           run_install: false
       - name: Test release provider installation and resolution
