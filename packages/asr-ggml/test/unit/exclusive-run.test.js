@@ -133,6 +133,7 @@ test('open-session guard rejects concurrent work for both engines', async (t) =>
           ASRGgml.ERR_CODES.STREAMING_SESSION_ACTIVE,
           `${engine}: ${attempt}() rejects with STREAMING_SESSION_ACTIVE`
         )
+        t.is(error.constructor.name, 'QvacErrorAddonASRGgml', `${engine}: unified error class`)
       }
     }
 

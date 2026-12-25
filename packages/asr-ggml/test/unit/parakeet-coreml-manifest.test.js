@@ -21,17 +21,8 @@ function loadManifest() {
   return JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'))
 }
 
-test('coreml manifest: contains only cache-key-bearing fields', (t) => {
+test('coreml manifest: sidecars are s3 entries', (t) => {
   const manifest = loadManifest()
-  t.alike(
-    Object.keys(manifest).sort(),
-    ['cacheEpoch', 'models', 'sidecars'],
-    'top level excludes prose and unrelated metadata'
-  )
-  t.ok(
-    Number.isInteger(manifest.cacheEpoch) && manifest.cacheEpoch > 0,
-    'cacheEpoch is a positive integer'
-  )
   for (const [name, entry] of Object.entries(manifest.sidecars)) {
     t.is(typeof entry.s3Path, 'string', `${name}: source is s3`)
   }

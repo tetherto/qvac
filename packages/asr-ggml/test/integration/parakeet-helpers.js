@@ -5,7 +5,7 @@ const path = require('bare-path')
 const os = require('bare-os')
 const process = require('bare-process')
 const { Readable } = require('bare-stream')
-const { roundTo } = require('./parakeet-memory-usage.js')
+const { roundTo } = require('./memory-usage.js')
 const { linkOrCopySync } = require('./_link-or-copy.js')
 
 const platform = os.platform()
