@@ -106,60 +106,6 @@ function argsContainStringValue(argsRaw, value) {
 }
 
 test(
-  'Gemma 4 can run basic text inference',
-  {
-    timeout: 1_800_000
-  },
-  async (t) => {
-    const [modelName, dirPath] = await ensureModel(GEMMA4_MODEL.llmModel)
-    const modelPath = path.join(dirPath, modelName)
-
-    const config = {
-      device: useCpu ? 'cpu' : 'gpu',
-      gpu_layers: '999',
-      ctx_size: '2048',
-      n_predict: '256',
-      temp: '0',
-      seed: '42',
-      verbosity: '2'
-    }
-
-    const addon = new LlmLlamacpp({
-      files: { model: [modelPath] },
-      config,
-      logger: createLogger(),
-      opts: { stats: true }
-    })
-
-    try {
-      const t0 = Date.now()
-      await addon.load()
-      console.log(`  model.load() took ${Date.now() - t0} ms`)
-
-      const response = await addon.run(BASE_PROMPT)
-      const output = await collectResponse(response)
-
-      t.ok(output.length > 0, `inference produced output (${output.length} chars)`)
-      console.log(`  output: "${output.slice(0, 200)}"`)
-
-      const lowerOutput = output.toLowerCase()
-      t.ok(/4|four/.test(lowerOutput), `output contains 4 or four: "${output.slice(0, 100)}"`)
-
-      t.ok(response.stats, 'response has stats')
-      if (response.stats) {
-        t.ok(response.stats.promptTokens > 0, `prompt tokens: ${response.stats.promptTokens}`)
-        t.ok(
-          response.stats.generatedTokens > 0,
-          `generated tokens: ${response.stats.generatedTokens}`
-        )
-      }
-    } finally {
-      await addon.unload().catch(() => {})
-    }
-  }
-)
-
-test(
   'Gemma 4 supports multi-turn conversation with KV cache',
   {
     timeout: 1_800_000
@@ -208,6 +154,11 @@ test(
       t.ok(
         response1.stats?.CacheTokens > 0,
         `first turn populated KV cache (CacheTokens=${response1.stats?.CacheTokens})`
+      )
+      t.ok(response1.stats?.promptTokens > 0, `prompt tokens: ${response1.stats?.promptTokens}`)
+      t.ok(
+        response1.stats?.generatedTokens > 0,
+        `generated tokens: ${response1.stats?.generatedTokens}`
       )
 
       const prompt2 = [

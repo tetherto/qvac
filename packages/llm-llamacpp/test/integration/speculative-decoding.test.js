@@ -487,7 +487,8 @@ const AUTO_CASES = [
     label: 'an external MTP head',
     target: NO_MTP_MODEL,
     type: 'draft-mtp',
-    draft: MTP_MODEL
+    draft: MTP_MODEL,
+    exactBudget: true
   },
   ...VARIANTS.filter((v) => v.draft)
 ]
@@ -519,6 +520,9 @@ for (const variant of AUTO_CASES) {
       const explicit = await run(variant.type)
       const detected = await run('auto')
       assertDrafted(t, explicit.stats, variant.type)
+      if (variant.exactBudget) {
+        t.is(explicit.stats.generatedTokens, 96, 'speculation keeps the exact token budget')
+      }
       assertDrafted(t, detected.stats, 'auto')
       if (tolerateDivergence) {
         // Two loads may round differently here, so the runs need not match.
@@ -594,28 +598,6 @@ safeTest('draft-mtp fails to load a model without MTP layers', { timeout: 300_00
   await t.exception(model.load(), /failed to create the MTP context/)
   await model.unload().catch(() => {})
 })
-
-safeTest(
-  'an external MTP head drafts for a model without MTP layers',
-  { timeout: 600_000 },
-  async (t) => {
-    const model = new LlmLlamacpp({
-      files: { model: [await modelPath(NO_MTP_MODEL)] },
-      config: baseConfig({ 'spec-draft-model': await modelPath(MTP_MODEL) }),
-      logger: null,
-      opts: { stats: true }
-    })
-    await model.load()
-    try {
-      const { output, stats } = await runOnce(model, PROMPT)
-      t.ok(output.length > 0, 'produced output')
-      t.is(stats.generatedTokens, 96, 'speculation keeps the exact token budget')
-      assertDrafted(t, stats, 'external head')
-    } finally {
-      await model.unload()
-    }
-  }
-)
 
 safeTest('an external head without MTP layers fails to load', { timeout: 300_000 }, async (t) => {
   const model = new LlmLlamacpp({
