@@ -909,6 +909,13 @@ TEST_F(
           "Think briefly, then answer exactly with the final word: BLUE."),
       makePrompt(
           "Think briefly, then answer exactly with the final word: GREEN.")};
+  // Left to close on its own, greedy Qwen3-0.6B hinges on near-ties (about
+  // 0.02 apart in log-probability) that backends round differently; past some
+  // of them it reasons until `n_predict`. A per-sequence budget makes the
+  // engine close each block, so the check holds on every backend.
+  for (auto& prompt : prompts) {
+    prompt.generationParams.reasoning_budget = 256;
+  }
   auto outputs = model->processPromptBatch(prompts);
 
   ASSERT_EQ(outputs.size(), 2u);

@@ -1570,7 +1570,9 @@ TEST(CacheSlidingWindowTest, RollbackWithTheWindowIntactKeepsTheCache) {
   LlamaModel::Prompt stopped;
   stopped.input = primer.input;
   stopped.cacheKey = cacheFile.string();
-  context->stop();
+  // Through the request's own cancel predicate: `processPrompt` clears a stop
+  // flag set before it starts, as a leftover of an earlier run.
+  stopped.cancelRequested = [] { return true; };
   try {
     (void)model->processPrompt(stopped);
   } catch (const std::exception&) {
@@ -4069,6 +4071,61 @@ TEST(CrossKeyPrefixTest, TurnedOffARequestReusesOnlyItsOwnKey) {
   for (const auto& key : keys) {
     fs::remove(key);
   }
+}
+
+// With `cache_share_across_keys` off, a prefill without a key is accepted on
+// a single-prompt model, but nothing it warms lasts: the next request without
+// a key starts cold.
+TEST(CrossKeyPrefixTest, TurnedOffAKeylessPrefillLeavesNothingToReuse) {
+  if (!fs::exists(test_common::BaseTestModelPath::get())) {
+    GTEST_SKIP() << "base test model not found";
+  }
+  auto model = loadSinglePromptModel(nullptr, "false");
+  ASSERT_TRUE(model->isLoaded());
+
+  LlamaModel::Prompt prefill;
+  prefill.input = fruitQuestion("apple");
+  prefill.prefill = true;
+  ASSERT_NO_THROW(model->processPrompt(prefill));
+
+  const SingleTurn banana = runSingle(*model, fruitQuestion("banana"), "");
+  EXPECT_EQ(banana.reuse, 0u)
+      << "a request without a key reused what a keyless prefill warmed";
+  EXPECT_TRUE(mentions(banana.output, "banana")) << banana.output;
+  EXPECT_EQ(LlamaModelTestPeer::llmContext(*model)->getNPast(), 0)
+      << "a request without a key kept its state";
+}
+
+// A request without a key that fails after it was admitted (here a prompt
+// longer than the context) drops the resident state, where a keyed request
+// rolls back to what it found: the next request without a key starts cold.
+TEST(CrossKeyPrefixTest, AFailedRequestWithoutAKeyDropsTheResidentState) {
+  if (!fs::exists(test_common::BaseTestModelPath::get())) {
+    GTEST_SKIP() << "base test model not found";
+  }
+  auto model = loadSinglePromptModel(nullptr);
+  ASSERT_TRUE(model->isLoaded());
+  LlmContext* context = LlamaModelTestPeer::llmContext(*model);
+
+  runSingle(*model, fruitQuestion("apple"), "");
+  ASSERT_GT(context->getNPast(), 0)
+      << "test setup: a request without a key keeps its state";
+
+  std::string tooLong;
+  for (int i = 0; i < 3000; ++i) {
+    tooLong += " fruit";
+  }
+  LlamaModel::Prompt overflowing;
+  overflowing.input =
+      chatInput({{"system", fruitStallRules()}, {"user", tooLong}});
+  EXPECT_ANY_THROW(model->processPrompt(overflowing));
+  EXPECT_EQ(context->getNPast(), 0)
+      << "the failed request without a key kept the resident state";
+
+  const SingleTurn banana = runSingle(*model, fruitQuestion("banana"), "");
+  EXPECT_EQ(banana.reuse, 0u)
+      << "the next request reused state the failed request left";
+  EXPECT_TRUE(mentions(banana.output, "banana")) << banana.output;
 }
 
 // The batch counterpart: with `cache_share_across_keys` off, a request

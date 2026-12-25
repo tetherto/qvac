@@ -1,3 +1,4 @@
+#include <any>
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -79,6 +80,14 @@ bool awaitCancelledWorker(
   const bool finished = done.load();
   worker.join();
   return finished;
+}
+
+/// A cancel predicate for a request that cancels at its `n`th check (the
+/// prompt loop checks twice per batch). Use it instead of a sleep followed by
+/// a context stop: `processPrompt` clears a stop sent before its run starts,
+/// as a leftover of an earlier run.
+std::function<bool()> cancelAtCheck(int n, int& checks) {
+  return [n, &checks] { return ++checks >= n; };
 }
 
 llama_pos seqPosMax(LlamaModel& model, llama_seq_id seqId = 0) {
@@ -1592,22 +1601,16 @@ TEST(
       longBody + R"("}])";
   cancellable.prefill = true;
   cancellable.cacheKey = cachePath.string();
-
-  std::atomic<bool> done{false};
-  std::thread worker([&] {
-    try {
-      model->processPrompt(cancellable);
-    } catch (...) {
-      // Treat any cancel-surface exception as a completed cancel for this test.
-    }
-    done.store(true);
-  });
-
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  baseCtx->stop();
-
-  ASSERT_TRUE(awaitCancelledWorker(worker, done))
-      << "worker did not unwind within 120s of cancel";
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  cancellable.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
+  try {
+    model->processPrompt(cancellable);
+  } catch (...) {
+    // Treat any cancel-surface exception as a completed cancel for this test.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
 
   EXPECT_GT(baseCtx->getNPast(), 0);
   EXPECT_LE(baseCtx->getNPast(), preRequestNPast)
@@ -1717,6 +1720,44 @@ TEST(
     std::string output = model->processPrompt(recovery);
     EXPECT_GT(output.length(), 0u);
   });
+}
+
+// A cancel can land while a cancelled run unwinds: the prefill loop consumes
+// the stop flag before its rollback, and the run counter still counts the run,
+// so the cancel sets the flag again. On a backend whose rollback is slow
+// (Vulkan) the test above re-sends its cancel into that window. The next
+// request must not inherit the flag: it runs and answers instead of stopping
+// before its first decode with an empty result.
+TEST(
+    TextLlmContextCancelDuringGenerationTest,
+    StopFlagLeftByAnUnwindingRunDoesNotStopTheNextRequest) {
+  const std::string modelPath = qwen3PureAttentionModelPath();
+  if (!fs::exists(modelPath)) {
+    GTEST_SKIP() << "Qwen3-0.6B pure-attention model not found";
+  }
+  auto model = loadTextModel(modelPath);
+  ASSERT_NE(model, nullptr);
+  LlmContext* baseCtx = LlamaModelTestPeer::llmContext(*model);
+  ASSERT_NE(baseCtx, nullptr);
+
+  // What a cancel landing in the previous run's tail leaves behind.
+  baseCtx->stop();
+
+  LlamaModel::Prompt next;
+  next.input =
+      R"([{"role":"user","content":"Answer with exactly one word: ok"}])";
+  std::string output;
+  ASSERT_NO_THROW(output = model->processPrompt(next));
+  EXPECT_FALSE(output.empty())
+      << "the request inherited a stop flag left before it started";
+  EXPECT_GT(baseCtx->getNPast(), 0) << "the request decoded nothing";
+
+  // The untagged entry the browser binding runs every prompt through.
+  baseCtx->stop();
+  ASSERT_NO_THROW(
+      output = std::any_cast<std::string>(model->process(std::any(next))));
+  EXPECT_FALSE(output.empty())
+      << "the untagged request inherited a stop flag left before it started";
 }
 
 // ============================================================================
@@ -1933,20 +1974,16 @@ TEST(
       longBody + R"("}])";
   divergent.prefill = true;
   divergent.cacheKey = cachePath.string();
-
-  std::atomic<bool> done{false};
-  std::thread worker([&] {
-    try {
-      model->processPrompt(divergent);
-    } catch (...) {
-      // Treat any cancel-surface exception as a completed cancel for this test.
-    }
-    done.store(true);
-  });
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  baseCtx->stop();
-  ASSERT_TRUE(awaitCancelledWorker(worker, done))
-      << "worker did not unwind within 120s of cancel";
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  divergent.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
+  try {
+    model->processPrompt(divergent);
+  } catch (...) {
+    // Treat any cancel-surface exception as a completed cancel for this test.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
 
   EXPECT_EQ(sequenceStateSnapshotFilesWritten(), filesBefore)
       << "a pure-attention divergent request must not write a snapshot file";
@@ -1968,4 +2005,135 @@ TEST(
       << "the retry must not write a snapshot file either";
 
   fs::remove(cachePath);
+}
+
+// Requests without a key follow the cached request's rules while
+// `cache_share_across_keys` is on (the default): a cancel while the prompt is
+// processed rolls back to the prefix it shares with the resident state.
+TEST(
+    TextLlmContextCancelDuringGenerationTest,
+    KeylessPrefillCancelRollsBackToSharedPrefix) {
+  const std::string modelPath = qwen3PureAttentionModelPath();
+  if (!fs::exists(modelPath)) {
+    GTEST_SKIP() << "Qwen3-0.6B pure-attention model not found";
+  }
+
+  std::unordered_map<std::string, std::string> config;
+  config["device"] = test_common::getTestDevice();
+  config["ctx_size"] = "4096";
+  config["gpu_layers"] = test_common::getTestGpuLayers();
+  config["n_predict"] = "8";
+  config["batch-size"] = "1";
+  config["backendsDir"] = test_common::getTestBackendsDir().string();
+
+  std::string mp = modelPath;
+  std::string proj;
+  auto model = std::make_unique<LlamaModel>(
+      std::move(mp), std::move(proj), std::move(config));
+  model->waitForLoadInitialization();
+  ASSERT_TRUE(model->isLoaded());
+
+  LlamaModel::Prompt seed;
+  seed.input = R"([{"role":"user","content":"Remember the clean baseline."}])";
+  ASSERT_NO_THROW(model->processPrompt(seed));
+
+  LlmContext* baseCtx = LlamaModelTestPeer::llmContext(*model);
+  ASSERT_NE(baseCtx, nullptr);
+  const llama_pos seededNPast = baseCtx->getNPast();
+  ASSERT_GT(seededNPast, 0)
+      << "test setup: a request without a key keeps its state";
+
+  std::string longBody;
+  for (int i = 0; i < 220; ++i) {
+    longBody += "divergent prefill cancellation marker ";
+  }
+  LlamaModel::Prompt divergent;
+  divergent.input =
+      R"([{"role":"user","content":"Remember the clean baseline."},)"
+      R"({"role":"assistant","content":"A different answer."},)"
+      R"({"role":"user","content":")" +
+      longBody + R"("}])";
+  divergent.prefill = true;
+  constexpr int kCancelAtCheck = 20;
+  int checks = 0;
+  divergent.cancelRequested = cancelAtCheck(kCancelAtCheck, checks);
+  try {
+    (void)model->processPrompt(divergent);
+  } catch (const std::exception&) {
+    // How the cancel surfaces does not matter; the state it leaves does.
+  }
+  ASSERT_GE(checks, kCancelAtCheck)
+      << "test setup: the prompt must be long enough to reach the cancel";
+
+  const llama_pos afterCancelNPast = baseCtx->getNPast();
+  EXPECT_GT(afterCancelNPast, 0)
+      << "rollback must keep the prefix shared with the new prompt";
+  EXPECT_LT(afterCancelNPast, seededNPast)
+      << "rollback must land on the divergence point, not keep the "
+         "partially processed prompt or restore the seed's answer";
+}
+
+// The commit side for a request without a key: a cancel once generation has
+// started keeps the prompt and the streamed tokens resident.
+TEST(
+    TextLlmContextCancelDuringGenerationTest,
+    KeylessCancelDuringGenerationCommitsStreamedTokens) {
+  const std::string modelPath = qwen3PureAttentionModelPath();
+  if (!fs::exists(modelPath)) {
+    GTEST_SKIP() << "Qwen3-0.6B pure-attention model not found";
+  }
+
+  std::unordered_map<std::string, std::string> config;
+  config["device"] = test_common::getTestDevice();
+  config["ctx_size"] = "4096";
+  config["gpu_layers"] = test_common::getTestGpuLayers();
+  config["n_predict"] = "32";
+  config["backendsDir"] = test_common::getTestBackendsDir().string();
+
+  std::string mp = modelPath;
+  std::string proj;
+  auto model = std::make_unique<LlamaModel>(
+      std::move(mp), std::move(proj), std::move(config));
+  model->waitForLoadInitialization();
+  ASSERT_TRUE(model->isLoaded());
+
+  LlamaModel::Prompt seed;
+  seed.input = R"([{"role":"user","content":"Remember the clean baseline."}])";
+  seed.prefill = true;
+  ASSERT_NO_THROW(model->processPrompt(seed));
+
+  LlmContext* baseCtx = LlamaModelTestPeer::llmContext(*model);
+  ASSERT_NE(baseCtx, nullptr);
+  const llama_pos preRequestNPast = baseCtx->getNPast();
+  ASSERT_GT(preRequestNPast, 0)
+      << "test setup: a keyless prefill keeps its state";
+
+  // The first piece can be the opener the template forced (`<think>\n` for
+  // Qwen3), sent before any token is generated. It marks where the prompt
+  // ends; cancel only once generated tokens have streamed after it.
+  constexpr int kCancelAtPiece = 6;
+  int pieces = 0;
+  llama_pos promptEndNPast = -1;
+  LlamaModel::Prompt cancellable;
+  cancellable.input =
+      R"([{"role":"user","content":"Remember the clean baseline."},)"
+      R"({"role":"user","content":"Start answering, then cancel."}])";
+  cancellable.outputCallback = [&](const std::string&) {
+    if (++pieces == 1) {
+      promptEndNPast = baseCtx->getNPast();
+    }
+    if (pieces == kCancelAtPiece) {
+      baseCtx->stop();
+    }
+  };
+
+  ASSERT_NO_THROW(model->processPrompt(cancellable));
+  ASSERT_GE(pieces, kCancelAtPiece)
+      << "test setup: generation must stream enough pieces to cancel";
+  ASSERT_GT(promptEndNPast, preRequestNPast)
+      << "the processed prompt stays resident";
+  // Each piece after the first is at least one sampled token, and all but the
+  // last were decoded before the cancel.
+  EXPECT_GE(baseCtx->getNPast(), promptEndNPast + kCancelAtPiece - 2)
+      << "cancel must keep the streamed tokens after the prompt";
 }
