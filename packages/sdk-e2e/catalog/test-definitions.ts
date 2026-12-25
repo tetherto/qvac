@@ -35,6 +35,7 @@ import { configReloadTests } from './config-reload-tests.js'
 import { loggingTests } from './logging-tests.js'
 import { registryTests } from './registry-tests.js'
 import { shardedModelTests } from './sharded-model-tests.js'
+import { glimmerTests } from './glimmer-tests.js'
 import { httpEmbeddingTests } from './http-embedding-tests.js'
 import { speculativeDecodingTests } from './speculative-decoding-tests.js'
 import { parakeetTests } from './parakeet-tests.js'
@@ -643,6 +644,9 @@ const catalog: TestDefinition[] = [
   // Tools tests
   ...toolsTests,
   ...deferredToolsTests,
+
+  // Muse Glimmer tests (local only until the model is in the catalog)
+  ...glimmerTests,
 
   // OCR tests
   ...ocrTests,
