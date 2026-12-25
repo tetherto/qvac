@@ -12,6 +12,21 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+
+- Android and iOS builds include the experimental conversation binding by
+  default, as desktop builds already do. `runConversationTurn()` works on PCM
+  from the app and needs no audio permission. `openLiveConversation()` needs
+  `RECORD_AUDIO` on Android and `NSMicrophoneUsageDescription` on iOS. Pass
+  `-D ASR_BUILD_CONVERSATION=OFF` to build without it.
+
+### Fixed
+
+- On Android, a conversation language model with zero GPU layers stays on the
+  CPU. llama could otherwise offload large batches to the phone's Vulkan device.
+
 ## [0.20.0] - 2026-12-22
 
 ### Changed

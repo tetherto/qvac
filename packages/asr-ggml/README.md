@@ -221,9 +221,10 @@ Building from source needs CMake, a C++20 compiler and vcpkg; see
 
 ### Experimental speech conversation build
 
-Desktop prebuilds include Fabric's speech-to-speech engine, and Android and iOS
-prebuilds do not. Pass `-D ASR_BUILD_CONVERSATION=OFF` to `bare-make generate`
-to leave it out of a desktop build. Build `@qvac/fabric` from the revision in
+Builds for every platform include Fabric's speech-to-speech engine by default.
+Pass `-D ASR_BUILD_CONVERSATION=OFF` to `bare-make generate` to leave it out.
+See [Conversation on Android and iOS](#conversation-on-android-and-ios) for what
+a mobile app has to provide. Build `@qvac/fabric` from the revision in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), the source
 every ASR build uses, so its headers and host prebuild provide the matching
 chat ABI. The `run-cpp-addon-tests` stage builds
@@ -295,6 +296,34 @@ JSON event stream and device listing. `openLiveConversation()` accepts
 Use distinct files when setting both recording paths. The capture file contains
 accepted user turns. The reply file contains audio submitted for playback. Stop
 the session to finalize both files.
+
+#### Conversation on Android and iOS
+
+The native verbs are the same as on desktop. `runConversationTurn()` takes PCM
+from the app and returns PCM, so it opens no audio device and needs no
+permission. `openLiveConversation()` uses the phone's microphone and speaker,
+and the app must prepare for it:
+
+- **Android.** Declare `android.permission.RECORD_AUDIO` in the manifest and
+  have the user grant it before opening the session.
+- **iOS.** Set `NSMicrophoneUsageDescription` in `Info.plist` and request
+  microphone access before opening the session. iOS terminates an app that opens
+  the microphone without that key. The session sets the app's `AVAudioSession`
+  to play and record through the speaker, so an app that manages its own audio
+  session has to restore it afterwards.
+
+Mobile sessions do not use the system's echo cancellation. Fabric subtracts the
+reply from the microphone signal in software, so without headphones a loud reply
+can still interrupt itself. A positive `playbackBargeInMs` makes that less
+likely.
+
+Inference runs on the CPU unless the request sets `useGpu` or `llmGpuLayers`. On
+Android, CPU mode keeps the language model off the Vulkan device.
+
+The Device Farm shard `conversation` checks the verbs and runs one recorded turn
+on the CPU. It does not open the microphone, because the shared test app
+declares no microphone permission. Test live sessions on a phone in an app that
+does.
 
 #### Conversation settings, tools and AmphionLive
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "ASR mobile shards keyed by engine. The perf suffix is required because the shared Device Farm upload action enables performance bridging per shard name.",
+  "_comment": "ASR mobile shards keyed by engine, plus the conversation binding. The perf suffix is required on shards that report performance because the shared Device Farm upload action enables performance bridging per shard name.",
   "ios": {
     "whisper-perf": [
       "runAccuracyMultilangTest",
@@ -44,6 +44,9 @@
       "runParakeetMultipleTranscriptionsTest",
       "runParakeetSortformerAoscStreamingTest",
       "runParakeetSortformerStreamingAliasTest"
+    ],
+    "conversation": [
+      "runConversationTest"
     ]
   },
   "android": {
@@ -90,6 +93,9 @@
       "runParakeetMultipleTranscriptionsTest",
       "runParakeetSortformerAoscStreamingTest",
       "runParakeetSortformerStreamingAliasTest"
+    ],
+    "conversation": [
+      "runConversationTest"
     ]
   },
   "excluded": {

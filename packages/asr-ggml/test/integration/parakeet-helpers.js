@@ -724,6 +724,28 @@ function manifestEntryForModel(modelName) {
 }
 
 /**
+ * Resolves a model that only the mobile manifest names: the pre-staged file,
+ * or a download from its manifest URL.
+ * @param {string} modelName - file name in the mobile model manifest
+ * @returns {Promise<string>} path in the writable models directory
+ */
+async function ensureMobileManifestModel(modelName) {
+  const dest = path.join(getTestPaths().modelsDir, modelName)
+  if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return dest
+
+  const staged = prestagedModelDir(modelName)
+  if (staged) {
+    linkOrCopySync({ src: path.join(staged, modelName), dest })
+    return dest
+  }
+
+  const entry = manifestEntryForModel(modelName)
+  if (!entry) throw new Error(`${modelName} is not in the mobile model manifest`)
+  await downloadFile(entry.url, dest)
+  return dest
+}
+
+/**
  * Ensures the default test GGUF model is downloaded and available.
  * The ggml backend ships a single `.gguf` per checkpoint; default to the
  * q8_0 quantisation of `parakeet-tdt-0.6b-v3`
@@ -1452,6 +1474,7 @@ module.exports = {
   linkOrCopySync,
   quantFromGgufName,
   loadGgufOrSkip,
+  ensureMobileManifestModel,
   readFileChunked,
   getNamedPathsConfig,
   canonicalModelType,

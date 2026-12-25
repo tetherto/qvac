@@ -18,6 +18,10 @@ async function runColdStartTimingTest (options = {}) { // eslint-disable-line no
   return runIntegrationModule('../integration/cold-start-timing.test.js', options)
 }
 
+async function runConversationTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/conversation.test.js', options)
+}
+
 async function runCorruptedModelTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/corrupted-model.test.js', options)
 }
@@ -178,6 +182,7 @@ module.exports = {
   runAccuracyMultilangTest,
   runAudioCtxChunkingTest,
   runColdStartTimingTest,
+  runConversationTest,
   runCorruptedModelTest,
   runFitTest,
   runGpuTest,
