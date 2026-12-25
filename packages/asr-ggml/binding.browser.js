@@ -1,13 +1,14 @@
-// Browser counterpart of binding.js for the Whisper and Parakeet engines: the
-// binding surfaces src/engines/whisper/whisper.ts and
-// src/engines/parakeet/parakeet.ts drive, backed by the WebAssembly build in
+// Browser counterpart of binding.js for the Whisper, Parakeet and
+// MOSS-Transcribe engines: the binding surfaces src/engines/whisper/whisper.ts
+// and src/engines/parakeet/parakeet.ts drive, backed by the WebAssembly build in
 // prebuilds/web. Bundlers pick it through the "browser" field in package.json.
 // It must run inside a Dedicated Worker.
 //
 // Scope: Whisper transcription of whole recordings, with or without VAD, and
 // VAD streaming sessions; Parakeet transcription, diarization and
 // speaker-attributed transcription of whole recordings, and live Parakeet
-// streaming sessions. MOSS-Transcribe is not part of the browser build.
+// streaming sessions; MOSS-Transcribe-Diarize transcription of whole
+// recordings.
 // Model paths are absolute OPFS paths or mounted-file paths; each is mounted
 // read-only into the engine without being copied into WebAssembly memory.
 'use strict'
@@ -68,26 +69,28 @@ function emit(engine, native, jobId, event, payload) {
   const handle = engine.instances.get(native)
   const job = activeJob(engine, native, jobId)
   if (!job) return 1
-  if (event === 'Output') {
+  if (event === 'JobEnded') {
+    job.terminal ??= { event, data: JSON.parse(payload), error: undefined }
+  } else if (event === 'Error') {
+    job.terminal ??= { event, data: undefined, error: engineError(payload).message }
+  } else {
+    // Output, or another event under the name the Bare binding gives it
+    // (MOSS-Transcribe progress).
     const data = JSON.parse(payload)
     // Speaker probabilities arrive ahead of their event, in order.
-    for (const transcript of Array.isArray(data) ? data : []) {
+    for (const transcript of event === 'Output' && Array.isArray(data) ? data : []) {
       if (transcript.speakerProbabilities) {
         transcript.speakerProbabilities.values = job.values.shift()
       }
     }
     if (job.cancelled) return 1
     try {
-      handle.outputCb(handle.owner, 'Output', data, undefined)
+      handle.outputCb(handle.owner, event, data, undefined)
     } catch (error) {
       // As on the native binding, a listener that throws is logged and the job
       // keeps running.
       log(`Output delivery failed: ${error?.message ?? error}`, LOG_PRIORITY.ERROR)
     }
-  } else if (event === 'JobEnded') {
-    job.terminal ??= { event, data: JSON.parse(payload), error: undefined }
-  } else if (event === 'Error') {
-    job.terminal ??= { event, data: undefined, error: engineError(payload).message }
   }
   return job.cancelled ? 1 : 0
 }
@@ -204,10 +207,6 @@ function invalidArgument(message, code = INVALID_ARGUMENT) {
   return error
 }
 
-function unsupported(feature) {
-  return new Error(`${feature} is not supported in the browser build`)
-}
-
 // JSAdapter::loadMap's type rules for the Whisper config, applied where the
 // Bare binding applies them: synchronously, when the config is read. Objects,
 // arrays and functions are skipped; null, undefined and other types are
@@ -289,11 +288,12 @@ function optionalString(object, name) {
 }
 
 // The engine a configuration selects, resolved as JSAdapter::readEngineType
-// does. MOSS-Transcribe is not part of the browser build.
+// does.
 function engineOf(params) {
   const explicit = optionalString(params, 'engineType') ?? ''
-  if (explicit === 'whisper' || explicit === 'parakeet') return explicit
-  if (explicit === 'moss-transcribe') throw unsupported('The moss-transcribe engine')
+  if (explicit === 'whisper' || explicit === 'parakeet' || explicit === 'moss-transcribe') {
+    return explicit
+  }
   if (explicit !== '') {
     throw invalidArgument(
       `engineType must be 'whisper', 'parakeet' or 'moss-transcribe' (got '${explicit}')`
@@ -309,6 +309,7 @@ function fileSources(params, engine) {
   if (engine === 'whisper') {
     return { model: params?.contextParams?.model, vad: params?.whisperConfig?.vad_model_path }
   }
+  if (engine === 'moss-transcribe') return { model: optionalString(params, 'modelPath') }
   const modelPath = optionalString(params, 'modelPath')
   const attribution = params.speakerAttribution
   return {
@@ -327,10 +328,47 @@ function checkParams(params, engine) {
   }
 }
 
-// The engine parses this like the Bare binding reads the config object. JSON
-// drops `undefined`, which the Bare binding rejects, so it is kept as a marker.
-// Parakeet reads numbers as the Bare binding does, so a non-finite one, which
-// JSON would turn into null, is kept as a marker too.
+// Strings reach the engine as the Bare binding converts them to UTF-8: a lone
+// surrogate becomes U+FFFD. The engine's JSON parser would reject it. Object
+// keys are not converted; nothing the API reads takes a surrogate key.
+function wellFormed(value) {
+  if (typeof value !== 'string') return value
+  if (typeof value.toWellFormed === 'function') return value.toWellFormed()
+  // Browsers before String.prototype.toWellFormed (Chrome 111, Firefox 119,
+  // Safari 16.4).
+  let out = ''
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += value[i] + value[i + 1]
+        i++
+        continue
+      }
+      out += '\ufffd'
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      out += '\ufffd'
+    } else {
+      out += value[i]
+    }
+  }
+  return out
+}
+
+// JSON for the engine, keeping what JSON would lose as markers: `undefined`,
+// which the Bare binding rejects, and non-finite numbers, which it reads.
+function markedJson(value) {
+  return JSON.stringify(value, (key, item) => {
+    if (item === undefined && key !== '') return { $undefined: true }
+    if (typeof item === 'number' && !Number.isFinite(item)) return { $number: String(item) }
+    return wellFormed(item)
+  })
+}
+
+// The engine parses this like the Bare binding reads the config object.
+// Whisper reads only booleans, numbers and strings, so only `undefined` needs
+// a marker there.
 function encodeConfig(params, files, engine) {
   if (engine === 'parakeet') {
     const config = { ...params, engineType: 'parakeet', modelPath: files.model }
@@ -338,16 +376,15 @@ function encodeConfig(params, files, engine) {
     if (files.attribution) {
       config.speakerAttribution = { ...params.speakerAttribution, modelPath: files.attribution }
     }
-    return JSON.stringify(config, (key, value) => {
-      if (value === undefined && key !== '') return { $undefined: true }
-      if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) }
-      return value
-    })
+    return markedJson(config)
+  }
+  if (engine === 'moss-transcribe') {
+    return markedJson({ ...params, engineType: 'moss-transcribe', modelPath: files.model })
   }
   const config = { ...params, contextParams: { ...params.contextParams, model: files.model } }
   if (files.vad) config.whisperConfig = { ...params.whisperConfig, vad_model_path: files.vad }
   return JSON.stringify(config, (key, value) =>
-    value === undefined && key !== '' ? { $undefined: true } : value
+    value === undefined && key !== '' ? { $undefined: true } : wellFormed(value)
   )
 }
 
@@ -478,6 +515,15 @@ const DEFAULT_BACKEND_INFO = Object.freeze({
     encoderOnCoreml: false,
     modelType: '',
     supportsCacheAwareStreaming: false
+  }),
+  'moss-transcribe': Object.freeze({
+    backendDevice: 'CPU',
+    backendId: 0,
+    backendName: 'CPU',
+    backendDescription: '',
+    encoderBackend: 'CPU',
+    encoderOnCoreml: false,
+    modelType: 'moss-transcribe'
   })
 })
 
@@ -549,10 +595,10 @@ function commitReplacedFiles(engine, files) {
 }
 
 function reload(handle, configurationParams) {
-  if (handle.engineType === 'parakeet') {
+  if (handle.engineType !== 'whisper') {
     // As the Bare binding: at once, whatever the handle's state.
     throw invalidArgument(
-      'reload is not supported for the parakeet engine; destroy and recreate the instance',
+      `reload is not supported for the ${handle.engineType} engine; destroy and recreate the instance`,
       '[ Parakeet :: ReloadNotSupported ]'
     )
   }
@@ -585,9 +631,47 @@ function reload(handle, configurationParams) {
   })
 }
 
-// The engine call that runs one job on the audio staged for it. Parakeet reads
-// a Float32Array, copied here as the Bare binding copies it.
+// A MOSS-Transcribe job's request, read as JSAdapter::readMossTranscribeRequest
+// reads it, with the same errors. maxNewTokens is read as an int32.
+function mossRequest(data) {
+  const request = {}
+  const prompt = optionalString(data, 'prompt')
+  if (prompt !== undefined) request.prompt = prompt
+  const hotwords = data.hotwords
+  if (hotwords !== undefined && hotwords !== null) {
+    if (!Array.isArray(hotwords)) throw invalidArgument('hotwords must be an array of strings')
+    for (let i = 0; i < hotwords.length; i++) {
+      if (typeof hotwords[i] !== 'string') {
+        throw invalidArgument('hotwords must contain only strings')
+      }
+    }
+    request.hotwords = [...hotwords]
+  }
+  const maxNewTokens = fitField(data, 'maxNewTokens', 'number')
+  if (maxNewTokens !== undefined) request.maxNewTokens = maxNewTokens | 0
+  const emitProgress = fitField(data, 'emitProgress', 'boolean')
+  if (emitProgress !== undefined) request.emitProgress = emitProgress
+  return request
+}
+
+// The engine call that runs one job on the audio staged for it. Parakeet and
+// MOSS-Transcribe read a Float32Array, copied here as the Bare binding copies
+// it.
 function jobRun(handle, data) {
+  if (handle.engineType === 'moss-transcribe') {
+    if (!(data.input instanceof Float32Array)) {
+      throw new TypeError('Audio input must be a Float32Array')
+    }
+    const request = markedJson(mossRequest(data))
+    const samples = data.input.slice()
+    return {
+      name: 'qvac_web_run_moss',
+      types: ['number', 'number', 'string'],
+      args: (id) => [handle.native, id, request],
+      bytes: new Uint8Array(samples.buffer),
+      floats: true
+    }
+  }
   if (handle.engineType === 'parakeet') {
     if (!(data.input instanceof Float32Array)) {
       throw new TypeError('Audio input must be a Float32Array')
@@ -746,8 +830,44 @@ function fitCount(request, name) {
   return value
 }
 
-// Mirrors parseFitRequest, parseParakeetFit and parseWhisperFit: the fields
-// the engine's fitter takes, validated in the same order.
+// Mirrors readMossFitNumber in addon/src/addon/AddonJs.hpp.
+function mossFitNumber(request, name, integer) {
+  const value = fitField(request, name, 'number')
+  if (
+    value !== undefined &&
+    (!Number.isFinite(value) ||
+      value < 0 ||
+      (integer && (Math.floor(value) !== value || value > INT32_MAX)))
+  ) {
+    throw invalidArgument(`assessFit: invalid ${name}`)
+  }
+  return value
+}
+
+const MOSS_FIT_MARGIN_BYTES = 256 * 1024 * 1024
+
+// Mirrors parseMossTranscribeFit.
+function parseMossFit(request, fit) {
+  const seconds = mossFitNumber(request, 'audioSeconds', false) ?? 0
+  if (request.modelPath === '' || seconds <= 0) {
+    throw invalidArgument(
+      'assessFit: modelPath and positive audioSeconds are required for moss-transcribe'
+    )
+  }
+  fit.audioSeconds = seconds
+  fit.threads = mossFitNumber(request, 'threads', true) ?? 0
+  fit.gpuLayers = mossFitNumber(request, 'gpuLayers', true) ?? 0
+  const backend = fitField(request, 'backend', 'string')
+  if (backend !== undefined) fit.backend = backend
+  fitField(request, 'backendsDir', 'string')
+  mossFitNumber(request, 'maxNewTokens', true)
+  fit.call = mossRequest(request)
+  fit.marginBytes = mossFitNumber(request, 'marginBytes', false) ?? MOSS_FIT_MARGIN_BYTES
+}
+
+// Mirrors parseFitRequest, parseParakeetFit, parseWhisperFit and
+// parseMossTranscribeFit: the fields the engine's fitter takes, validated in
+// the same order.
 function parseFitRequest(request) {
   if (request === null || typeof request !== 'object') {
     throw invalidArgument('Expected request to be of type object')
@@ -756,15 +876,16 @@ function parseFitRequest(request) {
     throw invalidArgument('Expected property modelPath to be of type string')
   }
   const engine = fitField(request, 'engine', 'string') ?? 'parakeet'
-  if (engine === 'moss-transcribe') throw unsupported('The moss-transcribe engine')
-  if (engine !== 'whisper' && engine !== 'parakeet') {
+  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'moss-transcribe') {
     throw invalidArgument(`Unknown fit engine: ${engine}`)
   }
   const fit = { engine }
   const set = (name, value) => {
     if (value !== undefined) fit[name] = value
   }
-  if (engine === 'whisper') {
+  if (engine === 'moss-transcribe') {
+    parseMossFit(request, fit)
+  } else if (engine === 'whisper') {
     fitField(request, 'backendsDir', 'string')
     set('vadModelPath', fitField(request, 'vadModelPath', 'string'))
     set('gpuLayers', fitCount(request, 'gpuLayers'))
@@ -838,15 +959,9 @@ function assessFit(request) {
         if (fit.vadModelPath !== undefined) {
           fit.vadModelPath = await mount(fit.vadModelPath)
         }
-        const status = await module.ccall(
-          'qvac_web_fit',
-          'number',
-          ['string'],
-          [JSON.stringify(fit)],
-          {
-            async: true
-          }
-        )
+        const status = await module.ccall('qvac_web_fit', 'number', ['string'], [markedJson(fit)], {
+          async: true
+        })
         if (engine.failure) throw engine.failure
         check(module, status)
         const { sized, reason } = JSON.parse(module.ccall('qvac_web_result', 'string'))
@@ -973,6 +1088,11 @@ function openStreamJob(handle, id, fields) {
 // its events arrive through outputCb. Appended audio waits in JavaScript,
 // capped like the engine's own backlog, until the next step takes it.
 function startStreaming(handle, config) {
+  if (handle.engineType === 'moss-transcribe') {
+    throw invalidArgument(
+      'the moss-transcribe engine transcribes whole recordings and does not stream; use run()'
+    )
+  }
   if (handle.engineType === 'parakeet') return startParakeetStream(handle, config)
   usableEngine(handle)
   const vadModelPath = config?.vadModelPath
@@ -1010,7 +1130,10 @@ function startStreaming(handle, config) {
         handle,
         'qvac_web_stream_start',
         ['number', 'string'],
-        [handle.native, JSON.stringify(streamingConfig(config, mountedVad))]
+        [
+          handle.native,
+          JSON.stringify(streamingConfig(config, mountedVad), (_key, value) => wellFormed(value))
+        ]
       )
       job.started = true
     } finally {
@@ -1077,11 +1200,7 @@ const PARAKEET_QUEUED_SAMPLES = 30 * SAMPLE_RATE
 // binding does (applyStreamingOverrides). JSON loses `undefined` and
 // non-finite numbers, so both are kept as markers.
 function parakeetStreamOptions(config, jobId) {
-  return JSON.stringify({ ...config, jobId }, (key, value) => {
-    if (value === undefined && key !== '') return { $undefined: true }
-    if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) }
-    return value
-  })
+  return markedJson({ ...config, jobId })
 }
 
 // Opens a Parakeet session. The engine starts it on the engine queue; the
