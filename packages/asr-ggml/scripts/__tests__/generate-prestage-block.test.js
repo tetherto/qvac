@@ -160,14 +160,12 @@ test('Whisper manifest selects only the models required by each test runner', ()
     manifest.runMobilePerfSweepGpuTest.map((model) => model.name),
     ['ggml-base-q5_1.bin', 'ggml-base-q8_0.bin', 'ggml-small-q5_1.bin', 'ggml-small-q8_0.bin']
   )
-  assert.deepEqual(manifest.runLiveStreamSimulationTest, [])
 })
 
-test('Parakeet manifest makes model-free runners explicit and stages validation models', () => {
+test('Parakeet manifest makes model-free runners explicit and stages runner models', () => {
   assert.deepEqual(TEST_MODELS.runParakeetCorruptedModelTest, [])
-  assert.deepEqual(TEST_MODELS.runParakeetSortformerStreamingAliasTest, [])
   assert.deepEqual(
-    TEST_MODELS.runParakeetModelFileValidationTest.map((model) => model.name),
+    TEST_MODELS.runParakeetMultipleTranscriptionsTest.map((model) => model.name),
     ['parakeet-tdt-0.6b-v3.q4_0.gguf']
   )
 })

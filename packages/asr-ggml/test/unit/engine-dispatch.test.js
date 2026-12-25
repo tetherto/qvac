@@ -107,6 +107,7 @@ test('missing model path throws MODEL_REQUIRED', (t) => {
       t.fail('Missing model should throw MODEL_REQUIRED')
     } catch (error) {
       t.is(error.code, ASRGgml.ERR_CODES.MODEL_REQUIRED, 'throws MODEL_REQUIRED (6017)')
+      t.ok(error.message.includes('files.model'), 'message names the missing option')
     }
   }
 })
@@ -125,6 +126,14 @@ test('nonexistent model file throws MODEL_NOT_FOUND for both engines', (t) => {
         error.code,
         ASRGgml.ERR_CODES.MODEL_NOT_FOUND,
         `${engine}: strict file validation throws MODEL_NOT_FOUND`
+      )
+      t.ok(
+        error.message.includes('Model not found at path'),
+        `${engine}: message says the model was not found`
+      )
+      t.ok(
+        error.message.includes('/definitely/not/a/real/model.bin'),
+        `${engine}: message names the missing path`
       )
     }
   }
@@ -230,6 +239,25 @@ test('nonexistent whisper VAD model throws VAD_MODEL_NOT_FOUND', (t) => {
     t.fail('Nonexistent VAD model should throw')
   } catch (error) {
     t.is(error.code, ASRGgml.ERR_CODES.VAD_MODEL_NOT_FOUND, 'throws VAD_MODEL_NOT_FOUND (6018)')
+    t.ok(
+      error.message.includes('VAD model file not found'),
+      'message says the VAD model is missing'
+    )
+    t.ok(error.message.includes('/not/a/real/silero.bin'), 'message names the missing path')
+  }
+})
+
+test('nonexistent whisperConfig.vad_model_path throws VAD_MODEL_NOT_FOUND', (t) => {
+  try {
+    // eslint-disable-next-line no-new
+    new ASRGgml({
+      files: { model: MODEL_PATH },
+      config: { engine: 'whisper', whisperConfig: { vad_model_path: '/not/a/real/silero.bin' } }
+    })
+    t.fail('Nonexistent whisperConfig VAD model should throw')
+  } catch (error) {
+    t.is(error.code, ASRGgml.ERR_CODES.VAD_MODEL_NOT_FOUND, 'throws VAD_MODEL_NOT_FOUND (6018)')
+    t.ok(error.message.includes('/not/a/real/silero.bin'), 'message names the missing path')
   }
 })
 
