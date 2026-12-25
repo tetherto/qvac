@@ -376,6 +376,16 @@ describe('fine-tuning jobs', () => {
     })
   })
 
+  it('ties batch and micro-batch size to context_length so K and V train', async () => {
+    await createJob({ context_length: 1000 })
+    await waitFor(() => ops.runs.length === 1, 'the SDK run')
+    const o = ops.runs[0]!.params.options
+    assert.equal(o.contextLength, 1000)
+    assert.equal(o.batchSize, 1000)
+    assert.equal(o.microBatchSize, 1000)
+    ops.runs[0]!.finish('CANCELLED')
+  })
+
   it('maps the request onto SDK options and copies the datasets', async () => {
     const job = await createJob({
       validation_file: upload(app, DATASET),
@@ -400,6 +410,7 @@ describe('fine-tuning jobs', () => {
     const o = params.options
     assert.equal(o.numberOfEpochs, 2)
     assert.equal(o.batchSize, undefined)
+    assert.equal(o.microBatchSize, undefined)
     assert.equal(o.loraSeed, 7)
     assert.equal(o.learningRate, 0.0001)
     assert.equal(o.loraRank, 8)
