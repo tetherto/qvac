@@ -34,6 +34,10 @@ Third-Party Model Licenses
 
   moss-transcribe-diarize (f16, q8_0, q5_0 GGUF)
     https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize
+  cohere-transcribe-2.0
+    https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+  cohere-transcribe-2.0-nano
+    https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
   de-tiny-ggml-model-f16
     https://huggingface.co/primeline/whisper-tiny-german-1224
   en-base-ggml-model-f16

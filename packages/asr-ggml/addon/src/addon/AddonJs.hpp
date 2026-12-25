@@ -53,6 +53,7 @@
 #include "model-interface/ParakeetTypes.hpp"
 #include "model-interface/StreamingProcessor.hpp"
 #include "model-interface/WhisperTypes.hpp"
+#include "model-interface/cohere/CohereTranscribeModel.hpp"
 #include "model-interface/moss/MossTranscribeModel.hpp"
 #include "model-interface/parakeet/ParakeetModel.hpp"
 #include "model-interface/whisper/WhisperModel.hpp"
@@ -431,6 +432,10 @@ inline js_value_t* createInstance(js_env_t* env, js_callback_info_t* info) try {
     model = std::move(ownedModel);
     outputHandlers.add(make_shared<JsParakeetTranscriptArrayHandler>());
     outputHandlers.add(make_shared<JsMossProgressHandler>());
+  } else if (engineType == EngineType::CohereTranscribe) {
+    model = make_unique<cohere::CohereTranscribeModel>(
+        adapter.buildCohereTranscribeConfig(configurationParams, env));
+    outputHandlers.add(make_shared<JsParakeetTranscriptArrayHandler>());
   } else {
     model = make_unique<whisper::WhisperModel>(
         adapter.buildWhisperConfig(configurationParams, env));
@@ -524,6 +529,17 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
     return instance.runJob(any(std::move(mossInput)));
   }
 
+  if (dynamic_cast<cohere::CohereTranscribeModel*>(
+          &instance.addonCpp->model.get()) != nullptr) {
+    cohere::CohereTranscribeModel::AnyInput cohereInput;
+    cohereInput.samples =
+        js::TypedArray<float>(env, jsInput).as<vector<float>>(env);
+    JSAdapter adapter;
+    cohereInput.request = adapter.readCohereTranscribeRequest(
+        args.getJsObject(1, "inputObj"), env);
+    return instance.runJob(any(std::move(cohereInput)));
+  }
+
   auto inputObj = args.getJsObject(1, "inputObj");
   string audioFormat = "s16le";
   auto maybeAudioFormat =
@@ -569,6 +585,13 @@ inline js_value_t* reload(js_env_t* env, js_callback_info_t* info) try {
         errors::parakeet::Code::ReloadNotSupported,
         "reload is not supported for the moss-transcribe engine; destroy and "
         "recreate the instance");
+  }
+  if (dynamic_cast<cohere::CohereTranscribeModel*>(
+          &instance.addonCpp->model.get()) != nullptr) {
+    throw errors::parakeet::makeStatus(
+        errors::parakeet::Code::ReloadNotSupported,
+        "reload is not supported for the cohere-transcribe engine; destroy "
+        "and recreate the instance");
   }
 
   auto configurationParams = args.getJsObject(1, "configurationParams");
@@ -1169,6 +1192,35 @@ inline js_value_t* getBackendInfo(js_env_t* env, js_callback_info_t* info) try {
     return result;
   }
 
+  if (auto* cohereModel = dynamic_cast<cohere::CohereTranscribeModel*>(
+          &instance.addonCpp->model.get())) {
+    result.setProperty(
+        env,
+        "backendDevice",
+        js::String::create(
+            env,
+            std::string(
+                backendDeviceLabel(cohereModel->getBackendDeviceClass()))));
+    result.setProperty(
+        env, "backendId", js::Number::create(env, cohereModel->getBackendId()));
+    result.setProperty(
+        env,
+        "backendName",
+        js::String::create(env, cohereModel->getBackendName()));
+    result.setProperty(
+        env,
+        "backendDescription",
+        js::String::create(env, cohereModel->getBackendDescription()));
+    result.setProperty(
+        env,
+        "encoderBackend",
+        js::String::create(env, cohereModel->getEncoderBackend()));
+    result.setProperty(env, "encoderOnCoreml", js::Boolean::create(env, false));
+    result.setProperty(
+        env, "modelType", js::String::create(env, "cohere-transcribe"));
+    return result;
+  }
+
   auto& whisperModel =
       dynamic_cast<whisper::WhisperModel&>(instance.addonCpp->model.get());
   const auto deviceClass = whisperModel.getBackendDeviceClass();
@@ -1449,6 +1501,13 @@ inline js_value_t* startStreaming(js_env_t* env, js_callback_info_t* info) try {
         qvac_errors::general_error::InvalidArgument,
         "the moss-transcribe engine transcribes whole recordings and does not "
         "stream; use run()");
+  }
+  if (dynamic_cast<cohere::CohereTranscribeModel*>(
+          &instance.addonCpp->model.get()) != nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "the cohere-transcribe engine transcribes whole recordings and does "
+        "not stream; use run()");
   }
 
   // Order matters, and it is the pre-merge order: parse/validate the config,

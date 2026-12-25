@@ -2,10 +2,10 @@
 
 Speech-to-text addon for the [Bare](https://docs.pears.com/bare-reference/overview)
 runtime: it turns 16 kHz mono audio into timestamped transcript segments, with
-optional speaker labels. One `ASRGgml` class runs three ggml-based engines:
-Whisper, NVIDIA Parakeet (with Sortformer and Nemotron 3 diarization) and
-MOSS-Transcribe-Diarize, on macOS, iOS, Linux, Android and Windows, on the CPU
-or a GPU.
+optional speaker labels. One `ASRGgml` class runs four ggml-based engines:
+Whisper, NVIDIA Parakeet (with Sortformer and Nemotron 3 diarization),
+MOSS-Transcribe-Diarize and Cohere Transcribe 2.0, on macOS, iOS, Linux,
+Android and Windows, on the CPU or a GPU.
 
 Most applications use this capability through [`@qvac/sdk`](https://docs.qvac.tether.io/sdk/ai-capabilities/transcription).
 Use this package directly when you build against the addon-level Bare API.
@@ -24,8 +24,8 @@ Use this package directly when you build against the addon-level Bare API.
 
 ## Features
 
-- **Three engines, one API:** Whisper, Parakeet and MOSS-Transcribe-Diarize
-  share one class whose verbs have one signature and one meaning regardless of
+- **Four engines, one API:** Whisper, Parakeet, MOSS-Transcribe-Diarize and
+  Cohere Transcribe 2.0 share one class whose verbs have one signature and one meaning regardless of
   engine. See [API reference](docs/api.md).
 - **Batch transcription:** `run()` takes a stream, an iterable or an array of
   audio chunks and returns segments as push updates or through an async
@@ -65,6 +65,7 @@ Use this package directly when you build against the addon-level Bare API.
 | Whisper (`whisper`) | GGML `.bin` checkpoints from tiny to large-v3-turbo, plus the Silero VAD model | Multilingual transcription, translation to English, VAD-segmented live capture | [Whisper](docs/whisper.md) |
 | Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, TranscribePsy 2 with Clean Mode, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
 | MOSS-Transcribe-Diarize (`moss-transcribe`) | One MOSS-Transcribe-Diarize GGUF | One-pass transcription of whole recordings with speaker labels, timestamps and hotwords (Spanish and Chinese) | [MOSS-Transcribe-Diarize](docs/moss-transcribe.md) |
+| Cohere Transcribe 2.0 (`cohere-transcribe`) | Cohere Transcribe 2.0 or 2.0 Nano, as a decoder GGUF and an audio encoder GGUF | Transcription of whole recordings in 14 languages, verbatim or without fillers | [Cohere Transcribe 2.0](docs/cohere-transcribe.md) |
 
 The addon loads models from local paths and never downloads them: stage them
 with the bundled scripts, from the QVAC model registry, or by hand. See
@@ -81,8 +82,9 @@ with the bundled scripts, from the QVAC model registry, or by hand. See
 | Windows | x64 | Vulkan, CUDA |
 
 Every engine runs on the CPU by default; set `contextParams.use_gpu`
-(Whisper), `parakeetConfig.useGPU` (Parakeet) or `mossTranscribeConfig.useGPU`
-(MOSS-Transcribe-Diarize) to use the GPU, as
+(Whisper), `parakeetConfig.useGPU` (Parakeet), `mossTranscribeConfig.useGPU`
+(MOSS-Transcribe-Diarize) or `cohereTranscribeConfig.useGPU` (Cohere Transcribe
+2.0) to use the GPU, as
 [GPU and backends](docs/gpu-and-backends.md) describes.
 
 ## Installation
@@ -155,7 +157,8 @@ transcription end to end. Stage `ggml-tiny.bin` and the Silero VAD model with
    drain with `onUpdate()` (push, as in the Quickstart) or `iterate()` (pull).
    For live audio, `runStreaming(audio, opts)` opens a session instead:
    VAD-segmented on Whisper and duplex on Parakeet, while
-   MOSS-Transcribe-Diarize transcribes whole recordings only. See
+   MOSS-Transcribe-Diarize and Cohere Transcribe 2.0 transcribe whole
+   recordings only. See
    [Streaming](docs/streaming.md).
 
    ```javascript
@@ -177,6 +180,7 @@ See the [API reference](docs/api.md) for every method and output payload, and
 
 - **Guides:** [Whisper](docs/whisper.md), [Parakeet](docs/parakeet.md),
   [MOSS-Transcribe-Diarize](docs/moss-transcribe.md),
+  [Cohere Transcribe 2.0](docs/cohere-transcribe.md),
   [choosing and staging models](docs/models.md), [streaming](docs/streaming.md),
   [GPU and backends](docs/gpu-and-backends.md),
   [installation and platform packages](docs/installation.md),

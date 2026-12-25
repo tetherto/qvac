@@ -11,6 +11,7 @@ engine's options and events are documented.
 | Whisper | Silero VAD splits the incoming audio into utterances and transcribes each one as it completes. A VAD model is required. | [VAD streaming](whisper.md#vad-streaming) |
 | Parakeet | One long-lived native session receives each chunk as it arrives. EOU models report end-of-turn, and Sortformer and Nemotron 3 Diarization stream speaker turns. | [Duplex streaming](parakeet.md#duplex-streaming), [TDT streaming](parakeet.md#tdt-streaming) |
 | MOSS-Transcribe-Diarize | Not supported: the engine transcribes whole recordings, and `runStreaming()` rejects with `NOT_SUPPORTED` (6019). | [MOSS-Transcribe-Diarize](moss-transcribe.md#batch-run-with-hotwords) |
+| Cohere Transcribe 2.0 | Not supported: `runStreaming()` rejects with `NOT_SUPPORTED` (6019). | [Cohere Transcribe 2.0](cohere-transcribe.md#limits) |
 
 ## Sessions
 

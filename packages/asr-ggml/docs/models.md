@@ -10,10 +10,12 @@ files the addon loads. Each engine guide lists its checkpoints in detail.
 | **Whisper** | [whisper.cpp](https://github.com/ggerganov/whisper.cpp) | Multilingual offline transcription, translation, Silero-VAD-segmented live capture |
 | **Parakeet** | [parakeet-cpp](https://github.com/tetherto/qvac-fabric-llm.cpp/tree/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech) through the `speech-cpp` umbrella port (NVIDIA Parakeet / Sortformer / Nemotron) | Low-latency streaming ASR, native end-of-turn detection, up to 8-speaker diarization |
 | **MOSS-Transcribe-Diarize** | the same parakeet engine of `speech-cpp` (OpenMOSS MOSS-Transcribe-Diarize) | One-pass transcription of whole recordings with speaker labels, timestamps and per-request hotwords (Spanish and Chinese) |
+| **Cohere Transcribe 2.0** | libllama and libmtmd of `@qvac/fabric` | Transcription of whole recordings in 14 languages, verbatim or without fillers |
 
 Each engine guide lists its checkpoints: [Whisper](whisper.md#models),
-[Parakeet](parakeet.md#models) and
-[MOSS-Transcribe-Diarize](moss-transcribe.md#model).
+[Parakeet](parakeet.md#models),
+[MOSS-Transcribe-Diarize](moss-transcribe.md#model) and
+[Cohere Transcribe 2.0](cohere-transcribe.md#model).
 
 ## Choosing a model
 
@@ -35,6 +37,7 @@ language coverage, translation, and diarization.
 | Indic-language ASR (Hindi and other Indic ids) | `indic-conformer-ctc` | Pass `parakeetConfig.language` (e.g. `"hi"`). Same Parakeet engine; GGUF lives under `indic_conformer/` in the registry. |
 | Offline 4-speaker diarization | `sortformer-4spk-v1` | Default offline diarization head. |
 | Spanish or Chinese transcript with speakers and timestamps in one pass, spelling your names and terms | `moss-transcribe-diarize-q8_0.gguf` (`engine: 'moss-transcribe'`) | Whole recordings only (no streaming); `run(audio, { hotwords })` biases the spelling of proper nouns and domain terms per request. |
+| Batch transcripts that include Arabic, Greek, Japanese, Korean, Vietnamese or Chinese, without word timestamps | Cohere Transcribe 2.0, or its 450M Nano variant (`engine: 'cohere-transcribe'`) | Two GGUF files; whole recordings only. See [Cohere Transcribe 2.0](cohere-transcribe.md). |
 | Streaming 4-speaker diarization | `diar_streaming_sortformer_4spk-v2.1` | AOSC keeps speaker slots across silence; prefer over v1 for live streams. |
 | Offline or streaming diarization with up to 8 speakers | `Nemotron-3-Diarization.q8_0.gguf` | Use the official GGUF with the Parakeet engine; the model type is detected automatically. |
 | Broadest language set + translate-to-English | `ggml-large-v3-turbo.bin` (or `ggml-small.bin` on edge) | Whisper: ~99 languages, translation, Silero-VAD live capture. Turbo is the accuracy/speed sweet spot; use `tiny`/`base` only when size dominates. |

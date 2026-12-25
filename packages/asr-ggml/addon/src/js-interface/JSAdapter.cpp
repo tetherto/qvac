@@ -159,6 +159,25 @@ JSAdapter::readMossTranscribeRequest(js::Object job, js_env_t* env) {
   return request;
 }
 
+cohere::CohereTranscribeConfig JSAdapter::buildCohereTranscribeConfig(
+    js::Object configurationParams, js_env_t* env) {
+  cohere::CohereTranscribeConfig config;
+  readString(configurationParams, env, "modelPath", config.modelPath);
+  readString(configurationParams, env, "encoderPath", config.encoderPath);
+  readInt(configurationParams, env, "maxThreads", config.maxThreads);
+  readBool(configurationParams, env, "useGPU", config.useGPU);
+  readString(configurationParams, env, "backend", config.backend);
+  return config;
+}
+
+cohere::CohereTranscribeRequest
+JSAdapter::readCohereTranscribeRequest(js::Object job, js_env_t* env) {
+  cohere::CohereTranscribeRequest request;
+  readString(job, env, "language", request.language);
+  readBool(job, env, "clean", request.clean);
+  return request;
+}
+
 EngineType
 JSAdapter::readEngineType(js::Object configurationParams, js_env_t* env) {
   const std::string explicitType =
@@ -172,10 +191,14 @@ JSAdapter::readEngineType(js::Object configurationParams, js_env_t* env) {
   if (explicitType == "moss-transcribe") {
     return EngineType::MossTranscribe;
   }
+  if (explicitType == "cohere-transcribe") {
+    return EngineType::CohereTranscribe;
+  }
   if (!explicitType.empty()) {
     throw qvac_errors::StatusError(
         general_error::InvalidArgument,
-        "engineType must be 'whisper', 'parakeet' or 'moss-transcribe' (got '" +
+        "engineType must be 'whisper', 'parakeet', 'moss-transcribe' or "
+        "'cohere-transcribe' (got '" +
             explicitType + "')");
   }
 

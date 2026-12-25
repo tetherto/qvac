@@ -93,6 +93,7 @@
     ]
   },
   "excluded": {
+    "runCohereTranscribeTest": "Needs QVAC_TEST_COHERE_TRANSCRIBE_GGUF; Cohere Transcribe models are not in the mobile model manifest, so on a device it could only skip.",
     "runMossTranscribeTest": "Needs QVAC_TEST_MOSS_TRANSCRIBE_GGUF; MOSS-Transcribe models are not in the mobile model manifest, so on a device it could only skip.",
     "runParakeetNemotronTest": "Needs QVAC_TEST_GGUF_NEMOTRON; Nemotron models are not in the mobile model manifest, so on a device it could only skip."
   }

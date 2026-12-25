@@ -37,6 +37,10 @@ default. The legacy `--chunk-ms` flag also sets the Sortformer window.
 - [`examples/moss-transcribe-fit.js`](../examples/moss-transcribe-fit.js) — metadata-only memory preflight for a model and audio duration
 - [`examples/moss-transcribe.js`](../examples/moss-transcribe.js) — speaker-labelled transcript of a WAV or raw 16 kHz file, with optional `--hotwords "a,b"` and `--gpu`
 
+## Cohere Transcribe 2.0
+
+- [`examples/cohere-transcribe.js`](../examples/cohere-transcribe.js) — transcript of a WAV or raw 16 kHz file, with optional `--language de`, `--clean` and `--gpu`
+
 ## Run the examples
 
 The npm tarball includes the dependency-clean Whisper quickstart. The other
@@ -62,6 +66,7 @@ npm run example:parakeet:mic-diarize
 npm run example:parakeet:mic-diarize-aosc
 npm run example:parakeet:decode-audio
 npm run example:moss-transcribe -- --model <gguf> --audio <file>
+npm run example:cohere-transcribe -- --model <gguf> --encoder <mmproj> --audio <file>
 ```
 
 The published quickstart uses the Bare global for arguments and exit handling

@@ -256,7 +256,7 @@ test('MOSS-Transcribe: run options on the parakeet engine are rejected', async (
   await model.load()
   await t.exception(
     model.run(speech(), { hotwords: ['QVAC'] }),
-    /run options are moss-transcribe only \(engine is parakeet\)/
+    /not a run option of this engine \(engine is parakeet\)/
   )
   t.ok(getAddon(model), 'the parakeet instance stays usable')
   await model.destroy()
