@@ -292,6 +292,25 @@ test('calls separated by whitespace and protocol tokens are all made', (t) => {
   t.is(texts(events, 'contentDelta').join(''), '')
 })
 
+test('several calls in one frame are all made, no content for markup', (t) => {
+  const n = createCompletionNormalizer(
+    baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [GET_WEATHER_TOOL] })
+  )
+  const markup = `<tool_call>
+[
+  {"name": "get_weather", "arguments": {"city": "Tokyo"}},
+  {"name": "get_weather", "arguments": {"city": "Paris"}}
+]
+</tool_call>`
+  const events = [...pushAll(n, [...markup]), ...n.finish()]
+  t.alike(
+    events.flatMap((e) => (e.type === 'toolCall' ? [e.call.arguments] : [])),
+    [{ city: 'Tokyo' }, { city: 'Paris' }]
+  )
+  t.absent(types(events).includes('toolError'))
+  t.alike(texts(events, 'contentDelta'), [])
+})
+
 test('invalid framed tool call: emits toolError and fails open as content', (t) => {
   const n = createCompletionNormalizer(
     baseConfig({ capabilities: TEXT_PARSE_CAPS, tools: [ECHO_TOOL] })
