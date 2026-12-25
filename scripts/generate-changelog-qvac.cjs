@@ -23,6 +23,7 @@ const {
   getChangelogScanDirs,
   getHistoryScopes,
   getPreviousTag,
+  getNpmName,
 } = require("./sdk/package-paths.cjs");
 
 /**
@@ -85,20 +86,39 @@ function getGitHubToken() {
  * @param {"minor"|"patch"} releaseType - which tag lineage to follow
  * @returns {string|null} - e.g., "sdk-v0.8.0" or null
  */
-function getLatestTag(packageName, releaseType = "minor") {
+function getLatestTag(packageName, releaseType = "minor", currentVersion = null) {
   // A renamed package starts from its last release under the old name.
   return (
-    getLatestTagWithPrefix(packageName, releaseType) ||
+    getLatestTagWithPrefix(packageName, releaseType, currentVersion) ||
     getPreviousTag(packageName)
   );
 }
 
-function getLatestTagWithPrefix(packageName, releaseType) {
+function compareVersions(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+function getLatestTagWithPrefix(packageName, releaseType, currentVersion = null) {
   try {
     const tags = git(`tag --list "${packageName}-v*" --sort=-v:refname`);
     if (!tags) return null;
 
-    const allTags = tags.split("\n").map((t) => t.trim()).filter(Boolean);
+    // Tags of this version or later exist when a release is cut behind
+    // current, or regenerated after it shipped; they cannot be its base.
+    const allTags = tags
+      .split("\n")
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .filter((t) => {
+        if (!currentVersion) return true;
+        const v = extractVersionFromTag(t);
+        return v && compareVersions(v, currentVersion) < 0;
+      });
     if (allTags.length === 0) return null;
 
     if (releaseType === "minor") {
@@ -143,11 +163,69 @@ function extractVersionFromTag(tag) {
  * @param {"minor"|"patch"} releaseType
  * @returns {string|null}
  */
-function resolveBaseRef(packageName, baseCommit, releaseType = "minor") {
+function resolveBaseRef(packageName, baseCommit, releaseType = "minor", currentVersion = null) {
   if (baseCommit) {
     return baseCommit;
   }
-  return getLatestTag(packageName, releaseType);
+  return getLatestTag(packageName, releaseType, currentVersion);
+}
+
+/**
+ * The commit npm records for a published version (`gitHead`), fetched into
+ * the clone when missing. Release branches are not merged into main, so this
+ * commit is usually not an ancestor of HEAD.
+ * @param {string[]} npmNames - names to try in order
+ * @param {string} version
+ * @returns {string|null}
+ */
+function getPublishedCommit(npmNames, version) {
+  for (const name of npmNames) {
+    let sha;
+    try {
+      sha = execSync(`npm view ${name}@${version} gitHead`, {
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+      }).trim();
+    } catch (error) {
+      continue;
+    }
+    if (!/^[0-9a-f]{40}$/.test(sha)) continue;
+    try {
+      git(`rev-parse --verify --quiet ${sha}^{commit}`);
+    } catch (error) {
+      for (const remote of ["upstream", "origin"]) {
+        try {
+          git(`fetch ${remote} ${sha}`);
+          break;
+        } catch (fetchError) {
+          // Try the next remote.
+        }
+      }
+    }
+    return sha;
+  }
+  return null;
+}
+
+/**
+ * PR numbers that earlier versions' notes already list, so a fix
+ * cherry-picked onto an earlier release branch is not listed again.
+ * @param {string} packagePath
+ * @param {string} version - versions below this one count
+ * @returns {Set<number>}
+ */
+function getReleasedPRNumbers(packagePath, version) {
+  const dir = path.join(getRepoRoot(), packagePath, "changelog");
+  if (!fs.existsSync(dir)) return new Set();
+  const released = new Set();
+  for (const entry of fs.readdirSync(dir)) {
+    if (!/^\d+\.\d+\.\d+$/.test(entry) || compareVersions(entry, version) >= 0) continue;
+    const file = path.join(dir, entry, "CHANGELOG.md");
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    for (const m of text.matchAll(/\/pull\/(\d+)/g)) released.add(Number(m[1]));
+  }
+  return released;
 }
 
 /**
@@ -350,7 +428,7 @@ function parseArgs(argv) {
  *
  * @param {string} baseRef
  */
-function assertChangelogHistoryReady(baseRef) {
+function assertChangelogHistoryReady(baseRef, requireAncestor = true) {
   let isShallow;
   try {
     isShallow = git("rev-parse --is-shallow-repository");
@@ -374,6 +452,8 @@ function assertChangelogHistoryReady(baseRef) {
       `Base reference '${baseRef}' does not resolve to a commit.`,
     );
   }
+
+  if (!requireAncestor) return;
 
   try {
     execSync(`git merge-base --is-ancestor ${baseRef} HEAD`, {
@@ -423,7 +503,36 @@ async function generateChangelog(options) {
   console.log(`📦 Current version: ${version} (${releaseType} release)`);
 
   // Resolve base reference
-  const baseRef = resolveBaseRef(packageName, baseCommit || null, releaseType);
+  const tagRef = baseCommit
+    ? null
+    : resolveBaseRef(packageName, null, releaseType, version);
+  const resolvedBaseVersion =
+    baseVersion || extractVersionFromTag(baseCommit || tagRef) || null;
+
+  // With options.fromPublished, the base is the commit the previous version
+  // was published from, so work merged to main while that release branch was
+  // open counts here, and fixes cherry-picked onto it do not.
+  let baseRef = baseCommit || tagRef;
+  let releasedPRs = new Set();
+  let fromPublished = false;
+  if (!baseCommit && options.fromPublished && resolvedBaseVersion) {
+    const npmNames = [getNpmName(packageName)];
+    const previousTag = getPreviousTag(packageName);
+    if (previousTag && previousTag === tagRef) {
+      npmNames.push(`@qvac/${previousTag.replace(/-v\d+\.\d+\.\d+$/, "")}`);
+    }
+    const published = getPublishedCommit(npmNames, resolvedBaseVersion);
+    if (!published) {
+      throw new Error(
+        `Cannot resolve the published commit of ${npmNames.join(" or ")}@${resolvedBaseVersion} ` +
+          "(npm view <pkg>@<version> gitHead). Pass --base-version for the version this release supersedes.",
+      );
+    }
+    baseRef = published;
+    releasedPRs = getReleasedPRNumbers(packagePath, version);
+    fromPublished = true;
+  }
+
   if (!baseRef) {
     throw new Error(
       `No tags found for ${packageName} and no --base-commit provided.\n` +
@@ -431,10 +540,7 @@ async function generateChangelog(options) {
     );
   }
 
-  assertChangelogHistoryReady(baseRef);
-
-  const resolvedBaseVersion =
-    baseVersion || extractVersionFromTag(baseRef) || null;
+  assertChangelogHistoryReady(baseRef, !fromPublished);
 
   console.log(`📌 Base reference: ${baseRef}`);
   if (resolvedBaseVersion) {
@@ -458,7 +564,15 @@ async function generateChangelog(options) {
         ),
       ),
     ),
-  ].sort((a, b) => a - b);
+  ]
+    .filter((n) => !releasedPRs.has(n))
+    .sort((a, b) => a - b);
+
+  if (releasedPRs.size > 0) {
+    console.log(
+      `  Skipping PRs earlier versions' notes already list (${releasedPRs.size})`,
+    );
+  }
 
   if (prNumbers.length === 0) {
     console.log("No PRs found to generate changelog");

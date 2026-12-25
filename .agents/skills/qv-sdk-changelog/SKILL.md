@@ -37,14 +37,9 @@ there.
 **`sdk` and `inference` are lockstep on major.minor.** Two changelogs, two
 releases, engine first: `--package=inference` for `release-inference-<x.y.z>`,
 then `--package=sdk` for `release-sdk-<x.y.z>`. Both notes for the same `x.y.z`
-share one **display floor**: the last lockstep version already shipped (patch or
-`.0`). `--base-commit` is that version's backmerge on main so the new notes do
-not repeat it. Use the same floor on both packages; splitting them (inference
-from the previous `.0`, SDK from a later patch) duplicates patch notes and
-makes the files disagree.
-
-`--base-commit` is only the generate range, not the full set of notes. See
-Step 2 when that floor is a patch.
+use one `--base-version`: the last lockstep version already shipped (patch or
+`.0`). Splitting them (inference from the previous `.0`, SDK from a later
+patch) duplicates patch notes and makes the files disagree.
 
 The SDK is the consumer-facing full notes. `--package=sdk` also scans
 `packages/inference`, `packages/sdk-python`, `packages/sdk-kotlin` and
@@ -69,64 +64,33 @@ three-part `release-<pkg>-x.y.z`. Full rules live in
 Tags live on the **upstream** remote (tetherto/qvac), not the contributor's fork.
 The script fetches from `upstream` first, falling back to `origin`.
 
-**Full-history requirement (fail-stop):** discovery is
-`git log <base>..HEAD -- <packagePath>`. Before generating:
+**The base is the published commit of the version this release supersedes.**
+The generator reads it with `npm view <pkg>@<base-version> gitHead` and lists
+the PRs in `git log <gitHead>..HEAD` under the package's scan directories,
+minus PRs that earlier versions' notes already list.
 
-1. `git rev-parse --is-shallow-repository` must be `false` (else
-   `git fetch --unshallow` / re-clone without `--depth`, then stop).
-2. Base must be an ancestor of `HEAD`
-   (`git merge-base --is-ancestor <base> HEAD`); otherwise check out the
-   release tip / package tag first.
-
-The generator enforces both checks and exits non-zero on failure.
+- That range includes work merged to `main` while the previous release branch
+  was open, which a base on the backmerge leaves out.
+- Fixes cherry-picked onto an earlier release branch come back through `main`
+  under their original PR numbers; the earlier notes exclude them.
+- The clone must not be shallow (`git rev-parse --is-shallow-repository` is
+  `false`); the generator exits non-zero otherwise.
 
 **Nested worktrees:** `unset GIT_DIR GIT_WORK_TREE` before any git or changelog
 command, or the generator runs against the parent repo.
 
-**Pick `--base-commit`, then pass it.** Do not run the generator unflagged and
-hope auto-detect is right.
-
-- **Lockstep `sdk` + `inference`:** always pass `--base-commit` / `--base-version`
-  — the last lockstep ship's backmerge on main, same floor on both packages.
-  Never tag auto-detect: `inference-v*` is often not an ancestor of `main`, and
-  a minor auto-detects the previous `.0` (repeats already-shipped patch notes).
-  When that floor is a `.0`, generate is enough. When it is a **patch**, generate
-  from the patch backmerge, then union main-only work from the previous lockstep
-  `.0` backmerge → that patch backmerge: first-parent merges touching
-  `packages/inference` or `packages/sdk`, minus `[skiplog]`, minus PR numbers
-  already in `packages/sdk/changelog/<patch>/CHANGELOG.md`. Hand-add to both
-  changelogs (`CHANGELOG.md` and `breaking.md` / `models.md` / `api.md` when the
-  PR tag requires them). `--update-root-changelog` only after that.
-
-```bash
-git log --first-parent --format='%s' <prev-lockstep-.0-backmerge>..<patch-backmerge>
-# keep subjects whose merge diff touches packages/inference or packages/sdk
-```
-
-- **Standalone** (sdk-tools, plugins, anything not lockstep): omit the flags. The
-  generator auto-detects (minor → previous `.0`, patch → highest tag).
-  Cutting a patch behind current needs `--base-version` passed explicitly. A
-  previous `.0` still includes main-only work in the patch window; drop PR
-  numbers already in `changelog/<patch>/` if they re-list. If no tags exist,
-  ask for `--base-commit` and `--base-version`. The first `sdk-tools` release
-  passes `--base-commit=$(git merge-base cli-v0.22.0 upstream/main)
-  --base-version=0.22.0`: `cli-v0.22.0` is not an ancestor of `main`.
-
-`--base-commit` is only the generate range. The published-version audit after
-generate is the consumer delta, for every package.
+**Pass `--base-version`** for `sdk` and `inference` (the same value on both)
+and for any patch cut behind current. Without it the generator takes the
+highest tag below the release version (minor: the previous `.0`). A renamed
+package with no tag of its own uses its previous name's version, for example
+`sdk-tools` 0.23.0 from `@qvac/cli@0.22.0`. `--base-commit` overrides all of
+this and requires a commit that is an ancestor of `HEAD`; use it only when no
+version of the package is on npm.
 
 ### Step 3: Generate Raw Changelog
 
-Lockstep (`sdk` / `inference`) always passes the floor from Step 2:
-
 ```bash
-node scripts/sdk/generate-changelog-sdk-pod.cjs --package=<name> --base-commit=<sha> --base-version=<version>
-```
-
-Standalone packages can omit the flags (auto-detect):
-
-```bash
-node scripts/sdk/generate-changelog-sdk-pod.cjs --package=<name>
+node scripts/sdk/generate-changelog-sdk-pod.cjs --package=<name> --base-version=<version>
 ```
 
 The script automatically excludes:
@@ -145,11 +109,13 @@ giant row). It also writes `models.md`.
 
 `CHANGELOG.md` inline lines may stay at `MAX_INLINE_MODELS` (5) plus
 `(and N more)`. **`models.md` is the full added/removed set** — never truncated.
-PR bodies are often incomplete; if the published-version audit disagrees, replace
-`models.md` from the export/constant diff, not from the PR body.
+PR bodies are often incomplete. When the export/constant diff from the published
+version disagrees with `models.md`, list the difference in the hand-back with
+that diff as evidence.
 
 If this package's public API *is* those exported constants, removed names are
-breaking: they go in `breaking.md` even when the PR was only `[mod]`.
+breaking even when the PR was only `[mod]`; one missing from `breaking.md` is a
+hand-back proposal.
 
 The extractor applies two policies (in this order):
 
@@ -199,10 +165,11 @@ different line when you cut a patch behind current.
 `target_commitish`, so the tag lands on `main`). `gitHead` is packed with the
 tarball. Fail-stop if `npm view` cannot resolve. Diff `$DIR`, not
 `package.json`: `exports`, serve/HTTP routes, and exported constants live in
-source. Every user-facing add, remove, or rename in that diff must appear in
-`api.md`, `breaking.md`, and/or `models.md`. Hand-add.
-`--update-root-changelog` only — do not re-run a full generate. New public
-exports under an older umbrella PR still get their own `api.md` example.
+source. That diff is the evidence for the cleanup pass below. A user-facing
+add, remove or rename it shows that the notes lack goes in the hand-back as a
+proposal; do not write it into the notes.
+
+`--update-root-changelog` only — do not re-run a full generate.
 
 **`--package=sdk` also audits the clients.** The Python, Kotlin and Swift clients are
 built from the same commit as `@qvac/sdk`, so `$LAST` is their floor too. Their
@@ -216,9 +183,10 @@ git diff "$LAST" HEAD -- packages/sdk/src/schemas packages/inference/src/schemas
 
 Changes to a client's public surface (Python wrappers and literals, Kotlin
 client classes, the Swift friendly API, and the generated types a schema change
-reshapes) go in `api.md` and `breaking.md` under a `### Python client` /
+reshapes) belong in `api.md` and `breaking.md` under a `### Python client` /
 `### Kotlin client` / `### Swift client` heading, with the example in that
-language. A generated type whose shape
+language. One the generated notes lack goes in the hand-back as a proposal. A
+generated type whose shape
 changes (an enum that becomes a string, a renamed request field) is breaking
 for that client even when the JS API only gained an option. Skip a client whose
 own diff is tests, CI or build files only and whose types no schema change
@@ -228,21 +196,77 @@ A client that has not been published before has no floor: its section
 announces the first release — artifact coordinates, supported targets, how to
 add the repository — instead of a delta.
 
-Fail-stop until the notes match the tree. Then write `CHANGELOG_LLM.md`.
+Then run the cleanup pass on the generated files and write `CHANGELOG_LLM.md`.
+
+### Cleanup pass
+
+The generator lists every PR that touched a package's scan directories since
+the published `<base-version>`, and copies `breaking.md` and `api.md`
+sections from PR bodies as they were at merge time. The cleanup pass fixes
+four kinds of mistake in that output, in every file of `changelog/<version>/`.
+Everything else stays as the generator wrote it: no rewording, reordering,
+new sections, new examples, and no removals for other reasons.
+
+1. **Entry for another package's change.** When a PR's change is in another
+   package and its diff under this package is only README, docs, tests,
+   fixtures, comments or message strings, remove the entry from this
+   package's notes. Keep it when this package's users see the change through
+   a dependency it runs (`sdk-tools` serve runs `@qvac/inference`). A PR whose
+   change is in this package stays, docs and test PRs included.
+2. **Same dependency bumped more than once.** Keep the last PR's entry and
+   remove the others. Set its "before" to the value in `package.json` at the
+   published `gitHead` and its "after" to the value at `HEAD`, and check every
+   other version in it the same way. When a removed entry holds the only copy
+   of a step users must take (for example an RPC protocol change), add that
+   step to the kept entry.
+3. **Fix to something added in this release.** When a `fix` PR's broken code
+   is not in the published `gitHead`, remove its entry. Features stay, even
+   when they extend something new in this release.
+4. **Example written for another package.** In any package other than
+   `sdk`, remove an `api.md` or `breaking.md` code block that imports from
+   `@qvac/sdk` or calls a function this package does not export. Shell and
+   `curl` blocks for this package's own commands stay. Do not rewrite it against the package; a package gets an
+   example only when its PR body wrote one against that package.
+
+Breaking changes outside a package's own `dependencies` stay: apps declare
+`@qvac/fabric-android-arm64` and `@qvac/fabric-ios` themselves, so moving them
+is breaking for SDK and inference users.
+
+A `CHANGELOG.md` link to `api.md`, `breaking.md` or `models.md` goes only when
+the section it points at was removed.
+
+**Hand-back.** Before the caller commits, give a summary the caller can act
+on in one read, in this order:
+
+1. **Decisions needed**: only cases where one of the four mistakes is likely
+   but the source does not settle it. One line each: package, PR, the question,
+   your recommendation. Leave those entries as the generator wrote them. Do
+   not list additions, rewordings or problems outside the notes here.
+2. **One line per package**: entries kept, entries removed, edits made.
+3. **Removals**, grouped by reason, with PR numbers only, for example
+   "same-release fixes: #6424, #6438, #6446".
+
+Name packages, files and PRs in full every time (`@qvac/sdk`
+`breaking.md`, #6415); no shorthand letters or tables of codes. Give the full
+detail (each edit's old and new text, each removal's file and
+reason, the evidence for a proposal) only when the caller asks for it.
+Leave out how the work was done and tooling problems that did not change the
+notes. Report a problem only when the notes depend on it, in one line.
 
 ### Step 4: Generate CHANGELOG_LLM.md (mandatory)
 
 Always run this step. Do not ask the user — it's part of the skill.
 
-Author `CHANGELOG_LLM.md` from `changelog/<version>/` **after** the published-version
-audit, not from `git log`. Title and NPM line are this package (`@qvac/<pkg>`),
+Author `CHANGELOG_LLM.md` from `changelog/<version>/` **after** the cleanup
+pass, not from `git log`. Title and NPM line are this package (`@qvac/<pkg>`),
 not always sdk.
 
 See [references/changelog-llm-format.md](references/changelog-llm-format.md).
 
-Skip backmerges, automated bumps, and entries that only repeat a previous
-release. Models body stays concise; the full constant lists live in `models.md`
-and in the LLM `### Added` / `### Removed` blocks.
+It says nothing the cleaned files do not say, and is a summary of them, not a
+copy: one short paragraph per entry, code only for a breaking migration, and no
+constant lists (they stay in `models.md`). Skip backmerges, automated bumps,
+and entries that only repeat a previous release.
 
 For `--package=sdk`, the Python, Kotlin and Swift client entries from the audit
 keep their `### Python client` / `### Kotlin client` / `### Swift client`
@@ -332,10 +356,10 @@ source .env
 node .agents/skills/qv-notice-generate/scripts/generate-notice.js <package-name>
 ```
 
-If JS `npm install` fails (unpublished lockstep dep, registry miss), **do not
-commit** a NOTICE whose JS section is empty. Restore the JS block from `HEAD`
-and keep any successful model-scan additions. Models-only packages still update
-model attributions against the last published NOTICE.
+Commit the complete generator output, never a hand-assembled part of it. If
+the JS install fails (unpublished lockstep dep, registry miss), the JS section
+comes out empty: do not commit that NOTICE. Fix the install and run the
+generator again, or stop and report the failure.
 
 Do NOT commit the announcement post (gitignored) and let the user review the rest
 before committing.
@@ -412,8 +436,8 @@ release flow in `docs/gitflow.md`, not before.
 | Flag                            | Required | Description                                                        |
 | ------------------------------- | -------- | ------------------------------------------------------------------ |
 | `--package`                     | Yes      | Package name (e.g., `sdk`)                                         |
-| `--base-commit`                 | Lockstep | Generate-range start. Required for `sdk`/`inference`; overrides tag auto-detect |
-| `--base-version`                | Lockstep | Display label for that floor                                       |
+| `--base-commit`                 | No       | Override: generate-range start, an ancestor of `HEAD`; only when no version is on npm |
+| `--base-version`                | Lockstep | Version this release supersedes; its npm `gitHead` is the base     |
 | `--release-type`                | No       | `minor` or `patch` (auto-detected from package.json version)       |
 | `--dry-run`                     | No       | Preview output without writing files                               |
 | `--update-root-changelog`       | No       | Rebuild only the root aggregate `packages/<pkg>/CHANGELOG.md`      |
@@ -425,7 +449,7 @@ release flow in `docs/gitflow.md`, not before.
 Generates changelog files in `packages/<package>/changelog/<version>/`:
 
 - `CHANGELOG.md` - Main changelog
-- `breaking.md` - Breaking changes (`[bc]` PRs and catalog-as-API removals)
+- `breaking.md` - What this package's users must change to upgrade from the published version (Cleanup pass). `[bc]` PRs are candidates, not entries.
 - `api.md` - API changes (`[api]` PRs and published-version export/route diffs)
 - `models.md` - Model changes (full set; `[mod]` PRs and constant diffs)
 - `CHANGELOG_LLM.md` - Human-readable version (always generated, see Step 4)
@@ -455,11 +479,8 @@ push, and keep this list to things that are cheap to prevent:
   Never `--no-config`. Resolve holepunch from a package that can install; do not
   `npm install` against an unpublished lockstep dep. Quote style and trailing
   commas on `CHANGELOG_LLM.md` are the usual fail.
-- **Lockstep: pass the floor.** Never run the generator unflagged for `sdk` /
-  `inference`. Same `--base-commit` on both. When that floor is a patch, union
-  the Step 2 main-only window. SDK is the consumer set; inference is the engine
-  slice.
-- **`inference-v*` is often not on `main`.** Use the backmerge SHA, not the tag.
+- **Lockstep: same `--base-version` on both.** SDK is the consumer set;
+  inference is the engine slice.
 - **Nested worktrees inherit `GIT_DIR`.** `unset GIT_DIR GIT_WORK_TREE` before
   generate/commit/cherry-pick, or you operate on the parent repo.
 - **Push the org remote** (`upstream` when that is `tetherto/qvac`), not the
@@ -469,10 +490,13 @@ push, and keep this list to things that are cheap to prevent:
 - **Notes vs `--base-version` `gitHead`, not only `git log`.** After generate,
   audit exports / routes / constants against
   `npm view "$PKG@<base-version>" gitHead`. Do not use `sdk-v*` or npm `latest`.
-  `git log <base>..HEAD` misses work that is already an ancestor of
-  `--base-commit`.
 - **NOTICE JS wipe.** A failed `npm install` must not replace the JS section
-  with zero deps. Restore JS from `HEAD`; keep successful model-scan adds.
+  with zero deps. Fix the install and regenerate; never patch the file by hand.
+- **Content mistakes found on every train** (Cleanup pass): entries for PRs
+  that only touched a file in the package; intermediate dependency ranges and
+  fixes to unreleased features listed as changes; `[bc]` copied into packages
+  whose users see no change; SDK examples copied into the inference notes;
+  examples naming constants or commands the release removes.
 
 ## Quality Checklist
 
@@ -481,17 +505,18 @@ Before completing:
 - [ ] Correct package identified
 - [ ] Working head (if branched for the release PR) is `chore/<pkg>-<x.y.z>-changelog`, not `release-*`
 - [ ] Clone is not shallow (`git rev-parse --is-shallow-repository` → `false`)
-- [ ] Base reference resolved (tag or `--base-commit`) and is an ancestor of `HEAD`
-- [ ] For lockstep `sdk` + `inference`: both generated with the **same** `--base-commit` / `--base-version` (last lockstep display floor); never unflagged auto-detect; SDK changelog includes the engine slice
-- [ ] When that floor is a patch: main-only window unioned in on both changelogs
+- [ ] Generator printed the published `gitHead` of `--base-version` as its base
+- [ ] For lockstep `sdk` + `inference`: both generated with the **same** `--base-version` (last lockstep version shipped); SDK changelog includes the engine slice
 - [ ] `GIT_DIR` / `GIT_WORK_TREE` unset (or pointed at this worktree) so generate/git did not run in a parent repo
 - [ ] PRs scoped to package path only
 - [ ] Changelog files written to correct version directory
 - [ ] CHANGELOG_LLM.md authored from `changelog/<version>/` after the published-version audit (this package's name on the title/NPM line)
 - [ ] Generated markdown is prettier-clean with **prettier-config-holepunch** resolved (never `--no-config`; do not `npm install` against unpublished lockstep deps)
 - [ ] announcement-post.txt generated (mandatory, gitignored)
-- [ ] Published-version audit done: `npm view "$PKG@<base-version>" gitHead` vs HEAD under `getPackageDir(<slug>)` (`$DIR`, not `package.json`) matches `api.md` / `breaking.md` / `models.md`
+- [ ] Published-version audit done: `npm view "$PKG@<base-version>" gitHead` vs HEAD under `getPackageDir(<slug>)` (`$DIR`, not `package.json`) used as the cleanup pass's evidence; anything it shows that the notes lack is in the hand-back
 - [ ] When `--package=sdk`: the same diff over `packages/sdk-python`, `packages/sdk-kotlin` and `packages/sdk-swift` is reflected under `### Python client` / `### Kotlin client` / `### Swift client` in `api.md` / `breaking.md` and in `CHANGELOG_LLM.md`; a client's first release gets a first-release section
+- [ ] Cleanup pass limited to the four mistakes, in every file; no rewording, new sections or new examples
+- [ ] Hand-back given before commit: decisions needed, one line per package, removals grouped by reason; full detail only on request
 - [ ] `models.md` is the full added/removed set (inline `CHANGELOG.md` may still use `(and N more)`); catalog-as-API removals are in `breaking.md`
 - [ ] NOTICE updated; JS section not emptied by a failed install
 - [ ] When `--package=sdk`: `qv-sdk-inference-version` run (engine version published, sdk version and `@qvac/inference` range sharing a major.minor, `packages/sdk-kotlin` repinned to the sdk version)
