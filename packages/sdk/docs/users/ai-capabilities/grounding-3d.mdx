@@ -1,0 +1,96 @@
+---
+title: 3D grounding
+icon: Box
+description: Find objects in one photo with WorldGround3D-2B and get image boxes in pixels and oriented 3D boxes in metres.
+schemaType: HowTo
+---
+
+## Overview
+
+Use [`ground3D()`](/sdk/reference/api#ground3d) to locate objects in one photo. You can ask for every chair, describe a specific chair, or point to it. WorldGround3D-2B estimates position, orientation and size in the camera frame. It needs no depth sensor or camera pose.
+
+Pass a loaded `modelId`, an `image` and one `query`. The image is a `Uint8Array` of JPEG, PNG or packed RGB bytes. For RGB, include `rawRgb: { width, height, channels: 3 }`. The model accepts up to 67,108,864 pixels. The worker's message size limit also applies to the base64 input. Use a compressed photo if the raw bytes exceed that limit.
+
+| Query | Example |
+| --- | --- |
+| Category | `{ kind: 'category', text: 'chair' }` |
+| One object described by a nonblank phrase | `{ kind: 'referring', text: 'the red chair by the window' }` |
+| One or more points or boxes | `{ kind: 'visual', prompts: [{ type: 'point', x: 500, y: 500 }, { type: 'box', left: 100, top: 50, right: 750, bottom: 900 }] }` |
+
+For category and referring queries, `scoreThreshold` defaults to 0.35 and `topK` defaults to 100. Scores run from 0 to 1. The model returns up to `topK` detections in descending score order. Set `topK` between 1 and 600. An empty list means no detection passed the filter.
+
+Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run from 0 to 1000 along each axis. Set `units: 'pixel'` inside the query for image pixels. Points must lie on the image. Pixel boxes may extend beyond it if they overlap it.
+
+## Functions
+
+1. Call [`loadModel()`](/sdk/reference/api#loadmodel) once with `modelSrc: WORLDGROUND3D_2B_HEAD_F16` and `modelConfig: { mode: 'grounding' }`.
+2. Call [`ground3D()`](/sdk/reference/api#ground3d) for each query. Keep the model loaded and reuse the same image bytes. The addon caches the last image's encoding in about 80 MB of host memory and skips the vision encoder on repeat queries.
+3. Call [`unloadModel()`](/sdk/reference/api#unloadmodel) when you finish.
+
+## Models
+
+[WorldGround3D-2B](https://huggingface.co/VCLab-PolyU/WorldGround3D-2B) runs on desktop. The addon team tested macOS with Metal and CPU, and Linux with CUDA. Windows and Vulkan are untested. Mobile, browsers and OpenCL are unsupported.
+
+The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with WorldGround3D and [`estimateObjectPose()`](/sdk/ai-capabilities/object-pose) with CleanPose. For a custom worker, include `PLUGIN_OBJECT_POSE`.
+
+Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it uses `'pose'`, which loads CleanPose and rejects the WorldGround3D head right away. A matching rule or request that selects `'pose'` clears any grounding paths set by earlier rules.
+
+`WORLDGROUND3D_2B_HEAD_F16` downloads the F16 detection head, Q8_0 text model and F16 vision projector together. The SDK infers the model type from the constant.
+
+```ts
+import { loadModel, WORLDGROUND3D_2B_HEAD_F16 } from '@qvac/sdk'
+
+const modelId = await loadModel({
+  modelSrc: WORLDGROUND3D_2B_HEAD_F16,
+  modelConfig: { mode: 'grounding' }
+})
+```
+
+For local files, set `modelType` to `'ggml-object-pose'` and pass the path to `worldground3d-2b-head-f16.gguf` as `modelSrc`. Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
+
+The files total about 3 GB. Omit `modelConfig.backend` for automatic selection or choose a device such as `'CPU'`. See [Assess model fit](/sdk/models/assess-model-fit) for memory estimates.
+
+## Camera and detections
+
+If you know the camera intrinsics, pass `intrinsics: [fx, 0, cx, 0, fy, cy, 0, 0, 1]` in source pixels, in row-major order with no skew. Otherwise the model predicts them. Errors in the prediction affect the 3D measurements.
+
+The result includes the original `width` and `height`, the `intrinsics` used for decoding, `intrinsicsSource` set to `'input'` or `'predicted'`, and `detections`. All coordinate arrays are plain number arrays. Camera x points right, y down and z forward.
+
+| Field | Meaning |
+| --- | --- |
+| `score` | Confidence between 0 and 1 |
+| `promptIndex` | Zero-based prompt index for visual queries only. Results follow prompt order and can skip an invalid prediction. |
+| `box2d` | Left, top, right and bottom in source pixels |
+| `center` | Camera coordinates in metres |
+| `dimensions` | Length, width and height in metres along the box's own axes |
+| `rotation` | Row-major 3 by 3 rotation matrix that maps local axes to camera axes |
+| `rpy` | Roll, pitch and yaw in radians |
+| `corners` | Eight consecutive x, y, z triples in metres |
+
+A visual detection can have a 2D box without a usable 3D box. In that case the result omits all five 3D fields together. Check `center` before using them.
+
+## Cancellation
+
+The SDK runs one query per model and queues up to eight more. Pass the promise's `requestId` to [`cancel()`](/sdk/reference/api#cancel) to remove a waiting query or interrupt the active one. The SDK rejects a cancelled call with `InferenceCancelledError`. Other queued calls can still run.
+
+## Example
+
+Pass a photo path and an optional category to this script. It uses the first detection as a visual prompt on the same photo.
+
+<Tabs>
+<Tab value="js" label="JavaScript" default>
+<WrapCode>
+
+```js file=<rootDir>/packages/sdk/dist/examples/image/grounding-3d.js title="grounding-3d.js" lineNumbers
+```
+</WrapCode>
+</Tab>
+
+<Tab value="ts" label="TypeScript">
+<WrapCode>
+
+```ts file=<rootDir>/packages/sdk/examples/image/grounding-3d.ts title="grounding-3d.ts" lineNumbers
+```
+</WrapCode>
+</Tab>
+</Tabs>

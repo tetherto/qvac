@@ -6,6 +6,7 @@ import type {
 } from '@/schemas/plugin'
 import { getModelEntry } from '@/runtime/model-registry'
 import { getPlugin, getPluginHandler } from '@/plugins/index'
+import { loadedModelHandlers } from '@/plugins/capabilities'
 import { getRequestRegistry } from '@/runtime/index'
 import type { RequestContext } from '@/runtime/request-context'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
@@ -40,7 +41,7 @@ function resolvePluginHandler(modelId: string, handlerName: string) {
 
   const handlerDef = getPluginHandler(modelType, handlerName)
   if (!handlerDef) {
-    const availableHandlers = Object.keys(plugin.handlers)
+    const availableHandlers = loadedModelHandlers(plugin, modelEntry.local.loadedConfig)
     throw new PluginHandlerNotFoundError(modelType, handlerName, availableHandlers)
   }
 

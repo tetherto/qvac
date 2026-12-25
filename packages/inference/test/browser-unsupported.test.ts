@@ -17,7 +17,7 @@ import { socketSessionEndpoint } from '@/browser/listener'
 import { isArchiveUrl as nativeIsArchiveUrl } from '@/utils/archive'
 import { handleLoadModel } from '@/handlers/load-model/handler'
 import { loadModelRequestSchema } from '@/schemas/load-model'
-import { RTMDET_INS_M_COCO_F16 } from '@/models/registry/index'
+import { RTMDET_INS_M_COCO_F16, WORLDGROUND3D_2B_HEAD_F16 } from '@/models/registry/index'
 
 // The browser build swaps the RPC server and Hyperdrive handlers for ones that
 // refuse at the handler, so their native networking never reaches the bundle.
@@ -134,15 +134,20 @@ test('a runtime in a browser accepts no callers from another process', async (t)
   await socketSessionEndpoint.close()
 })
 
-test('a runtime without the native segmentation plugin refuses the load before downloading', async (t) => {
-  const load = loadModelRequestSchema.parse({
-    type: 'loadModel',
-    modelSrc: RTMDET_INS_M_COCO_F16.src,
-    modelType: 'ggml-instance-segmentation'
+for (const options of [
+  { modelType: 'ggml-instance-segmentation', modelSrc: RTMDET_INS_M_COCO_F16.src },
+  {
+    modelType: 'ggml-object-pose',
+    modelSrc: WORLDGROUND3D_2B_HEAD_F16.src,
+    modelConfig: { mode: 'grounding' }
+  }
+]) {
+  test(`a runtime without ${options.modelType} refuses the load before downloading`, async (t) => {
+    const load = loadModelRequestSchema.parse({ type: 'loadModel', ...options })
+    t.alike(await handleLoadModel(load), {
+      type: 'loadModel',
+      success: false,
+      error: new PluginNotFoundError(options.modelType).message
+    })
   })
-  t.alike(await handleLoadModel(load), {
-    type: 'loadModel',
-    success: false,
-    error: new PluginNotFoundError('ggml-instance-segmentation').message
-  })
-})
+}

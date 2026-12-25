@@ -1,6 +1,6 @@
 import { imageEmbeddingConfigSchema } from '@/schemas/image-embedding'
 import { stereoDepthConfigSchema } from '@/schemas/stereo-depth'
-import { objectPoseConfigSchema } from '@/schemas/object-pose'
+import { resolvedObjectPoseConfigSchema } from '@/schemas/object-pose'
 import { instanceSegmentationConfigSchema } from '@/schemas/instance-segmentation'
 import type { ZodSchema } from 'zod'
 import {
@@ -55,7 +55,7 @@ export const MODEL_CONFIG_SCHEMAS: Partial<Record<CanonicalModelType, ZodSchema>
   [ModelType.llamacppRerank]: rerankConfigSchema,
   [ModelType.ggmlImageEmbedding]: imageEmbeddingConfigSchema,
   [ModelType.ggmlStereoDepth]: stereoDepthConfigSchema,
-  [ModelType.ggmlObjectPose]: objectPoseConfigSchema,
+  [ModelType.ggmlObjectPose]: resolvedObjectPoseConfigSchema,
   [ModelType.ggmlInstanceSegmentation]: instanceSegmentationConfigSchema,
   [ModelType.whispercppTranscription]: whisperConfigSchema,
   [ModelType.bciWhispercppTranscription]: bciConfigSchema,
@@ -167,22 +167,22 @@ export function resolveModelConfigWithContext<T>(
   const appliedPatterns: string[] = []
   let mergedDefaults: Record<string, unknown> = {}
 
-  for (const pattern of matchingBuiltin) {
-    const defaults = getDefaultsFromPattern(modelType, pattern)
-    if (defaults) {
-      appliedPatterns.push(pattern.name)
-      mergedDefaults = { ...mergedDefaults, ...defaults }
+  function dropInheritedPaths(override: Record<string, unknown>) {
+    if (modelType === ModelType.ggmlObjectPose && override['mode'] === 'pose') {
+      delete mergedDefaults['textModelPath']
+      delete mergedDefaults['mmprojPath']
     }
   }
 
-  for (const pattern of matchingUser) {
+  for (const pattern of [...matchingBuiltin, ...matchingUser]) {
     const defaults = getDefaultsFromPattern(modelType, pattern)
-    if (defaults) {
-      appliedPatterns.push(pattern.name)
-      mergedDefaults = { ...mergedDefaults, ...defaults }
-    }
+    if (!defaults) continue
+    appliedPatterns.push(pattern.name)
+    dropInheritedPaths(defaults)
+    mergedDefaults = { ...mergedDefaults, ...defaults }
   }
 
+  dropInheritedPaths(userInput)
   const merged = {
     ...mergedDefaults,
     ...userInput

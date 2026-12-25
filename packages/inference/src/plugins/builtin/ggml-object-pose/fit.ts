@@ -1,19 +1,54 @@
-import type { ClassificationFitRequest } from '@qvac/classification-ggml'
-
+import path from 'bare-path'
+import { ModelLoadFailedError } from '@/errors/index'
 import { fitModelPath } from '@/model-fit/model-path'
-import type { ObjectPoseConfig } from '@/schemas/index'
+import { worldGround3DFiles } from '@/models/worldground3d'
+import { resolvedObjectPoseConfigSchema, type ObjectPoseConfig } from '@/schemas/object-pose'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 
-/**
- * The CleanPose fit request for a load, with the device and threads the load
- * would run with. The input size is fixed, so the request needs no workload.
- */
-export function objectPoseFitRequest(load: FitLoad): FitRequestPlan {
-  const config = (load.modelConfig ?? {}) as ObjectPoseConfig
-  const request: ClassificationFitRequest = {
-    modelPath: load.modelPath && fitModelPath(load.modelPath),
-    ...(config.backend !== undefined && { backend: config.backend }),
-    ...(config.threads !== undefined && { threads: config.threads })
+export function checkObjectPoseBackend({ mode, backend }: ObjectPoseConfig) {
+  if (mode === 'grounding' && backend && /^opencl/i.test(backend.trim())) {
+    throw new ModelLoadFailedError('WorldGround3D does not support OpenCL')
   }
-  return { request }
+}
+
+// The fitter and the loader must select the same model and companion files.
+export function objectPoseOptions({
+  modelPath,
+  modelConfig
+}: {
+  modelPath: string
+  modelConfig?: unknown
+}) {
+  const config = resolvedObjectPoseConfigSchema.parse(modelConfig ?? {})
+  checkObjectPoseBackend(config)
+  const { mode, backend, threads, textModelPath, mmprojPath } = config
+  const options = {
+    modelPath,
+    ...(backend !== undefined && { backend }),
+    ...(threads !== undefined && { threads })
+  }
+  if (mode === 'pose') return { mode, options } as const
+  const dir = path.dirname(modelPath)
+  return {
+    mode,
+    options: {
+      ...options,
+      textModelPath: textModelPath ?? path.join(dir, worldGround3DFiles.textModelPath),
+      mmprojPath: mmprojPath ?? path.join(dir, worldGround3DFiles.mmprojPath)
+    }
+  } as const
+}
+
+export function objectPoseFitRequest(load: FitLoad): FitRequestPlan {
+  const { mode, options } = objectPoseOptions(load)
+  return {
+    request: {
+      ...options,
+      modelPath: options.modelPath && fitModelPath(options.modelPath),
+      ...(mode === 'grounding' && {
+        textModelPath: fitModelPath(options.textModelPath),
+        mmprojPath: fitModelPath(options.mmprojPath)
+      })
+    }
+  }
 }

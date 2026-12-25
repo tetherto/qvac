@@ -1,4 +1,5 @@
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { Grounding3DExecutor } from '../shared/executors/grounding-3d-executor.js'
 import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { SpeakerAwareExecutor } from '../shared/executors/node/speaker-aware-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
@@ -146,6 +147,9 @@ const stepBindings = createStepBindings(resources)
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new Grounding3DExecutor(resources, () =>
+      fs.promises.readFile(resolveTableAsset('images', 'elephant.jpg'))
+    ),
     new InstanceSegmentationExecutor(
       resources,
       (file) => fs.promises.readFile(resolveTableAsset('images', file)),

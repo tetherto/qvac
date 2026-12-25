@@ -7,10 +7,17 @@ import path from 'bare-path'
 import { PluginNotFoundError } from '@/errors/index'
 import { registerPlugin, clearPlugins } from '@/plugins/registry'
 import { definePlugin, type ResolveContext } from '@/schemas/plugin'
-import { ModelType } from '@/schemas/index'
+import { ModelType, type RuntimeContext } from '@/schemas/index'
 import { resolveLoadFromStubs } from '@/model-fit/description/resolve-load'
 import { audioGenPlugin } from '@/plugins/builtin/audiogen-ggml/plugin'
-import { models, type RegistryItem } from '@/models/registry/models'
+import { objectPosePlugin } from '@/plugins/builtin/ggml-object-pose/plugin'
+import { assessModelFit } from '@/model-fit/assess'
+import {
+  getModelByPath,
+  models,
+  WORLDGROUND3D_2B_HEAD_F16,
+  type RegistryItem
+} from '@/models/registry/models'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   getCoremlSidecarSpec,
@@ -406,6 +413,22 @@ test('resolve load: a minimax load naming both useGpu and device throws as the l
   )
 })
 
+test('assessModelFit rejects mobile grounding even before the bundle is cached', async (t) => {
+  clearPlugins()
+  t.teardown(clearPlugins)
+  registerPlugin(objectPosePlugin)
+  useTestCacheDir()
+  onPlatform(t, 'android')
+  const candidate = {
+    modelSrc: WORLDGROUND3D_2B_HEAD_F16,
+    modelConfig: { mode: 'grounding' }
+  }
+  const desktopOnly = /WorldGround3D is available on desktop only/
+  await t.exception(assessModelFit([candidate]), desktopOnly, 'uncached')
+  cacheCatalogModel(t, getModelByPath(candidate.modelSrc.registryPath)!)
+  await t.exception(assessModelFit([candidate]), desktopOnly, 'cached')
+})
+
 test('resolve load: a translation source not on disk fetches no stub', async (t) => {
   clearPlugins()
   t.teardown(clearPlugins)
@@ -487,11 +510,13 @@ test('resolve load: a downloaded single-file model is read from the models cache
   await resolved.release()
 })
 
-/** Resolves as on macOS, where the loader stages a Core ML family's bundles. */
-function onDarwin(t: { teardown(fn: () => void): void }): void {
+function onPlatform(
+  t: { teardown(fn: () => void): void },
+  target: RuntimeContext['platform']
+): void {
   const context = getRuntimeContext()
   const platform = context.platform
-  context.platform = 'darwin'
+  context.platform = target
   t.teardown(() => {
     if (platform === undefined) delete context.platform
     else context.platform = platform
@@ -539,7 +564,7 @@ test('resolve load: a Core ML model downloaded with its bundles is read from its
   clearPlugins()
   t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.parakeetTranscription))
-  onDarwin(t)
+  onPlatform(t, 'darwin')
   const entry = smallestEntry(isCoremlFamilyGguf)
   const cacheDir = cacheCatalogModel(t, entry)
   const layout = layoutOf(entry)
@@ -562,7 +587,7 @@ test('resolve load: a Core ML model cached without its listed bundles is unknown
   clearPlugins()
   t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.parakeetTranscription))
-  onDarwin(t)
+  onPlatform(t, 'darwin')
   const entry = smallestEntry(isCoremlFamilyGguf)
   cacheGgufAlone(t, entry)
   const looked: string[] = []
@@ -580,7 +605,7 @@ test('resolve load: an encoder-less GGUF cached without its bundles is unknown',
   clearPlugins()
   t.teardown(clearPlugins)
   registerPlugin(companionPlugin(ModelType.parakeetTranscription))
-  onDarwin(t)
+  onPlatform(t, 'darwin')
   const entry = smallestEntry(isCoremlOnlyGguf)
   cacheGgufAlone(t, entry)
   const looked: string[] = []

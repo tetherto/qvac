@@ -471,7 +471,7 @@ export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as
 export const PLUGIN_INSTANCE_SEGMENTATION =
   '@qvac/inference/ggml-instance-segmentation/plugin' as const
 
-/** 3D object pose and size from prepared RGB-D input with CleanPose. */
+/** Object pose with CleanPose and desktop 3D grounding with WorldGround3D. */
 export const PLUGIN_OBJECT_POSE = '@qvac/inference/ggml-object-pose/plugin' as const
 
 /**

@@ -18,7 +18,36 @@ const POINT_COUNT = 1024
 const BANK_ROWS = 12
 const KEYPOINT_VALUES = 96 * 3
 
-export const objectPoseConfigSchema = z.object(ggmlModelConfigShape)
+export const objectPoseConfigSchema = z
+  .object({
+    ...ggmlModelConfigShape,
+    mode: z
+      .enum(['pose', 'grounding'])
+      .optional()
+      .describe(
+        "Use 'pose' for CleanPose or 'grounding' for WorldGround3D on desktop. Defaults to 'pose' after applying device settings."
+      ),
+    textModelPath: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('WorldGround3D Q8_0 text GGUF. Defaults to the file beside the head.'),
+    mmprojPath: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('WorldGround3D F16 vision projector. Defaults to the file beside the head.')
+  })
+  .refine(
+    ({ mode, textModelPath, mmprojPath }) =>
+      mode !== 'pose' || (textModelPath === undefined && mmprojPath === undefined),
+    { message: "textModelPath and mmprojPath require mode: 'grounding'.", path: ['mode'] }
+  )
+
+// A partial client config or device pattern can inherit its mode.
+export const resolvedObjectPoseConfigSchema = objectPoseConfigSchema.safeExtend({
+  mode: objectPoseConfigSchema.shape.mode.default('pose')
+})
 
 const modelId = z.string().min(1).describe('Loaded `ggml-object-pose` model.')
 const category = z
@@ -135,7 +164,7 @@ export const estimateObjectPoseResponseSchema = z.object({
 
 type CropInput = { image: Uint8Array; rgb?: undefined } | { rgb: Float32Array; image?: undefined }
 
-export type ObjectPoseConfig = z.infer<typeof objectPoseConfigSchema>
+export type ObjectPoseConfig = z.input<typeof objectPoseConfigSchema>
 export type ObjectPoseStats = z.infer<typeof objectPoseStatsSchema>
 /** The crop goes in as either `image` (packed 8-bit RGB) or `rgb` (normalized planar floats). */
 export type EstimateObjectPoseClientParams = Omit<

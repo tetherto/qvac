@@ -19,6 +19,23 @@ type Rule = {
 
 const RULES: Rule[] = [
   {
+    match: /^grounding-3d-/,
+    skip: {
+      reason:
+        'WorldGround3D needs a desktop worker. The geometry checks run in the desktop Node executor.',
+      platforms: [
+        'mobile',
+        'electron',
+        'snap',
+        'desktop-python',
+        'desktop-kotlin',
+        'kotlin-android',
+        'swift-macos',
+        'swift-ios'
+      ]
+    }
+  },
+  {
     match: /^instance-segmentation-/,
     skip: {
       reason: 'The JS executor checks the typed boxes and packed masks returned by segmentImage.',

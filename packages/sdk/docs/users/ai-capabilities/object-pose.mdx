@@ -9,6 +9,8 @@ schemaType: HowTo
 
 Object pose uses a **GGML** inference engine ([`@qvac/classification-ggml`](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)) to run CleanPose. Load a model using `modelType: "ggml-object-pose"` and the path to its GGUF file as `modelSrc`.
 
+CleanPose uses the default `mode: 'pose'`. The same plugin supports [3D grounding](/sdk/ai-capabilities/grounding-3d) on desktop. Load WorldGround3D with `modelConfig: { mode: 'grounding' }` and call `ground3D()` to find objects in a photo by category, phrase or visual prompt.
+
 Pass one object at a time to [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose):
 * the object's 224 by 224 crop, as exactly one of:
   * `image`, a `Uint8Array` of packed 8-bit RGB in row-major order, 150,528 bytes. The SDK scales it to [0, 1] and normalizes it with the ImageNet mean and standard deviation; or

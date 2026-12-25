@@ -14,6 +14,7 @@ const ALL_REQUEST_KINDS: Record<RequestKind, true> = {
   stereoDepth: true,
   objectPose: true,
   instanceSegmentation: true,
+  grounding3D: true,
   decision: true,
   rerank: true,
   transcribe: true,
