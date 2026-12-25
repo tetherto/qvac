@@ -646,6 +646,24 @@ async def test_orchestrate_forwards_tool_search_limits():
     assert transport.sent["toolSearch"] == {"defaultLimit": 1, "maxLimit": 2}
 
 
+def test_glimmer_turn_splits_into_answer_and_reasoning():
+    think = " to=self<|message|>Recall.<|eom|>"
+    answer = "<|start|>assistant to=user<|message|>"
+    call = (
+        "<|start|>assistant to=f<|message|><atem:function_calls></atem:function_calls>"
+    )
+    cases = [
+        (think + answer + "Paris", "Paris", "Recall."),
+        ("to=user<|message|>A\nB", "A\nB", ""),
+        (think + answer + "Paris<|eom|><|start|>assistant to=us", "Paris", "Recall."),
+        (think + call, "", "Recall."),
+        ("Send it to=user today", "Send it to=user today", ""),
+    ]
+    for raw, content, reasoning in cases:
+        assert normalize_assistant_cache_content(raw) == content
+        assert extract_assistant_reasoning(raw) == reasoning
+
+
 def test_cacheable_content_is_the_inkling_answer():
     think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
 

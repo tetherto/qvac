@@ -12,6 +12,7 @@ import { parseBareFunctionFormat, parseQwen35Format } from '@/utils/tools/parser
 import { parseGemma4NativeFormat } from '@/utils/tools/parsers/gemma4native'
 import { parseDsmlFormat } from '@/utils/tools/parsers/dsml'
 import { parseInklingFormat } from '@/utils/tools/parsers/inkling'
+import { parseGlimmerFormat } from '@/utils/tools/parsers/glimmer'
 import { parseGlmFormat } from '@/utils/tools/parsers/glm'
 
 const THINKING_BLOCK_REGEX = /<think>[\s\S]*?<\/think>/iy
@@ -120,13 +121,16 @@ function pickFormatParsers(
     case 'inkling':
       // No fallback: Inkling emits only its native JSON block.
       return [parseInklingFormat]
+    case 'glimmer':
+      // No fallback: a call is a message addressed to the tool.
+      return [parseGlimmerFormat]
     case 'glm':
       // Hermes fallback: a GLM frame that holds JSON instead of key/value pairs.
       return [parseGlmFormat, parseHermesFormat, parseLlamacppFormat]
     default:
       // DSML first: the `<｜DSML｜` token is unique to DeepSeek and can't
       // false-match another dialect. Inkling's `<|content_invoke_tool_json|>`
-      // is just as unique.
+      // is just as unique, and so is Glimmer's `<atem:function_calls>`.
       // Gemma4 next: `<|tool_call>` is uniquely distinctive and can't
       // false-match other dialects.
       // Harmony next: `to=functions.` is also uniquely Harmony.
@@ -138,6 +142,7 @@ function pickFormatParsers(
       return [
         parseDsmlFormat,
         parseInklingFormat,
+        parseGlimmerFormat,
         parseGemma4NativeFormat,
         parseHarmonyFormat,
         parseGlmFrames,

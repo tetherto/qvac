@@ -67,7 +67,7 @@ history.push({
 receives it as `reasoning_content`, so templates that render past thinking
 (Qwen 4) see it. The auto-cache key never includes `reasoning`: a conversation
 hits the same cache whether or not it sends reasoning back. Content that still
-carries its reasoning inline (a leading `<think>`, Inkling, Gemma 4 or Harmony
+carries its reasoning inline (a leading `<think>`, Inkling, Glimmer, Gemma 4 or Harmony
 frame) is sent without `reasoning_content`, so the reasoning is not rendered
 twice.
 

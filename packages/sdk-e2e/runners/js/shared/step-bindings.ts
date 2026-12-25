@@ -538,7 +538,8 @@ const STREAMS: Record<string, Fold> = {
         toolCalls: (await run.toolCalls) ?? [],
         stats: final.stats,
         stopReason: final.stopReason,
-        fullText: final.raw?.fullText
+        fullText: final.raw?.fullText,
+        thinkingText: final.thinkingText
       }
     }
     if (collect === 'events') return { events: await drain(run.events) }

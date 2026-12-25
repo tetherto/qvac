@@ -204,6 +204,17 @@ test('buildFinalFromEvents: assistantReasoning comes from the raw text, tool-cal
   )
   t.is(inkling.final.assistantReasoning, 'Recall.')
 
+  const glimmer = buildFinalFromEvents(
+    [
+      done(
+        ' to=self<|message|>Recall.<|eom|><|start|>assistant to=commentary<|message|>Looking.<|eom|><|start|>assistant to=user<|message|>Paris<|eom|><|start|>assistant to=us'
+      )
+    ],
+    new Map()
+  )
+  t.is(glimmer.final.assistantReasoning, 'Recall.')
+  t.is(glimmer.final.cacheableAssistantContent, 'Looking.Paris')
+
   const toolTurn = buildFinalFromEvents(
     [{ type: 'toolCall', seq: 0, call }, done('<think>Need the tool.</think>')],
     new Map()

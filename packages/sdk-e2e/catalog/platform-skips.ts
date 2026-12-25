@@ -19,6 +19,24 @@ type Rule = {
 
 const RULES: Rule[] = [
   {
+    match: /^glimmer-/,
+    skip: {
+      reason:
+        'Local only until Muse Glimmer is in the catalog: the JS desktop runner loads the GGUF that QVAC_E2E_GLIMMER_MODEL names.',
+      platforms: [
+        'mobile',
+        'electron',
+        'snap',
+        'desktop-python',
+        'desktop-kotlin',
+        'kotlin-android',
+        'swift-macos',
+        'swift-ios'
+      ]
+    },
+    client: true
+  },
+  {
     match: /^instance-segmentation-/,
     skip: {
       reason: 'The JS executor checks the typed boxes and packed masks returned by segmentImage.',
