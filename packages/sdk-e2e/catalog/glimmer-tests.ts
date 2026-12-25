@@ -50,7 +50,13 @@ const complete = (as: string, params: Record<string, unknown>): Step => ({
   call: {
     method: 'completion',
     collect: 'text',
-    params: { modelId: '$model', stream: true, generationParams: GENERATION, ...params },
+    params: {
+      modelId: '$model',
+      stream: true,
+      captureThinking: true,
+      generationParams: GENERATION,
+      ...params
+    },
     as
   }
 })
@@ -66,6 +72,13 @@ const check = (on: string, named: string, args: Record<string, unknown> = {}): S
 const checkExpectation = (on: string): Step => ({
   assert: { on: `$${on}`, use: 'expectation' }
 })
+
+/** The run's reasoning was captured, and holds no markup. */
+const checkThinking = (run: string): Step[] => [
+  project(run, 'thinkingText', `${run}Thinking`),
+  check(`${run}Thinking`, 'nonEmptyText'),
+  checkExpectation(`${run}Thinking`)
+]
 
 const glimmerTest = (
   name: string,
@@ -86,31 +99,25 @@ const reasoningEffortTest = (reasoningEffort: string) =>
   glimmerTest(`reasoning-${reasoningEffort}`, withoutMarkup(), [
     complete('run', {
       history: [user('What is 17 times 23? Reply with the number.')],
-      captureThinking: true,
       generationParams: { ...GENERATION, reasoningEffort }
     }),
     project('run', 'text', 'answer'),
     check('answer', 'containsAll', { terms: ['391'] }),
     checkExpectation('answer'),
-    project('run', 'thinkingText', 'thinking'),
-    check('thinking', 'nonEmptyText'),
-    checkExpectation('thinking')
+    ...checkThinking('run')
   ])
 
 /** The limit falls inside the first reasoning message, so there is no answer yet. */
 const cutOffWhileReasoning = glimmerTest('cut-off-while-reasoning', withoutMarkup(), [
   complete('run', {
     history: [user('Explain step by step why 391 is not a prime number.')],
-    captureThinking: true,
     generationParams: { ...GENERATION, reasoningEffort: 'high', predict: 16 }
   }),
   project('run', 'text', 'answer'),
   check('answer', 'isEmptyText'),
   project('run', 'stopReason', 'stopReason'),
   check('stopReason', 'valueIn', { values: ['length'] }),
-  project('run', 'thinkingText', 'thinking'),
-  check('thinking', 'nonEmptyText'),
-  checkExpectation('thinking')
+  ...checkThinking('run')
 ])
 
 const toolCall = glimmerTest('tool-call', withoutMarkup(), [
@@ -125,7 +132,8 @@ const toolCall = glimmerTest('tool-call', withoutMarkup(), [
   project('calls', '[0].arguments.city', 'city'),
   check('city', 'valueIn', { values: ['Paris'] }),
   project('run', 'text', 'text'),
-  checkExpectation('text')
+  checkExpectation('text'),
+  ...checkThinking('run')
 ])
 
 const parallelToolCalls = glimmerTest('parallel-tool-calls', withoutMarkup(), [
@@ -138,7 +146,8 @@ const parallelToolCalls = glimmerTest('parallel-tool-calls', withoutMarkup(), [
   project('calls', '[*].arguments.city', 'cities'),
   check('cities', 'containsAll', { terms: ['Tokyo', 'Paris'] }),
   project('run', 'text', 'text'),
-  checkExpectation('text')
+  checkExpectation('text'),
+  ...checkThinking('run')
 ])
 
 /** Glimmer writes every argument as text; the tool's schema gives each its type. */
@@ -161,7 +170,8 @@ const typedToolArguments = glimmerTest('typed-tool-arguments', withoutMarkup(), 
   check('dishes', 'lengthIs', { length: 2 }),
   check('dishes', 'containsAll', { terms: ['soup', 'fish'] }),
   project('run', 'text', 'text'),
-  checkExpectation('text')
+  checkExpectation('text'),
+  ...checkThinking('run')
 ])
 
 /** The model would answer this without a tool. */
@@ -178,7 +188,8 @@ const requiredToolChoice = glimmerTest('tool-choice-required', withoutMarkup(), 
     declared: ['get_weather']
   }),
   project('run', 'text', 'text'),
-  checkExpectation('text')
+  checkExpectation('text'),
+  ...checkThinking('run')
 ])
 
 const WEATHER_QUESTION = user("What's the weather in Paris right now?")
@@ -197,7 +208,8 @@ const answerAfterToolResult = glimmerTest('answer-after-tool-result', withoutMar
     tools: [WEATHER_TOOL]
   }),
   project('second', 'text', 'answer'),
-  checkExpectation('answer')
+  checkExpectation('answer'),
+  ...checkThinking('second')
 ])
 
 /** The second turn sends the first answer back and reuses the cache saved from its raw output. */
@@ -224,7 +236,8 @@ const cachedSecondTurn = glimmerTest(
     project('second', 'stats.promptTokens', 'secondEvaluated'),
     { compare: { left: '$firstEvaluated', right: '$secondEvaluated', named: 'greaterThan' } },
     project('second', 'text', 'answer'),
-    checkExpectation('answer')
+    checkExpectation('answer'),
+    ...checkThinking('second')
   ],
   { finally: [{ call: { method: 'deleteCache', params: { kvCacheKey: CACHE_KEY } } }] }
 )
