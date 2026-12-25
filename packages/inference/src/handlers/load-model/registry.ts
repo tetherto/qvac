@@ -193,7 +193,7 @@ async function downloadShardedFilesFromRegistry(
     const remoteShards = await findModelShards(registryPath, signal)
 
     if (remoteShards.length === 0) {
-      throw new ModelNotFoundError(`No shards found for ${registryPath}`)
+      throw new ModelNotFoundError({ modelId: registryPath, details: 'No shards found.' })
     }
 
     const declared = selectDeclaredShards(registryPath, remoteShards)
