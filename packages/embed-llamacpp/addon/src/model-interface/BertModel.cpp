@@ -228,9 +228,13 @@ void logTokenizationIfVerbose(
 }
 
 int getEffectiveContextSize(
-    const llama_model* model, const llama_context* ctx) {
-  return std::min(
-      llama_model_n_ctx_train(model), static_cast<int>(llama_n_ctx(ctx)));
+    const llama_model* model, const llama_context* ctx,
+    bool ctxSizeConfigured) {
+  const int trainedCtx = llama_model_n_ctx_train(model);
+  // A default context holds one batch: the batch check bounds the input then.
+  return ctxSizeConfigured
+             ? std::min(trainedCtx, static_cast<int>(llama_n_ctx(ctx)))
+             : trainedCtx;
 }
 
 /// @brief Reads the model's trained context size from already-parsed GGUF
@@ -268,12 +272,14 @@ std::optional<int> readTrainedContextSize(const ModelMetaData& metadata) {
 
 /// @brief Adjusts @p params.n_ctx so the runtime context does not exceed the
 /// model's trained context. When the caller did not configure ctx_size, the
-/// trained context is used as the default (overriding llama.cpp's hard-coded
-/// 4096 fallback). When the caller configured an oversized ctx_size, it is
-/// capped.
+/// context holds one batch at most: batchDecode clears the memory before every
+/// pass, so a longer KV cache is allocated and never used. When the caller
+/// configured an oversized ctx_size, it is capped.
 void adjustEmbeddingContextSize(
     common_params& params, int trainedCtx, bool ctxSizeConfigured) {
-  if (!ctxSizeConfigured || params.n_ctx > trainedCtx) {
+  if (!ctxSizeConfigured) {
+    params.n_ctx = std::min(trainedCtx, params.n_batch);
+  } else if (params.n_ctx > trainedCtx) {
     params.n_ctx = trainedCtx;
   }
 }
@@ -359,6 +365,7 @@ LlamaModelLoader::Hooks BertModel::loadHooks() {
               const ModelMetaData& metadata,
               bool ctxSizeConfigured) {
             const int requestedCtx = params.n_ctx;
+            ctxSizeConfigured_ = ctxSizeConfigured;
             configureParams(params, metadata, ctxSizeConfigured);
             if (ctxSizeConfigured && params.n_ctx < requestedCtx) {
               reportCappedContextSize(requestedCtx, params.n_ctx);
@@ -545,7 +552,8 @@ BertModel::tokenizeInput(const std::vector<std::string>& prompts) const {
 
   // Check for context overflow against the active runtime context, capped by
   // the model's trained context size.
-  int effectiveContextSize = getEffectiveContextSize(model_, ctx_);
+  int effectiveContextSize =
+      getEffectiveContextSize(model_, ctx_, ctxSizeConfigured_);
   for (std::size_t i = 0; i < inputs.size(); ++i) {
     if (std::cmp_greater(inputs[i].size(), effectiveContextSize)) {
       std::string msg = string_format(
@@ -696,7 +704,8 @@ BertEmbeddings BertModel::encodeHostF32Sequences(
   std::vector<std::vector<int32_t>> inputTokens;
   inputTokens.reserve(sequenceArray.size());
 
-  int effectiveContextSize = getEffectiveContextSize(model_, ctx_);
+  int effectiveContextSize =
+      getEffectiveContextSize(model_, ctx_, ctxSizeConfigured_);
   for (std::size_t i = 0; i < sequenceArray.size(); ++i) {
     if (stopCancelled_.load()) {
       throw std::runtime_error("Job cancelled");

@@ -140,7 +140,7 @@ The `config` is a plain JS object whose keys are forwarded directly to the nativ
 | `device`         | `"gpu"` \| `"cpu"`                            | `"gpu"`       | Device to run inference on                                                               |
 | `gpu_layers`     | string of integer                             | `"0"`         | Number of model layers to offload to GPU                                                 |
 | `batch_size`     | string of integer                             | `"2048"`      | Tokens processed per batch (input throughput)                                            |
-| `ctx_size`       | string of integer                             | model's trained context size (`n_ctx_train`) | Runtime context window in tokens (llama.cpp `n_ctx`); oversized values are capped to the model's trained context |
+| `ctx_size`       | string of integer                             | model's trained context size (`n_ctx_train`), at most `batch_size` | Runtime context window in tokens (llama.cpp `n_ctx`). The memory is cleared before every batch, so a context longer than `batch_size` is never used; oversized values are capped to the model's trained context |
 | `poll`           | string of integer `"0"`–`"100"`             | `"0"`         | Main GGML threadpool busy-wait level. `"0"` sleeps while idle; higher values can reduce wake latency but consume CPU during GPU work |
 | `poll-batch`     | string of integer `"0"`–`"100"`             | `poll`          | Batch GGML threadpool busy-wait level                                                     |
 | `pooling`        | `"none"` \| `"mean"` \| `"cls"` \| `"last"`         | model default | Pooling strategy used to collapse token embeddings into a single sequence vector. Rank pooling (rerankers) returns scores, not embeddings: the load fails with `UnsupportedEmbeddings`; use [`Reranker`](#rerankers) |
@@ -390,7 +390,7 @@ Pinning `gpu-layers` fixes the placement: the fitter keeps layers on the devices
 
 `kind` names the model class the load runs, and the projection applies that class's own context setup, with the code that load runs:
 
-* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is pinned to the model's trained context, or capped at it.
+* `embedding` (the default), for `GGMLBert`: the micro-batch follows `batch-size`, a single sequence uses a unified KV cache, and the context is the model's trained context or `batch_size`, whichever is smaller. A configured `ctx_size` is used as is, capped at the trained context.
 * `rerank`, for `Reranker`: one pass scores the whole batch, so the context and micro-batch both follow `batch-size`, with rank pooling and a unified KV cache.
 
 Each kind rejects a model its load would refuse: `embedding` one with rank pooling, from `pooling: 'rank'` or the GGUF, such as a reranker, and `rerank` an embedding model. A `rerank` request takes that load's own config keys and no `projectionModel`.
