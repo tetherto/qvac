@@ -46,8 +46,8 @@ function assertAccuracy(t, label, expected, actual) {
 }
 
 test('Cohere Transcribe 2.0: text per audio chunk', { timeout: TEST_TIMEOUT_MS }, async (t) => {
-  if (!fs.existsSync(modelPath) || !fs.existsSync(encoderPath)) {
-    t.pass('QVAC_TEST_COHERE_TRANSCRIBE_GGUF and _ENCODER are not available - skipping')
+  if (!modelPath && !encoderPath) {
+    t.pass('QVAC_TEST_COHERE_TRANSCRIBE_GGUF and _ENCODER are not set - skipping')
     return
   }
 

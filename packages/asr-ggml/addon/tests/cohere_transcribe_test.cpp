@@ -158,6 +158,25 @@ TEST(CohereTranscribeProcess, UnloadedModelRejected) {
   EXPECT_THROW(model.process(std::any(input)), qvac_errors::StatusError);
 }
 
+TEST(CohereTranscribeProcess, CancelBeforeStartStopsOnlyThatJob) {
+  CohereTranscribeModel model(stubConfig());
+  const auto failure = [&](const CohereTranscribeModel::AnyInput& input) {
+    try {
+      model.process(std::any(input));
+    } catch (const std::exception& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  };
+  const auto submitted = model.makeInput({0.0f}, {});
+  model.cancel();
+  EXPECT_NE(failure(submitted).find("cancelled"), std::string::npos);
+  // The next job gets past the cancel check, to the missing engine.
+  EXPECT_NE(
+      failure(model.makeInput({0.0f}, {})).find("not loaded"),
+      std::string::npos);
+}
+
 TEST(CohereTranscribeReal, TranscribesARecording) {
   CohereTranscribeConfig cfg;
   cfg.modelPath = envOrEmpty(MODEL_ENV);

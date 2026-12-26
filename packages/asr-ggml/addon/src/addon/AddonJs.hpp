@@ -529,15 +529,13 @@ inline js_value_t* runJob(js_env_t* env, js_callback_info_t* info) try {
     return instance.runJob(any(std::move(mossInput)));
   }
 
-  if (dynamic_cast<cohere::CohereTranscribeModel*>(
-          &instance.addonCpp->model.get()) != nullptr) {
-    cohere::CohereTranscribeModel::AnyInput cohereInput;
-    cohereInput.samples =
-        js::TypedArray<float>(env, jsInput).as<vector<float>>(env);
+  if (const auto* cohereModel = dynamic_cast<cohere::CohereTranscribeModel*>(
+          &instance.addonCpp->model.get())) {
     JSAdapter adapter;
-    cohereInput.request = adapter.readCohereTranscribeRequest(
-        args.getJsObject(1, "inputObj"), env);
-    return instance.runJob(any(std::move(cohereInput)));
+    return instance.runJob(any(cohereModel->makeInput(
+        js::TypedArray<float>(env, jsInput).as<vector<float>>(env),
+        adapter.readCohereTranscribeRequest(
+            args.getJsObject(1, "inputObj"), env))));
   }
 
   auto inputObj = args.getJsObject(1, "inputObj");

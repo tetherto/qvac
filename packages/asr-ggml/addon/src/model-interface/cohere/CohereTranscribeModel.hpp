@@ -34,6 +34,8 @@ public:
   struct AnyInput {
     std::vector<float> samples;
     CohereTranscribeRequest request;
+    /** Cancellations seen before this job was submitted; see makeInput(). */
+    uint64_t cancelEpoch = 0;
   };
 
   /** One decoded audio chunk, sized in 80 ms encoder tokens. */
@@ -46,6 +48,12 @@ public:
   ~CohereTranscribeModel() noexcept override;
 
   std::string getName() const override { return "CohereTranscribeModel"; }
+  /**
+   * Builds a job before it is submitted. Any later cancel() stops it, even one
+   * that arrives before process() starts; an earlier one does not.
+   */
+  AnyInput
+  makeInput(std::vector<float> samples, CohereTranscribeRequest request) const;
   std::any process(const std::any& input) override;
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
@@ -88,6 +96,7 @@ private:
 
   void claimJob();
   std::shared_ptr<Session> snapshot() const;
+  bool isCancelled() const;
   void throwIfCancelled() const;
   void recordBackend(const Session& session);
   std::vector<ChunkText> runChunks(Session& session, const AnyInput& input);
@@ -100,7 +109,8 @@ private:
   std::shared_ptr<Session> session_;
 
   std::atomic_bool jobInProgress_{false};
-  mutable std::atomic_bool cancelRequested_{false};
+  mutable std::atomic_uint64_t cancelEpoch_{0};
+  std::atomic_uint64_t jobEpoch_{0};
 
   double totalTime_ = 0.0;
   double audioDurationMs_ = 0.0;

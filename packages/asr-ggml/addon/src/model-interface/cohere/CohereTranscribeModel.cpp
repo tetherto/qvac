@@ -279,11 +279,10 @@ void CohereTranscribeModel::load() {
   contextParams.n_batch = contextParams.n_ubatch = BATCH_TOKENS;
   if (cfg_.maxThreads > 0)
     contextParams.n_threads = contextParams.n_threads_batch = cfg_.maxThreads;
-  contextParams.abort_callback = [](void* flag) {
-    return static_cast<const std::atomic_bool*>(flag)->load(
-        std::memory_order_relaxed);
+  contextParams.abort_callback = [](void* model) {
+    return static_cast<const CohereTranscribeModel*>(model)->isCancelled();
   };
-  contextParams.abort_callback_data = &cancelRequested_;
+  contextParams.abort_callback_data = this;
   session->context.reset(
       llama_init_from_model(session->decoder.get(), contextParams));
   if (!session->context)
@@ -317,11 +316,16 @@ void CohereTranscribeModel::unload() {
 }
 
 void CohereTranscribeModel::cancel() const {
-  cancelRequested_.store(true, std::memory_order_relaxed);
+  cancelEpoch_.fetch_add(1, std::memory_order_relaxed);
+}
+
+bool CohereTranscribeModel::isCancelled() const {
+  return cancelEpoch_.load(std::memory_order_relaxed) !=
+         jobEpoch_.load(std::memory_order_relaxed);
 }
 
 void CohereTranscribeModel::throwIfCancelled() const {
-  if (cancelRequested_.load(std::memory_order_relaxed))
+  if (isCancelled())
     throw makeStatus(Code::InferenceFailed, "transcription cancelled");
 }
 
@@ -448,6 +452,14 @@ void CohereTranscribeModel::claimJob() {
       "CohereTranscribeModel::process: job already in progress");
 }
 
+CohereTranscribeModel::AnyInput CohereTranscribeModel::makeInput(
+    std::vector<float> samples, CohereTranscribeRequest request) const {
+  return {
+      std::move(samples),
+      std::move(request),
+      cancelEpoch_.load(std::memory_order_relaxed)};
+}
+
 std::any CohereTranscribeModel::process(const std::any& input) {
   const auto* anyInput = std::any_cast<AnyInput>(&input);
   if (!anyInput)
@@ -459,7 +471,8 @@ std::any CohereTranscribeModel::process(const std::any& input) {
     ~InProgressGuard() { flag.store(false, std::memory_order_release); }
   } guard{jobInProgress_};
 
-  cancelRequested_.store(false, std::memory_order_relaxed);
+  jobEpoch_.store(anyInput->cancelEpoch, std::memory_order_relaxed);
+  throwIfCancelled();
   return std::any(transcribe(*anyInput));
 }
 
