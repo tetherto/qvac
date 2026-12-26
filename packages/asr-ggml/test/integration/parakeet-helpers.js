@@ -741,7 +741,14 @@ async function ensureMobileManifestModel(modelName) {
 
   const entry = manifestEntryForModel(modelName)
   if (!entry) throw new Error(`${modelName} is not in the mobile model manifest`)
-  await downloadFile(entry.url, dest)
+  const partial = `${dest}.partial`
+  try {
+    await downloadFile(entry.url, partial)
+    fs.renameSync(partial, dest)
+  } catch (err) {
+    fs.rmSync(partial, { force: true })
+    throw err
+  }
   return dest
 }
 

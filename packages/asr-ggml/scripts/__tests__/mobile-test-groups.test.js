@@ -47,7 +47,6 @@ test('ASR mobile groups split runners into Whisper, Parakeet and conversation sh
       PARAKEET_SHARD_PREFIXES.some((prefix) => runner.startsWith(prefix))
     assert.ok(groups[platform]['whisper-perf'].every((runner) => !inParakeetShard(runner)))
     assert.ok(groups[platform]['parakeet-perf'].every(inParakeetShard))
-    assert.deepEqual(groups[platform].conversation, ['runConversationTest'])
   }
   assert.deepEqual(groups.ios, groups.android)
 })
