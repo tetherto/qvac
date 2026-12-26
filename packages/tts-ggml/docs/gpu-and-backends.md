@@ -125,8 +125,7 @@ placement.
 On Android the ggml backends are per-arch `.so` files that ship with the
 `@qvac/fabric-android-arm64` runtime under
 `prebuilds/android-arm64/qvac__fabric-android-arm64/`; `bare-link` puts them
-next to the runtime in the app, and fabric finds them there when
-`backendsDir` is unset.
+next to the runtime in the app, and Fabric discovers them automatically.
 
 The engine `dlopen()`s the highest-tier CPU variant the device's
 HWCAPs support and one of the GPU `.so` files based on the policy
@@ -161,6 +160,7 @@ published model set yet; supply your own to opt in.
 | MOSS-SoundEffect | `moss-sfx-v2-dit.mlmodelc` and `moss-sfx-v2-vae.mlmodelc` | diffusion transformer, one velocity per call; VAE decoder in 320-frame windows | a call that fails on the sidecar, which retires it | `MOSS_COREML_DISABLE=1` |
 | MOSS-Speech | `moss-speech-codec-tokenizer.mlmodelc`, beside the codec GGUF | speech tokenizer (Whisper-VQ encoder), one full 30 s segment per call | segments shorter than 30 s, which ggml encodes faster; so most spoken questions | `MOSS_COREML_DISABLE=1` |
 | Parler | `<model>-dac.mlmodelc` and optional `<model>-decoder.mlmodelc` (drop the GGUF quant suffix) | DAC; decoder steps when `coremlDecoder: true` (macOS 15 / iOS 18); T5 and prefill stay on ggml | a failed sidecar, unless strict mode rejects it; see [Parler Core ML sidecars](parler.md#core-ml-sidecars) | `PARLER_COREML_DISABLE=1` |
+| Qwen3-TTS | explicit `files.qwen3TtsCoreml`, exported from the exact projector GGUF; needs an `@qvac/fabric` built with `MTMD_QWEN3TTS_COREML=ON`, which the published 0.40.0 is not | code predictor; the talker and waveform decoder stay on ggml | every call on a Fabric built without the predictor, and a failed predictor; `coremlStrict: true` fails the load or synthesis instead; see [Qwen3-TTS](qwen3-tts.md#gpu-and-core-ml) | omit `files.qwen3TtsCoreml` |
 | LavaSR | explicit `enhancer.coremlModelPath` / `denoiser.coremlModelPath` | denoiser and enhancer neural cores | only when Core ML options are absent; explicit load errors fail | omit both Core ML options |
 | Chatterbox Turbo / Multilingual | `<s3gen>-encoder.mlmodelc`, `<s3gen>-cfm.mlmodelc` and `<s3gen>-hift.mlmodelc`, beside the S3Gen GGUF (`chatterbox-s3gen-q8_0.gguf` -> `chatterbox-s3gen-{encoder,cfm,hift}.mlmodelc`) | S3Gen encoder and CFM estimator, one function per width up to 1536 mel frames (voice prompt included); HiFT in 128-frame windows. With `maxSentenceChars` set, each sentence is vocoded while T3 decodes the next; T3 stays on the ggml backend | inputs past 1536 mel frames (encoder and CFM), and a call that fails on a sidecar, which also retires it | `CHATTERBOX_COREML_DISABLE=1` |
 | CosyVoice3 | `cosyvoice3-llm.mlmodelc`, `cosyvoice3-flow-frontend.mlmodelc`, `cosyvoice3-flow.mlmodelc`, `cosyvoice3-hift-f0.mlmodelc` and `cosyvoice3-hift.mlmodelc`, beside the matching GGUFs | speech LM, flow frontend, flow DiT, F0 predictor and HiFT decoder, each with its own sidecar | a stage whose sidecar is absent, incompatible or too small, and the LM when its context cannot hold the whole workload; see [CosyVoice3 Core ML sidecars](cosyvoice3.md#core-ml-sidecars) for export and fallback | `COSYVOICE_COREML_COMPUTE_UNITS=disabled` |
@@ -222,4 +222,4 @@ linux-arm64 and win32-x64, OpenCL on Android) next to it elsewhere. The engine s
 
 Shared ggml logging belongs to Fabric. Speech initialization preserves its
 callback; Whisper and Parakeet retain their engine-local log forwarding.
-Explicit `backendsDir` overrides remain supported; an unset value uses Fabric.
+`backendsDir` is deprecated and ignored. Fabric discovers its own backend modules.

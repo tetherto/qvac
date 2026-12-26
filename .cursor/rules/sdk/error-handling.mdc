@@ -10,5 +10,5 @@ alwaysApply: false
 
 # SDK error handling
 
-Follow `packages/sdk/docs/error-handling.md` and the error rules in
+Follow `packages/sdk/docs/contributors/error-handling.md` and the error rules in
 `packages/sdk/AGENTS.md`.

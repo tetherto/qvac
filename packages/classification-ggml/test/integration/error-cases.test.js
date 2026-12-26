@@ -11,7 +11,7 @@ test('unsupported native input types report every accepted type', async function
   try {
     await t.exception.all(
       () => classifier.addon.runJob({ type: 'unsupported' }),
-      /accepts 'image', 'embedding', 'stereo', or 'pose' input types/
+      /accepts 'image', 'embedding', 'stereo', 'pose', 'segment', or 'ground3d' input types/
     )
   } finally {
     await cleanupClassifier(classifier)

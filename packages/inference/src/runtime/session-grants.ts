@@ -48,6 +48,8 @@ const GRANT_RULES = {
   textToSpeechStream: 'capability',
   ocrStream: 'capability',
   estimateDisparity: 'capability',
+  estimateObjectPose: 'capability',
+  segmentImage: 'capability',
   diffusionStream: 'capability',
   upscaleStream: 'capability',
   videoStream: 'capability',
@@ -88,7 +90,10 @@ const GRANT_RULES = {
   deleteCache: 'ownerOnly',
   cleanupStorage: 'ownerOnly',
   startRpcServer: 'ownerOnly',
-  stopRpcServer: 'ownerOnly'
+  stopRpcServer: 'ownerOnly',
+  mintSessionToken: 'ownerOnly',
+  getSessionUsage: 'ownerOnly',
+  setHuggingFaceToken: 'ownerOnly'
 } as const satisfies Record<RequestType, GrantRule>
 
 /** The rule for every request type, for tests that hold the table to the request schemas. */

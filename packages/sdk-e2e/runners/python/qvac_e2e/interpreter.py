@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tetherto.qvac_sdk import (
+    SDK_LOG_ID,
     BciTranscribeRequest,
     CalcTokensRequest,
     DownloadAssetRequest,
@@ -31,6 +32,7 @@ from tetherto.qvac_sdk import (
     QvacError,
     RerankRequest,
     ResumeRequest,
+    SetHuggingFaceTokenRequest,
     StateRequest,
     SuspendRequest,
     VectorIndexRequest,
@@ -58,6 +60,7 @@ from tetherto.qvac_sdk import (
     reconstruct_error,
     rerank,
     resume,
+    set_hugging_face_token,
     state,
     suspend,
     transcribe_stream_session,
@@ -71,7 +74,7 @@ from tetherto.qvac_sdk import (
 from tetherto.qvac_sdk import _streams as streams
 from tetherto.qvac_sdk._api import classify
 from tetherto.qvac_sdk._generated.error_codes import SERVER_ERROR_CODES
-from tetherto.qvac_sdk.model_types import model_src_to_wire, to_source_union
+from tetherto.qvac_sdk.model_types import model_src_checksum, model_src_to_wire, to_source_union
 
 from .assertions import ASSERTIONS, COMPARISONS
 from .resources import ASSET_ROOT, ResourceManager, UnknownResourceError
@@ -199,13 +202,7 @@ def _logging_state(stream_id: str) -> dict[str, Any]:
 
 async def _logging_stream_open(transport: Any, params: dict[str, Any]) -> Any:
     global _LOGGING_STREAM_SEQ
-    if not params.get("id"):
-        raise StepError(
-            "SDK-server log entries come from the client capturing the worker's stderr, "
-            "which this client does not do",
-            incomplete=True,
-        )
-    target_id = params["id"]
+    target_id = params.get("id") or SDK_LOG_ID
     _LOGGING_STREAM_SEQ += 1
     stream_id = f"logs-{_LOGGING_STREAM_SEQ}"
     state: dict[str, Any] = {"collected": [], "cutoffMs": 0, "done": False}
@@ -396,12 +393,11 @@ async def _vla_hparams(transport: Any, params: dict[str, Any]) -> Any:
 async def _download_asset(transport: Any, params: dict[str, Any]) -> Any:
     """Fetch an asset, taking a model constant the way the JS client does."""
     asset_src = params.get("assetSrc")
-    request = DownloadAssetRequest.model_validate(
-        {
-            "type": "downloadAsset",
-            **{**params, "assetSrc": model_src_to_wire(asset_src)},
-        }
-    )
+    payload = {"type": "downloadAsset", **params, "assetSrc": model_src_to_wire(asset_src)}
+    checksum = model_src_checksum(asset_src)
+    if checksum is not None:
+        payload["sha256Checksum"] = checksum
+    request = DownloadAssetRequest.model_validate(payload)
     response = await download_asset(transport, request)
     envelope = response.model_dump(mode="json", by_alias=True)
     if envelope.get("success") is False:
@@ -683,6 +679,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
         model_id=params.get("modelId"),
     ),
     "downloadAsset": _download_asset,
+    "setHuggingFaceToken": _request(
+        SetHuggingFaceTokenRequest, "setHuggingFaceToken", set_hugging_face_token
+    ),
     "getSystemResources": _request(
         GetSystemResourcesRequest, "getSystemResources", get_system_resources
     ),

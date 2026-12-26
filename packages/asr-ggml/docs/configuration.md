@@ -54,8 +54,8 @@ Notes:
   `flash_attn`, `gpu_device`, `main-gpu`, `main_gpu`. Changing any of them destroys and rebuilds the
   whisper context (seconds, depending on model size). Everything in
   `whisperConfig` is applied in place.
-- `backendsDir` (in `whisperConfig`) overrides where dynamically-loaded ggml
-  backend libraries are found. See
+- `backendsDir` (in `whisperConfig`) is deprecated and ignored. Backend
+  discovery is automatic. See
   [GPU and backends](gpu-and-backends.md#backend-library-paths).
 - `max_seconds` is a convenience that derives `duration_ms`.
 - `carry_initial_prompt: true` prepends `initial_prompt` to every decode
@@ -100,8 +100,8 @@ key is documented inline there, and any key outside it throws
 | Streaming diarization | `streamingHistoryMs`, `streamingSpeakerVad`, `streamingSpkCacheEnable`, `streamingSpkCacheLen`, `streamingFifoLen`, `streamingChunkLeftContextMs`, `streamingChunkRightContextMs`, `streamingSpkCacheUpdatePeriod` |
 | Diarization, offline and streaming | `diarizationThreshold`, `diarizationMinSegmentMs` (defaults: Sortformer 0.641 / 510 ms; Nemotron 3 0.5 / 200 ms) |
 | Speaker-attributed batch ASR | `speakerAttribution: { modelPath, mergeSameSpeaker?, minSegmentMs?, padSegmentMs? }`; see [text per speaker turn](parakeet.md#text-per-speaker-turn) for its native defaults |
-| Engine | `prewarm`, `prewarmAudioSeconds`, `longFormWindowFrames`, `longFormContextFrames` |
-| Backends | `backendsDir`, `openclCacheDir` |
+| Engine | `prewarm`, `prewarmAudioSeconds`, `longFormWindowFrames`, `longFormContextFrames`, `cleanMode` |
+| Backends | `openclCacheDir`; `backendsDir` is deprecated and ignored |
 
 The `streamingSpkCache*` / `streamingFifoLen` /
 `streamingChunk{Left,Right}ContextMs` defaults follow the loaded model's
@@ -141,6 +141,16 @@ gets the 60 s windows with 25 % overlap it recommends (750 frames with 94
 frames of context each side); the other models get the engine's balanced
 automatic windows.
 
+### Clean Mode
+
+`cleanMode: true` transcribes with the cleanup adapter a TranscribePsy 2 GGUF
+carries: the text leaves out fillers, repeated words and false starts. It is
+off by default, is fixed when the model loads (changing it reloads the model),
+and the load fails on a GGUF without the adapter. Leave it off where an exact
+transcript matters. With `speakerAttribution` it applies to the transcription
+model only; the diarizer loads as usual. See
+[TranscribePsy 2](parakeet.md#transcribepsy-2).
+
 ### Diarization models
 
 For four-speaker streaming diarization, use the Sortformer v2.1 GGUF. For up to
@@ -162,7 +172,7 @@ MOSS-Transcribe-Diarize reads `config.mossTranscribeConfig`.
 | `maxThreads` | `0` | CPU threads (0 lets the engine pick). |
 | `useGPU` | `false` | Select a GPU automatically when `backend` is `auto`. |
 | `backend` | `auto` | Native selector: `cpu`, `cuda`, `vulkan`, `metal`, or an exact ggml device name such as `CUDA0`, `Vulkan0` or `MTL0`. Explicit selection overrides `useGPU` and fails at load if unavailable. |
-| `backendsDir` | fabric's own | Directory scanned as given for the dynamically loaded ggml backends. Unset uses the directory the `@qvac/fabric` runtime loads its own backends from. |
+| `backendsDir` | fabric's own | Deprecated and ignored; native backend discovery is automatic. |
 
 For example, `mossTranscribeConfig: { backend: 'cuda' }` requests CUDA even
 with the default `useGPU: false`; `{ backend: 'cpu', useGPU: true }` selects

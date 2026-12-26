@@ -4,6 +4,7 @@ import {
   readLockfileTextAtRef,
   type LockfilePackage
 } from '@/verify/deps/lockfile'
+import { sdkCommand } from '@/cli/command-name'
 
 export const NPM_LOCKFILE = 'package-lock.json'
 
@@ -27,7 +28,7 @@ export class UnsupportedLockfileError extends Error {
   constructor(lockfilePath: string) {
     super(
       `Unsupported lockfile: ${lockfilePath}\n\n` +
-        `  qvac-sdk verify deps currently supports npm ${NPM_LOCKFILE} files only.\n` +
+        `  ${sdkCommand('verify deps')} currently supports npm ${NPM_LOCKFILE} files only.\n` +
         '  Yarn, Bun, and pnpm lockfiles are planned follow-ups.'
     )
     this.name = 'UnsupportedLockfileError'

@@ -23,7 +23,7 @@ Omit `backend` to select a supported GPU, then a supported integrated GPU, then
 CPU. MegaLoc excludes OpenCL for both GGUF formats. An explicit OpenCL request
 makes `load()` and `assessFit()` reject. Set `backend: 'CPU'` or pick another
 available device. Metal accepts `Metal`, `Metal0` and GGML's native `MTL0` name.
-`backendsDir` optionally overrides Fabric's module directory. Backend
+`backendsDir` is deprecated and ignored. Backend
 availability depends on the platform's Fabric build. GPU masks set before
 starting the process also apply to this addon.
 
@@ -112,14 +112,11 @@ metadata.
 
 ## Addon structure
 
-The native addon follows the multi-model `IModel` pattern used by QVAC's TTS
-addon: each model implementation lives in its own directory, and instance
-creation selects the implementation and its typed output handler. MobileNet
-lives under `model-interface/mobilenet/`; MegaLoc lives under
-`model-interface/megaloc/`. Image decoding and raw-input validation are shared;
-the model-specific resizing and graphs are separate. The low-level configuration
-defaults to MobileNet; the `MegaLoc` wrapper explicitly selects `modelType:
-"megaloc"`. Both public interfaces use the same native addon and Fabric runtime.
+The addon selects MobileNet by default. The `MegaLoc` wrapper sets
+`modelType` to `"megaloc"`. Both models use the [pinned Fabric vision engine](../cmake/vision-source.json),
+which shares image decoding and raw-input validation between them. Each model
+has its own resizing and inference code. The addon adapts the selected model
+to `IModel` and chooses its typed output handler.
 
 ## Tests
 

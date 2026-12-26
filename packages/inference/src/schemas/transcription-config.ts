@@ -10,7 +10,7 @@ export type AudioFormat = z.infer<typeof audioFormatSchema>
 // === Whisper (whisper.cpp) engine config ===
 
 const vadParamsSchema = z
-  .object({
+  .strictObject({
     threshold: z
       .number()
       .optional()
@@ -59,7 +59,7 @@ const mainGpuSelectorSchema = z.union([
 ])
 
 const contextParamsSchema = z
-  .object({
+  .strictObject({
     model: z.string().optional().describe('Path to the whisper model file (context override).'),
     useGpu: z.boolean().optional().describe('Enable GPU acceleration. Default false.'),
     flashAttention: z.boolean().optional().describe('Enable flash attention.'),
@@ -83,7 +83,7 @@ const contextParamsSchema = z
   .optional()
 
 const miscConfigSchema = z
-  .object({
+  .strictObject({
     captionEnabled: z.boolean().optional().describe('Format output segments as captions.'),
     seed: z
       .number()
@@ -93,7 +93,7 @@ const miscConfigSchema = z
   })
   .optional()
 
-export const whisperConfigSchema = z.object({
+export const whisperConfigSchema = z.strictObject({
   strategy: z
     .enum(['greedy', 'beam_search'])
     .optional()
@@ -499,6 +499,14 @@ export const parakeetRuntimeConfigSchema = z.object({
     .optional()
     .describe(
       'Encoder frames of context shared with each neighbouring long-form window. `0` lets the engine choose; `-1` runs the windows without context.'
+    ),
+  // === TranscribePsy 2 Clean Mode ======================================
+  // Part of the load: another value loads a separate model.
+  cleanMode: z
+    .boolean()
+    .optional()
+    .describe(
+      'TranscribePsy 2 Clean Mode: transcripts without fillers, repeated words and false starts. Needs a GGUF that carries the Clean Mode adapter, and the load fails on one without it; the published TranscribePsy 2 GGUFs transcribe verbatim. With `speakerAttribution` it applies to the transcription model only. Default false.'
     ),
   backendsDir: ignoredBackendsDirField,
   openclCacheDir: z

@@ -28,6 +28,10 @@ import {
   closeSessionResponseSchema
 } from '@/schemas/session'
 import {
+  mintSessionTokenRequestSchema,
+  mintSessionTokenResponseSchema
+} from '@/schemas/session-endpoint'
+import {
   completionOrchestrateRequestSchema,
   completionOrchestrateResponseSchema,
   completionStreamRequestSchema,
@@ -91,6 +95,14 @@ import {
   getSystemResourcesResponseSchema
 } from '@/schemas/system-resources'
 import {
+  getSessionUsageRequestSchema,
+  getSessionUsageResponseSchema
+} from '@/schemas/session-usage'
+import {
+  setHuggingFaceTokenRequestSchema,
+  setHuggingFaceTokenResponseSchema
+} from '@/schemas/hub-token'
+import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
 } from '@/schemas/assess-model-fit'
@@ -141,6 +153,14 @@ import {
   estimateDisparityRequestSchema,
   estimateDisparityResponseSchema
 } from '@/schemas/stereo-depth'
+import {
+  estimateObjectPoseRequestSchema,
+  estimateObjectPoseResponseSchema
+} from '@/schemas/object-pose'
+import {
+  segmentImageRequestSchema,
+  segmentImageResponseSchema
+} from '@/schemas/instance-segmentation'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -162,6 +182,9 @@ export const requestSchema = z.union([
   calcTokensRequestSchema,
   openSessionRequestSchema,
   closeSessionRequestSchema,
+  mintSessionTokenRequestSchema,
+  getSessionUsageRequestSchema,
+  setHuggingFaceTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -206,6 +229,8 @@ export const requestSchema = z.union([
   stateRequestSchema,
   classifyRequestSchema,
   estimateDisparityRequestSchema,
+  estimateObjectPoseRequestSchema,
+  segmentImageRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -221,6 +246,9 @@ export const responseSchema = z.discriminatedUnion('type', [
   calcTokensResponseSchema,
   openSessionResponseSchema,
   closeSessionResponseSchema,
+  mintSessionTokenResponseSchema,
+  getSessionUsageResponseSchema,
+  setHuggingFaceTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,
@@ -268,6 +296,8 @@ export const responseSchema = z.discriminatedUnion('type', [
   stateResponseSchema,
   classifyResponseSchema,
   estimateDisparityResponseSchema,
+  estimateObjectPoseResponseSchema,
+  segmentImageResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])

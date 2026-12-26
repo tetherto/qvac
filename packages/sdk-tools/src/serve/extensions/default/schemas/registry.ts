@@ -7,6 +7,7 @@ const ADDONS: Record<ModelRegistryEntryAddon, true> = {
   whisper: true,
   bci: true,
   embeddings: true,
+  decision: true,
   nmt: true,
   vad: true,
   tts: true,

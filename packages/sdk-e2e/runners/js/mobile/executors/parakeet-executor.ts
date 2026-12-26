@@ -85,14 +85,16 @@ export class MobileParakeetExecutor extends ModelAssetExecutor<typeof parakeetTe
       const trimmedText = text.trim()
 
       // The Core ML checks: the Unified encoder sidecar, the TranscribePsy
-      // distribution, whose encoder-less GGUF only loads with its bundles, and
-      // the full TranscribePsy EU model's shared-weight encoder. The sidecar
+      // distribution, whose encoder-less GGUF only loads with its bundles, the
+      // full TranscribePsy EU model's shared-weight encoder and TranscribePsy
+      // 2's encoder and decoder bundles. The sidecar
       // loads in the background, so `encoderOnCoreml` (loaded at `load()`) can
       // be 0; `encoderUsedCoreml` reports what this job ran on.
       if (
         testId === 'parakeet-unified-coreml-ios' ||
         testId.startsWith('parakeet-transcribepsy-coreml-') ||
-        testId.startsWith('parakeet-transcribepsy-eu-coreml-')
+        testId.startsWith('parakeet-transcribepsy-eu-coreml-') ||
+        testId.startsWith('parakeet-transcribepsy2-coreml-')
       ) {
         const stats = await operation.stats
         if (stats?.encoderUsedCoreml !== 1) {
@@ -126,6 +128,8 @@ export class MobileParakeetExecutor extends ModelAssetExecutor<typeof parakeetTe
     if (testId === 'parakeet-transcribepsy-eu-en-wav') return 'parakeet-transcribepsy-eu-en'
     if (testId.startsWith('parakeet-transcribepsy-eu-')) return 'parakeet-transcribepsy-eu'
     if (testId.startsWith('parakeet-transcribepsy-')) return 'parakeet-transcribepsy'
+    if (testId.startsWith('parakeet-transcribepsy2-0-6b-')) return 'parakeet-transcribepsy2-0-6b'
+    if (testId.startsWith('parakeet-transcribepsy2-')) return 'parakeet-transcribepsy2'
     return 'parakeet-tdt'
   }
 }

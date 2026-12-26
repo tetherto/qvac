@@ -1,6 +1,6 @@
 {
   "name": "@qvac/registry-client",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "QVAC Registry client library for read-only queries via Hyperswarm",
   "license": "Apache-2.0",
   "repository": {
@@ -11,13 +11,17 @@
   "bugs": "https://github.com/tetherto/qvac/issues",
   "homepage": "https://github.com/tetherto/qvac/tree/main/packages/registry-server/client#readme",
   "type": "commonjs",
+  "engines": {
+    "node": "^22.21.0 || >=24.9.0"
+  },
   "main": "index.js",
   "bin": {
     "qvac-registry": "./bin/cli.js"
   },
   "exports": {
     ".": "./index.js",
-    "./types": "./index.d.ts"
+    "./types": "./index.d.ts",
+    "./utils/error": "./utils/error.js"
   },
   "imports": {
     "#os": {
@@ -63,6 +67,7 @@
     "bare-process": "^4.2.2",
     "corestore": "^7.4.5",
     "hyperblobs": "^2.8.0",
+    "hyperdht": "^6.36.0",
     "hyperswarm": "^4.17.2",
     "hypercore-id-encoding": "^1.3.0",
     "hypercore-stats": "^2.4.0",
@@ -79,5 +84,39 @@
     "prettier-config-holepunch": "^2.0.0",
     "test-tmp": "^1.4.0",
     "typescript": "^5.9.3"
+  },
+  "nx": {
+    "tags": [
+      "ci:sdk"
+    ],
+    "includedScripts": [],
+    "targets": {
+      "lint": {
+        "executor": "nx:run-commands",
+        "options": {
+          "command": "pnpm run lint",
+          "cwd": "packages/registry-server/client"
+        }
+      },
+      "typecheck": {
+        "executor": "nx:run-commands",
+        "options": {
+          "command": "pnpm run typecheck",
+          "cwd": "packages/registry-server/client"
+        }
+      },
+      "test:unit": {
+        "executor": "nx:run-commands",
+        "options": {
+          "command": "pnpm run test:unit && pnpm run test:unit:bare",
+          "cwd": "packages/registry-server/client"
+        },
+        "metadata": {
+          "setup": [
+            "bare"
+          ]
+        }
+      }
+    }
   }
 }

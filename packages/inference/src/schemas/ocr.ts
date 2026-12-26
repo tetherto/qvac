@@ -6,7 +6,7 @@ import { trackedRequestSchema } from '@/schemas/request-base'
 // Model config — maps to @qvac/ocr-ggml `OcrGgmlParams`. Legacy ONNX-only knobs
 // (useGPU, timeout, pipelineMode, decodingMethod, straightenPages) are dropped;
 // zod's default (non-strict) object strips them silently if still passed.
-export const ocrConfigSchema = z.object({
+export const ocrConfigSchema = z.strictObject({
   langList: z
     .array(z.string())
     .optional()
@@ -128,22 +128,22 @@ export const ocrLoadConfigSchema = ocrConfigSchema.superRefine(refineOcrMainGpu)
 
 // Image input types
 export const imageInputSchema = z.discriminatedUnion('type', [
-  z.object({
+  z.strictObject({
     type: z.literal('base64'),
     value: z.string()
   }),
-  z.object({
+  z.strictObject({
     type: z.literal('filePath'),
     value: z.string()
   })
 ])
 
 // OCR options
-export const ocrOptionsSchema = z.object({
+export const ocrOptionsSchema = z.strictObject({
   paragraph: z.boolean().optional()
 })
 
-export const ocrParamsSchema = z.object({
+export const ocrParamsSchema = z.strictObject({
   modelId: z.string(),
   image: imageInputSchema,
   options: ocrOptionsSchema.optional()

@@ -67,7 +67,7 @@ and `vaePath` name them individually and win over it.
 | `gpuLayers`                   | Greater than 0 requests the GPU stack, with the fallbacks a real load applies.            |
 | `backend`, `lmBackend`        | ACE-Step placement selectors, as the generation config takes them.                        |
 | `coremlConditionerPath`       | MiniMax conditioner path; projects as `unknown` with no device rows.                      |
-| `threads`, `backendsDir`      | As the load takes them.                                                                   |
+| `threads`                    | As the load takes them.                                                                   |
 | `marginBytes`                 | Free memory that must remain for the projection to count as fitting. Defaults to 256 MiB. |
 
 ## MiniMax-Music3
@@ -93,10 +93,13 @@ const fit = await assessFit({
 | `device`                                | `'cpu'`, `'gpu'` or `'auto'`, as `config.device` takes it. Without it, `gpuLayers` greater than 0 projects `'auto'` and anything else `'cpu'`.                                                           |
 | `durationSeconds`, `maxFrames`          | The generation length, as `run()` takes it (25 frames per second); one or the other. Defaults to 300 frames.                                                                                             |
 | `promptTokens`                          | Tokenized prompt length: caption, lyrics and template. Defaults to 1024. A prompt above the checkpoint's limit, or one that leaves too little context for the frames, rejects with `workload-too-large`. |
-| `threads`, `backendsDir`, `marginBytes` | As for ACE-Step.                                                                                                                                                                                         |
+| `threads`, `marginBytes`                | As for ACE-Step.                                                                                                                                                                                         |
 
 On Android and iOS, where MiniMax-Music3 is unavailable, `engine: 'minimax'`
 rejects.
+
+The legacy `backendsDir` option is deprecated and ignored for every engine;
+native backend discovery is automatic.
 
 ## Errors
 

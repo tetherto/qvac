@@ -20,6 +20,18 @@ function mobileDependencies() {
   return { ...Object.fromEntries(resolved), 'expo-bare-kit': '0.4.1' }
 }
 
+/**
+ * The mobile app's Expo plugins. With expo-bare-kit the app also holds a second
+ * Bare worker, whose addons expo-bare-kit links with the SDK worker's; the
+ * SDK's own linker takes one worker. The plugin's path is absolute, since the
+ * app is built elsewhere.
+ */
+function mobileExpoPlugins() {
+  const sdk = ['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]
+  if (process.env.QVAC_E2E_EXPO_BARE_KIT !== '1') return [sdk]
+  return [sdk, path.join(configDir, 'runners/js/mobile/expo/with-second-worker.cjs')]
+}
+
 /** @type {import('@qvac/test-suite').QvacTestConfig} */
 export default {
   // All MQTT configuration under one object
@@ -111,6 +123,47 @@ export default {
         }
       },
       {
+        // The Swift SDK on macOS, with the worker in-process through Bare Kit. `prepare` bundles
+        // the worker and builds the client. See runners/swift/README.md.
+        name: 'swift-macos',
+        platform: 'swift-macos',
+        mode: 'bridge',
+        prepare: {
+          interpreter: 'node',
+          args: ['runners/swift/scripts/prepare.mjs']
+        },
+        interpreter: './runners/swift/macos/.build/release/qvac-e2e-bridge',
+        cwd: './runners/swift/macos',
+        env: {
+          QVAC_RESOURCE_PLATFORM: 'desktop-macos'
+        }
+      },
+      {
+        // The Swift SDK in an iOS app on a simulator, which speaks the consumer protocol itself
+        // (mqtt mode). See runners/swift/README.md.
+        name: 'swift-ios',
+        platform: 'swift-ios',
+        mode: 'mqtt',
+        prepare: {
+          interpreter: 'node',
+          args: ['runners/swift/scripts/ios.mjs', 'prepare']
+        },
+        interpreter: 'node',
+        args: ['runners/swift/scripts/ios.mjs', 'run']
+      },
+      {
+        // The same app on a connected iPhone, with the same skips and resources as the simulator.
+        name: 'swift-ios-device',
+        platform: 'swift-ios',
+        mode: 'mqtt',
+        prepare: {
+          interpreter: 'node',
+          args: ['runners/swift/scripts/ios.mjs', 'prepare', '--device']
+        },
+        interpreter: 'node',
+        args: ['runners/swift/scripts/ios.mjs', 'run', '--device']
+      },
+      {
         // The Kotlin SDK on an Android device. An app cannot be driven over
         // stdin, so it speaks the consumer protocol itself (mqtt mode).
         // See runners/kotlin/README.md.
@@ -148,7 +201,7 @@ export default {
       dependencies: mobileDependencies(),
       metroConfig: './metro.config.js',
       qvacConfig: './fixtures/qvac.config.e2e.mobile.json',
-      expoPlugins: [['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]],
+      expoPlugins: mobileExpoPlugins(),
       assets: {
         patterns: [
           './assets/audio/**/*',

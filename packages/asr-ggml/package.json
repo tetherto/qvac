@@ -1,6 +1,6 @@
 {
   "name": "@qvac/asr-ggml",
-  "version": "0.17.0",
+  "version": "0.20.0",
   "description": "Multi-engine ASR (Whisper + NVIDIA Parakeet + MOSS-Transcribe-Diarize) inference addon for qvac on the Bare runtime",
   "engines": {
     "bare": ">=1.20.0"
@@ -49,6 +49,7 @@
     "test:decoder-examples": "brittle-bare test/workspace/decoder-examples.test.js",
     "test:prestage": "node --test scripts/__tests__/*.test.js && node scripts/run-python-tests.js",
     "test:integration": "npm run test:integration:whisper && npm run test:integration:parakeet",
+    "test:integration:conversation": "bare test/conversation/conversation-binding.test.js",
     "test:integration:whisper": "npm run build:ts && brittle-bare test/integration/addon.test.js test/integration/multiple-transcriptions.test.js test/integration/audio-ctx-chunking.test.js test/integration/live-stream-simulation.test.js test/integration/corrupted-model.test.js test/integration/model-file-validation.test.js test/integration/fit.test.js",
     "test:integration:parakeet:generate": "brittle -r test/integration/all.js test/integration/parakeet-addon-multimodel.test.js test/integration/parakeet-duplex-streaming.test.js test/integration/parakeet-duplex-streaming-eou.test.js test/integration/parakeet-eou-streaming.test.js test/integration/parakeet-live-stream-simulation.test.js test/integration/parakeet-nemotron.test.js test/integration/parakeet-sortformer-aosc-streaming.test.js test/integration/parakeet-sortformer-streaming-alias.test.js test/integration/parakeet-multiple-transcriptions.test.js test/integration/parakeet-corrupted-model.test.js test/integration/parakeet-model-file-validation.test.js test/integration/moss-transcribe.test.js test/integration/moss-fit.test.js",
     "test:integration:parakeet": "npm run build:ts && npm run test:integration:parakeet:generate && bash test/integration/parakeet-run-tests.sh",
@@ -105,6 +106,8 @@
     "generate-model-manifest": "node scripts/generate-model-manifest.mjs",
     "test:mobile:generate": "node scripts/generate-mobile-integration-tests.js",
     "test:mobile:validate": "node scripts/validate-mobile-tests.js",
+    "example:conversation-events": "bare examples/conversation-events.js",
+    "example:conversation-mic": "bare examples/conversation-mic.js",
     "example:whisper": "bare examples/quickstart.js",
     "example:whisper:streaming-vad": "bare examples/example.streaming-vad.js",
     "example:whisper:mic": "bare examples/example.mic-conversation.js",
@@ -117,6 +120,7 @@
     "example:moss-transcribe:fit": "bare examples/moss-transcribe-fit.js",
     "example:parakeet:unified": "bare examples/parakeet-unified-transcribe.js",
     "example:parakeet:transcribepsy": "bare examples/parakeet-transcribepsy-transcribe.js",
+    "example:parakeet:clean-mode": "bare examples/parakeet-clean-mode.js",
     "example:parakeet:nemotron": "bare examples/parakeet-nemotron-transcribe.js",
     "example:parakeet:indic-conformer": "bare examples/parakeet-indic-conformer-transcribe.js",
     "example:parakeet:diarize": "bare examples/parakeet-diarized-transcribe.js",
@@ -206,8 +210,8 @@
     "llvm-runtime": "^23.1.0",
     "nasm-runtime": "^3.2.0",
     "ninja-runtime": "^1.13.1",
-    "@qvac/fabric-android-arm64": "^0.38.0",
-    "@qvac/fabric-ios": "^0.38.0"
+    "@qvac/fabric-android-arm64": "^0.41.0",
+    "@qvac/fabric-ios": "^0.41.0"
   },
   "dependencies": {
     "@qvac/error": "^0.1.0",
@@ -217,7 +221,7 @@
     "bare-path": "^3.0.0",
     "bare-process": "^4.2.2",
     "bare-url": "^2.4.5",
-    "@qvac/fabric": "^0.38.0"
+    "@qvac/fabric": "^0.41.0"
   },
   "optionalDependencies": {
     "@qvac/asr-ggml-linux-x64": "0.12.2",
@@ -225,11 +229,11 @@
     "@qvac/asr-ggml-darwin-arm64": "0.12.2",
     "@qvac/asr-ggml-darwin-x64": "0.12.2",
     "@qvac/asr-ggml-win32-x64": "0.12.2",
-    "@qvac/fabric-linux-x64": "^0.38.0",
-    "@qvac/fabric-linux-arm64": "^0.38.0",
-    "@qvac/fabric-darwin-arm64": "^0.38.0",
-    "@qvac/fabric-darwin-x64": "^0.38.0",
-    "@qvac/fabric-win32-x64": "^0.38.0"
+    "@qvac/fabric-linux-x64": "^0.41.0",
+    "@qvac/fabric-linux-arm64": "^0.41.0",
+    "@qvac/fabric-darwin-arm64": "^0.41.0",
+    "@qvac/fabric-darwin-x64": "^0.41.0",
+    "@qvac/fabric-win32-x64": "^0.41.0"
   },
   "exports": {
     "./package": "./package.json",
@@ -274,8 +278,8 @@
     ]
   },
   "peerDependencies": {
-    "@qvac/fabric-android-arm64": "^0.38.0",
-    "@qvac/fabric-ios": "^0.38.0"
+    "@qvac/fabric-android-arm64": "^0.41.0",
+    "@qvac/fabric-ios": "^0.41.0"
   },
   "peerDependenciesMeta": {
     "@qvac/fabric-android-arm64": {

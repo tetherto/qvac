@@ -129,6 +129,8 @@ Add deprecation fields to existing entry:
 
 The `replacedBy` field must reference a model that exists in the same JSON file. The sync script will automatically set `deprecatedAt` timestamp when deprecating.
 
+Registry discovery (`findModels`) hides a deprecated model at once. An SDK model constant that was already published for it stays in the catalogs while the model is deprecated: it keeps loading the same file, marked `@deprecated` and pointing at the `replacedBy` constant, so apps and saved `qvac serve` configs that name it keep working. Removing the entry from this file only deprecates it, so the constant stays; it goes only when the model is deleted from the registry with `delete-model`, which is a breaking change for SDK users. A new revision of the same file, with the same filename, takes the constant name over at once.
+
 ## Undeprecating a Model
 
 To reverse a deprecation (e.g., deprecated by mistake), set `deprecated: false`:

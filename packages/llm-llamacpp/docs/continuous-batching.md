@@ -358,7 +358,7 @@ With `parallel >= 2`, all slots keep their KV cache in one buffer of `C` cells, 
 config: { parallel: '4', ctx_size: '8192' } // one 8192-cell pool, 2048 per slot
 ```
 
-- **Pool size** — `ctx_size` sizes the whole pool, rounded up to a multiple of 256. With `ctx_size` unset or `0`, auto-fit picks the context of the whole pool, not of each slot, so each slot gets that context divided by `N`; when memory is short and `ctx_size` is unset, fit can lower the pool to `fit-ctx` (4096 by default). Set `ctx_size` to `N x` a slot size to get that slot size.
+- **Pool size** — `ctx_size` sizes the whole pool, rounded up to a multiple of 256. With `ctx_size` unset or `0`, auto-fit picks the context of the whole pool, not of each slot, so each slot gets that context divided by `N`; when memory is short, fit can lower the pool to `fit-ctx` (4096 by default). Set `ctx_size` to `N x` a slot size to get that slot size.
 - **Attention** — with flash attention on CPU, Metal, and CUDA (Turing or newer), each slot attends only to its own cells. Elsewhere, including Vulkan, each slot's attention spans the shared buffer up to the highest used cell, with the other slots masked out, so decoding can be slower than with one buffer per slot. Slots sharing the buffer are not isolated from each other, so do not treat one model instance as a boundary between callers that do not trust each other.
 - **Model-specific** — sliding-window models keep one window cache of `min(C, n_swa x N + n_ubatch)` cells. With `parallel >= 2`, MiniMax-M3 turns sparse attention off, and Qwen4exp keeps it but its indexer takes more memory.
 - **Known issues with `parallel >= 2`** — fabric takes the whole buffer as one sequence's context in two places, until a fabric change gives it the slot limit:

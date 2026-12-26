@@ -83,8 +83,20 @@ export const RESOURCE_TABLE: ResourceTable = {
   'decision-parity': {
     constant: { $const: 'LAYA_MULTILINGUAL_322M_Q8_0' },
     type: 'llamacpp-decision',
-    // Keep these short question/state sequences in separate forward passes for numerical parity.
-    config: { device: 'cpu', flashAttention: 'off', batchSize: 64 }
+    // One slot runs a batch's states one after another, as separate calls do.
+    config: { device: 'cpu', parallel: 1 }
+  },
+
+  // The registry has no causal decision model that takes images, so these tests
+  // pin openjev and its projector, as the addon's own image tests do.
+  'decision-image': {
+    modelSrc:
+      'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf',
+    type: 'llamacpp-decision',
+    config: {
+      projectionModelSrc:
+        'https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf'
+    }
   },
 
   embeddings: {
@@ -101,6 +113,20 @@ export const RESOURCE_TABLE: ResourceTable = {
       batchSize: 2048
     },
     configOn: { 'mobile-android': { flashAttention: 'off' } }
+  },
+
+  // Keep the elephant score and box checks on the CPU used to measure them.
+  'instance-segmentation': {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows', 'mobile', 'electron', 'snap'],
+    constant: { $const: 'RTMDET_INS_M_COCO_F16' },
+    type: 'ggml-instance-segmentation',
+    config: { backend: 'CPU', threads: 4 }
+  },
+
+  'instance-segmentation-auto': {
+    on: ['desktop-macos', 'desktop-linux', 'desktop-windows'],
+    constant: { $const: 'RTMDET_INS_M_COCO_F16' },
+    type: 'ggml-instance-segmentation'
   },
 
   'image-embedding': {
@@ -433,6 +459,19 @@ export const RESOURCE_TABLE: ResourceTable = {
     }
   },
 
+  'tts-qwen3-tts': {
+    on: ['desktop'],
+    constant: { $const: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M' },
+    type: 'tts-ggml',
+    config: {
+      ttsEngine: 'qwen3-tts',
+      language: 'en',
+      useGpu: true,
+      qwen3TtsCodecModelSrc: { $const: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0' },
+      referenceAudioSrc: { $asset: { kind: 'audio', file: 'transcription-short-wav.wav' } }
+    }
+  },
+
   'tts-audio8': {
     constant: { $const: 'TTS_LM_MULTILINGUAL_AUDIO8_Q8_0' },
     type: 'tts-ggml',
@@ -583,6 +622,23 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { language: 'en' }
   },
 
+  // TranscribePsy2-250M-EU-sub: eight European languages, nothing to set. On
+  // macOS and iOS the loader also stages its encoder and decoder Core ML
+  // bundles from the registry.
+  'parakeet-transcribepsy2': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0' },
+    type: 'parakeet-transcription',
+    config: {}
+  },
+
+  // TranscribePsy2-0.6B at Q5_0, the 25-language model's smallest download
+  // near the reference accuracy.
+  'parakeet-transcribepsy2-0-6b': {
+    constant: { $const: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0' },
+    type: 'parakeet-transcription',
+    config: {}
+  },
+
   bci: {
     // Defined on every leg: `model-fit-bci` assesses the load without running it. Mobile
     // never loads it, so it must not pay for the weights.
@@ -639,6 +695,28 @@ export const RESOURCE_TABLE: ResourceTable = {
       prediction: 'flux2_flow',
       llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
       vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' }
+    }
+  },
+
+  // FLUX.2 [klein] with its denoiser and text encoder on Core ML, for
+  // `model-fit-diffusion-flux2-coreml`. The fitter sizes the sidecars from the
+  // registry's file lists, so nothing downloads it; Core ML sources load only on
+  // macOS and iOS.
+  'diffusion-flux2-coreml': {
+    on: ['desktop-macos', 'mobile-ios'],
+    skipPreDownloadOn: ['desktop', 'mobile'],
+    constant: { $const: 'FLUX_2_KLEIN_4B_Q4_0' },
+    type: 'sdcpp-generation',
+    config: {
+      device: 'gpu',
+      threads: 4,
+      prediction: 'flux2_flow',
+      llmModelSrc: { $const: 'QWEN3_4B_Q4_K_M' },
+      vaeModelSrc: { $const: 'FLUX_2_KLEIN_4B_VAE' },
+      coremlDiffusionModelSrc:
+        'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512',
+      coremlTextEncoderModelSrc:
+        'registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512'
     }
   },
 

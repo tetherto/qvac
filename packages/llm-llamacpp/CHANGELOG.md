@@ -1,5 +1,180 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- On Linux and Windows, a load that places the model on Vulkan devices only sets
+  fabric's `LLAMA_GDN_DEFERRED=1` while fabric creates its contexts, so
+  speculative decoding on gated delta net models (`qwen35`, `qwen35moe` and
+  `qwen4exp`) uses the deferred commit: a verify step writes one recurrent state
+  per sequence and replays the accepted tokens, instead of one state per draft
+  position. On `qwen4exp` it also splits speculative batches per sequence.
+  `assessFit` projects the same recurrent memory. A `LLAMA_GDN_DEFERRED` value
+  that the process sets itself is kept, and `LLAMA_GDN_DEFERRED=0` keeps the
+  per-position states. Android, CPU, CUDA, Metal, OpenCL, XDNA, RPC, mixed and
+  partially offloaded loads are unchanged. A load or fit that needs the other
+  setting waits until a load in progress has created its contexts. Saving a
+  deferred state, as a cache checkpoint does, replays its pending rows on the
+  CPU, so greedy output that starts from a restored checkpoint can differ from a
+  fresh run where two tokens are nearly tied.
+
+## [0.83.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- RPC peers must match the new protocol: use `@qvac/ggml-rpc-server` 0.18.0 or
+  newer.
+- The browser build compiles the fabric from the `v12429.5.0` tag.
+- This package needed no code change for the new fabric.
+
+## [0.82.0] - 2026-12-17
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)): dense Qwen3.5 GGUFs
+  with merged `attn_qkv_gate` weights no longer abort on the ragged ubatch
+  path; two equal-sized images in one Qwen-VL encoder batch no longer assert;
+  fit measurements match the allocated context and cover Qwen-VL's real
+  encode; the Adreno OpenCL Q8_0 mat-vec kernel honours view offsets and `SUM`
+  runs as `SUM_ROWS`; the CPU backend accepts grouped FP16 outer products;
+  mtmd gains Qwen3-TTS; `LLAMA_MMAP_NORMAL=1` on Android maps models without
+  startup prefetch; and the `gemma4` and `qwen3-coder` chat parsers report
+  their tool markers. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.40.0` with it.
+- `@qvac/fabric` 0.40 adds fields to `common_chat_params`,
+  `common_chat_parser_params`, `common_chat_session_params`, `common_params`
+  and `mtmd_context_params`, and adds ggml tensor flags, so native code built
+  against its headers needs the 0.40 runtime. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. The RPC protocol is unchanged.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.40.0` together.
+- The browser build compiles the fabric from the `v12429.4.0` tag.
+- This package needed no code change for the new fabric.
+
+## [0.81.0] - 2026-12-15
+
+### Added
+
+- `generationParams.top_logprobs: k` (1 to 50) emits a `logprobs` event for
+  each sampled token, before any text it adds, with the sampled token and the `k`
+  most likely tokens as `{ id, text, logprob }`, and collects them in
+  `response.logprobs` ([#6199](https://github.com/tetherto/qvac/pull/6199)).
+  They come from the raw logits (log-softmax over the whole vocabulary), before
+  temperature, grammar or any other sampler, as llama-server computes them by
+  default. It is rejected in a batch `run()`, with speculative decoding and
+  with backend sampling.
+- `generationParams.continue_final_message: true` leaves the last message,
+  which must be an assistant message, open and generates its continuation right
+  after its `content`; the output holds only the new text
+  ([#6199](https://github.com/tetherto/qvac/pull/6199)). The fabric's chat
+  templates render the open message, as llama-server's assistant prefill does.
+  It is rejected on a message with `tool_calls`, with empty `content` or with a
+  reasoning block it does not close, when only the legacy (non-Jinja) renderer
+  can render the conversation, and together with `grammar`, `json_schema`, a
+  `tool_choice` that demands a call, or a grammar or JSON schema set at load.
+- `spec-draft-n-short` and `spec-draft-long-cost` for lattice drafters
+  (DFlash2, DSpine and LiliCorr drafts, run by `draft-dflash` or `auto`). A
+  nonzero `spec-draft-n-short` fails the load with `InvalidArgument` below
+  `spec-draft-n-min`, with another type (including one `auto` detects), or
+  when fabric throws while initializing the speculative state, such as for a
+  draft that is not a lattice drafter
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- `coreml-ffn-vision` (and `no-coreml-ffn-vision`) runs part of the Qwen3.5-2B
+  and 4B vision encoder FFN through Core ML on macOS arm64 and iOS. Fabric
+  offers the option only to its multimodal tools, so the addon now reads it and
+  passes `coreml-ffn-cache` (now documented) to the vision context
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+- README rows for options that already passed through to fabric: `repack`
+  (needed off for a DSpine draft whose output head stays on the CPU),
+  `moe-cache-cpu-share`, `spec-draft-type-k` / `-v`, and the `f8_e4m3`
+  KV-cache type (GPU kernels on CUDA only)
+  ([#6316](https://github.com/tetherto/qvac/pull/6316)).
+
+## [0.80.2] - 2026-12-15
+
+0.80.1 was not published: its web build failed on the old Fabric archive pin.
+
+### Fixed
+
+- The web build pins the Fabric `v12429.3.0` archive at its renamed
+  `tetherto/qvac-fabric` repo and its new SHA-256, since the rename changed
+  the archive's top folder and so its hash
+  ([#6315](https://github.com/tetherto/qvac/pull/6315)).
+
+- A `json_schema` reply from Inkling 1 or 2 now opens its text block before
+  the JSON, as `<|message_model|><|content_text|>{...}<|end_message|>`. The
+  JSON grammar used to start at the first generated token, so the reply could
+  not open that block and its string fields filled with `...` or words copied
+  from the prompt. With reasoning off (`reasoning_budget: 0`) the reply has no
+  thinking block, since Inkling's template asks for thinking anyway and it
+  would spend `predict` before the JSON; with reasoning on it thinks first, so
+  give it enough `predict`. The reply keeps that framing, as every Inkling
+  reply does, so strip it before `JSON.parse`; `@qvac/sdk` already does. Other
+  models' `json_schema` grammar is unchanged
+  ([#6268](https://github.com/tetherto/qvac/pull/6268)).
+
+## [0.80.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- The browser build compiles the fabric from the `v12429.3.0` tag.
+
+### Fixed
+
+- A `ctx_size: 0` load starts from the model's trained context and, when that
+  does not fit, the fit shortens it down to `fit-ctx` (default 4096). Such a
+  load used to keep the full trained context, so `loadModel` failed and
+  `assessFit` answered `does-not-fit` even where a shorter context fit
+  ([#6232](https://github.com/tetherto/qvac/pull/6232)). The fit shortens the
+  context before it moves layers off the GPU, so on a discrete GPU with
+  `gpu_layers` unset, a `ctx_size: 0` load that ran at the full trained context
+  with some layers on the CPU now runs at a shorter context. Set `ctx_size`
+  explicitly to keep the full context.
+
 ## [0.79.0] - 2026-12-08
 
 ### Changed

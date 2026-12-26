@@ -4,6 +4,9 @@ import type {
   LoadedModelInfo
 } from '@/schemas/index'
 import { getModelEntry } from '@/runtime/model-registry'
+import { ModelType } from '@/schemas/model-types'
+import { readDecisionInfo } from '@/plugins/builtin/llamacpp-decision/info'
+import type { DecisionInfo } from '@/schemas/decision'
 import { getPlugin } from '@/plugins/registry'
 import { detectToolDialect } from '@/utils/tool-integration'
 import { ModelNotFoundError } from '@/errors/index'
@@ -11,6 +14,18 @@ import { getEngineLogger } from '@/logging/index'
 import { sharedPathForLink } from '@/utils/cache/model-links'
 
 const logger = getEngineLogger()
+
+// A failing addon info() leaves `decision` out instead of failing the whole lookup.
+function tryReadDecisionInfo(modelId: string, model: unknown): DecisionInfo | undefined {
+  try {
+    return readDecisionInfo(model)
+  } catch (error) {
+    logger.warn(
+      `getLoadedModelInfo: could not read decision info for "${modelId}": ${error instanceof Error ? error.message : String(error)}`
+    )
+    return undefined
+  }
+}
 
 export function handleGetLoadedModelInfo(
   request: GetLoadedModelInfoRequest
@@ -32,6 +47,10 @@ export function handleGetLoadedModelInfo(
   const handlers = plugin ? Object.keys(plugin.handlers) : []
 
   const fitProbe = entry.local.fitProbe
+  const decision =
+    entry.local.modelType === ModelType.llamacppDecision
+      ? tryReadDecisionInfo(modelId, entry.local.model)
+      : undefined
 
   const info: LoadedModelInfo = {
     modelId: entry.id,
@@ -47,6 +66,7 @@ export function handleGetLoadedModelInfo(
     ...(handlers.includes('completionStream') && {
       toolDialect: detectToolDialect(modelId)
     }),
+    ...(decision && { decision }),
     ...(fitProbe !== undefined && { fitProbe })
   }
 

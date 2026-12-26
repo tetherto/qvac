@@ -65,11 +65,7 @@ export interface AudioGenRuntimeConfig {
     nGpuLayers?: number;
     /** 0 = engine auto-picks. */
     threads?: number;
-    /**
-     * Directory the native engine scans, as given, for dlopen'd ggml backend
-     * modules. Unset scans the addon's own, next to its native module, which is
-     * where the platform package and bare-link put them.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 export interface AudioGenOptions {

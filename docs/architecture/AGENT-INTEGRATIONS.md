@@ -1,8 +1,8 @@
 # Agent Integrations
 
-This document is the monorepo reference for QVAC's coding-agent integration stack: `@qvac/ai-sdk-provider`, `@qvac/opencode-plugin`, `@qvac/openclaw-plugin`, `qvac serve --openai`, QVAC docs, and the external `models.dev` provider metadata.
+This document is the monorepo reference for QVAC's coding-agent integration stack: `@qvac/ai-sdk-provider`, `@qvac/opencode-plugin`, `@qvac/openclaw-plugin`, `qvac-sdk serve --openai` from `@qvac/sdk-tools`, QVAC docs, and the external `models.dev` provider metadata.
 
-Use it when implementing, reviewing, or releasing work related to OpenCode, OpenClaw, Cline/Roo/Aider/Continue, Vercel AI SDK consumers, managed `qvac serve`, OpenAI-compatible HTTP behavior, model discovery, or package release choreography.
+Use it when implementing, reviewing, or releasing work related to OpenCode, OpenClaw, Cline/Roo/Aider/Continue, Vercel AI SDK consumers, the managed serve, OpenAI-compatible HTTP behavior, model discovery, or package release choreography.
 
 ## Why this stack exists
 
@@ -21,8 +21,8 @@ The integration stack bridges those two worlds without putting agent-specific as
 ```text
 OpenCode / coding agent
   -> @qvac/opencode-plugin                 (OpenCode-specific turnkey UX)
-    -> @qvac/ai-sdk-provider managed mode  (spawn/reuse local qvac serve)
-      -> @qvac/cli qvac serve --openai       (OpenAI-compatible HTTP adapter)
+    -> @qvac/ai-sdk-provider managed mode  (spawn/reuse local qvac-sdk serve)
+      -> @qvac/sdk-tools qvac-sdk serve --openai (OpenAI-compatible HTTP adapter)
         -> @qvac/sdk                       (client RPC, Bare worker, native addons)
           -> registry + model constants    (P2P model metadata/files)
 ```
@@ -46,7 +46,7 @@ The design rule is: keep general OpenAI-compatible behavior in `@qvac/sdk-tools`
 | SDK tools OpenAI server | `packages/sdk-tools/src/serve` | `@qvac/sdk-tools` | Runs `qvac-sdk serve --openai`. `serve/core` owns model alias routing, auth/CORS, cancellation, queueing, lifecycle for loaded models, completion draining, and the in-memory file, vector-store, and job stores; `serve/extensions/openai` owns the OpenAI-compatible routes and request/response translation. |
 | AI SDK provider | `packages/ai-sdk-provider` | `@qvac/ai-sdk-provider` | Vercel AI SDK provider wrapper. Owns `createQvac`, external/managed modes, typed model metadata exports, friendly catalog ids, and managed serve reuse/lifecycle. |
 | OpenCode plugin | `plugins/opencode` | `@qvac/opencode-plugin` | OpenCode-specific turnkey setup. Starts a host process, registers a `qvac` provider through the OpenCode 2.x plugin API, selects the project default model, applies temporary OpenAI-compat shims, and tears down on exit. |
-| OpenClaw plugin | `plugins/openclaw` | `@qvac/openclaw-plugin` | OpenClaw provider plugin: plugin-owned local `qvac serve` started from `prepareRuntimeAuth` on a port it reports, static catalog from `@qvac/ai-sdk-provider/models`. |
+| OpenClaw plugin | `plugins/openclaw` | `@qvac/openclaw-plugin` | OpenClaw provider plugin: plugin-owned local `qvac-sdk serve` started from `prepareRuntimeAuth` on a port it reports, static catalog from `@qvac/ai-sdk-provider/models`. |
 | Public HTTP docs | `docs/website/content/docs/provider/http-server` | QVAC docs | Public setup docs for OpenAI-compatible tools. OpenCode docs should be plugin-first; manual server setup is the advanced/custom-provider path. |
 | Architecture docs | `docs/architecture` | Internal repo docs | Design/reference material for maintainers and agents. |
 | External provider catalog | `providers/qvac` in `anomalyco/models.dev` | `models.dev` entry | External discovery metadata for QVAC provider/models. Not a runtime source of truth. |
@@ -57,17 +57,17 @@ The design rule is: keep general OpenAI-compatible behavior in `@qvac/sdk-tools`
 
 - `@opencode/plugin` (dev only; OpenCode 2.x supplies it at runtime) for the V2 plugin API and types.
 - `@qvac/ai-sdk-provider` for managed mode and model catalog resolution.
-- `@qvac/cli` so managed mode can run `qvac serve`.
+- `@qvac/sdk-tools` so managed mode can run `qvac-sdk serve`.
 - `@ai-sdk/openai-compatible` and `ai`, because OpenCode consumes Vercel AI SDK providers.
 
 `@qvac/ai-sdk-provider` depends on:
 
 - `@ai-sdk/openai-compatible` for provider creation.
 - `ai` as the Vercel AI SDK peer surface.
-- `@qvac/cli` as the optional managed-mode dependency.
+- `@qvac/sdk-tools` as the optional managed-mode dependency.
 - Generated model metadata from the QVAC SDK/registry.
 
-The provider and plugins still resolve the server from `@qvac/cli`, whose deprecated `qvac` command forwards to `@qvac/sdk-tools`.
+`@qvac/cli` runs the SDK tools from `@qvac/sdk-tools` as `qvac sdk <command>`. The provider and the OpenClaw plugin run the server from `@qvac/sdk-tools` directly, with `QVAC_APP_NAME=@qvac/cli` unless the caller sets one, so model links and KV caches from the releases that ran it through `@qvac/cli` carry over.
 
 `@qvac/sdk-tools` depends on:
 
@@ -119,7 +119,7 @@ If a shim in `@qvac/opencode-plugin` becomes generally true for all OpenAI-compa
 Implement here when the behavior is generic to Vercel AI SDK consumers:
 
 - `createQvac` external-mode defaults and provider branding.
-- Managed mode: synthesize temporary serve config, spawn/reuse `qvac serve`, expose `baseURL`, `port`, `pid`, and `close()`.
+- Managed mode: synthesize temporary serve config, spawn/reuse `qvac-sdk serve`, expose `baseURL`, `port`, `pid`, and `close()`.
 - Shared serve fleet key, idle reaping, crash recovery, and registry cleanup under `~/.qvac/managed-serves/`.
 - Typed model metadata exports (`models`, `allModels`, `ModelConstant`, `EndpointCategory`).
 - Friendly catalog ids (`qvacCatalog`) and mapping from public ids to SDK constants.
@@ -176,7 +176,7 @@ Key decisions:
 
 - `createQvac({ mode: "managed" })` is async because it must spawn or attach to a server and wait until it is healthy.
 - It synthesizes a serve config from model specs instead of requiring a file on disk.
-- It starts `qvac serve` on an auto-allocated loopback port unless a port is pinned.
+- It starts `qvac-sdk serve` on an auto-allocated loopback port unless a port is pinned.
 - It reuses an existing compatible serve by deriving a fleet key from model set, per-model config, host, binary path, and related serve options.
 - It tracks liveness by consumer processes, not HTTP traffic. A tool that only receives `baseURL` does not keep the serve alive unless the process that called `createQvac` stays alive.
 - `close()` / `AsyncDisposable` detach the current consumer; they do not necessarily kill a shared serve.
@@ -229,17 +229,19 @@ Current plugin-friendly defaults:
 - `qwen3.5-4b` — smaller/faster fallback.
 - `qwen3.5-2b`, `qwen3.5-0.8b` — smoke tests/low-memory use, not ideal for real agent work.
 
-Important raw constants to mention when relevant:
+Larger friendly ids to mention when relevant:
 
-- `GPT_OSS_20B_INST_Q4_K_M` — larger local text/code model for demanding agent work.
-- `GEMMA4_31B_MULTIMODAL_Q4_K_M` — larger Gemma4 model; requires enough memory.
+- `gpt-oss-20b` — larger local text/code model for demanding agent work.
+- `gemma4-31b` — larger Gemma4 model; requires enough memory.
+
+The plugin README's model table lists every friendly id. Use a raw constant in an example only for a model that has no friendly id.
 
 When adding a new friendly id:
 
 1. Confirm the SDK constant exists in generated model constants.
 2. Add a `qvacCatalog` entry in `packages/ai-sdk-provider/src/models/catalog.ts`.
 3. Add/update catalog tests for id uniqueness and constant existence.
-4. Add matching models.dev TOML if it is meant for external catalog discovery.
+4. Add the matching models.dev TOML. The scheduled models.dev check fails on an id that only one side lists.
 5. Update plugin README/docs model-selection guidance if it changes recommendations.
 
 ## Implementing a new feature
@@ -283,7 +285,7 @@ Common examples:
 
 - Unit tests for catalog resolution, managed config synthesis, errors, lifecycle/reuse, and model metadata exports.
 - Integration smoke tests when changing managed mode or `createQvac` behavior.
-- Verify dependency ranges against `@qvac/cli` and `@qvac/sdk` before publishing.
+- Verify dependency ranges against `@qvac/sdk-tools` and `@qvac/sdk` before publishing.
 
 ### OpenCode plugin
 
@@ -303,8 +305,8 @@ Release lower layers before upper layers when a feature spans packages:
 1. `@qvac/inference` — engine changes, released first on the major.minor `@qvac/sdk` will adopt.
 2. `@qvac/sdk` — model constants, inference semantics, parser fixes (its `@qvac/inference` range + `tetherto-qvac-sdk` via `qv-sdk-inference-version`).
 3. `@qvac/sdk-tools` — server routes or serve behavior that depends on SDK changes.
-4. `@qvac/cli` — the deprecated `qvac` forwarder, released after the `@qvac/sdk-tools` version it forwards to.
-5. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server through `@qvac/cli`.
+4. `@qvac/cli` — runs the SDK tools as `qvac sdk <command>`, released after the `@qvac/sdk-tools` version it runs.
+5. `@qvac/ai-sdk-provider` — managed mode/provider changes. It runs the server from `@qvac/sdk-tools`.
 6. `@qvac/opencode-plugin` / `@qvac/openclaw-plugin` — plugin changes that depend on the provider.
 7. Docs/models.dev can land alongside the package that makes the behavior real, but avoid documenting unreleased package behavior as current.
 

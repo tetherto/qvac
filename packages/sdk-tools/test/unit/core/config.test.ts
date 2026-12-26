@@ -143,10 +143,10 @@ describe('resolveModelConstant', () => {
     assert.equal(r.endpointCategory, 'transcription')
   })
 
-  it('uses the decision engine when a constant shares the embedding addon category', () => {
+  it('uses the decision engine for a decision constant', () => {
     const r = resolveModelConstant('decision', { model: LAYA_MULTILINGUAL_322M_Q8_0.name })
     assert.equal(r.modelSrc, LAYA_MULTILINGUAL_322M_Q8_0)
-    assert.equal(LAYA_MULTILINGUAL_322M_Q8_0.addon, 'embeddings')
+    assert.equal(LAYA_MULTILINGUAL_322M_Q8_0.addon, 'decision')
     assert.equal(r.sdkType, 'llamacpp-decision')
     assert.equal(r.endpointCategory, 'decision')
   })
@@ -564,49 +564,5 @@ describe('parseServeConfig nested companions', () => {
       type: 'esrgan',
       modelSrc: 'IGNORED_VALUE'
     })
-  })
-})
-
-describe('parseServeConfig legacy model config keys', () => {
-  it('loads legacy keys as their camelCase names, resolving a renamed modelSrc constant', (t) => {
-    const warn = t.mock.method(console, 'warn', () => {})
-    const cfg = parseServeConfig(
-      {
-        serve: {
-          models: {
-            'legacy-llm': { model: 'QWEN3_600M_INST_Q4', config: { ctx_size: 2048 } },
-            'legacy-upscale': {
-              src: 'placeholder',
-              type: 'sdcpp-generation',
-              config: {
-                mode: 'upscale',
-                upscaler: { type: 'esrgan', model_src: 'TTS_S3GEN_EN_CHATTERBOX' }
-              }
-            }
-          }
-        }
-      },
-      {}
-    )
-    const llm = cfg.models.get('legacy-llm')!
-    assert.equal(llm.config['ctxSize'], 2048)
-    assert.equal('ctx_size' in llm.config, false)
-    const upscaler = cfg.models.get('legacy-upscale')!.config['upscaler'] as Record<string, unknown>
-    assert.deepEqual(upscaler, { type: 'esrgan', modelSrc: TTS_S3GEN_EN_CHATTERBOX })
-    const messages = warn.mock.calls.map((call) => String(call.arguments[0]))
-    assert.ok(
-      messages.some(
-        (m) =>
-          m.includes('"serve.models.legacy-llm.config.ctx_size"') &&
-          m.includes('"serve.models.legacy-llm.config.ctxSize"')
-      )
-    )
-    assert.ok(
-      messages.some(
-        (m) =>
-          m.includes('"serve.models.legacy-upscale.config.upscaler.model_src"') &&
-          m.includes('"serve.models.legacy-upscale.config.upscaler.modelSrc"')
-      )
-    )
   })
 })

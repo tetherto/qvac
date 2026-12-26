@@ -36,53 +36,43 @@ export type VectorIndexStorage = (typeof VECTOR_INDEX_STORAGES)[number]
 export type DecisionState = string | number | boolean | Record<string, unknown> | unknown[]
 
 interface DecisionQuestionBase {
-  instructions: DecisionState
-  optionOrder?: number[]
+  instructions?: DecisionState | null
 }
 
 export type DecisionQuestion =
-  | (DecisionQuestionBase & {
-      type: 'choice'
-      criteria: (string | number | boolean)[] | Record<string, DecisionState | null>
-    })
+  | (DecisionQuestionBase & { type: 'choice'; criteria: Record<string, DecisionState | null> })
   | (DecisionQuestionBase & { type: 'score'; criteria: DecisionState[] })
   | (DecisionQuestionBase & {
       type: 'noul'
       criteria?: { true?: DecisionState | null; false?: DecisionState | null } | null
-      labels?: { false: string; true: string }
     })
 
 interface DecisionFields {
   questions: Record<string, DecisionQuestion>
-  maxLen?: number
-  headMaxLen?: number
+  files?: string[]
 }
 
 /** `decide.request` for one state, without the `modelId` a client adds. */
-export type DecisionSingleRequest = DecisionFields & { state: DecisionState }
+export type DecisionSingleRequest = DecisionFields & { state: DecisionState | null }
 
 /** `decide.request` for a batch of states, without the `modelId` a client adds. */
-export type DecisionBatchRequest = DecisionFields & { states: DecisionState[] }
-
-interface DecisionAnswerBase {
-  answerConfidence: number
-  confidence: number
-  action: { actProbability: number }
-}
+export type DecisionBatchRequest = DecisionFields & { states: (DecisionState | null)[] }
 
 export type DecisionAnswer =
-  | (DecisionAnswerBase & {
+  | {
       type: 'choice'
-      choice: string | number | boolean
+      choice: string
       probabilities: Record<string, number>
-    })
-  | (DecisionAnswerBase & {
+      confidence: number
+    }
+  | {
       type: 'score'
       score: number
-      legend: Record<string, string>
+      legend: Record<string, unknown>
       probabilities: Record<string, number>
-    })
-  | (DecisionAnswerBase & { type: 'noul'; noul: number })
+      confidence: number
+    }
+  | { type: 'noul'; noul: number }
 
 /** One result of `decide.response`. */
 export interface DecisionResult {
@@ -91,10 +81,5 @@ export interface DecisionResult {
   usage: {
     inputTokens: number
     outputTokens: number
-    stateTokens: number
-    stateTokensDropped: number
-    truncated: boolean
-    truncatedQuestions: string[]
-    options?: Record<string, { total: number; distinct: number; tokensPerOption: number | null }>
   }
 }

@@ -6,6 +6,8 @@ import { assessFit as classificationAssessFit } from '@qvac/classification-ggml'
 
 import { classificationFitRequest } from '@/plugins/builtin/ggml-classification/fit'
 import { imageEmbeddingFitRequest } from '@/plugins/builtin/ggml-image-embedding/fit'
+import { instanceSegmentationFitRequest } from '@/plugins/builtin/ggml-instance-segmentation/fit'
+import { instanceSegmentationPlugin } from '@/plugins/builtin/ggml-instance-segmentation/plugin'
 import { stereoDepthFitRequest } from '@/plugins/builtin/ggml-stereo-depth/fit'
 import { stereoDepthPlugin } from '@/plugins/builtin/ggml-stereo-depth/plugin'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
@@ -13,6 +15,7 @@ import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 const MOBILENET = path.resolve('/models/mobilenet.gguf')
 const CUSTOM_MOBILENET = path.resolve('/custom/mobilenet.gguf')
 const MEGALOC = path.resolve('/models/megaloc.gguf')
+const RTMDET = path.resolve('/models/rtmdet-ins-m.gguf')
 const BRIDGEDEPTH = path.resolve('/models/bridgedepth.gguf')
 
 function load(modelPath: string, modelConfig: unknown): FitLoad {
@@ -65,6 +68,24 @@ test('image embedding: a relative load model path is made absolute', (t) => {
   const plan = imageEmbeddingFitRequest(load('models/megaloc.gguf', undefined))
 
   t.is(requestOf(plan)?.['modelPath'], path.resolve('models/megaloc.gguf'))
+})
+
+test('instance segmentation: carries the model and the load placement', (t) => {
+  const plan = instanceSegmentationFitRequest(load(RTMDET, { backend: 'MTL0', threads: 4 }))
+
+  t.alike(requestOf(plan), { modelPath: RTMDET, backend: 'MTL0', threads: 4 })
+})
+
+test('instance segmentation: resolves the path and leaves default placement and workload to the addon', (t) => {
+  const modelPath = 'models/rtmdet-ins-m.gguf'
+  const plan = instanceSegmentationFitRequest(load(modelPath, undefined))
+
+  t.alike(requestOf(plan), { modelPath: path.resolve(modelPath) })
+})
+
+test('instance segmentation: the plugin sizes loads with the classification fitter', (t) => {
+  t.is(instanceSegmentationPlugin.fitRequest, instanceSegmentationFitRequest)
+  t.is(instanceSegmentationPlugin.assessFit, classificationAssessFit)
 })
 
 test('stereo depth: carries the model and the load placement', (t) => {

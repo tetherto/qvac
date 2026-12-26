@@ -67,7 +67,7 @@ test('contract diffusion load config: memory controls and removed options', (t) 
   for (const key of ['clip_on_cpu', 'vae_on_cpu', 'control_net_cpu']) {
     t.is(validate({ [key]: false }), false)
   }
-  t.ok(validate({ unknown_option: true }), 'unrelated unknown fields remain accepted')
+  t.is(validate({ unknown_option: true }), false, 'an unknown field is rejected')
   t.is(validate({ streamLayers: 'true' }), false)
 })
 
@@ -192,14 +192,13 @@ test('contract transcribeStream.request: validates duplex request shape', (t) =>
   const missingModelId = { type: 'transcribeStream' }
   t.is(contractValidate('transcribeStream.request', missingModelId).valid, false)
 
-  // Zod strips unknown keys instead of rejecting; the contract mirrors that
-  // by accepting them (audio travels on the duplex stream, not the request).
-  const withExtra = {
+  // Audio travels on the duplex stream, so the request has no audioChunk key.
+  const withAudioChunk = {
     type: 'transcribeStream',
     modelId: 'test-model',
     audioChunk: { type: 'filePath', value: '/tmp/audio.wav' }
   }
-  t.is(contractValidate('transcribeStream.request', withExtra).valid, true)
+  t.is(contractValidate('transcribeStream.request', withAudioChunk).valid, false)
 })
 
 test('contract transcribeStream.response: validates text, done, and error stream variants', (t) => {
@@ -278,16 +277,7 @@ test('contract finetune:progress.response: validates progress updates', (t) => {
     currentBatch: 2,
     totalBatches: 9,
     elapsedMs: 1500,
-    etaMs: 2500,
-    is_train: true,
-    loss_uncertainty: null,
-    accuracy_uncertainty: null,
-    global_steps: 3,
-    current_epoch: 1,
-    current_batch: 2,
-    total_batches: 9,
-    elapsed_ms: 1500,
-    eta_ms: 2500
+    etaMs: 2500
   }
   const contract = contractValidate('finetune:progress.response', progress)
   t.ok(contract.valid, `contract accepts nullable progress fields: ${contract.errors}`)
@@ -304,11 +294,7 @@ test('contract finetune.response: validates terminal stats payload', (t) => {
       trainLoss: 0.8,
       trainAccuracy: 0.9,
       globalSteps: 12,
-      epochsCompleted: 2,
-      train_loss: 0.8,
-      train_accuracy: 0.9,
-      global_steps: 12,
-      epochs_completed: 2
+      epochsCompleted: 2
     }
   }
   const contract = contractValidate('finetune.response', terminal)
@@ -336,4 +322,35 @@ test('contract diffusion request carries custom schedules and VAE tile sizes', (
   for (const vaeTileSize of [0, 64.5, 2147483648, '64', 'garbage', '64.5x32']) {
     t.is(contractValidate('diffusionStream.request', { ...request, vaeTileSize }).valid, false)
   }
+})
+
+test('contract completionStream: topLogprobs and continueFinalMessage requests, scored content deltas', (t) => {
+  const request = {
+    type: 'completionStream',
+    modelId: 'model',
+    history: [
+      { role: 'user', content: 'Which agent?' },
+      { role: 'assistant', content: '{"agent": "' }
+    ],
+    stream: true,
+    generationParams: { continueFinalMessage: true, topLogprobs: 5, predict: 1 }
+  }
+  t.ok(contractValidate('completionStream.request', request).valid)
+  for (const topLogprobs of [0, 51, 1.5]) {
+    const invalid = { ...request, generationParams: { topLogprobs } }
+    t.is(contractValidate('completionStream.request', invalid).valid, false, String(topLogprobs))
+  }
+
+  const entry = { id: 12, text: ' research', logprob: -0.4 }
+  const delta = { type: 'contentDelta', seq: 0, text: ' research' }
+  const chunk = (logprobs: unknown) => ({
+    type: 'completionStream',
+    events: [{ ...delta, logprobs }]
+  })
+  const accepted = contractValidate(
+    'completionStream.response',
+    chunk([{ ...entry, topLogprobs: [entry] }])
+  )
+  t.ok(accepted.valid, `contract accepts a scored contentDelta: ${accepted.errors}`)
+  t.is(contractValidate('completionStream.response', chunk([entry])).valid, false)
 })

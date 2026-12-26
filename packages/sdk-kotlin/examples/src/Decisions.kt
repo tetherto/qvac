@@ -21,8 +21,7 @@ import io.tether.qvac.sdk.generated.schema.DecideRequest
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequest
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValue
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoice
-import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteria
-import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteriaVariant1Item
+import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceCriteriaValue
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueChoiceInstructions
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueNoul
 import io.tether.qvac.sdk.generated.schema.DecideSingleRequestQuestionsValueNoulInstructions
@@ -68,10 +67,12 @@ fun main(args: Array<String>): Unit = runBlocking {
                             instructions = DecideSingleRequestQuestionsValueChoiceInstructions.Variant1(
                                 "Which team should handle this ticket?",
                             ),
-                            criteria = DecideSingleRequestQuestionsValueChoiceCriteria.Variant1(
-                                listOf("billing", "technical")
-                                    .map(DecideSingleRequestQuestionsValueChoiceCriteriaVariant1Item::Variant1),
-                            ),
+                            criteria = mapOf(
+                                "billing" to "Payments and refunds",
+                                "technical" to "Bugs and outages",
+                            ).mapValues { (_, description) ->
+                                DecideSingleRequestQuestionsValueChoiceCriteriaValue.Variant1(description)
+                            },
                         ),
                     ),
                     "urgency" to DecideSingleRequestQuestionsValue.Score(

@@ -6,6 +6,7 @@ import type {
   GenerationParams,
   HistoryContent,
   ResponseFormat,
+  TokenLogprobs,
   Tool,
   ToolCall,
   ToolDialect,
@@ -22,6 +23,7 @@ import {
   resolveCacheFilePath
 } from '@/plugins/ops/kv-cache-utils'
 import { getModel, getModelConfig, type AnyModel } from '@/runtime/model-registry'
+import { resolveMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 import { shouldCommitCachedTurn } from '@/plugins/builtin/llamacpp-completion/ops/kv-cache-state'
 import {
   createKvCacheSession,
@@ -37,6 +39,7 @@ import {
   type NativeGenerationParams
 } from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { buildAutoCacheSaveHistory, normalizeCacheMessage, type CacheMessage } from '@/utils/index'
+import { hasInlineReasoning } from '@/utils/cache-normalize'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import {
@@ -59,6 +62,12 @@ const logger = getEngineLogger()
 
 interface ResponseWithStats {
   stats?: LlmStats
+}
+
+type CompletionChunk = { token: string } | { logprobs: TokenLogprobs }
+
+interface ResponseEvents {
+  on(event: 'output' | 'logprobs', listener: (data: unknown) => void): unknown
 }
 
 interface CompletionResult {
@@ -94,6 +103,7 @@ interface ChatHistory {
   name?: string
   description?: string
   parameters?: unknown
+  reasoning_content?: string
   tool_calls?: { id?: string; name: string; arguments: Record<string, unknown> }[]
   tool_call_id?: string
 }
@@ -135,6 +145,11 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   transformed.push({
     role: msg.role,
     content: msg.content,
+    // Content that carries its reasoning inline keeps it there: the addon only
+    // splits it out of a turn without `reasoning_content`, so both would render.
+    ...(msg.role === 'assistant' &&
+      msg.reasoning &&
+      !hasInlineReasoning(msg.content) && { reasoning_content: msg.reasoning }),
     ...(msg.toolCalls && {
       tool_calls: msg.toolCalls.map((call) => ({
         ...(call.id !== undefined && { id: call.id }),
@@ -149,8 +164,16 @@ function transformMessage(message: HistoryMsg | Tool): ChatHistory[] {
   return transformed
 }
 
-function runModel(model: AnyModel, prompt: ChatHistory[], opts?: CompletionRunOptions) {
-  return model.run(prompt, opts)
+async function runModel(
+  model: AnyModel,
+  prompt: ChatHistory[],
+  signal: AbortSignal,
+  opts?: CompletionRunOptions
+) {
+  const resolved = await resolveMediaContent(prompt)
+  // A cancel that lands while the browser reads media files must stop here.
+  if (signal.aborted) throw new Error('The request was cancelled before the model ran')
+  return model.run(resolved, opts)
 }
 
 export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHistory[] {
@@ -161,7 +184,9 @@ export function transformMessages(messages: Array<HistoryMsg | Tool>): ChatHisto
   return transformed
 }
 
-type HistoryMsg = CacheMessage
+// `reasoning` reaches the model but never the cache key, which `toCacheMessage`
+// builds without it.
+type HistoryMsg = CacheMessage & { reasoning?: string | null | undefined }
 
 // The fields that identify a turn, so two tool turns with equal `content`
 // never share a cache key.
@@ -261,13 +286,14 @@ async function saveCacheFile(model: AnyModel, cachePath: string, log: Logger): P
 
 async function* processModelResponse(
   model: AnyModel,
+  signal: AbortSignal,
   messagesToSend: ChatHistory[],
   tools?: Tool[],
   generationParams?: NativeGenerationParams,
   cacheOptions?: CacheRunOptions,
   dialect?: ToolDialect,
   onResponse?: (response: { cancel(): Promise<void> }) => void
-): AsyncGenerator<{ token: string }, ProcessModelResponseResult, unknown> {
+): AsyncGenerator<CompletionChunk, ProcessModelResponseResult, unknown> {
   const runOptions: CacheRunOptions & {
     generationParams?: NativeGenerationParams
   } = {
@@ -285,7 +311,12 @@ async function* processModelResponse(
   const hasRunOptions = Object.keys(runOptions).length > 0
 
   const modelStart = nowMs()
-  const response = await runModel(model, messagesToSend, hasRunOptions ? runOptions : undefined)
+  const response = await runModel(
+    model,
+    messagesToSend,
+    signal,
+    hasRunOptions ? runOptions : undefined
+  )
   // Hand the admitted response back so the caller can cancel just this job.
   onResponse?.(response)
 
@@ -294,7 +325,24 @@ async function* processModelResponse(
   let emittedPieces = 0
   let toolCallsResult: ToolCall[] = []
 
+  // Counting outputs keeps each entry ahead of its token when iterate() reads outputs in bulk.
+  const logprobs: { outputsBefore: number; data: TokenLogprobs }[] = []
+  if (generationParams?.top_logprobs !== undefined) {
+    let outputs = 0
+    const events = response as unknown as ResponseEvents
+    events.on('output', () => outputs++)
+    events.on('logprobs', (data) => {
+      const { id, text, logprob, topLogprobs } = data as TokenLogprobs
+      logprobs.push({ outputsBefore: outputs, data: { id, text, logprob, topLogprobs } })
+    })
+  }
+
+  let yieldedOutputs = 0
   for await (const token of response.iterate()) {
+    while (logprobs.length > 0 && logprobs[0]!.outputsBefore <= yieldedOutputs) {
+      yield { logprobs: logprobs.shift()!.data }
+    }
+    yieldedOutputs++
     const tokenStr = token as string
     if (tokenStr.length > 0) {
       producedTokens = true
@@ -343,7 +391,7 @@ export async function* completion(
      */
     logger?: Logger
   }
-): AsyncGenerator<{ token: string }, CompletionResult, unknown> {
+): AsyncGenerator<CompletionChunk, CompletionResult, unknown> {
   const {
     history: requestHistory,
     modelId,
@@ -439,6 +487,7 @@ export async function* completion(
     logMessagesToAddon(prompt, 'NO_CACHE')
     return yield* processModelResponse(
       model,
+      signal,
       prompt,
       toolsToRender,
       mergedGenerationParams,
@@ -516,6 +565,7 @@ export async function* completion(
   try {
     result = yield* processModelResponse(
       model,
+      signal,
       prompt,
       toolsToRender,
       mergedGenerationParams,

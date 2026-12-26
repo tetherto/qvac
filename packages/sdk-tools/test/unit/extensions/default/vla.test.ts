@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { VlaHparams } from '@qvac/sdk'
+import { VLA_MOLMOACT2_IMAGE_SIZE, vlaPreprocessMolmoAct2Image, type VlaHparams } from '@qvac/sdk'
 import {
   VLA_FIELD_CODES,
   vlaActionsBody,
@@ -76,8 +76,7 @@ describe('vlaActionsBody', () => {
     )
   })
 
-  it('requires tokens and rejects a mask that is not 0 or 1', () => {
-    assert.deepEqual(failedPaths(vlaActionsBody.safeParse({ ...BODY, tokens: [] })), ['tokens'])
+  it('rejects out-of-range token IDs and a mask that is not 0 or 1', () => {
     assert.deepEqual(
       failedPaths(vlaActionsBody.safeParse({ ...BODY, tokens: [1, 2 ** 31, -(2 ** 31) - 1] })),
       ['tokens/1', 'tokens/2']
@@ -159,6 +158,16 @@ describe('buildRunParams', () => {
     )
   })
 
+  it('needs tokens for a model with an instruction', () => {
+    const { tokens: _, ...noTokens } = BODY
+    for (const body of [noTokens, { ...BODY, tokens: [] }]) {
+      assert.equal(
+        httpCode(() => buildRunParams(vlaActionsBody.parse(body), HPARAMS)),
+        'invalid_tokens'
+      )
+    }
+  })
+
   it('rejects inputs that do not match the model', () => {
     const parse = (extra: object) => vlaActionsBody.parse({ ...BODY, ...extra })
     assert.equal(
@@ -210,9 +219,239 @@ describe('buildRunParams', () => {
   })
 })
 
+describe('buildRunParams for Diffusion Policy', () => {
+  const DP: VlaHparams = {
+    ...HPARAMS,
+    architecture: 'diffusion_policy',
+    tokenizerMaxLength: 0,
+    maxStateDim: 3
+  }
+  const STATE = [0.1, 0.2, 0.3]
+  const DP_BODY = { model: 'dp', images: [tensor(48), tensor(48)], state: STATE, noise: NOISE }
+  const parse = (extra: object) => vlaActionsBody.parse({ ...DP_BODY, ...extra })
+
+  it('sends empty tokens and mask and the state unpadded', () => {
+    const params = buildRunParams(parse({}), DP)
+    assert.equal(params.tokens.length, 0)
+    assert.equal(params.mask.length, 0)
+    assert.deepEqual([...params.state], [...Float32Array.from(STATE)])
+    assert.equal(params.noise!.length, NOISE.length)
+    assert.ok(params.images[0]!.every((v) => v === 0.5))
+  })
+
+  it('accepts empty tokens and mask, and refuses an instruction', () => {
+    assert.equal(buildRunParams(parse({ tokens: [], attentionMask: [] }), DP).tokens.length, 0)
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ tokens: [1] }), DP)),
+      'invalid_tokens'
+    )
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ attentionMask: [1] }), DP)),
+      'invalid_attention_mask'
+    )
+  })
+
+  it('needs exactly maxStateDim state values and a noise prior', () => {
+    for (const state of [[], [0.1, 0.2], [0.1, 0.2, 0.3, 0.4]]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse({ state }), DP)),
+        'invalid_state'
+      )
+    }
+    const { noise: _, ...noNoise } = DP_BODY
+    assert.equal(
+      httpCode(() => buildRunParams(vlaActionsBody.parse(noNoise), DP)),
+      'invalid_noise'
+    )
+  })
+
+  it('scales vision-size pixels to [0, 1] CHW without a letterbox', () => {
+    const hwc = Buffer.alloc(SIZE * SIZE * 3)
+    for (let i = 0; i < SIZE * SIZE; i++) hwc.set([255, 51, 0], i * 3)
+    const frame = { pixels: hwc.toString('base64'), width: SIZE, height: SIZE }
+    const plane = SIZE * SIZE
+    const [image] = buildRunParams(parse({ images: [frame, frame] }), DP).images
+    assert.ok(image!.subarray(0, plane).every((v) => v === 1))
+    assert.ok(image!.subarray(plane, 2 * plane).every((v) => Math.abs(v - 0.2) < 1e-6))
+    assert.ok(image!.subarray(2 * plane).every((v) => v === 0))
+
+    const chw = Buffer.alloc(3 * plane)
+    chw.fill(255, 0, plane)
+    const [planar] = buildRunParams(
+      parse({
+        images: [
+          { pixels: chw.toString('base64'), width: SIZE, height: SIZE, layout: 'chw' },
+          frame
+        ]
+      }),
+      DP
+    ).images
+    assert.ok(planar!.subarray(0, plane).every((v) => v === 1))
+    assert.ok(planar!.subarray(plane).every((v) => v === 0))
+  })
+
+  it('refuses pixels at another size', () => {
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ images: [pixels(), pixels()] }), DP)),
+      'invalid_images'
+    )
+  })
+})
+
+describe('buildRunParams for MolmoAct2', () => {
+  const PATCH_ELEMS = 729 * 588
+  const MOLMO: VlaHparams = {
+    ...HPARAMS,
+    architecture: 'molmoact2',
+    tokenizerMaxLength: 0,
+    visionImageSize: VLA_MOLMOACT2_IMAGE_SIZE,
+    stateInputMode: 'discrete',
+    imageInputMode: 'patches',
+    imagePatchElems: PATCH_ELEMS
+  }
+  const THINK: VlaHparams = { ...MOLMO, depthReasoning: true, depthCodes: 4 }
+  const MOLMO_BODY = { model: 'molmo', images: [pixels()], tokens: [7, 8, 9], noise: NOISE }
+  const parse = (extra: object) => vlaActionsBody.parse({ ...MOLMO_BODY, ...extra })
+
+  it('patchifies pixels like vlaPreprocessMolmoAct2Image, from either layout', () => {
+    const hwc = Buffer.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
+    const chw = Buffer.from([10, 40, 70, 100, 20, 50, 80, 110, 30, 60, 90, 120])
+    const expected = vlaPreprocessMolmoAct2Image(new Uint8Array(hwc), 2, 2)
+    const frame = (bytes: Buffer, layout?: 'chw') => ({
+      pixels: bytes.toString('base64'),
+      width: 2,
+      height: 2,
+      ...(layout && { layout })
+    })
+    const params = buildRunParams(parse({ images: [frame(hwc), frame(chw, 'chw')] }), MOLMO)
+    assert.equal(params.images[0]!.length, PATCH_ELEMS)
+    assert.deepEqual(params.images[0], expected)
+    assert.deepEqual(params.images[1], expected)
+  })
+
+  it('takes 1 to numCameras frames, the prompt unpadded and no state', () => {
+    const params = buildRunParams(parse({ state: [1, 2], attentionMask: [1, 0, 1] }), MOLMO)
+    assert.equal(params.images.length, 1)
+    assert.deepEqual([...params.tokens], [7, 8, 9])
+    assert.deepEqual([...params.mask], [1, 0, 1])
+    assert.equal(params.state.length, 0)
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ images: [pixels(), pixels(), pixels()] }), MOLMO)),
+      'invalid_images'
+    )
+  })
+
+  it('needs a prompt and a noise prior', () => {
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ tokens: [] }), MOLMO)),
+      'invalid_tokens'
+    )
+    const { noise: _, ...noNoise } = MOLMO_BODY
+    assert.equal(
+      httpCode(() => buildRunParams(vlaActionsBody.parse(noNoise), MOLMO)),
+      'invalid_noise'
+    )
+  })
+
+  it('refuses depth inputs for a model without depth reasoning', () => {
+    for (const extra of [
+      { adaptiveDepth: false },
+      { depthImage: pixels() },
+      { depthCache: { image: pixels(), depthBins: [1, 2, 3, 4] } }
+    ]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse(extra), MOLMO)),
+        'invalid_depth'
+      )
+      const dp: VlaHparams = { ...HPARAMS, architecture: 'diffusion_policy', maxStateDim: 0 }
+      const dpBody = { model: 'dp', images: [tensor(48), tensor(48)], noise: NOISE, ...extra }
+      assert.equal(
+        httpCode(() => buildRunParams(vlaActionsBody.parse(dpBody), dp)),
+        'invalid_depth'
+      )
+    }
+  })
+
+  it('passes the depth frame and cache to a depth reasoning model', () => {
+    const params = buildRunParams(
+      parse({
+        adaptiveDepth: true,
+        depthImage: pixels(),
+        depthCache: { image: pixels(3, 1), depthBins: [1, 2, 3, 4] }
+      }),
+      THINK
+    )
+    assert.equal(params.adaptiveDepth, true)
+    assert.deepEqual(
+      { ...params.depthImage, pixels: [...params.depthImage!.pixels] },
+      { pixels: new Array(12).fill(255), width: 2, height: 2 }
+    )
+    assert.equal(params.depthCache!.image.width, 3)
+    assert.deepEqual(params.depthCache!.depthBins, Int32Array.from([1, 2, 3, 4]))
+  })
+
+  it('uses the first camera in HWC order for depth, even without a cache', () => {
+    const hwc = Buffer.from([1, 2, 3, 4, 5, 6])
+    const chw = Buffer.from([1, 4, 2, 5, 3, 6])
+    const frame = { pixels: hwc.toString('base64'), width: 2, height: 1 }
+    const images = [{ ...frame, layout: 'chw', pixels: chw.toString('base64') }, pixels()]
+    const params = buildRunParams(parse({ images }), THINK)
+    assert.equal(params.depthImage?.width, 2)
+    assert.equal(params.depthImage?.height, 1)
+    assert.deepEqual([...params.depthImage!.pixels], [...hwc])
+    const explicit = buildRunParams(parse({ images, depthImage: frame }), THINK)
+    assert.deepEqual(explicit.depthImage, params.depthImage)
+  })
+
+  it('refuses mismatched dimensions or RGB bytes even when the byte count matches', () => {
+    for (const depthImage of [
+      pixels(1, 4),
+      { ...pixels(), pixels: Buffer.alloc(12).toString('base64') }
+    ]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse({ depthImage }), THINK)),
+        'invalid_depth'
+      )
+    }
+  })
+
+  it('drops the cache when adaptive depth is off and requires depthImage for a cached tensor', () => {
+    const cache = { image: pixels(), depthBins: [1, 2, 3, 4] }
+    const off = buildRunParams(parse({ adaptiveDepth: false, depthCache: cache }), THINK)
+    assert.equal(off.depthCache, undefined)
+    assert.equal(off.adaptiveDepth, false)
+    const images = [tensor(PATCH_ELEMS), pixels()]
+    assert.equal(buildRunParams(parse({ images }), THINK).depthImage, undefined)
+    assert.equal(
+      httpCode(() => buildRunParams(parse({ images, depthCache: cache }), THINK)),
+      'invalid_depth'
+    )
+    const params = buildRunParams(parse({ images, depthImage: pixels(), depthCache: cache }), THINK)
+    assert.equal(params.depthImage?.width, 2)
+    assert.deepEqual(params.depthCache?.depthBins, Int32Array.from(cache.depthBins))
+  })
+
+  it('refuses a depth frame of the wrong size or a cache of the wrong length', () => {
+    for (const extra of [
+      { depthImage: { ...pixels(), width: 3 } },
+      {
+        depthImage: pixels(),
+        depthCache: { image: { ...pixels(), height: 3 }, depthBins: [1, 2, 3, 4] }
+      },
+      { depthImage: pixels(), depthCache: { image: pixels(), depthBins: [1, 2, 3] } }
+    ]) {
+      assert.equal(
+        httpCode(() => buildRunParams(parse(extra), THINK)),
+        'invalid_depth'
+      )
+    }
+  })
+})
+
 describe('VLA error codes', () => {
   it('do not clash with another extension', () => {
     assert.doesNotThrow(() => extensionErrorCodes([openaiExtension, defaultExtension]))
     assert.equal(VLA_FIELD_CODES['tokens'], 'invalid_tokens')
+    assert.equal(VLA_FIELD_CODES['depthCache'], 'invalid_depth')
   })
 })

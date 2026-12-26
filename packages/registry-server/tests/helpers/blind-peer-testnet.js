@@ -3,7 +3,7 @@
 const setupTestnet = require('hyperdht/testnet')
 const Hyperswarm = require('hyperswarm')
 const IdEnc = require('hypercore-id-encoding')
-const BlindPeer = require('blind-peer')
+const TrustedBlindPeer = require('../../lib/trusted-blind-peer')
 const { createTempStorage } = require('./test-utils')
 
 async function createBlindPeerTestnet(t, opts = {}) {
@@ -18,7 +18,7 @@ async function createBlindPeerTestnet(t, opts = {}) {
   for (let i = 0; i < peers; i++) {
     const storage = await createTempStorage(t)
     const swarm = new Hyperswarm({ bootstrap: testnet.bootstrap })
-    const blindPeer = new BlindPeer(storage, { swarm })
+    const blindPeer = new TrustedBlindPeer(storage, { swarm, maxBytes: opts.maxBytes })
     await blindPeer.ready()
     await blindPeer.listen()
 
