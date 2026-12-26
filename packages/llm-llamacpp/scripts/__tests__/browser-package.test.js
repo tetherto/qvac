@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
-const { copyFile, mkdtemp, mkdir, readdir, rm, writeFile } = require('node:fs/promises')
+const { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const { promisify } = require('node:util')
@@ -22,12 +22,17 @@ test('npm commands use the JavaScript CLI on Windows', () => {
   assert.deepEqual(npmCommand('linux', {}, '/usr/bin/node'), { command: 'npm', prefix: [] })
 })
 
-test('browser prebuild validator requires both matching engine pairs', async (t) => {
+async function webVariantNames() {
+  const { WEB_VARIANTS } = await import('../validate-web-prebuild.mjs')
+  return WEB_VARIANTS.map(({ name }) => name)
+}
+
+test('browser prebuild validator requires every matching engine pair', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'llm-llamacpp-web-prebuild-'))
   t.after(() => rm(temp, { force: true, recursive: true }))
   const { validateEngineFiles, validatePackFiles } = await import('../validate-web-prebuild.mjs')
 
-  for (const variant of ['llm-llamacpp', 'llm-llamacpp-64']) {
+  for (const variant of await webVariantNames()) {
     await writeFile(
       path.join(temp, `${variant}.mjs`),
       `new URL("${variant}.wasm", import.meta.url)`
@@ -99,7 +104,7 @@ test('packed package root bundles for a browser without native Bare bindings', a
   await assert.doesNotReject(() => import(pathToFileURL(bundlePath)))
 })
 
-test('documented esbuild asset copy produces both deployable browser engines', async (t) => {
+test('documented esbuild asset copy produces every deployable browser engine', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'llm-llamacpp-esbuild-assets-'))
   t.after(() => rm(temp, { force: true, recursive: true }))
   const output = path.join(temp, 'dist')
@@ -114,7 +119,8 @@ test('documented esbuild asset copy produces both deployable browser engines', a
   )
   await writeFile(entry, "import createEngine from './browser/create-engine.js'; void createEngine")
 
-  for (const variant of ['llm-llamacpp', 'llm-llamacpp-64']) {
+  const variants = await webVariantNames()
+  for (const variant of variants) {
     await writeFile(
       path.join(prebuilds, `${variant}.mjs`),
       `new URL('./${variant}.wasm', import.meta.url); export default function createEngine() {}`
@@ -132,13 +138,74 @@ test('documented esbuild asset copy produces both deployable browser engines', a
     splitting: true
   })
 
-  for (const name of ['llm-llamacpp.wasm', 'llm-llamacpp-64.wasm']) {
-    await copyFile(path.join(prebuilds, name), path.join(output, name))
+  for (const variant of variants) {
+    await copyFile(path.join(prebuilds, `${variant}.wasm`), path.join(output, `${variant}.wasm`))
   }
 
   const files = await readdir(output)
-  assert.ok(files.some((name) => /^llm-llamacpp-[A-Z0-9]+\.js$/.test(name)))
-  assert.ok(files.some((name) => /^llm-llamacpp-64-[A-Z0-9]+\.js$/.test(name)))
-  assert.ok(files.includes('llm-llamacpp.wasm'))
-  assert.ok(files.includes('llm-llamacpp-64.wasm'))
+  for (const variant of variants) {
+    assert.ok(
+      files.some((name) => new RegExp(`^${variant}-[A-Z0-9]+\\.js$`).test(name)),
+      variant
+    )
+    assert.ok(files.includes(`${variant}.wasm`), variant)
+  }
+})
+
+test('browser engine choice follows JSPI and Memory64 support', async (t) => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'llm-llamacpp-engine-choice-'))
+  t.after(() => rm(temp, { force: true, recursive: true }))
+  await mkdir(path.join(temp, 'browser'))
+  await mkdir(path.join(temp, 'prebuilds', 'web'), { recursive: true })
+  await copyFile(
+    path.join(packageRoot, 'browser', 'create-engine.js'),
+    path.join(temp, 'browser', 'create-engine.js')
+  )
+  for (const variant of await webVariantNames()) {
+    await writeFile(
+      path.join(temp, 'prebuilds', 'web', `${variant}.mjs`),
+      `export default function createEngine() { return '${variant}' }`
+    )
+  }
+  const createEngine = require(path.join(temp, 'browser', 'create-engine.js'))
+  const memory64 = WebAssembly.validate(
+    new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1])
+  )
+  const base = memory64 ? 'llm-llamacpp-64' : 'llm-llamacpp'
+  const saved = { Suspending: WebAssembly.Suspending, promising: WebAssembly.promising }
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete WebAssembly[name]
+      else WebAssembly[name] = value
+    }
+  })
+
+  delete WebAssembly.Suspending
+  delete WebAssembly.promising
+  assert.equal(await createEngine({}), base)
+
+  WebAssembly.Suspending = function Suspending() {}
+  WebAssembly.promising = (fn) => fn
+  assert.equal(await createEngine({}), `${base}-jspi`)
+})
+
+test('JSPI exports are exactly the engine calls the browser binding awaits', async () => {
+  const cmake = await readFile(path.join(packageRoot, 'web', 'CMakeLists.txt'), 'utf8')
+  const binding = await readFile(path.join(packageRoot, 'binding.browser.js'), 'utf8')
+  const jspiExports = /set\(JSPI_EXPORTS\s+([^)]*)\)/.exec(cmake)[1].split(/\s+/).filter(Boolean)
+  const exported = /-sEXPORTED_FUNCTIONS=([^"]+)"/.exec(cmake)[1].split(',')
+
+  const awaited = new Set()
+  const synchronous = new Set()
+  let callee = null
+  for (const match of binding.matchAll(/(\bcallSync|\bcall|\.ccall)\(|'(qvac_web_\w+)'/g)) {
+    if (match[1]) callee = match[1]
+    else (callee === 'call' ? awaited : synchronous).add(match[2])
+  }
+
+  assert.deepEqual([...jspiExports].sort(), [...awaited].sort())
+  for (const name of jspiExports) {
+    assert.ok(exported.includes(`_${name}`), `${name} is not exported`)
+    assert.ok(!synchronous.has(name), `${name} is also called synchronously`)
+  }
 })
