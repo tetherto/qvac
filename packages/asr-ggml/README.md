@@ -230,8 +230,8 @@ prebuilds do not. Pass `-D ASR_BUILD_CONVERSATION=OFF` to `bare-make generate`
 to leave it out of a desktop build. Build `@qvac/fabric` from the revision in
 [`speech-source.json`](../../cmake/qvac-addon/speech-source.json), the source
 every ASR build uses, so its headers and host prebuild provide the matching
-chat ABI. The `run-cpp-addon-tests` stage builds
-the matching Fabric runtime and runs the model-free conversation suite on ARM64 macOS.
+chat ABI. The `run-cpp-addon-tests` stage runs
+the model-free conversation suite on ARM64 macOS.
 
 Run `npm run test:integration:conversation` from this package with
 `QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
