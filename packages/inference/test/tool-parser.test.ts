@@ -123,6 +123,24 @@ test('Hermes frame keeps <think> text inside its JSON string argument', (t) => {
   t.alike(planned.toolCalls, [])
 })
 
+test('Hermes frame with several calls keeps <think> text inside their string arguments', (t) => {
+  const first = '{"name":"get_weather","arguments":{"city":"<think>keep</think>"}}'
+  const second = '{"name":"get_weather","arguments":{"city":"<think>this too</think>"}}'
+  for (const calls of [`[${first}, ${second}]`, `${first}, ${second}`]) {
+    const { toolCalls, errors } = parseToolCalls(
+      `<think>reason</think><tool_call>\n${calls}\n</tool_call><think>Done.</think>`,
+      [getWeatherTool],
+      'hermes'
+    )
+    t.alike(
+      toolCalls.map((c) => c.arguments),
+      [{ city: '<think>keep</think>' }, { city: '<think>this too</think>' }],
+      calls
+    )
+    t.alike(errors, [], calls)
+  }
+})
+
 test('bare Llama call to a tool that takes a schema is a call, an echoed definition is not', (t) => {
   const makeSchema: Tool = {
     type: 'function',
@@ -229,6 +247,50 @@ test('two same-name tools with different args → both parsed', (t) => {
 
   const { toolCalls } = parseToolCalls(text, tools)
   t.is(toolCalls.length, 2)
+})
+
+test('several calls in one Hermes frame → all parsed', (t) => {
+  const london = '{"name": "weather", "arguments": {"args": ["London {UK}"]}}'
+  const paris = '{"name": "weather", "arguments": {"args": ["Paris"]}}'
+
+  // As the Falcon 3 template asks, and the two ways its models leave the brackets out.
+  const frames = [`[\n  ${london},\n  ${paris}\n]`, `${london},\n${paris}`, `${london}\n${paris}`]
+  for (const frame of frames) {
+    const { toolCalls, errors } = parseToolCalls(`<tool_call>\n${frame}\n</tool_call>`, tools)
+    t.alike(errors, [], frame)
+    t.alike(
+      toolCalls.map((call) => call.arguments),
+      [{ args: ['London {UK}'] }, { args: ['Paris'] }],
+      frame
+    )
+  }
+})
+
+test('one call in a Hermes frame array → parsed', (t) => {
+  const text = '<tool_call>[{"name": "weather", "arguments": {"args": ["Paris"]}}]</tool_call>'
+  const { toolCalls, errors } = parseToolCalls(text, tools)
+  t.alike(errors, [])
+  t.alike(
+    toolCalls.map((call) => call.arguments),
+    [{ args: ['Paris'] }]
+  )
+})
+
+test('a malformed call beside a valid one in a Hermes frame → one call, one error', (t) => {
+  const text = `<tool_call>
+[
+  {"name": "weather", "arguments": {"args": ["London"],}},
+  {"name": "weather", "arguments": {"args": ["Paris"]}}
+]
+</tool_call>`
+
+  const { toolCalls, errors } = parseToolCalls(text, tools)
+  t.alike(
+    toolCalls.map((call) => call.arguments),
+    [{ args: ['Paris'] }]
+  )
+  t.is(errors.length, 1)
+  t.is(errors[0]?.code, 'PARSE_ERROR')
 })
 
 test('matched-but-failed: malformed JSON inside Hermes frame surfaces PARSE_ERROR', (t) => {

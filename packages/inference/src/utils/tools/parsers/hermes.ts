@@ -2,6 +2,7 @@ import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
 import {
   acceptToolCall,
   isValidToolCall,
+  splitJsonObjects,
   withObjectArguments,
   type ParserResult
 } from '@/utils/tools/shared'
@@ -27,6 +28,13 @@ function parseHermesJson(candidate: string): unknown {
   }
 }
 
+// A frame holds one call object. The Falcon 3 template asks for an array of them,
+// and the model sometimes leaves out the brackets.
+function splitFrameCalls(frame: string): string[] {
+  const list = /^\[([\s\S]*)\]$/.exec(frame)?.[1] ?? frame
+  return splitJsonObjects(list) ?? [frame]
+}
+
 // Hermes-style: JSON payload wrapped in `<tool_call>...</tool_call>` tags
 export function parseHermesFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
@@ -43,14 +51,10 @@ export function parseHermesFormat(text: string, tools: Tool[]): ParserResult {
     return recoverIncompleteHermesFrame(text, tools)
   }
 
-  const toolCallRegex = /<tool_call>\s*({[\s\S]*?})\s*<\/tool_call>/g
-  const matches = Array.from(text.matchAll(toolCallRegex))
+  const toolCallRegex = /<tool_call>\s*([{[][\s\S]*?[}\]])\s*<\/tool_call>/g
+  const frames = Array.from(text.matchAll(toolCallRegex), (match) => match[1]!)
 
-  for (const match of matches) {
-    const callJson = match[1]
-    if (!callJson) continue
-    const trimmedJson = callJson.trim()
-
+  for (const trimmedJson of frames.flatMap(splitFrameCalls)) {
     let callItem: unknown
     try {
       callItem = withObjectArguments(parseHermesJson(trimmedJson), tools)

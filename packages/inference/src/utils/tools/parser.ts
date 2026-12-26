@@ -50,7 +50,7 @@ function stripThinkingOutsideJson(text: string): string {
 // wins, so a value's `<think>` text is kept and a value written inside
 // reasoning goes with it.
 const THINKING_OR_TAGGED_VALUE_REGEX =
-  /<think>[\s\S]*?<\/think>|<tool_call>\s*(?=\{)|<arg_value>[\s\S]*?<\/arg_value>|<parameter=[^>\s]+\s*>[\s\S]*?<\/parameter>|<｜DSML｜ ?parameter(?:[ \t\r\n][^>]*)?>[\s\S]*?<\/｜DSML｜ ?parameter>/gi
+  /<think>[\s\S]*?<\/think>|<tool_call>\s*(?=[{[])|<arg_value>[\s\S]*?<\/arg_value>|<parameter=[^>\s]+\s*>[\s\S]*?<\/parameter>|<｜DSML｜ ?parameter(?:[ \t\r\n][^>]*)?>[\s\S]*?<\/｜DSML｜ ?parameter>/gi
 
 function stripThinkingOutsideTaggedValues(text: string): string {
   const regex = new RegExp(THINKING_OR_TAGGED_VALUE_REGEX)
@@ -61,9 +61,14 @@ function stripThinkingOutsideTaggedValues(text: string): string {
       out += text.slice(kept, m.index)
       kept = regex.lastIndex
     } else if (/^<tool_call>/i.test(m[0])) {
-      // The frame's JSON is skipped whole: `<think>` in a string is the argument.
-      const end = jsonObjectEnd(text, regex.lastIndex)
-      if (end !== -1) regex.lastIndex = end
+      // The frame's JSON is skipped whole, however many calls it lists: `<think>`
+      // in a string is the argument.
+      let end = jsonObjectEnd(text, regex.lastIndex)
+      while (end !== -1) {
+        regex.lastIndex = end
+        const next = /^[\s,;]*(?=\{)/.exec(text.slice(end))
+        end = next ? jsonObjectEnd(text, end + next[0].length) : -1
+      }
     }
   }
   return out + text.slice(kept)
