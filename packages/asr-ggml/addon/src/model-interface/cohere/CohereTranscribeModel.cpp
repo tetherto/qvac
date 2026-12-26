@@ -120,10 +120,10 @@ ggml_backend_dev_t selectDevice(const CohereTranscribeConfig& cfg) {
     return cfg.useGPU ? firstGpu() : nullptr;
   if (selector == "cpu" || selector == "CPU")
     return nullptr;
-  constexpr std::array<std::string_view, 5> FAMILIES = {
+  constexpr std::array<std::string_view, 5> families = {
       "cuda", "metal", "opencl", "vulkan", "webgpu"};
   const bool isFamily =
-      std::find(FAMILIES.begin(), FAMILIES.end(), selector) != FAMILIES.end();
+      std::find(families.begin(), families.end(), selector) != families.end();
   const auto device = isFamily ? firstOfFamily(backendFamily(selector))
                                : resolveBackendDevice(selector);
   if (!device)
@@ -152,11 +152,11 @@ std::string tokenPiece(const llama_vocab* vocab, llama_token token) {
 }
 
 std::string trimmed(const std::string& text) {
-  constexpr std::string_view SPACE = " \t\r\n";
-  const size_t begin = text.find_first_not_of(SPACE);
+  constexpr std::string_view whitespace = " \t\r\n";
+  const size_t begin = text.find_first_not_of(whitespace);
   if (begin == std::string::npos)
     return {};
-  return text.substr(begin, text.find_last_not_of(SPACE) - begin + 1);
+  return text.substr(begin, text.find_last_not_of(whitespace) - begin + 1);
 }
 
 double millisecondsSince(Clock::time_point start) {
