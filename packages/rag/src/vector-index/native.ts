@@ -37,12 +37,20 @@ export type NativeIndexLoad =
 
 let loading: Promise<NativeIndexLoad> | null = null
 
-// Resolves without a module when the addon is not installed or cannot load on
-// this runtime; search then scans HyperDB instead. The result is cached, so a
-// host that seals addon loading must let `ready()` run this first.
+// Resolves without a module when neither the addon nor the memory index can
+// load on this runtime; search then scans HyperDB instead. The result is
+// cached, so a host that seals addon loading must let `ready()` run this first.
 export function loadNativeIndex(): Promise<NativeIndexLoad> {
-  loading ??= settleNativeIndex(importTurboVec())
+  loading ??= settleNativeIndex(importTurboVec()).then(orMemoryIndex)
   return loading
+}
+
+// Hosts that can't load the addon, such as Node, index in WebAssembly memory
+// instead; only without that too does search scan HyperDB.
+async function orMemoryIndex(load: NativeIndexLoad): Promise<NativeIndexLoad> {
+  if (load.module) return load
+  const module = await importers.memory().catch(() => null)
+  return module ? { module } : load
 }
 
 // Forgets the cached import, so the next `ready()` runs `importers.turbovec` again.

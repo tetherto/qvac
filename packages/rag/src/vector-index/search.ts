@@ -33,6 +33,9 @@ import type { SearchHit, SearchScope, VectorEncoding } from '../types.js'
 // vectors, which absorbs quantization error and IDs the reader doesn't know.
 const MIN_EXTRA_CANDIDATES = 16
 
+// Candidate rows read at a time; bounds the rows held in memory.
+const READ_BATCH = 64
+
 // With `perDocument`, the pool starts at k × POOL_GROWTH candidates and grows by
 // that factor while the cap leaves fewer than k hits. With `minScore` too,
 // growth stops once every candidate in the margin past the pool scores below
@@ -108,10 +111,20 @@ export async function indexSearch(
     const hits: SearchHit[] = []
     let margin = 0
     let marginBelow = 0
+    let chunks: Array<ChunkRecord | null> = []
     for (let slot = 0; slot < result.k; slot++) {
       const id = result.ids[slot]
       if (id === PADDING_ID) break
-      const chunk = await readChunk(reader, namespace, id)
+      // Read together, so the storage serves a batch in one round trip instead of one each.
+      if (slot % READ_BATCH === 0) {
+        const end = Math.min(result.k, slot + READ_BATCH)
+        chunks = await Promise.all(
+          Array.from(result.ids.subarray(slot, end), (next) =>
+            next === PADDING_ID ? null : readChunk(reader, namespace, next)
+          )
+        )
+      }
+      const chunk = chunks[slot % READ_BATCH]
       if (!chunk || (allowed && !allowed.has(chunk.documentId))) continue
       checkStoredVector(chunk, dims, encoding)
       decodeVectorInto(chunk.vector, stored, 0, dims, encoding)

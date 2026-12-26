@@ -108,7 +108,7 @@ test('a host that seals module loading after ready() keeps the index and its sna
   let sealed = false
   const loads = { turbovec: 0, fs: 0 }
   const original = { ...importers }
-  function sealable(name: keyof typeof importers) {
+  function sealable(name: 'turbovec' | 'fs') {
     return () => {
       loads[name]++
       if (sealed) return Promise.reject(new Error('module loading is sealed'))
@@ -137,7 +137,10 @@ test('without the addon, status and the callback report addon-missing once', asy
     code: 'MODULE_NOT_FOUND',
     specifier: '@qvac/turbovec-ggml'
   })
-  useImporters(t, { turbovec: () => Promise.reject(missing) })
+  useImporters(t, {
+    turbovec: () => Promise.reject(missing),
+    memory: () => Promise.resolve(null)
+  })
   const { rag, spaceId, events } = await open(t)
   t.alike(await rag.indexStatus({ namespace: 'ns' }), { mode: 'scan', reason: 'addon-missing' })
   t.alike(await searchIds(rag, spaceId), ['a', 'b'], 'the scan answers')
@@ -145,9 +148,45 @@ test('without the addon, status and the callback report addon-missing once', asy
   t.alike(events, [{ namespace: 'ns', reason: 'addon-missing' }], 'reported once')
 })
 
+test('without the addon, the memory index answers and reopens from its snapshot', async (t) => {
+  useImporters(t, { turbovec: () => Promise.reject(new Error('no prebuild')) })
+  const store = new Corestore(await tmp(t))
+  const dir = await tmp(t)
+  t.teardown(() => store.close())
+  const events: IndexFallbackEvent[] = []
+  for (const snapshot of ['none', 'ok'] as const) {
+    const rag = createRag({
+      corestore: store.session(),
+      index: { dir },
+      onIndexFallback: (event) => events.push(event)
+    })
+    await rag.ready()
+    // The memory index holds 8-bit codes whatever the namespace's storage is.
+    const { spaceId } = await rag.createNamespace({
+      name: 'ns',
+      space: SPACE,
+      index: { storage: 'f32' }
+    })
+    if (snapshot === 'none') {
+      await rag.ingest({
+        namespace: 'ns',
+        documents: [doc('a', spaceId, [['a', [1, 0, 0]]]), doc('b', spaceId, [['b', [0, 1, 0]]])]
+      })
+    }
+    t.alike(await searchIds(rag, spaceId), ['a', 'b'])
+    const status = await rag.indexStatus({ namespace: 'ns' })
+    t.is(status.mode === 'index' && status.snapshot, snapshot)
+    await rag.close()
+  }
+  t.alike(events, [])
+})
+
 test('an addon that fails to load reports addon-load-failed with its error', async (t) => {
   const cause = new Error('no prebuild')
-  useImporters(t, { turbovec: () => Promise.reject(cause) })
+  useImporters(t, {
+    turbovec: () => Promise.reject(cause),
+    memory: () => Promise.resolve(null)
+  })
   const { rag, spaceId, events } = await open(t)
   t.alike(await searchIds(rag, spaceId), ['a', 'b'])
   const status = await rag.indexStatus({ namespace: 'ns' })
