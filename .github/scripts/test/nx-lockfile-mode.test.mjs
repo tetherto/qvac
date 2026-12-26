@@ -171,6 +171,43 @@ test("the root importer, settings and overrides keep today's behaviour", () => {
   assert.equal(withLock({ overrides: 'bare-path: 3.0.0', llmFs: '4.8.0' }).mode, 'all')
 })
 
+const KEEP = 'hyper-instrument>bare-v8: ^1.0.1'
+const scoped = (version) => `${KEEP}\n  '@qvac/diffusion-cpp@${version}>@qvac/diffusion-cpp-linux-x64': '-'`
+
+test('an override scoped to a workspace package version selects that package', () => {
+  const { mode, extra } = select(['pnpm-lock.yaml'], lock({ overrides: scoped('0.38.3') }), lock({ overrides: scoped('0.39.0') }))
+  assert.equal(mode, '')
+  assert.ok(extra.includes('diffusion-cpp'))
+  for (const name of ['llm-llamacpp', 'ocr-ggml', 'asr-ggml']) assert.ok(!extra.includes(name), name)
+})
+
+test('a version-scoped override narrows alongside an installed-dependency change', () => {
+  const { mode, extra } = select(
+    ['pnpm-lock.yaml'],
+    lock({ overrides: scoped('0.38.3') }),
+    lock({ overrides: scoped('0.39.0'), llmFs: '4.8.0' })
+  )
+  assert.equal(mode, '')
+  assert.ok(extra.includes('diffusion-cpp'))
+  assert.ok(extra.includes('llm-llamacpp'))
+  assert.ok(!extra.includes('ocr-ggml'))
+})
+
+test("an override not scoped to a workspace package version keeps today's behaviour", () => {
+  const head = (extra) => lock({ overrides: `${KEEP}\n  ${extra}` })
+  assert.equal(select(['pnpm-lock.yaml'], lock(), head("'bare-fs@4.7.4>bare-events': 2.6.0")).mode, 'all', 'external parent')
+  assert.equal(select(['pnpm-lock.yaml'], lock(), head("'@qvac/diffusion-cpp>bare-os': 3.0.0")).mode, 'all', 'unversioned parent')
+  assert.equal(
+    select(
+      ['pnpm-lock.yaml'],
+      lock({ overrides: scoped('0.38.3') }),
+      lock({ overrides: `${scoped('0.39.0')}\n  bare-path: 3.0.0` })
+    ).mode,
+    'all',
+    'scoped plus global'
+  )
+})
+
 test("a lockfile change no importer installs keeps today's behaviour", () => {
   assert.equal(withLock({ orphan: true }).mode, 'all')
 })

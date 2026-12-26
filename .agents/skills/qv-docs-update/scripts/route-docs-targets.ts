@@ -45,7 +45,7 @@ interface SourceChangeSet {
 }
 
 interface Candidate {
-  /** Page path relative to `content/`. */
+  /** Page path relative to the repository root. */
   page: string;
   /** Enclosing heading text, or null when the hit is page-level (R3). */
   section: string | null;
@@ -114,39 +114,40 @@ const ROUTING_MAP = path.join(SKILL_DIR, "references", "routing-map.yaml");
 // ---------------------------------------------------------------------------
 // Documentation lines
 //
-// The SDK and the CLI are cut into one folder per released version. The line
-// still being written — the one this skill documents — lives outside the site,
-// at `content/_unpublished/<collection>/next/`, so nothing publishes it before
-// its release. Every folder under `content/docs/<collection>/` is a line
-// already cut.
+// The line still being written — the one this skill documents — lives in its
+// package, at the documentation root its versions file declares
+// (`packages/<package>/docs/users/`). Every released line is published from a
+// pinned commit or held in place under `docs/website/content/docs/`.
 //
-// Paths below are relative to `content/`, not to `content/docs/`, because the
-// line being written and the lines already cut sit in different subtrees.
+// Paths below are relative to the repository root, because the line being
+// written and the site's own content sit in different subtrees.
 //
-// Resolved at runtime rather than written down: the development line is
-// addressed by a fixed name, but the fallback below is not, and a stale
-// constant would silently route a whole run at a released version.
+// Resolved at runtime rather than written down, from the versions file, so a
+// moved documentation root never routes a run at the wrong folder.
 // ---------------------------------------------------------------------------
 
 /**
- * The line a collection is writing, relative to `content/`: its development
- * line, outside the site at `content/_unpublished/<collection>/next/`.
+ * The line a collection is writing, relative to the repository root: the
+ * first of the paths its versions file declares.
  */
 function lineOf(collection: string): string {
-  const development = path.join("_unpublished", collection, "next");
-  if (!fs.existsSync(path.join(CONTENT, development))) {
+  const versionsFile = path.join(REPO, "docs", "website", "versions", `${collection}.json`);
+  const root: string | undefined = fs.existsSync(versionsFile)
+    ? JSON.parse(fs.readFileSync(versionsFile, "utf-8")).paths?.[0]
+    : undefined;
+  if (!root || !fs.existsSync(path.join(REPO, root))) {
     console.error(
-      `route-docs-targets: ${collection} has no development line at content/${development}`,
+      `route-docs-targets: ${collection} has no documentation root declared in docs/website/versions/${collection}.json`,
     );
     process.exit(2);
   }
-  return development.split(path.sep).join("/");
+  return root.replace(/\/+$/, "");
 }
 
 const SDK_LINE = lineOf("sdk");
 const CLI_LINE = lineOf("cli");
 
-/** `sdk/<line>/…` -> `_unpublished/sdk/next/…`, per collection. */
+/** `sdk/<line>/…` -> `packages/sdk/docs/users/…`, per collection. */
 function expandLine(glob: string): string {
   return glob
     .replace("sdk/<line>/", `${SDK_LINE}/`)
@@ -184,7 +185,7 @@ const ALLOWLIST_FILES = new Set([
  * Editable only as an append, and only in NEW_CAPABILITY_PAGE: the home grid
  * that links every capability, on the page the old site index became.
  */
-const RESTRICTED_FILES = new Set(["docs/ecosystem/index.mdx"]);
+const RESTRICTED_FILES = new Set(["docs/website/content/docs/ecosystem/index.mdx"]);
 
 /** `reference/` in any line: the API summary is generated, and the release-notes
  * entry beside it is an external link to that minor's GitHub release. */
@@ -211,7 +212,7 @@ interface Heading {
 }
 
 interface Page {
-  /** Relative to `content/`. */
+  /** Relative to the repository root. */
   rel: string;
   lines: string[];
   headings: Heading[];
@@ -232,7 +233,7 @@ function loadPages(): Page[] {
       }
       if (!entry.name.endsWith(".mdx")) continue;
 
-      const rel = path.relative(CONTENT, abs).split(path.sep).join("/");
+      const rel = path.relative(REPO, abs).split(path.sep).join("/");
       // A generated page is never a routing target, and skipping it before the
       // scope check keeps the ~2000-line API summary — one per line — out of
       // every grep below.
@@ -244,7 +245,8 @@ function loadPages(): Page[] {
     }
   };
 
-  walk(CONTENT);
+  // The site's own content, and the lines being written in their packages.
+  for (const root of [CONTENT, path.join(REPO, SDK_LINE), path.join(REPO, CLI_LINE)]) walk(root);
   pages.sort((a, b) => a.rel.localeCompare(b.rel));
   return pages;
 }
@@ -598,8 +600,8 @@ function runR2(pages: Page[], files: ChangedFile[]) {
 // ---------------------------------------------------------------------------
 // R4 — CLI command router (exact)
 //
-// packages/cli/src/ has one folder per command area, and each command has its
-// own `### `qvac <command>`` heading in the CLI collection's index page, in the
+// packages/sdk-tools/src/ has one folder per command area, and each command has its
+// own `### `qvac sdk <command>`` heading in the CLI collection's index page, in the
 // line being written.
 // ---------------------------------------------------------------------------
 
@@ -608,12 +610,12 @@ const CLI_HTTP_SERVER = `${CLI_LINE}/http-server/`;
 
 /** Command folder -> the command line as written in the docs heading. */
 const CLI_COMMANDS: Record<string, string> = {
-  "bundle-sdk": "qvac bundle sdk",
-  serve: "qvac serve",
-  configure: "qvac configure",
-  openai: "qvac openai spec",
-  doctor: "qvac doctor",
-  verify: "qvac verify",
+  "bundle-sdk": "qvac sdk bundle",
+  serve: "qvac sdk serve",
+  configure: "qvac sdk configure",
+  openai: "qvac sdk openai spec",
+  doctor: "qvac sdk doctor",
+  verify: "qvac sdk verify",
 };
 
 /**
@@ -634,7 +636,7 @@ function runR4(pages: Page[], files: ChangedFile[]) {
 
   const folders = new Map<string, ChangedFile[]>();
   for (const file of cliFiles) {
-    const m = file.path.match(/^packages\/cli\/src\/([^/]+)\//);
+    const m = file.path.match(/^packages\/sdk-tools\/src\/([^/]+)\//);
     if (!m) continue;
     const folder = m[1]!;
     if (!folders.has(folder)) folders.set(folder, []);
@@ -645,13 +647,13 @@ function runR4(pages: Page[], files: ChangedFile[]) {
     // A folder absent from CLI_COMMANDS is, in practice, a command added after
     // that map was written: every folder under src/ is a command today, and the
     // framework folder (src/cli/) is bucketed `cli-infra` before it gets here.
-    // The convention is `qvac <folder>`, so fall back to it and keep the new
+    // The convention is `qvac sdk <folder>`, so fall back to it and keep the new
     // command inside R4 (acceptance scenario Q). The map still earns its keep
     // for the commands whose name does not follow the folder — `bundle-sdk` is
-    // `qvac bundle sdk`, `openai` is `qvac openai spec`. If a non-command
+    // `qvac sdk bundle`, `openai` is `qvac sdk openai spec`. If a non-command
     // folder ever appears, it routes to `## Reference` and the Phase 4 filter
     // drops it: no claim there went stale.
-    const command = CLI_COMMANDS[folder] ?? `qvac ${folder}`;
+    const command = CLI_COMMANDS[folder] ?? `qvac sdk ${folder}`;
     const representative = folderFiles[0]!.path;
 
     if (!cliIndex) continue;
@@ -659,11 +661,11 @@ function runR4(pages: Page[], files: ChangedFile[]) {
     // A command the routing map declares undocumented is a decision, not a
     // gap. Honouring it here is what stops R4 and R3 from contradicting each
     // other — R4 asking for a heading that R3 says should not exist.
-    const declaration = declaredUndocumented(`packages/cli/src/${folder}/`);
+    const declaration = declaredUndocumented(`packages/sdk-tools/src/${folder}/`);
     if (declaration) {
       discarded.push({
         page: CLI_INDEX,
-        source: `packages/cli/src/${folder}/`,
+        source: `packages/sdk-tools/src/${folder}/`,
         via: "R4",
         reason: `routing-map.yaml declares ${declaration} as not documented`,
       });
@@ -697,7 +699,7 @@ function runR4(pages: Page[], files: ChangedFile[]) {
         );
       } else {
         unrouted.push({
-          source: `packages/cli/src/${folder}/`,
+          source: `packages/sdk-tools/src/${folder}/`,
           bucket: "cli-command",
           status: folderFiles[0]!.status,
           reason: `no \`${command}\` heading in ${CLI_INDEX} and no "## Reference" section to add one under`,
@@ -723,7 +725,7 @@ function runR4(pages: Page[], files: ChangedFile[]) {
     if (folder === "serve") {
       for (const page of pages) {
         if (!page.rel.startsWith(CLI_HTTP_SERVER)) continue;
-        record(page, -1, "R4", representative, `${CLI_HTTP_SERVER}** owned by \`qvac serve\``);
+        record(page, -1, "R4", representative, `${CLI_HTTP_SERVER}** owned by \`qvac sdk serve\``);
       }
     }
   }

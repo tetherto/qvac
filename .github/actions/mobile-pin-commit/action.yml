@@ -1,0 +1,29 @@
+name: Pin mobile test commit
+description: Pin a mobile run's ref to one commit and refuse an unapproved fork commit. Load it from the dispatched branch, never the ref under test.
+
+inputs:
+  ref:
+    description: Branch, tag, refs/pull/<number>/head or full SHA; empty pins the commit the run was dispatched on
+    default: ""
+  prebuild-run-id:
+    description: Run whose prebuilds the mobile run installs; it must have built the pinned commit
+    default: ""
+  github-token:
+    description: Token with contents, pull-requests, statuses and actions read
+    required: true
+
+outputs:
+  sha:
+    description: The pinned commit, the only one later jobs may check out
+    value: ${{ steps.pin.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REF: ${{ inputs.ref }}
+        PREBUILD_RUN_ID: ${{ inputs.prebuild-run-id }}
+      run: node "$GITHUB_ACTION_PATH/mobile-pin-commit.mjs"

@@ -125,6 +125,8 @@ export function parakeetFitRequest(load: FitLoad): FitRequestPlan {
     ...(config.longFormContextFrames !== undefined && {
       longFormContextFrames: config.longFormContextFrames
     }),
+    // Clean Mode loads the adapter on top of the model's weights.
+    ...(config.cleanMode !== undefined && { cleanMode: config.cleanMode }),
     // Only a streaming load holds a live session, so outside one the chunk
     // cadence describes no allocation the projection should cover.
     ...(config.streaming === true &&

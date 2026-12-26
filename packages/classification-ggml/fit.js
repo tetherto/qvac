@@ -3,8 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.assessFit = assessFit;
 /* eslint-disable @typescript-eslint/no-require-imports -- bare-path exposes a CommonJS export shape. */
 const path = require("bare-path");
-// Matches the `threads` bound createInstance enforces in the native addon.
-const MAX_THREADS = 1024;
+// Keep in sync with GGML_MAX_N_THREADS in ggml.h and the ggml-model.ts limit.
+const MAX_THREADS = 512;
 // An optional string the native side reads as a C string, which stops at the
 // first NUL.
 function checkOptionalString(value, name) {
@@ -31,7 +31,7 @@ function checkPositiveInteger(value, name) {
  * Each call initializes the selected backend, so it costs about what a
  * backend init costs. Concurrent calls run one at a time. A request that fails the checks here
  * rejects with a `TypeError` or `RangeError`. A model that cannot be read, an
- * unsupported GGUF, an unavailable backend, a BridgeDepth size inference would
+ * unsupported GGUF, an unavailable backend, an input size inference would
  * reject or an otherwise invalid request rejects with an `InvalidArgument`
  * error; a backend that fails to initialize or a graph that cannot be sized
  * rejects with an `InternalError`.
@@ -41,6 +41,13 @@ async function assessFit(request) {
         throw new TypeError("modelPath must be an absolute path");
     }
     checkOptionalString(request.modelPath, "modelPath");
+    for (const name of ["textModelPath", "mmprojPath"]) {
+        const value = request[name];
+        checkOptionalString(value, name);
+        if (typeof value === "string" && !path.isAbsolute(value)) {
+            throw new TypeError(`${name} must be an absolute path`);
+        }
+    }
     checkOptionalString(request.backend, "backend");
     checkOptionalString(request.backendsDir, "backendsDir");
     if (request.workload !== undefined && request.workload !== null && typeof request.workload !== "object") {
@@ -56,6 +63,7 @@ async function assessFit(request) {
     }
     checkPositiveInteger(request.workload?.width, "workload.width");
     checkPositiveInteger(request.workload?.height, "workload.height");
+    checkPositiveInteger(request.workload?.maxInstances, "workload.maxInstances");
     // Resolve lazily so importing this package never loads the native binding.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- native prebuild is resolved lazily.
     const binding = require("./binding");

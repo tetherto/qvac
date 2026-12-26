@@ -41,9 +41,26 @@ float parseProbability(const std::string& raw, const std::string& option) {
   return value;
 }
 
+float parsePositive(const std::string& raw, const std::string& option) {
+  char* end = nullptr;
+  const float value = raw.empty() ? NAN : std::strtof(raw.c_str(), &end);
+  if (end != raw.c_str() + raw.size() || !std::isfinite(value) ||
+      value <= 0.0F) {
+    throw std::invalid_argument(
+        option + " must be a number above 0, got: \"" + raw + "\"");
+  }
+  return value;
+}
+
 // The types `spec-draft-model` and the `spec-draft-*` options apply to.
 constexpr const char* SPEC_TYPES_WITH_DRAFT =
     "\"draft-mtp\", \"draft-dflash\", \"draft-dspark\" or \"auto\"";
+
+// Only the DFlash family walks a lattice: fabric rejects n-short for the
+// other types when it initializes them.
+constexpr const char* N_SHORT_NEEDS_A_LATTICE_TYPE =
+    "spec-draft-n-short requires spec-type \"draft-dflash\" or \"auto\" with a "
+    "lattice draft (DFlash2, DSpine or LiliCorr)";
 
 bool hasType(
     const common_params_speculative& params, common_speculative_type type) {
@@ -160,13 +177,35 @@ parseSpeculativeConfig(std::unordered_map<std::string, std::string>& config) {
           config, SPEC_DRAFT_P_MIN_KEY, SPEC_DRAFT_P_MIN_KEY_DASHED)) {
     result.draftPMin = parseProbability(pMin->second, pMin->first);
   }
-  const bool hasDraftOption = result.draftNMax.has_value() ||
-                              result.draftNMin.has_value() ||
-                              result.draftPMin.has_value();
+  if (const auto nShort = takeConfigKey(
+          config, SPEC_DRAFT_N_SHORT_KEY, SPEC_DRAFT_N_SHORT_KEY_DASHED)) {
+    result.draftNShort = static_cast<int32_t>(parseUnsignedInRange(
+        nShort->second, 0, MAX_SPEC_DRAFT_N_MAX, nShort->first));
+  }
+  if (const auto longCost = takeConfigKey(
+          config, SPEC_DRAFT_LONG_COST_KEY, SPEC_DRAFT_LONG_COST_KEY_DASHED)) {
+    result.draftLongCost = parsePositive(longCost->second, longCost->first);
+  }
+  const bool hasDraftOption =
+      result.draftNMax.has_value() || result.draftNMin.has_value() ||
+      result.draftPMin.has_value() || result.draftNShort.has_value() ||
+      result.draftLongCost.has_value();
   if (hasDraftOption && !result.enabled()) {
     throw std::invalid_argument(
         std::string("spec-draft-* options require spec-type ") +
         SPEC_TYPES_WITH_DRAFT);
+  }
+  // `auto` is checked once applySpeculativeConfig detects its type.
+  if (result.draftNShort.value_or(0) > 0 && !result.autoDetect &&
+      result.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
+  }
+  // A step cut to n-short drafts below n-min would be discarded.
+  if (result.draftNShort.value_or(0) > 0 &&
+      *result.draftNShort < result.draftNMin.value_or(defaults.n_min)) {
+    throw std::invalid_argument(
+        "spec-draft-n-short must be 0 or at least spec-draft-n-min (" +
+        std::to_string(result.draftNMin.value_or(defaults.n_min)) + ")");
   }
   // Without spec-draft-n-max the default depends on the type, which `auto`
   // only knows once the draft model is read; applySpeculativeConfig checks
@@ -222,6 +261,12 @@ void applySpeculativeConfig(
             common_speculative_type_to_str(config.type).c_str(),
             config.draftModelPath.c_str()));
   }
+  // `auto` may detect draft-mtp; checked before params change, so assessFit
+  // rejects what the load would.
+  if (config.draftNShort.value_or(0) > 0 &&
+      config.type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) {
+    throw std::invalid_argument(N_SHORT_NEEDS_A_LATTICE_TYPE);
+  }
   params.speculative.types = {config.type};
   if (config.draftNMax.has_value()) {
     params.speculative.draft.n_max = *config.draftNMax;
@@ -248,6 +293,19 @@ void applySpeculativeConfig(
   }
   if (config.draftPMin.has_value()) {
     params.speculative.draft.p_min = *config.draftPMin;
+  }
+  if (config.draftNShort.has_value()) {
+    params.speculative.draft.n_short = *config.draftNShort;
+  }
+  if (config.draftLongCost.has_value()) {
+    params.speculative.draft.long_cost = *config.draftLongCost;
+  }
+  // As fabric's argument parser checks once n-min is final.
+  if (params.speculative.draft.n_short > 0 &&
+      params.speculative.draft.n_short < params.speculative.draft.n_min) {
+    throw std::invalid_argument(
+        "spec-draft-n-short must be 0 or at least spec-draft-n-min (" +
+        std::to_string(params.speculative.draft.n_min) + ")");
   }
 
   // Every generating sequence feeds its sample plus its whole draft in one
@@ -365,6 +423,8 @@ bool addDraftMemory(
                        const common_device_memory_data& from) {
     if (countWeights) {
       into.model += from.model;
+      into.model_copied += from.model_copied;
+      into.model_wrapped += from.model_wrapped;
     }
     into.context += from.context;
     into.compute += from.compute;
@@ -447,6 +507,18 @@ std::unique_ptr<SpeculativeRuntime> SpeculativeRuntime::create(
     runtime->spec_.reset(common_speculative_init(
         params.speculative, static_cast<uint32_t>(params.n_parallel)));
   } catch (const std::exception& e) {
+    // fabric rejects spec-draft-n-short for a draft that is not a lattice
+    // drafter only here, once it knows the draft. With n-short set, any
+    // failure here fails the load: running without speculation would hide a
+    // misconfiguration.
+    if (params.speculative.draft.n_short > 0) {
+      disable();
+      throw qvac_errors::StatusError(
+          ADDON_ID,
+          qvac_errors::general_error::toString(
+              qvac_errors::general_error::InvalidArgument),
+          string_format("[Speculative] %s\n", e.what()));
+    }
     QLOG_IF(
         Priority::ERROR,
         string_format(

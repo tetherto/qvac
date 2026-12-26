@@ -28,6 +28,7 @@
 #include "test_common.hpp"
 #include "test_internal_peers.hpp"
 #include "test_prompt_helpers.hpp"
+#include "utils/ChatTemplateUtils.hpp"
 #include "utils/ModelMemoryPolicy.hpp"
 #include "utils/SequenceStateSnapshot.hpp"
 
@@ -2218,6 +2219,31 @@ TEST(CacheManagerFiles, SavedCompletelyChecksTheSizeOnDisk) {
   EXPECT_FALSE(CacheManager::savedCompletely(path.string(), 0));
   fs::remove(path);
   EXPECT_FALSE(CacheManager::savedCompletely(path.string(), 100));
+}
+
+// Qwen3.5's template raises without a user turn: refused at render.
+TEST(CacheHistoryCheckpointTest, RefusedContinuationKeepsTheStateWithoutAKey) {
+  const test_common::TestModelPath modelPath = hybridModelPath();
+  if (!modelPath.found()) {
+    GTEST_SKIP() << modelPath.missingMessage();
+  }
+  auto model = loadHybridChatModel(modelPath, nullptr);
+  LlmContext* context = LlamaModelTestPeer::llmContext(*model);
+
+  LlamaModel::Prompt first;
+  first.input = chatInput({{"user", "Name three colours of the rainbow."}});
+  ASSERT_FALSE(model->processPrompt(first).empty());
+  const llama_pos resident = context->getNPast();
+  ASSERT_GT(resident, 0);
+
+  LlamaModel::Prompt continuation;
+  continuation.input = chatInput({{"assistant", "Red, orange and"}});
+  continuation.generationParams.continue_final_message = true;
+  EXPECT_THROW(
+      model->processPrompt(continuation),
+      qvac_lib_inference_addon_llama::utils::ContinuationRefusal);
+  EXPECT_EQ(context->getNPast(), resident)
+      << "the refused continuation dropped the resident state";
 }
 
 // A prompt that cannot fit is refused before reconciliation changes the cache:

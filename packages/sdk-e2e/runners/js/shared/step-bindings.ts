@@ -23,6 +23,7 @@ import {
   finetune,
   getLoadedModelInfo,
   getModelInfo,
+  getReadiness,
   getSystemResources,
   heartbeat,
   invokePlugin,
@@ -35,6 +36,7 @@ import {
   ocr,
   rerank,
   resume,
+  setHuggingFaceToken,
   state,
   suspend,
   textToSpeech,
@@ -50,6 +52,7 @@ import {
   worldStep,
   AUDIOGEN_INPUT_SAMPLE_RATE,
   AUDIOGEN_INPUT_CHANNELS,
+  type Readiness,
   type VectorIndexIvfSettings
 } from '@qvac/sdk'
 import { StepIncompleteError, type CollectMode, type StepBindings } from '@qvac/test-suite'
@@ -87,6 +90,31 @@ async function createLocalRag() {
       return embedding
     }
   })
+}
+
+interface ReadinessViewParams {
+  capability?: string
+  modelId?: string
+}
+
+/**
+ * The fields of a readiness state a test asserts on, flattened so a step can project them. The
+ * Python and Kotlin runners build the same view.
+ */
+function readinessView(readiness: Readiness, params: ReadinessViewParams) {
+  const capability = readiness.capabilities.find((c) => c.id === params.capability)
+  const model = readiness.models.find((m) => m.modelId === params.modelId)
+  const failures = readiness.models
+    .filter((m) => m.state === 'failed')
+    .sort((a, b) => b.changedAt - a.changedAt)
+  return {
+    runtimeId: readiness.runtime.runtimeId,
+    runtimeState: readiness.runtime.state,
+    capabilityState: capability?.state ?? 'absent',
+    capabilityModelCount: capability?.modelIds.length ?? 0,
+    modelState: model?.state ?? 'absent',
+    latestFailureReason: failures[0]?.reason ?? 'none'
+  }
 }
 
 /** Contract method name -> the SDK function that serves it. */
@@ -151,6 +179,8 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
   cancel: (params) => cancel(params),
   deleteCache: (params) => deleteCache(params),
   downloadAsset: async (params) => ({ path: await downloadAsset(params) }),
+  setHuggingFaceToken: (params: never) =>
+    setHuggingFaceToken((params as unknown as { token: string | null }).token),
   getSystemResources: (params) => getSystemResources(params),
   heartbeat: () => heartbeat(),
   suspend: async () => {
@@ -162,6 +192,8 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { resumed: true }
   },
   state: async () => ({ state: await state() }),
+  getReadiness: async (params) =>
+    readinessView(await getReadiness(), (params ?? {}) as ReadinessViewParams),
   close: async () => {
     await close()
     return { closed: true }
@@ -228,8 +260,15 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
     return { present: await vectorIndex(p.indexId).contains({ ids: p.ids as never }) }
   },
   vectorIndexWrite: async (params: never) => {
+    const p = params as { indexId: string; path: string; durability?: 'durable' | 'fast' }
+    return await vectorIndex(p.indexId).write({
+      path: p.path,
+      ...(p.durability !== undefined && { durability: p.durability })
+    })
+  },
+  vectorIndexSync: async (params: never) => {
     const p = params as { indexId: string; path: string }
-    return await vectorIndex(p.indexId).write({ path: p.path })
+    return await vectorIndex(p.indexId).sync({ path: p.path })
   },
   vectorIndexDispose: async (params: never) => {
     const p = params as { indexId: string }
@@ -871,6 +910,11 @@ const vectorIndex = (indexId: string) => {
  * nothing else on the machine.
  */
 const scratchDirectories = new Set<string>()
+
+export function createScratchDirectory() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+  return { path: root, remove: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
 
 /** Is this path one of this run's scratch roots, or inside one? */
 const withinScratch = (candidate: string): boolean => {
@@ -2128,7 +2172,7 @@ export function createStepBindings(
       }
       /** A fresh directory the test may write into, and a look at what landed there. */
       if (method === 'scratchDirectory') {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-e2e-'))
+        const { path: root } = createScratchDirectory()
         const names = ((params as { subdirectories?: string[] }).subdirectories ?? []) as string[]
         const directories: Record<string, string> = {}
         for (const name of names) {

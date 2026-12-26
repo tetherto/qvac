@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyReloadableConfig = applyReloadableConfig;
+exports.prepareReload = prepareReload;
 const conditioning_1 = require("./conditioning");
 const engineParams_1 = require("./engineParams");
 const audio8_1 = require("./engines/audio8");
@@ -8,6 +9,7 @@ const moss_1 = require("./engines/moss");
 const fabricOptions_1 = require("./fabricOptions");
 const engineIds_1 = require("./engineIds");
 const parler_1 = require("./engines/parler");
+const qwen3tts_1 = require("./engines/qwen3tts");
 const setup_1 = require("./setup");
 function captureReloadableState(setup) {
     return {
@@ -55,6 +57,7 @@ function applyReloadableRuntimeConfig(setup, newConfig) {
     }
     (0, audio8_1.applyAudio8Reload)(setup, newConfig);
     (0, moss_1.applyMossReload)(setup, newConfig);
+    (0, qwen3tts_1.applyQwen3TtsReload)(setup, newConfig);
     if (setup.engineType === engineIds_1.ENGINE_MOSS) {
         (0, moss_1.assertMossDurationTokens)(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
     }
@@ -92,4 +95,16 @@ function applyReloadableConfig(setup, newConfig) {
         restoreReloadableState(setup, snapshot);
         throw error;
     }
+}
+/**
+ * `applyReloadableConfig` that can be undone after it succeeded: a reload
+ * whose native activation fails keeps the last configuration that loaded.
+ */
+function prepareReload(setup, newConfig) {
+    const snapshot = captureReloadableState(setup);
+    const parameters = applyReloadableConfig(setup, newConfig);
+    return {
+        parameters,
+        restore: () => restoreReloadableState(setup, snapshot),
+    };
 }

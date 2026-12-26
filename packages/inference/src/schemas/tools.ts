@@ -20,7 +20,7 @@ const toolParameterSchema = z.looseObject({
   enum: z.array(jsonSchemaEnumValueSchema).optional()
 })
 
-export const toolSchema = z.object({
+export const toolSchema = z.strictObject({
   type: z.literal('function'),
   name: z.string(),
   description: z.string(),

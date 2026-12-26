@@ -1,6 +1,6 @@
 {
   "name": "@qvac/openclaw-plugin",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "OpenClaw provider plugin that runs a local QVAC serve through OpenClaw localService",
   "author": "Tether",
   "license": "Apache-2.0",
@@ -57,11 +57,11 @@
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "tsx --test test/*.test.ts",
     "test:unit": "tsx --test test/*.test.ts",
-    "dev:link": "npm install ../../packages/ai-sdk-provider ../../packages/cli"
+    "dev:link": "npm install ../../packages/ai-sdk-provider"
   },
   "dependencies": {
-    "@qvac/ai-sdk-provider": "^0.13.0",
-    "@qvac/cli": "^0.21.0"
+    "@qvac/ai-sdk-provider": "^0.16.0",
+    "@qvac/sdk-tools": "^0.24.0"
   },
   "devDependencies": {
     "@types/node": "^24.2.1",

@@ -1,11 +1,10 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   diffusionStreamResponseSchema,
-  renameLegacyDiffusionParams,
+  type DiffusionClientParams,
   type DiffusionStreamRequest,
-  type LegacyDiffusionClientParams,
   type DiffusionStats
 } from '@/schemas/index'
-import { warnLegacyKey } from '@/runtime/legacy-keys'
 import { stream as streamRpc } from '@/dispatch'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
 
@@ -144,8 +143,8 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult {
-  const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
+export function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
   const request: DiffusionStreamRequest = {
     ...rest,
@@ -180,7 +179,7 @@ export function diffusion(params: LegacyDiffusionClientParams): DiffusionResult 
 
   const processResponses = async () => {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

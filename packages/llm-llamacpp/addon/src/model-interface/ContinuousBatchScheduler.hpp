@@ -140,6 +140,8 @@ struct StreamCallbacks {
   /// a cancel for this request — the scheduler tears the slot down before
   /// it ever decodes.
   std::function<bool(uint32_t seqId, uint64_t admissionId)> onAdmitted;
+  /// Each sampled token's log-probabilities, when `top_logprobs` is set.
+  TokenLogprobsCallback onLogprobs;
 };
 
 struct SubmitRequest {
@@ -395,6 +397,10 @@ public:
   /// by a request in either direction; callers use it as a fast-fail hint,
   /// never as an invariant.
   [[nodiscard]] unsigned occupancy() const;
+
+  /// The load-time params every request's sampling starts from; set once at
+  /// construction, so safe to read from any thread.
+  [[nodiscard]] const common_params& baseParams() const { return baseParams_; }
 
   void resetRuntimeStats();
   [[nodiscard]] RuntimeStatsSnapshot runtimeStats() const;

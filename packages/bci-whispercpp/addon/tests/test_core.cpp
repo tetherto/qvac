@@ -416,10 +416,10 @@ TEST(BCIConfig, BackendsDirRoundTrip) {
   EXPECT_EQ(copy.backendsDir, "/tmp/some/prebuilds/path");
 }
 
-TEST(ModuleBackendsDir, ConfiguredDirIsScannedAsGiven) {
+TEST(ModuleBackendsDir, ConfiguredDirIsIgnored) {
   EXPECT_EQ(
       resolveBackendsDir("/tmp/some/backends"),
-      std::filesystem::path("/tmp/some/backends"));
+      std::filesystem::path(qvac_fabric_backends_dir()));
 }
 
 TEST(ModuleBackendsDir, UnconfiguredDirIsTheFabricBackendsDirectory) {

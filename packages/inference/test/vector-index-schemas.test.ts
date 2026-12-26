@@ -54,6 +54,10 @@ test('vectorIndexRequestSchema: every operation is a member of the global reques
     { type: 'vectorIndex', operation: 'remove', indexId: 'i', ids: ['1'] },
     { type: 'vectorIndex', operation: 'contains', indexId: 'i', ids: ['1'] },
     { type: 'vectorIndex', operation: 'write', indexId: 'i', path: 'index.qvi' },
+    { type: 'vectorIndex', operation: 'write', indexId: 'i', path: 'i.tvim', durability: 'fast' },
+    { type: 'vectorIndex', operation: 'sync', indexId: 'i', path: 'index.tvim' },
+    { type: 'vectorIndex', operation: 'create', dim: 8, storage: 'turbovec-q3', threads: 8 },
+    { type: 'vectorIndex', operation: 'load', path: 'index.qvi', threads: 256 },
     { type: 'vectorIndex', operation: 'setStagedSearch', indexId: 'i', enabled: true },
     { type: 'vectorIndex', operation: 'setIvf', indexId: 'i', ivf: { nLists: 4, nProbe: 2 } },
     {
@@ -131,6 +135,15 @@ test('vectorIndexResponseSchema: responses are members of the global response un
     { type: 'vectorIndex', operation: 'remove', removed: [true, false], length: 1 },
     { type: 'vectorIndex', operation: 'contains', present: [true] },
     { type: 'vectorIndex', operation: 'write', path: '/tmp/index.qvi' },
+    { type: 'vectorIndex', operation: 'sync', path: '/tmp/index.tvim' },
+    {
+      type: 'vectorIndex',
+      operation: 'load',
+      indexId: 'i',
+      dim: 8,
+      storage: 'turbovec-q3',
+      length: 3
+    },
     { type: 'vectorIndex', operation: 'setStagedSearch', stagedSearch: false },
     { type: 'vectorIndex', operation: 'setIvf', ivf: { nLists: 4, nProbe: 2, built: true } },
     { type: 'vectorIndex', operation: 'setIvf', ivf: null },
@@ -165,7 +178,14 @@ test('helpers: ids, row lengths, and storage parsing', (t) => {
     -1
   )
   t.is(findVectorRowLengthMismatch([[1, 2], [3]], 2), 1)
-  t.alike(Object.values(VectorIndexStorage), ['f32', 'q8', 'q4', 'turbovec-q4', 'turbovec-q2'])
+  t.alike(Object.values(VectorIndexStorage), [
+    'f32',
+    'q8',
+    'q4',
+    'turbovec-q4',
+    'turbovec-q3',
+    'turbovec-q2'
+  ])
   t.is(VectorIndexStorage.TURBOVEC_Q4, 'turbovec-q4')
 })
 
@@ -215,4 +235,29 @@ test('vector index IVF: list and probe counts must be positive int32 values', (t
   for (const nProbe of [0, -1, 1.5, '2', 2 ** 31]) {
     t.absent(vectorIndexRequestSchema.safeParse({ ...search, nProbe }).success, `nProbe ${nProbe}`)
   }
+})
+
+test('vector index threads and snapshots: counts, durability and sync paths are validated', (t) => {
+  for (const threads of [0, 257, 1.5, '4']) {
+    t.absent(
+      createVectorIndexParamsSchema.safeParse({ dim: 8, threads }).success,
+      `create rejects threads ${String(threads)}`
+    )
+  }
+  t.ok(createVectorIndexParamsSchema.safeParse({ dim: 8, threads: 1 }).success)
+  t.ok(createVectorIndexParamsSchema.safeParse({ dim: 8, threads: 256 }).success)
+  const handle = { type: 'vectorIndex', indexId: 'i' }
+  t.absent(
+    vectorIndexRequestSchema.safeParse({ ...handle, operation: 'load', path: 'a', threads: 0 })
+      .success
+  )
+  t.absent(
+    vectorIndexRequestSchema.safeParse({
+      ...handle,
+      operation: 'write',
+      path: 'a',
+      durability: 'lazy'
+    }).success
+  )
+  t.absent(vectorIndexRequestSchema.safeParse({ ...handle, operation: 'sync', path: '' }).success)
 })

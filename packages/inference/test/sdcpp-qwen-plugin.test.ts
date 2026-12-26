@@ -13,12 +13,17 @@ import type { DiffusionFitRequest } from '@qvac/diffusion-cpp'
 const turboSigmas = [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0]
 const generation = { modelId: 'qwen-turbo', prompt: 'A red teapot.' }
 
+const schemasWithEnvelope = [
+  [diffusionRequestSchema, {}],
+  [diffusionStreamRequestSchema, { type: 'diffusionStream' }]
+] as const
+
 test('custom sigma schemas accept Turbo, one-step and float-boundary schedules without rewriting them', (t) => {
-  for (const schema of [diffusionRequestSchema, diffusionStreamRequestSchema]) {
+  for (const [schema, envelope] of schemasWithEnvelope) {
     for (const customSigmas of [turboSigmas, [14, 0], [3.4028234663852886e38, 2 ** -149, 0]]) {
       const parsed = schema.parse({
         ...generation,
-        type: 'diffusionStream',
+        ...envelope,
         steps: 30,
         scheduler: 'karras',
         customSigmas,
@@ -67,8 +72,8 @@ test('custom sigma validation rejects malformed schedules before native executio
 })
 
 test('diffusion tile sizes accept native integer bounds and WxH strings without rewriting them', (t) => {
-  for (const schema of [diffusionRequestSchema, diffusionStreamRequestSchema]) {
-    const request = { ...generation, type: 'diffusionStream' }
+  for (const [schema, envelope] of schemasWithEnvelope) {
+    const request = { ...generation, ...envelope }
     t.is(schema.parse(request).vaeTileSize, undefined)
     for (const vaeTileSize of [1, 64, 2147483647, '64x32', '001x064', '2147483647x1']) {
       t.is(schema.parse({ ...request, vaeTileSize }).vaeTileSize, vaeTileSize)
@@ -77,7 +82,7 @@ test('diffusion tile sizes accept native integer bounds and WxH strings without 
 })
 
 test('diffusion tile sizes reject malformed dimensions before native execution', (t) => {
-  for (const schema of [diffusionRequestSchema, diffusionStreamRequestSchema]) {
+  for (const [schema, envelope] of schemasWithEnvelope) {
     for (const vaeTileSize of [
       0,
       -1,
@@ -103,7 +108,7 @@ test('diffusion tile sizes reject malformed dimensions before native execution',
       '64x2147483648',
       '64x32x16'
     ]) {
-      const result = schema.safeParse({ ...generation, type: 'diffusionStream', vaeTileSize })
+      const result = schema.safeParse({ ...generation, ...envelope, vaeTileSize })
       t.is(result.success, false, `reject ${String(vaeTileSize)}`)
       if (!result.success) t.is(result.error.issues[0]?.path[0], 'vaeTileSize')
     }

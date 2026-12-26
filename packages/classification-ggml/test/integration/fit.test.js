@@ -144,7 +144,7 @@ test('assessFit: BridgeDepth grows with the workload', { skip: !models.bridgedep
     t.is(fullHd.devices[0].usedBytes, fit.devices[0].usedBytes, 'the device sizes the 1280x720 run')
   }
   // The 1280x720 graph run stays the largest host phase at both sizes (the
-  // phases are pinned in test/unit/footprint_test.cpp), so the host row adds
+  // phases are covered in Fabric's footprint_test.cpp), so the host row adds
   // only the larger raw RGB copies of the two input views held through the job.
   const fullHdPixels = FULL_HD.width * FULL_HD.height
   const hdPixels = DEFAULT_WORKLOAD.width * DEFAULT_WORKLOAD.height
@@ -189,7 +189,10 @@ test('assessFit rejects invalid requests and files that are not models', async (
   // Tensor count and metadata count stay 0 (two little-endian uint64).
   fs.writeFileSync(empty, new Uint8Array(header.buffer))
   try {
-    await t.exception(assessFit({ modelPath: empty }), /not a MobileNet, MegaLoc or BridgeDepth/)
+    await t.exception(
+      assessFit({ modelPath: empty }),
+      /not a MobileNet, MegaLoc, BridgeDepth, CleanPose, RTMDet-Ins-m or WorldGround3D head GGUF/
+    )
   } finally {
     fs.unlinkSync(empty)
   }

@@ -12,6 +12,226 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [0.20.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.19.0] - 2026-12-17
+
+### Added
+
+- The opt-in conversation build takes host tools: a live session publishes
+  `tool_call` events and `respondLiveConversationTool()` returns each result
+  to the model. It also takes AmphionLive barge-in models, interruption
+  thresholds, a system prompt, recognition and synthesis languages, a voice,
+  and language-model sampling and limits. The binding applies Fabric's limits
+  to all of them before any model loads: at most 16 tools with 32 KiB of
+  definitions, `llmTopP` above 0, `llmTopK` from 1, `llmRepeatPenalty` from 1
+  to 2, `llmMaxTokens` below `llmContextTokens`, `playbackBargeInMs` up to
+  5000, `interruptionSpeechMs` from 1, and thresholds strictly between 0 and 1.
+  A tool call that an interruption or stop ends before the host polls it is
+  not delivered, and a reply to it is refused.
+- Desktop prebuilds include the conversation binding (`ASR_BUILD_CONVERSATION`
+  now defaults to ON outside Android and iOS), so `openLiveConversation()` and
+  `runConversationTurn()` work from the npm package. The conversation engine
+  needs an `@qvac/fabric` whose `common/chat.h` matches its own, which 0.40.0
+  does.
+
+- TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
+  `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
+  long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
+  take Neural Engine encoder and decoder sidecars.
+- `parakeetConfig.cleanMode` (and `cleanMode` in a Parakeet `assessFit`
+  request) selects TranscribePsy 2 Clean Mode on a GGUF that carries the
+  adapter: transcripts without fillers, repeated words and false starts. It is
+  off by default and the load fails on a GGUF without the adapter. With
+  `speakerAttribution` it applies to the transcription model only.
+  `examples/parakeet-clean-mode.js` shows both modes side by side.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)), whose `common/chat.h`
+  matches the conversation engine. Native code built against its headers needs
+  the 0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
+- The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
+  (was `cbba0e2e`).
+- The optional conversation build uses the updated Fabric conversation engine,
+  is built from the same source revision as the rest of the addon, and
+  requires a Fabric runtime built from that revision.
+
+### Fixed
+
+- The live demo displays actionable playback and capture warnings.
+- Live sessions reject capture and reply paths that refer to the same file.
+- Whisper with `no_timestamps` no longer drops the rest of a 30 s window when
+  the decoder ends early; segment times are reported as 0, in batch and
+  streaming output ([#6295](https://github.com/tetherto/qvac/pull/6295)).
+
+## [0.18.0] - 2026-12-11
+
+### Added
+
+- The optional conversation build supports GPU inference for speech recognition,
+  language generation, and speech synthesis.
+- The conversation binding accepts a speaking pace for Supertonic replies.
+- Live conversation hosts can list devices, request input levels, and record
+  accepted microphone turns and synthesized replies as WAV files.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
+- ASR source installs omit the decoder package from npm. The decoding examples
+  use the decoder built from the same checkout.
+
+### Fixed
+
+- Whisper `no_timestamps` no longer drops text from audio longer than 30 s.
+  It now only omits the times from the output (segment `start` and `end` are
+  `0`, and caption mode adds no `<|start|>`/`<|end|>` tags); before, it
+  switched whisper.cpp into its no-timestamp decoding mode, which skips the
+  rest of a 30 s window whenever the decoder ends early, and reported negative
+  segment start times.
+- Parakeet streaming segments now carry an `id` that numbers them from 0 in
+  emission order within each streaming session, partials included, on both
+  the duplex (`createStreamingSession`) and `streaming: true` paths;
+  previously every segment arrived as `id: 0`
+  ([#6173](https://github.com/tetherto/qvac/pull/6173)).
+
+## [0.17.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+- The RTF benchmark matrix exits non-zero when any configuration fails or
+  writes no usable report (one that parses and holds at least one run and a
+  mean RTF), after running every configuration, so CI still uploads the
+  reports that were written.
+- Mobile CI fails when the generated test bundle or device groups are stale.
+  The bundle now includes the fit, MOSS-Transcribe and Nemotron runners; fit
+  tests join the device groups, and the MOSS-Transcribe and Nemotron runners
+  are listed as excluded because their models are not in the mobile manifest.
+- `test:integration:gpu` runs the Parakeet GPU smoke tests as well as the
+  Whisper GPU tests; both check the backend the run selected. CI runs each on
+  every integration host.
+- The package contract test, `check:generated` and the benchmark runner run
+  npm without a shell, so they no longer fail with `EINVAL` on Windows; the
+  Windows integration host now runs the first two.
+
+### Fixed
+
+- A request's audio source can no longer reach a later request. On every
+  engine, a source that resumed after its request was cancelled, or that threw,
+  could append audio to the next request, end it early or fail it; a source
+  that threw also left its audio buffered for the next run to transcribe. The
+  drivers now act on a source only while its own request is the active one,
+  and a source failure discards the buffered audio before the slot is freed.
+- Parakeet `cancel()` could cancel a streaming session that `unload()` or a
+  reload was destroying on another thread. Cancellation now holds the session
+  lock, so a session is destroyed only after an in-flight cancel returns.
+- A Parakeet engine exception failed nothing: the job completed with an
+  `[Inference error]` transcript. It now fails the job with `InferenceFailed`
+  and the engine's message.
+- A fractional Whisper streaming `max_speech_duration_s` (such as `0.5`)
+  truncated to zero samples. The limit now converts after scaling by the
+  sample rate, and values that give no samples, overflow, or are not finite
+  are rejected when the session starts.
+- Whisper streaming segment and token timestamps restarted at zero, and
+  segment ids at zero, for each VAD slice. They now count from the start of
+  the session, across leading silence, separated utterances and audio dropped
+  under backpressure, and caption-mode tags in `text` carry the same times.
+  Callers that added a slice offset to these times should remove it; see
+  [Whisper timestamps](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/whisper.md#timestamps-and-segment-ids).
+- A segment starting exactly where dropped audio resumed (for example 0.1 s
+  into a slice) was timed before the gap, because whisper's centisecond times
+  were compared with the gap in floating-point seconds.
+- An explicit Whisper streaming `max_speech_duration_s` of `NaN` silently
+  became the 30-second default. `NaN`, negative and infinite values now reject
+  `runStreaming()` with `INVALID_CONFIG`; `0` still means the default.
+- With `exclusiveRun: false`, a run that replaced another submitted the audio
+  the replaced request's source had already buffered along with its own. The
+  buffer is now cleared when a request is replaced.
+- A Whisper streaming session whose audio source threw left its native
+  session open, so the next `runStreaming()` failed. The session is now closed
+  before the request is released, and the request still fails with the
+  source's error.
+- A Parakeet `run()` with `streaming: true` whose final-window decode failed
+  completed with partial output or a no-speech transcript. It now fails with
+  `InferenceFailed`, and the next run gets a fresh session; a run that
+  produced no speech also reopens its session now.
+- A MOSS-Transcribe run started while a throwing `onProgress` callback's
+  cancellation was still pending could have its own native job cancelled. It
+  now waits for that cancellation to finish.
+
 ## [0.16.0] - 2026-12-04
 
 ### Changed

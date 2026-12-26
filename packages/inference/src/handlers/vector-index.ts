@@ -18,6 +18,7 @@ import {
   searchVectors,
   setVectorIndexIvf,
   setVectorIndexStagedSearch,
+  syncVectorIndex,
   writeVectorIndex
 } from '@/runtime/vector-index-registry'
 
@@ -102,6 +103,8 @@ async function runOperation(
       return { ...base, operation: 'contains', ...(await containsVectors(request, signal)) }
     case 'write':
       return { ...base, operation: 'write', ...(await writeVectorIndex(request, signal)) }
+    case 'sync':
+      return { ...base, operation: 'sync', ...(await syncVectorIndex(request, signal)) }
     case 'setStagedSearch':
       return {
         ...base,

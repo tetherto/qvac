@@ -451,6 +451,10 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
   const awaitGate = new Promise<{ op: 'finetune'; status: 'COMPLETED' }>((resolve) => {
     releaseAwait = resolve
   })
+  let markStarted: () => void = () => {}
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve
+  })
 
   const handle = {
     on() {
@@ -466,6 +470,7 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
 
   const model = {
     async finetune() {
+      markStarted()
       return handle
     },
     async pause() {},
@@ -497,11 +502,9 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
       options,
       requestId
     } as never)
-    await Promise.resolve()
-    await Promise.resolve()
-    await Promise.resolve()
+    await started
 
-    const runningState = getFinetuneState({
+    const runningState = await getFinetuneState({
       modelId,
       options
     } as never)
@@ -514,7 +517,7 @@ test('finetune: cancel-by-requestId calls model.cancel() and runs clearFinetuneR
 
     t.is(modelCancelCalls, 1, 'registry abort forwarded to model.cancel()')
 
-    const finalState = getFinetuneState({
+    const finalState = await getFinetuneState({
       modelId,
       options
     } as never)

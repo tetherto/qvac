@@ -78,7 +78,8 @@ export interface ParakeetConfig {
   /**
    * Decode window in milliseconds. Omit or set to 0 for the model default.
    * Offline TDT push streams default to 30000 ms and require at least 30000 ms.
-   * Full TranscribePsy EU defaults to 2000 ms. Nemotron defaults to 320 ms
+   * Full TranscribePsy EU and TranscribePsy 2 default to 2000 ms. Nemotron
+   * defaults to 320 ms
    * (80, 160, 320, 560, or 1120 ms). Unified RNN-T defaults to 560 ms
    * (80, 160, 560, or 1040 ms). Other Unified values snap down to a trained cadence.
    */
@@ -154,9 +155,12 @@ export interface ParakeetConfig {
    */
   longFormContextFrames?: number;
   /**
-   * Directory containing dynamically-loaded ggml backend libraries. Defaults
-   * to the backends the `@qvac/fabric` runtime ships.
+   * Clean Mode (default: false): transcribe with the cleanup adapter a
+   * TranscribePsy 2 GGUF carries, which drops fillers, repeats and false
+   * starts. The load fails on a GGUF without the adapter.
    */
+  cleanMode?: boolean;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
    * Persistent directory for ggml-opencl's compiled program-binary cache.
@@ -212,6 +216,7 @@ const PARAKEET_CONFIG_KEYS: readonly string[] = [
   "prewarmAudioSeconds",
   "longFormWindowFrames",
   "longFormContextFrames",
+  "cleanMode",
   "backendsDir",
   "openclCacheDir",
 ];
@@ -405,13 +410,44 @@ export class ParakeetDriver implements AsrDriver {
         adds: "includeSpeakerProbabilities must be a boolean",
       });
     }
+    // A replaced request (`exclusiveRun: false`) may have buffered audio
+    // that never reached native; it must not ride along with this one.
+    if (this.ctx.job.active) this.addon?.discardBufferedAudio();
     const response = this.ctx.job.start() as QvacResponse<ASRRunOutput>;
-    void this._pumpBatchAudio(audio, includeSpeakerProbabilities).catch(
-      (error: unknown) => {
-        this.ctx.job.fail(asError(error));
-      },
-    );
+    void this._pumpBatchAudio(
+      audio,
+      response,
+      includeSpeakerProbabilities,
+    ).catch((error: unknown) => {
+      this._abandonBatch(response, error);
+    });
     return Promise.resolve(response);
+  }
+
+  /**
+   * True while `response` is still the job this driver is serving. A
+   * caller's audio source outlives its request: once the request is
+   * cancelled, failed or replaced by a newer run, its pump must not append
+   * to, complete or fail whatever job is current now.
+   */
+  private _owns(response: QvacResponse<unknown>): boolean {
+    return this.ctx.job.active === response;
+  }
+
+  /**
+   * A batch source threw (or end-of-input was refused) before its audio
+   * reached native. Drop what it buffered, then fail it: the queue slot it
+   * releases on settle must not hand the next run a half-filled buffer. A
+   * request that was already cancelled or replaced has settled, and the
+   * current job belongs to someone else, so its late failure is ignored.
+   */
+  private _abandonBatch(
+    response: QvacResponse<ASRRunOutput>,
+    error: unknown,
+  ): void {
+    if (!this._owns(response)) return;
+    this.addon?.discardBufferedAudio();
+    this.ctx.job.fail(asError(error));
   }
 
   async createStreamingSession(
@@ -442,14 +478,19 @@ export class ParakeetDriver implements AsrDriver {
       throw error;
     }
 
-    const pumpDone = this._pumpStreamingAudio(audio, markClosing).catch(
-      async (error: unknown) => {
-        markClosing();
-        const teardown = this.addon?.endStreaming().catch(() => {});
-        this.ctx.job.fail(asError(error));
-        await teardown;
-      },
-    );
+    const pumpDone = this._pumpStreamingAudio(
+      audio,
+      response,
+      markClosing,
+    ).catch(async (error: unknown) => {
+      // A source that fails after its session was cancelled must not tear
+      // down, or fail, a session opened since.
+      if (!this._owns(response)) return;
+      markClosing();
+      const teardown = this.addon?.endStreaming().catch(() => {});
+      this.ctx.job.fail(asError(error));
+      await teardown;
+    });
 
     const responseDone = response.await();
     const done = Promise.allSettled([responseDone, pumpDone]).then(() => {});
@@ -509,15 +550,18 @@ export class ParakeetDriver implements AsrDriver {
 
   async _pumpBatchAudio(
     audio: NormalizedAudioStream,
+    response: QvacResponse<ASRRunOutput>,
     includeSpeakerProbabilities?: boolean,
   ): Promise<void> {
     const addon = this._requireAddon();
     this.ctx.logger.debug("Start handling audio stream");
     for await (const chunk of audio) {
       // Teardown (cancel/unload/destroy/reload) runs on its own queue and can
-      // pre-empt an in-flight run: once the job is gone there is nothing to
-      // append to, and appending would hit a destroyed native instance.
-      if (!this.ctx.job.active) {
+      // pre-empt an in-flight run, and a newer run can start before this
+      // source yields again. Either way the chunk is no longer this
+      // request's to deliver: appending would feed another job's buffer, or
+      // a destroyed native instance.
+      if (!this._owns(response)) {
         this.ctx.logger.debug("Job is no longer active; stopping audio pump");
         return;
       }
@@ -526,7 +570,7 @@ export class ParakeetDriver implements AsrDriver {
       });
       await addon.append({ type: "audio", data: chunkBuffer(chunk) });
     }
-    if (!this.ctx.job.active) return;
+    if (!this._owns(response)) return;
     this.ctx.logger.debug("Sending end-of-input signal");
     await addon.append({
       type: END_OF_INPUT,
@@ -539,18 +583,22 @@ export class ParakeetDriver implements AsrDriver {
 
   async _pumpStreamingAudio(
     audio: NormalizedAudioStream,
+    response: QvacResponse<ASRStreamOutput>,
     markClosing: () => void,
   ): Promise<void> {
     const addon = this._requireAddon();
     this.ctx.logger.debug("Start pumping audio into duplex streaming session");
     for await (const chunk of audio) {
+      // A cancelled session's source must not feed, or end, the next one.
+      if (!this._owns(response)) return;
       if (chunk.length === 0) continue;
       await addon.appendStreamingAudio(chunk);
     }
+    markClosing();
+    if (!this._owns(response)) return;
     this.ctx.logger.debug(
       "Audio stream completed; closing duplex streaming session",
     );
-    markClosing();
     await addon.endStreaming();
   }
 
@@ -591,6 +639,7 @@ export class ParakeetDriver implements AsrDriver {
       prewarmAudioSeconds: this.params.prewarmAudioSeconds,
       longFormWindowFrames: this.params.longFormWindowFrames,
       longFormContextFrames: this.params.longFormContextFrames,
+      cleanMode: this.params.cleanMode === true,
       backendsDir: this.params.backendsDir,
       openclCacheDir: this.params.openclCacheDir,
     };

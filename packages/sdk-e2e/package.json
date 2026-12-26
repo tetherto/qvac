@@ -38,12 +38,15 @@
     "check:resource-table": "node scripts/emit-resource-table.mjs --check",
     "check:step-dependencies": "node scripts/check-step-dependencies.mjs",
     "check:skip-matrix": "node scripts/check-skip-matrix.mjs",
+    "perf:setup": "node perf/setup.mjs",
+    "perf:run": "node perf/run.mjs",
+    "perf:report": "node perf/report.mjs",
     "check:catalog": "npm run build:catalog && npm run check:resource-table && npm run check:step-dependencies && npm run check:skip-matrix && qvac-test catalog:validate --config=."
   },
   "dependencies": {
     "@qvac/rag": "file:../rag",
     "@qvac/sdk": "file:../sdk",
-    "@qvac/test-suite": "^0.15.0",
+    "@qvac/test-suite": "^0.16.0",
     "corestore": "^7.4.5",
     "custom-echo-plugin": "file:./fixtures/echo-plugin",
     "mqtt": "^5.14.1",

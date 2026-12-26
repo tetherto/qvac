@@ -10,9 +10,7 @@ QVAC docs offers AI agents the following:
 
 - `llms.txt` — an index of what is published and where to fetch it
 - `llms-full.txt` — the full text of the documentation in one fetch
-- Ask AI chat — an assistant that answers from these pages
 - Markdown negotiation — any page as plain Markdown
-- MCP server — these docs as a tool your editor can call
 
 The SDK and the CLI publish one copy of their documentation per release, which
 changes how you use most of the above. Read [Versioning](#versioning) before
@@ -60,18 +58,6 @@ that line's index.
 If you are answering about a specific release, fetch that line's corpus. The
 site corpus carries only current lines.
 
-## Ask AI chat
-
-An assistant that answers from this documentation and cites the pages it used.
-Use it when you do not know the term to search for.
-
-Press `Cmd + I` (`Ctrl + I` on Windows and Linux), or click **Ask AI** in the
-header.
-
-It searches the line you are reading, the unversioned collections, and the
-current line of every other versioned collection. It will not answer from a
-line you are not in, so open a page of the line you care about first.
-
 ## Markdown negotiation
 
 Every page is also published as Markdown, without the site around it. Use it to
@@ -92,19 +78,6 @@ Cite the URL without `.md`. That is the one a person can open.
 On a page you are reading, **Copy page** copies its Markdown, and the button
 beside it opens the page in ChatGPT or Claude.
 
-## MCP server
-
-A Model Context Protocol server, so an MCP-capable editor or agent can search
-these docs as a tool instead of fetching URLs.
-
-Add this endpoint to your client:
-
-```
-https://mcp.inkeep.com/tetherio/mcp
-```
-
-The **For AI** menu in the header copies that address for you.
-
 ## Versioning
 
 The SDK and the CLI each publish one complete copy of their documentation per
@@ -115,8 +88,9 @@ project in front of you.
 ### Resolve the line before you read
 
 1. **Read the installed version from the project**, not from this site:
-   `package.json` and the lockfile for `@qvac/sdk` or `@qvac/cli`. Keep the
-   major and minor, drop the patch — `0.16.3` is `v0.16`.
+   `package.json` and the lockfile for `@qvac/sdk` or `@qvac/sdk-tools`
+   (`@qvac/cli` before SDK 0.27). Keep the major and minor, drop the patch —
+   `0.16.3` is `v0.16`.
 2. **Fetch `/{collection}/versions.json`.** It names every published line and
    marks which one is current.
 3. **Take the line whose `version` matches.** Read its `index` for a page list,
@@ -128,7 +102,7 @@ switcher at the top of the sidebar.
 ### The current line carries no version in its URL
 
 The current line is served at `/sdk/…`; every older line carries its own
-segment, `/sdk/v0.24/…`. Cite the URL of the line you actually read.
+segment, `/sdk/v0.26/…`. Cite the URL of the line you actually read.
 
 ### When no line matches
 

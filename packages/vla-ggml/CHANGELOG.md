@@ -1,5 +1,149 @@
 # Changelog
 
+## [0.46.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.45.0] - 2026-12-17
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)): dense Qwen3.5 GGUFs
+  with merged `attn_qkv_gate` weights no longer abort on the ragged ubatch
+  path; two equal-sized images in one Qwen-VL encoder batch no longer assert;
+  fit measurements match the allocated context and cover Qwen-VL's real
+  encode; the Adreno OpenCL Q8_0 mat-vec kernel honours view offsets and `SUM`
+  runs as `SUM_ROWS`; the CPU backend accepts grouped FP16 outer products;
+  mtmd gains Qwen3-TTS; `LLAMA_MMAP_NORMAL=1` on Android maps models without
+  startup prefetch; and the `gemma4` and `qwen3-coder` chat parsers report
+  their tool markers. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.40.0` with it.
+- `@qvac/fabric` 0.40 adds fields to `common_chat_params`,
+  `common_chat_parser_params`, `common_chat_session_params`, `common_params`
+  and `mtmd_context_params`, and adds ggml tensor flags, so native code built
+  against its headers needs the 0.40 runtime. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. The RPC protocol is unchanged.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.40.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.44.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.43.0] - 2026-12-10
+
+### Added
+
+- Diffusion Policy, the UMI `DiffusionUnetTimmPolicy`: a CLIP ViT encoder, a 1D
+  conditional U-Net and a DDIM loop, loaded from a GGUF with
+  `general.architecture = "diffusion_policy"`
+  ([#6178](https://github.com/tetherto/qvac/pull/6178)). It takes no
+  instruction, so `tokens` and `mask` are empty. Frames are center-cropped by
+  the checkpoint's `vit.crop_ratio` (0.95 for UMI, and for a GGUF without the
+  key); `config.centerCrop: false` turns that off for frames already
+  cropped, and setting it on another architecture is `INVALID_CONFIG`.
+  `scripts/convert_diffusion_policy_to_gguf.py` converts a UMI checkpoint and
+  refuses image transforms the runtime does not apply.
+- MolmoAct2 and MolmoAct2-Think, loaded from a GGUF with
+  `general.architecture = "molmoact2"`
+  ([#6179](https://github.com/tetherto/qvac/pull/6179)). One GGUF carries
+  several robots as norm tags, picked with `config.embodiment` or
+  `setEmbodiment` by tag. `preprocessMolmoAct2Image()` builds the image
+  patches as the checkpoint's image processor does. Think decodes a depth map
+  before the actions: `hparams.depthReasoning` and `hparams.depthCodes`,
+  `lastDepthBins()`, `lastDepthCache()`, the `adaptiveDepth`, `depthImage` and
+  `depthCache` run inputs, and `stats.depth_ms`.
+  `scripts/convert_molmoact2_to_gguf.py` converts both, and
+  `npm run test:converter` runs its synthetic checkpoint tests.
+- `hparams.architecture`, the architecture the GGUF was loaded as (`smolvla`,
+  `pi05`, `groot`, `diffusion_policy`, `molmoact2`)
+  ([#6177](https://github.com/tetherto/qvac/pull/6177)).
+
+### Changed
+
+- A `noise` buffer given to any model must be `chunkSize * maxActionDim`
+  floats; a wrong length is now `INVALID_INPUT` from `run()` instead of
+  `INFERENCE_FAILED` from native for SmolVLA. The native side also checks each
+  image buffer's length against the hparams before inference, so a direct
+  binding call with a short buffer is rejected instead of over-reading
+  ([#6177](https://github.com/tetherto/qvac/pull/6177)).
+- `config.backendsDir` is ignored; `@qvac/fabric` discovers the backend modules
+  ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+
+## [0.42.0] - 2026-12-08
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.36.0` -> `^0.38.0`, which carries
+  `qvac-fabric` `12429.1.0` -> `12429.2.0`
+  ([#6205](https://github.com/tetherto/qvac/pull/6205)): the memory fit counts
+  the host weights a load keeps resident (CPU-repacked weights, and mapped
+  weights next to a GPU that shares host memory); CUDA flash attention compiles
+  four more K/V type pairs, and the Windows CUDA module runs NVRTC fusion, which
+  needs `nvrtc64_*.dll` in the CUDA toolkit or backend selection falls back to
+  Vulkan; macOS arm64 and iOS builds can run the Core ML FFN sidecar; and
+  `ggml_farthest_point_sample` and split-half Flux RoPE are added. It includes
+  0.37's runtime exports for upstream `server-context` and its record of the
+  `qvac-fabric` port it is built from
+  ([#6183](https://github.com/tetherto/qvac/pull/6183)). The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.38.0` with it.
+- `@qvac/fabric` 0.38 moves the RPC protocol 121 -> 122 (it appends
+  `GGML_OP_FARTHEST_POINT_SAMPLE`; no existing op id moves) and adds
+  `model_copied` and `model_wrapped` to `common_device_memory_data` in
+  `common/fit.h`, so native code built against its headers needs the 0.38
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.38.0` together.
+- This package needed no code change for the new fabric.
+
 ## [0.41.0] - 2026-12-04
 
 ### Changed

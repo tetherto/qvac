@@ -89,10 +89,11 @@ Linux x64 builds include the AMD XDNA backend and its NPU kernel artifacts.
 The builder needs XRT 2.25 or newer (base, base-dev and npu packages) under
 `/opt/xilinx/xrt`, or at `XILINX_XRT`, and `QVAC_XDNA_IRON_PYTHON` pointing to
 an interpreter with IRON (`mlir-aie` and `llvm-aie`). Set
-`QVAC_XDNA_IRON_VERSION` to that IRON release for binary-cache tracking. The
-Linux x64 triplet tracks the XRT install path and config contents, as well as
-the IRON release, so changing them invalidates cached XDNA builds. CI validates the
-runner-provisioned XRT and installs the pinned IRON environment through
+`QVAC_XDNA_IRON_VERSION` to that IRON build's identity for binary-cache
+tracking. The Linux x64 triplet tracks the XRT install path and config
+contents, as well as that identity, so changing them invalidates cached XDNA
+builds. CI validates the runner-provisioned XRT and selects the IRON bundle
+baked onto the runner, by its id, through
 [setup-xdna](../../.github/actions/setup-xdna/action.yml). Compilation does
 not require NPU hardware.
 
@@ -231,3 +232,9 @@ in [the regression guide](test/regression/README.md#shared-core-packaging).
 Dynamic-backend Fabric builds use the shared ggml core by default. The shared
 addon helpers link consumers to that core; rebuild native consumers against the
 matching Fabric release.
+
+Diffusion integration requires the 160-byte tensor-name layout from `qvac-fabric`
+`12429.2.0#2`. Rebuild all native consumers and backend modules together; RPC
+clients and servers must use protocol 124. Linux ARM64 CUDA builds also package
+the Spark attention dependencies and their license notices; Jetson builds retain
+their CUDA 12 path.

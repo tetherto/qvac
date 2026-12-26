@@ -596,12 +596,15 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
   if (!workload.upscaleOnly)
     qvac_lib_inference_addon_sd::validatePerformanceWorkload(
         config_, workload.width, workload.height, workload.videoFrames);
-  // The metadata-only ggml planner cannot size Core ML sidecars.
-  if (!workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
+  const bool coreml =
+      !workload.upscaleOnly && (!config_.coremlDiffusionPath.empty() ||
                                 !config_.coremlTextEncoderPath.empty() ||
                                 !config_.coremlUnetPath.empty() ||
-                                !config_.coremlTaeDecoderPath.empty()))
+                                !config_.coremlTaeDecoderPath.empty());
+#ifndef __APPLE__
+  if (coreml)
     return {};
+#endif
   CtxParams ctx;
   fillCtxParams(ctx, true);
 
@@ -617,9 +620,7 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
                                    workload.vaeTiling))
     return {};
 
-  // `sd_fit_params` answers any pinned placement with SD_FIT_FAILURE, and a
-  // `device` of cpu reaches it as `preferred_gpu_backend`, which its planner
-  // does not read: it would judge a CPU load against the first GPU's budget.
+  const bool cpuVae = coreml && config_.backendSpec == "vae=cpu";
   const bool pinnedBackend =
       ctx.params.backend != nullptr && ctx.params.backend[0] != '\0';
   const bool pinnedParams =
@@ -631,13 +632,14 @@ SdModel::FitOutcome SdModel::assessFit(const FitWorkload& workload) const {
   const bool openClElsewhere =
       ctx.params.preferred_gpu_backend == SD_BACKEND_PREF_OPENCL &&
       !sd_backend_selection::openClPreferenceMatchesEnumeratedGpu();
-  if (!workload.upscaleOnly &&
-      (pinnedBackend || pinnedParams || cpuPreferred || openClElsewhere)) {
+  if (!workload.upscaleOnly && ((pinnedBackend && !cpuVae) || pinnedParams ||
+                                (cpuPreferred && !coreml) || openClElsewhere)) {
     return {};
   }
 
   const bool offloadParamsToCpu = ctx.paramsBackend == "*=cpu";
-  ctx.params.backend = nullptr;
+  if (!cpuVae)
+    ctx.params.backend = nullptr;
   ctx.params.params_backend =
       offloadParamsToCpu ? ctx.paramsBackend.c_str() : nullptr;
 
@@ -1833,8 +1835,8 @@ SdModel::processVideo(const GenerationJob& job, const picojson::value& parsed) {
       vid.vaeExtraTilingArgs.empty() ? nullptr : vid.vaeExtraTilingArgs.c_str();
 
   // Step-caching
-  sd_cache_params_init(&vidParams.cache);
-  vidParams.cache.mode = vid.cacheMode;
+  if (vid.cacheMode.has_value())
+    vidParams.cache.mode = vid.cacheMode.value();
   if (vid.cacheThreshold > 0.0f)
     vidParams.cache.reuse_threshold = vid.cacheThreshold;
 

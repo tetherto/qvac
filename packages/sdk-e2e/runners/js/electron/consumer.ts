@@ -1,4 +1,5 @@
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { SpeakerAwareExecutor } from '../shared/executors/node/speaker-aware-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
@@ -16,7 +17,8 @@ import {
   startNodeMemoryPoller,
   type TestDefinition
 } from '@qvac/test-suite'
-import { createStepBindings } from '../shared/step-bindings.js'
+import { createScratchDirectory, createStepBindings } from '../shared/step-bindings.js'
+import { macosMajorFromDarwinRelease } from '../shared/utils/host-os-major.js'
 import { profiler } from '@qvac/sdk'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -59,6 +61,8 @@ import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { BatchCompletionExecutor } from '../shared/executors/batch-completion-executor.js'
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
+import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
+import { WorkerCrashExecutor } from '../shared/executors/node/worker-crash-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 import { SnapStorageExecutor } from '../shared/executors/node/snap-storage-executor.js'
 import { runSnapRefreshProbe as executeSnapRefreshProbe } from './snap-refresh-probe.js'
@@ -160,6 +164,9 @@ const stepBindings = createStepBindings(resources)
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new InstanceSegmentationExecutor(resources, (file) =>
+      fs.promises.readFile(resolveTableAsset('images', file))
+    ),
     new SpeakerAwareExecutor(resources),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
@@ -175,9 +182,14 @@ export const executor = createExecutor({
     new TranscriptionExecutor(resources),
     new TranscribeStreamEventsExecutor(resources),
     new EmbeddingExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, false, process.platform),
+    new ModelFitExecutor(
+      resources,
+      false,
+      process.platform,
+      process.platform === 'darwin' ? macosMajorFromDarwinRelease(os.release()) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),
@@ -211,6 +223,8 @@ export const executor = createExecutor({
     new ConfigExecutor(),
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
+    new NodeSharedRuntimeExecutor(resources),
+    new WorkerCrashExecutor(resources),
     new PluginExecutor(resources)
   ],
   profiling: {

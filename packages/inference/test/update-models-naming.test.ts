@@ -13,10 +13,11 @@ import {
   generateExportName
 } from '@/models/update-models/naming'
 import { groupShardedModels } from '@/models/update-models/shards'
-import { generateModelsFileContent } from '@/models/update-models/codegen'
+import { generateModelsFileContent, nameCatalogModels } from '@/models/update-models/codegen'
 import {
   assertNamesKeepTheirFiles,
   loadCurrentModels,
+  loadPublishedExports,
   loadPublishedNames
 } from '@/models/update-models/history'
 import type { ProcessedModel } from '@/models/update-models/types'
@@ -1347,6 +1348,39 @@ test('loadPublishedNames: reads model constants, not compatibility aliases', (t)
   t.alike([...loadPublishedNames(`${file}.missing`)], [])
 })
 
+test('loadPublishedExports: reads exported constants with their source, not companion files', (t) => {
+  const onnx = {
+    registryPath: 'example/encoder.onnx',
+    registrySource: 's3',
+    blobCoreKey: 'ab',
+    blobBlockOffset: 0,
+    blobBlockLength: 1,
+    blobByteOffset: 0,
+    modelId: 'encoder.onnx',
+    addon: 'ocr',
+    expectedSize: 1,
+    sha256Checksum: 'cd',
+    engine: 'ggml-ocr',
+    modelName: 'example',
+    quantization: 'fp32',
+    params: '',
+    tags: []
+  } satisfies ProcessedModel
+  const data = {
+    ...onnx,
+    registryPath: 'example/encoder.onnx_data',
+    modelId: 'encoder.onnx_data',
+    isCompanionOnly: true
+  }
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-models-')), 'models.ts')
+  fs.writeFileSync(file, generateModelsFileContent([onnx, data]))
+  const [primary] = nameCatalogModels([onnx, data])
+
+  t.alike(loadPublishedExports(file), [
+    { name: primary!.name, registryPath: onnx.registryPath, registrySource: 's3' }
+  ])
+})
+
 // ---------------------------------------------------------------------------
 // addFilenameTokens: the tokens that tell clashing files apart
 // ---------------------------------------------------------------------------
@@ -2156,6 +2190,41 @@ test('parakeet: TranscribePsy GGUF names the model and keeps the Core ML build d
   t.is(coreml.exportName, 'PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0')
 })
 
+test('parakeet: TranscribePsy2 preserves the published first-generation name', (t) => {
+  const models = [
+    'qvac/TranscribePsy-250M-EU-sub-gguf/resolve/92460e0a8e7dc20f2fb126198bdd9eebb9ba2dc7/transcribepsy-250m-eu-sub.gguf',
+    'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf'
+  ].map((path) => {
+    const model = processRegistryModel({
+      path,
+      source: 'hf',
+      engine: 'parakeet-transcription',
+      license: 'Apache-2.0',
+      name: '',
+      sizeBytes: 300000000,
+      sha256: '',
+      quantization: 'q8_0',
+      params: '250M',
+      tags: ['transcription', 'parakeet', 'transcribepsy', 'ggml', 'multilingual'],
+      blobBinding: {
+        coreKey: '',
+        blockOffset: 0,
+        blockLength: 0,
+        byteOffset: 0,
+        byteLength: 300000000,
+        sha256: ''
+      }
+    })
+    if (!model) throw new Error(`Could not process ${path}`)
+    return model
+  })
+
+  t.alike(
+    nameCatalogModels(models).map((model) => model.name),
+    ['PARAKEET_TRANSCRIBEPSY_250M_Q8_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0']
+  )
+})
+
 test('parakeet: the full TranscribePsy EU GGUF is named apart from the EU-sub distillation', (t) => {
   // TranscribePsy-250M-EU (25 European languages, CAFE adapters and language
   // gate embedded) is published from S3 by the registry. It shares the
@@ -2205,6 +2274,87 @@ test('parakeet: the full TranscribePsy EU GGUF is named apart from the EU-sub di
     'PARAKEET_TRANSCRIBEPSY_250M_Q8_0',
     'PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0',
     'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0'
+  ])
+})
+
+test('parakeet: TranscribePsy2 GGUFs keep the generation and leave TranscribePsy names alone', (t) => {
+  // TranscribePsy2 publishes a 0.6B model and a new 250M EU-sub build whose
+  // stem and quantization match the first generation's EU-sub GGUF.
+  const psy2 = (
+    repo: string,
+    revision: string,
+    file: string,
+    quantization: string,
+    params: string
+  ) => ({
+    path: `qvac/${repo}/resolve/${revision}/${file}`,
+    quantization,
+    params
+  })
+  const small = (file: string, quantization: string) =>
+    psy2(
+      'TranscribePsy2-250M-EU-sub-ggufs',
+      'f1e93df6b578d31f9f48a74b588f3de6c7206cab',
+      file,
+      quantization,
+      '250M'
+    )
+  const large = (file: string, quantization: string) =>
+    psy2(
+      'TranscribePsy2-0.6B-ggufs',
+      '73eabe20227ab95d3bc4610331e62758df8614a0',
+      file,
+      quantization,
+      '0.6B'
+    )
+  const entries = [
+    {
+      path: 'qvac/TranscribePsy-250M-EU-sub-gguf/resolve/92460e0a8e7dc20f2fb126198bdd9eebb9ba2dc7/transcribepsy-250m-eu-sub.gguf',
+      quantization: 'q8_0',
+      params: '250M'
+    },
+    {
+      path: 'qvac_models_compiled/ggml/transcribepsy/2026-11-09/transcribepsy-250m-eu.gguf',
+      quantization: 'q8_0',
+      params: '250M'
+    },
+    small('transcribepsy2-250m-eu-sub-q8_0.gguf', 'q8_0'),
+    small('transcribepsy2-250m-eu-sub-q5_0-imat.gguf', 'q5_0'),
+    small('transcribepsy2-250m-eu-sub-q4_0-imat.gguf', 'q4_0'),
+    large('transcribepsy2-0.6b-f16.gguf', 'f16'),
+    large('transcribepsy2-0.6b-q8_0.gguf', 'q8_0'),
+    large('transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0'),
+    large('transcribepsy2-0.6b-q4_0-imat.gguf', 'q4_0'),
+    {
+      path: 'qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q4_0-imat.gguf',
+      quantization: 'q4_0',
+      params: '0.6B'
+    }
+  ]
+
+  const usedNames = new Set<string>()
+  const names = entries.map(({ path, quantization, params }) =>
+    generateExportName({
+      path,
+      engine: 'parakeet-transcription',
+      name: '',
+      quantization,
+      params,
+      tags: ['transcription', 'parakeet', 'transcribepsy', 'ggml', 'multilingual'],
+      usedNames
+    })
+  )
+  t.alike(names, [
+    'PARAKEET_TRANSCRIBEPSY_250M_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q5_0',
+    'PARAKEET_TRANSCRIBEPSY2_250M_Q4_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_F16',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0',
+    'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0'
   ])
 })
 

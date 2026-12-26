@@ -8,16 +8,8 @@ export interface FitConfig {
      */
     modelPath: string;
     /**
-     * Directory holding ggml backend shared libraries. When omitted, the ones
-     * @qvac/fabric ships are used: fabric locates them next to its runtime on
-     * every platform, bundled or not.
-     *
-     * Must be an absolute path that resolves to an existing directory; anything
-     * else throws.
-     *
-     * SECURITY: every backend library found here is `dlopen`ed into the calling
-     * process. Pass an application-controlled location only — never a value
-     * derived from remote or user input.
+     * @deprecated Ignored for backend selection; discovery is automatic.
+     * If supplied to the public fit API, must still be a non-empty string.
      */
     backendsDir?: string;
     /**
@@ -239,10 +231,8 @@ export declare const FIT_STATUS: Readonly<{
  * logger state and is not thread safe, so concurrent callers block instead of
  * running together.
  *
- * Backends must be registered before the fitter can see any device. When
- * `backendsDir` is omitted this package loads the ones @qvac/fabric ships.
- * Every backend library in that directory is `dlopen`ed into this process, so
- * it must be an application-controlled location — never remote or user input.
+ * Backends must be registered before the fitter can see any device. This
+ * package loads the ones Fabric discovers; legacy `backendsDir` is ignored.
  */
 export declare function fitParams(config: FitConfig): FitResult;
 /**

@@ -26,6 +26,7 @@ import {
   toTranscribeSegment,
   type AsrAddonSegment
 } from '@/utils/transcribe-metadata'
+import { joinSegmentText } from '@/utils/transcript-text'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { isEndOfTurnEvent, isVadEvent, toEndOfTurnEvent, toVadStateEvent } from '@/utils/asr-events'
@@ -71,6 +72,18 @@ const SILENCE_MARKERS: Record<string, string> = {
   [ModelType.whispercppTranscription]: '[BLANK_AUDIO]',
   [ModelType.parakeetTranscription]: '[No speech detected]'
 }
+
+/**
+ * Engines whose native segment text can arrive trimmed (MOSS segments, Parakeet
+ * speaker turns), so plain text joins the segments with `joinSegmentText`.
+ * whisper.cpp segments carry their own leading
+ * space and, with `maxLen`, can split mid-word or before punctuation, so
+ * whisper keeps the verbatim join.
+ */
+const TRIMMED_SEGMENT_ENGINES: readonly string[] = [
+  ModelType.parakeetTranscription,
+  ModelType.mossTranscribe
+]
 
 function getEngineModelType(modelId: string): string {
   const entry = getModelEntry(modelId)
@@ -261,6 +274,7 @@ export async function* transcribe(
   }
   assertMetadataSupported(modelId, engineType, metadata)
   const silenceMarker = SILENCE_MARKERS[engineType] ?? ''
+  const segmentsAreTrimmed = TRIMMED_SEGMENT_ENGINES.includes(engineType)
   const audioFormat = getAudioFormat(modelId, engineType)
 
   const originalConfig = await applyPrompt(modelId, params.prompt, engineType)
@@ -324,10 +338,10 @@ export async function* transcribe(
       continue
     }
 
-    const text = chunks
-      .filter((chunk) => !silenceMarker || !chunk.text.includes(silenceMarker))
-      .map((chunk) => chunk.text)
-      .join('')
+    const spoken = chunks.filter((chunk) => !silenceMarker || !chunk.text.includes(silenceMarker))
+    const text = segmentsAreTrimmed
+      ? joinSegmentText(spoken)
+      : spoken.map((chunk) => chunk.text).join('')
 
     if (text.trim()) {
       yield text

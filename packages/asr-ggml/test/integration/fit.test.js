@@ -7,12 +7,20 @@ const os = require('bare-os')
 const test = require('brittle')
 
 const ASRGgml = require('../../index.js')
-const { ensureWhisperModel, ensureVADModel, getTestPaths, getBackendsDir } = require('./helpers.js')
+const {
+  ensureWhisperModel,
+  ensureVADModel,
+  getTestPaths,
+  getBackendsDir,
+  isMobile
+} = require('./helpers.js')
 
 const TEST_TIMEOUT_MS = 900000
 const { modelPath, vadModelPath } = getTestPaths()
 const backendsDir = getBackendsDir()
 
+// The description fixtures ship with the repository, not in the mobile test
+// bundle, so the cases that read them run on desktop only.
 const FIXTURES_DIR = path.join(__dirname, '..', 'fixtures')
 const MODEL_DESCRIPTION_PATH = path.join(FIXTURES_DIR, 'ggml-tiny.fit.gguf')
 const VAD_DESCRIPTION_PATH = path.join(FIXTURES_DIR, 'ggml-silero-v5.1.2.fit.gguf')
@@ -24,7 +32,7 @@ const APPLE_PLATFORMS = ['darwin', 'ios']
 
 test(
   'a Whisper Core ML encoder sidecar returns an unsized fit result',
-  { skip: !APPLE_PLATFORMS.includes(process.platform), timeout: TEST_TIMEOUT_MS },
+  { skip: isMobile || !APPLE_PLATFORMS.includes(process.platform), timeout: TEST_TIMEOUT_MS },
   async (t) => {
     const directory = fs.mkdtempSync(path.join(global.testDir || os.tmpdir(), 'asr-fit-coreml-'))
     const stagedModel = path.join(directory, 'tiny.fit.gguf')
@@ -125,7 +133,7 @@ test('a VAD model is added to the projection', { timeout: TEST_TIMEOUT_MS }, asy
 
 test(
   'the registry descriptions project like the model and VAD model they describe',
-  { timeout: TEST_TIMEOUT_MS },
+  { skip: isMobile, timeout: TEST_TIMEOUT_MS },
   async (t) => {
     await ensureWhisperModel(modelPath)
     const vad = await ensureVADModel(vadModelPath)

@@ -1,5 +1,805 @@
 # Changelog
 
+## [0.28.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/inference/v/0.28.0
+
+QVAC Inference 0.28.0 removes the schema keys deprecated in 0.26.0, checks a model descriptor's `sha256Checksum` on every load, and moves every addon to the fabric 0.40 set. It adds object pose estimation, instance segmentation, Qwen3-TTS, TranscribePsy 2 with Core ML and Clean Mode, MolmoAct2 and Diffusion Policy, token log-probabilities, past reasoning in history, in-process sessions with deadlines, and runtime Hugging Face tokens.
+
+## Breaking Changes
+
+### The legacy schema keys and response aliases are removed
+
+The snake_case and kebab-case keys deprecated in 0.26.0 are no longer accepted in requests and config, and responses no longer carry their snake_case aliases. A request that still uses one fails validation.
+
+**Before:**
+
+```typescript
+await loadModel({ modelSrc, modelConfig: { ctx_size: 4096, 'main-gpu': 0 } })
+
+for await (const p of handle.progressStream) console.log(p.global_steps)
+```
+
+**After:**
+
+```typescript
+await loadModel({ modelSrc, modelConfig: { ctxSize: 4096, mainGpu: 0 } })
+
+for await (const p of handle.progressStream) console.log(p.globalSteps)
+```
+
+`@qvac/inference/surface` no longer exports `createLegacyKeyWarner`, `renameLegacyModelConfigKeys`, `LegacyKeyWarn`, `CamelCaseVideoClientParams` and `CamelCaseQvacConfig`. The request and config types under their regular names, such as `VideoClientParams` and `QvacConfig`, accept camelCase keys only. The `fine-tuning` capability contract moves to major 3, and `audio-generation` and `audio-understanding` move to major 2, so delegated peers on an older version cannot serve these capabilities to clients on this one.
+
+### A descriptor's `sha256Checksum` is checked on every load
+
+`loadModel` and `downloadAsset` now check a descriptor's `sha256Checksum` against the file from every source: HTTP downloads and HTTP cache hits, Hyperdrive files, local paths, and `registry://` files outside the catalog. A load that passed before can now fail:
+
+- `CHECKSUM_INVALID` (53018) when the value is not 64 hex characters.
+- `CHECKSUM_CONFLICT` (53019) when the model is in the catalog and the value differs from the catalog's.
+- `CHECKSUM_UNSUPPORTED_SOURCE` (53020) when the model is outside the catalog and one hash cannot describe it: a split or archived model, a Core ML bundle or folder, or a directory.
+- `CHECKSUM_VALIDATION_FAILED` when the file's hash differs. The message names both hashes.
+
+A fresh download that fails the check is discarded. A file already in the cache that fails is kept, since other apps may share it; clear the cache to download it again.
+
+### Every addon runs on fabric 0.40
+
+0.27 shipped the fabric 0.38 addon set. This release moves every fabric addon to the 0.40 set, in the optional peer and dev dependencies. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves from protocol 122 to 123: a remote `@qvac/ggml-rpc-server` host must run 0.17.x.
+
+| Addon                       | 0.27.0    | 0.28.0    |
+| --------------------------- | --------- | --------- |
+| `@qvac/asr-ggml`            | `^0.17.0` | `^0.19.0` |
+| `@qvac/audiogen-ggml`       | `^0.15.0` | `^0.17.0` |
+| `@qvac/bci-whispercpp`      | `^0.20.0` | `^0.22.0` |
+| `@qvac/classification-ggml` | `^0.46.0` | `^0.49.0` |
+| `@qvac/decision-ggml`       | `^0.2.0`  | `^0.4.0`  |
+| `@qvac/decoder-audio`       | `^0.9.0`  | `^0.10.0` |
+| `@qvac/diffusion-cpp`       | `^0.38.3` | `^0.40.0` |
+| `@qvac/embed-llamacpp`      | `^0.63.0` | `^0.66.0` |
+| `@qvac/ggml-rpc-server`     | `^0.15.0` | `^0.17.0` |
+| `@qvac/llm-llamacpp`        | `0.79.0`  | `0.82.0`  |
+| `@qvac/ocr-ggml`            | `^0.39.0` | `^0.41.0` |
+| `@qvac/translation-nmtcpp`  | `^0.32.0` | `^0.34.0` |
+| `@qvac/tts-ggml`            | `^0.20.0` | `^0.22.0` |
+| `@qvac/turbovec-ggml`       | `^0.12.0` | `^0.14.0` |
+| `@qvac/vla-ggml`            | `^0.42.0` | `^0.45.0` |
+
+### Installing on Node.js needs 22.21 or 24.9 and later
+
+`@qvac/registry-client` moves from 0.8 to 0.9, which declares `engines.node` as `^22.21.0 || >=24.9.0`. On Node.js before 22.21, and on 23 through 24.8, npm warns with `EBADENGINE` when installing `@qvac/inference`, and an install with `engine-strict` fails. Bare is not affected.
+
+### Removed model constants
+
+The DeepSeek V4.1 constants move to the Flash 1214 release, and two Qwen4 35B-A3B constants whose registry entries are deprecated are removed.
+
+**Before:**
+
+```typescript
+import {
+  DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD,
+  MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16,
+  DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0,
+  QWEN4_35B_A3B_MULTIMODAL_Q4_K_M,
+  MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16
+} from '@qvac/inference/models'
+```
+
+**After:**
+
+```typescript
+import {
+  DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD,
+  MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16,
+  DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4,
+  QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD,
+  MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16
+} from '@qvac/inference/models'
+```
+
+`QWEN4_35B_A3B_MTP_Q8_0` keeps its name and now points at the Unsloth MTP head. From this release, a constant whose registry entry is deprecated stays exported, marked `@deprecated` with its replacement, for as long as the registry keeps the entry.
+
+## New APIs
+
+### Object pose estimation and instance segmentation
+
+`estimateObjectPose()` returns an object's rotation, translation and size from an RGB crop and its depth points, through the `ggml-object-pose` plugin (`@qvac/inference/ggml-object-pose/plugin`). `segmentImage()` returns each detected instance with its mask, through the `ggml-instance-segmentation` plugin (`@qvac/inference/ggml-instance-segmentation/plugin`) and the `RTMDET_INS_M_COCO_F16` constant. Their capability contracts are `object-pose-estimation` and `instance-segmentation`.
+
+### In-process sessions and deadlines
+
+`openSession()` opens a session in the calling process, and every API call accepts `rpcOptions` with the `sessionId` and a `deadline`. Closing the session releases its model leases; a model unloads unless another holder remains. A call on an ended session fails with `SessionInvalidatedError`.
+
+```typescript
+import { openSession, loadModel, completion } from '@qvac/inference'
+
+const session = await openSession({ name: 'chat-assistant' })
+const rpcOptions = { sessionId: session.sessionId, deadline: { runMs: 60_000 } }
+const modelId = await loadModel({ modelSrc, modelType: 'llm' }, rpcOptions)
+await completion({ modelId, history, rpcOptions }).text
+await session.close()
+```
+
+### Qwen3-TTS
+
+`ttsEngine: "qwen3-tts"` clones a voice from a reference recording (Base models), speaks with a preset voice (CustomVoice) or follows a style instruction (VoiceDesign). The reference transcript is optional, and each request can pass another reference recording.
+
+### TranscribePsy 2 with Core ML and Clean Mode
+
+The `PARAKEET_TRANSCRIBEPSY2_*` constants load TranscribePsy 2. On macOS and iOS the encoder and decoder Core ML bundles are staged beside the GGUF, and the stats report whether a run used them. `modelConfig.cleanMode: true` enables Clean Mode on a GGUF that carries the adapter.
+
+### MolmoAct2 and Diffusion Policy
+
+`vla()` runs MolmoAct2 and MolmoAct2-Think, with depth reasoning on a depth image and a cache to pass to the next frame, and Diffusion Policy, which takes no instruction tokens. `vlaPreprocessMolmoAct2Image()`, `VLA_MOLMOACT2_IMAGE_SIZE` and `VLA_MOLMOACT2_PATCH_SIZE` prepare MolmoAct2 frames, and `vlaHparams()` reports `architecture`, `depthReasoning` and `depthCodes`.
+
+### Token log-probabilities and continuing the assistant message
+
+`generationParams.topLogprobs` returns each generated token's log-probability and its top alternatives on `contentDelta` events. `generationParams.continueFinalMessage` continues the last assistant message in `history` instead of starting a new turn.
+
+### Past reasoning in history
+
+An assistant history turn takes `reasoning`, which templates that keep past reasoning render. The final result's `assistantReasoning` holds this turn's reasoning to send back. It is not part of the auto-cache key.
+
+### Hugging Face tokens set at runtime
+
+`setHuggingFaceToken(token)` sets the token the runtime sends to Hugging Face; `null` clears it. Only the runtime's owner can call it. A refused gated download now fails with `HuggingFaceTokenRequiredError` (53021) when no token is set, or `HuggingFaceTokenRejectedError` (53022) when the token was refused, instead of an `HTTPError`.
+
+### Readiness reports a replaced runtime and a suspended mobile worker
+
+A connected session's readiness watch ends with the runtime `stopped`, reason `runtime-disconnected` and `recoverable: false` when its connection ends. `followHostSuspension(Bare)` from `@qvac/inference/engine` suspends and resumes the runtime with the host, for an app that runs the engine in its own worklet.
+
+### Built-in plugin packaging
+
+`BUILTIN_PLUGIN_PACKAGING` in `@qvac/inference/surface` lists each built-in plugin's addon and native packages, which `@qvac/sdk` uses to check native files shared between Bare workers.
+
+### Core ML diffusion loads in `assessModelFit`
+
+`assessModelFit` now sizes a diffusion load that names Core ML sidecars and returns `fits` or `does-not-fit` with device rows on macOS 15+ and iOS 18+, where it returned `unknown` before.
+
+### Draft KV cache types
+
+`specDraftTypeK` and `specDraftTypeV` set the KV cache type of the speculative draft context, which defaults to `f16`.
+
+## Features
+
+- Audio files in WebM, MP4, Opus, OGA, MKA, MPEG, AIFF, CAF and 3GP are now decoded before transcription; before, they were read as raw PCM and returned an empty transcript.
+- A download that runs out of disk space now fails at once with a `ModelLoadFailedError` that reports the full disk (registry `STORAGE_FULL`, 19005), instead of being retried as a timeout and suggesting `fallbackSrc`. A registry download also removes its partial file; an HTTP download keeps it so a later load can resume.
+- FLUX.2 on Core ML decodes with the registry's TAEF2 weights (`TAEF2_VAE`).
+
+## Bug Fixes
+
+- Plain-text transcripts put spaces between MOSS segments and Parakeet speaker turns.
+- The registry store and its Hyperswarm close 30 seconds after the last registry call and open again on the next one, so an idle app keeps no DHT node or peer connections.
+- Decision models load on CPU by default on Pixel devices, where they crashed on the GPU.
+
+- The registry client (0.9) connects to at most 8 peers and runs 3 DHT queries at once, down from 64 and 10, so joining the registry no longer opens hundreds of UDP NAT mappings. A download that gets no data at that limit lifts it until the download ends.
+
+## Model Changes
+
+### Added
+
+- Instance segmentation: `RTMDET_INS_M_COCO_F16`
+- Diffusion: `TAEF2_VAE`
+- LLM: `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD`, `MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16`, `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4`, `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD`, `MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16`, `SWIFT_QWEN4_35B_A3B_MULTIMODAL_Q4_K_M_SHARD`, `QWEN3_0_6B_AMPHIONLIVE_BF16`, `QWEN3_0_6B_AMPHIONLIVE_Q8_0`
+- Transcription: `PARAKEET_TRANSCRIBEPSY2_0_6B_F16`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0`, `PARAKEET_TRANSCRIBEPSY2_250M_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_250M_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_250M_Q4_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_F16`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0`
+- Text-to-speech: `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16`, `TTS_QWEN3_TTS_12HZ_0_6B_BASE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_0_6B_BASE_MMPROJ_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_MMPROJ_BF16`
+
+### Removed
+
+- LLM: `DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD`, `MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16`, `DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0`, `QWEN4_35B_A3B_MULTIMODAL_Q4_K_M`, `MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16`
+
+## [0.27.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/inference/v/0.27.0
+
+QVAC Inference 0.27.0 serves its runtime to other processes of the same user, each through a session limited to its own grant and request limits, and reports whether the runtime, each capability and each model is ready. The engine runs in the browser through a new `@qvac/inference/browser` entry, runs decisions on `@qvac/decision-ggml` with image and audio input, and moves every addon to the fabric 0.38 set. It also adds reasoning effort, FLUX.2 on Core ML, faster and incremental vector index storage, and tool-call parsing for GLM-5.3, DeepSeek-V4.1 and Llama 3.x.
+
+## Breaking Changes
+
+### Every addon runs on fabric 0.38
+
+0.26 shipped the fabric 0.36 addon set. This release moves every fabric addon's peer and development range to `@qvac/fabric` `^0.38.0`. Every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC moves to protocol 122: a remote `@qvac/ggml-rpc-server` host must run a 0.15.x release to serve this engine. 0.16.0 is built on fabric 0.39 and speaks protocol 123, so it cannot serve this release.
+
+| Addon                       | 0.26.0    | 0.27.0    |
+| --------------------------- | --------- | --------- |
+| `@qvac/asr-ggml`            | `^0.16.0` | `^0.17.0` |
+| `@qvac/audiogen-ggml`       | `^0.14.0` | `^0.15.0` |
+| `@qvac/bci-whispercpp`      | `^0.19.0` | `^0.20.0` |
+| `@qvac/classification-ggml` | `^0.45.0` | `^0.46.0` |
+| `@qvac/embed-llamacpp`      | `^0.62.0` | `^0.63.0` |
+| `@qvac/ggml-rpc-server`     | `^0.14.0` | `^0.15.0` |
+| `@qvac/llm-llamacpp`        | `^0.77.0` | `0.79.0`  |
+| `@qvac/ocr-ggml`            | `^0.38.0` | `^0.39.0` |
+| `@qvac/translation-nmtcpp`  | `^0.30.0` | `^0.32.0` |
+| `@qvac/tts-ggml`            | `^0.19.0` | `^0.20.0` |
+| `@qvac/turbovec-ggml`       | `^0.11.0` | `^0.12.0` |
+| `@qvac/vla-ggml`            | `^0.41.0` | `^0.42.0` |
+
+`@qvac/llm-llamacpp` is pinned to exactly `0.79.0`, and `@qvac/diffusion-cpp` moves to `^0.38.3`, the first release with the FLUX.2 Core ML sidecars.
+
+Mobile apps move the fabric platform packages with the addons.
+
+**Before:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.36.1",
+  "@qvac/fabric-ios": "0.36.1",
+  "@qvac/turbovec-ggml": "^0.11.0"
+}
+```
+
+**After:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.38.0",
+  "@qvac/fabric-ios": "0.38.0",
+  "@qvac/turbovec-ggml": "^0.12.0"
+}
+```
+
+The published `@qvac/rag` 0.13.0 declares `@qvac/turbovec-ggml` `^0.11.0`. An app that pairs it with this engine needs the next `@qvac/rag` release, whose range accepts turbovec 0.12.
+
+### Decisions run on `@qvac/decision-ggml`
+
+`llamacpp-decision` models now load through `@qvac/decision-ggml`, which runs the upstream llama.cpp decision models (Laya, OpenJEV, LEV, KEV, CLEF and more) and accepts images and audio. The decision plugin's optional peer moves from `@qvac/embed-llamacpp` to `@qvac/decision-ggml`, so apps that run decisions must install it. Requests and answers follow that addon.
+
+**Before:**
+
+```typescript
+const modelId = await loadModel({
+  modelSrc,
+  modelType: 'llamacpp-decision',
+  modelConfig: { device: 'gpu', flashAttention: 'off', threadsBatch: 4 }
+})
+const result = await decide({
+  modelId,
+  state,
+  maxLen: 512,
+  questions: {
+    team: {
+      type: 'choice',
+      instructions: 'Which team?',
+      criteria: ['billing', 'technical'],
+      optionOrder: [1, 0]
+    },
+    refund: {
+      type: 'noul',
+      instructions: 'Asks for a refund.',
+      labels: { false: 'no', true: 'yes' }
+    }
+  }
+})
+result.answers.team.answerConfidence
+result.usage.truncated
+```
+
+**After:**
+
+```typescript
+const modelId = await loadModel({
+  modelSrc,
+  modelType: 'llamacpp-decision',
+  modelConfig: { device: 'gpu', ctxSize: 4096, parallel: 2 }
+})
+const result = await decide({
+  modelId,
+  state,
+  questions: {
+    team: {
+      type: 'choice',
+      instructions: 'Which team?',
+      criteria: { billing: 'Payments and refunds', technical: 'Bugs and outages' }
+    },
+    refund: { type: 'noul', instructions: 'Does the customer ask for a refund?' }
+  }
+})
+result.answers.team.confidence
+result.usage.inputTokens
+```
+
+What changes:
+
+- Choice `criteria` maps each key to a description instead of listing keys. `maxLen`, `headMaxLen`, `optionOrder` and noul `labels` are removed from requests.
+- Answers carry `confidence` on choice and score answers. `answerConfidence`, `action` and the noul `confidence` are removed, and `usage` reports input and output tokens instead of `stateTokens`, `stateTokensDropped`, `truncated`, `truncatedQuestions` and `options`.
+- An input too long for the model fails with `REQUEST_VALIDATION_FAILED` instead of being cut to fit.
+- A choice answer's `choice` is always a string, and a score answer's `legend` values are typed `unknown` instead of `string`.
+- The load options `poll`, `pollBatch`, `threadsBatch`, `flashAttention`, `mainGpu`, `splitMode` and `tensorSplit` are removed. Of the legacy snake_case keys only `gpu_layers` and `batch_size` remain. `threads` no longer accepts negative values; use `0` for all CPUs.
+- The six `LAYA_*` constants keep their names and now point at Laya files in the format `@qvac/decision-ggml` loads, so apps download the new files on first load.
+- Discovery reports the `decision@2` contract, so delegated peers on an older version cannot serve decisions to clients on this one.
+
+## Deprecations
+
+The schema keys deprecated in 0.26.0 are still accepted in this release, with a warning per key. They are removed in 0.28.0.
+
+## New APIs
+
+### Serve the runtime to other processes
+
+A runtime's owner can mint a one-time session token with `mintSessionToken({ grant })`, and another process of the same user connects with `connectSession(descriptor)` to a session limited to that grant. The token works once, within 60 seconds, over a Unix socket or Windows named pipe only the current user can open, and the runtime keeps at most 16 caller connections. A runtime on iOS, Android or in a browser accepts no callers and fails with `SessionEndpointUnavailableError`. The request-serving code of the SDK worker now lives in `@qvac/inference`, so a direct `@qvac/inference` host and the SDK worker serve callers the same way.
+
+### Per-session request limits and a usage report
+
+The owner sets `limits: { maxActiveRequests, maxQueuedRequests }` when it opens a session or mints its token. A request over the limits fails with `SessionLimitExceededError`, and other sessions' requests take a free slot ahead of one held back only by its own session's limit. `getSessionUsage()`, for the owner only, reports each session's limits, active and queued requests and model leases, without inputs, outputs or grants.
+
+### Runtime, capability and model readiness
+
+`getReadiness()` and `watchReadiness()` report the runtime's state and a per-start `runtimeId`, whether each capability is ready and why not, and each model's state with its reason. A session sees only the capabilities its grant covers. Both work while the runtime is suspended and before any plugin registers.
+
+```typescript
+const { runtime, capabilities, models } = await getReadiness()
+```
+
+### The engine runs in the browser
+
+`@qvac/inference/browser` runs the engine in a browser, with an Origin Private File System for storage, model downloads over `fetch` with resume and checksum, and Web Locks for the cache and downloads. Features not available in a browser yet, such as RPC servers, Hyperdrive downloads, `translate()` and model archives, are refused with their typed errors before any work starts. The browser modules are swapped in through the package's `browser` field, so Bare and Expo resolve the native modules as before.
+
+### Decisions on images and audio, and model capabilities
+
+Decision models read images and audio passed as data URLs in `files`, with a projection model loaded alongside. `getLoadedModelInfo()` returns the loaded model's decision capabilities. New load options are `ctxSize`, `ubatchSize`, `parallel`, `projectionModelSrc`, `imageMaxMegapixels` and `audioMaxSeconds`.
+
+### Reasoning effort
+
+Completion requests accept `generationParams.reasoningEffort`: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, of which each model supports only some.
+
+### FLUX.2 on Core ML
+
+On macOS and iOS, `coremlDiffusionModelSrc` and `coremlTextEncoderModelSrc` run the FLUX.2 [klein] 4B denoiser and its Qwen3 text encoder on Core ML, and registry sidecars published as folders of `.mlmodelc` chunks now load. `initImageMode: 'initial' | 'reference'` picks SDEdit or reference editing for an init image. `coremlUnetModelSrc` stays as an alias of `coremlDiffusionModelSrc`.
+
+### Vector index threads, incremental sync, fast writes and 3-bit storage
+
+`createVectorIndex` and `loadVectorIndex` take `threads`, from 1 to 256. `index.sync({ path })` saves only what changed since the index last synced to that path, `index.write()` takes `durability: 'fast'`, and `VectorIndexStorage.TURBOVEC_Q3` adds 3-bit TurboVec storage. `VectorIndexWriteDurability` and `VectorIndexSyncParams` are exported.
+
+### GLM-5.3, DeepSeek-V4.1 and Llama 3.x tool calls
+
+Tool calls from these models used to come back as plain text. `toolDialect` accepts `'glm'`, chosen automatically for GLM 4.5 and newer; the DeepSeek parser accepts V4.1's format; and the JSON parsers read Llama's `parameters`, unwrap `{"type": "function", ...}` calls and accept `;`-separated parallel calls. Loading a model with tools from an unknown family logs a warning naming its architecture and the `toolDialect` override.
+
+### The model catalog is exported
+
+`catalog`, typed `readonly RegistryItem[]`, lists every registry model, so searching it compiles at any catalog size.
+
+## Features
+
+`assessModelFit` now assesses `llamacpp-rerank` loads with the embedding fitter instead of answering `unknown`.
+
+## Bug Fixes
+
+A finetune left over from before an unload could clear or hide the next run on the reloaded model, letting a second finetune start on a model still training, and a request reusing a reserved finetune's request id could abort it. Both are fixed.
+
+Assessing fit for a model that is not on disk now stages the registry's fit stub in a directory of its own, and refuses a stub hash that is not 64 hex characters before anything downloads.
+
+A process that quit while sizing models, which the desktop app does at launch, left fit markers behind that the next launches read as crashes, so after two ordinary quits the model's fit answered `unknown` for 7 days. A process now clears its fit markers when it exits; a kill or a native crash still leaves them. Fits of one engine also run one at a time, so a quit waits for the fit in progress instead of every fit already started.
+
+## Model Changes
+
+### Added
+
+Multimodal:
+
+```
+VISIONPSY2_490M_MULTIMODAL_Q8_0
+VISIONPSY2_490M_MULTIMODAL_Q4_K_M
+MMPROJ_VISIONPSY2_490M_MULTIMODAL_Q8_0
+VISIONPSY2_850M_MULTIMODAL_Q8_0
+VISIONPSY2_850M_MULTIMODAL_Q4_K_M
+MMPROJ_VISIONPSY2_850M_MULTIMODAL_Q8_0
+```
+
+Image generation:
+
+```
+SDXS_512_TINYSDDISTILLED_0_4B_Q8_0
+```
+
+### Updated
+
+These decision constants keep their names and point at Laya files in the format `@qvac/decision-ggml` loads:
+
+```
+LAYA_421M_F16
+LAYA_421M_Q8_0
+LAYA_MULTILINGUAL_322M_F16
+LAYA_MULTILINGUAL_322M_Q8_0
+LAYA_TYPED_DECISIONS_421M_F16
+LAYA_TYPED_DECISIONS_421M_Q8_0
+```
+
+## [0.26.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/inference/v/0.26.0
+
+QVAC Inference 0.26.0 is the engine `@qvac/sdk@0.26.0` depends on. Each app now has its own storage while model files stay shared, and every public schema key is camelCase, with the old spellings deprecated for one release. Every addon moves to the fabric 0.36 set, the engine runs on Bare's JavaScriptCore backend, and the release adds filtered vector search, Fibo 2.0 Edit Turbo reference editing and Qwen 4 35B-A3B model constants.
+
+## Breaking Changes
+
+### Every addon runs on fabric 0.36
+
+0.25 shipped the fabric 0.34 addon set. This release moves every fabric addon to `@qvac/fabric` `^0.36.0`. Fabric 0.36 is not ABI-compatible with 0.34 or 0.35, and every addon in one process must resolve the same fabric minor, so upgrade the addons together. RPC is on protocol 121: a remote `@qvac/ggml-rpc-server` host must run 0.14.0 or newer to serve this client.
+
+| Addon                       | 0.25.2    | 0.26.0    |
+| --------------------------- | --------- | --------- |
+| `@qvac/asr-ggml`            | `^0.14.1` | `^0.16.0` |
+| `@qvac/audiogen-ggml`       | `^0.12.1` | `^0.14.0` |
+| `@qvac/bci-whispercpp`      | `^0.17.1` | `^0.19.0` |
+| `@qvac/classification-ggml` | `^0.43.1` | `^0.45.0` |
+| `@qvac/embed-llamacpp`      | `^0.59.1` | `^0.62.0` |
+| `@qvac/ggml-rpc-server`     | `^0.12.1` | `^0.14.0` |
+| `@qvac/llm-llamacpp`        | `^0.74.1` | `^0.77.0` |
+| `@qvac/ocr-ggml`            | `^0.36.1` | `^0.38.0` |
+| `@qvac/translation-nmtcpp`  | `^0.28.1` | `^0.30.0` |
+| `@qvac/tts-ggml`            | `^0.17.2` | `^0.19.0` |
+| `@qvac/turbovec-ggml`       | `^0.8.1`  | `^0.11.0` |
+| `@qvac/vla-ggml`            | `^0.39.1` | `^0.41.0` |
+
+`@qvac/diffusion-cpp`, `@qvac/decoder-audio` and `@qvac/langdetect-text` do not use fabric and keep their ranges.
+
+Mobile apps move the fabric platform packages with the addons.
+
+**Before:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.34.0",
+  "@qvac/fabric-ios": "0.34.0",
+  "@qvac/turbovec-ggml": "^0.8.0"
+}
+```
+
+**After:**
+
+```json
+{
+  "@qvac/fabric-android-arm64": "0.36.1",
+  "@qvac/fabric-ios": "0.36.1",
+  "@qvac/turbovec-ggml": "^0.11.0"
+}
+```
+
+`@qvac/rag` 0.12.0 declares `@qvac/turbovec-ggml` `^0.8.0`. An app that pairs it with this engine needs a `@qvac/rag` release whose range accepts turbovec 0.11.
+
+### Each app has its own storage, and model files are shared
+
+Apps that share `<home>/.qvac` no longer wait on each other's registry store, and a delete in one app can no longer remove a model another app uses. Model files stay in the shared `models/` folder. Each app hard links the models it uses and keeps its KV caches and registry stores under its own name.
+
+```text
+<home>/.qvac/models/                model files, shared by every app
+<home>/.qvac/apps/<app>/            per app: links to its models, KV caches
+<home>/.qvac/apps/<app>/run/<n>/    per running process: registry and Hyperdrive stores
+```
+
+`deleteCache({ modelSrc })` and `unloadModel({ clearStorage: true })` keep their signatures and change meaning.
+
+**Before:**
+
+```typescript
+await deleteCache({ modelSrc }) // removes the file, even if another app uses it
+```
+
+**After:**
+
+```typescript
+await deleteCache({ modelSrc }) // removes this app's link; the file stays while another app links it
+```
+
+What to check when you upgrade:
+
+- KV caches move under the app, and existing ones are not carried over. An app starts with empty KV caches.
+- Downloaded models are reused in place. An app links an existing file on first use, so nothing is downloaded again.
+- The stores earlier SDKs kept directly under `<home>/.qvac` (`registry-corestore/`, `corestore/`, `kv-cache/`, `kv-cache-dir-ids/`) are not read or removed. Delete them by hand once no app on an older SDK is left.
+- Apps on SDK 0.22 to 0.24 keep working on the same `models/` folder and hold no links, so a removal from an app on this SDK can take a file an older app still uses. The older app then downloads it again.
+- `ModelRegistryBusyError` is no longer raised. It is deprecated and kept so code that checks for it still compiles.
+
+The app's name comes from the new `appName` config key. See "Storage cleanup and app names" under New APIs.
+
+### Schema keys are camelCase, and the old spellings are deprecated
+
+Public schemas mixed camelCase (`modelSrc`), snake_case (`top_k`) and kebab-case (`flash-attn`), and some settings had a different name on each model type. Every key in requests, responses, `modelConfig` and `deviceDefaults` is now camelCase, and keys that mean the same thing share one name: `threads`, `useGpu`, `flashAttention`, `diffusionFlashAttention`, `ctxSize`, `temperature`, `topK`, `topP`, `repeatPenalty`, `lengthPenalty`, `beamSize`, `offloadToCpu`, `jsonSchema`.
+
+Every old spelling keeps working in this release and is removed in the next:
+
+- Requests, `modelConfig` and `deviceDefaults` accept the old keys. The engine renames them and logs a warning once per key path: `"modelConfig.ctx_size" is deprecated and will be removed in the next release. Use "modelConfig.ctxSize" instead.` When the new key is set too, the old value is ignored and the warning says so.
+- Responses carry each renamed field under both names, with the same value.
+- TypeScript types still accept the old request and config keys, marked `@deprecated`, so editors flag them.
+
+**Before:**
+
+```typescript
+await loadModel({
+  modelSrc: LLAMA_3_2_1B_INST_Q4_0,
+  modelType: 'llm',
+  modelConfig: { ctx_size: 4096, 'threads-batch': 4, 'flash-attn': 'on' }
+})
+
+completion({
+  modelId,
+  history,
+  generationParams: { temp: 0.7, top_k: 40, top_p: 0.9 },
+  responseFormat: { type: 'json_schema', json_schema: { name: 'Answer', schema } }
+})
+```
+
+**After:**
+
+```typescript
+await loadModel({
+  modelSrc: LLAMA_3_2_1B_INST_Q4_0,
+  modelType: 'llm',
+  modelConfig: { ctxSize: 4096, threadsBatch: 4, flashAttention: 'on' }
+})
+
+completion({
+  modelId,
+  history,
+  generationParams: { temperature: 0.7, topK: 40, topP: 0.9 },
+  responseFormat: { type: 'json_schema', jsonSchema: { name: 'Answer', schema } }
+})
+```
+
+The same applies to `deviceDefaults` in the config file:
+
+```json
+{
+  "deviceDefaults": [
+    {
+      "name": "Pixel",
+      "match": { "platform": "android", "deviceBrand": "google" },
+      "defaults": { "llm": { "gpuLayers": 0, "flashAttention": "off" } }
+    }
+  ]
+}
+```
+
+Renamed response fields. Read the new names; the old ones are still present in this release:
+
+- Finetune progress: `is_train`, `loss_uncertainty`, `accuracy_uncertainty`, `global_steps`, `current_epoch`, `current_batch`, `total_batches`, `elapsed_ms` and `eta_ms` become camelCase.
+- Finetune result `stats`: `train_loss`, `val_loss`, `train_accuracy`, `val_accuracy` and their `_uncertainty` forms, `learning_rate`, `global_steps` and `epochs_completed` become camelCase.
+- Embed and embedBatch `stats`: `contextSize` becomes `ctxSize`, the name the load config and fit stats already use.
+- Audio generation, edit and understand: `keyscale` becomes `keyScale` and `timesignature` becomes `timeSignature`.
+- VLA `stats`: `vision_ms`, `prefill_compute_ms`, `prefill_total_ms` and `ode_ms` become camelCase, and `total_ms` becomes `totalTime`.
+
+```typescript
+// Before
+for await (const tick of handle.progressStream) {
+  console.log(tick.global_steps, tick.current_epoch, tick.elapsed_ms)
+}
+
+// After
+for await (const tick of handle.progressStream) {
+  console.log(tick.globalSteps, tick.currentEpoch, tick.elapsedMs)
+}
+```
+
+Two things break now instead of in the next release:
+
+- The VLA `smollm2_compute_ms` and `smollm2_total_ms` stats are removed. They duplicated the prefill timings. Read `prefillComputeMs` and `prefillTotalMs`.
+- The `fine-tuning` capability contract is at major 2. Code that checks the runtime declares `fine-tuning@1` must check `fine-tuning@2`. A plugin that passes `CAPABILITY_CONTRACTS.fineTuning` picks up the new major. One that declares `{ id: 'fine-tuning', version: 1 }` by hand must change it.
+
+```typescript
+// Before
+capabilities.some((c) => c.id === 'fine-tuning' && c.version === 1)
+
+// After
+capabilities.some((c) => c.id === 'fine-tuning' && c.version === 2)
+```
+
+Hosts that read their own config files can use the helpers the engine renames keys with. They are deprecated and go away with the old keys.
+
+```typescript
+import { createLegacyKeyWarner, renameLegacyModelConfigKeys } from '@qvac/inference'
+
+const warn = createLegacyKeyWarner((message) => logger.warn(message))
+const modelConfig = renameLegacyModelConfigKeys('llm', { ctx_size: 4096 }, warn)
+// { ctxSize: 4096 }, and one warning naming "modelConfig.ctxSize"
+```
+
+### History attachments are removed
+
+`attachments` on a completion history message was deprecated in 0.25 in favor of ordered `content` parts. It is now removed, along with the `Attachment` type and `attachmentSchema`. The history schema strips unknown keys, so a request that still sends `attachments` is not rejected: the images are dropped and the model answers from the text alone. The `completion` capability contract is at major 2.
+
+**Before:**
+
+```typescript
+completion({
+  modelId,
+  history: [{ role: 'user', content: 'What is in this image?', attachments: [{ path: image }] }]
+})
+```
+
+**After:**
+
+```typescript
+completion({
+  modelId,
+  history: [
+    {
+      role: 'user',
+      content: [
+        { type: 'media', path: image },
+        { type: 'text', text: 'What is in this image?' }
+      ]
+    }
+  ]
+})
+```
+
+### `backendsDir` is ignored in model config
+
+`modelConfig.backendsDir` let a caller pick the folder an engine loaded its native backends from. No engine needs it, and a host that passes model config from its callers to the engine let them choose the folder native code loads from. Load and fit now drop the key and log `"modelConfig.backendsDir" is not supported and was ignored.` Engines always load the backends `@qvac/fabric` locates. The schemas still accept the key, so existing calls keep working.
+
+**Before:**
+
+```typescript
+await loadModel({
+  modelType: 'tts-ggml',
+  modelSrc,
+  modelConfig: { ttsEngine: 'chatterbox', backendsDir: '/path/to/backends' } // loaded from this folder
+})
+```
+
+**After:**
+
+```typescript
+await loadModel({
+  modelType: 'tts-ggml',
+  modelSrc,
+  modelConfig: { ttsEngine: 'chatterbox' } // backendsDir is ignored with a warning
+})
+```
+
+## New APIs
+
+### Storage cleanup and app names
+
+`cleanupStorage()` lists the apps that keep storage in this home, with the models each links and when it last ran, and removes what is no longer wanted. A model leaves the disk only once no app links it. A running app is skipped unless `force` is set, and a model a process has loaded is never removed.
+
+```typescript
+import { cleanupStorage } from '@qvac/inference'
+
+// List apps and the models no app links, such as downloads from SDK 0.24 and earlier
+const { apps, unlinked } = await cleanupStorage({ action: 'list' })
+
+// Remove one app's links, KV caches and registry stores
+await cleanupStorage({ action: 'removeApp', appName: 'old-app' })
+
+// Remove a model for every app. A model in a custom models folder is listed with that folder
+const { model, modelsDir } = apps[0].models[0]
+await cleanupStorage({ action: 'removeModel', model, modelsDir })
+
+// Remove partial downloads that nobody is writing
+const { partials } = await cleanupStorage({ action: 'removePartials' })
+```
+
+Each call returns `apps`, `unlinked`, `removed`, `skipped` and `partials`. A skipped entry says why: `running`, `in-use` or `downloading`. A failure throws `CleanupStorageFailedError`.
+
+The new `appName` config key names the app's storage. Apps with the same name share one set of links and KV caches.
+
+```json
+{ "appName": "my-app" }
+```
+
+When the config sets none, the name is `default`. `@qvac/sdk` and its Python and Kotlin clients set a default of their own. `getAppFolderName(appName)` returns the folder a name maps to under `<home>/.qvac/apps/`.
+
+### The engine runs on Bare's JavaScriptCore backend
+
+`@qvac/sdk` 0.26.0 runs its iOS worker on JavaScriptCore by default, and the engine now starts and runs there:
+
+- `Symbol.asyncDispose` and `Symbol.dispose` are defined where the JavaScript engine lacks them, so `await using` works. `AsyncDisposeUnavailableError` now means the engine refused the definition.
+- The CPU and GPU info addons load without a top-level `await`. Plugin code must not use one either.
+- Process memory used and the per-process allowance are read separately, since `os.memoryUsage()` throws on JavaScriptCore.
+
+### Filtered search on vector indexes
+
+`search()` takes an optional `allowedIds` list. Only entries under those ids can be hits, so a caller that keeps several scopes in one index no longer has to widen `k` and filter afterwards.
+
+```typescript
+import { createVectorIndex } from '@qvac/inference'
+
+await using index = await createVectorIndex({ dim: 768 })
+await index.add({ ids, vectors })
+
+// Only the chunks of one document can be hits.
+const hits = await index.search({ query, k: 10, allowedIds: chunkIdsOfDocument })
+```
+
+Ids the index does not hold are ignored, and an empty list returns no hits. A filtered search never probes IVF lists, and `allowedIds` together with `nProbe` is rejected. With staged search on, hits can differ slightly from an exact search over the allowed ids. `VectorIndexSearchOptions` is exported as a type.
+
+### Fibo 2.0 Edit Turbo reference editing
+
+Image requests accept `scheduler: 'flux'`, the schedule Fibo uses, and `diffusion()` documents how to load Fibo 2.0 Edit Turbo with its text encoder, projector and VAE. Pass one to four ordered reference images.
+
+```typescript
+const modelId = await loadModel({
+  modelSrc: fiboTurboGguf,
+  modelType: 'sdcpp-generation',
+  modelConfig: {
+    llmModelSrc: qwen3vl4bGguf,
+    projectionModelSrc: qwen3vl4bMmproj,
+    vaeModelSrc: flux2Vae
+  }
+})
+
+const { outputs } = diffusion({
+  modelId,
+  prompt: 'Change the jacket to dark burgundy. Preserve the face and background.',
+  initImages: [refA, refB], // or initImage: refA
+  steps: 4,
+  cfgScale: 1,
+  samplingMethod: 'euler',
+  scheduler: 'flux' // optional, Fibo's default
+})
+```
+
+Video requests still reject `flux` for `scheduler` and `highNoiseScheduler`.
+
+### Model constants have stable names
+
+Some model constants were told apart only by a number based on their position in the catalog, such as `OCR_DOCTR_1` and `WHISPER_Q8_0_1`. Adding a model could shift those numbers, so a constant could point to a different model while your code still compiled. These constants now have names that say which model they load, and the names stay fixed when the catalog grows.
+
+```typescript
+import { OCR_DOCTR_RECOGNIZER, VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0 } from '@qvac/inference'
+
+// Old names still work and load the same model; they are marked @deprecated.
+import { OCR_DOCTR } from '@qvac/inference' // same file as OCR_DOCTR_RECOGNIZER
+```
+
+Nothing is required for this release. Every old name is a deprecated alias that loads the same file, and `getModelInfo` accepts both names. Switch before the aliases are removed in a future release. The full list is under Model Changes.
+
+## Features
+
+Multimodal embedding models loaded with `projectionModelSrc` now cap each image's token budget to half of `batchSize`, as llama-server does, and log a warning when they lower it. A large image embeds with a small `batchSize` instead of failing with `InputTokensExceedBatchSize`. At `batchSize: 2048` the largest images take up to 1024 tokens, so their embeddings change slightly.
+
+## Bug Fixes
+
+A finetuning run no longer aborts on its last step when `lrMin` is left at 0.
+
+A Bare app that registered the completion or NMT translation plugin crashed at import with `MODULE_NOT_FOUND: @qvac/langdetect-text` when that optional peer was not installed, even if it never translated. The package is now loaded only when a completion model translates. A missing package raises an error that names the peer to install.
+
+## Model Changes
+
+### Added
+
+Language models:
+
+- `QWEN4_35B_A3B_MULTIMODAL_Q4_K_M`, with its projector `MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16` for `projectionModelSrc` and its MTP head `QWEN4_35B_A3B_MTP_Q8_0` for `draftModelSrc` with `specType: 'draft-mtp'`
+- `QWEN3_8_27B_MULTIMODAL_NVFP4`
+- `INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4`
+
+Loading the Qwen 4 constants needs `@qvac/fabric` 0.36.1 or newer. Fabric 0.36.0 does not know the Qwen 4 pre-tokenizer and fails the load. The addons depend on `@qvac/fabric` `^0.36.0`, so a fresh install picks up 0.36.1. A project with a lockfile on 0.36.0 needs to update it.
+
+Translation, TranslatePsy Nano packs:
+
+- `TRANSLATEPSY_AFRINANO_EN_XX_TINY`, `TRANSLATEPSY_AFRINANO_EN_XX_BASE`, `TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY`
+- `TRANSLATEPSY_AFRINANO_XX_EN_TINY`, `TRANSLATEPSY_AFRINANO_XX_EN_BASE`, `TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY`
+- `TRANSLATEPSY_EURONANO_EN_XX_TINY`, `TRANSLATEPSY_EURONANO_EN_XX_BASE`, `TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY`
+- `TRANSLATEPSY_EURONANO_XX_EN_TINY`, `TRANSLATEPSY_EURONANO_XX_EN_BASE`, `TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY`
+
+### Removed
+
+None. No exported constant is removed.
+
+### Renamed, with the old name kept as a deprecated alias
+
+| Deprecated name                                | Use                                                | Model                                 |
+| ---------------------------------------------- | -------------------------------------------------- | ------------------------------------- |
+| `WAN2_1_I2V_14B_Q4_K_M`                        | `WAN2_1_I2V_14B_480P_Q4_K_M`                       | Wan 2.1 image-to-video 14B, 480p      |
+| `WAN2_1_I2V_14B_Q4_K_M_1`                      | `WAN2_1_I2V_14B_720P_Q4_K_M`                       | Wan 2.1 image-to-video 14B, 720p      |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0`          | `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`        | VisionPsy Nano Flash, Q8_0            |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M`        | `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`      | VisionPsy Nano Flash, Q4_K_M          |
+| `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0`   | `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0` | Projector for VisionPsy Nano Flash    |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1`        | `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`         | VisionPsy Nano (base), Q8_0           |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1`      | `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`       | VisionPsy Nano (base), Q4_K_M         |
+| `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1` | `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`  | Projector for VisionPsy Nano (base)   |
+| `OCR_DOCTR`                                    | `OCR_DOCTR_RECOGNIZER`                             | DocTR text recognizer                 |
+| `OCR_DOCTR_1`                                  | `OCR_DOCTR_DETECTOR`                               | DocTR text detector                   |
+| `TTS_COSYVOICE3_TOKENIZER_COSYVOICE`           | `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`        | CosyVoice3 tokenizer merges file      |
+| `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1`         | `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`         | CosyVoice3 tokenizer vocabulary file  |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE`               | `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`                | CosyVoice3 English voice              |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE_1`             | `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`                | CosyVoice3 Chinese voice              |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE_2`             | `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`         | CosyVoice3 Chinese female voice       |
+| `WHISPER_Q8_0`                                 | `WHISPER_TINY_ACFT_Q8_0`                           | Whisper tiny, acoustic fine-tuning    |
+| `WHISPER_Q8_0_1`                               | `WHISPER_TINY_EN_ACFT_Q8_0`                        | Whisper tiny English-only, fine-tuned |
+| `PARAKEET_0_6B_F16`                            | `PARAKEET_NEMOTRON_0_6B_F16`                       | Parakeet Nemotron 0.6B, F16           |
+| `PARAKEET_0_6B_Q4_0`                           | `PARAKEET_NEMOTRON_0_6B_Q4_0`                      | Parakeet Nemotron 0.6B, Q4_0          |
+| `PARAKEET_0_6B_Q8_0`                           | `PARAKEET_NEMOTRON_0_6B_Q8_0`                      | Parakeet Nemotron 0.6B, Q8_0          |
+
 ## [0.25.2]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/inference/v/0.25.2

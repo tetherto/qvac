@@ -180,7 +180,10 @@ export interface TTSGgmlOptions
    * in milliseconds (engine default 30). Native streaming stays gapless.
    */
   crossfadeMs?: number;
-  /** Chatterbox-only T3 repetition penalty (engine default 1.2; 1 = off). */
+  /**
+   * Repetition penalty on the autoregressive decoder; 1 = off. Chatterbox T3
+   * (engine default 1.2) and the Qwen3-TTS talker (>= 1, engine default 1.05).
+   */
   repeatPenalty?: number;
   /**
    * Chatterbox multilingual only: prosody intensity, above 0 more expressive,
@@ -217,11 +220,17 @@ export interface TTSGgmlOptions
    * 'cantonese' }`, `{ emotion: 'happy' }`) which renders to the trained
    * instruction, or a raw string for an arbitrary instruction. Applied on top of
    * the selected voice's timbre; one control takes effect per synthesis.
+   *
+   * Qwen3-TTS: a string only. A style instruction for a CustomVoice
+   * checkpoint, or the voice description a VoiceDesign checkpoint requires.
+   * Reloadable and overridable per call.
    */
   instruct?: string | CosyvoiceInstruct;
   /**
    * Supertonic voice id baked into the GGUF, such as `F1` or `M1`. CosyVoice3:
    * reserved / not yet effective — named-voice selection is not yet wired.
+   * Qwen3-TTS: a CustomVoice checkpoint's preset speaker; excludes
+   * `referenceAudio`. Reloadable and overridable per call.
    */
   voice?: string;
   /** Alias for `voice` for compatibility with `@qvac/tts-onnx`. */
@@ -278,11 +287,7 @@ export interface TTSGgmlOptions
    * streaming (batch synthesis only).
    */
   denoiser?: LavaSRDenoiserOptions;
-  /**
-   * Directory the addon scans for dynamically loaded ggml backends, as given.
-   * Unset scans the addon's own: the one its platform package or the app
-   * installed next to the native module.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /** Directory where ggml-opencl persists its compiled program binary. */
   openclCacheDir?: string;
@@ -298,12 +303,14 @@ export interface TTSGgmlOptions
   /** Chatterbox MTL Cangjie TSV path for Chinese. */
   cangjieTsvPath?: string;
   /**
-   * Parler, Audio8 and Chatterbox sampling knobs; each unset defers to the
-   * engine's own defaults (Parler: temperature 1.0, top-k 50; Audio8:
-   * temperature 0.7, top-k 50, top-p 0.9; Chatterbox: temperature 0.8,
-   * top-k 1000, top-p 0.95, where temperature 0 decodes greedily and top-k 0
-   * disables the cutoff). Audio8 filters by top-k/top-p on the raw logits and
-   * only then applies the temperature, following its reference.
+   * Parler, Audio8, Qwen3-TTS and Chatterbox sampling knobs; each unset
+   * defers to the engine's own defaults (Parler: temperature 1.0, top-k 50;
+   * Audio8: temperature 0.7, top-k 50, top-p 0.9; Qwen3-TTS: temperature
+   * 0.9, top-k 50, top-p 1.0, where temperature 0 decodes greedily;
+   * Chatterbox: temperature 0.8, top-k 1000, top-p 0.95, where temperature 0
+   * decodes greedily and top-k 0 disables the cutoff). Audio8 filters by
+   * top-k/top-p on the raw logits and only then applies the temperature,
+   * following its reference.
    * Pocket: sampling temperature; accepts finite values from 0 to 10.
    */
   temperature?: number;
@@ -311,9 +318,21 @@ export interface TTSGgmlOptions
   topP?: number;
   /**
    * Generation-length cap in decoder frames; 0 = engine default. Parler runs
-   * ~86 frames/s, Audio8 ~21.5.
+   * ~86 frames/s, Audio8 ~21.5, Qwen3-TTS ~12.5 (engine default 512).
    */
   maxFrames?: number;
+  /**
+   * Qwen3-TTS-only: feed the text to the talker alongside the codes it
+   * generates instead of prefilling all of it (engine default off).
+   * Reloadable.
+   */
+  interleaveText?: boolean;
+  /**
+   * Qwen3-TTS-only: seconds of `referenceAudio` the speaker encoder reads,
+   * an integer >= 1 (engine default 30). Transcript-conditioned cloning is
+   * also bounded by the codec's own limit. Reloadable.
+   */
+  maxReferenceSeconds?: number;
   /** Audio8 / CosyVoice3: take the argmax instead of sampling. */
   greedy?: boolean;
   /**
@@ -413,6 +432,14 @@ export interface RuntimeStats {
    * Streams report the last chunk that supplied this field, not a sum.
    */
   codecOnCoreml?: number;
+  /**
+   * Qwen3-TTS only: the Core ML code predictor's state after the last
+   * synthesis. 0 = off (no `files.qwen3TtsCoreml`), 1 = loaded but not yet
+   * used, 2 = running on Core ML, 3 = running on GGML instead, which includes
+   * a `@qvac/fabric` built without the predictor. Streams report the last
+   * chunk that supplied this field.
+   */
+  coremlStatus?: number;
   /** Parler only: 1 while the decoder sidecar is attached; 0 after fallback retires it. */
   decoderSidecarLoaded?: number;
   /** Parler only: 1 while the DAC sidecar is attached; 0 after fallback retires it. */
@@ -505,6 +532,8 @@ export interface SentenceStreamOptions
   locale?: string;
   /** Maximum graphemes per chunk; defaults to 300, or 120 for Korean. */
   maxChunkScalars?: number;
+  /** Cancels the stream; see `TTSRunInput.signal`. */
+  signal?: AbortSignal;
 }
 
 export interface RunStreamingOptions
@@ -517,6 +546,8 @@ export interface RunStreamingOptions
   sentenceDelimiterPreset?: SentenceDelimiterPreset;
   maxBufferScalars?: number;
   flushAfterMs?: number;
+  /** Cancels the stream; see `TTSRunInput.signal`. */
+  signal?: AbortSignal;
 }
 
 /** Input accepted by `runStreaming`. */
@@ -539,8 +570,10 @@ export interface TTSRunInput
   locale?: string;
   maxChunkScalars?: number;
   /**
-   * Cancels non-streaming `run()`. An already-aborted signal rejects without
-   * native dispatch. Ignored by all streaming paths.
+   * Cancels the request. An already-aborted signal rejects without native
+   * dispatch. An abort during synthesis fails the response with the signal's
+   * reason, cancels the native job and, when streaming, dispatches no further
+   * chunks.
    */
   signal?: AbortSignal;
 }

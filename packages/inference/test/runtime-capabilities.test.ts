@@ -10,6 +10,7 @@ import * as builtin from '@/plugins/builtin/index'
 import { clearSessions, openSession } from '@/runtime/session-registry'
 import { PluginDefinitionInvalidError, SessionNotOpenError as SessionNotOpen } from '@/errors'
 import {
+  BUILTIN_PLUGIN_PACKAGING,
   CAPABILITY_CONTRACTS,
   type CapabilityDeclaration,
   type Request,
@@ -109,20 +110,34 @@ test('every built-in handler belongs to exactly one capability contract', functi
   }
 })
 
-test('the default plugin set reports every QVAC contract at major 1', function (t) {
+test('the packaging table names the addon and contracts of every built-in plugin', function (t) {
+  const described = BUILTIN_PLUGINS.map((plugin) => ({
+    modelType: plugin.modelType,
+    addonPackage: plugin.addonPackage,
+    provides: (plugin.provides ?? []).map((contract) => `${contract.id}@${contract.version}`)
+  })).sort((a, b) => a.modelType.localeCompare(b.modelType))
+  const table = BUILTIN_PLUGIN_PACKAGING.map((entry) => ({
+    modelType: entry.modelType as string,
+    addonPackage: entry.addonPackage,
+    provides: entry.provides.map((contract) => `${contract.id}@${contract.version}`)
+  })).sort((a, b) => a.modelType.localeCompare(b.modelType))
+  t.alike(table, described)
+})
+
+test('the default plugin set reports every QVAC contract at its current major', function (t) {
   clearPlugins()
   try {
     registerPlugins(BUILTIN_PLUGINS)
     t.alike(getProvidedCapabilities(), [
       {
         id: 'audio-generation',
-        version: 1,
+        version: 2,
         operations: ['audioEditStream', 'audioGenStream'],
         partialOperations: []
       },
       {
         id: 'audio-understanding',
-        version: 1,
+        version: 2,
         operations: ['audioUnderstand'],
         partialOperations: []
       },
@@ -139,9 +154,9 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         operations: ['batchCompletionStream', 'calcTokens', 'completionStream'],
         partialOperations: []
       },
-      { id: 'decision', version: 1, operations: ['decide'], partialOperations: [] },
+      { id: 'decision', version: 2, operations: ['decide'], partialOperations: [] },
       { id: 'embedding', version: 1, operations: ['embed', 'embedBatch'], partialOperations: [] },
-      { id: 'fine-tuning', version: 2, operations: ['finetune'], partialOperations: [] },
+      { id: 'fine-tuning', version: 3, operations: ['finetune'], partialOperations: [] },
       {
         id: 'image-generation',
         version: 1,
@@ -149,6 +164,18 @@ test('the default plugin set reports every QVAC contract at major 1', function (
         partialOperations: []
       },
       { id: 'image-upscaling', version: 1, operations: ['upscaleStream'], partialOperations: [] },
+      {
+        id: 'instance-segmentation',
+        version: 1,
+        operations: ['segmentImage'],
+        partialOperations: []
+      },
+      {
+        id: 'object-pose-estimation',
+        version: 1,
+        operations: ['estimateObjectPose'],
+        partialOperations: []
+      },
       { id: 'ocr', version: 1, operations: ['ocrStream'], partialOperations: [] },
       { id: 'reranking', version: 1, operations: ['rerank'], partialOperations: [] },
       {

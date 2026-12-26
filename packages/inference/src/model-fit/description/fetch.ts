@@ -4,7 +4,7 @@ import { AbortController, type AbortSignal } from 'bare-abort-controller'
 import type { QVACBlobBinding } from '@qvac/registry-client'
 
 import { getCacheDir } from '@/utils/cache/paths'
-import { calculateFileChecksum } from '@/utils/checksum'
+import { calculateFileChecksum, SHA256_HEX } from '@/utils/checksum'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 
@@ -37,18 +37,31 @@ export type FitStubUnavailableReason =
   | 'unresolvable-ref'
   /** The registry has no entry at those coordinates. */
   | 'not-in-registry'
-  /** The entry predates fit blobs, or its description could not be built. */
+  /**
+   * The entry predates fit blobs, its description could not be built, or its
+   * binding does not carry a SHA-256 digest.
+   */
   | 'no-fit-blob'
   | 'download-failed'
   /** The lookup and the fetch together did not finish within the budget. */
   | 'timed-out'
   /** The engine's fitter reads the files themselves and no registry description. */
   | 'files-only-engine'
+  /**
+   * Only the GGUF of a Core ML family is in the models cache, while the load
+   * needs its bundles or stages them beside it, so no file describes the load.
+   */
+  | 'coreml-bundles-not-cached'
+
+export type FitStubUnavailable = {
+  status: 'unavailable'
+  reason: FitStubUnavailableReason
+  message?: string
+}
 
 export type FitStubOutcome =
   /** `path` is the caller's to remove once the fitter has read it. */
-  | { status: 'ready'; path: string; bytes: number }
-  | { status: 'unavailable'; reason: FitStubUnavailableReason; message?: string }
+  { status: 'ready'; path: string; bytes: number } | FitStubUnavailable
 
 export type FitBlobBinding = QVACBlobBinding
 
@@ -77,6 +90,23 @@ export interface FitStubOptions {
     outputFile: string,
     signal?: AbortSignal
   ) => Promise<unknown>
+  /**
+   * Writes a placeholder of `size` bytes for a Core ML sidecar file the fitter
+   * sizes by its length. Defaults to a sparse file, which costs no disk on
+   * APFS.
+   */
+  stageFile?: (target: string, size: number) => Promise<void>
+  /**
+   * Fetches the root `coremldata.bin` of a Core ML bundle, which Core ML reads
+   * the model's inputs and outputs from, to `target`. Defaults to downloading
+   * its registry blob with `downloadBlob`, kept only when its length and
+   * SHA-256 digest match the binding. Resolves to why it could not, if so.
+   */
+  fetchCoremlModelSpec?: (
+    binding: FitBlobBinding,
+    target: string,
+    signal: AbortSignal
+  ) => Promise<FitStubUnavailable | undefined>
 }
 
 /**
@@ -100,9 +130,9 @@ async function defaultGetEntry(
   registrySource: string,
   signal?: AbortSignal
 ): Promise<FitStubEntry | null> {
-  const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient({ signal })
-  return await client.getModel(registryPath, registrySource)
+  const { acquireRegistryClient } = await import('@/runtime/registry-client')
+  await using lease = await acquireRegistryClient({ signal })
+  return await lease.client.getModel(registryPath, registrySource)
 }
 
 async function defaultDownloadBlob(
@@ -110,9 +140,9 @@ async function defaultDownloadBlob(
   outputFile: string,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const { getRegistryClient } = await import('@/runtime/registry-client')
-  const client = await getRegistryClient({ signal })
-  return await client.downloadBlob(binding, {
+  const { acquireRegistryClient } = await import('@/runtime/registry-client')
+  await using lease = await acquireRegistryClient({ signal })
+  return await lease.client.downloadBlob(binding, {
     outputFile,
     maxRetries: 1,
     ...(signal !== undefined && { signal })
@@ -124,7 +154,7 @@ export async function removeStub(stubPath: string): Promise<void> {
   await fsPromises.rm(path.dirname(stubPath), { recursive: true, force: true }).catch(() => {})
 }
 
-function unavailable(reason: FitStubUnavailableReason, message?: string): FitStubOutcome {
+function unavailable(reason: FitStubUnavailableReason, message?: string): FitStubUnavailable {
   return message === undefined
     ? { status: 'unavailable', reason }
     : { status: 'unavailable', reason, message }
@@ -169,18 +199,24 @@ export async function fetchFitStubSet(
   return withinBudget(set.primary.name, options, (signal) => fetchSetWithin(set, options, signal))
 }
 
-function withinBudget(
+/**
+ * Runs registry work for one fit under the `budgetMs` budget and the caller's
+ * signal. At expiry the caller gets `timed-out` and `work`'s signal aborts:
+ * work that finishes later must remove what it staged, since nobody waits for
+ * it.
+ */
+export function withinBudget<T>(
   name: string,
   options: FitStubOptions,
-  work: (signal: AbortSignal) => Promise<FitStubOutcome>
-): Promise<FitStubOutcome> {
+  work: (signal: AbortSignal) => Promise<T | FitStubUnavailable>
+): Promise<T | FitStubUnavailable> {
   const budgetMs = options.budgetMs ?? FIT_STUB_BUDGET_MS
   const controller = new AbortController()
   const onAbort = () => controller.abort(new Error('fit stub fetch aborted by the caller'))
   options.signal?.addEventListener('abort', onAbort, { once: true })
 
   let timer: ReturnType<typeof setTimeout> | undefined
-  const expiry = new Promise<FitStubOutcome>((resolve) => {
+  const expiry = new Promise<FitStubUnavailable>((resolve) => {
     timer = setTimeout(() => {
       controller.abort(new Error('fit stub budget expired'))
       resolve(
@@ -195,9 +231,13 @@ function withinBudget(
   })
 }
 
+// The staged file of a single fetch. Its directory is already unique, and no
+// value from the record ever reaches a path.
+const STUB_NAME = 'stub.gguf'
+
 // One directory per fetch, so two assessments of the same model never share a
 // file that one of them is about to remove.
-async function makeStagingDir(options: FitStubOptions): Promise<string> {
+export async function makeStagingDir(options: FitStubOptions): Promise<string> {
   const root = options.cacheDir ?? getCacheDir('fit-stubs')
   await fsPromises.mkdir(root, { recursive: true })
   // On Windows `mkdtemp` returns the `\\?\` namespaced form of the path, and
@@ -222,16 +262,28 @@ async function bindingFor(
 
   const binding = entry.fitBlobBinding
   if (binding === undefined || binding === null) return 'no-fit-blob'
+  // A binding without a digest could never verify, so it is not fetched.
+  if (!SHA256_HEX.test(binding.sha256)) {
+    const logger = options.logger ?? getEngineLogger()
+    logger.warn(
+      `fit stub for ${ref.name} refused: the record's sha256 ${JSON.stringify(binding.sha256)} is not a SHA-256 digest`
+    )
+    return 'no-fit-blob'
+  }
   return binding
 }
 
-async function stageOne(
+/**
+ * Downloads one registry blob to `dest` and keeps it only when its length and
+ * SHA-256 digest match the binding and the budget has not expired.
+ */
+export async function stageOne(
   ref: FitStubRef,
   binding: FitBlobBinding,
   dest: string,
   options: FitStubOptions,
   signal: AbortSignal
-): Promise<{ status: 'staged'; bytes: number } | FitStubOutcome> {
+): Promise<{ status: 'staged'; bytes: number } | FitStubUnavailable> {
   const downloadBlob = options.downloadBlob ?? defaultDownloadBlob
   let verified = false
   try {
@@ -276,23 +328,29 @@ async function fetchWithin(
 ): Promise<FitStubOutcome> {
   const logger = options.logger ?? getEngineLogger()
 
+  let dir: string | undefined
+  let ready = false
+
   try {
     const binding = await bindingFor(ref, options, signal)
     if (typeof binding === 'string') return unavailable(binding)
     if (signal.aborted) return unavailable('timed-out')
 
-    const dir = await makeStagingDir(options)
-    const dest = path.join(dir, `${binding.sha256}.gguf`)
+    dir = await makeStagingDir(options)
+    const dest = path.join(dir, STUB_NAME)
 
     const staged = await stageOne(ref, binding, dest, options, signal)
-    if (staged.status !== 'staged') {
-      await removeStub(dest)
-      return staged
-    }
+    if (staged.status !== 'staged') return staged
+
+    ready = true
     return { status: 'ready', path: dest, bytes: staged.bytes }
   } catch (error) {
     logger.debug(`fit stub for ${ref.name} unavailable: ${describe(error)}`)
     return unavailable('download-failed', describe(error))
+  } finally {
+    if (!ready && dir !== undefined) {
+      await fsPromises.rm(dir, { recursive: true, force: true }).catch(() => {})
+    }
   }
 }
 

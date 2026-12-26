@@ -38,9 +38,11 @@ export interface TTSGgmlRuntimeConfig {
    * only accepted there when the LavaSR enhancer is active, because the
    * enhancer's overlap-reprocess window resamples without chunk seams.
    *
-   * MOSS emits its native 24 kHz only and rejects any other rate.
+   * MOSS and Qwen3-TTS emit their native 24 kHz only and reject any other
+   * rate.
    */
   outputSampleRate?: number;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;
@@ -70,6 +72,9 @@ export interface ModelPaths {
   mossSoundEffectPath?: string;
   mossSpeechModelPath?: string;
   mossSpeechCodecPath?: string;
+  qwen3TtsModelPath?: string;
+  qwen3TtsCodecPath?: string;
+  qwen3TtsCoremlModelPath?: string;
   mecabDictPath?: string;
   cangjieTsvPath?: string;
 }
@@ -134,6 +139,10 @@ export interface SynthesisSettings extends FabricOptions, ParlerCoremlFields {
   /** MOSS: fixed for the instance (reload rejects a change). */
   dialogueReferences?: string[];
   durationTokens?: number;
+  /** Qwen3-TTS: stream the text alongside the codes instead of prefilling it. */
+  interleaveText?: boolean;
+  /** Qwen3-TTS: seconds of `referenceAudio` the speaker encoder reads. */
+  maxReferenceSeconds?: number;
 }
 
 export interface BackendPaths {
@@ -143,6 +152,7 @@ export interface BackendPaths {
   enhancerCoremlComputeUnits?: string;
   denoiserCoremlModelPath?: string;
   denoiserCoremlComputeUnits?: string;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   openclCacheDir?: string;
   vulkanCacheDir?: string;

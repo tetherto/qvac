@@ -18,6 +18,7 @@ import { applyMossReload, assertMossReloadKeepsVoice, assertMossDurationTokens }
 import { resolveFabricOptions, validateBackendOption } from "./fabricOptions";
 import { ENGINE_MOSS, ENGINE_COSYVOICE3 } from "./engineIds";
 import { applyParlerReload } from "./engines/parler";
+import { applyQwen3TtsReload } from "./engines/qwen3tts";
 import { validateOutputSampleRate } from "./setup";
 
 /** Everything reload() may overwrite, so a rejected reload can undo itself. */
@@ -83,6 +84,7 @@ function applyReloadableRuntimeConfig(
   }
   applyAudio8Reload(setup, newConfig);
   applyMossReload(setup, newConfig);
+  applyQwen3TtsReload(setup, newConfig);
   if (setup.engineType === ENGINE_MOSS) {
     assertMossDurationTokens(setup.settings.durationTokens, "reload", setup.settings.maxNewTokens);
   }
@@ -129,4 +131,27 @@ export function applyReloadableConfig(
     restoreReloadableState(setup, snapshot);
     throw error;
   }
+}
+
+export interface PreparedReload {
+  /** The native parameters of the new configuration. */
+  parameters: TTSConfigurationParams;
+  /** Puts back the configuration the instance had before this reload. */
+  restore: () => void;
+}
+
+/**
+ * `applyReloadableConfig` that can be undone after it succeeded: a reload
+ * whose native activation fails keeps the last configuration that loaded.
+ */
+export function prepareReload(
+  setup: EngineSetup,
+  newConfig: Record<string, unknown>,
+): PreparedReload {
+  const snapshot = captureReloadableState(setup);
+  const parameters = applyReloadableConfig(setup, newConfig);
+  return {
+    parameters,
+    restore: () => restoreReloadableState(setup, snapshot),
+  };
 }

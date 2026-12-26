@@ -79,7 +79,34 @@ export const TTS_ENGINES = [
   'audio8',
   'moss',
   'moss-sfx',
-  'moss-speech'
+  'moss-speech',
+  'qwen3-tts'
+] as const
+
+// Qwen3-TTS text languages (@qvac/tts-ggml `QWEN3_TTS_LANGUAGES`): `auto`, the
+// ten codes Fabric's generator accepts, and the English name of each.
+export const TTS_QWEN3_TTS_LANGUAGES = [
+  'auto',
+  'zh',
+  'chinese',
+  'en',
+  'english',
+  'de',
+  'german',
+  'it',
+  'italian',
+  'pt',
+  'portuguese',
+  'es',
+  'spanish',
+  'ja',
+  'japanese',
+  'ko',
+  'korean',
+  'fr',
+  'french',
+  'ru',
+  'russian'
 ] as const
 
 // Mirror of the addon's `SentenceDelimiterPreset` (./text-stream-accumulator).
@@ -183,6 +210,7 @@ export const TTS_LANGUAGES = [
 ] as const
 
 const ttsChatterboxLanguageSchema = z.enum(TTS_CHATTERBOX_LANGUAGES)
+const ttsQwen3TtsLanguageSchema = z.enum(TTS_QWEN3_TTS_LANGUAGES)
 const ttsSupertonicLanguageSchema = z.enum(TTS_SUPERTONIC_LANGUAGES)
 const ttsParlerEmotionSchema = z.enum(TTS_PARLER_EMOTIONS)
 const ttsCosyvoice3EmotionSchema = z.enum(TTS_COSYVOICE3_EMOTIONS)
@@ -224,6 +252,12 @@ const TTS_OPENCL_CACHE_DIR_DESC =
   "Persistent directory for ggml-opencl's compiled-program cache (Android only)."
 const TTS_BACKEND_DESC =
   'Explicit native backend: `auto`, `cpu`, `opencl`, `webgpu`, or an exact registered device name such as `MTL0`, `CUDA0` or `Vulkan0` (device names depend on the host). An unavailable explicit backend fails the load; unset keeps the `useGpu` policy. WebGPU is available to Supertonic 3, Parler, CosyVoice3 and Audio8 only.'
+
+// Qwen3-TTS picks its device itself instead of through the shared TTS backend
+// selection: `cpu` or an exact device name. `auto` is dropped before the load
+// (see the tts-ggml plugin), so it means the same as leaving `backend` unset.
+const TTS_QWEN3_TTS_BACKEND_DESC =
+  'Explicit native backend: `cpu`, or an exact registered device name such as `MTL0`, `CUDA0` or `Vulkan0` (device names depend on the host). `auto` is the same as leaving it unset, which keeps the `useGpu` policy. Family selectors such as `opencl` or `webgpu` are not supported for Qwen3-TTS. An unavailable explicit backend fails the load.'
 
 const ttsBackendFieldsShape = {
   backend: z.string().trim().min(1).optional().describe(TTS_BACKEND_DESC),
@@ -302,7 +336,9 @@ const ttsParlerDescriptionFieldsShape = {
     .string()
     .min(1)
     .optional()
-    .describe('Parler voice-template speaker name; also Supertonic’s baked voice id.'),
+    .describe(
+      'Parler voice-template speaker name; also Supertonic’s baked voice id, and per request a Qwen3-TTS preset speaker.'
+    ),
   emotion: ttsParlerEmotionSchema
     .optional()
     .describe('Speaking style (Parler voice-template field).'),
@@ -949,6 +985,115 @@ export const ttsAudio8RuntimeConfigSchema = z
   .object(ttsAudio8RuntimeConfigShape)
   .superRefine(refineGpuIntent)
 
+// Qwen3-TTS reads its sampling defaults from Fabric's engine (temperature 0.9,
+// topK 50, topP 1.0, repeatPenalty 1.05, 512 frames), so these do not share
+// the Parler / Audio8 descriptions. Every integer is int32 and the ranges
+// mirror the addon's assertQwen3TtsSamplingValid.
+const ttsQwen3TtsRuntimeConfigShape = {
+  ttsEngine: z.literal('qwen3-tts').describe('TTS engine: Qwen3-TTS.'),
+  language: ttsQwen3TtsLanguageSchema
+    .optional()
+    .describe(
+      'Language of the text: `auto` (the engine default) or one of `zh`, `en`, `de`, `it`, `pt`, `es`, `ja`, `ko`, `fr`, `ru`, or the English name of the language in lower case.'
+    ),
+  voice: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'CustomVoice checkpoints: preset speaker stored in the projector, matched case-insensitively; the first preset when omitted. A second speaker source alongside `referenceAudioSrc`, so the two are exclusive.'
+    ),
+  instruct: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'Free-text instruction: an optional delivery style on 1.7B CustomVoice, the required voice description on 1.7B VoiceDesign. Base and 0.6B CustomVoice checkpoints take none, and their synthesis fails with one.'
+    ),
+  // Trimmed like the other engines' transcripts: a whitespace-only one would
+  // reach the engine as a non-empty value.
+  referenceText: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'Base checkpoints: transcript of `referenceAudioSrc`. Setting it selects transcript-conditioned cloning; omitting it clones from the speaker embedding alone.'
+    ),
+  temperature: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe('Sampling temperature (engine default 0.9); 0 decodes greedily.'),
+  topK: ttsPositiveInt32Schema.optional().describe('Top-k sampling cutoff (engine default 50).'),
+  topP: z
+    .number()
+    .positive()
+    .max(1)
+    .optional()
+    .describe('Top-p (nucleus) sampling cutoff, 0 < p ≤ 1 (engine default 1.0).'),
+  repeatPenalty: z
+    .number()
+    .min(1)
+    .optional()
+    .describe('Repetition penalty on the codec codes, at least 1 (engine default 1.05).'),
+  maxFrames: ttsNonNegativeInt32Schema
+    .optional()
+    .describe(
+      'Generation cap in 80 ms codec frames (12.5 per second of audio); 0 = engine default (512).'
+    ),
+  maxReferenceSeconds: ttsPositiveInt32Schema
+    .optional()
+    .describe(
+      'Seconds of the reference recording the speaker encoder reads (engine default 30). Transcript-conditioned cloning is also bounded by the codec’s own 30-second limit.'
+    ),
+  nCtx: ttsPositiveInt32Schema
+    .optional()
+    .describe('Talker context size in tokens (engine default 1024).'),
+  interleaveText: z
+    .boolean()
+    .optional()
+    .describe(
+      'Feed the text to the talker alongside the codes it generates instead of prefilling it (engine default false).'
+    ),
+  useGpu: z
+    .boolean()
+    .optional()
+    .describe(
+      'Run the talker and the projector graphs on the first GPU. Qwen3-TTS does not fall back to CPU: a load that finds no usable GPU fails. Default false.'
+    ),
+  threads: ttsPositiveInt32Schema.optional().describe(TTS_THREADS_DESC),
+  nGpuLayers: ttsInt32Schema
+    .optional()
+    .describe(
+      'A GPU switch, not a layer count: 0 runs the talker and the projector on CPU, and any other value offloads all of both to the GPU, so 1 offloads as much as 99. When both are set it must agree with `useGpu`. An explicit `backend` takes precedence over both. Like `useGpu`, a non-zero value fails the load when no GPU is usable.'
+    ),
+  seed: ttsNonNegativeInt32Schema
+    .optional()
+    .describe('RNG seed for sampling (engine default 1234).'),
+  ...ttsBackendFieldsShape,
+  backend: z.string().trim().min(1).optional().describe(TTS_QWEN3_TTS_BACKEND_DESC)
+}
+
+function refineQwen3TtsRuntimeConfig(
+  config: {
+    ttsEngine: 'qwen3-tts'
+    backend?: string | undefined
+    useGpu?: boolean | undefined
+    nGpuLayers?: number | undefined
+  },
+  ctx: z.RefinementCtx
+) {
+  refineGpuIntent(config, ctx)
+  refineNoWebgpuBackend(config, ctx)
+}
+
+export const ttsQwen3TtsRuntimeConfigSchema = z
+  .object(ttsQwen3TtsRuntimeConfigShape)
+  .superRefine(refineQwen3TtsRuntimeConfig)
+
 // @qvac/tts-ggml's MOSS generation budget: 2048 rows when `maxNewTokens` is
 // unset, of which 31 delay-pattern drain rows and two termination rows are
 // never audio, so `durationTokens` fits at most `maxNewTokens - 33` (2015 by
@@ -1149,7 +1294,7 @@ const ttsSpeechFieldsShape = {
   messages: z
     .array(
       z
-        .object({
+        .strictObject({
           role: z.enum(['system', 'user', 'assistant']),
           text: z.string().min(1).optional(),
           audio: ttsSpeechPcmSchema.optional(),
@@ -1221,7 +1366,8 @@ export const ttsRuntimeConfigSchema = z.discriminatedUnion('ttsEngine', [
   ttsAudio8RuntimeConfigSchema,
   ttsMossRuntimeConfigSchema,
   ttsMossSoundEffectRuntimeConfigSchema,
-  ttsMossSpeechRuntimeConfigSchema
+  ttsMossSpeechRuntimeConfigSchema,
+  ttsQwen3TtsRuntimeConfigSchema
 ])
 
 // Optional LavaSR post-processing model sources, shared across engines. Supply
@@ -1588,6 +1734,58 @@ export const ttsAudio8LoadConfigSchema = z
   })
   .superRefine(refineAudio8LoadConfig)
 
+type TtsQwen3TtsLoadRefinementInput = {
+  ttsEngine: 'qwen3-tts'
+  backend?: string | undefined
+  voice?: string | undefined
+  referenceText?: string | undefined
+  referenceAudioSrc?: ModelSrcInput | undefined
+  useGpu?: boolean | undefined
+  nGpuLayers?: number | undefined
+}
+
+// Mirrors the addon's assertQwen3TtsVoiceConsistent at load: a preset and a
+// recording are two speaker sources, and a transcript needs the recording it
+// transcribes.
+function refineQwen3TtsLoadConfig(config: TtsQwen3TtsLoadRefinementInput, ctx: z.RefinementCtx) {
+  refineQwen3TtsRuntimeConfig(config, ctx)
+
+  if (config.voice !== undefined && config.referenceAudioSrc !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['voice'],
+      message:
+        'voice and referenceAudioSrc are two speaker sources; Qwen3-TTS takes one per synthesis.'
+    })
+  }
+
+  if (config.referenceText !== undefined && config.referenceAudioSrc === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['referenceAudioSrc'],
+      message: 'referenceAudioSrc is required when referenceText is set.'
+    })
+  }
+}
+
+// A Qwen3-TTS checkpoint is two GGUFs from the same conversion: the talker is
+// the primary `modelSrc` and the projector (`mmproj-…`, the speaker encoder,
+// code predictor and waveform decoder) is required. The output is 24 kHz mono
+// only, so neither `outputSampleRate` nor the LavaSR stages are offered.
+export const ttsQwen3TtsLoadConfigSchema = z
+  .object({
+    ...ttsQwen3TtsRuntimeConfigShape,
+    qwen3TtsCodecModelSrc: modelSrcInputSchema.describe(
+      'Qwen3-TTS projector (`mmproj-…`) model source, from the same conversion as the talker `modelSrc`.'
+    ),
+    referenceAudioSrc: modelSrcInputSchema
+      .optional()
+      .describe(
+        'Base checkpoints: reference recording whose voice to clone; add `referenceText` for transcript-conditioned cloning.'
+      )
+  })
+  .superRefine(refineQwen3TtsLoadConfig)
+
 type TtsMossLoadRefinementInput = {
   ttsEngine: 'moss'
   backend?: string | undefined
@@ -1703,7 +1901,8 @@ export const ttsLoadConfigSchema = z
     ttsAudio8LoadConfigSchema,
     ttsMossLoadConfigSchema,
     ttsMossSoundEffectLoadConfigSchema,
-    ttsMossSpeechLoadConfigSchema
+    ttsMossSpeechLoadConfigSchema,
+    ttsQwen3TtsLoadConfigSchema
   ])
   .superRefine(refineChatterboxTokenizerAssets)
 
@@ -1750,7 +1949,8 @@ export const ttsConfigSchema = z
     ttsAudio8LoadConfigSchema.strict(),
     ttsMossLoadConfigSchema.strict(),
     ttsMossSoundEffectLoadConfigSchema.strict(),
-    ttsMossSpeechLoadConfigSchema.strict()
+    ttsMossSpeechLoadConfigSchema.strict(),
+    ttsQwen3TtsLoadConfigSchema.strict()
   ])
   .superRefine(refineChatterboxTokenizerAssets)
 
@@ -1765,19 +1965,19 @@ const ttsRequestIdSchema = z
 
 // Per-request voice controls the addon takes on `run()`, `runStream()` and
 // `runStreaming()` alike. A request carries only an opaque modelId, so the
-// engine check (CosyVoice3 for `instruct`, Audio8 for the reference pair)
-// happens in the op once the model is known; the shape rules below hold on
-// every engine.
+// engine check (CosyVoice3 and Qwen3-TTS for `instruct`, Audio8 and Qwen3-TTS
+// for the reference pair) and the rules that differ by engine happen in the op
+// once the model is known; the shape rules below hold on every engine.
 const ttsRequestVoiceFieldsShape = {
   instruct: ttsCosyvoice3InstructSchema
     .optional()
     .describe(
-      'CosyVoice3 only: natural-language control for this synthesis (a structured object with one of dialect / volume / style, or a raw instruction string), replacing the loaded `instruct`, `emotion` or `pace`. One conditioning control per synthesis.'
+      'CosyVoice3 and Qwen3-TTS: natural-language control for this synthesis, replacing the loaded `instruct`. CosyVoice3 takes a structured object with one of dialect / volume / style, or a raw instruction string, and it also replaces the loaded `emotion` or `pace` (one conditioning control per synthesis). Qwen3-TTS takes a string only: a delivery style on 1.7B CustomVoice, a voice description on 1.7B VoiceDesign.'
     ),
   referenceAudioSrc: modelSrcInputSchema
     .optional()
     .describe(
-      'Audio8 only: reference recording to clone for this request, replacing the loaded voice; requires `referenceText` and a loaded codec encoder (`audio8CodecEncoderModelSrc`). A remote source that is not cached yet downloads inside the request, which holds the model until it finishes: pre-fetch it with `downloadAsset()` or pass a local path.'
+      'Audio8 and Qwen3-TTS Base: reference recording to clone for this request, replacing the loaded voice and its transcript. Audio8 requires `referenceText` and a loaded codec encoder (`audio8CodecEncoderModelSrc`); on Qwen3-TTS `referenceText` is optional and `voice` cannot be set with it. A remote source that is not cached yet downloads inside the request, which holds the model until it finishes: pre-fetch it with `downloadAsset()` or pass a local path.'
     ),
   // Trimmed like the load-time referenceText: a whitespace-only transcript
   // would reach the engine as a non-empty value.
@@ -1787,32 +1987,24 @@ const ttsRequestVoiceFieldsShape = {
     .min(1)
     .optional()
     .describe(
-      'Audio8 only: transcript of the reference recording. With `referenceAudioSrc`, what that recording says; alone, it corrects the transcript of the loaded recording.'
+      'Audio8 and Qwen3-TTS Base: transcript of the reference recording. With `referenceAudioSrc`, what that recording says; alone, it corrects the transcript of the loaded recording.'
     )
 }
 
 type TtsRequestVoiceRefinementInput = {
   instruct?: unknown
-  referenceAudioSrc?: ModelSrcInput | undefined
-  referenceText?: string | undefined
   emotion?: string | undefined
   pace?: string | undefined
 }
 
-// Mirrors the addon's per-call rules that hold regardless of the loaded
-// engine: a per-call recording must bring its own transcript (the configured
-// one describes a different recording), and `instruct` is a CosyVoice3
-// control, so pairing it with an emotion or a non-moderate pace always breaks
-// the one-instruction rule.
+// Mirrors the addon's per-call rule that holds regardless of the loaded
+// engine: `instruct` replaces every conditioning control, and the engines that
+// read emotion and pace (CosyVoice3) take one control per synthesis, while
+// Qwen3-TTS takes neither, so pairing `instruct` with an emotion or a
+// non-moderate pace is always refused. Whether a per-call recording needs its
+// transcript depends on the engine (Audio8 yes, Qwen3-TTS no), so the op
+// checks that once the model is known.
 function refineTtsRequestVoiceFields(value: TtsRequestVoiceRefinementInput, ctx: z.RefinementCtx) {
-  if (value.referenceAudioSrc !== undefined && value.referenceText === undefined) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['referenceText'],
-      message:
-        'referenceText (the transcript of the reference recording) is required with referenceAudioSrc.'
-    })
-  }
   if (value.instruct === undefined) return
   const conflicting =
     value.emotion !== undefined
@@ -1867,7 +2059,7 @@ function refineTtsRequest(
 export const ttsClientParamsSchema = z.object(ttsClientParamsShape).superRefine(refineTtsRequest)
 
 export const ttsRequestSchema = z
-  .object({
+  .strictObject({
     ...ttsClientParamsShape,
     type: z.literal('textToSpeech')
   })
@@ -2095,7 +2287,7 @@ function refineTextToSpeechStreamRequest(
 }
 
 export const textToSpeechStreamRequestSchema = z
-  .object({
+  .strictObject({
     ...textToSpeechStreamRequestBaseShape,
     type: z.literal('textToSpeechStream')
   })
@@ -2133,6 +2325,7 @@ export type TtsSentenceDelimiterPreset = (typeof TTS_SENTENCE_DELIMITER_PRESETS)
 export type TtsLanguage = (typeof TTS_LANGUAGES)[number]
 export type TtsChatterboxLanguage = (typeof TTS_CHATTERBOX_LANGUAGES)[number]
 export type TtsSupertonicLanguage = (typeof TTS_SUPERTONIC_LANGUAGES)[number]
+export type TtsQwen3TtsLanguage = (typeof TTS_QWEN3_TTS_LANGUAGES)[number]
 export type TtsParlerEmotion = (typeof TTS_PARLER_EMOTIONS)[number]
 export type TtsPace = (typeof TTS_PACES)[number]
 export type TtsCosyvoice3Emotion = (typeof TTS_COSYVOICE3_EMOTIONS)[number]
@@ -2142,6 +2335,7 @@ export type TtsSupertonicLoadConfig = z.infer<typeof ttsSupertonicLoadConfigSche
 export type TtsParlerLoadConfig = z.infer<typeof ttsParlerLoadConfigSchema>
 export type TtsCosyvoice3LoadConfig = z.infer<typeof ttsCosyvoice3LoadConfigSchema>
 export type TtsAudio8LoadConfig = z.infer<typeof ttsAudio8LoadConfigSchema>
+export type TtsQwen3TtsLoadConfig = z.infer<typeof ttsQwen3TtsLoadConfigSchema>
 export type TtsMossSoundEffectLoadConfig = z.infer<typeof ttsMossSoundEffectLoadConfigSchema>
 export type TtsMossSpeechLoadConfig = z.infer<typeof ttsMossSpeechLoadConfigSchema>
 export type TtsMossSoundEffectRuntimeConfig = z.infer<typeof ttsMossSoundEffectRuntimeConfigSchema>
@@ -2157,6 +2351,7 @@ export type TtsSupertonicRuntimeConfig = z.infer<typeof ttsSupertonicRuntimeConf
 export type TtsParlerRuntimeConfig = z.infer<typeof ttsParlerRuntimeConfigSchema>
 export type TtsCosyvoice3RuntimeConfig = z.infer<typeof ttsCosyvoice3RuntimeConfigSchema>
 export type TtsAudio8RuntimeConfig = z.infer<typeof ttsAudio8RuntimeConfigSchema>
+export type TtsQwen3TtsRuntimeConfig = z.infer<typeof ttsQwen3TtsRuntimeConfigSchema>
 export type TtsMossRuntimeConfig = z.infer<typeof ttsMossRuntimeConfigSchema>
 export type TtsRuntimeConfig = z.infer<typeof ttsRuntimeConfigSchema>
 export type TtsConfig = z.infer<typeof ttsConfigSchema>

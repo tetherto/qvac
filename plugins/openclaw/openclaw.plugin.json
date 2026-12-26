@@ -2,7 +2,7 @@
   "id": "qvac",
   "name": "QVAC",
   "description": "Local QVAC provider for OpenClaw",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "providers": ["qvac"],
   "modelSupport": {
     "modelPrefixes": ["qwen3.5-", "qwen3.6-", "gpt-oss-", "gemma4-"]
@@ -174,15 +174,15 @@
       },
       "host": {
         "type": "string",
-        "description": "Loopback host for qvac serve."
+        "description": "Loopback host for qvac-sdk serve."
       },
       "port": {
         "type": "number",
-        "description": "Port for qvac serve; 0 (default) lets it bind any free port."
+        "description": "Port for qvac-sdk serve; 0 (default) lets it bind any free port."
       },
       "baseUrl": {
         "type": "string",
-        "description": "Ignored. The plugin connects to the port its own qvac serve reports."
+        "description": "Ignored. The plugin connects to the port its own qvac-sdk serve reports."
       },
       "apiKey": {
         "type": "string",
@@ -193,11 +193,11 @@
       },
       "qvacCommand": {
         "type": "string",
-        "description": "Command or absolute path used to start qvac serve."
+        "description": "Command or absolute path used to start qvac-sdk serve."
       },
       "cwd": {
         "type": "string",
-        "description": "Working directory for the local qvac serve process."
+        "description": "Working directory for the local qvac-sdk serve process."
       },
       "ctxSize": {
         "type": "number",
@@ -213,11 +213,11 @@
       },
       "readyTimeoutMs": {
         "type": "number",
-        "description": "Maximum wait for qvac serve to report its port."
+        "description": "Maximum wait for qvac-sdk serve to report its port."
       },
       "idleStopMs": {
         "type": "number",
-        "description": "Ignored. qvac serve stops when OpenClaw exits."
+        "description": "Ignored. qvac-sdk serve stops when OpenClaw exits."
       },
       "timeoutSeconds": {
         "type": "number",

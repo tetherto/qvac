@@ -7,6 +7,8 @@ interface BareGlobal {
   exit(code?: number): void
   on(event: 'uncaughtException', listener: (err: Error) => void): BareGlobal
   on(event: 'unhandledRejection', listener: (reason: unknown) => void): BareGlobal
+  on(event: 'suspend' | 'resume', listener: () => void): BareGlobal
+  off(event: 'suspend' | 'resume', listener: () => void): BareGlobal
 }
 
 declare global {

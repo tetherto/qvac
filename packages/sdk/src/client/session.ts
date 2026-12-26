@@ -1,11 +1,13 @@
-import type {
-  CloseSessionRequest,
-  OpenSessionRequest,
-  RPCOptions,
-  AbortableRPCOptions
+import {
+  closeSessionHandle,
+  type OpenSessionRequest,
+  type RPCOptions,
+  type AbortableRPCOptions,
+  type SessionLimits
 } from '@qvac/inference/surface'
 import * as api from '@/client/api'
 import { createVectorIndexClient } from '@/client/api/vector-index'
+import { watchReadinessOf } from '@/client/api/readiness'
 import { send } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import {
@@ -13,7 +15,6 @@ import {
   createSessionRecord,
   endSession,
   isModelHeldBySession,
-  isSessionEnded,
   type SessionRecord
 } from '@/client/session-registry'
 import { InvalidResponseError, SessionInvalidatedError } from '@/utils/errors-client'
@@ -32,6 +33,12 @@ export interface OpenSessionOptions {
    * refuses an operation outside the grant with `CapabilityNotGrantedError`.
    */
   grant?: readonly string[]
+  /**
+   * How many of the session's requests may be active and waiting at once.
+   * Unlimited when omitted. The worker refuses a request beyond them with
+   * `SessionLimitExceededError`.
+   */
+  limits?: SessionLimits
 }
 
 type Api = typeof api
@@ -57,6 +64,15 @@ export interface QvacSession {
   readonly name: string | undefined
   /** The permissions the session was opened with; `undefined` when it is unrestricted. */
   readonly grant: readonly string[] | undefined
+  /**
+   * The start of the runtime this session is on, for a handle from
+   * `connectSession`. It equals `runtime.runtimeId` of that runtime's
+   * readiness state and the `runtimeId` its owner's `mintSessionToken`
+   * returned. A session on a later start has a different id. `undefined` on a
+   * handle from `openSession`, whose worker reports its id through
+   * `getReadiness`.
+   */
+  readonly runtimeId: string | undefined
   /**
    * Resolves once the worker has registered the session. Calls queue behind it
    * on their own. Rejects with `SessionGrantInvalidError` when the worker
@@ -98,6 +114,8 @@ export interface QvacSession {
   ocr: Api['ocr']
   classify: Api['classify']
   estimateDisparity: Api['estimateDisparity']
+  estimateObjectPose: Api['estimateObjectPose']
+  segmentImage: Api['segmentImage']
   diffusion: Api['diffusion']
   upscale: Api['upscale']
   video: Api['video']
@@ -116,6 +134,8 @@ export interface QvacSession {
   getLoadedModelInfo: Api['getLoadedModelInfo']
   getSystemResources: Api['getSystemResources']
   getRuntimeCapabilities: Api['getRuntimeCapabilities']
+  getReadiness: Api['getReadiness']
+  watchReadiness: Api['watchReadiness']
   assessModelFit: Api['assessModelFit']
   heartbeat: Api['heartbeat']
   loggingStream: Api['loggingStream']
@@ -133,7 +153,8 @@ export interface QvacSession {
  * wait for it, so the handle is usable immediately.
  *
  * @param options - `name` labels the session in worker logs; `grant` limits
- *   the session to the listed permissions.
+ *   the session to the listed permissions; `limits` caps how many of its
+ *   requests may be active and queued at once.
  * @returns The session handle.
  * @throws {SessionIdConflictError} Through `session.opened` and every call,
  *   when the worker already has a session with the minted id.
@@ -159,7 +180,8 @@ export function openSession(options: OpenSessionOptions = {}): QvacSession {
     type: 'openSession',
     sessionId,
     ...(name && { name }),
-    ...(grant && { grant })
+    ...(grant && { grant }),
+    ...(options.limits && { limits: { ...options.limits } })
   })
   // Later calls surface the failure themselves; an unobserved rejection here
   // must not crash the host.
@@ -178,32 +200,29 @@ export async function closeSessionRecord(
   options?: RPCOptions,
   sendRequest: typeof send = send
 ): Promise<void> {
-  const assertNotEnded = () => {
-    if (isSessionEnded(record)) {
-      throw new SessionInvalidatedError(record.sessionId, record.ended ?? 'closed')
+  // A session on another process's runtime ends with its connection: the
+  // runtime closes it when the connection ends. Waiting for the close means a
+  // connect made right after `close()` finds the connection's slot free.
+  if (record.connection) {
+    if (record.ended !== undefined) {
+      throw new SessionInvalidatedError(record.sessionId, record.ended)
     }
-  }
-  assertNotEnded()
-  await record.opened
-  // The owner's close can end the session during the wait. Sending then
-  // would start a new worker only to close a session it never had.
-  assertNotEnded()
-  const request: CloseSessionRequest = { type: 'closeSession', sessionId: record.sessionId }
-  try {
-    const response = await sendRequest(request, options)
-    if (response.type !== 'closeSession') throw new InvalidResponseError('closeSession')
-  } finally {
-    // The worker stops accepting the session as soon as the close reaches
-    // it, so a close whose reply was lost (a timeout, a transport error)
-    // still ends it there, and a retry could only get SessionNotOpenError.
     endSession(record, 'closed')
+    await record.connection.end()
+    return
   }
+  await closeSessionHandle(record, {
+    send: (request) => sendRequest(request, options),
+    end: endSession,
+    invalidated: SessionInvalidatedError
+  })
 }
 
-function createSessionHandle(
+export function createSessionHandle(
   record: SessionRecord,
   name: string | undefined,
-  grant: readonly string[] | undefined
+  grant: readonly string[] | undefined,
+  runtimeId?: string
 ): QvacSession {
   const { sessionId, opened } = record
   // Session-stamped options for every wire call made through the handle. A
@@ -231,6 +250,7 @@ function createSessionHandle(
     sessionId,
     name,
     grant: grant ? Object.freeze([...grant]) : undefined,
+    runtimeId,
     opened,
     isModelHeld: (modelId) => isModelHeldBySession(record, modelId),
     close: (options) => closeSessionRecord(record, options),
@@ -282,6 +302,8 @@ function createSessionHandle(
     ocr: (params, options) => api.ocr(params, withSession(options)),
     classify: (params, options) => api.classify(params, withSession(options)),
     estimateDisparity: (params, options) => api.estimateDisparity(params, withSession(options)),
+    estimateObjectPose: (params, options) => api.estimateObjectPose(params, withSession(options)),
+    segmentImage: (params, options) => api.segmentImage(params, withSession(options)),
     diffusion: (params, options) => api.diffusion(params, withSession(options)),
     upscale: (params, options) => api.upscale(params, withSession(options)),
     video: (params, options) => api.video(params, withSession(options)),
@@ -305,6 +327,8 @@ function createSessionHandle(
     getLoadedModelInfo: (params, options) => api.getLoadedModelInfo(params, withSession(options)),
     getSystemResources: (input, options) => api.getSystemResources(input, withSession(options)),
     getRuntimeCapabilities: (options) => api.getRuntimeCapabilities(withSession(options)),
+    getReadiness: (options) => api.getReadiness(withSession(options)),
+    watchReadiness: (options) => watchReadinessOf(withSession(options), runtimeId),
     assessModelFit: (input, options) => api.assessModelFit(input, withSession(options)),
     heartbeat: (options) => api.heartbeat(withSession(options)),
     loggingStream: (params, options) => api.loggingStream(params, withSession(options)),

@@ -68,8 +68,7 @@ export function createQvacFiles(options: QvacFilesOptions): FilesV4 {
     async uploadFile({ data, mediaType, filename, providerOptions, abortSignal, headers }) {
       const form = new FormData()
       const bytes = await bytesFor(data)
-      const body = bytes.slice().buffer as ArrayBuffer
-      form.append('file', new Blob([body], { type: mediaType }), filename ?? 'upload.bin')
+      form.append('file', new Blob([bytes], { type: mediaType }), filename ?? 'upload.bin')
       const purpose = providerOptions?.['qvac']?.['purpose']
       if (typeof purpose === 'string' && purpose.length > 0) form.append('purpose', purpose)
 

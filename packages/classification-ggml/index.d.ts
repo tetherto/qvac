@@ -1,6 +1,9 @@
 export { MegaLoc, type MegaLocOptions, type ImageEmbeddingOptions, type MegaLocRuntimeStats } from "./megaloc";
+export { CleanPose, type CleanPoseInput, type CleanPoseResult } from "./cleanpose";
 export { assessFit, type ClassificationFitRequest, type ClassificationFitWorkload, type ClassificationFitStatus, type ClassificationFitDevice, type ClassificationFitStats, type ClassificationFitResult, } from "./fit";
 export { BridgeDepth, type BridgeDepthOptions, type StereoImageOptions, type DisparityResult, type BridgeDepthRuntimeStats, } from "./bridgedepth";
+export { RtmDetIns, type SegmentationOptions, type SegmentationResult, type SegmentedInstance, } from "./rtmdet-ins";
+export { WorldGround3D, type WorldGround3DOptions, type WorldGround3DRuntimeStats, type Ground3DPrompt, type Ground3DQuery, type Ground3DOptions, type Ground3DDetection, type Ground3DResult, } from "./worldground3d";
 /**
  * Canonical labels emitted by the default 3-class MobileNetV3-Small model.
  * Kept permissive for future fine-tunes that ship different class names

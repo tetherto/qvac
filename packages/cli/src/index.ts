@@ -1,42 +1,19 @@
 #!/usr/bin/env node
-
 import { createRequire } from 'node:module'
-import { Command } from 'commander'
-import { registerBundleCommand } from '@/bundle-sdk/command'
-import { registerConfigureCommand } from '@/configure/command'
-import { registerDoctorCommand } from '@/doctor/command'
-import { registerFitCommand } from '@/fit/command'
-import { registerOpenAiCommand } from '@/openai/command'
-import { registerServeCommand } from '@/serve/command'
-import { registerStorageCommand } from '@/storage/command'
-import { CLI_APP_NAME } from '@/app-name'
-import { registerVerifyCommand } from '@/verify/command'
+import { route } from '@/route'
+import { runSdkTools } from '@/sdk'
+import { HELP } from '@/usage'
 
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { version: string }
+const next = route(process.argv.slice(2))
 
-function setupCli(): void {
-  // The CLI keeps its own model links and stores, whatever project it runs in.
-  // A blank value counts as unset, as the SDK and the KV cache sweeper read it.
-  if (!process.env['QVAC_APP_NAME']?.trim()) process.env['QVAC_APP_NAME'] = CLI_APP_NAME
-
-  const program = new Command()
-
-  program
-    .name('qvac')
-    .description('Command-line interface for the QVAC ecosystem')
-    .version(pkg.version)
-
-  registerBundleCommand(program)
-  registerDoctorCommand(program)
-  registerFitCommand(program)
-  registerConfigureCommand(program)
-  registerVerifyCommand(program)
-  registerOpenAiCommand(program)
-  registerServeCommand(program)
-  registerStorageCommand(program)
-
-  program.parse()
+if (next.kind === 'sdk') {
+  await runSdkTools(next.args)
+} else if (next.kind === 'help') {
+  process.stdout.write(HELP)
+} else if (next.kind === 'version') {
+  const pkg = createRequire(import.meta.url)('../package.json') as { version: string }
+  process.stdout.write(`${pkg.version}\n`)
+} else {
+  process.stderr.write(next.message)
+  process.exitCode = 1
 }
-
-setupCli()

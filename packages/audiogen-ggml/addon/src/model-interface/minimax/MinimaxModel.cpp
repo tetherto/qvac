@@ -44,16 +44,20 @@ int64_t gpuFallbackReasonCode(tts_cpp::GpuFallbackReason reason) {
   return 99;
 }
 
-class CancellationReset {
-public:
-  explicit CancellationReset(std::atomic_bool& requested)
-      : requested_(requested) {}
+EngineCancellation::Action
+cancelOf(const std::shared_ptr<tts_cpp::minimax::Engine>& engine) {
+  return [engine] { engine->cancel(); };
+}
 
-  ~CancellationReset() { requested_.store(false); }
-
-private:
-  std::atomic_bool& requested_;
-};
+// Spends a cancel the engine may have kept for its next call: arm it, then
+// generate, which returns at its first cancellation check and clears the flag.
+EngineCancellation::Action
+consumeCancelOf(const std::shared_ptr<tts_cpp::minimax::Engine>& engine) {
+  return [engine] {
+    engine->cancel();
+    (void)engine->generate(tts_cpp::minimax::GenerateParams{});
+  };
+}
 
 int16_t f32ToI16(float sample) {
   float value = sample * K_INT16_SCALE;
@@ -151,12 +155,7 @@ void MinimaxModel::reload(MinimaxConfig config) {
   loadLocked();
 }
 
-void MinimaxModel::cancel() const {
-  cancelRequested_.store(true);
-  std::lock_guard lock(engineMutex_);
-  if (engine_)
-    engine_->cancel();
-}
+void MinimaxModel::cancel() const { cancellation_.request(); }
 
 std::any MinimaxModel::process(const std::any& input) {
   return std::any(generate(std::any_cast<const AnyInput&>(input)));
@@ -164,8 +163,8 @@ std::any MinimaxModel::process(const std::any& input) {
 
 MinimaxModel::Output MinimaxModel::generate(const AnyInput& input) {
   std::lock_guard operationLock(operationMutex_);
-  CancellationReset cancellationReset(cancelRequested_);
-  if (cancelRequested_.load()) {
+  EngineCancellation::JobScope job(cancellation_, input.cancelTicket);
+  if (cancellation_.requested()) {
     throw std::runtime_error("MiniMax generation cancelled");
   }
   const auto start = std::chrono::steady_clock::now();
@@ -189,11 +188,21 @@ MinimaxModel::Output MinimaxModel::generate(const AnyInput& input) {
       [this](const std::string& stage, int64_t step, int64_t total) -> bool {
     if (progressSink_)
       progressSink_(AudioGenProgress{stage, step, total});
-    return !cancelRequested_.load();
+    return !cancellation_.requested();
   };
-  const auto result = engine->generate(params, progress);
-  if (cancelRequested_.load()) {
+  tts_cpp::minimax::GenerateResult result;
+  {
+    EngineCancellation::EngineCall call(
+        cancellation_, cancelOf(engine), consumeCancelOf(engine));
+    result = engine->generate(params, progress);
+  }
+  if (cancellation_.requested()) {
     throw std::runtime_error("MiniMax generation cancelled");
+  }
+  // The engine returns no audio only when it was cancelled, so an empty
+  // result for a job nobody cancelled must not reach the caller as a success.
+  if (result.pcm.empty()) {
+    throw std::runtime_error("MiniMax generation returned no audio");
   }
   Output pcm = convertPcm(result.pcm);
   const auto finish = std::chrono::steady_clock::now();

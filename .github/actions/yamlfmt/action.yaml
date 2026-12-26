@@ -35,15 +35,17 @@ runs:
 
     - name: Check for diffs
       shell: bash
+      env:
+        INPUT_WORKDIR: ${{ inputs.workdir }}
       run: |
         # Only consider diffs under workdir (monorepo-safe)
-        if git diff --quiet -- "${{ inputs.workdir }}"; then
+        if git diff --quiet -- "${INPUT_WORKDIR}"; then
           exit 0
         fi
         echo "Some yaml files are not formatted correctly. Run yamlfmt"
         echo "or apply the following diff manually:"
         echo
-        git diff -- "${{ inputs.workdir }}" | cat
+        git diff -- "${INPUT_WORKDIR}" | cat
         # Clean tree for subsequent steps (only workdir)
-        git checkout -- "${{ inputs.workdir }}"
+        git checkout -- "${INPUT_WORKDIR}"
         exit 1

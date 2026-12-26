@@ -1,12 +1,10 @@
 import {
   diffusionStreamResponseSchema,
-  renameLegacyDiffusionParams,
+  type DiffusionClientParams,
   type DiffusionStreamRequest,
-  type LegacyDiffusionClientParams,
   type DiffusionStats,
   type RPCOptions
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
@@ -53,6 +51,19 @@ interface DiffusionResult {
  * // model config at loadModel time (e.g. `loadModel(src, { modelType: "diffusion",
  * // modelConfig: { prediction: "flux2_flow" } })`).
  * const { outputs } = diffusion({ modelId, prompt: "turn into watercolor", initImage: initImage });
+ *
+ * // FLUX.2 img2img as SDEdit: `initImageMode: "initial"` noises the image by
+ * // `strength` and denoises it. A FLUX.2 Core ML text-to-image denoiser
+ * // (`modelConfig.coremlDiffusionModelSrc`) edits this way, at its export size.
+ * const { outputs } = diffusion({
+ *   modelId,
+ *   prompt: "turn into watercolor",
+ *   initImage: initImage,
+ *   initImageMode: "initial",
+ *   strength: 0.6,
+ *   width: 512,
+ *   height: 512,
+ * });
  *
  * // FLUX.2 multi-reference fusion
  * // IMPORTANT: requires the model loaded with `modelConfig: { prediction: "flux2_flow" }`
@@ -149,11 +160,8 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(
-  params: LegacyDiffusionClientParams,
-  options?: RPCOptions
-): DiffusionResult {
-  const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
+export function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
   const requestId = generateClientRequestId()
   const request: DiffusionStreamRequest = {

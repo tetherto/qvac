@@ -54,7 +54,7 @@ Concretely, relative to the legacy `classification-ggml/CMakeLists.txt`:
 | `target_link_libraries(${tgt} PRIVATE ggml::ggml ggml::ggml-base)` + conditional `ggml::ggml-cpu`; an engine library from a vcpkg port (the speech engines) exporting `ggml::*` in its link interface | `qvac_addon_use_fabric()` + `qvac_addon_link_fabric(${tgt} ${qvac_fabric_target})` import the matching platform package and link the addon module to Fabric and the shared core; `qvac_addon_speech_engines(whisper parakeet)` compiles checksum-pinned speech sources against npm headers, without any speech/ggml vcpkg dependency |
 | `if(GGML_BACKEND_DL)` (read from the ggml vcpkg var) | `if((ANDROID OR UNIX OR WIN32) AND NOT APPLE)` (platform-derived; the ggml var no longer exists) |
 | `vcpkg.json` depends on `qvac-fabric` | dependency removed; the addon declares `@qvac/fabric` and its platform packages (optional deps for desktop, optional peers for mobile) |
-| test links `ggml::*` | test links `qvac-fabric::headers` + `${qvac_fabric_target}_module`, stages the `.bare` (under its SONAME `qvac__fabric-<suffix>@<major>.bare`) + backends next to the test exe, sets `$ORIGIN`/`@loader_path` rpath, links `bare_delay_load` on win32, and runs limited-ASan with `ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0` |
+| test links `ggml::*` | test links `qvac-fabric::headers` + `${qvac_fabric_target}_module`, stages the `.bare` (under its SONAME `qvac__fabric-<suffix>@<major>.bare`) + backends next to the test exe, sets `$ORIGIN`/`@loader_path` rpath, links `delayimp` on Windows, and runs limited-ASan with `ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0` |
 
 Net effect on the template: the migration **shrinks** the common surface and
 removes most of the drift-prone code, while adding a small, uniform runtime-
@@ -96,8 +96,7 @@ New shared blocks introduced by the fabric form (also extract):
   Dynamic-backend builds require matching shared-core metadata; there is no
   fallback to the old Fabric-only layout.
 - **Backend discovery in fabric**: no backends define; the addon calls
-  `qvac_fabric_load_backends()` (or loads an explicit `backendsDir` it was
-  given).
+  `qvac_fabric_load_backends()`. Per-model backend directories are ignored.
 - **Platform-derived `GGML_BACKEND_DL`**.
 - **Test-harness staging**: copy `.bare` and Fabric backends next to the test
   executable, plus sibling Windows core/CRT DLLs; set rpath and the Windows delay-load helper. This is **test-only** — the
@@ -201,6 +200,15 @@ state (`VCPKG_MANIFEST_FEATURES`, the vcpkg toolchain, `ANDROID_STL`,
   shared core on its module. It calls `qvac_addon_import_fabric_cxx_runtime` on
   the module. The library also gets `<qvac-addon/fabric-bind.h>` and
   `QVAC_FABRIC_MODULE_NAME` (`qvac_fabric_soname`) for the addon's Fabric binding.
+- `qvac_addon_link_fabric_server_context(<target>)` — for an addon that runs
+  upstream llama.cpp's `server-context` (`@qvac/decision-ggml`): links only the
+  `server-context` archive from the addon's own `qvac-fabric[llama,server-context]`
+  vcpkg build, its other references resolving from the shared runtime. Fails
+  configure unless that port is the one the installed `@qvac/fabric` records,
+  and writes the port into a generated `<qvac-fabric-server-context-port.h>`
+  (`QVAC_FABRIC_SERVER_CONTEXT_PORT`), which the addon compares with the loaded
+  runtime's `qvac_fabric_port_version()`. Call after `qvac_addon_use_fabric()`.
+  See `packages/fabric/INTEGRATION.md`.
 - `qvac_addon_import_fabric_cxx_runtime(<target>)` — on non-Apple targets, links
   `qvac-fabric::ggml`, `qvac-fabric::ggml-base` and
   `qvac-fabric::ggml-vector-index` from the resolved platform package. Linux
@@ -242,7 +250,7 @@ state (`VCPKG_MANIFEST_FEATURES`, the vcpkg toolchain, `ANDROID_STL`,
 - `qvac_addon_stage_fabric_for_test(<test_target> <fabric_target>)` — test-only:
   `GGML_BACKEND_DL`/`GGML_BACKEND_DIR`, copy `qvac__fabric-<suffix>@<major>.bare` + glob fabric
   backends next to the test binary, set `$ORIGIN`/`@loader_path` rpath, link
-  `bare_delay_load` on win32, and take ggml-base's C++ runtime on Linux so the test
+  `delayimp` on Windows, and take ggml-base's C++ runtime on Linux so the test
   binary links the way the production module does. (ASan and coverage stay in the
   addon's test file.)
 
@@ -367,9 +375,10 @@ packaging was ready. `finalize` folds in the Android page-size + Apple
 `compiler-rt` fixes unconditionally — a deliberate behavior change that
 normalizes the drift, so addons that lacked them now get them.
 
-`packages/fabric` itself is the one remaining `qvac-fabric` vcpkg consumer: it
-builds the port into the shared runtime the others load. That is also what keeps
-`verify-qvac-fabric-lockstep` meaningful now that no addon declares the port.
+`packages/fabric` builds the port into the shared runtime the others load. The
+only addon that also declares the port is one that links upstream's
+`server-context` from its own build of it, at the runtime's version;
+`verify-qvac-fabric-lockstep` keeps every declaration on one version.
 
 ## Open questions
 

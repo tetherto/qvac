@@ -1,10 +1,12 @@
 import { EmbeddingGemma2Executor } from '../shared/executors/embeddinggemma2-executor.js'
 import { ImageEmbeddingExecutor } from '../shared/executors/image-embedding-executor.js'
+import { InstanceSegmentationExecutor } from '../shared/executors/instance-segmentation-executor.js'
 import { DecisionExecutor } from '../shared/executors/decision-executor.js'
 import { RerankExecutor } from '../shared/executors/rerank-executor.js'
 import { MobileSpeakerAwareExecutor } from './executors/speaker-aware-executor.js'
 import { RpcServerExecutor } from '../shared/executors/rpc-server-executor.js'
 import { Platform } from 'react-native'
+import { osMajorFromVersion } from '../shared/utils/host-os-major.js'
 import { createExecutor } from '@qvac/test-suite/mobile'
 import type { TestDefinition } from '@qvac/test-suite'
 import { profiler } from '@qvac/sdk'
@@ -44,6 +46,7 @@ import { MobileTtsExecutor } from './executors/tts-executor.js'
 import { DownloadExecutor } from '../shared/executors/download-executor.js'
 import { MobileDownloadResilienceExecutor } from './executors/download-resilience-executor.js'
 import { LifecycleExecutor } from '../shared/executors/lifecycle-executor.js'
+import { ReadinessExecutor } from '../shared/executors/readiness-executor.js'
 import { SystemResourcesExecutor } from '../shared/executors/system-resources-executor.js'
 import { ConfigExecutor } from '../shared/executors/config-executor.js'
 import { MobileCancellationExecutor } from './executors/cancellation-executor.js'
@@ -186,6 +189,16 @@ async function resolveBatchMediaPath(inputPath: string) {
   return await resolveBundledAssetUri(assetModule)
 }
 
+async function createScratchDirectory(indexId: string) {
+  const { Directory, Paths } = await import('expo-file-system')
+  const directory = new Directory(Paths.cache, `qvac-e2e-${indexId}`)
+  directory.create()
+  return {
+    path: decodeURIComponent(directory.uri.replace(/^file:\/\//, '')),
+    remove: () => directory.delete()
+  }
+}
+
 export async function bootstrap(filteredTests?: TestDefinition[]) {
   await ensureMobileE2EConfig(isResilienceOnlyRun(filteredTests))
 
@@ -198,6 +211,10 @@ export async function bootstrap(filteredTests?: TestDefinition[]) {
 export const executor = createExecutor({
   handlers: [
     new ImageEmbeddingExecutor(resources),
+    new InstanceSegmentationExecutor(resources, async (file) => {
+      const { File } = await import('expo-file-system')
+      return new File(`file://${await resolveTableAsset('images', file)}`).bytes()
+    }),
     new MobileSpeakerAwareExecutor(resources),
     // Mobile platform policy -- which suites are off, and on which OS -- is declared in the catalog
     // now; see catalog/platform-skips.ts.
@@ -215,9 +232,14 @@ export const executor = createExecutor({
     new EmbeddingGemma2Executor(resources, resolveTableAsset),
     new DecisionExecutor(resources),
     new RerankExecutor(resources),
-    new VectorIndexExecutor(resources),
+    new VectorIndexExecutor(resources, createScratchDirectory),
     new ModelInfoExecutor(resources),
-    new ModelFitExecutor(resources, hostLlamaOnCpu, Platform.OS),
+    new ModelFitExecutor(
+      resources,
+      hostLlamaOnCpu,
+      Platform.OS,
+      Platform.OS === 'ios' ? osMajorFromVersion(Platform.Version) : undefined
+    ),
     new WrongModelExecutor(resources),
     new ErrorExecutor(resources),
     new PathTraversalExecutor(),
@@ -241,6 +263,7 @@ export const executor = createExecutor({
     new MobileDownloadResilienceExecutor(resolveBakedMqttHost()),
     new DownloadExecutor(),
     new LifecycleExecutor(resources),
+    new ReadinessExecutor(resources),
     new RpcServerExecutor(),
     new SystemResourcesExecutor(Platform.OS),
     new ConfigExecutor(),

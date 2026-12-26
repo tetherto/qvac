@@ -7,7 +7,7 @@ const proc = require('bare-process')
 const test = require('brittle')
 const binding = require('../../binding')
 const ImgStableDiffusion = require('../../index')
-const { assessFit } = require('../../fit')
+const { assessFit } = require('../../index')
 const { ensureModelPath, loadManifest, verifyModelFileOnce, isPng } = require('./utils')
 const { waitForLogEvidence } = require('./abot-guards')
 
@@ -65,9 +65,24 @@ test(
         messages.some((m) => /coreml tae: .* ready/.test(m)),
         'native Core ML decoder loaded'
       )
-      const fit = await assessFit({ files, workload: { width: 512, height: 512 } })
-      t.is(fit.status, 'unknown', 'ggml fit does not claim to size Core ML memory')
-      t.alike(fit.devices, [])
+      for (const device of ['cpu', 'gpu']) {
+        const fit = await assessFit({
+          files,
+          config: { device, prediction: 'eps' },
+          workload: { width: 512, height: 512 }
+        })
+        t.ok(['fits', 'does-not-fit'].includes(fit.status), device)
+        const used = fit.devices.reduce((sum, row) => sum + row.usedBytes, 0)
+        const weights = [files.coremlUnet, files.coremlTaeDecoder].reduce(
+          (sum, dir) => sum + fs.statSync(path.join(dir, 'weights', 'weight.bin')).size,
+          0
+        )
+        t.ok(used > weights, 'includes the sidecars and remaining ggml allocations')
+        t.ok(
+          fit.devices.every((row) => row.unified),
+          'one shared memory pool on Apple silicon'
+        )
+      }
 
       for (const tiled of [false, true]) {
         messages.length = 0
@@ -126,6 +141,9 @@ test('explicit invalid Core ML sidecars fail loading', { skip, timeout: 600000 }
         files: { ...files, [key]: missingPath },
         config: { device: 'cpu', prediction: 'eps', verbosity: 2 }
       })
+      const fit = await assessFit({ files: { ...files, [key]: missingPath } })
+      t.is(fit.status, 'unknown', 'an unavailable sidecar cannot produce a fit verdict')
+      t.alike(fit.devices, [])
       const marker =
         key === 'coremlUnet' ? 'coreml unet: failed to load' : 'coreml tae: failed to load'
       try {

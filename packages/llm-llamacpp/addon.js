@@ -13,7 +13,7 @@ const STOP_REASONS = [
 ];
 /**
  * Normalize a raw binding event into `Output` / `Error` / `JobEnded` /
- * `FinetuneProgress`, or `null` to drop it.
+ * `FinetuneProgress` / `Logprobs`, or `null` to drop it.
  */
 function mapAddonEvent(rawEvent, rawData, rawError) {
     const dataRecord = rawData !== null && typeof rawData === "object"
@@ -46,6 +46,9 @@ function mapAddonEvent(rawEvent, rawData, rawError) {
     // Per-iteration finetune metrics.
     if (dataRecord && dataRecord.type === "finetune_progress") {
         return { type: "FinetuneProgress", data: rawData, error: null };
+    }
+    if (dataRecord && dataRecord.type === "token_logprobs") {
+        return { type: "Logprobs", data: rawData, error: null };
     }
     if (dataRecord &&
         dataRecord.type === "batch_output" &&
@@ -173,6 +176,9 @@ class LlamaInterface {
             throw new Error("Finetuning parameters are required");
         }
         return Promise.resolve(this._binding.finetune(this._handle, finetuningParams));
+    }
+    get clearsPauseCheckpoints() {
+        return this._binding.clearsPauseCheckpoints === true;
     }
     runJob(data, rejectWhenBusy) {
         return Promise.resolve(this._binding.runJob(this._handle, data, rejectWhenBusy));

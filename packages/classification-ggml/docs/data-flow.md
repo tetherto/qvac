@@ -183,7 +183,7 @@ End-to-end trace of a single `classifier.classify(buffer)` call:
 | Raw bytes + channels ≠ 3                    | `AddonJs::runJob` (C++)                       | `StatusError(InvalidArgument)` — "must be exactly 3 (RGB) when passing raw RGB bytes" |
 | Buffer size mismatch (raw input)            | `ImagePreprocessor::validateRawRgb` (C++)     | `StatusError(InvalidArgument)` |
 | `topK ≤ 0` when provided                    | `AddonJs::runJob` (C++)                       | `StatusError(InvalidArgument)` — "must be a positive integer when provided" |
-| GGML CPU backend variant init failure       | `ClassificationModel::load` (C++, Android)    | `StatusError(InternalError)` — "Failed to find/init CPU backend device"; raised when `ggml_backend_load_all_from_path` couldn't enumerate any per-microarch variant in `backendsDir`, or in the directory `@qvac/fabric` ships its backends in when that is omitted |
+| GGML CPU backend variant init failure       | `ClassificationModel::load` (C++, Android)    | `StatusError(InternalError)` — "Failed to find/init CPU backend device"; raised when `ggml_backend_load_all_from_path` couldn't enumerate any per-microarch variant in the directory Fabric discovers |
 | `classify` before `load`                    | `ImageClassifier._classifyInternal` (JS)      | `Error("Classifier not loaded. Call load() first.")` |
 | `classify` after `unload`                   | `ImageClassifier._classifyInternal` (JS)      | same |
 | `unload` mid-classify                       | `ImageClassifier.unload` (JS)                 | the in-flight `classify()` promise rejects with `Error("Model was unloaded")` |
@@ -191,13 +191,13 @@ End-to-end trace of a single `classifier.classify(buffer)` call:
 | GGUF weights file missing                   | `ImageClassifier._load` (JS)                  | `Error("MobileNet GGUF weights not found at: …")` |
 | GGUF `mobilenet.num_classes` mismatch       | `MobileNetGraph::loadWeights` (C++)           | `StatusError(InvalidArgument)` — "does not match the addon's compiled-in class count" |
 | Compute graph output shape mismatch         | `MobileNetGraph::buildGraph` (C++)            | `StatusError(InternalError)` — defence-in-depth, never seen in practice |
-| `ggml_backend_graph_compute` non-success    | `ClassificationModel::process` (C++)          | `StatusError(InternalError)` |
+| `ggml_backend_graph_compute` non-success    | `ClassificationModel::load` warm-up or `process` (C++) | `StatusError(InternalError)` |
 
 All errors are wrapped by the existing `qvac-lib-inference-addon-cpp`
 error infrastructure and reach the caller as structured JS Errors. Native
 code never aborts on bad input — this is validated by the error-case
 integration tests in `test/integration/error-cases.test.js` and by the
-preprocessor / model unit tests in `test/unit/*.cpp`.
+preprocessor and model tests in the pinned Fabric `engines/vision/test/unit/` directory.
 
 ## MegaLoc error paths
 
@@ -226,7 +226,7 @@ new ImageClassifier()
 │   backend init:                              │
 │     desktop  : ggml_backend_cpu_init()       │
 │     android  : ggml_backend_load_all_from_   │
-│                  path(<backendsDir>/<sub>) → │
+│                  path(Fabric directory)    → │
 │                ggml_backend_dev_by_type(CPU) │
 │                  → ggml_backend_dev_init     │
 │   weights = loadWeights(gguf, backend)       │

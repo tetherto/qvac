@@ -34,6 +34,9 @@ using namespace qvac_lib_inference_addon_llama::logging;
 namespace {
 
 constexpr std::string_view K_LEGACY_PARSER_NAME = "commonParamsParse";
+constexpr std::string_view K_VULKAN_DEVICE_PREFIX = "vulkan";
+// Fabric counts the output layer in `n_gpu_layers`, after the model's blocks.
+constexpr int64_t K_OUTPUT_LAYERS = 1;
 
 struct AddonRpcDeviceRegistry {
   std::mutex mutex;
@@ -447,6 +450,15 @@ joinDeviceNames(const backend_selection::SplitDeviceSelection& selection) {
   return joined;
 }
 
+uint32_t modelBlockCount(const ModelMetaData& metadata) {
+  const auto architecture = metadata.tryGetString("general.architecture");
+  if (!architecture.has_value()) {
+    return 0;
+  }
+  const std::string key = *architecture + ".block_count";
+  return metadata.tryGetU32(key.c_str()).value_or(0);
+}
+
 uint32_t trainedContext(const ModelMetaData& metadata) {
   const auto architecture = metadata.tryGetString("general.architecture");
   if (!architecture.has_value()) {
@@ -740,6 +752,24 @@ bool runsOnNpuOnly(const std::vector<backend_selection::SplitDevice>& devices) {
                return toLowerAscii(name).find("xdna") != std::string::npos;
              },
              &backend_selection::SplitDevice::name);
+}
+
+bool runsOnVulkanOnly(
+    const std::string& selectedName,
+    const std::vector<backend_selection::SplitDevice>& splitDevices) {
+  const auto isVulkan = [](const std::string& name) {
+    return toLowerAscii(name).starts_with(K_VULKAN_DEVICE_PREFIX);
+  };
+  return splitDevices.empty() ? isVulkan(selectedName)
+                              : std::ranges::all_of(
+                                    splitDevices,
+                                    isVulkan,
+                                    &backend_selection::SplitDevice::name);
+}
+
+bool offloadsEveryLayer(int32_t nGpuLayers, uint32_t blockCount) {
+  return nGpuLayers < 0 ||
+         (blockCount > 0 && nGpuLayers >= blockCount + K_OUTPUT_LAYERS);
 }
 
 std::string
@@ -1803,6 +1833,32 @@ NormalizedLoad normalizeLoadForFit(
       configFilemap.erase(it);
     }
 
+    // Vision encoder Core ML FFN sidecar. Fabric offers --coreml-ffn-vision
+    // only to its multimodal tools, so the passthrough below would reject it;
+    // initVisionContext applies it. Same values as fabric's negatable options.
+    if (auto it = findOneOfAliasedKeys(
+            configFilemap,
+            {"coreml-ffn-vision",
+             "coreml_ffn_vision",
+             "no-coreml-ffn-vision",
+             "no_coreml_ffn_vision"});
+        it != configFilemap.end()) {
+      const bool requested =
+          it->second.empty() || common_arg_utils::is_truthy(it->second);
+      if (!requested && !common_arg_utils::is_falsey(it->second)) {
+        throw qvac_errors::StatusError(
+            qvac_errors::general_error::InvalidArgument,
+            string_format(
+                "%s: unknown value for %s: '%s'. Accepted (lower-case): "
+                "on, enabled, true, 1, off, disabled, false, 0.\n",
+                K_LEGACY_PARSER_NAME.data(),
+                it->first.c_str(),
+                it->second.c_str()));
+      }
+      params.coreml_ffn_vision = it->first.starts_with("no") != requested;
+      configFilemap.erase(it);
+    }
+
     const bool useGpu = selected.type == BackendType::GPU;
     const bool useNpu = selected.type == BackendType::NPU;
 
@@ -1985,6 +2041,8 @@ NormalizedLoad normalizeLoadForFit(
     isXdna =
         useNpu ||
         usesBackendFamily(isGpu, selected.name, splitSelection.devices, "xdna");
+    result.vulkanOnly =
+        isGpu && runsOnVulkanOnly(selected.name, splitSelection.devices);
   }
 
   tuneLoadConfigMap(
@@ -2129,6 +2187,9 @@ NormalizedLoad normalizeLoadForFit(
   // otherwise apply in an arbitrary order and the last one would win.
   std::unordered_map<const common_arg*, bool> appliedBooleans;
 
+  const common_arg* fitCtxOption = argToOptions.at("--fit-ctx").first;
+  std::optional<int> configuredFitCtx;
+
   for (int argIndex = 0; argIndex < size; argIndex++) {
     const std::string argPrefix = "--";
 
@@ -2214,6 +2275,9 @@ NormalizedLoad normalizeLoadForFit(
       const std::string& val = configVector[++argIndex];
       if (opt.handler_int != nullptr) {
         opt.handler_int(params, std::stoi(val));
+        if (entry.first == fitCtxOption) {
+          configuredFitCtx = std::stoi(val);
+        }
         continue;
       }
       if (opt.handler_string != nullptr) {
@@ -2240,6 +2304,14 @@ NormalizedLoad normalizeLoadForFit(
               qvac_errors::general_error::InvalidArgument),
           errorMsg);
     }
+  }
+
+  // llama's `ctx-size 0` also sets fit-ctx to "never reduce", which keeps the
+  // trained context even where it does not fit. The load fits the longest
+  // context down to fit-ctx instead, whatever order the two keys came in.
+  if (params.n_ctx == 0) {
+    params.fit_params_min_ctx =
+        configuredFitCtx.value_or(common_params{}.fit_params_min_ctx);
   }
 
   // QVAC-24253: auto-fit is disabled for tensor mode HERE, after the generic
@@ -2336,6 +2408,11 @@ NormalizedLoad normalizeLoadForFit(
             K_LEGACY_PARSER_NAME.data(),
             params.rope_freq_scale));
   }
+
+  // A block left on the CPU would take the deferred commit there.
+  result.vulkanOnly =
+      result.vulkanOnly &&
+      offloadsEveryLayer(result.params.n_gpu_layers, modelBlockCount(metadata));
 
   result.fitSnapshot =
       makeNormalizedFitSnapshot(result.params, trainedContext(metadata));

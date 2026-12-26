@@ -8,7 +8,7 @@ const deadlineMsSchema = z.number().int().positive()
  * removes it.
  */
 export const requestDeadlineSchema = z
-  .object({
+  .strictObject({
     queueMs: deadlineMsSchema
       .optional()
       .describe('Longest wait, in milliseconds, for an admission slot on the model.'),

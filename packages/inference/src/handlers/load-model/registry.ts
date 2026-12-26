@@ -10,10 +10,11 @@ import {
   generateShardFilenames,
   calculatePercentage
 } from '@/utils/index'
-import { getSingleFileCachePath } from '@/utils/cache/paths'
+import { getCompanionSetPath, getSingleFileCachePath } from '@/utils/cache/paths'
 import { acceptsLegacyFlatCache } from '@/utils/cache/layout'
 import { getModelByPath, type RegistryItem } from '@/models/registry/index'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
+import { createDisposableScope } from '@/runtime/disposable-scope'
 import { getRuntimeContext } from '@/runtime/state'
 import {
   createRegistryCacheKey,
@@ -27,6 +28,7 @@ import {
   downloadSingleFileFromRegistry
 } from '@/handlers/load-model/registry-download-utils'
 import { validateCachedFile } from '@/handlers/load-model/cached-file'
+import { currentCachedChecksum, keepCachedChecksum } from '@/utils/checksum'
 import { downloadCompanionSetFromRegistry } from '@/handlers/load-model/registry-companion-set'
 import {
   findCoremlCompanionSet,
@@ -37,7 +39,7 @@ import {
 } from '@/handlers/load-model/coreml-sidecars'
 import {
   downloadCoremlBundleFromRegistry,
-  findRegistryCoremlBundleSet,
+  findLiveCoremlBundleSet,
   getCoremlBundle
 } from '@/handlers/load-model/coreml-bundle'
 import {
@@ -46,6 +48,7 @@ import {
   RegistryDownloadFailedError
 } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
+import { isStorageFullError } from '@/handlers/load-model/http'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 import {
   resolveRegistryDownloadMetadata,
@@ -79,8 +82,8 @@ export async function findModelShards(
 
   logger.info(`🔍 Finding shards with prefix: ${basePath}`)
 
-  const client = await getRegistryClient({ signal })
-  const shards: QVACModelEntry[] = await client.findModels({
+  await using lease = await acquireRegistryClient({ signal })
+  const shards: QVACModelEntry[] = await lease.client.findModels({
     gte: { path: basePath },
     lte: { path: basePath + '\uffff' }
   })
@@ -149,6 +152,17 @@ async function downloadShardedFilesFromRegistry(
     throw new DownloadCancelledError()
   }
 
+  // One lease from the lookup through the last shard: hashing shards between
+  // two registry calls can outlast the registry's idle close.
+  await using registryHold = createDisposableScope()
+  let leased = false
+  async function holdRegistry(): Promise<void> {
+    if (leased) return
+    const lease = await acquireRegistryClient({ signal })
+    registryHold.defer(async () => await lease[Symbol.asyncDispose]())
+    leased = true
+  }
+
   type ShardEntry = {
     filename: string
     size: number
@@ -175,6 +189,7 @@ async function downloadShardedFilesFromRegistry(
       throw new RegistryDownloadFailedError(`Not a sharded model: ${filename}`)
     }
 
+    await holdRegistry()
     const remoteShards = await findModelShards(registryPath, signal)
 
     if (remoteShards.length === 0) {
@@ -256,6 +271,7 @@ async function downloadShardedFilesFromRegistry(
         }
       : undefined
 
+    await holdRegistry()
     await downloadSingleFileFromRegistry(
       shard.path,
       shard.source,
@@ -328,10 +344,7 @@ export async function downloadModelFromRegistry(
         return await downloadCoremlBundleFromRegistry({
           bundle: coremlBundle,
           downloadKey,
-          findInRegistry: async () => {
-            const client = await getRegistryClient({ signal: ctx.signal })
-            return await findRegistryCoremlBundleSet(client, coremlBundle)
-          },
+          findInRegistry: () => findLiveCoremlBundleSet(coremlBundle, ctx.signal),
           progressCallback: ctx.broadcastProgress,
           signal: ctx.signal,
           hooks: {
@@ -432,6 +445,8 @@ export async function downloadModelFromRegistry(
       // before the ordinary single-file path so the GGUF and its complete
       // .mlmodelc directories share the companion-set cache layout.
       const platform = getRuntimeContext().platform
+      let sidecarStorageError: unknown
+      let sidecarSetGguf: string | undefined
       if (modelMetadata && getCoremlSidecarSpec(registryPath, registrySource, platform)) {
         const companionHooks: DownloadHooks = {
           ...hooks,
@@ -447,6 +462,7 @@ export async function downloadModelFromRegistry(
         try {
           const cachedSet = await findLocallyCachedCoremlCompanionSet(modelMetadata, platform)
           if (cachedSet) {
+            sidecarSetGguf = companionSetPrimaryPath(cachedSet)
             return await downloadCompanionSetFromRegistry({
               companionSet: cachedSet,
               downloadKey,
@@ -457,9 +473,12 @@ export async function downloadModelFromRegistry(
             })
           }
 
-          const client = await getRegistryClient({ signal: ctx.signal })
-          const coremlSet = await findCoremlCompanionSet(client, modelMetadata, platform)
+          // One lease across the lookup and the download: validating cached files
+          // between them can outlast the registry's idle close.
+          await using lease = await acquireRegistryClient({ signal: ctx.signal })
+          const coremlSet = await findCoremlCompanionSet(lease.client, modelMetadata, platform)
           if (coremlSet) {
+            sidecarSetGguf = companionSetPrimaryPath(coremlSet)
             const modelPath = await downloadCompanionSetFromRegistry({
               companionSet: coremlSet,
               downloadKey,
@@ -483,10 +502,19 @@ export async function downloadModelFromRegistry(
           if (ctx.signal.aborted || error instanceof DownloadCancelledError) {
             throw new DownloadCancelledError()
           }
-          logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
-            registryPath,
-            error
-          })
+          // A cached GGUF still loads; downloading it would fail on the same full disk.
+          if (isStorageFullError(error)) {
+            sidecarStorageError = error
+            logger.warn('Disk full while staging Core ML sidecars; trying a cached GGUF', {
+              registryPath,
+              error
+            })
+          } else {
+            logger.warn('Core ML sidecar unavailable; loading the GGUF without it', {
+              registryPath,
+              error
+            })
+          }
         }
       }
 
@@ -523,13 +551,32 @@ export async function downloadModelFromRegistry(
         expectedChecksum
       )
 
-      const cachedPath = await validateCachedFile(
+      // An app's own hash is checked once the cached file is linked, so a wrong hash
+      // fails there instead of downloading the file again.
+      let cachedPath = await validateCachedFile(
         modelPath,
         filename,
         expectedSize,
-        checksum,
+        modelMetadata?.sha256Checksum,
         hooks
       )
+
+      if (!cachedPath && sidecarStorageError && sidecarSetGguf) {
+        await reuseSidecarSetGguf(
+          sidecarSetGguf,
+          modelPath,
+          filename,
+          expectedSize,
+          modelMetadata?.sha256Checksum
+        )
+        cachedPath = await validateCachedFile(
+          modelPath,
+          filename,
+          expectedSize,
+          modelMetadata?.sha256Checksum,
+          hooks
+        )
+      }
 
       if (cachedPath) {
         logger.info(`✅ Using cached model: ${cachedPath}`)
@@ -546,6 +593,8 @@ export async function downloadModelFromRegistry(
 
         return cachedPath
       }
+
+      if (sidecarStorageError) throw sidecarStorageError
 
       const blobBinding = modelMetadata ? buildBlobBinding(modelMetadata) : undefined
 
@@ -588,4 +637,38 @@ export async function downloadModelFromRegistry(
   )
 
   return applyJoinedDownloadStats(result, hooks)
+}
+
+function companionSetPrimaryPath(
+  set: NonNullable<RegistryItem['companionSet']>
+): string | undefined {
+  const primary = set.files.find((file) => file.key === set.primaryKey)
+  return primary ? getCompanionSetPath(set.setKey, primary.targetName) : undefined
+}
+
+// The Core ML set downloads its GGUF before the sidecars, so a sidecar that fills the
+// disk can leave a complete GGUF in the set folder. A hard link takes no space and keeps
+// the partial sidecars beside it out of the load. It is renamed over a stale file, as a
+// download would be, so the path never goes missing.
+export async function reuseSidecarSetGguf(
+  setGguf: string,
+  modelPath: string,
+  filename: string,
+  expectedSize: number,
+  checksum: string | undefined
+): Promise<void> {
+  const valid = await validateCachedFile(setGguf, filename, expectedSize, checksum)
+  if (!valid) return
+  const kept = await currentCachedChecksum(setGguf)
+  const temporary = `${modelPath}.${Date.now()}-${Math.random().toString(36).slice(2)}.reuse`
+  try {
+    await fsPromises.link(setGguf, temporary)
+    await fsPromises.rename(temporary, modelPath)
+    // The link changes ctime; keep the digest so the GGUF is not hashed again.
+    await keepCachedChecksum(kept, [setGguf, modelPath])
+  } catch (error) {
+    logger.debug('Unable to reuse the Core ML set GGUF', { setGguf, error })
+  } finally {
+    await fsPromises.rm(temporary, { force: true }).catch(() => {})
+  }
 }

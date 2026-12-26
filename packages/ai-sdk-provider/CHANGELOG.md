@@ -1,5 +1,252 @@
 # Changelog
 
+## [0.16.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/ai-sdk-provider/v/0.16.0
+
+Managed mode now runs the server from `@qvac/sdk-tools` instead of `@qvac/cli`. This release also adds constants for TranscribePsy 2, Qwen3-TTS and MOSS transcription, and replaces the DeepSeek V4.1 Flash and Qwen4 35B-A3B constants with the registry's current files.
+
+## Breaking Changes
+
+### Managed mode requires `@qvac/sdk-tools`
+
+The optional peer dependency moves from `@qvac/cli` to `@qvac/sdk-tools` (`^0.24.0`). Managed mode starts `qvac-sdk serve` from that package and throws `CliNotFoundError` when it is not installed. Install it next to the provider:
+
+**Before:**
+
+```bash
+npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/cli
+```
+
+**After:**
+
+```bash
+npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/sdk-tools
+```
+
+A `serveBinPath` that names the `qvac` bin from `@qvac/cli` runs the `@qvac/sdk-tools` peer instead when it is installed. `@qvac/cli` no longer runs `qvac serve` at the top level, so any other script that called it must call `qvac-sdk serve` or `qvac sdk serve`.
+
+The serve runs with `QVAC_APP_NAME=@qvac/cli` unless you set `QVAC_APP_NAME`, so the model links and KV caches from earlier releases carry over. A non-default `QVAC_APP_NAME` is part of the fleet key, so the provider starts its own serve rather than reuse one running under the default name.
+
+### DeepSeek V4.1 Flash and Qwen4 35B-A3B constants replaced
+
+The registry deprecated the earlier files for these models, and their constants are removed. Use the replacements:
+
+| Removed                                           | Replacement                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------- |
+| `DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD` | `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD` |
+| `MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16`   | `MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16`    |
+| `DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0`             | `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4`              |
+| `QWEN4_35B_A3B_MULTIMODAL_Q4_K_M`                 | `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD`                     |
+| `MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16`            | `MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16`                 |
+
+The catalog ids follow: `qwen4-35b-a3b` resolves to `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD` and `deepseek-v4.1-flash` resolves to `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD`, so a config that uses those ids downloads the new files on its next start.
+
+```typescript
+import { models } from '@qvac/ai-sdk-provider'
+
+models.QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD
+models.MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16
+```
+
+## Features
+
+### Deprecated registry models keep their constants
+
+From the next catalog sync on, the constant generator keeps a constant for a model the registry marks as deprecated, for as long as the registry still serves it. A constant is removed only when its registry entry is gone.
+
+## Model Changes
+
+### Added constants
+
+Transcription (TranscribePsy 2, Parakeet):
+
+- `PARAKEET_TRANSCRIBEPSY2_0_6B_F16`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_Q4_0`
+- `PARAKEET_TRANSCRIBEPSY2_250M_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_250M_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_250M_Q4_0`
+- Clean Mode: `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_F16`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q8_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0`, `PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q4_0`
+
+Transcription with speaker diarization (MOSS):
+
+- `MOSS_TRANSCRIBE_DIARIZE_F16`, `MOSS_TRANSCRIBE_DIARIZE_Q8_0`, `MOSS_TRANSCRIBE_DIARIZE_Q5_0`
+
+Text-to-speech (Qwen3-TTS):
+
+- 1.7B Base: `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0`, `TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_BF16`
+- 0.6B Base: `TTS_QWEN3_TTS_12HZ_0_6B_BASE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_0_6B_BASE_MMPROJ_BF16`
+- 1.7B CustomVoice: `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_CUSTOMVOICE_MMPROJ_BF16`
+- 1.7B VoiceDesign: `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_TALKER_BF16`, `TTS_QWEN3_TTS_12HZ_1_7B_VOICEDESIGN_MMPROJ_BF16`
+
+LLM:
+
+- `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD`, its projector `MMPROJ_DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_BF16` and draft model `DEEPSEEK_V4_1_FLASH_1214_552B_A16B_DSPARK_MXFP4`
+- `QWEN4_35B_A3B_MULTIMODAL_UD_Q4_K_M_SHARD` and its projector `MMPROJ_UNSLOTH_QWEN4_35B_A3B_MULTIMODAL_BF16`
+- `SWIFT_QWEN4_35B_A3B_MULTIMODAL_Q4_K_M_SHARD`
+- `QWEN3_0_6B_AMPHIONLIVE_BF16`, `QWEN3_0_6B_AMPHIONLIVE_Q8_0`
+
+Diffusion:
+
+- `TAEF2_VAE`
+
+### Removed constants
+
+- `DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD`, `MMPROJ_DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_F16`, `DEEPSEEK_V4_1_552B_A16B_DSPARK_Q8_0`
+- `QWEN4_35B_A3B_MULTIMODAL_Q4_K_M`, `MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16`
+
+## [0.15.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/ai-sdk-provider/v/0.15.0
+
+This release adds ten friendly model ids to the shared catalog, seven new model constants, and support for `@qvac/cli` 0.23. Nothing is removed, and existing configurations keep working.
+
+## Features
+
+### Requires `@qvac/cli` 0.23
+
+The `@qvac/cli` peer range moves from `^0.22.0` to `^0.23.0`. `@qvac/cli` 0.23 deprecates its SDK commands and forwards `qvac serve` to the new `@qvac/sdk-tools` package. Managed mode still starts `qvac serve` the same way, and the deprecation warning that 0.23 prints goes to the serve's stderr, not to your requests.
+
+### Ten more friendly model ids
+
+The shared catalog that maps models.dev ids to SDK constants gains ten chat models, so harnesses such as OpenCode can pick them by short id:
+
+- `qwen3.8-27b`, `qwen3.8-flash-next` and `qwen4-35b-a3b`
+- `gpt-oss-120b`
+- `kat-coder-v2.5-dev`, a coding fine-tune of Qwen3.6 35B A3B
+- `inkling-2-mini`
+- `ternary-bonsai-2.5-27b`
+- `glm-5.3-flash`, `deepseek-v4-flash` and `deepseek-v4.1-flash`, which need server-class hardware
+
+```typescript
+import { models } from '@qvac/ai-sdk-provider'
+
+models.qvacCatalog.find((entry) => entry.id === 'qwen4-35b-a3b')?.constant
+// 'QWEN4_35B_A3B_MULTIMODAL_Q4_K_M'
+```
+
+## Model Changes
+
+### Added constants
+
+Vision models:
+
+- `VISIONPSY2_490M_MULTIMODAL_Q8_0`, `VISIONPSY2_490M_MULTIMODAL_Q4_K_M` and their projector `MMPROJ_VISIONPSY2_490M_MULTIMODAL_Q8_0`
+- `VISIONPSY2_850M_MULTIMODAL_Q8_0`, `VISIONPSY2_850M_MULTIMODAL_Q4_K_M` and their projector `MMPROJ_VISIONPSY2_850M_MULTIMODAL_Q8_0`
+
+Image generation:
+
+- `SDXS_512_TINYSDDISTILLED_0_4B_Q8_0`
+
+## Documentation
+
+The README's OpenCode example now uses the OpenCode 2.x configuration: the session model and the `title` agent can share one local model, set under `agents.title.model` instead of `small_model`.
+
+## [0.14.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/ai-sdk-provider/v/0.14.0
+
+This release moves per-model serve config to camelCase keys, gives seventeen model constants names that say which file they load, and adds seventeen new model constants. The old config keys and the old constant names still work in this release. The provider now requires `@qvac/cli` 0.22.
+
+## Breaking Changes
+
+### Per-model serve config keys are camelCase
+
+The provider writes each managed model's `config` block as written into the `qvac.config.json` it generates for `qvac serve`. `qvac serve` 0.22 names those keys in camelCase, for example `ctxSize` and `reasoningBudget`. The old spellings are still accepted in this release, and `qvac serve` logs a deprecation warning for each one. They are removed in the next release, so switch now.
+
+**Before:**
+
+```typescript
+const qvac = await createQvac({
+  mode: 'managed',
+  models: [{ name: 'QWEN3_8B_INST_Q4_K_M', config: { ctx_size: 32768, reasoning_budget: 0 } }]
+})
+```
+
+**After:**
+
+```typescript
+const qvac = await createQvac({
+  mode: 'managed',
+  models: [{ name: 'QWEN3_8B_INST_Q4_K_M', config: { ctxSize: 32768, reasoningBudget: 0 } }]
+})
+```
+
+The same applies to a `qvac.config.json` you write yourself for external mode.
+
+Two managed sessions share one serve only when their `config` blocks match as written. A session that still uses `ctx_size` and one that uses `ctxSize` each start their own serve until both use the same spelling.
+
+## Model Changes
+
+### Stable names for constants that were told apart by a number
+
+Some constants differed only by a number taken from their position in the catalog, such as `OCR_DOCTR_1` and `WHISPER_Q8_0_1`. Adding a model to the catalog could shift those numbers, so a constant could start pointing at a different file. These constants now have names that say which file they load, and the names stay fixed when the catalog grows. They match the names in `@qvac/sdk`.
+
+Every old name is still exported, is marked `@deprecated`, and loads the same file. Managed mode accepts either name in `models`. Switch to the new names before the old ones are removed in a later release.
+
+| Deprecated name                                | Use instead                                        |
+| ---------------------------------------------- | -------------------------------------------------- |
+| `WAN2_1_I2V_14B_Q4_K_M`                        | `WAN2_1_I2V_14B_480P_Q4_K_M`                       |
+| `WAN2_1_I2V_14B_Q4_K_M_1`                      | `WAN2_1_I2V_14B_720P_Q4_K_M`                       |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0`          | `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0`        |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M`        | `VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q4_K_M`      |
+| `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0`   | `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_FLASH_Q8_0` |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1`        | `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`         |
+| `VISIONPSY_NANO_460M_MULTIMODAL_Q4_K_M_1`      | `VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q4_K_M`       |
+| `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_Q8_0_1` | `MMPROJ_VISIONPSY_NANO_460M_MULTIMODAL_BASE_Q8_0`  |
+| `OCR_DOCTR`                                    | `OCR_DOCTR_RECOGNIZER`                             |
+| `OCR_DOCTR_1`                                  | `OCR_DOCTR_DETECTOR`                               |
+| `TTS_COSYVOICE3_TOKENIZER_COSYVOICE`           | `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_MERGES`        |
+| `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_1`         | `TTS_COSYVOICE3_TOKENIZER_COSYVOICE_VOCAB`         |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE`               | `TTS_COSYVOICE3_VOICE_COSYVOICE_EN`                |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE_1`             | `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH`                |
+| `TTS_COSYVOICE3_VOICE_COSYVOICE_2`             | `TTS_COSYVOICE3_VOICE_COSYVOICE_ZH_FEMALE`         |
+| `WHISPER_Q8_0`                                 | `WHISPER_TINY_ACFT_Q8_0`                           |
+| `WHISPER_Q8_0_1`                               | `WHISPER_TINY_EN_ACFT_Q8_0`                        |
+
+```typescript
+import { models } from '@qvac/ai-sdk-provider'
+
+models.OCR_DOCTR_RECOGNIZER.name // 'OCR_DOCTR_RECOGNIZER'
+
+// Deprecated, still exported, same file.
+models.OCR_DOCTR.src === models.OCR_DOCTR_RECOGNIZER.src // true
+```
+
+`allModels` lists each of these files once, under its new name. Code that searches `allModels` by one of the old names finds nothing and needs the new name.
+
+### Added
+
+Chat models:
+
+- `QWEN4_35B_A3B_MULTIMODAL_Q4_K_M`
+- `MMPROJ_QWEN4_35B_A3B_MULTIMODAL_BF16`
+- `QWEN4_35B_A3B_MTP_Q8_0`
+- `QWEN3_8_27B_MULTIMODAL_NVFP4`
+- `INKLING2_MINI_26B_A3B_MULTIMODAL_NVFP4`
+
+TranslatePsy Nano translation packs:
+
+- `TRANSLATEPSY_AFRINANO_EN_XX_BASE`
+- `TRANSLATEPSY_AFRINANO_EN_XX_BASE_MEMORY`
+- `TRANSLATEPSY_AFRINANO_EN_XX_TINY`
+- `TRANSLATEPSY_AFRINANO_XX_EN_BASE`
+- `TRANSLATEPSY_AFRINANO_XX_EN_BASE_MEMORY`
+- `TRANSLATEPSY_AFRINANO_XX_EN_TINY`
+- `TRANSLATEPSY_EURONANO_EN_XX_BASE`
+- `TRANSLATEPSY_EURONANO_EN_XX_BASE_MEMORY`
+- `TRANSLATEPSY_EURONANO_EN_XX_TINY`
+- `TRANSLATEPSY_EURONANO_XX_EN_BASE`
+- `TRANSLATEPSY_EURONANO_XX_EN_BASE_MEMORY`
+- `TRANSLATEPSY_EURONANO_XX_EN_TINY`
+
+The seventeen new names in the table above are also new exports in this release.
+
+### Removed
+
+No constant was removed.
+
+## Dependency Alignment
+
+The optional `@qvac/cli` peer is now `^0.22.0`. A 0.x caret range does not cross a minor, so `^0.21.0` would not accept CLI 0.22.
+
 ## [0.13.0]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/ai-sdk-provider/v/0.13.0

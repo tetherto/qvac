@@ -4,9 +4,10 @@ This page covers the two ways to stream audio: sentence streaming with
 `runStreaming()` and native chunk streaming with `streamChunkTokens`. Support
 differs by engine; see the Streaming column of the
 [capability matrix](models.md#capability-matrix) and each engine guide.
-Audio8 has its own native mode: with `streamOutput: true` it emits PCM as
-codec windows finish and does not accept `streamChunkTokens`; see
-[Audio8 streaming](audio8.md#streaming).
+Audio8 and Qwen3-TTS have their own native mode: with `streamOutput: true`
+they emit PCM as codec windows finish and do not accept `streamChunkTokens`;
+see [Audio8 streaming](audio8.md#streaming) and
+[Qwen3-TTS streaming](qwen3-tts.md#streaming).
 
 ## Sentence streaming
 
@@ -38,8 +39,14 @@ arrays, and synchronous iterables default to one synthesis job per item. Set
 `'multilingual'`, or `'cjk'`, or provide `sentenceDelimiter: RegExp`.
 `maxBufferScalars` bounds buffered text and forces a flush when reached;
 `flushAfterMs` flushes text that has remained incomplete for that duration.
-Parler description fields and Audio8 `referenceAudio` / `referenceText` may
-also be supplied in the options and remain fixed for the response.
+Parler description fields, Audio8 `referenceAudio` / `referenceText` and the
+Qwen3-TTS voice fields may also be supplied in the options and remain fixed
+for the response.
+
+Pass `signal` to cancel the stream. An abort rejects the response with the
+signal's reason, cancels the sentence in flight, and stops reading the text
+stream: buffered text is dropped, the idle flush is cleared, and the source's
+`return()` is called.
 
 Full runnable demo (with streaming playback):
 `bare examples/chatterbox-sentence-stream-tts.js`

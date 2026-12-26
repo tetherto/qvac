@@ -158,19 +158,17 @@ test('no gpuLayers default is injected, so the runtime fit can run', (t) => {
   t.is(pinned.gpuLayers, 12, 'an explicit gpuLayers still pins the count')
 })
 
-// Resolution parses through the permissive base schema, so the retired key
-// is dropped here too rather than failing the load.
-test('config resolution strips retired n_discarded instead of rejecting it', (t) => {
+test('config resolution rejects an unknown key', (t) => {
   const ctx: RuntimeContext = { runtime: 'node', platform: 'darwin' }
-  const resolved = resolveModelConfigWithContext<Record<string, unknown>>(
-    ModelType.llamacppCompletion,
-    { ctxSize: 2048, n_discarded: 256 },
-    ctx,
-    [],
-    []
+  t.exception(() =>
+    resolveModelConfigWithContext<Record<string, unknown>>(
+      ModelType.llamacppCompletion,
+      { ctxSize: 2048, n_discarded: 256 },
+      ctx,
+      [],
+      []
+    )
   )
-  t.absent('n_discarded' in resolved, 'the retired key is dropped')
-  t.is(resolved.ctxSize, 2048, 'the rest of the config survives')
 })
 
 test('multiple patterns merge (general → specific)', (t) => {
@@ -341,6 +339,20 @@ test('BUILTIN: Pixel device gets cpu + flashAttention off', (t) => {
 
   t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
   t.is(rerankResult.device, 'cpu')
+
+  const decisionResult = resolveModelConfigWithContext<Record<string, unknown>>(
+    ModelType.llamacppDecision,
+    {},
+    ctx,
+    [],
+    BUILTIN_DEVICE_PATTERNS,
+    (l) => {
+      log = l
+    }
+  )
+
+  t.alike(log?.appliedPatterns, ['Pixel devices (default)'])
+  t.is(decisionResult.device, 'cpu')
 })
 
 test('BUILTIN: Non-Pixel Android gets flashAttention off only', (t) => {
