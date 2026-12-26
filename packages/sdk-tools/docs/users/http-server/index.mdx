@@ -2153,7 +2153,7 @@ Each choice carries a `finish_reason` that reflects how generation actually ende
 Blocking and streaming share the same accounting, so counts do not drift between the two paths. By default a **streaming** response carries no `usage` object; set `stream_options: { include_usage: true }` to receive it as a trailing SSE chunk whose `choices` array is empty (it follows the `finish_reason` / `tool_calls` chunk), matching OpenAI's streaming shape.
 
 <Callout type="info">
-Real prompt-token accounting covers chat and [`/v1/responses`](#responses). [`/v1/completions`](#legacy-completions) still reports `prompt_tokens` as `0`.
+[Responses](#responses) and [legacy completions](#legacy-completions) also count prompt tokens. Legacy completions include `usage` in the final stream chunk without requiring `stream_options`.
 </Callout>
 
 <Callout type="warn">
@@ -2298,7 +2298,9 @@ curl http://localhost:11435/v1/completions \
 
 The same generation parameters as `/v1/chat/completions` are accepted, `stop` included, except that `logprobs` takes OpenAI's legacy form: `logprobs: n` (0 to 5) returns `choices[].logprobs` with `tokens`, `token_logprobs`, `top_logprobs` (the `n` most likely tokens plus the sampled one) and `text_offset` (offsets into the completion text). Here `stop` matches the text the SDK returns, so a reasoning model's `<think>` text can match when the SDK leaves it in that text. Reasoning the SDK removes, such as GPT-OSS's, is not matched. The following OpenAI fields are accepted and ignored (warning logged): `echo`, `best_of`, `suffix`, `logit_bias`, `stream_options`, `user`, `response_format`, and `n` when greater than `1`.
 
-`choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`. Token usage uses the same SDK-stats accounting; for multi-prompt requests, `usage` aggregates `completion_tokens` across every prompt.
+`choices[].finish_reason` follows the same rules as [Chat](#response-finish_reason-and-token-usage): `stop` for a natural end, `length` when output is truncated by `max_tokens`.
+
+`usage.prompt_tokens` counts the full prompt when the SDK reports it and falls back to `0` otherwise. For multiple prompts, `usage` adds up the prompt and completion counts across all choices. `total_tokens` is the sum of those two counts. For streaming, read `usage` from the last chunk before `[DONE]`.
 
 ### Embeddings
 
