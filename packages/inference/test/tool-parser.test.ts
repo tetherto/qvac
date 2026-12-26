@@ -123,6 +123,24 @@ test('Hermes frame keeps <think> text inside its JSON string argument', (t) => {
   t.alike(planned.toolCalls, [])
 })
 
+test('Hermes frame with several calls keeps <think> text inside their string arguments', (t) => {
+  const first = '{"name":"get_weather","arguments":{"city":"<think>keep</think>"}}'
+  const second = '{"name":"get_weather","arguments":{"city":"<think>this too</think>"}}'
+  for (const calls of [`[${first}, ${second}]`, `${first}, ${second}`]) {
+    const { toolCalls, errors } = parseToolCalls(
+      `<think>reason</think><tool_call>\n${calls}\n</tool_call><think>Done.</think>`,
+      [getWeatherTool],
+      'hermes'
+    )
+    t.alike(
+      toolCalls.map((c) => c.arguments),
+      [{ city: '<think>keep</think>' }, { city: '<think>this too</think>' }],
+      calls
+    )
+    t.alike(errors, [], calls)
+  }
+})
+
 test('bare Llama call to a tool that takes a schema is a call, an echoed definition is not', (t) => {
   const makeSchema: Tool = {
     type: 'function',
