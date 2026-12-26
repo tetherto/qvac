@@ -23,6 +23,7 @@ import {
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
   TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES,
   VectorIndexStorage,
   CAPABILITY_CONTRACTS
 } from '@qvac/inference/surface'
@@ -136,6 +137,7 @@ export const constantsRegistry = {
   TtsParlerCoremlComputeUnits: enumFromVocabulary(TTS_PARLER_COREML_COMPUTE_UNITS),
   TtsLavasrCoremlComputeUnits: enumFromVocabulary(TTS_LAVASR_COREML_COMPUTE_UNITS),
   TtsSupertonicPrecision: enumFromVocabulary(TTS_SUPERTONIC_PRECISIONS),
+  TtsQwen3TtsLanguage: enumFromVocabulary(TTS_QWEN3_TTS_LANGUAGES),
   AudioGenEngine: enumFromVocabulary(AUDIOGEN_ENGINES),
   AudioGenTaskType: enumFromVocabulary(AUDIOGEN_TASK_TYPES),
   AudioGenEditOperation: enumFromVocabulary(AUDIOGEN_EDIT_OPERATIONS),

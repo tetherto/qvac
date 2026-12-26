@@ -25,7 +25,7 @@ on:
         type: string
         default: ""
       ref:
-        description: Ref to test; empty uses the caller's commit
+        description: Branch, tag, refs/pull/<number>/head or full SHA to test, pinned to one commit by the pin job; empty uses the caller's commit
         type: string
         default: ""
       package:
@@ -69,9 +69,37 @@ env:
   DEVICES: ${{ inputs.devices }}
 
 jobs:
+  # The one commit every later job checks out, resolved before any job holds credentials: a ref resolved again later
+  # could name a newer commit than the one approved. A fork commit needs fork-ci approval on that SHA.
+  pin:
+    if: inputs.rows != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - name: Checkout actions
+        uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          sparse-checkout: |
+            .github/actions
+            .github/scripts
+          persist-credentials: false
+      - id: pin
+        uses: ./.github/actions/mobile-pin-commit
+        with:
+          ref: ${{ inputs.ref }}
+          prebuild-run-id: ${{ inputs.prebuild_run_id }}
+          github-token: ${{ github.token }}
+
   # Fails before any build: who dispatched, which install source, and whether the devices exist.
   check:
-    if: inputs.rows != '[]'
+    needs: pin
     name: check ${{ matrix.row.slug }}
     runs-on: ubuntu-latest
     environment: release
@@ -93,7 +121,7 @@ jobs:
       - name: Checkout test groups
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ needs.pin.outputs.sha }}
           sparse-checkout: ${{ matrix.row.dir }}/test/mobile
           path: src
           persist-credentials: "false"
@@ -113,7 +141,7 @@ jobs:
           prebuild-run-id: ${{ inputs.prebuild_run_id }}
 
   test:
-    needs: check
+    needs: [pin, check]
     name: ${{ matrix.row.slug }} ${{ matrix.row.config }}
     runs-on: ${{ matrix.row.runner }}
     environment: release
@@ -166,7 +194,7 @@ jobs:
       - name: Checkout source
         uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ needs.pin.outputs.sha }}
           path: src
           fetch-depth: "0"
           persist-credentials: "false"

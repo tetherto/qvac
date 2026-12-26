@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -210,10 +212,17 @@ public:
       return arch_;
     return std::nullopt;
   }
+  std::optional<uint32_t> tryGetU32(const char* key) const override {
+    const auto value = u32_.find(key);
+    return value == u32_.end() ? std::nullopt
+                               : std::optional<uint32_t>(value->second);
+  }
+  void setU32(const std::string& key, uint32_t value) { u32_[key] = value; }
 
 private:
   bool oneBitQuant_;
   std::string arch_;
+  std::map<std::string, uint32_t> u32_;
 };
 
 } // namespace test_common

@@ -19,11 +19,31 @@ import {
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const read = (path) => readFileSync(join(root, path), 'utf8')
 
-const contract = ['packages', 'plugins']
-  .flatMap((parent) => readdirSync(join(root, parent)).map((dir) => join(parent, dir, 'project.json')))
-  .filter((path) => existsSync(join(root, path)))
-  .map((path) => ({ path, ...JSON.parse(read(path)) }))
-  .filter((project) => project.tags?.some((tag) => TAGS.includes(tag)))
+// Nx reads a project's configuration from project.json or, without one, from package.json's nx field. A package can
+// sit one level down, as packages/registry-server/client does.
+const packageDirs = ['packages', 'plugins'].flatMap((parent) =>
+  readdirSync(join(root, parent), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => [
+      join(parent, entry.name),
+      ...readdirSync(join(root, parent, entry.name), { withFileTypes: true })
+        .filter((sub) => sub.isDirectory() && sub.name !== 'node_modules')
+        .map((sub) => join(parent, entry.name, sub.name))
+    ])
+)
+function projectConfig(dir) {
+  if (existsSync(join(root, dir, 'project.json'))) {
+    const path = join(dir, 'project.json')
+    return { path, ...JSON.parse(read(path)) }
+  }
+  if (!existsSync(join(root, dir, 'package.json'))) return null
+  const path = join(dir, 'package.json')
+  const manifest = JSON.parse(read(path))
+  return manifest.nx ? { path, name: manifest.nx.name ?? manifest.name, ...manifest.nx } : null
+}
+const contract = packageDirs
+  .map(projectConfig)
+  .filter((project) => project?.tags?.some((tag) => TAGS.includes(tag)))
 
 // Targets whose jobs restore the build job's prebuild-<slug>-<platform>-<arch> artifact.
 const RESTORE_BUILD = ['cpp:build', 'cpp:tests', 'test:integration', 'test:backend', 'benchmark']

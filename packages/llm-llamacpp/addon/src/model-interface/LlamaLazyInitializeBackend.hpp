@@ -44,6 +44,22 @@ private:
 };
 
 /**
+ * Holds fabric's LLAMA_GDN_DEFERRED at one load's value while fabric creates
+ * the load's contexts, which is when it reads the variable: 1 for a desktop
+ * Vulkan-only load, unset for any other. A load or fit that needs the other
+ * value waits until every holder is released. A value the addon did not write
+ * is kept, and the addon's own value is removed with the last holder.
+ */
+class GdnDeferredLease {
+public:
+  explicit GdnDeferredLease(bool vulkanOnly);
+  ~GdnDeferredLease();
+
+  GdnDeferredLease(const GdnDeferredLease&) = delete;
+  GdnDeferredLease& operator=(const GdnDeferredLease&) = delete;
+};
+
+/**
  * RAII handle for backend initialization.
  * Increments reference count on construction and decrements on destruction.
  * When the last handle is destroyed, the backend is freed.

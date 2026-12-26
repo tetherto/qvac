@@ -9,7 +9,9 @@ class QvacErrorRegistryClient extends QvacErrorBase {}
 const ERR_CODES = Object.freeze({
   FAILED_TO_CONNECT: 19001,
   FAILED_TO_CLOSE: 19002,
-  MODEL_NOT_FOUND: 19003
+  MODEL_NOT_FOUND: 19003,
+  INVALID_SWARM_OPTIONS: 19004,
+  STORAGE_FULL: 19005
 })
 
 addCodes(
@@ -25,6 +27,14 @@ addCodes(
     [ERR_CODES.MODEL_NOT_FOUND]: {
       name: 'MODEL_NOT_FOUND',
       message: (message) => `Model not found, error: ${message}`
+    },
+    [ERR_CODES.INVALID_SWARM_OPTIONS]: {
+      name: 'INVALID_SWARM_OPTIONS',
+      message: (message) => `Invalid swarm options: ${message}`
+    },
+    [ERR_CODES.STORAGE_FULL]: {
+      name: 'STORAGE_FULL',
+      message: (message) => `Not enough disk space to download, error: ${message}`
     }
   },
   {

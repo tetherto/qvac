@@ -24,11 +24,6 @@ async function supertonicPath(t) {
   return modelPath
 }
 
-/**
- * The supertonic fitter covers the fused graph path: a validated GPU, or a CPU
- * without the Accelerate pointwise kernels. A runner outside that answers
- * `unknown`, and it carries no rows.
- */
 function projected(t, fit) {
   if (fit.status === 'unknown') {
     t.is(fit.devices.length, 0, 'an unknown carries no rows')
