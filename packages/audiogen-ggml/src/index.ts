@@ -1262,6 +1262,7 @@ export class AudioGen {
   private readonly _ditVariant: DitVariant | undefined
   private _lifecycleRevision: number
   private _destroyed: boolean
+  private _pendingLoad: Promise<void> | null
   private _cancelPromise: Promise<void> | null
   private _cancellingResponse: QvacResponse<AudiogenOutputChunk> | null
   private _lastLrc: string | undefined
@@ -1337,6 +1338,7 @@ export class AudioGen {
     this._runExclusive = exclusiveRunQueue() as RunExclusive
     this._lifecycleRevision = 0
     this._destroyed = false
+    this._pendingLoad = null
     this._cancelPromise = null
     this._cancellingResponse = null
     this._cancelTerminalResolve = null
@@ -1346,7 +1348,16 @@ export class AudioGen {
   /** Create the native engine and load its GGUF files. Idempotent. */
   async load(): Promise<void> {
     const revision = this._lifecycleRevision
-    return this._runExclusive(() => this._load(revision))
+    const loading = this._runExclusive(() => this._load(revision))
+    // Already loaded: this call is a no-op, so the Core ML getters need not
+    // wait behind whatever run holds the queue.
+    if (this.addon) return loading
+    this._pendingLoad = loading
+    try {
+      await loading
+    } finally {
+      if (this._pendingLoad === loading) this._pendingLoad = null
+    }
   }
 
   private async _load(revision: number): Promise<void> {
@@ -1747,7 +1758,8 @@ export class AudioGen {
    * The result of the Core ML group `load()` issued: with
    * `coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the VAE
    * decoder was generated (when needed), loaded and warmed before `load()`
-   * returned. `null` for MiniMax. Throws when nothing is loaded.
+   * returned. `null` for MiniMax. Called during `load()`, it resolves once the
+   * load finishes. Throws when nothing is loaded.
    */
   async getCoremlConstruction(): Promise<AudiogenCoremlGroupResult | null> {
     return this._readCoremlJson<AudiogenCoremlGroupResult>((addon) =>
@@ -1759,6 +1771,10 @@ export class AudioGen {
     read: (addon: AudioGenInterface) => Promise<string>
   ): Promise<T | null> {
     if (this._engineType === ENGINE_MINIMAX) return null
+    // load() creates the engine only when its turn in the queue comes, so a
+    // getter called in the same turn as load() would find no engine yet. A
+    // failed load is reported by load() itself; here it leaves nothing loaded.
+    if (this._pendingLoad) await this._pendingLoad.catch(() => undefined)
     const json = await read(this._requireAddon())
     return json.length === 0 ? null : (JSON.parse(json) as T)
   }

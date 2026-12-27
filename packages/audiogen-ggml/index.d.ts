@@ -534,6 +534,7 @@ export declare class AudioGen {
     private readonly _ditVariant;
     private _lifecycleRevision;
     private _destroyed;
+    private _pendingLoad;
     private _cancelPromise;
     private _cancellingResponse;
     private _lastLrc;
@@ -584,7 +585,8 @@ export declare class AudioGen {
      * The result of the Core ML group `load()` issued: with
      * `coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the VAE
      * decoder was generated (when needed), loaded and warmed before `load()`
-     * returned. `null` for MiniMax. Throws when nothing is loaded.
+     * returned. `null` for MiniMax. Called during `load()`, it resolves once the
+     * load finishes. Throws when nothing is loaded.
      */
     getCoremlConstruction(): Promise<AudiogenCoremlGroupResult | null>;
     private _readCoremlJson;
