@@ -63,12 +63,12 @@ export interface CoremlRuntimeOptions {
 /** The per-instance Core ML surface of `TTSGgmlOptions` and fit requests. */
 export interface CoremlFields extends CoremlRuntimeOptions {
     /**
-     * `true`: use Core ML. A prebuilt sidecar next to the GGUF is used, and a
-     * missing one is generated in the background into `coremlCache` (defaults
-     * `coremlGenerate` to `background`). `false`: ggml only (`coremlUse:
-     * 'off'`); prebuilt sidecars are ignored and nothing is generated or
-     * written to the cache. Unset: a prebuilt or already cached sidecar is
-     * used and nothing is generated.
+     * `true`: use Core ML. A prebuilt sidecar next to the GGUF is used, then
+     * one generated earlier into `coremlCache`, and a missing one is generated
+     * there in the background (defaults `coremlGenerate` to `background`).
+     * `false`: ggml only (`coremlUse: 'off'`); prebuilt sidecars are ignored
+     * and nothing is generated or written to the cache. Unset: only a prebuilt
+     * sidecar is used; nothing is generated and the cache is not read.
      */
     coreml?: boolean;
     /**

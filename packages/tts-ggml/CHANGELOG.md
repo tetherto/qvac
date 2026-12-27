@@ -15,11 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `coreml`, `coremlCache` and the advanced `coremlUse`, `coremlGenerate`,
   `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs`
   and `coremlMemoryBudgetBytes`, set in the constructor or `reload()`.
-  `coreml: true` uses a prebuilt sidecar and generates a missing one into
-  `coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background;
-  `coreml: false` keeps those stages on ggml, ignoring their prebuilt sidecars
-  and writing nothing to the cache; unset uses a prebuilt or cached sidecar
-  and generates nothing. Pocket, MOSS and Qwen3-TTS reject the keys.
+  `coreml: true` uses a prebuilt sidecar, or one generated earlier into
+  `coremlCache` (or `QVAC_COREML_CACHE_DIR`), and generates a missing one
+  there in the background; `coreml: false` keeps those stages on ggml,
+  ignoring their prebuilt sidecars and writing nothing to the cache; unset
+  uses only a prebuilt sidecar and generates nothing. Pocket, MOSS and
+  Qwen3-TTS reject the keys.
 - `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
 - Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
   `s3genBackend`, `vocoderBackend`, `codecBackend`, `frontendBackend`,
@@ -31,10 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The speech engines are built from `qvac-fabric` `500f177d4` (was
-  `ae1496bb`), which adds the CosyVoice3, MOSS-Speech and MOSS-SoundEffect
-  stages to the shared Core ML runtime and lets Chatterbox generate its S3Gen
-  sidecars (macOS 15.7).
 - `coremlComputeUnits`, formerly Parler-only, applies to every engine that
   takes the Core ML options, and Parler's `coremlStrict` becomes an alias of
   `coremlUse: 'require'`.

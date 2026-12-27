@@ -230,15 +230,16 @@ const model = new TTSGgml({
 ```
 
 - `coreml: true` uses Core ML. A prebuilt sidecar next to the GGUF is used;
-  a stage without one gets one built from the GGUF in the background into
-  `coremlCache`, and runs on ggml until it is ready. It sets `coremlGenerate`
-  to `background`.
+  a stage without one loads the sidecar generated earlier into `coremlCache`,
+  or gets one built from the GGUF in the background, and runs on ggml until
+  it is ready. It sets `coremlGenerate` to `background`.
 - `coreml: false` keeps the shared-runtime stages on ggml (`coremlUse:
   'off'`): their prebuilt sidecars are ignored, and nothing is generated or
   written to the cache. The advanced options are still validated but have no
   effect.
-- `coreml` unset uses a prebuilt or already cached sidecar and generates
-  nothing (`coremlGenerate: 'never'`).
+- `coreml` unset uses only a prebuilt sidecar (`coremlGenerate: 'never'`):
+  nothing is generated, and a sidecar generated into the cache by an earlier
+  `coreml: true` load is not read.
 - `coremlCache` holds generated sidecars and the hints that let a later load
   of the same model start them quickly. Unset, the engine falls back to the
   `QVAC_COREML_CACHE_DIR` environment variable; with neither, nothing is
