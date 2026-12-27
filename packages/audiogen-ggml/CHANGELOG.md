@@ -13,9 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so on the desktop (Bare, Node), where that is the main thread, a process
   that exits while a load runs on audiogen-cpp's managed Core ML runtime waits
   for it (at most 15 s on macOS) instead of crashing inside Apple's
-  frameworks. In this release no engine loads on that runtime yet (the ACE-Step
-  VAE sidecar and the MiniMax-Music3 Core ML paths load outside it), so this
-  takes effect when ACE-Step moves its Core ML loads onto it.
+  frameworks. The ACE-Step VAE sidecar loads on that runtime; the
+  MiniMax-Music3 Core ML paths load outside it and are not covered.
 - `coremlShutdownForExit(timeoutMs)` module export: stops new work on that
   runtime for the rest of the process and resolves once no Core ML job is
   running (`true`) or the timeout passes (`false`). For hosts whose JS thread

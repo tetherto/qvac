@@ -72,10 +72,11 @@ differently:
 A Core ML compile or load cannot be cancelled, and a process that exits while
 one runs can crash inside Apple's frameworks. audiogen-cpp has a managed Core
 ML runtime that loads models on a worker of its own and can make exit wait
-for that job. Creating an instance arms its exit guard on the JS thread. When
-that thread is the process's main thread, as in Bare or Node on the desktop,
-exit first waits for the runtime's running Core ML job (at most 15 s on macOS
-and 2 s on iOS), then the process tears down.
+for that job. The ACE-Step VAE sidecar loads on it. Creating an instance arms
+its exit guard on the JS thread. When that thread is the process's main
+thread, as in Bare or Node on the desktop, exit first waits for the runtime's
+running Core ML job (at most 15 s on macOS and 2 s on iOS), then the process
+tears down.
 
 A host whose JS thread is not the main thread, such as a BareKit worklet in an
 app, calls the module export right before it exits:
@@ -91,6 +92,5 @@ running and `false` on timeout. `0` only stops new work. The hook is
 terminal, even after the addon is reloaded, so never call it before an unload
 in a process that goes on. Off Apple platforms it resolves to `true` at once.
 
-In this release the ACE-Step VAE sidecar and the MiniMax-Music3 Core ML paths
-load outside the managed runtime, so the guard and the hook have no job to
-wait for yet.
+The MiniMax-Music3 conditioner sidecar and full Core ML profile load outside
+the managed runtime, so the guard and the hook do not wait for them.
