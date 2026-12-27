@@ -67,14 +67,15 @@ decode ran on ggml only because the Core ML sidecar was not ready yet. See
 
 `getCoremlStatus()` resolves with the VAE decoder's Core ML status, in the
 engine's own keys (schema 1): `cache_dir`, `generation` (`supported`, and the
-`reason` when it is not), and one entry in `stages` with the decoder's
-`state`, `route` (`none`, `prebuilt`, `cached`, `generated`),
-`compute_units`, `label`, warm `hint`, `timings_ms`, `bytes_on_disk` and
-`error`. `getCoremlConstruction()` resolves with the result of the group
-`load()` issued: `success`, `nothing_to_prepare` and the slots. With
-`coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the decoder was
-generated (when needed), loaded and warmed before `load()` returned; a host
-with no Core ML route reports an empty, successful group
+`reason` when it is not), and one entry in `stages` with the decoder's `state`,
+`route` (`none`, `prebuilt`, `cached`, `generated`), `compute_units`, `label`,
+warm `hint`, `timings_ms`, `bytes_on_disk` and `error`. A decoder on no Core ML
+route also carries the `reason`, such as `generate=never`, `use=off`, `memory`
+or `no_cache_dir`. `getCoremlConstruction()` resolves with the result of the
+group `load()` issued: `success`, `nothing_to_prepare` and the slots. With
+`coremlPrewarm: 'all'` and `coremlWait: 'construct'`, `success` means the
+decoder was generated (when needed), loaded and warmed before `load()` returned;
+a host with no Core ML route reports an empty, successful group
 (`nothing_to_prepare: true`).
 
 Both resolve with `null` for MiniMax, wait for a `load()` in progress, and

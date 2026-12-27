@@ -139,6 +139,7 @@ test(
     t.is(run.data.stats.coremlPending, false, 'no sidecar was pending')
     const stage = (await gen.getCoremlStatus()).stages[0]
     t.is(stage.route, 'none', `decoder route ${stage.route} (${stage.state})`)
+    t.is(stage.reason, 'generate=never', 'the status says why nothing is generated')
     const construction = await gen.getCoremlConstruction()
     t.is(construction.success, true)
     t.is(construction.nothing_to_prepare, true)
@@ -150,6 +151,9 @@ test(
     const offRun = await runAudioGen(off, { caption: CAPTION, opts: RUN_OPTS })
     t.is(offRun.data.stats.vaeBackend, 'ggml', 'coreml false decodes on ggml')
     t.is(offRun.data.stats.coremlPending, false)
+    const offStage = (await off.getCoremlStatus()).stages[0]
+    t.is(offStage.route, 'none')
+    t.is(offStage.reason, 'use=off', 'the status says Core ML is off')
     await off.destroy()
     t.alike(fs.readdirSync(offCache), [], 'nothing was written to the cache')
   }

@@ -141,9 +141,19 @@ export declare function resolveCoremlOptions(
 export interface AudiogenCoremlSlotStatus {
   stage: string
   function: string
-  /** e.g. `absent`, `queued`, `generating`, `loading`, `ready`, `failed`, `unsupported(build)`. */
+  /**
+   * e.g. `idle`, `absent`, `disabled`, `no_template`, `queued`,
+   * `deferred(memory)`, `generating`, `compiling`, `loading`, `warming`,
+   * `ready`, `failed`, `retired`, `unsupported(build)`.
+   */
   state: string
   route: 'none' | 'prebuilt' | 'cached' | 'generated'
+  /**
+   * Why the stage runs on no Core ML route (`route: 'none'`), e.g.
+   * `generate=never`, `use=off`, `memory` or `no_cache_dir`, or why its
+   * template refused the GGUF (`no_template`). Absent otherwise.
+   */
+  reason?: string
   compute_units: string
   /** `coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu` or `ggml`. */
   label: string
