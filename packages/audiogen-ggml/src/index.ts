@@ -1262,7 +1262,9 @@ export class AudioGen {
   private readonly _ditVariant: DitVariant | undefined
   private _lifecycleRevision: number
   private _destroyed: boolean
-  private _pendingLoad: Promise<void> | null
+  private _engineReady: boolean
+  private _loadsInFlight: number
+  private _loadWaiters: Array<() => void>
   private _cancelPromise: Promise<void> | null
   private _cancellingResponse: QvacResponse<AudiogenOutputChunk> | null
   private _lastLrc: string | undefined
@@ -1338,7 +1340,9 @@ export class AudioGen {
     this._runExclusive = exclusiveRunQueue() as RunExclusive
     this._lifecycleRevision = 0
     this._destroyed = false
-    this._pendingLoad = null
+    this._engineReady = false
+    this._loadsInFlight = 0
+    this._loadWaiters = []
     this._cancelPromise = null
     this._cancellingResponse = null
     this._cancelTerminalResolve = null
@@ -1348,24 +1352,12 @@ export class AudioGen {
   /** Create the native engine and load its GGUF files. Idempotent. */
   async load(): Promise<void> {
     const revision = this._lifecycleRevision
-    const loading = this._runExclusive(() => this._load(revision))
-    const earlier = this._pendingLoad
-    // Already loaded: this call is a no-op, so the Core ML getters need not
-    // wait behind whatever run holds the queue.
-    if (this.addon && !earlier) return loading
-    // The getters wait for the load that creates the engine: an earlier
-    // pending one when it does, otherwise this one, which may sit behind a run.
-    const settled = (): Promise<void> =>
-      loading.then(
-        () => undefined,
-        () => undefined
-      )
-    const pending = earlier ? earlier.then(() => (this.addon ? undefined : settled())) : settled()
-    this._pendingLoad = pending
+    this._loadsInFlight++
     try {
-      await loading
+      await this._runExclusive(() => this._load(revision))
     } finally {
-      if (this._pendingLoad === pending) this._pendingLoad = null
+      this._loadsInFlight--
+      if (this._loadsInFlight === 0) this._releaseLoadWaiters()
     }
   }
 
@@ -1386,6 +1378,7 @@ export class AudioGen {
         throw this._lifecycleError()
       }
     } catch (error) {
+      this._engineReady = false
       if (this.addon === addon) {
         this.addon = null
         try {
@@ -1399,7 +1392,15 @@ export class AudioGen {
         cause: error instanceof Error ? error : undefined
       })
     }
+    this._engineReady = true
+    this._releaseLoadWaiters()
     this._logger.info('audiogen-ggml: engine ready')
+  }
+
+  private _releaseLoadWaiters(): void {
+    const waiters = this._loadWaiters
+    this._loadWaiters = []
+    for (const resolve of waiters) resolve()
   }
 
   /**
@@ -1780,10 +1781,13 @@ export class AudioGen {
     read: (addon: AudioGenInterface) => Promise<string>
   ): Promise<T | null> {
     if (this._engineType === ENGINE_MINIMAX) return null
-    // load() creates the engine only when its turn in the queue comes, so a
-    // getter called in the same turn as load() would find no engine yet. A
-    // failed load is reported by load() itself; here it leaves nothing loaded.
-    if (this._pendingLoad) await this._pendingLoad
+    // load() creates the engine only when its turn in the queue comes. While
+    // a load is in flight and no engine is ready, wait until one is ready or
+    // every load in flight has settled. A failed load is reported by load()
+    // itself; here it leaves nothing loaded.
+    if (!this._engineReady && this._loadsInFlight > 0) {
+      await new Promise<void>((resolve) => this._loadWaiters.push(resolve))
+    }
     const json = await read(this._requireAddon())
     return json.length === 0 ? null : (JSON.parse(json) as T)
   }
@@ -1802,6 +1806,7 @@ export class AudioGen {
     this._lifecycleRevision++
     const addon = this.addon
     this.addon = null
+    this._engineReady = false
     let cancellation = Promise.resolve()
     let cancellationFailure: QvacErrorAudioGen | null = null
     if (addon && this._job.active) {

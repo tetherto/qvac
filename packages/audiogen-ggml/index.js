@@ -610,7 +610,9 @@ class AudioGen {
     _ditVariant;
     _lifecycleRevision;
     _destroyed;
-    _pendingLoad;
+    _engineReady;
+    _loadsInFlight;
+    _loadWaiters;
     _cancelPromise;
     _cancellingResponse;
     _lastLrc;
@@ -684,7 +686,9 @@ class AudioGen {
         this._runExclusive = (0, infer_base_1.exclusiveRunQueue)();
         this._lifecycleRevision = 0;
         this._destroyed = false;
-        this._pendingLoad = null;
+        this._engineReady = false;
+        this._loadsInFlight = 0;
+        this._loadWaiters = [];
         this._cancelPromise = null;
         this._cancellingResponse = null;
         this._cancelTerminalResolve = null;
@@ -693,23 +697,14 @@ class AudioGen {
     /** Create the native engine and load its GGUF files. Idempotent. */
     async load() {
         const revision = this._lifecycleRevision;
-        const loading = this._runExclusive(() => this._load(revision));
-        const earlier = this._pendingLoad;
-        // Already loaded: this call is a no-op, so the Core ML getters need not
-        // wait behind whatever run holds the queue.
-        if (this.addon && !earlier)
-            return loading;
-        // The getters wait for the load that creates the engine: an earlier
-        // pending one when it does, otherwise this one, which may sit behind a run.
-        const settled = () => loading.then(() => undefined, () => undefined);
-        const pending = earlier ? earlier.then(() => (this.addon ? undefined : settled())) : settled();
-        this._pendingLoad = pending;
+        this._loadsInFlight++;
         try {
-            await loading;
+            await this._runExclusive(() => this._load(revision));
         }
         finally {
-            if (this._pendingLoad === pending)
-                this._pendingLoad = null;
+            this._loadsInFlight--;
+            if (this._loadsInFlight === 0)
+                this._releaseLoadWaiters();
         }
     }
     async _load(revision) {
@@ -731,6 +726,7 @@ class AudioGen {
             }
         }
         catch (error) {
+            this._engineReady = false;
             if (this.addon === addon) {
                 this.addon = null;
                 try {
@@ -746,7 +742,15 @@ class AudioGen {
                 cause: error instanceof Error ? error : undefined
             });
         }
+        this._engineReady = true;
+        this._releaseLoadWaiters();
         this._logger.info('audiogen-ggml: engine ready');
+    }
+    _releaseLoadWaiters() {
+        const waiters = this._loadWaiters;
+        this._loadWaiters = [];
+        for (const resolve of waiters)
+            resolve();
     }
     /**
      * Generate music from a text prompt. Returns a `QvacResponse` that streams
@@ -1081,11 +1085,13 @@ class AudioGen {
     async _readCoremlJson(read) {
         if (this._engineType === exports.ENGINE_MINIMAX)
             return null;
-        // load() creates the engine only when its turn in the queue comes, so a
-        // getter called in the same turn as load() would find no engine yet. A
-        // failed load is reported by load() itself; here it leaves nothing loaded.
-        if (this._pendingLoad)
-            await this._pendingLoad;
+        // load() creates the engine only when its turn in the queue comes. While
+        // a load is in flight and no engine is ready, wait until one is ready or
+        // every load in flight has settled. A failed load is reported by load()
+        // itself; here it leaves nothing loaded.
+        if (!this._engineReady && this._loadsInFlight > 0) {
+            await new Promise((resolve) => this._loadWaiters.push(resolve));
+        }
         const json = await read(this._requireAddon());
         return json.length === 0 ? null : JSON.parse(json);
     }
@@ -1102,6 +1108,7 @@ class AudioGen {
         this._lifecycleRevision++;
         const addon = this.addon;
         this.addon = null;
+        this._engineReady = false;
         let cancellation = Promise.resolve();
         let cancellationFailure = null;
         if (addon && this._job.active) {

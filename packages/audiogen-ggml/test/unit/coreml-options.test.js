@@ -395,14 +395,16 @@ test('Core ML getters waiting on a failed load reject as not loaded', async (t) 
 test('a load() repeated during a run does not hold the Core ML getters', async (t) => {
   const status = { schema: 1, engine: 'acestep', stages: [] }
   const gen = acestep()
-  gen.addon = {
+  gen._createAddon = () => ({
+    activate: () => Promise.resolve(),
     // Admitted and never finished: the run holds the queue until unload().
     runJob: () => Promise.resolve(true),
     coremlStatus: () => Promise.resolve(JSON.stringify(status)),
     coremlConstruction: () => Promise.resolve(''),
     cancel: () => Promise.resolve(),
     destroyInstance: () => Promise.resolve()
-  }
+  })
+  await gen.load()
   const response = await gen.run('synth pop')
   const settled = response.await().catch((error) => error)
   const reloading = gen.load().catch((error) => error)
@@ -488,6 +490,183 @@ test('Core ML getters wait for a queued load that retries a failed one', async (
   await retrying
   t.alike(await statusRead, status, 'status read after the retry loaded the engine')
 })
+
+// The Core ML getters across load sequences. Each engine the instance creates
+// activates only when its row settles `activation(n)` (n counts engines in
+// creation order), and answers the getters only once activated, so a getter
+// that reads before its engine is ready sees null.
+const STATUS = { schema: 1, engine: 'acestep', stages: [] }
+const CONSTRUCTION = { group: 'construction', success: true, slots: [] }
+const READY = [STATUS, CONSTRUCTION]
+const NOT_LOADED = [{ code: ERR_CODES.NOT_LOADED }, { code: ERR_CODES.NOT_LOADED }]
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  // A row may reject an activation before its engine exists.
+  promise.catch(() => {})
+  return { promise, resolve, reject }
+}
+
+function heldEngines() {
+  const gen = acestep()
+  const activations = []
+  const activation = (n) => {
+    if (!activations[n]) activations[n] = deferred()
+    return activations[n]
+  }
+  let created = 0
+  gen._createAddon = () => {
+    const held = activation(created++)
+    let activated = false
+    return {
+      activate: () =>
+        held.promise.then(() => {
+          activated = true
+        }),
+      // Admitted and never finished: a run holds the queue until unload().
+      runJob: () => Promise.resolve(true),
+      coremlStatus: () => Promise.resolve(activated ? JSON.stringify(STATUS) : ''),
+      coremlConstruction: () => Promise.resolve(activated ? JSON.stringify(CONSTRUCTION) : ''),
+      cancel: () => Promise.resolve(),
+      destroyInstance: () => Promise.resolve()
+    }
+  }
+  return { gen, activation }
+}
+
+// A promise's value, or the code it rejected with.
+function outcome(promise) {
+  return promise.then(
+    (value) => value,
+    (error) => ({ code: error.code })
+  )
+}
+
+function readBoth(gen) {
+  return Promise.all([outcome(gen.getCoremlStatus()), outcome(gen.getCoremlConstruction())])
+}
+
+const LOAD_SEQUENCES = [
+  {
+    name: 'load',
+    async run(t, { gen, activation }) {
+      const loading = gen.load()
+      const reads = readBoth(gen)
+      t.is(await within(reads, 50), TIMED_OUT, 'waits while the engine activates')
+      activation(0).resolve()
+      await loading
+      t.alike(await within(reads), READY)
+    }
+  },
+  {
+    name: 'load; run; load',
+    async run(t, { gen, activation }) {
+      const loading = gen.load()
+      const running = gen.run('music')
+      const reloading = outcome(gen.load())
+      const reads = readBoth(gen)
+      activation(0).resolve()
+      await loading
+      const settled = outcome((await running).await())
+      t.alike(await within(reads), READY, 'resolve once loaded, not after the run')
+      t.alike(await within(readBoth(gen)), READY, 'reads during the run')
+      await gen.unload()
+      t.alike(await settled, { code: ERR_CODES.MODEL_UNLOADED })
+      t.alike(await reloading, { code: ERR_CODES.NOT_LOADED }, 'the queued load sees the unload')
+    }
+  },
+  {
+    name: 'failed load, then a retry still activating',
+    async run(t, { gen, activation }) {
+      const failing = outcome(gen.load())
+      const retrying = gen.load()
+      const reads = readBoth(gen)
+      activation(0).reject(new Error('activation failed'))
+      t.alike(await failing, { code: ERR_CODES.FAILED_TO_LOAD })
+      t.is(await within(reads, 50), TIMED_OUT, 'still waiting while the retry activates')
+      activation(1).resolve()
+      await retrying
+      t.alike(await within(reads), READY)
+    }
+  },
+  {
+    name: 'failed load, then a failed retry',
+    async run(t, { gen, activation }) {
+      const failing = outcome(gen.load())
+      const retrying = outcome(gen.load())
+      const reads = readBoth(gen)
+      activation(0).reject(new Error('activation failed'))
+      t.is(await within(reads, 50), TIMED_OUT, 'waiting while the retry activates')
+      activation(1).reject(new Error('activation failed again'))
+      t.alike(await failing, { code: ERR_CODES.FAILED_TO_LOAD })
+      t.alike(await retrying, { code: ERR_CODES.FAILED_TO_LOAD })
+      t.alike(await within(reads), NOT_LOADED, 'rejects once both loads settled')
+    }
+  },
+  {
+    name: 'load; unload; load',
+    async run(t, { gen, activation }) {
+      const first = outcome(gen.load())
+      const unloading = gen.unload()
+      const second = gen.load()
+      const reads = readBoth(gen)
+      t.is(await within(reads, 50), TIMED_OUT, 'waits for the reload')
+      // The unload cut the first load short before it created an engine.
+      activation(0).resolve()
+      await unloading
+      await second
+      t.alike(await first, { code: ERR_CODES.NOT_LOADED })
+      t.alike(await within(reads), READY)
+    }
+  },
+  {
+    name: 'load again on a ready engine during a run',
+    async run(t, { gen, activation }) {
+      activation(0).resolve()
+      await gen.load()
+      const settled = outcome((await gen.run('music')).await())
+      const reloading = outcome(gen.load())
+      t.alike(await within(readBoth(gen)), READY, 'no wait behind the run')
+      await gen.unload()
+      t.alike(await settled, { code: ERR_CODES.MODEL_UNLOADED })
+      t.alike(await reloading, { code: ERR_CODES.NOT_LOADED })
+    }
+  },
+  {
+    name: 'reads on every tick until load() returns',
+    async run(t, { gen, activation }) {
+      let returned = false
+      const loading = gen.load().then(() => {
+        returned = true
+      })
+      activation(0).resolve()
+      const reads = []
+      while (!returned) {
+        reads.push(readBoth(gen))
+        await null
+      }
+      await loading
+      t.ok(reads.length > 1, `${reads.length} reads while load() ran`)
+      t.alike(
+        await within(Promise.all(reads)),
+        reads.map(() => READY)
+      )
+    }
+  }
+]
+
+for (const sequence of LOAD_SEQUENCES) {
+  test(`Core ML getters across loads: ${sequence.name}`, async (t) => {
+    const engines = heldEngines()
+    t.teardown(() => engines.gen.destroy())
+    await sequence.run(t, engines)
+  })
+}
 
 test('assessFit rejects invalid or misplaced Core ML keys before projecting', async (t) => {
   const error = await assessFit({ modelsDir: '/models/acestep', coreml: 'yes' }).catch((e) => e)

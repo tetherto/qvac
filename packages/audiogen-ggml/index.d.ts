@@ -534,7 +534,9 @@ export declare class AudioGen {
     private readonly _ditVariant;
     private _lifecycleRevision;
     private _destroyed;
-    private _pendingLoad;
+    private _engineReady;
+    private _loadsInFlight;
+    private _loadWaiters;
     private _cancelPromise;
     private _cancellingResponse;
     private _lastLrc;
@@ -547,6 +549,7 @@ export declare class AudioGen {
     /** Create the native engine and load its GGUF files. Idempotent. */
     load(): Promise<void>;
     private _load;
+    private _releaseLoadWaiters;
     /**
      * Generate music from a text prompt. Returns a `QvacResponse` that streams
      * progress ticks + the PCM chunk and resolves (`await()`) with the run stats.
