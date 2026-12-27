@@ -6,8 +6,9 @@ Reads two facts from <repo> at <rev>:
   * whether llm-llamacpp renders a chat format's preserved tokens as text
     (`rendersTokenAsText` in packages/llm-llamacpp/addon/src). Without it the addon
     prints only tokens that are not special, whatever the format preserves;
-  * the SDK's tool dialect mapping (packages/inference/src/utils/tools/dialect.ts):
-    the model-name regexes and ARCHITECTURE_DIALECTS.
+  * the SDK's tool dialect mapping (packages/inference/src/utils/tools/dialect-match.ts,
+    or dialect.ts at revisions before it was split out): the model-name regexes and
+    ARCHITECTURE_DIALECTS.
 
 Findings, per model (all scenarios merged):
   LOST         a preserved marker the addon drops from the generated text: a special
@@ -34,7 +35,10 @@ import re
 import subprocess
 from collections import OrderedDict
 
-DIALECT_TS = 'packages/inference/src/utils/tools/dialect.ts'
+DIALECT_TS = (
+    'packages/inference/src/utils/tools/dialect-match.ts',
+    'packages/inference/src/utils/tools/dialect.ts',
+)
 ADDON_SRC = 'packages/llm-llamacpp/addon/src'
 
 
@@ -43,16 +47,24 @@ def git(repo, *args):
 
 
 def sdk_dialects(repo, rev):
-    r = git(repo, 'show', '%s:%s' % (rev, DIALECT_TS))
-    if r.returncode != 0:
-        raise SystemExit('cannot read %s at %s: %s' % (DIALECT_TS, rev, r.stderr.strip()))
-    src = r.stdout
-    names = [(re.compile(p), d) for p, d in re.findall(r"if \(/(.+?)/\.test\(tag\)\) return '(\w+)'", src)]
-    block = re.search(r'ARCHITECTURE_DIALECTS\s*=\s*new Map<[^>]*>\(\[(.*?)\]\)', src, re.S)
-    archs = dict(re.findall(r"\['([^']+)',\s*'([^']+)'\]", block.group(1))) if block else {}
-    if not names or not archs:
-        raise SystemExit('could not parse the dialect mapping in %s; update chat_format_report.py' % DIALECT_TS)
-    return names, archs
+    read_any = False
+    git_error = ''
+    for path in DIALECT_TS:
+        r = git(repo, 'show', '%s:%s' % (rev, path))
+        if r.returncode != 0:
+            git_error = r.stderr.strip()
+            continue
+        read_any = True
+        src = r.stdout
+        names = [(re.compile(p), d) for p, d in re.findall(r"if \(/(.+?)/\.test\(tag\)\) return '(\w+)'", src)]
+        block = re.search(r'ARCHITECTURE_DIALECTS\s*=\s*new Map<[^>]*>\(\[(.*?)\]\)', src, re.S)
+        archs = dict(re.findall(r"\['([^']+)',\s*'([^']+)'\]", block.group(1))) if block else {}
+        if names and archs:
+            return names, archs
+    if not read_any:
+        raise SystemExit('cannot read any of %s at %s: %s' % (', '.join(DIALECT_TS), rev, git_error))
+    raise SystemExit('could not parse the dialect mapping at %s in any of %s; update chat_format_report.py'
+                     % (rev, ', '.join(DIALECT_TS)))
 
 
 def addon_renders_preserved(repo, rev):

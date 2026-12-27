@@ -85,11 +85,11 @@ The `@qvac/decoder-audio/constants` subpath exports two lists of file extensions
 
 | Export | Extensions |
 | --- | --- |
-| `FORMATS_NEEDING_DECODE` | `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.wav` |
+| `FORMATS_NEEDING_DECODE` | `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.wav`, `.webm`, `.weba`, `.mp4`, `.opus`, `.oga`, `.mka`, `.mpeg`, `.mpga`, `.aiff`, `.aif`, `.caf`, `.3gp` |
 | `SUPPORTED_AUDIO_FORMATS` | the same, plus `.raw` |
 
 ## Behavior notes
 
 - `run()` reads the whole input stream into memory, then decodes it. `maxDecodedBytes` limits the decoded output, not the input.
 - Output is always mono, whatever the channel layout of the input.
-- For MP3, Vorbis, Opus and AAC input, the decoder skips the start of the output (400, 400, 150 and 300 ms) to remove encoder-delay artifacts.
+- Output starts at the first sample of the recording. FFmpeg removes each codec's encoder delay (the Opus pre-skip, the MP3 encoder delay, the AAC priming of an MP4), and the decoder trims nothing more. `samplesSkipped` and `totalSkipSamples` are always 0 and deprecated.

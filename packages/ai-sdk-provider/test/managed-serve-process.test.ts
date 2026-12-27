@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { ServeExitedError, ServeStartTimeoutError } from '../src/managed/errors.js'
+import {
+  CliNotFoundError,
+  ServeExitedError,
+  ServeStartTimeoutError
+} from '../src/managed/errors.js'
 import { isProcessAlive } from '../src/managed/registry.js'
 import {
-  cliSupportsApiKeyFile,
+  MANAGED_SERVE_APP_NAME,
+  resolveServeCommand,
+  serveAppName,
+  serveEnv,
   spawnServe,
   stopServe,
   writeApiKeyFile
@@ -15,6 +22,7 @@ import {
 import {
   fakeServeSkip as skip,
   makeFakeServe,
+  setAppNameFile,
   setArgvFile,
   setBehavior
 } from './helpers/fake-serve.js'
@@ -241,7 +249,122 @@ test('the serve credential is kept out of argv when the CLI can read it from a f
 })
 
 test('a serve binary we cannot version keeps the argv credential form', () => {
-  // An older CLI rejects `--api-key-file` outright and would never start, so an
-  // unversionable binary must not be handed the newer flag.
-  assert.equal(cliSupportsApiKeyFile('/opt/custom/qvac'), false)
+  // An older binary rejects `--api-key-file` outright and would never start, so
+  // an unversionable binary must not be handed the newer flag.
+  for (const bin of ['/opt/custom/qvac-sdk', '/opt/custom/qvac-serve']) {
+    assert.deepEqual(resolveServeCommand(bin), { command: bin, baseArgs: [], apiKeyFile: false })
+  }
+})
+
+test('the resolved serve runs the @qvac/sdk-tools bin through the current runtime', () => {
+  // The optional peer is absent from an npm install of this package alone.
+  let resolved: ReturnType<typeof resolveServeCommand>
+  try {
+    resolved = resolveServeCommand()
+  } catch (err) {
+    assert.ok(err instanceof CliNotFoundError)
+    assert.match(err.message, /@qvac\/sdk-tools/)
+    return
+  }
+  const { command, baseArgs } = resolved
+  assert.equal(command, process.execPath)
+  assert.equal(baseArgs.length, 1)
+  assert.match(String(baseArgs[0]), /sdk-tools[/\\]dist[/\\]index\.js$/)
+})
+
+test('the @qvac/sdk-tools peer stands in for a serveBinPath naming the @qvac/cli bin', async () => {
+  // Resolution follows symlinks, and tmpdir() is one on macOS.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'qvac-cli-bin-')))
+  try {
+    const tools = join(root, 'provider', 'node_modules', '@qvac', 'sdk-tools')
+    await mkdir(join(tools, 'dist'), { recursive: true })
+    await writeFile(join(tools, 'dist', 'index.js'), '')
+    await writeFile(
+      join(tools, 'package.json'),
+      JSON.stringify({ name: '@qvac/sdk-tools', bin: { 'qvac-sdk': './dist/index.js' } })
+    )
+    const withPeer = join(root, 'provider', 'index.js')
+    for (const bin of ['qvac', '/usr/local/bin/qvac', 'C:\\npm\\qvac.cmd']) {
+      assert.deepEqual(resolveServeCommand(bin, withPeer), {
+        command: process.execPath,
+        baseArgs: [join(tools, 'dist', 'index.js')],
+        apiKeyFile: true
+      })
+    }
+
+    // Without the peer, the `qvac` bin runs as given.
+    const withoutPeer = join(root, 'empty', 'index.js')
+    assert.deepEqual(resolveServeCommand('/usr/local/bin/qvac', withoutPeer), {
+      command: '/usr/local/bin/qvac',
+      baseArgs: [],
+      apiKeyFile: false
+    })
+    assert.throws(() => resolveServeCommand(undefined, withoutPeer), CliNotFoundError)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('the serve keeps the @qvac/cli app name unless the caller sets one', () => {
+  assert.equal(serveEnv({})['QVAC_APP_NAME'], MANAGED_SERVE_APP_NAME)
+  assert.equal(serveEnv({ QVAC_APP_NAME: '  ' })['QVAC_APP_NAME'], MANAGED_SERVE_APP_NAME)
+  assert.equal(serveEnv({ QVAC_APP_NAME: 'my-app' })['QVAC_APP_NAME'], 'my-app')
+  assert.equal(serveAppName({}), MANAGED_SERVE_APP_NAME)
+  assert.equal(serveAppName({ QVAC_APP_NAME: '  ' }), MANAGED_SERVE_APP_NAME)
+  assert.equal(serveAppName({ QVAC_APP_NAME: 'my-app' }), 'my-app')
+})
+
+test('spawnServe uses the pinned app name over a later QVAC_APP_NAME', { skip }, async () => {
+  const fake = await makeFakeServe()
+  const dir = await mkdtemp(join(tmpdir(), 'qvac-app-name-'))
+  const appNameFile = join(dir, 'app-name')
+  const previous = process.env['QVAC_APP_NAME']
+  process.env['QVAC_APP_NAME'] = 'later-app'
+  setBehavior('healthy')
+  setAppNameFile(appNameFile)
+  try {
+    const serve = await spawnServe({
+      apiKey: API_KEY,
+      configPath: 'unused.json',
+      serveBinPath: fake.binPath,
+      startTimeoutMs: 10_000,
+      appName: MANAGED_SERVE_APP_NAME
+    })
+    assert.equal(await readFile(appNameFile, 'utf8'), MANAGED_SERVE_APP_NAME)
+    await stopServe(serve.child)
+  } finally {
+    if (previous === undefined) delete process.env['QVAC_APP_NAME']
+    else process.env['QVAC_APP_NAME'] = previous
+    setAppNameFile(undefined)
+    setBehavior(undefined)
+    await fake.cleanup()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('spawnServe starts the serve under the @qvac/cli app name', { skip }, async () => {
+  const fake = await makeFakeServe()
+  const dir = await mkdtemp(join(tmpdir(), 'qvac-app-name-'))
+  const appNameFile = join(dir, 'app-name')
+  const previous = process.env['QVAC_APP_NAME']
+  delete process.env['QVAC_APP_NAME']
+  setBehavior('healthy')
+  setAppNameFile(appNameFile)
+  try {
+    const serve = await spawnServe({
+      apiKey: API_KEY,
+      configPath: 'unused.json',
+      serveBinPath: fake.binPath,
+      startTimeoutMs: 10_000
+    })
+    assert.equal(await readFile(appNameFile, 'utf8'), '@qvac/cli')
+    await stopServe(serve.child)
+  } finally {
+    if (previous === undefined) delete process.env['QVAC_APP_NAME']
+    else process.env['QVAC_APP_NAME'] = previous
+    setAppNameFile(undefined)
+    setBehavior(undefined)
+    await fake.cleanup()
+    await rm(dir, { recursive: true, force: true })
+  }
 })

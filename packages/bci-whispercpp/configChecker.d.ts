@@ -7,6 +7,7 @@ export interface BCIConfigurationParams {
     contextParams: Record<string, unknown>;
     miscConfig: Record<string, unknown>;
     bciConfig?: Record<string, unknown>;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     embedderPath?: string;
 }

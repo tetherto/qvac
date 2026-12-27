@@ -85,6 +85,43 @@ describe('cli: version & help', () => {
   })
 })
 
+describe('cli: run as qvac sdk', () => {
+  const name = 'qvac sdk'
+
+  it('--help names the command the user ran', async () => {
+    const r = await runCli(['--help'], { name })
+    assert.equal(r.code, 0)
+    assert.match(r.output, /Usage: qvac sdk \[options\] \[command\]/)
+  })
+
+  it('help examples name qvac sdk', async () => {
+    const fit = await runCli(['fit', '--help'], { name })
+    assert.equal(fit.code, 0)
+    assert.match(fit.output, /Usage: qvac sdk fit/)
+    assert.match(fit.output, /^  qvac sdk fit QWEN3_8B_INST_Q4_K_M/m)
+    assert.doesNotMatch(fit.output, /qvac-sdk/)
+
+    const storage = await runCli(['storage', '--help'], { name })
+    assert.match(storage.output, /^  qvac sdk storage remove-partials/m)
+    assert.doesNotMatch(storage.output, /qvac-sdk/)
+  })
+
+  it('exits with the codes qvac-sdk does', async () => {
+    for (const args of [['fit'], ['nope'], ['verify', 'deps', '--base', 'HEAD']]) {
+      const direct = await runCli(args)
+      const named = await runCli(args, { name })
+      assert.equal(named.code, direct.code, args.join(' '))
+    }
+  })
+
+  it('bundle --help offers the SDK bundle as the default', async () => {
+    const r = await runCli(['bundle', '--help'], { name })
+    assert.equal(r.code, 0)
+    assert.match(r.output, /Usage: qvac sdk bundle/)
+    assert.match(r.output, /with none named, bundles the SDK/)
+  })
+})
+
 describe('cli: verify deps', () => {
   it('--help shows options', async () => {
     const r = await runCli(['verify', 'deps', '--help'])

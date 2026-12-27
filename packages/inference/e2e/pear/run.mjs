@@ -128,7 +128,7 @@ function installApp(inferenceTarball) {
 }
 
 function packApp() {
-  // Defer the optional peers the app does not install, as `qvac bundle sdk` does.
+  // Defer the optional peers the app does not install, as `qvac sdk bundle` does.
   const deferArgs = Object.keys(manifest.peerDependenciesMeta)
     .filter((name) => !APP_PEERS.includes(name))
     .flatMap((name) => ['--defer', name])

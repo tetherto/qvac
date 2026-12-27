@@ -3,6 +3,7 @@ import { send } from '@/client/rpc/rpc-client'
 import {
   calcTokensParamsSchema,
   calcTokensResponseSchema,
+  withWireToolCalls,
   type CalcTokensParams,
   type RPCOptions,
   type Tool
@@ -26,9 +27,10 @@ export type CalcTokensClientParams = OmitTools<CalcTokensParams> & {
  * `toolSearch` controls the limits rendered for deferred-tool search, matching
  * `completion()`.
  * Media content parts are not supported.
- * The count uses every supplied tool and the load-time reasoning setting. A named
- * `generationParams.toolChoice` or `generationParams.reasoningBudget` override on
- * `completion()` can render a different prompt.
+ * The count uses every supplied tool and the load-time reasoning setting.
+ * `completion()` can build a different prompt, with a different count, when it
+ * sets `generationParams.toolChoice` to a tool name or sets
+ * `generationParams.reasoningBudget` or `generationParams.reasoningEffort`.
  *
  * @param params - Loaded model ID and at least one prompt source: `text` or non-empty `history`.
  * @param options - RPC transport options.
@@ -53,6 +55,7 @@ export async function createCalcTokensCall(
   const tools = params.tools ? validateTools(params.tools).tools : undefined
   const input = parseClientInput(calcTokensParamsSchema, {
     ...params,
+    ...(params.history && { history: params.history.map(withWireToolCalls) }),
     ...(tools !== undefined && { tools })
   })
   const response = await sendRequest({ ...input, type: 'calcTokens' }, options)

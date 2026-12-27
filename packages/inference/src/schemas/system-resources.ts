@@ -171,7 +171,7 @@ export const systemResourcesSchema = z.object({
   sample: systemResourceSampleSchema.optional()
 })
 
-export const getSystemResourcesInputSchema = z.object({
+export const getSystemResourcesInputSchema = z.strictObject({
   sample: z.boolean().optional()
 })
 

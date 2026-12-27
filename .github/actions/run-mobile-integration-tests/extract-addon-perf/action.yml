@@ -125,7 +125,7 @@ runs:
           --run-number "${{ github.run_number }}" \
           $EXTRA_ARGS || true
 
-        if find "$OUTPUT_DIR" -name "performance-report.json" -type f -size +0 | head -1 | grep -q .; then
+        if [ -n "$(find "$OUTPUT_DIR" -name "performance-report.json" -type f -size +0 -print -quit)" ]; then
           echo "Generating HTML/MD/summary..."
           node "$SCRIPTS_DIR/aggregate.js" \
             --dir "$OUTPUT_DIR" \

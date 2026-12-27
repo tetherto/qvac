@@ -140,7 +140,7 @@ runs:
         OUTPUT=$(git-clang-format --binary clang-format --diff "$TARGET_SHA" "$PR_HEAD_SHA" 2>&1)
         EXIT_CODE=$?
         if [ $EXIT_CODE -ne 0 ]; then
-          if echo "$OUTPUT" | grep -q "no modified files to format"; then
+          if grep -q "no modified files to format" <<<"$OUTPUT"; then
             echo "No modified C++ files to format, skipping error."
             exit 0
           else

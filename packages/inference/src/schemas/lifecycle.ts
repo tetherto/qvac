@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
 
 export const suspendRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('suspend')
   })
   .extend(sessionScopedRequestSchema.shape)
@@ -12,7 +12,7 @@ export const suspendResponseSchema = z.object({
 })
 
 export const resumeRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('resume')
   })
   .extend(sessionScopedRequestSchema.shape)
@@ -24,7 +24,7 @@ export const resumeResponseSchema = z.object({
 export const lifecycleStateSchema = z.enum(['active', 'suspending', 'suspended', 'resuming'])
 
 export const stateRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('state')
   })
   .extend(sessionScopedRequestSchema.shape)

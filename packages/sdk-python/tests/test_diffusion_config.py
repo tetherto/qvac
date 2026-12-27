@@ -51,11 +51,11 @@ def test_removed_diffusion_options_reject_mapping_inputs_with_guidance() -> None
         )
 
 
-def test_unknown_diffusion_options_are_ignored() -> None:
-    config = LoadModelSrcRequestSdcppGenerationModelConfig.model_validate(
-        {"backend": "cuda0", "unknown_option": True}
-    )
-    assert config.model_dump(exclude_unset=True) == {"backend": "cuda0"}
+def test_unknown_diffusion_options_are_rejected() -> None:
+    with pytest.raises(ValidationError):
+        LoadModelSrcRequestSdcppGenerationModelConfig.model_validate(
+            {"backend": "cuda0", "unknown_option": True}
+        )
 
 
 @pytest.mark.parametrize("profile", ["auto", "off"])

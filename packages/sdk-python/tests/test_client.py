@@ -102,7 +102,7 @@ def test_a_worker_entry_without_an_sdk_is_rejected(tmp_path) -> None:
 
 
 def test_a_bundled_worker_folder_starts_through_its_harness(tmp_path) -> None:
-    # `qvac bundle sdk --language python` writes the package inside its folder.
+    # `qvac sdk bundle --language python` writes the package inside its folder.
     folder = tmp_path / "qvac" / "worker"
     harness = _touch(folder / "worker" / "__init__.py")
     worker = _resolve_worker(str(folder), "/explicit/bare", None)

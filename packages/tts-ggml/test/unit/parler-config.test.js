@@ -162,12 +162,16 @@ test('parler Core ML: other engines reject constructor and reload options includ
     'moss-speech',
     'pocket'
   ]) {
-    for (const fields of [
-      { coremlDecoder: false },
-      { coremlStrict: false },
-      { coremlComputeUnits: 'cpu_only' }
+    // coremlStrict is Qwen3-TTS's too, for its Core ML code predictor.
+    for (const [fields, owners] of [
+      [{ coremlDecoder: false }, /parler-only/],
+      [{ coremlStrict: false }, /parler\/qwen3-tts-only/],
+      [{ coremlComputeUnits: 'cpu_only' }, /parler-only/]
     ]) {
-      t.exception(() => resolveEngineSetup({ engine, ...fields }), /parler-only|does not support/)
+      t.exception(
+        () => resolveEngineSetup({ engine, ...fields }),
+        new RegExp(`${owners.source}|does not support`)
+      )
       const setup = resolveEngineSetup({
         engine,
         files: {
@@ -181,7 +185,7 @@ test('parler Core ML: other engines reject constructor and reload options includ
         }
       })
       const before = { ...setup.settings }
-      t.exception(() => applyReloadableConfig(setup, { language: 'fr', ...fields }), /parler-only/)
+      t.exception(() => applyReloadableConfig(setup, { language: 'fr', ...fields }), owners)
       t.alike(setup.settings, before)
       t.is(setup.config.language, undefined)
     }

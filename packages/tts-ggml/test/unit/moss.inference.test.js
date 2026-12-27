@@ -175,13 +175,13 @@ test('MOSS: constructor rejects unsupported companions', (t) => {
   )
   t.exception(
     () => createMockedMossModel({ extra: { temperature: 0.8 } }),
-    /parler\/audio8-only/,
+    /parler\/audio8\/qwen3-tts-only/,
     'sampling knobs are not wired for moss'
   )
   t.exception(
     () => createMockedMossModel({ extra: { referenceText: 'Says this.' } }),
-    /audio8-only/,
-    'a transcript belongs to audio8'
+    /referenceText is an audio8\/qwen3-tts-only option/,
+    'a transcript belongs to audio8 and qwen3-tts'
   )
   t.exception(
     () => createMockedMossModel({ extra: { emotion: 'happy' } }),
@@ -217,7 +217,7 @@ test('MOSS: per-call voice fields are rejected before queueing', async (t) => {
   await model.load()
   await t.exception(
     model.run({ type: 'text', input: 'x', referenceAudio: '/abs/voice.wav' }),
-    /audio8-only/
+    /audio8\/qwen3-tts-only/
   )
   t.is(binding.jobs.length, 0, 'no job queued')
   await model.unload()

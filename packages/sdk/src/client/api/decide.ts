@@ -15,11 +15,16 @@ import { generateClientRequestId } from '@/client/api/client-request-id'
 /**
  * Answers typed decision questions about one state or a batch of states.
  *
- * @param params - Model ID, states, questions, and optional token budgets.
+ * @param params - Model ID, one state or a batch of states, questions, and optional
+ * `files` (data URLs) for models loaded with a projector.
  * @param options - RPC transport options.
  * @returns A promise with a synchronous requestId for cancel(). One state
  * resolves to one result; a batch resolves to results in input order.
- * @throws {RequestValidationFailedError} If the request is invalid.
+ * @throws {RequestValidationFailedError} If the request fails the schema before it is sent.
+ * A request the loaded model rejects (more options or score levels than it takes,
+ * nesting deeper than `maxJsonDepth`, an input longer than `maxInputTokens`, or a
+ * file over the media limits) fails with the same `REQUEST_VALIDATION_FAILED` code
+ * from the worker.
  * @throws {InferenceCancelledError} If the request is cancelled.
  * @throws {RequestRejectedByPolicyError} If this model's decision queue is full.
  * @throws {InvalidResponseError} If the worker returns a malformed result.

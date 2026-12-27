@@ -1,7 +1,6 @@
 import type { QVACBlobBinding } from '@qvac/registry-client'
 import { getModelByPath, models, type RegistryItem } from '@/models/registry/index'
 import { registryUrlSchema } from '@/schemas/load-model'
-import { getRegistryClient } from '@/runtime/registry-client'
 import {
   claimModelsForCleanup,
   isUnitInUse,
@@ -19,6 +18,7 @@ import {
   getSingleFileCachePath
 } from '@/utils/cache/paths'
 import { buildBlobBinding } from '@/handlers/load-model/registry-download-utils'
+import { clearRegistryBlobs, findRegistryBlobBinding } from '@/handlers/load-model/registry-blobs'
 import {
   holdsDownloadLockHere,
   tryAcquireDownloadLocks,
@@ -34,7 +34,7 @@ import {
 import { findModelShards } from '@/handlers/load-model/registry'
 import {
   findCatalogCoremlBundleSet,
-  findRegistryCoremlBundleSet,
+  findLiveCoremlBundleSet,
   getCoremlBundle,
   getCoremlBundleSetKey,
   readCachedCoremlBundleSet,
@@ -91,10 +91,7 @@ export async function deleteRegistryModelCache(modelSrc: string): Promise<void> 
       const units = unitsForSharedPaths(plan.targets)
       assertNotLoaded(modelSrc, units)
 
-      if (plan.bindings.length > 0) {
-        const client = await getRegistryClient()
-        for (const binding of plan.bindings) await client.clearBlob(binding)
-      }
+      await clearRegistryBlobs(plan.bindings)
 
       // Only this app's links go; files another app links stay until it drops them.
       // A resolve in progress may be about to link the files, so then only the links go.
@@ -226,13 +223,6 @@ async function planCoremlBundle(bundle: CoremlBundle): Promise<DeletePlan> {
   }
 }
 
-async function findLiveCoremlBundleSet(
-  bundle: CoremlBundle
-): ReturnType<typeof findRegistryCoremlBundleSet> {
-  const client = await getRegistryClient()
-  return await findRegistryCoremlBundleSet(client, bundle)
-}
-
 async function planUncatalogued(registryPath: string, registrySource: string): Promise<DeletePlan> {
   const filename = registryPath.split('/').pop() || registryPath
   if (detectShardedModel(filename).isSharded) {
@@ -248,11 +238,10 @@ async function planUncatalogued(registryPath: string, registrySource: string): P
     }
   }
 
-  const client = await getRegistryClient()
-  const model = await client.getModel(registryPath, registrySource)
+  const binding = await findRegistryBlobBinding(registryPath, registrySource)
   return {
     targets: [getClearStorageTarget(getSingleFileCachePath(registryPath)).path],
-    bindings: model?.blobBinding ? [model.blobBinding] : [],
+    bindings: binding ? [binding] : [],
     registryPaths: [registryPath]
   }
 }

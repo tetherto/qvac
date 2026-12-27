@@ -16,7 +16,7 @@ const logger = getEngineLogger()
 
 export function handleOpenSession(request: OpenSessionRequest): OpenSessionResponse {
   if (request.grant) assertSessionGrantValid(request.sessionId, request.grant)
-  const entry = openSession(request.sessionId, request.name, request.grant)
+  const entry = openSession(request.sessionId, request.name, request.grant, request.limits)
   return { type: 'openSession', success: true, sessionId: entry.id }
 }
 

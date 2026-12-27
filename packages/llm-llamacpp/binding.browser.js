@@ -93,7 +93,7 @@ function emit(engine, handle, jobId, event, payload) {
   if (!instance) return 1
   const job = instance.jobs.get(jobId)
   if (!job) return 1
-  if (event === 'Output' || event === 'BatchOutput') {
+  if (event === 'Output' || event === 'BatchOutput' || event === 'Logprobs') {
     // A listener that threw has stopped the job; it gets no more output.
     if (job.callbackError) return 1
     if (job.held) {
@@ -128,6 +128,8 @@ function deliverOutput(handle, jobId, job, event, payload, replayed = false) {
   try {
     if (event === 'Output') {
       handle.outputCb(handle.owner, 'Output', payload, null, jobId)
+    } else if (event === 'Logprobs') {
+      handle.outputCb(handle.owner, 'Logprobs', JSON.parse(payload), null, jobId)
     } else {
       // Match the native binding: streaming batch chunks route by their
       // per-prompt string id, while only terminal group events carry jobId.

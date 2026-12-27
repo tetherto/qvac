@@ -108,6 +108,7 @@ def test_js_client_api_capabilities_have_python_equivalents():
         "vla": "vla",
         "vlaHparams": "vla_hparams",
         "vlaPreprocessImage": "vla_preprocess_image",
+        "vlaPreprocessMolmoAct2Image": "vla_preprocess_molmoact2_image",
         "vlaPadState": "vla_pad_state",
         # createVectorIndex/loadVectorIndex return a handle object in JS; Python
         # reaches the same worker operations through the generated stub.

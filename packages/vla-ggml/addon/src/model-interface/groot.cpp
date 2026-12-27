@@ -2780,6 +2780,7 @@ GrootModel::GrootModel(
     const std::vector<std::string>& backendOverride)
     : impl_(grootLoadModel(
           ggufPath, forceCpu, backendsDir, embodiment, backendOverride)) {
+  hparams_.architecture = "groot";
   hparams_.chunk_size = impl_->action_horizon;
   hparams_.action_dim = impl_->max_action_dim;
   hparams_.max_action_dim = impl_->max_action_dim;

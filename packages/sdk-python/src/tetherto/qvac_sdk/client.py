@@ -8,7 +8,7 @@ Asyncio-native, matching the rest of this package.
 `Client()` starts the worker with the Bare runtime that the `bare-sidecar`
 wheel ships, and talks to it over bare-stow's IPC. The worker is the first of:
   1. `worker_path` argument or `QVAC_WORKER_PATH` env var (the name the JS SDK
-     uses): a folder written by `qvac bundle sdk --language python`, which is
+     uses): a folder written by `qvac sdk bundle --language python`, which is
      started through the bare-stow harness in it, or a worker entry file, such
      as `qvac/worker.entry.mjs`, which is run without a bundle.
   2. A self-contained bundled wheel: the worker with every built-in plugin,
@@ -35,7 +35,7 @@ import json
 import os
 import subprocess
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -208,7 +208,8 @@ def _resolve_worker(
             if harness is None:
                 raise WorkerNotFoundError(
                     f"{worker_path!r} is a folder with no bare-stow Python harness; "
-                    "write one with `qvac bundle sdk --language python`"
+                    "write one with `qvac sdk bundle --language python` from @qvac/cli, "
+                    "or `qvac-sdk bundle --language python`"
                 )
             return BundledWorker(harness, bare)
         sdk_root = Path(sdk_dir).resolve() if sdk_dir else _sdk_root_near(worker.parent)
@@ -301,13 +302,22 @@ class Client:
         return self
 
     async def open_session(
-        self, name: str | None = None, *, grant: Sequence[str] | None = None
+        self,
+        name: str | None = None,
+        *,
+        grant: Sequence[str] | None = None,
+        limits: Mapping[str, int] | None = None,
     ) -> Session:
         """Opens a caller session on this runtime. Pass `session.transport` to
         any wrapper or stub; its calls carry the session id. `grant` limits
-        the session to the listed permissions; see `caller_session.open_session`."""
+        the session to the listed permissions and `limits` caps how many of
+        its requests run and wait at once; see `caller_session.open_session`."""
         session = await open_session(
-            self.transport, name, grant=grant, on_closed=self._sessions.remove
+            self.transport,
+            name,
+            grant=grant,
+            limits=limits,
+            on_closed=self._sessions.remove,
         )
         self._sessions.append(session)
         return session

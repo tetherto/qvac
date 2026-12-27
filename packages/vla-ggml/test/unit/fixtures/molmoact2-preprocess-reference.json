@@ -1,0 +1,115 @@
+{
+  "generator": "scripts/generate_molmoact2_preprocess_reference.py",
+  "reference": "MolmoAct2ImageProcessor from the allenai/MolmoAct2 checkpoint",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "transformers": "5.25.1",
+    "platform": "Darwin arm64"
+  },
+  "noise": {
+    "multiplier": 2654435761,
+    "shift": 24
+  },
+  "ramp": {
+    "stepX": 3,
+    "stepY": 5,
+    "stepC": 89
+  },
+  "fnv1a32": {
+    "offsetBasis": 2166136261,
+    "prime": 16777619
+  },
+  "cases": [
+    {
+      "name": "upscale_320x180_noise",
+      "kind": "noise",
+      "width": 320,
+      "height": 180,
+      "seed": 1,
+      "levels": 428652,
+      "levelSum": 54653151,
+      "fnv1a32": 114979238
+    },
+    {
+      "name": "downscale_1280x720_noise",
+      "kind": "noise",
+      "width": 1280,
+      "height": 720,
+      "seed": 2,
+      "levels": 428652,
+      "levelSum": 54647017,
+      "fnv1a32": 79782518
+    },
+    {
+      "name": "downscale_640x480_noise",
+      "kind": "noise",
+      "width": 640,
+      "height": 480,
+      "seed": 3,
+      "levels": 428652,
+      "levelSum": 54652803,
+      "fnv1a32": 1817221492
+    },
+    {
+      "name": "wide_800x240_noise",
+      "kind": "noise",
+      "width": 800,
+      "height": 240,
+      "seed": 4,
+      "levels": 428652,
+      "levelSum": 54652989,
+      "fnv1a32": 3518347542
+    },
+    {
+      "name": "tall_240x800_noise",
+      "kind": "noise",
+      "width": 240,
+      "height": 800,
+      "seed": 5,
+      "levels": 428652,
+      "levelSum": 54653828,
+      "fnv1a32": 578793747
+    },
+    {
+      "name": "same_size_378x378_noise",
+      "kind": "noise",
+      "width": 378,
+      "height": 378,
+      "seed": 6,
+      "levels": 428652,
+      "levelSum": 54653194,
+      "fnv1a32": 3571268135
+    },
+    {
+      "name": "tiny_3x2_noise",
+      "kind": "noise",
+      "width": 3,
+      "height": 2,
+      "seed": 7,
+      "levels": 428652,
+      "levelSum": 57272260,
+      "fnv1a32": 3051950291
+    },
+    {
+      "name": "downscale_700x500_ramp",
+      "kind": "ramp",
+      "width": 700,
+      "height": 500,
+      "seed": 0,
+      "levels": 428652,
+      "levelSum": 54651788,
+      "fnv1a32": 688896271
+    },
+    {
+      "name": "upscale_100x60_ramp",
+      "kind": "ramp",
+      "width": 100,
+      "height": 60,
+      "seed": 0,
+      "levels": 428652,
+      "levelSum": 54661950,
+      "fnv1a32": 2098019899
+    }
+  ]
+}

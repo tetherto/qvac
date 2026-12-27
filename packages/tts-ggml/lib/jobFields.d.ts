@@ -14,7 +14,8 @@ export type JobFieldSource = ParlerJobSource & Audio8VoiceFields & CosyvoiceJobF
 };
 /**
  * The per-call fields of whichever engine is loaded, if any are set. Parler
- * takes the full description/template surface, Audio8 its voice override,
- * and every engine the cross-engine conditioning it supports.
+ * takes the full description/template surface, Audio8 and Qwen3-TTS their
+ * voice overrides, and every engine the cross-engine conditioning it
+ * supports.
  */
 export declare function resolveJobFields(setup: EngineSetup, source: JobFieldSource | null | undefined, where: string): JobFields | undefined;

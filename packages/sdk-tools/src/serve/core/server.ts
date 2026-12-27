@@ -28,6 +28,7 @@ import authPlugin from '@/serve/core/plugins/auth'
 import cancelBridgePlugin from '@/serve/core/plugins/cancel-bridge'
 import contextPlugin from '@/serve/core/plugins/context'
 import errorHandlerPlugin from '@/serve/core/plugins/error-handler'
+import originGuardPlugin from '@/serve/core/plugins/origin-guard'
 import { HttpError } from '@/serve/lib/http-error'
 import { onSocketError } from '@/serve/lib/websocket'
 
@@ -165,16 +166,11 @@ export async function createCoreServer(
     )
   }
 
-  // A body-less POST is a CORS simple request: a browser sends it cross-site
-  // without a preflight, so admin routes check the Origin themselves.
-  const matchAdminOrigin = createCorsOriginMatcher(corsOrigins)
-  function adminOriginAllowed(origin: string | undefined): boolean {
-    let allowed = false
-    matchAdminOrigin(origin, (_error, ok) => {
-      allowed = ok === true
-    })
-    return allowed
-  }
+  // After websocket, which sets req.ws in its own onRequest hook.
+  await app.register(originGuardPlugin, {
+    origins: corsOrigins,
+    trustSameOrigin: options.allowedHosts !== true
+  })
 
   // After auth, so an unauthenticated caller learns nothing about the opt-in.
   // lunte-disable-next-line require-await
@@ -185,21 +181,6 @@ export async function createCoreServer(
         403,
         'admin_disabled',
         'This endpoint is admin-only. Start the server with --enable-admin or serve.enableAdmin: true.'
-      )
-    }
-    if (config?.admin === true && !adminOriginAllowed(req.headers.origin)) {
-      throw new HttpError(
-        403,
-        'origin_not_allowed',
-        'Admin endpoints refuse browser requests from an origin outside --cors-origin or serve.cors.origins.'
-      )
-    }
-    // CORS does not cover WebSocket upgrades: any page can open one to loopback.
-    if (req.ws && !adminOriginAllowed(req.headers.origin)) {
-      throw new HttpError(
-        403,
-        'origin_not_allowed',
-        'WebSocket upgrades refuse browser requests from an origin outside --cors-origin or serve.cors.origins.'
       )
     }
     if (

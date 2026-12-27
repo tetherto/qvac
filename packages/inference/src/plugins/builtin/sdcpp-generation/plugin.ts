@@ -31,7 +31,10 @@ import { createStreamLogger, registerAddonLogger, getEngineLogger } from '@/logg
 import { ModelLoadFailedError } from '@/errors/index'
 import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
-import { diffusion, markCoremlUnetModel } from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
+import {
+  diffusion,
+  markCoremlDiffusionModel
+} from '@/plugins/builtin/sdcpp-generation/ops/diffusion'
 import {
   markLtxVideoModel,
   markH3VideoModel,
@@ -55,7 +58,10 @@ import {
 } from '@/plugins/builtin/sdcpp-generation/load-files'
 import { toEsrganAddonConfig } from '@/plugins/builtin/sdcpp-generation/upscaler-config'
 import { splitWorldConfig } from '@/plugins/builtin/sdcpp-generation/world-config'
-import { coremlSidecarRefusal } from '@/plugins/builtin/sdcpp-generation/coreml'
+import {
+  coremlSidecarRefusal,
+  coremlSidecarSource
+} from '@/plugins/builtin/sdcpp-generation/coreml'
 
 // Wait for op cleanup before emitting completion.
 async function* withCompletionFrame<TChunk, TResult>(
@@ -91,7 +97,9 @@ type DiffusionArtifactKey =
   | 'taehvModelPath'
   | 'seedScenePath'
   | 'taesdModelPath'
+  | 'coremlDiffusionModelPath'
   | 'coremlUnetModelPath'
+  | 'coremlTextEncoderModelPath'
   | 'coremlTaeDecoderModelPath'
 
 /**
@@ -270,7 +278,9 @@ export const diffusionPlugin = definePlugin({
       taehvModelSrc,
       sceneSrc,
       taesdModelSrc,
+      coremlDiffusionModelSrc,
       coremlUnetModelSrc,
+      coremlTextEncoderModelSrc,
       coremlTaeDecoderModelSrc,
       upscaler,
       ...rest
@@ -338,7 +348,9 @@ export const diffusionPlugin = definePlugin({
       taehvModelSrc,
       sceneSrc,
       taesdModelSrc,
+      coremlDiffusionModelSrc,
       coremlUnetModelSrc,
+      coremlTextEncoderModelSrc,
       coremlTaeDecoderModelSrc
     }
     const hasSources = Object.values(sources).some(Boolean)
@@ -365,7 +377,9 @@ export const diffusionPlugin = definePlugin({
       taehvModelPath,
       seedScenePath,
       taesdModelPath,
+      coremlDiffusionModelPath,
       coremlUnetModelPath,
+      coremlTextEncoderModelPath,
       coremlTaeDecoderModelPath
     ] = await Promise.all([
       clipLModelSrc ? resolve(clipLModelSrc) : undefined,
@@ -384,8 +398,13 @@ export const diffusionPlugin = definePlugin({
       taehvModelSrc ? resolve(taehvModelSrc) : undefined,
       sceneSrc ? resolve(sceneSrc) : undefined,
       taesdModelSrc ? resolve(taesdModelSrc) : undefined,
-      coremlUnetModelSrc ? resolve(coremlUnetModelSrc) : undefined,
-      coremlTaeDecoderModelSrc ? resolve(coremlTaeDecoderModelSrc) : undefined
+      // Core ML sidecars are directories; a registry folder needs its trailing slash.
+      coremlDiffusionModelSrc ? resolve(coremlSidecarSource(coremlDiffusionModelSrc)) : undefined,
+      coremlUnetModelSrc ? resolve(coremlSidecarSource(coremlUnetModelSrc)) : undefined,
+      coremlTextEncoderModelSrc
+        ? resolve(coremlSidecarSource(coremlTextEncoderModelSrc))
+        : undefined,
+      coremlTaeDecoderModelSrc ? resolve(coremlSidecarSource(coremlTaeDecoderModelSrc)) : undefined
     ])
 
     return {
@@ -407,7 +426,9 @@ export const diffusionPlugin = definePlugin({
         ...(taehvModelPath && { taehvModelPath }),
         ...(seedScenePath && { seedScenePath }),
         ...(taesdModelPath && { taesdModelPath }),
+        ...(coremlDiffusionModelPath && { coremlDiffusionModelPath }),
         ...(coremlUnetModelPath && { coremlUnetModelPath }),
+        ...(coremlTextEncoderModelPath && { coremlTextEncoderModelPath }),
         ...(coremlTaeDecoderModelPath && { coremlTaeDecoderModelPath })
       }
     }
@@ -498,7 +519,8 @@ export const diffusionPlugin = definePlugin({
       logger,
       opts: { stats: true }
     })
-    if (files.coremlUnet) markCoremlUnetModel(model)
+    if (files.coremlDiffusion) markCoremlDiffusionModel(model, 'coremlDiffusionModelSrc')
+    else if (files.coremlUnet) markCoremlDiffusionModel(model, 'coremlUnetModelSrc')
 
     return { model }
   },

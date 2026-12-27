@@ -7,7 +7,8 @@ export declare const ENGINE_MOSS = "moss";
 export declare const ENGINE_MOSS_SFX = "moss-sfx";
 export declare const ENGINE_MOSS_SPEECH = "moss-speech";
 export declare const ENGINE_POCKET = "pocket";
-export type EngineType = typeof ENGINE_CHATTERBOX | typeof ENGINE_SUPERTONIC | typeof ENGINE_COSYVOICE3 | typeof ENGINE_PARLER | typeof ENGINE_AUDIO8 | typeof ENGINE_MOSS | typeof ENGINE_MOSS_SFX | typeof ENGINE_MOSS_SPEECH | typeof ENGINE_POCKET;
+export declare const ENGINE_QWEN3_TTS = "qwen3-tts";
+export type EngineType = typeof ENGINE_CHATTERBOX | typeof ENGINE_SUPERTONIC | typeof ENGINE_COSYVOICE3 | typeof ENGINE_PARLER | typeof ENGINE_AUDIO8 | typeof ENGINE_MOSS | typeof ENGINE_MOSS_SFX | typeof ENGINE_MOSS_SPEECH | typeof ENGINE_POCKET | typeof ENGINE_QWEN3_TTS;
 export declare const ENGINE_TYPES: readonly EngineType[];
 export declare function isEngineType(value: unknown): value is EngineType;
 /** Engines that draw tokens, and so accept temperature / topK / topP / maxFrames. */

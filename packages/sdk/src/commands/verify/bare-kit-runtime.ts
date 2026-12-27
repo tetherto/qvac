@@ -173,7 +173,7 @@ export async function fetchBareVersionFromGitHub(
 }
 
 /** The bare-stow of the project's `@qvac/sdk`, which bundles its app, else this SDK's. */
-function resolveBareStowDir(projectRoot: string | undefined) {
+export function resolveBareStowDir(projectRoot: string | undefined) {
   const projectSdk =
     projectRoot === undefined ? null : findInAncestorNodeModules(projectRoot, '@qvac/sdk')
   const from = projectSdk ? path.join(projectSdk, 'package.json') : import.meta.url

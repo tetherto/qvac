@@ -1064,31 +1064,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:06a76dbd3c3cb9c45e04ca88ec2b08991ccf9a7888f7697cbeb95c8f30398ba2",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx",
-        "symbol": "AskAIChatShell#1"
-      },
-      "summary": "AskAIChatShell#1 in docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx",
-        "line": 64,
-        "column": 8
-      },
-      "measurement": {
-        "value": 266,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
-      }
-    },
-    {
       "fingerprint": "quality-v1:06ee9dfc77673bff6ce10bb20b55562dd8d69ad402f81493ac5020ec8b8f6ebc",
       "detector": "structure",
       "rule": "function-lines",
@@ -2645,31 +2620,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:142c66f30bea50c1ae5f3ebd240e5618f98d66a05b974109410440778d9069d7",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/ask-ai-provider.tsx",
-        "symbol": "AskAIProviderInner#1"
-      },
-      "summary": "AskAIProviderInner#1 in docs/website/src/components/ask-ai/ask-ai-provider.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/ask-ai-provider.tsx",
-        "line": 126,
-        "column": 1
-      },
-      "measurement": {
-        "value": 129,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
-      }
-    },
-    {
       "fingerprint": "quality-v1:144fa9f54ddda3f5aafc2be57bc09db9c3aa8306d4051f0bb5cba82f08e4a887",
       "detector": "structure",
       "rule": "file-lines",
@@ -3148,31 +3098,6 @@
         "unit": "code lines",
         "advisoryThreshold": 600,
         "highThreshold": 1000
-      }
-    },
-    {
-      "fingerprint": "quality-v1:19b66ebae18ce0c95ad5f9ed68df7cf842085167145c7bcd7ff0c28ed539ddbf",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "symbol": "useAskAIChat#1"
-      },
-      "summary": "useAskAIChat#1 in docs/website/src/components/ask-ai/use-ask-ai-chat.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "line": 197,
-        "column": 8
-      },
-      "measurement": {
-        "value": 163,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
       }
     },
     {
@@ -4607,31 +4532,6 @@
       },
       "measurement": {
         "value": 253,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
-      }
-    },
-    {
-      "fingerprint": "quality-v1:269d40d5910527e6f37b201ba6fe4012ddf3c4f88f19bb10c4b3ae12152479b5",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-messages.tsx",
-        "symbol": "AskAIChatMessages#1"
-      },
-      "summary": "AskAIChatMessages#1 in docs/website/src/components/ask-ai/ask-ai-chat-messages.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-messages.tsx",
-        "line": 25,
-        "column": 8
-      },
-      "measurement": {
-        "value": 53,
         "unit": "code lines",
         "advisoryThreshold": 50,
         "highThreshold": 100
@@ -7796,31 +7696,6 @@
         "unit": "branches",
         "advisoryThreshold": 15,
         "highThreshold": 25
-      }
-    },
-    {
-      "fingerprint": "quality-v1:41f4394389106f7a94547955c36df1039acd17e30d738d3c597362883c7933c7",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai-legacy/ask-ai-legacy-shell.tsx",
-        "symbol": "AskAILegacyShell#1"
-      },
-      "summary": "AskAILegacyShell#1 in docs/website/src/components/ask-ai-legacy/ask-ai-legacy-shell.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai-legacy/ask-ai-legacy-shell.tsx",
-        "line": 56,
-        "column": 8
-      },
-      "measurement": {
-        "value": 89,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
       }
     },
     {
@@ -15798,31 +15673,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:8740d2025a41f92abc9ffb824c24a1733a75379162903cd774c7baf1f7fe2911",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx",
-        "symbol": "AskAIChatShell#1"
-      },
-      "summary": "AskAIChatShell#1 in docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/ask-ai-chat-shell.tsx",
-        "line": 64,
-        "column": 8
-      },
-      "measurement": {
-        "value": 30,
-        "unit": "branches",
-        "advisoryThreshold": 15,
-        "highThreshold": 25
-      }
-    },
-    {
       "fingerprint": "quality-v1:8783cd449f67288c20d3f2ed00ba77ee3f495ddad7400c3aa31fd4c9dfef1116",
       "detector": "structure",
       "rule": "file-lines",
@@ -18174,31 +18024,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:9bf44b3f4d8bea533e0179ae7da9eaafcb9c94daebc1850601d3ffd2ab7c227c",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/inkeep-search.tsx",
-        "symbol": "CustomDialog#1"
-      },
-      "summary": "CustomDialog#1 in docs/website/src/components/inkeep-search.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/inkeep-search.tsx",
-        "line": 18,
-        "column": 16
-      },
-      "measurement": {
-        "value": 71,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
-      }
-    },
-    {
       "fingerprint": "quality-v1:9c0a82ceec83d010c6e45f93d0cf7bd830707f4dc8b64baae8082adfb9e4cf48",
       "detector": "structure",
       "rule": "function-lines",
@@ -18991,31 +18816,6 @@
       "remediation": "Choose a dependency direction and move the shared contract or behavior behind that boundary.",
       "primaryLocation": {
         "path": "packages/inference/src/api/index.ts"
-      }
-    },
-    {
-      "fingerprint": "quality-v1:a3f7ca25a8da8191a61d14150e3727393996013ad4a4db84464224cd316d0bb6",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "symbol": "useAskAIChat#1 > send > useCallback callback#1"
-      },
-      "summary": "useAskAIChat#1 > send > useCallback callback#1 in docs/website/src/components/ask-ai/use-ask-ai-chat.tsx exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "line": 249,
-        "column": 28
-      },
-      "measurement": {
-        "value": 29,
-        "unit": "branches",
-        "advisoryThreshold": 15,
-        "highThreshold": 25
       }
     },
     {
@@ -20760,31 +20560,6 @@
         "unit": "levels",
         "advisoryThreshold": 4,
         "highThreshold": 6
-      }
-    },
-    {
-      "fingerprint": "quality-v1:b48561f69b6b36cefb8af33ff9fe8bb0fb1d8898859bd610b2432ff15fb2d32a",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "symbol": "useAskAIChat#1 > send > useCallback callback#1"
-      },
-      "summary": "useAskAIChat#1 > send > useCallback callback#1 in docs/website/src/components/ask-ai/use-ask-ai-chat.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "line": 249,
-        "column": 5
-      },
-      "measurement": {
-        "value": 117,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
       }
     },
     {
@@ -27286,31 +27061,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:f09d11433d9c00d6b12f9f4fcab4f8a0108e3dafd2a5e19f457e79d61458005d",
-      "detector": "structure",
-      "rule": "nesting-depth",
-      "category": "nesting",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "symbol": "useAskAIChat#1 > send > useCallback callback#1"
-      },
-      "summary": "useAskAIChat#1 > send > useCallback callback#1 in docs/website/src/components/ask-ai/use-ask-ai-chat.tsx exceeds the nesting-depth threshold",
-      "remediation": "Use guard clauses or extract nested branches into named functions.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/use-ask-ai-chat.tsx",
-        "line": 345,
-        "column": 15
-      },
-      "measurement": {
-        "value": 5,
-        "unit": "levels",
-        "advisoryThreshold": 4,
-        "highThreshold": 6
-      }
-    },
-    {
       "fingerprint": "quality-v1:f0ab625720e4891ea859dc83ef0b1d456af9f735e6e0be95da137ec62f249342",
       "detector": "structure",
       "rule": "modified-complexity",
@@ -29254,56 +29004,6 @@
         "unit": "code lines",
         "advisoryThreshold": 100,
         "highThreshold": 200
-      }
-    },
-    {
-      "fingerprint": "quality-v1:fe8b1c36e0ae6f01ee24a51bbe46609f47f183da4da6ec5f24e27297a0bc3197",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai/ask-ai-text-selection.tsx",
-        "symbol": "AskAITextSelection#1"
-      },
-      "summary": "AskAITextSelection#1 in docs/website/src/components/ask-ai/ask-ai-text-selection.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai/ask-ai-text-selection.tsx",
-        "line": 53,
-        "column": 8
-      },
-      "measurement": {
-        "value": 92,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
-      }
-    },
-    {
-      "fingerprint": "quality-v1:fe9310331c766b687eefc661ed7ee57b4441edc17824f3a88409e8d729c90773",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/src/components/ask-ai-legacy/ask-ai-pill.tsx",
-        "symbol": "AskAIPill#1"
-      },
-      "summary": "AskAIPill#1 in docs/website/src/components/ask-ai-legacy/ask-ai-pill.tsx exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/src/components/ask-ai-legacy/ask-ai-pill.tsx",
-        "line": 29,
-        "column": 8
-      },
-      "measurement": {
-        "value": 92,
-        "unit": "code lines",
-        "advisoryThreshold": 50,
-        "highThreshold": 100
       }
     },
     {

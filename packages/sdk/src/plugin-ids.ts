@@ -5,6 +5,8 @@ export const PLUGIN_DECISION = '@qvac/sdk/llamacpp-decision/plugin' as const
 export const PLUGIN_RERANK = '@qvac/sdk/llamacpp-rerank/plugin' as const
 export const PLUGIN_IMAGE_EMBEDDING = '@qvac/sdk/ggml-image-embedding/plugin' as const
 export const PLUGIN_STEREO_DEPTH = '@qvac/sdk/ggml-stereo-depth/plugin' as const
+export const PLUGIN_OBJECT_POSE = '@qvac/sdk/ggml-object-pose/plugin' as const
+export const PLUGIN_INSTANCE_SEGMENTATION = '@qvac/sdk/ggml-instance-segmentation/plugin' as const
 
 export const PLUGIN_EMBEDDING = '@qvac/sdk/llamacpp-embedding/plugin' as const
 export const PLUGIN_WHISPER = '@qvac/sdk/whispercpp-transcription/plugin' as const
@@ -24,6 +26,8 @@ export const SDK_DEFAULT_PLUGINS = [
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,

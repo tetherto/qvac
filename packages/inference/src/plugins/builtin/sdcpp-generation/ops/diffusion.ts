@@ -19,11 +19,16 @@ interface ResponseWithStats {
 
 export type DiffusionOpResult = { requestId: string; stats: DiffusionStats | undefined }
 
-const coremlUnetModels = new WeakSet<object>()
+type CoremlDiffusionKey = 'coremlDiffusionModelSrc' | 'coremlUnetModelSrc'
 
-/** Marks an image model whose UNet runs as a Core ML sidecar, which takes no LoRA. */
-export function markCoremlUnetModel(model: ImgStableDiffusion) {
-  coremlUnetModels.add(model)
+const coremlDiffusionModels = new WeakMap<object, CoremlDiffusionKey>()
+
+/**
+ * Marks an image model whose denoiser (a UNet or the FLUX.2 transformer) runs
+ * as a Core ML sidecar, which takes no LoRA, with the config key that set it.
+ */
+export function markCoremlDiffusionModel(model: ImgStableDiffusion, key: CoremlDiffusionKey) {
+  coremlDiffusionModels.set(model, key)
 }
 
 export async function* diffusion(
@@ -40,11 +45,12 @@ export async function* diffusion(
   if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
   const model = getModel(request.modelId)
   // The native engine refuses it too, but only once the request reaches it.
-  if (request.lora !== undefined && coremlUnetModels.has(model)) {
+  const coremlKey = coremlDiffusionModels.get(model)
+  if (request.lora !== undefined && coremlKey !== undefined) {
     throw new PluginRequestValidationFailedError(
       'diffusionStream',
-      'lora is not supported with a Core ML UNet (modelConfig.coremlUnetModelSrc). ' +
-        'Load the model without coremlUnetModelSrc to apply a LoRA.'
+      `lora is not supported with a Core ML denoiser (modelConfig.${coremlKey}). ` +
+        `Load the model without ${coremlKey} to apply a LoRA.`
     )
   }
   const cancellable = model as typeof model & Pick<ImgStableDiffusion, 'cancel'>
@@ -89,6 +95,7 @@ export async function* diffusion(
       vae_tile_size: request.vaeTileSize,
       cache_preset: request.cachePreset,
       init_image: initImage,
+      init_image_mode: request.initImageMode,
       init_images: initImages,
       increase_ref_index: request.increaseRefIndex,
       auto_resize_ref_image: request.autoResizeRefImage,

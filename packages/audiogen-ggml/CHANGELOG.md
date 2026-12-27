@@ -9,31 +9,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- ACE-Step generates its VAE decoder's Core ML sidecar on the device. With
+- ACE-Step can generate its VAE decoder's Core ML sidecar on the device. With
   `config.coreml: true`, the decoder is built from the VAE GGUF into
-  `config.coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background (macOS
-  15 or later) and the VAE decode runs on Core ML once it is ready, on ggml
-  until then. `config.coreml: false` keeps the decode on ggml and ignores a
-  prebuilt sidecar. The advanced options are flat keys: `coremlUse`,
-  `coremlGenerate`, `coremlWait`, `coremlPrewarm`, `coremlComputeUnits`,
-  `coremlStrictWaitMs`, `coremlMemoryBudgetBytes` and `coremlMemoryDegrade`.
-  MiniMax rejects these keys, except its own `coremlComputeUnits`.
-- Run stats carry `vaeBackend` (`ggml`, `coreml-all`, `coreml-ane`,
-  `coreml-gpu`, `coreml-cpu` or `mixed`) and `coremlPending`.
-- `getCoremlStatus()` and `getCoremlConstruction()` report the VAE decoder's
-  Core ML status and what `load()` prepared.
-- `assessFit()` takes the same `coreml*` keys for ACE-Step,
-  charges a generated decoder's Core ML envelope, and returns its verdict in
-  `coreml` (`route`, `fits`, `bytes`, `validated`, `disabledReason`,
-  `ggmlOnlyFits`).
+  `config.coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background on macOS
+  15 or later, and the VAE decode runs on Core ML once the sidecar is ready, on
+  ggml until then. iOS loads prebuilt sidecars only. `config.coreml: false`
+  keeps the decode on ggml and ignores a prebuilt sidecar. The advanced options
+  are flat keys: `coremlUse`, `coremlGenerate`, `coremlWait`, `coremlPrewarm`,
+  `coremlComputeUnits`, `coremlStrictWaitMs`, `coremlMemoryBudgetBytes` and
+  `coremlMemoryDegrade`. An unknown `coreml*` key throws. MiniMax rejects these
+  keys, except its own `coremlComputeUnits`.
+- ACE-Step run stats carry `vaeBackend` (`ggml`, `coreml-all`, `coreml-ane`,
+  `coreml-gpu`, `coreml-cpu`, or `mixed` across the decodes of an edit chain)
+  and `coremlPending`, true when a decode ran on ggml only because the sidecar
+  was not ready yet.
+- `getCoremlStatus()` and `getCoremlConstruction()` return the VAE decoder's
+  Core ML status and the result of what `load()` prepared, in the engine's
+  status JSON (schema 1). Both return `null` for MiniMax.
+- `assessFit()` takes the same `coreml*` keys for ACE-Step, charges a generated
+  decoder's Core ML envelope, and returns its verdict in `coreml` (`route`,
+  `fits`, `bytes`, `validated`, `disabledReason`, `ggmlOnlyFits`).
 
 ### Changed
 
-- The speech engines build from `tetherto/qvac-fabric-llm.cpp` at the ACE-Step
-  Core ML commit, so the VAE decoder now loads its sidecar through the shared
-  Core ML runtime, in the background. With `coreml` unset nothing is
+- The audio generation engines are built from `qvac-fabric` `500f177d` (was
+  `ae1496bb`). The ACE-Step VAE decoder now loads its Core ML sidecar through
+  the shared Core ML runtime, in the background. With `coreml` unset nothing is
   generated, and a prebuilt `vae-decoder.mlmodelc` next to the VAE GGUF is
   still used: each decode waits for it (`coremlWait: 'call'`), as before.
+- `coremlComputeUnits` is no longer MiniMax-only: ACE-Step reads it as the VAE
+  decoder's compute units (`all`, `cpu_and_ane`, `cpu_and_gpu`, `cpu_only`).
+
+## [0.18.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.17.0] - 2026-12-17
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)): dense Qwen3.5 GGUFs
+  with merged `attn_qkv_gate` weights no longer abort on the ragged ubatch
+  path; two equal-sized images in one Qwen-VL encoder batch no longer assert;
+  fit measurements match the allocated context and cover Qwen-VL's real
+  encode; the Adreno OpenCL Q8_0 mat-vec kernel honours view offsets and `SUM`
+  runs as `SUM_ROWS`; the CPU backend accepts grouped FP16 outer products;
+  mtmd gains Qwen3-TTS; `LLAMA_MMAP_NORMAL=1` on Android maps models without
+  startup prefetch; and the `gemma4` and `qwen3-coder` chat parsers report
+  their tool markers. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.40.0` with it.
+- `@qvac/fabric` 0.40 adds fields to `common_chat_params`,
+  `common_chat_parser_params`, `common_chat_session_params`, `common_params`
+  and `mtmd_context_params`, and adds ggml tensor flags, so native code built
+  against its headers needs the 0.40 runtime. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. The RPC protocol is unchanged.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.40.0` together.
+- This package needed no code change for the new fabric.
+
+- The audio generation engines are built from `qvac-fabric` `ae1496bb` (was
+  `cbba0e2e`).
+
+## [0.16.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
 
 ## [0.15.0] - 2026-12-08
 

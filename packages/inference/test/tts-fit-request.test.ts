@@ -125,6 +125,17 @@ test('MOSS-Speech has no fitter', (t) => {
   t.ok('unknown' in ttsFitRequest(load('/models/speech.gguf', { ttsEngine: 'moss-speech' })))
 })
 
+test('Qwen3-TTS has no fitter', (t) => {
+  const plan = ttsFitRequest(
+    load('/models/qwen3-tts-base-q4_k_m.gguf', {
+      ttsEngine: 'qwen3-tts',
+      qwen3TtsCodecModelSrc: '/models/mmproj-qwen3-tts-base-q8_0.gguf',
+      useGpu: true
+    })
+  )
+  t.alike(plan, { unknown: 'Qwen3-TTS has no fitter' })
+})
+
 test('CosyVoice: finds its companions beside the checkpoint', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-tts-fit-request-'))
   t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))
