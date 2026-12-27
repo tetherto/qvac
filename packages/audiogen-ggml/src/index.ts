@@ -1349,14 +1349,23 @@ export class AudioGen {
   async load(): Promise<void> {
     const revision = this._lifecycleRevision
     const loading = this._runExclusive(() => this._load(revision))
+    const earlier = this._pendingLoad
     // Already loaded: this call is a no-op, so the Core ML getters need not
     // wait behind whatever run holds the queue.
-    if (this.addon) return loading
-    this._pendingLoad = loading
+    if (this.addon && !earlier) return loading
+    // The getters wait for the load that creates the engine: an earlier
+    // pending one when it does, otherwise this one, which may sit behind a run.
+    const settled = (): Promise<void> =>
+      loading.then(
+        () => undefined,
+        () => undefined
+      )
+    const pending = earlier ? earlier.then(() => (this.addon ? undefined : settled())) : settled()
+    this._pendingLoad = pending
     try {
       await loading
     } finally {
-      if (this._pendingLoad === loading) this._pendingLoad = null
+      if (this._pendingLoad === pending) this._pendingLoad = null
     }
   }
 
@@ -1774,7 +1783,7 @@ export class AudioGen {
     // load() creates the engine only when its turn in the queue comes, so a
     // getter called in the same turn as load() would find no engine yet. A
     // failed load is reported by load() itself; here it leaves nothing loaded.
-    if (this._pendingLoad) await this._pendingLoad.catch(() => undefined)
+    if (this._pendingLoad) await this._pendingLoad
     const json = await read(this._requireAddon())
     return json.length === 0 ? null : (JSON.parse(json) as T)
   }

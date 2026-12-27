@@ -415,6 +415,80 @@ test('a load() repeated during a run does not hold the Core ML getters', async (
   t.is((await reloading).code, ERR_CODES.NOT_LOADED, 'the queued no-op load sees the unload')
 })
 
+const TIMED_OUT = 'timed out'
+
+// Resolves with TIMED_OUT when `promise` has not settled within `ms`.
+async function within(promise, ms = 1000) {
+  let timer
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms, TIMED_OUT)
+  })
+  try {
+    return await Promise.race([promise, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+test('Core ML getters do not wait for a run queued between two loads', async (t) => {
+  const status = { schema: 1, engine: 'acestep', stages: [] }
+  const construction = { group: 'construction', success: true, slots: [] }
+  const gen = acestep()
+  gen._createAddon = () => ({
+    activate: () => Promise.resolve(),
+    // Admitted and never finished: the run holds the queue until unload().
+    runJob: () => Promise.resolve(true),
+    coremlStatus: () => Promise.resolve(JSON.stringify(status)),
+    coremlConstruction: () => Promise.resolve(JSON.stringify(construction)),
+    cancel: () => Promise.resolve(),
+    destroyInstance: () => Promise.resolve()
+  })
+
+  const loading = gen.load()
+  const running = gen.run('music')
+  const reloading = gen.load().catch((error) => error)
+  const reads = Promise.all([gen.getCoremlStatus(), gen.getCoremlConstruction()])
+  reads.catch(() => {})
+
+  await loading
+  const response = await running
+  const settled = response.await().catch((error) => error)
+  t.alike(
+    await within(reads),
+    [status, construction],
+    'reads issued before the run resolve once the engine is loaded'
+  )
+  t.alike(await within(gen.getCoremlStatus()), status, 'status while the run is active')
+
+  await gen.unload()
+  t.is((await settled).code, ERR_CODES.MODEL_UNLOADED)
+  t.is((await reloading).code, ERR_CODES.NOT_LOADED, 'the queued no-op load sees the unload')
+})
+
+test('Core ML getters wait for a queued load that retries a failed one', async (t) => {
+  const status = { schema: 1, engine: 'acestep', stages: [] }
+  let attempts = 0
+  const gen = acestep()
+  gen._createAddon = () => {
+    const attempt = ++attempts
+    return {
+      activate: () =>
+        attempt === 1 ? Promise.reject(new Error('activation failed')) : Promise.resolve(),
+      coremlStatus: () => Promise.resolve(JSON.stringify(status)),
+      cancel: () => Promise.resolve(),
+      destroyInstance: () => Promise.resolve()
+    }
+  }
+  t.teardown(() => gen.destroy())
+
+  const failing = gen.load().catch((error) => error)
+  const retrying = gen.load()
+  const statusRead = gen.getCoremlStatus()
+  t.ok(/activation failed/.test((await failing).message), 'the first load fails')
+  await retrying
+  t.alike(await statusRead, status, 'status read after the retry loaded the engine')
+})
+
 test('assessFit rejects invalid or misplaced Core ML keys before projecting', async (t) => {
   const error = await assessFit({ modelsDir: '/models/acestep', coreml: 'yes' }).catch((e) => e)
   t.ok(error instanceof QvacErrorAudioGen, 'a QvacErrorAudioGen')
