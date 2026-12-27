@@ -29,13 +29,9 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from ._generated import methods as _methods
+from ._generated.log_ids import SDK_ALL_LOG_ID, SDK_LOG_ID
 from ._transport import Transport
 from .schemas import LoggingStreamRequest, LoggingStreamResponse
-
-# Reserved stream ids (logging/namespaces.ts): the SDK server's own logs, and
-# the fan-in stream the worker routes every log into.
-SDK_LOG_ID = "__sdk__"
-SDK_ALL_LOG_ID = "__all__"
 
 _logger = _stdlib_logging.getLogger("qvac")
 

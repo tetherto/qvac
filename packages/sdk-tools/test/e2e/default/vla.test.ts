@@ -71,9 +71,14 @@ describe('qvac vla: validation', () => {
       400,
       'invalid_images'
     )
-    assertStatusAndError(await post({ ...BODY, tokens: undefined }), 400, 'invalid_tokens')
     assertStatusAndError(await post({ ...BODY, tokens: [5, -1] }), 400, 'invalid_tokens')
     assertStatusAndError(await post({ ...BODY, attentionMask: [2] }), 400, 'invalid_attention_mask')
+    assertStatusAndError(
+      await post({ ...BODY, depthCache: { image: FRAME, depthBins: [1.5] } }),
+      400,
+      'invalid_depth'
+    )
+    assertStatusAndError(await post({ ...BODY, adaptiveDepth: 'on' }), 400, 'invalid_depth')
     assertStatusAndError(await post({ ...BODY, prompt: 'pick' }), 400, 'invalid_request')
   })
 
@@ -251,6 +256,53 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
     ])
   })
 
+  it('needs tokens for a model with an instruction, without running it', async () => {
+    stubHparams()
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const { tokens: _, ...body } = BODY
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload: body })
+    assertStatusAndError(res, 400, 'invalid_tokens')
+    assert.equal(calls.length, 0)
+  })
+
+  it('runs Diffusion Policy with no instruction and its state unpadded', async () => {
+    const dp: VlaHparams = {
+      ...HPARAMS,
+      architecture: 'diffusion_policy',
+      tokenizerMaxLength: 0,
+      maxStateDim: 2
+    }
+    stubHparams(dp)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const tensor = Buffer.from(new Float32Array(3 * SIZE * SIZE).fill(0.25).buffer).toString(
+      'base64'
+    )
+    const { tokens: _, ...rest } = BODY
+    const body = { ...rest, images: [{ tensor }, { tensor }], noise: new Array(8).fill(0) }
+
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload: body })
+    assert.equal(res.statusCode, 200, res.body)
+    const call = calls[0]!
+    assert.equal(call.tokens.length, 0)
+    assert.equal(call.mask.length, 0)
+    assert.deepEqual([...call.state], [...Float32Array.from([0.1, 0.2])])
+    assert.ok(call.images[0]!.every((v) => v === 0.25))
+
+    assertStatusAndError(
+      await server().inject({ method: 'POST', url: ACTIONS, payload: { ...body, tokens: [7] } }),
+      400,
+      'invalid_tokens'
+    )
+    assertStatusAndError(
+      await server().inject({ method: 'POST', url: ACTIONS, payload: { ...body, state: [0.1] } }),
+      400,
+      'invalid_state'
+    )
+    assert.equal(calls.length, 1)
+  })
+
   it('sends a GR00T prompt unpadded, since its tokenizerMaxLength is 0', async () => {
     stubHparams({ ...GROOT, tokenizerMaxLength: 0 })
     const calls: VlaClientRunParams[] = []
@@ -264,6 +316,134 @@ describe('qvac vla: actions and hparams against a stubbed SDK', () => {
     assert.equal(res.statusCode, 200, res.body)
     assert.deepEqual([...calls[0]!.tokens], [7, 8, 9])
     assert.deepEqual([...calls[0]!.mask], [1, 1, 1])
+  })
+
+  const THINK: VlaHparams = {
+    ...HPARAMS,
+    architecture: 'molmoact2',
+    tokenizerMaxLength: 0,
+    visionImageSize: 378,
+    stateInputMode: 'discrete',
+    imageInputMode: 'patches',
+    imagePatchElems: 729 * 588,
+    depthReasoning: true,
+    depthCodes: 4
+  }
+
+  it('runs MolmoAct2-Think from pixels and returns the depth map', async () => {
+    stubHparams(THINK)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls, () =>
+      Promise.resolve({
+        actions: Float32Array.from([1, 2, 3, 4, 5, 6]),
+        actionDim: 3,
+        chunkSize: 2,
+        stats: { totalTime: 9, depthMs: 4 },
+        depthBins: Int32Array.from([5, 6, 7, 8]),
+        depthCache: {
+          image: { pixels: new Uint8Array(12), width: 2, height: 2 },
+          depthBins: Int32Array.from([5, 6, 7, 8])
+        }
+      })
+    )
+    const { state: _, ...rest } = BODY
+    const payload = {
+      ...rest,
+      images: [FRAME],
+      noise: new Array(8).fill(0),
+      depthCache: {
+        image: { ...FRAME, pixels: Buffer.alloc(12).toString('base64') },
+        depthBins: [1, 2, 3, 4]
+      }
+    }
+
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload })
+    assert.equal(res.statusCode, 200, res.body)
+    const body = res.json() as { depth_bins: number[]; depth_cache_ready: boolean; stats: object }
+    assert.deepEqual(body.depth_bins, [5, 6, 7, 8])
+    assert.equal(body.depth_cache_ready, true)
+    assert.deepEqual(body.stats, { totalTime: 9, depthMs: 4 })
+
+    const call = calls[0]!
+    assert.equal(call.images[0]!.length, 729 * 588)
+    assert.deepEqual([...call.tokens], [7, 8, 9])
+    assert.equal(call.state.length, 0)
+    assert.equal(call.depthImage!.width, 2)
+    assert.deepEqual([...call.depthImage!.pixels], new Array(12).fill(128))
+    assert.deepEqual([...call.depthCache!.image.pixels], new Array(12).fill(0))
+    assert.deepEqual(call.depthCache!.depthBins, Int32Array.from([1, 2, 3, 4]))
+
+    stubRun([], () =>
+      Promise.resolve({
+        actions: Float32Array.from([1, 2, 3, 4, 5, 6]),
+        actionDim: 3,
+        chunkSize: 2,
+        depthBins: Int32Array.from([5, 6, 7, 8])
+      })
+    )
+    const tensor = Buffer.from(call.images[0]!.buffer).toString('base64')
+    const plain = await server().inject({
+      method: 'POST',
+      url: ACTIONS,
+      payload: { ...rest, images: [{ tensor }], noise: payload.noise }
+    })
+    assert.equal(plain.statusCode, 200, plain.body)
+    assert.equal((plain.json() as { depth_cache_ready: boolean }).depth_cache_ready, false)
+  })
+
+  it('rejects a stale depthImage before running MolmoAct2-Think', async () => {
+    stubHparams(THINK)
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    const previous = { ...FRAME, pixels: Buffer.alloc(12).toString('base64') }
+    const payload = {
+      ...BODY,
+      images: [FRAME],
+      noise: new Array(8).fill(0),
+      depthImage: previous,
+      depthCache: { image: previous, depthBins: [1, 2, 3, 4] }
+    }
+    const res = await server().inject({ method: 'POST', url: ACTIONS, payload })
+    assertStatusAndError(res, 400, 'invalid_depth')
+    assert.equal(calls.length, 0)
+  })
+
+  it('refuses depth inputs for a model without depth reasoning, without running it', async () => {
+    stubHparams()
+    const calls: VlaClientRunParams[] = []
+    stubRun(calls)
+    assertStatusAndError(
+      await server().inject({
+        method: 'POST',
+        url: ACTIONS,
+        payload: { ...BODY, depthImage: FRAME }
+      }),
+      400,
+      'invalid_depth'
+    )
+    assert.equal(calls.length, 0)
+  })
+
+  it('switches a MolmoAct2 norm tag, and refuses a catId without calling the SDK', async () => {
+    stubHparams(THINK)
+    const calls: unknown[] = []
+    state().vlaSetEmbodimentOverride = (params) => {
+      calls.push(params)
+      return Promise.resolve({ hparams: { ...THINK, selectedEmbodimentTag: 'widowx_bridge' } })
+    }
+    const switchTo = (embodiment: unknown) =>
+      server().inject({
+        method: 'POST',
+        url: `${MODELS}/smolvla/embodiment`,
+        payload: { embodiment }
+      })
+    assertStatusAndError(await switchTo(3), 400, 'invalid_embodiment')
+    assertStatusAndError(await switchTo({ catId: 3 }), 400, 'invalid_embodiment')
+    assert.equal(calls.length, 0)
+
+    const res = await switchTo('widowx_bridge')
+    assert.equal(res.statusCode, 200, res.body)
+    assert.deepEqual(calls, [{ modelId: 'sdk-vla', embodiment: 'widowx_bridge' }])
   })
 
   it('refuses an embodiment switch on a model that is not GR00T, without calling the SDK', async () => {

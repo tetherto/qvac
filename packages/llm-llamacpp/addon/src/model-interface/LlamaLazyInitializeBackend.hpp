@@ -6,15 +6,13 @@
 /**
  * Lazy initialization class for llama backend.
  * Ensures backend is initialized only once (even when instantiating multiple
- * LlamaModel objects) and tracks the backends directory.
+ * LlamaModel objects).
  */
 class LlamaLazyInitializeBackend {
 public:
   /**
    * Initialize the backend lazily.
-   * @param backendsDir - directory holding the ggml backend modules
-   *                      (optional override). If empty, @qvac/fabric loads
-   *                      the backends it ships (qvac_fabric_load_backends).
+   * @param backendsDir - legacy argument, ignored; Fabric discovers backends.
    * @param openclCacheDir - writable directory for OpenCL kernel cache
    * (optional).
    * @return true if initialization was successful, false if already
@@ -42,8 +40,23 @@ private:
       const std::string& backendsDir, const std::string& openclCacheDir);
   static std::mutex g_initMutex;
   static bool g_initialized;
-  static std::string g_recordedBackendsDir;
   static int g_refCount;
+};
+
+/**
+ * Holds fabric's LLAMA_GDN_DEFERRED at one load's value while fabric creates
+ * the load's contexts, which is when it reads the variable: 1 for a desktop
+ * Vulkan-only load, unset for any other. A load or fit that needs the other
+ * value waits until every holder is released. A value the addon did not write
+ * is kept, and the addon's own value is removed with the last holder.
+ */
+class GdnDeferredLease {
+public:
+  explicit GdnDeferredLease(bool vulkanOnly);
+  ~GdnDeferredLease();
+
+  GdnDeferredLease(const GdnDeferredLease&) = delete;
+  GdnDeferredLease& operator=(const GdnDeferredLease&) = delete;
 };
 
 /**
@@ -55,7 +68,7 @@ class LlamaBackendsHandle {
 public:
   /**
    * Construct a handle and increment the reference count.
-   * @param backendsDir - optional path to the backends directory.
+   * @param backendsDir - legacy argument, ignored; Fabric discovers backends.
    * @param openclCacheDir - writable directory for OpenCL kernel cache
    * (optional).
    */

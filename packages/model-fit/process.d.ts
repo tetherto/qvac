@@ -11,6 +11,10 @@ export type LlamaLoadKind = 'completion' | 'embedding';
 export interface FitLlamaProcessConfig {
     modelPath: string;
     params: Record<string, string>;
+    /**
+     * @deprecated Ignored for backend selection; discovery is automatic.
+     * Legacy validation requires a non-empty string of at most 4096 UTF-8 bytes.
+     */
     backendsDir?: string;
     marginMiB?: number;
     nCtxMin?: number;

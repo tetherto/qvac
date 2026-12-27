@@ -19,7 +19,7 @@ export interface BciFitRequest {
   decoders?: number
   /** Free memory that must remain for the projection to count as fitting. */
   marginBytes?: number
-  /** Directory scanned, as given, for the dynamically-loaded ggml backends. */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
 }
 

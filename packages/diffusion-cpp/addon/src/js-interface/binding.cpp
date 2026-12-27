@@ -1,8 +1,22 @@
 #include <bare.h>
+#include <qvac-addon/fabric-bind.h>
 
 #include "../addon/AddonJs.hpp"
+#include "utils/FabricCompatibility.hpp"
 
 js_value_t* qvacLibInferenceAddonSdExports(js_env_t* env, js_value_t* exports) {
+  if (!qvacAddonBindFabric()) {
+    js_throw_error(env, nullptr, "failed to bind " QVAC_FABRIC_MODULE_NAME);
+    return nullptr;
+  }
+  if (!qvac_lib_inference_addon_sd::hasMatchingFabricRuntime()) {
+    js_throw_error(
+        env,
+        nullptr,
+        "diffusion requires the matching Fabric runtime used to build this "
+        "addon");
+    return nullptr;
+  }
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define V(name, fn)                                                            \

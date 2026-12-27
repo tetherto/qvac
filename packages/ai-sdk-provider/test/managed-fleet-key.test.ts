@@ -33,7 +33,7 @@ test('fleet key changes with per-model config and with host', () => {
 test('fleet key changes with serveBinPath so distinct local builds do not share a serve', () => {
   const cfg = synthesizeServeConfig([{ name: 'QWEN3_600M_INST_Q4', config: { ctxSize: 1024 } }])
   const resolved = computeFleetKey(cfg, '127.0.0.1')
-  // Resolved-from-@qvac/cli (undefined) must match the explicit no-path form.
+  // Resolved-from-@qvac/sdk-tools (undefined) must match the explicit no-path form.
   assert.equal(resolved, computeFleetKey(cfg, '127.0.0.1', undefined))
   assert.notEqual(resolved, computeFleetKey(cfg, '127.0.0.1', '/opt/build-a/qvac'))
   assert.notEqual(
@@ -64,4 +64,11 @@ test('fleet key is insensitive to key order within a per-model config object', (
     { name: 'QWEN3_600M_INST_Q4', config: { reasoningBudget: 0, ctxSize: 1024 } }
   ])
   assert.equal(computeFleetKey(a, '127.0.0.1'), computeFleetKey(b, '127.0.0.1'))
+})
+
+test('fleet key folds in a non-default app name, so serves under other names are not shared', () => {
+  const cfg = synthesizeServeConfig([{ name: 'QWEN3_600M_INST_Q4', config: { ctxSize: 1024 } }])
+  const base = computeFleetKey(cfg, '127.0.0.1')
+  assert.equal(base, computeFleetKey(cfg, '127.0.0.1', undefined, undefined, undefined))
+  assert.notEqual(base, computeFleetKey(cfg, '127.0.0.1', undefined, undefined, 'my-app'))
 })

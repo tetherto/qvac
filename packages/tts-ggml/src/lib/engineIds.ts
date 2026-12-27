@@ -11,6 +11,9 @@ export const ENGINE_MOSS = "moss";
 export const ENGINE_MOSS_SFX = "moss-sfx";
 export const ENGINE_MOSS_SPEECH = "moss-speech";
 export const ENGINE_POCKET = "pocket";
+// Qwen3-TTS: a talker GGUF on Fabric's libllama plus its projector GGUF
+// (speaker encoder, code predictor, waveform decoder) on libmtmd.
+export const ENGINE_QWEN3_TTS = "qwen3-tts";
 
 export type EngineType =
   | typeof ENGINE_CHATTERBOX
@@ -21,7 +24,8 @@ export type EngineType =
   | typeof ENGINE_MOSS
   | typeof ENGINE_MOSS_SFX
   | typeof ENGINE_MOSS_SPEECH
-  | typeof ENGINE_POCKET;
+  | typeof ENGINE_POCKET
+  | typeof ENGINE_QWEN3_TTS;
 
 export const ENGINE_TYPES: readonly EngineType[] = [
   ENGINE_CHATTERBOX,
@@ -33,6 +37,7 @@ export const ENGINE_TYPES: readonly EngineType[] = [
   ENGINE_MOSS_SFX,
   ENGINE_MOSS_SPEECH,
   ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
 ];
 
 export function isEngineType(value: unknown): value is EngineType {
@@ -43,7 +48,11 @@ export function isEngineType(value: unknown): value is EngineType {
 }
 
 /** Engines that draw tokens, and so accept temperature / topK / topP / maxFrames. */
-export const SAMPLING_ENGINES: readonly string[] = [ENGINE_PARLER, ENGINE_AUDIO8];
+export const SAMPLING_ENGINES: readonly string[] = [
+  ENGINE_PARLER,
+  ENGINE_AUDIO8,
+  ENGINE_QWEN3_TTS,
+];
 
 // tts-cpp engine names (tts-cpp/voice_controls.h engine_name) that differ from
 // this package's engine types.

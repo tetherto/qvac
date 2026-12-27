@@ -13,6 +13,7 @@ import {
   extractToolChoice,
   withToolChoice,
   InvalidToolChoiceError,
+  InvalidReasoningEffortError,
   hoistInstructions
 } from '@/serve/extensions/openai/schemas/common'
 import {
@@ -138,6 +139,21 @@ describe('openaiMessagesToHistory', () => {
     assert.deepEqual(history, [
       { role: 'user', content: 'hello' },
       { role: 'assistant', content: 'hi there' }
+    ])
+  })
+
+  it('passes reasoning_content on assistant turns through as reasoning', () => {
+    const messages: OpenAIMessage[] = [
+      { role: 'user', content: 'Capital of France?', reasoning_content: 'ignored' },
+      { role: 'assistant', content: 'Paris.', reasoning_content: 'France, capital.' },
+      { role: 'assistant', content: 'Berlin.', reasoning_content: null },
+      { role: 'assistant', content: 'Rome.', reasoning_content: '' }
+    ]
+    assert.deepEqual(openaiMessagesToHistory(messages), [
+      { role: 'user', content: 'Capital of France?' },
+      { role: 'assistant', content: 'Paris.', reasoning: 'France, capital.' },
+      { role: 'assistant', content: 'Berlin.' },
+      { role: 'assistant', content: 'Rome.' }
     ])
   })
 
@@ -715,6 +731,59 @@ describe('extractGenerationParams (chat semantics)', () => {
   it('ignores unrelated params', () => {
     const params = extractGenerationParams({ model: 'test', messages: [], stream: true })
     assert.equal(params, undefined)
+  })
+})
+
+describe('chat reasoning_effort', () => {
+  const body = { model: 'llm', messages: [{ role: 'user', content: 'hi' }] }
+
+  it('forwards each named level alongside other generation parameters', () => {
+    for (const effort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: effort,
+        temperature: 0
+      })
+      assert.deepEqual(toSdkChatArgs(request).generationParams, {
+        reasoningEffort: effort,
+        temperature: 0
+      })
+    }
+  })
+
+  it('leaves the model default in effect for omitted and null effort', () => {
+    for (const request of [body, { ...body, reasoning_effort: null }]) {
+      assert.equal(toSdkChatArgs(chatCompletionsBody.parse(request)).generationParams, undefined)
+    }
+  })
+
+  it('turns reasoning off for none instead of passing a level', () => {
+    for (const extra of [{}, { reasoning_budget: false }, { reasoning_budget: 0 }]) {
+      const request = chatCompletionsBody.parse({ ...body, ...extra, reasoning_effort: 'none' })
+      assert.deepEqual(toSdkChatArgs(request).generationParams, { reasoningBudget: 0 })
+    }
+  })
+
+  it('rejects none with reasoning turned on', () => {
+    for (const budget of [true, -1]) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: 'none',
+        reasoning_budget: budget
+      })
+      assert.throws(() => toSdkChatArgs(request), InvalidReasoningEffortError)
+    }
+  })
+
+  it('rejects a level with reasoning turned off', () => {
+    for (const budget of [false, 0]) {
+      const request = chatCompletionsBody.parse({
+        ...body,
+        reasoning_effort: 'low',
+        reasoning_budget: budget
+      })
+      assert.throws(() => toSdkChatArgs(request), InvalidReasoningEffortError)
+    }
   })
 })
 

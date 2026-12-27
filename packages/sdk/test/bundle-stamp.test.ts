@@ -8,6 +8,7 @@ import {
   BUNDLE_RECORD_FILE,
   bundledSdkMismatch,
   bundledTarget,
+  bundleLanguageOf,
   bundleTargetOf,
   installedSdkVersion
 } from '@/client/rpc/bundle-stamp'
@@ -82,6 +83,24 @@ describe('bundleTargetOf', () => {
   })
 })
 
+describe('bundleLanguageOf', () => {
+  it('reads the language recorded at the root of a harness without a package.json', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-bundle-record-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    fs.writeFileSync(
+      path.join(root, BUNDLE_RECORD_FILE),
+      JSON.stringify({ qvacTarget: 'bare-kit', qvacLanguage: 'swift' })
+    )
+
+    assert.equal(bundleLanguageOf(path.join(root, 'worker.bundle')), 'swift')
+  })
+
+  it('is undefined for a harness that does not record it', (t) => {
+    const dir = bundleWith(t, { qvacTarget: 'bare-kit' })
+    assert.equal(bundleLanguageOf(path.join(dir, 'index.bundle')), undefined)
+  })
+})
+
 describe('bundledSdkMismatch', () => {
   it('accepts a worker bundled by the installed SDK', (t) => {
     const dir = bundleWith(t, { qvacSdkVersion: '0.24.0' })
@@ -93,7 +112,7 @@ describe('bundledSdkMismatch', () => {
     const warning = bundledSdkMismatch(dir, '0.24.0')
     assert.ok(warning?.includes('@qvac/sdk 0.23.0'))
     assert.ok(warning?.includes('@qvac/sdk 0.24.0 is installed'))
-    assert.ok(warning?.includes('qvac bundle sdk'))
+    assert.ok(warning?.includes('qvac sdk bundle'))
   })
 
   it('flags a worker that records no SDK version', (t) => {

@@ -17,6 +17,7 @@ export interface WhisperConfig extends Record<string, unknown> {
     language?: string;
     vad_model_path?: string;
     vad_params?: VadParams;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     max_seconds?: number;
     duration_ms?: number;

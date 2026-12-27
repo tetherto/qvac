@@ -16,6 +16,7 @@
     "@qvac/sdk/ggml-vla/plugin",
     "@qvac/sdk/ggml-classification/plugin",
     "@qvac/sdk/ggml-image-embedding/plugin",
+    "@qvac/sdk/ggml-instance-segmentation/plugin",
     "custom-echo-plugin/plugin"
   ],
   "registryDownloadMaxRetries": 10,

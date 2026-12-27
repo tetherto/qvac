@@ -99,7 +99,7 @@ class ClassificationInterface {
     async runJob(input) {
         if (!this.handle)
             throw new Error("Classification addon is not initialized");
-        return this.binding.runJob(this.handle, input);
+        return Boolean(await this.binding.runJob(this.handle, input));
     }
     async cancel() {
         if (!this.handle)

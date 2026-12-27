@@ -119,8 +119,11 @@ function assertAudio8Options(setup) {
         }, setup.paths.audio8CodecEncoderPath, "constructor");
         return;
     }
+    if (setup.engineType !== engineIds_1.ENGINE_QWEN3_TTS && setup.settings.referenceText != null) {
+        throw new Error("tts-ggml: referenceText is an audio8/qwen3-tts-only option " +
+            `(engine is ${setup.engineType})`);
+    }
     const audio8Only = (0, options_1.setOptionNames)({
-        referenceText: setup.settings.referenceText,
         greedy: setup.engineType === engineIds_1.ENGINE_COSYVOICE3 ? undefined : setup.settings.greedy,
     });
     if (audio8Only.length > 0) {
@@ -156,7 +159,7 @@ function resolveAudio8JobFields(setup, source, where) {
         return undefined;
     if (setup.engineType !== engineIds_1.ENGINE_AUDIO8) {
         throw new Error(`tts-ggml: ${where}: per-call referenceAudio/referenceText are ` +
-            `audio8-only (engine is ${setup.engineType})`);
+            `audio8/qwen3-tts-only (engine is ${setup.engineType})`);
     }
     assertAudio8VoiceConsistent(mergeAudio8Voice(setup, fields), setup.paths.audio8CodecEncoderPath, where);
     return fields;

@@ -6,7 +6,11 @@ import { ModelInterface, ModelRunner, type MappedModelEvent, type ModelBinding, 
  * creation.
  */
 export interface DecisionEngineConfig {
-    /** Required. `cpu` keeps every layer on the CPU. */
+    /**
+     * Required. `gpu` runs on one GPU device, chosen as in
+     * `@qvac/embed-llamacpp`, or on the CPU when none is eligible. `cpu` runs on
+     * the CPU only: no GPU backend is used.
+     */
     device: "gpu" | "cpu";
     gpu_layers?: NumericLike;
     /** Context size; unset fits the model to free device memory. */
@@ -171,6 +175,7 @@ export interface DecisionEngineBinding extends ModelBinding {
     createInstance(owner: DecisionEngineInterface, configurationParams: {
         path: string;
         config: DecisionEngineConfig;
+        /** @deprecated Ignored. Native backend discovery is automatic. */
         backendsDir?: string;
     }, outputCallback: AddonOutputCallback): object;
     decisionInfo(handle: unknown): string;

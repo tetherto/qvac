@@ -187,7 +187,8 @@ function buildTextToSpeechStreamRequest(
     ...(params.noise !== undefined && { noise: params.noise }),
     ...(params.reverb !== undefined && { reverb: params.reverb }),
     ...(params.quality !== undefined && { quality: params.quality }),
-    // Per-request voice controls: CosyVoice3's instruct, Audio8's reference pair.
+    // Per-request voice controls: CosyVoice3's and Qwen3-TTS's instruct, Audio8's
+    // and Qwen3-TTS's reference pair.
     ...(params.instruct !== undefined && { instruct: params.instruct }),
     ...(params.referenceAudioSrc !== undefined && {
       referenceAudioSrc: params.referenceAudioSrc

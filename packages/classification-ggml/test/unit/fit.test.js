@@ -47,10 +47,10 @@ test('assessFit rejects invalid memory margins before loading the binding', asyn
 })
 
 test('assessFit rejects invalid thread counts before loading the binding', async (t) => {
-  for (const threads of [0, -1, 1.5, NaN, Infinity, 1025]) {
+  for (const threads of [0, -1, 1.5, NaN, Infinity, 513, 1025]) {
     await t.exception.all(
       assessFit({ modelPath: MODEL, threads }),
-      /threads must be an integer between 1 and 1024/
+      /threads must be an integer between 1 and 512/
     )
   }
 })

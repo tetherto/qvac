@@ -224,10 +224,13 @@ describe('toHttpError', () => {
 describe('mergeConfig', () => {
   it('keeps sibling keys of a nested object the request only partly overrides', () => {
     const merged = mergeConfig(
-      { language: 'en', contextParams: { useGpu: true, n_ctx: 448 } },
-      { contextParams: { n_ctx: 1024 } }
+      { language: 'en', contextParams: { useGpu: true, flashAttention: false } },
+      { contextParams: { flashAttention: true } }
     )
-    assert.deepEqual(merged, { language: 'en', contextParams: { useGpu: true, n_ctx: 1024 } })
+    assert.deepEqual(merged, {
+      language: 'en',
+      contextParams: { useGpu: true, flashAttention: true }
+    })
   })
 
   it('replaces arrays, scalars and model sources whole', () => {

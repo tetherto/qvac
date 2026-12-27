@@ -35,6 +35,15 @@ test('generationParamsSchema: accepts reasoningBudget -1 and 0', (t) => {
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 0 }).success, true)
 })
 
+test('generationParamsSchema: accepts named reasoningEffort levels', (t) => {
+  for (const reasoningEffort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
+    t.is(generationParamsSchema.safeParse({ reasoningEffort }).success, true, reasoningEffort)
+  }
+  for (const reasoningEffort of ['none', 'med', '', 128]) {
+    t.is(generationParamsSchema.safeParse({ reasoningEffort }).success, false)
+  }
+})
+
 test('generationParamsSchema: accepts positive reasoningBudget (token cap)', (t) => {
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 1 }).success, true)
   t.is(generationParamsSchema.safeParse({ reasoningBudget: 128 }).success, true)
@@ -380,4 +389,130 @@ test('request schemas: single and orchestrated completion accept toolSearch and 
       t.is(parse(invalid).success, false, JSON.stringify(invalid))
     }
   }
+})
+
+test('generationParamsSchema: topLogprobs is an integer from 1 to 50', (t) => {
+  for (const ok of [1, 5, 50]) {
+    t.is(generationParamsSchema.safeParse({ topLogprobs: ok }).success, true, String(ok))
+  }
+  for (const bad of [0, 51, 2.5, -1]) {
+    t.is(generationParamsSchema.safeParse({ topLogprobs: bad }).success, false, String(bad))
+  }
+})
+
+test('request schemas: continueFinalMessage needs a trailing assistant message with content and without toolCalls', (t) => {
+  const schemas = [
+    [completionClientParamsSchema, {}],
+    [completionStreamRequestSchema, { type: 'completionStream' }]
+  ] as const
+  const prefilled = [
+    { role: 'user', content: 'Which agent?' },
+    { role: 'assistant', content: '{"agent": "' }
+  ]
+  for (const [schema, extra] of schemas) {
+    const parse = (history: unknown[]) =>
+      schema.safeParse({
+        ...baseCompletion,
+        ...extra,
+        history,
+        generationParams: { continueFinalMessage: true }
+      })
+    t.is(parse(prefilled).success, true)
+    t.is(parse(baseCompletion.history).success, false, 'a trailing user message is refused')
+    t.is(
+      parse([
+        ...baseCompletion.history,
+        { role: 'assistant', content: '', toolCalls: [{ name: 'get_weather', arguments: {} }] }
+      ]).success,
+      false,
+      'a trailing tool call is refused'
+    )
+    t.is(
+      parse([...baseCompletion.history, { role: 'assistant', content: '' }]).success,
+      false,
+      'an empty trailing message is refused'
+    )
+    t.is(
+      schema.safeParse({
+        ...baseCompletion,
+        ...extra,
+        generationParams: { continueFinalMessage: false }
+      }).success,
+      true,
+      'false places no demand on the history'
+    )
+    for (const kvCache of [true, 'chat-1']) {
+      const result = schema.safeParse({
+        ...baseCompletion,
+        ...extra,
+        history: prefilled,
+        kvCache,
+        generationParams: { continueFinalMessage: true }
+      })
+      t.is(result.success, false, `kvCache ${String(kvCache)} is refused`)
+      t.alike(result.error?.issues[0]?.path, ['kvCache'])
+    }
+    const withFormat = (responseFormat: unknown) =>
+      schema.safeParse({
+        ...baseCompletion,
+        ...extra,
+        history: prefilled,
+        responseFormat,
+        generationParams: { continueFinalMessage: true }
+      })
+    for (const responseFormat of [
+      { type: 'json_object' },
+      { type: 'json_schema', jsonSchema: { name: 'agent', schema: { type: 'object' } } }
+    ]) {
+      const result = withFormat(responseFormat)
+      t.is(result.success, false, `${responseFormat.type} is refused`)
+      t.alike(result.error?.issues[0]?.path, ['responseFormat'])
+    }
+    t.is(withFormat({ type: 'text' }).success, true, 'a text responseFormat is accepted')
+  }
+})
+
+test('completionStreamResponseSchema: a contentDelta may carry token logprobs', (t) => {
+  const entry = { id: 7, text: ' research', logprob: -0.25 }
+  const delta = { type: 'contentDelta', seq: 0, text: ' research' }
+  const parse = (event: unknown) =>
+    completionStreamResponseSchema.safeParse({ type: 'completionStream', events: [event] })
+  const result = parse({ ...delta, logprobs: [{ ...entry, topLogprobs: [entry] }] })
+  t.is(result.success, true)
+  t.alike(result.success && result.data.events[0], {
+    ...delta,
+    logprobs: [{ ...entry, topLogprobs: [entry] }]
+  })
+  t.is(parse(delta).success, true, 'logprobs is optional')
+  t.is(parse({ ...delta, logprobs: [entry] }).success, false, 'each entry needs topLogprobs')
+})
+
+test('completionOrchestrateRequestSchema: continueFinalMessage cannot be combined with tools', (t) => {
+  const request = {
+    ...baseCompletion,
+    type: 'completionOrchestrate',
+    history: [
+      { role: 'user', content: 'Weather in Lugano?' },
+      { role: 'assistant', content: 'Let me' }
+    ],
+    generationParams: { continueFinalMessage: true }
+  }
+  t.is(
+    completionOrchestrateRequestSchema.safeParse(request).success,
+    true,
+    'without tools it is accepted'
+  )
+  t.is(
+    completionOrchestrateRequestSchema.safeParse({ ...request, tools: [weatherTool] }).success,
+    false
+  )
+  t.is(
+    completionStreamRequestSchema.safeParse({
+      ...request,
+      type: 'completionStream',
+      tools: [weatherTool]
+    }).success,
+    true,
+    'a single completion keeps tools'
+  )
 })

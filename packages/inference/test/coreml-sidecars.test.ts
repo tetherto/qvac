@@ -13,7 +13,7 @@ import {
   getRegistryModelPlatformRefusal,
   readCachedCoremlCompanionSet,
   writeCachedCoremlCompanionSet,
-  findCachedLiveCoremlModelPath,
+  findCachedLiveCoremlModel,
   getCoremlOsSelection
 } from '@/handlers/load-model/coreml-sidecars'
 import { generateShortHash } from '@/utils/formatting'
@@ -21,6 +21,7 @@ import { getDarwinMajor } from '@/utils/darwin-version'
 import {
   getCoremlSidecarSpec as getLayoutSidecarSpec,
   getSingleFileCacheName,
+  listPinnedCoremlBundles,
   selectCoremlBundles
 } from '@/utils/cache/layout'
 
@@ -738,7 +739,7 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
   }
 
   t.absent(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
     'nothing on disk'
   )
 
@@ -757,13 +758,13 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
     cacheDir,
     getCoremlOsSelection(TRANSCRIBEPSY_EU, 'darwin', 24)
   )
-  t.is(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
-    path.join(cacheDir, 'sets', set!.setKey, `${EU}.gguf`),
+  t.alike(
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24),
+    { path: path.join(cacheDir, 'sets', set!.setKey, `${EU}.gguf`), bundles: true },
     'the staged set'
   )
   t.absent(
-    await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'linux', cacheDir, 24),
+    await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'linux', cacheDir, 24),
     'no Core ML family off Apple'
   )
 
@@ -774,5 +775,139 @@ test('Core ML sidecars: a model staged from live metadata is found on disk witho
     getSingleFileCacheName(TRANSCRIBEPSY_EU.registryPath, generateShortHash)
   )
   sparse(single, TRANSCRIBEPSY_EU.expectedSize)
-  t.is(await findCachedLiveCoremlModelPath(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24), single)
+  t.alike(await findCachedLiveCoremlModel(TRANSCRIBEPSY_EU, 'darwin', cacheDir, 24), {
+    path: single,
+    bundles: false
+  })
+})
+
+// ---------------------------------------------------------------------------
+// TranscribePsy 2: Hugging Face GGUFs whose bundles the registry publishes
+// ---------------------------------------------------------------------------
+
+const PSY2_BUNDLE_DIR = 'qvac_models_compiled/ggml/transcribe-psy/2026-12-16/'
+const PSY2_06B_DIR =
+  'qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/'
+const PSY2_SUB_DIR =
+  'qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/'
+const PSY2_GGUFS: [string, string][] = [
+  [`${PSY2_06B_DIR}transcribepsy2-0.6b-f16.gguf`, 'transcribepsy2-0.6b'],
+  [`${PSY2_06B_DIR}transcribepsy2-0.6b-q8_0.gguf`, 'transcribepsy2-0.6b'],
+  [`${PSY2_06B_DIR}transcribepsy2-0.6b-q5_0-imat.gguf`, 'transcribepsy2-0.6b'],
+  [`${PSY2_06B_DIR}transcribepsy2-0.6b-q4_0-imat.gguf`, 'transcribepsy2-0.6b'],
+  [`${PSY2_SUB_DIR}transcribepsy2-250m-eu-sub-q8_0.gguf`, 'transcribepsy2-250m-eu-sub'],
+  [`${PSY2_SUB_DIR}transcribepsy2-250m-eu-sub-q5_0-imat.gguf`, 'transcribepsy2-250m-eu-sub'],
+  [`${PSY2_SUB_DIR}transcribepsy2-250m-eu-sub-q4_0-imat.gguf`, 'transcribepsy2-250m-eu-sub']
+]
+
+test('Core ML sidecars: every TranscribePsy 2 GGUF pairs with its model registry bundles on Apple', (t) => {
+  for (const [registryPath, stem] of PSY2_GGUFS) {
+    for (const platform of ['darwin', 'ios']) {
+      const spec = getCoremlSidecarSpec(registryPath, 'hf', platform)
+      // The GGUF comes from Hugging Face, the bundles from the registry's S3 directory.
+      t.is(spec?.source, 's3', registryPath)
+      t.is(spec?.root, PSY2_BUNDLE_DIR)
+      // The addon strips the tier, `-imat` included, to find `<stem>-encoder.mlmodelc`.
+      t.is(spec?.modelStem, stem)
+      t.alike(
+        spec?.bundles.map((bundle) => [bundle.sourceName, bundle.targetSuffix]),
+        [
+          [`${stem}-coreml-encoder`, '-encoder'],
+          [`${stem}-coreml-decoder`, '-decoder']
+        ]
+      )
+      t.absent(spec?.withoutBundlesUse, 'the GGUF keeps its encoder')
+    }
+    for (const platform of ['linux', 'win32', 'android', undefined]) {
+      t.absent(getCoremlSidecarSpec(registryPath, 'hf', platform), `${platform}`)
+    }
+    t.absent(getCoremlSidecarSpec(registryPath, 's3', 'darwin'), 'the GGUFs are on hf only')
+    t.absent(getCoremlOnlyAlternative(registryPath, 'hf'))
+    t.absent(getRegistryModelPlatformRefusal(`registry://hf/${registryPath}`, 'linux'))
+  }
+  t.is(getCoremlSidecarSpec(TRANSCRIBEPSY_GGUF, 'hf', 'darwin'), undefined, 'first generation')
+})
+
+test('Core ML sidecars: TranscribePsy 2 stages s3 bundles beside its hf GGUF', async (t) => {
+  const model = transcribePsy(`${PSY2_06B_DIR}transcribepsy2-0.6b-q5_0-imat.gguf`)
+  const published = ['transcribepsy2-0.6b-coreml-encoder', 'transcribepsy2-0.6b-coreml-decoder']
+  const set = await findCoremlCompanionSet(
+    client(published.flatMap((name) => bundle(name, PSY2_BUNDLE_DIR))),
+    model,
+    'darwin'
+  )
+
+  t.is(set?.files.length, 1 + published.length * COMPONENTS.length)
+  t.is(set?.files[0]?.targetName, 'transcribepsy2-0.6b-q5_0-imat.gguf')
+  t.is(set?.files[0]?.registrySource, 'hf')
+  t.ok(set!.files.slice(1).every((file) => file.registrySource === 's3'))
+  t.alike(stagedBundles(set), ['transcribepsy2-0.6b-decoder', 'transcribepsy2-0.6b-encoder'])
+  const weights = set!.files.find(
+    (file) => file.targetName === 'transcribepsy2-0.6b-encoder.mlmodelc/weights/weight.bin'
+  )
+  t.is(
+    weights?.registryPath,
+    `${PSY2_BUNDLE_DIR}transcribepsy2-0.6b-coreml-encoder.mlmodelc/weights/weight.bin`
+  )
+
+  // The other model's bundles in the same directory are not staged.
+  const other = await findCoremlCompanionSet(
+    client(
+      ['transcribepsy2-250m-eu-sub-coreml-encoder'].flatMap((name) => bundle(name, PSY2_BUNDLE_DIR))
+    ),
+    model,
+    'darwin'
+  )
+  t.absent(other)
+})
+
+test('Core ML sidecars: a cached TranscribePsy 2 set keeps its two registry sources', async (t) => {
+  const model = transcribePsy(`${PSY2_SUB_DIR}transcribepsy2-250m-eu-sub-q8_0.gguf`)
+  const published = [
+    'transcribepsy2-250m-eu-sub-coreml-encoder',
+    'transcribepsy2-250m-eu-sub-coreml-decoder'
+  ]
+  const set = await findCoremlCompanionSet(
+    client(published.flatMap((name) => bundle(name, PSY2_BUNDLE_DIR))),
+    model,
+    'ios'
+  )
+  t.ok(set)
+
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-coreml-cache-'))
+  try {
+    for (const file of set!.files) {
+      const filePath = path.join(cacheDir, 'sets', set!.setKey, file.targetName)
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, Buffer.alloc(file.expectedSize))
+    }
+    await writeCachedCoremlCompanionSet(set!, cacheDir)
+    const cached = await findLocallyCachedCoremlCompanionSet(model, 'ios', cacheDir)
+    t.is(cached?.setKey, set!.setKey)
+    t.is(cached?.files.length, set!.files.length)
+
+    // Bundles recorded from the GGUF's own source are not this family's.
+    const foreign = {
+      ...set!,
+      files: set!.files.map((file) =>
+        file.key === 'modelPath' ? file : { ...file, registrySource: 'hf' }
+      )
+    }
+    await writeCachedCoremlCompanionSet(foreign, cacheDir)
+    t.absent(await readCachedCoremlCompanionSet(model, 'ios', cacheDir))
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  }
+})
+
+test('listPinnedCoremlBundles: TranscribePsy 2 bundles are pinned in their s3 directory', (t) => {
+  const pinned = listPinnedCoremlBundles().filter((entry) =>
+    entry.sourceName.startsWith('transcribepsy2-')
+  )
+  t.alike(pinned.map((entry) => [entry.source, entry.root, entry.sourceName]).sort(), [
+    ['s3', PSY2_BUNDLE_DIR, 'transcribepsy2-0.6b-coreml-decoder'],
+    ['s3', PSY2_BUNDLE_DIR, 'transcribepsy2-0.6b-coreml-encoder'],
+    ['s3', PSY2_BUNDLE_DIR, 'transcribepsy2-250m-eu-sub-coreml-decoder'],
+    ['s3', PSY2_BUNDLE_DIR, 'transcribepsy2-250m-eu-sub-coreml-encoder']
+  ])
 })

@@ -32,7 +32,6 @@ test(`automatic backend selection executes on ${expected}`, { timeout: 600000 },
       config: {
         device: 'gpu',
         // Leave backend and params_backend unset to exercise automatic fallback.
-        backendsDir: proc.env.QVAC_TEST_BACKENDS_DIR,
         prediction: 'v',
         threads: 4,
         vae_auto_cpu_fallback: false,

@@ -3,6 +3,8 @@ export const BUILTIN_PLUGINS: Record<string, { exportName: string }> = {
   'llamacpp-embedding': { exportName: 'embeddingsPlugin' },
   'ggml-image-embedding': { exportName: 'imageEmbeddingPlugin' },
   'ggml-stereo-depth': { exportName: 'stereoDepthPlugin' },
+  'ggml-object-pose': { exportName: 'objectPosePlugin' },
+  'ggml-instance-segmentation': { exportName: 'instanceSegmentationPlugin' },
   'llamacpp-decision': { exportName: 'decisionPlugin' },
   'llamacpp-rerank': { exportName: 'rerankPlugin' },
   'whispercpp-transcription': { exportName: 'whisperPlugin' },

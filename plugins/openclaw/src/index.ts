@@ -6,14 +6,14 @@ export { createQvacServeModels, resolveOptions } from './provider-config.js'
 
 const configProperties = {
   model: { type: 'string', description: 'QVAC catalog model id to preload and use by default.' },
-  host: { type: 'string', description: 'Loopback host for qvac serve.' },
+  host: { type: 'string', description: 'Loopback host for qvac-sdk serve.' },
   port: {
     type: 'number',
-    description: 'Port for qvac serve; 0 (default) lets it bind any free port.'
+    description: 'Port for qvac-sdk serve; 0 (default) lets it bind any free port.'
   },
   baseUrl: {
     type: 'string',
-    description: 'Ignored. The plugin connects to the port its own qvac serve reports.'
+    description: 'Ignored. The plugin connects to the port its own qvac-sdk serve reports.'
   },
   apiKey: {
     type: 'string',
@@ -24,9 +24,9 @@ const configProperties = {
   },
   qvacCommand: {
     type: 'string',
-    description: 'Command or absolute path used to start qvac serve.'
+    description: 'Command or absolute path used to start qvac-sdk serve.'
   },
-  cwd: { type: 'string', description: 'Working directory for the local qvac serve process.' },
+  cwd: { type: 'string', description: 'Working directory for the local qvac-sdk serve process.' },
   ctxSize: {
     type: 'number',
     description: 'Context window written into generated QVAC serve config.'
@@ -38,11 +38,11 @@ const configProperties = {
   tools: { type: 'boolean', description: 'Enable QVAC tool-call formatting for agent use.' },
   readyTimeoutMs: {
     type: 'number',
-    description: 'Maximum wait for qvac serve to report its port.'
+    description: 'Maximum wait for qvac-sdk serve to report its port.'
   },
   idleStopMs: {
     type: 'number',
-    description: 'Ignored. qvac serve stops when OpenClaw exits.'
+    description: 'Ignored. qvac-sdk serve stops when OpenClaw exits.'
   },
   timeoutSeconds: {
     type: 'number',

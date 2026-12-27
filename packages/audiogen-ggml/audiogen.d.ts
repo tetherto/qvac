@@ -19,10 +19,7 @@ export interface AudioGenConfigurationParams {
     coremlComputeUnits?: string;
     nGpuLayers?: number;
     threads?: number;
-    /**
-     * Directory the native side scans, as given, for dlopen'd ggml backend
-     * modules. Unset scans the addon's own, next to its native module.
-     */
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
 }
 /** Stable string values serialized across the JS -> native addon boundary. */

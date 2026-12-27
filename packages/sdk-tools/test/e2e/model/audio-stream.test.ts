@@ -114,9 +114,11 @@ describe('audio stream sockets (local models)', () => {
 
   it('keeps serving after a client closes a transcription socket mid-audio', async () => {
     const audio = await speak(server(), ['Hello from QVAC.'])
+    // terminate(): an injected socket never completes a close handshake, so after
+    // close() the server would see the socket close only after ws's 30 s close timeout.
     await converse(server(), TRANSCRIPTION, (ws) => {
       ws.send(audio.subarray(0, (STT_RATE / 5) * 2))
-      ws.close()
+      ws.terminate()
     })
     assert.match(await transcribe(server(), audio), /hello/i)
     assert.ok((await speak(server(), ['Still here.'])).length > 0)

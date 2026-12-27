@@ -9,6 +9,7 @@ import {
   ENGINE_CHATTERBOX,
   ENGINE_COSYVOICE3,
   ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
   SAMPLING_ENGINES,
   type EngineType,
@@ -23,6 +24,7 @@ import { assertMossOptions } from "./engines/moss";
 import { assertMossSoundEffectOptions } from "./engines/mossSoundEffect";
 import { assertMossSpeechOptions } from "./engines/mossSpeech";
 import { assertParlerOptions } from "./engines/parler";
+import { assertQwen3TtsOptions } from "./engines/qwen3tts";
 import { setOptionNames } from "./options";
 import {
   assertChunkStreamingSupport,
@@ -42,6 +44,7 @@ export function validateEngineOptions(setup: EngineSetup): void {
   assertMossOptions(setup);
   assertMossSoundEffectOptions(setup);
   assertMossSpeechOptions(setup);
+  assertQwen3TtsOptions(setup);
   assertConditioningConsistency(setup, "constructor");
   assertDenoiserBatchOnly(setup);
 }
@@ -63,7 +66,8 @@ function assertSamplerOptionSupport(setup: EngineSetup): void {
   });
   if (sampling.length === 0) return;
   throw new Error(
-    `tts-ggml: ${sampling.join(", ")} are parler/audio8-only options ` +
+    `tts-ggml: ${sampling.join(", ")} are ${SAMPLING_ENGINES.join("/")}-only ` +
+      "options " +
       `(engine is ${setup.engineType})`,
   );
 }
@@ -86,11 +90,14 @@ function assertEngineScopedOptions(setup: EngineSetup): void {
         nPredict: setup.settings.nPredict,
         maxSentenceChars: setup.settings.maxSentenceChars,
         crossfadeMs: setup.settings.crossfadeMs,
-        repeatPenalty: setup.settings.repeatPenalty,
         exaggeration: setup.settings.exaggeration,
         cfgWeight: setup.settings.cfgWeight,
         minP: setup.settings.minP,
       },
+    ],
+    [
+      [ENGINE_CHATTERBOX, ENGINE_QWEN3_TTS],
+      { repeatPenalty: setup.settings.repeatPenalty },
     ],
     [
       [ENGINE_CHATTERBOX, ENGINE_COSYVOICE3],

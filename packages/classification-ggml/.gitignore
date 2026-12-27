@@ -2,6 +2,8 @@ node_modules/
 __pycache__/
 *.pyc
 test/fixtures/*.gguf
+# A converter output the unit tests load; test_convert_worldground3d.py keeps it current.
+!test/fixtures/worldground3d-head-tiny.gguf
 model.safetensors
 fabric/
 ggml-build/

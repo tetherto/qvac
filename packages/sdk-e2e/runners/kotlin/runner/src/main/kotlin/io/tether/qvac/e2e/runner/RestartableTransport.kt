@@ -20,6 +20,13 @@ class RestartableTransport private constructor(
 
     override suspend fun close() = current.close()
 
+    /**
+     * Stops the worker with the models it holds and starts none, as a runtime that exits does: the
+     * client is not told, so its sessions and its callers' connections end with the worker. Calls
+     * fail until [restart].
+     */
+    suspend fun end() = current.close()
+
     /** Stops the worker with the models it holds and starts a new one. */
     suspend fun restart() {
         current.close()

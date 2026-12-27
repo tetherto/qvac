@@ -20,7 +20,26 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { buildLabel, buildEnv } = require('../run-rtf-benchmark-matrix')
+const { buildLabel, buildEnv, needsQualityEvaluation } = require('../run-rtf-benchmark-matrix')
+
+test('quality evaluation defaults on and obeys the inherited benchmark setting', () => {
+  const matrix = [{ engine: 'supertonic' }]
+  assert.equal(needsQualityEvaluation(matrix, {}), true)
+  assert.equal(needsQualityEvaluation(matrix, { QVAC_TTS_GGML_BENCHMARK_QUALITY: '' }), true)
+  assert.equal(needsQualityEvaluation(matrix, { QVAC_TTS_GGML_BENCHMARK_QUALITY: 'false' }), false)
+  assert.equal(needsQualityEvaluation(matrix, { QVAC_TTS_GGML_BENCHMARK_QUALITY: 'YES' }), true)
+})
+
+test('matrix quality overrides take precedence over the inherited setting', () => {
+  const matrix = [{ quality: false }, { quality: '0' }]
+  assert.equal(needsQualityEvaluation(matrix, { QVAC_TTS_GGML_BENCHMARK_QUALITY: 'true' }), false)
+  assert.equal(
+    needsQualityEvaluation([...matrix, { quality: '1' }], {
+      QVAC_TTS_GGML_BENCHMARK_QUALITY: 'false'
+    }),
+    true
+  )
+})
 
 test('buildLabel omits the enhancer tag for the default (enhancer=none)', () => {
   assert.equal(buildLabel({ engine: 'supertonic', useGPU: true }, 0), '1-supertonic-gpu')

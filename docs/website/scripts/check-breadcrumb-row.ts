@@ -103,7 +103,8 @@ interface Label {
  * The cut lines these checks draw their samples from, read from the manifest
  * so a cut or a retirement does not have to edit the lists below.
  */
-const [SDK_LINE, SDK_OLDER_LINE] = cutLineFolders('/sdk', 2);
+const SDK_LINES = cutLineFolders('/sdk', 2);
+const [SDK_LINE] = SDK_LINES;
 const [CLI_LINE] = cutLineFolders('/cli');
 
 /**
@@ -119,16 +120,13 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
     leadsTo: '/sdk/',
     depth: 4,
   },
-  {
-    page: `sdk/${SDK_LINE}/configuration/plugins`,
-    leadsTo: `/sdk/${SDK_LINE}`,
+  // Up to two cut SDK lines, so the sample shrinks with the published lines
+  // instead of naming one that a retirement removed.
+  ...SDK_LINES.map((line) => ({
+    page: `sdk/${line}/configuration/plugins`,
+    leadsTo: `/sdk/${line}`,
     depth: 3,
-  },
-  {
-    page: `sdk/${SDK_OLDER_LINE}/configuration/plugins`,
-    leadsTo: `/sdk/${SDK_OLDER_LINE}`,
-    depth: 3,
-  },
+  })),
   { page: 'cli/http-server', leadsTo: '/cli/', depth: 2 },
   { page: `cli/${CLI_LINE}/http-server`, leadsTo: `/cli/${CLI_LINE}`, depth: 2 },
   { page: 'ecosystem/addons/llm-llamacpp', leadsTo: '/ecosystem/', depth: 3 },
@@ -137,9 +135,8 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
 
 /**
  * Pages that must carry no trail: every collection index and a cut line's
- * index. An inventory package version belongs here too — it is a root in its
- * own right, and so is its own index — but the inventory is built and not
- * published, so none exists to name.
+ * index. A package line's index inside Ecosystem belongs here too — it is the
+ * index of a root of its own — once a package is published.
  */
 const TRAILLESS = [
   'sdk',

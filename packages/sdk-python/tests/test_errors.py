@@ -264,6 +264,27 @@ def test_transport_json_or_raise_uses_reconstruction():
         _json_or_raise(b'{"type":"error","message":"plain failure"}')
 
 
+def test_hugging_face_token_errors_reconstruct_as_distinct_classes():
+    from tetherto.qvac_sdk.errors import (
+        HuggingFaceTokenRejectedError,
+        HuggingFaceTokenRequiredError,
+    )
+
+    url = "https://huggingface.co/org/repo/resolve/main/m.gguf"
+    required = reconstruct_error(
+        _envelope(name="HF_TOKEN_REQUIRED", typedFields={"url": url, "httpStatus": 401})
+    )
+    assert isinstance(required, HuggingFaceTokenRequiredError)
+    assert (required.url, required.http_status) == (url, 401)
+
+    rejected = reconstruct_error(
+        _envelope(name="HF_TOKEN_REJECTED", typedFields={"url": url, "httpStatus": 403})
+    )
+    assert isinstance(rejected, HuggingFaceTokenRejectedError)
+    assert not isinstance(rejected, HuggingFaceTokenRequiredError)
+    assert (rejected.url, rejected.http_status) == (url, 403)
+
+
 def test_session_errors_reconstruct_with_typed_fields():
     from tetherto.qvac_sdk.errors import (
         ModelLeasedError,

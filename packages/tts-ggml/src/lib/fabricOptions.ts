@@ -35,7 +35,20 @@ const ENGINE_OPTION_KEYS = {
     "vulkanEnvOverrides", "voiceStyleTtl", "voiceStyleDp",
   ],
   cosyvoice3: ["forceSpeechTokens"],
+  // Qwen3-TTS's Core ML code predictor; the other two keys are Parler's decoder.
+  "qwen3-tts": ["coremlStrict"],
 } as const;
+
+type FabricOptionKey = (typeof ENGINE_OPTION_KEYS)[keyof typeof ENGINE_OPTION_KEYS][number];
+
+/** Each option and the engines that read it, in first-listed order. */
+const OPTION_OWNERS: ReadonlyMap<FabricOptionKey, readonly string[]> = (() => {
+  const owners = new Map<FabricOptionKey, string[]>();
+  for (const [owner, keys] of Object.entries(ENGINE_OPTION_KEYS)) {
+    for (const key of keys) owners.set(key, [...(owners.get(key) ?? []), owner]);
+  }
+  return owners;
+})();
 
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
@@ -136,14 +149,14 @@ function copyEngineOptions(
   options: FabricOptions,
   result: Record<string, unknown>,
 ): void {
-  for (const [owner, keys] of Object.entries(ENGINE_OPTION_KEYS)) {
-    for (const key of keys) {
-      const value = options[key];
-      if (value === undefined) continue;
-      if (owner !== engine) throw new Error(`tts-ggml: ${key} is ${owner}-only`);
-      validateOptionValue(key, value);
-      result[key] = copyValue(value);
+  for (const [key, owners] of OPTION_OWNERS) {
+    const value = options[key];
+    if (value === undefined) continue;
+    if (!owners.includes(engine)) {
+      throw new Error(`tts-ggml: ${key} is ${owners.join("/")}-only`);
     }
+    validateOptionValue(key, value);
+    result[key] = copyValue(value);
   }
 }
 
@@ -151,10 +164,8 @@ export function assignFabricOptions(
   settings: FabricOptions,
   parameters: TTSConfigurationParams,
 ): void {
-  for (const keys of Object.values(ENGINE_OPTION_KEYS)) {
-    for (const key of keys) {
-      const value = settings[key];
-      if (value !== undefined) parameters[key] = copyValue(value) as TTSConfigurationParams[string];
-    }
+  for (const key of OPTION_OWNERS.keys()) {
+    const value = settings[key];
+    if (value !== undefined) parameters[key] = copyValue(value) as TTSConfigurationParams[string];
   }
 }
