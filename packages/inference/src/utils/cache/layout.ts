@@ -141,8 +141,12 @@ const SIDECAR_FAMILIES: readonly SidecarFamily[] = [
     // in the registry (CTC, Indic CTC, Nemotron, and TDT 1.1B) must not be
     // downloaded until the addon can actually use them. Nor is the EOU bundle:
     // it is compiled for one fixed 1101-frame (11 s) input, and the engine
-    // runs an EOU encoder sidecar only on an input of exactly that length,
-    // which the default streaming windows never are.
+    // runs an EOU encoder sidecar only on an input of exactly that length.
+    // No default stream window has it (the addon's 2 s chunk gives 1401
+    // frames). From qvac-fabric 500f177d4 on, staging it would also do harm:
+    // with a Core ML cache directory set, the engine builds a 1301-frame EOU
+    // encoder from the GGUF for 1 s chunks, and a bundle beside the GGUF
+    // outranks that encoder.
     source: 's3',
     root: 'qvac_models_compiled/ggml/parakeet/2026-09-28/',
     pathPattern: /\/ggml\/parakeet\//,
