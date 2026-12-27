@@ -118,10 +118,20 @@ function errorCause(error: unknown): Error {
   return error instanceof Error ? error : new Error(errorMessage(error));
 }
 
+/**
+ * Where a native instance is in its life: `created` until activate() runs,
+ * `loading` while it does, `ready` once the model has loaded, and `released`
+ * from destroyInstance() on. The Core ML queries need `ready`.
+ */
+type InstanceState = "created" | "loading" | "ready" | "released";
+
 /** An interface between the Bare addon in C++ and the JS runtime. */
 export class TTSInterface {
   private readonly _binding: TTSBinding;
   private _handle: object | null;
+  private _state: InstanceState = "created";
+  /** coremlPrewarm() calls still running; destroyInstance() waits for them. */
+  private readonly _prewarms = new Set<Promise<string | null>>();
 
   constructor(
     binding: TTSBinding,
@@ -137,9 +147,12 @@ export class TTSInterface {
   }
 
   async activate(): Promise<void> {
+    if (this._state !== "released") this._state = "loading";
     try {
       await this._binding.activate(this._handle);
+      if (this._state === "loading") this._state = "ready";
     } catch (error) {
+      if (this._state === "loading") this._state = "created";
       throw new QvacErrorAddonTTSGgml({
         code: ERR_CODES.FAILED_TO_ACTIVATE,
         adds: errorMessage(error),
@@ -187,7 +200,9 @@ export class TTSInterface {
     }
   }
 
+  /** Null until the model has loaded and once the instance is released. */
   async getCoremlStatus(): Promise<string | null> {
+    if (this._state !== "ready") return null;
     try {
       return await this._binding.getCoremlStatus(this._handle);
     } catch (error) {
@@ -199,30 +214,59 @@ export class TTSInterface {
     }
   }
 
+  /**
+   * Rejects with FAILED_TO_GET_STATUS until the model has loaded, once the
+   * instance is released, when destroyInstance() stops a waiting prewarm,
+   * and when the native request fails.
+   */
   async coremlPrewarm(scope: string, wait: boolean): Promise<string | null> {
+    if (this._state !== "ready") {
+      throw new QvacErrorAddonTTSGgml({
+        code: ERR_CODES.FAILED_TO_GET_STATUS,
+        adds:
+          this._state === "released"
+            ? "coremlPrewarm: the model is not loaded"
+            : "coremlPrewarm: the model is still loading",
+      });
+    }
+    let pending: Promise<string | null> | null = null;
     try {
-      return await this._binding.coremlPrewarm(this._handle, scope, wait);
+      pending = Promise.resolve(
+        this._binding.coremlPrewarm(this._handle, scope, wait),
+      );
+      this._prewarms.add(pending);
+      return await pending;
     } catch (error) {
       throw new QvacErrorAddonTTSGgml({
-        code: ERR_CODES.FAILED_TO_LOAD,
+        code: ERR_CODES.FAILED_TO_GET_STATUS,
         adds: errorMessage(error),
         cause: errorCause(error),
       });
+    } finally {
+      if (pending !== null) this._prewarms.delete(pending);
     }
   }
 
+  /**
+   * Releases the native instance. The native destroy stops a waiting
+   * coremlPrewarm(), whose worker owns the model until it returns, so this
+   * resolves once every prewarm has settled and the model is gone.
+   */
   async destroyInstance(): Promise<void> {
-    if (this._handle === null) return;
+    if (this._state === "released") return;
+    const handle = this._handle;
+    this._handle = null;
+    this._state = "released";
     try {
-      const handle = this._handle;
-      this._handle = null;
-      await this._binding.destroyInstance(handle);
+      if (handle !== null) await this._binding.destroyInstance(handle);
     } catch (error) {
       throw new QvacErrorAddonTTSGgml({
         code: ERR_CODES.FAILED_TO_DESTROY,
         adds: errorMessage(error),
         cause: errorCause(error),
       });
+    } finally {
+      await Promise.allSettled(this._prewarms);
     }
   }
 

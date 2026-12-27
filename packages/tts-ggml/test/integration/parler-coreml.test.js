@@ -4,7 +4,9 @@
 // generation with `coreml: true`, the per-call backend label and coremlPending, a
 // construction wait, getCoremlStatus(), coremlPrewarm() and assessFit's Core
 // ML projection. The GGUF is linked into an empty directory so no prebuilt
-// sidecar sits next to it, and each test run gets its own cache directory.
+// sidecar sits next to it, and each test run gets its own cache directory,
+// removed when the test ends. Generation needs macOS 15: on an earlier
+// release the generation checks give way to the ggml ones.
 
 const fs = require('bare-fs')
 const os = require('bare-os')
@@ -19,13 +21,20 @@ const platform = os.platform()
 const SKIP = !(platform === 'darwin' && os.arch() === 'arm64')
 const TEXT = 'Core ML decodes this sentence once its sidecar is ready.'
 const CORE_ML_LABEL = /^coreml-(all|ane|gpu|cpu)$/
+const NO_GENERATION_STATES = ['unsupported', 'disabled', 'absent', 'no_template']
+// Generation needs macOS 15, which is Darwin 24.
+const DARWIN_MAJOR = Number.parseInt(String(os.release()).split('.')[0], 10)
+const MACOS_GENERATES = DARWIN_MAJOR >= 24
 
-function freshDir(name) {
+// A directory of its own, removed once the test ends (its models unload in
+// the test body, before the teardown runs).
+function freshDir(t, name) {
   const dir = path.join(
     os.tmpdir(),
     `tts-ggml-${name}-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
   )
   fs.mkdirSync(dir, { recursive: true })
+  t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))
   return dir
 }
 
@@ -36,7 +45,7 @@ async function isolatedParlerModel(t) {
     t.fail('Parler GGUF not available; stage it or set TTS_GGML_LOCAL_MODELS_DIR')
     return null
   }
-  const dir = freshDir('parler-model')
+  const dir = freshDir(t, 'parler-model')
   const linked = path.join(dir, path.basename(download.path))
   fs.symlinkSync(path.resolve(download.path), linked)
   return linked
@@ -72,41 +81,67 @@ function dacStage(status) {
   return stages.find((stage) => /dac/i.test(`${stage.stage} ${stage.function}`)) || stages[0]
 }
 
+// Why this host will not generate the DAC sidecar, or null when it will. The
+// runtime reports it: generation.supported is false before macOS 15, and the
+// DAC stage is unsupported when, for example, its compute units are not
+// validated.
+function generationUnavailable(status) {
+  const generation = (status && status.generation) || {}
+  if (generation.supported !== true) {
+    return `generation is not supported here (${generation.reason})`
+  }
+  const stage = dacStage(status)
+  if (!stage) return 'the status lists no DAC stage'
+  // A state may carry its reason, as in unsupported(unvalidated_units).
+  if (NO_GENERATION_STATES.includes(String(stage.state).split('(')[0])) {
+    return `the DAC stage is ${stage.state}`
+  }
+  return null
+}
+
 test(
   'Parler Core ML: a cold coreml load decodes on ggml while the DAC sidecar is generated',
   { timeout: 1800000, skip: SKIP },
   async (t) => {
     const modelPath = await isolatedParlerModel(t)
     if (!modelPath) return
-    const cacheDir = freshDir('coreml-cache')
+    const cacheDir = freshDir(t, 'coreml-cache')
 
     const cold = parlerModel(modelPath, cacheDir)
     await cold.load()
+    let unavailable = null
     try {
+      const status = await cold.getCoremlStatus()
+      t.is(status.schema, 1, 'status schema 1')
+      t.is(status.cache_dir, cacheDir, 'status reports the configured cache directory')
+      t.ok(dacStage(status), 'status lists the DAC stage')
+      unavailable = generationUnavailable(status)
+      if (unavailable) t.comment(`${unavailable}: checking the ggml path only`)
+
       const first = await synthesize(cold)
       t.ok(first.samples > 0, 'the cold call produced audio')
       t.comment(
         `cold call: dacBackend=${first.stats.dacBackend} coremlPending=${first.stats.coremlPending}`
       )
-      t.ok(
-        first.stats.dacBackend === 'ggml' || CORE_ML_LABEL.test(first.stats.dacBackend),
-        'dacBackend is a backend label'
-      )
-      if (first.stats.dacBackend === 'ggml') {
-        t.is(first.stats.coremlPending, 1, 'a ggml decode on a cold cache reports coremlPending')
+      if (unavailable) {
+        t.is(first.stats.dacBackend, 'ggml', 'without generation the DAC runs on ggml')
+        t.is(first.stats.coremlPending, 0, 'nothing is being prepared')
+      } else {
+        t.ok(
+          first.stats.dacBackend === 'ggml' || CORE_ML_LABEL.test(first.stats.dacBackend),
+          'dacBackend is a backend label'
+        )
+        if (first.stats.dacBackend === 'ggml') {
+          t.is(first.stats.coremlPending, 1, 'a ggml decode on a cold cache reports coremlPending')
+        }
       }
       t.is(first.stats.dacOnCoreml, first.stats.dacBackend === 'ggml' ? 0 : 1, 'the flag agrees')
-
-      const status = await cold.getCoremlStatus()
-      t.is(status.schema, 1, 'status schema 1')
-      t.is(status.cache_dir, cacheDir, 'status reports the configured cache directory')
-      t.is(status.generation && status.generation.supported, true, 'this host can generate')
-      t.ok(dacStage(status), 'status lists the DAC stage')
 
       t.is(await cold.coremlPrewarm('all', false), null, 'Parler has no prewarm entry point')
     } finally {
       await cold.unload()
     }
+    if (unavailable) return
 
     // coremlWait: 'construct' makes load() wait for the sidecar (generated by
     // now, or generated during this load), so the first call runs on it.
@@ -139,7 +174,7 @@ test(
   async (t) => {
     const modelPath = await isolatedParlerModel(t)
     if (!modelPath) return
-    const cacheDir = freshDir('coreml-cache-off')
+    const cacheDir = freshDir(t, 'coreml-cache-off')
 
     const off = parlerModel(modelPath, cacheDir, { coreml: false, coremlWait: 'construct' })
     await off.load()
@@ -186,12 +221,17 @@ test(
       parlerModelPath: modelPath,
       useGPU: true,
       coreml: true,
-      coremlCache: freshDir('coreml-fit')
+      coremlCache: freshDir(t, 'coreml-fit')
     }
     const fit = await TTSGgml.assessFit(request)
     t.comment(
       `fit: ${JSON.stringify({ status: fit.status, reason: fit.reason, coreml: fit.coreml })}`
     )
+    if (!MACOS_GENERATES) {
+      t.comment(`Darwin ${DARWIN_MAJOR} is before macOS 15: no generation route`)
+      t.absent(fit.coreml, 'no Core ML part without a generation route')
+      return
+    }
     t.ok(fit.coreml, 'the projection carries a Core ML part')
     if (!fit.coreml) return
     t.is(fit.coreml.route, 'generate', 'no prebuilt sidecar: the route is generation')

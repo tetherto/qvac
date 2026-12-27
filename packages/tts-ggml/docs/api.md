@@ -30,7 +30,8 @@ loaded once and reused across every synthesis call.
 - `await model.getCoremlStatus()` — the engine's Core ML status, or `null`
   (see [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels)).
 - `await model.coremlPrewarm(scope, wait)` — request more Core ML sidecars
-  and optionally wait for them; rejects while a synthesis is running.
+  and optionally wait for them; rejects while a synthesis is running, and
+  `unload()` / `reload()` / `destroy()` stop a waiting one before they resolve.
 - `TTSGgml.getVoiceControls()` — static: tts-cpp's emotion / pace vocabulary
   and each engine's supported subset (see [Emotion & pace](configuration.md#emotion-and-pace)).
 - `model.run({ input, type: 'text' })` → `QvacResponse`.

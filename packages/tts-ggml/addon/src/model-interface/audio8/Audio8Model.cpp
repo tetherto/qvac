@@ -449,7 +449,8 @@ std::optional<std::string> Audio8Model::coremlStatusJson() const {
 
 std::optional<std::string> Audio8Model::coremlPrewarmJson(
     tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
-  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
+  return coremlPrewarmOf(
+      prewarmGate(), lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats Audio8Model::runtimeStats() const {

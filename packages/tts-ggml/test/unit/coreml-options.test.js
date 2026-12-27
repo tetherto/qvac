@@ -10,6 +10,7 @@ const { buildNativeParams } = require('../../lib/engineParams.js')
 const { applyReloadableConfig } = require('../../lib/reload.js')
 const { nativeFitRequest } = require('../../lib/fit.js')
 const { SentenceStreamer } = require('../../lib/sentenceStream.js')
+const { PocketLifecycle } = require('../../lib/pocketLifecycle.js')
 
 global.process = process
 
@@ -23,6 +24,33 @@ const FILES = {
   pocketVoice: './voice.gguf',
   qwen3TtsModel: './qwen3-tts.gguf',
   qwen3TtsCodec: './qwen3-tts-codec.gguf'
+}
+
+// A loaded Pocket instance behind fake addons, for PocketLifecycle.reload().
+function pocketHost() {
+  const addon = {
+    activate: async () => {},
+    cancel: async () => {},
+    destroyInstance: async () => {},
+    runJob: async () => {}
+  }
+  const host = {
+    setup: resolveEngineSetup({ engine: 'pocket', files: { modelDir: '/models/pocket' } }),
+    state: { configLoaded: true, weightsLoaded: true, destroyed: false },
+    addon,
+    logger: () => ({ error: () => {} }),
+    optionalAddon: () => host.addon,
+    setAddon: (next) => {
+      host.addon = next
+    },
+    createAddon: () => ({ ...addon }),
+    unloadModel: async () => {
+      host.addon = null
+    },
+    activeJob: () => null,
+    failStream: () => {}
+  }
+  return host
 }
 
 const CORE_ML_ENGINES = [
@@ -233,6 +261,43 @@ test('coreml options: engines on the shared runtime take them; the others reject
   )
 })
 
+test('coreml options: a misspelled coreml* key is rejected on every engine and entry point', async (t) => {
+  const misspelled = /coremlUsee is not a Core ML option/
+  for (const engine of [...CORE_ML_ENGINES, ...NO_CORE_ML_ENGINES]) {
+    t.exception(
+      () => resolveEngineSetup({ engine, files: FILES, coremlUsee: 'auto' }),
+      misspelled,
+      engine + ' constructor'
+    )
+    if (engine === 'pocket') continue
+    const setup = resolveEngineSetup({ engine, files: FILES })
+    t.exception(
+      () => applyReloadableConfig(setup, { coremlUsee: 'auto' }),
+      misspelled,
+      engine + ' reload'
+    )
+  }
+  const pocket = new PocketLifecycle(pocketHost())
+  await t.exception(pocket.reload({ coremlUsee: 'auto' }), misspelled, 'pocket reload')
+  for (const request of [
+    {
+      engineType: 'pocket',
+      pocketFlowModelPath: 'f',
+      pocketMimiModelPath: 'm',
+      pocketFrontendPath: 'p',
+      text: 'x'
+    },
+    { engineType: 'moss', mossBackbonePath: 'b', mossCodecDecoderPath: 'd', text: 'x' },
+    { engineType: 'supertonic', supertonicModelPath: './s.gguf' }
+  ]) {
+    t.exception(
+      () => nativeFitRequest({ ...request, coremlUsee: 'auto' }),
+      misspelled,
+      request.engineType + ' assessFit'
+    )
+  }
+})
+
 test('coreml options: Parler coremlStrict aliases coremlUse require and must agree', (t) => {
   t.alike(nativeCoreml({ coremlComputeUnits: 'cpu_and_gpu', coremlStrict: true }, 'parler'), {
     coremlComputeUnits: 'cpu_and_gpu',
@@ -425,6 +490,85 @@ test('coreml prewarm: rejected while a synthesis is running', async (t) => {
 })
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+// Like the native binding: destroyInstance() stops a waiting prewarm, and the
+// prewarm's worker, which owns the model until it returns, settles it later.
+class WaitingPrewarmBinding extends MockedBinding {
+  coremlPrewarm(handle, scope, wait) {
+    if (handle !== this._handle) throw new Error('Invalid handle')
+    this.pendingPrewarm = deferred()
+    return this.pendingPrewarm.promise
+  }
+
+  destroyInstance(handle) {
+    super.destroyInstance(handle)
+    const pending = this.pendingPrewarm
+    this.pendingPrewarm = null
+    if (!pending) return
+    setTimeout(
+      () => pending.reject(new Error('coremlPrewarm: stopped because the model was unloaded')),
+      20
+    )
+  }
+}
+
+test('coreml prewarm: unload, reload and destroy return once a waiting prewarm has stopped', async (t) => {
+  const model = stubbedModel(new WaitingPrewarmBinding())
+  await model.load()
+  for (const teardown of ['unload', 'reload', 'destroy']) {
+    if (teardown === 'reload') await model.load()
+    let settled = false
+    const prewarm = model.coremlPrewarm('all', true).then(
+      () => null,
+      (err) => err
+    )
+    void prewarm.then(() => {
+      settled = true
+    })
+    if (teardown === 'reload') await model.reload({ coremlWait: 'none' })
+    else await model[teardown]()
+    t.ok(settled, `the prewarm settled before ${teardown}() resolved`)
+    const err = await prewarm
+    t.is(err && err.code, TTSGgml.ERR_CODES.FAILED_TO_GET_STATUS, teardown + ' error code')
+    t.ok(err && /model was unloaded/.test(err.message), teardown + ' reports the teardown')
+  }
+})
+
+class DeferredActivateBinding extends MockedBinding {
+  activate(handle) {
+    super.activate(handle)
+    this.activation = deferred()
+    return this.activation.promise
+  }
+}
+
+test('coreml prewarm: refused while the model loads, and after its instance is released', async (t) => {
+  const binding = new DeferredActivateBinding()
+  const model = stubbedModel(binding)
+  const loading = model.load()
+  await tick()
+  await t.exception(model.coremlPrewarm('all'), /still loading/, 'refused during load()')
+  t.is(await model.getCoremlStatus(), null, 'no status during load()')
+  binding.activation.resolve()
+  await loading
+  const addon = model.addon
+  await model.unload()
+  await t.exception(addon.coremlPrewarm('all', false), /not loaded/, 'a released instance refuses')
+  t.absent(
+    (binding.coremlCalls || []).some((call) => call[0] === 'prewarm'),
+    'nothing reached the native binding'
+  )
+})
 
 function recordingHost() {
   const host = {

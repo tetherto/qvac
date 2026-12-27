@@ -674,7 +674,8 @@ std::optional<std::string> CosyvoiceModel::coremlStatusJson() const {
 
 std::optional<std::string> CosyvoiceModel::coremlPrewarmJson(
     tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
-  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
+  return coremlPrewarmOf(
+      prewarmGate(), lockedEngine(engineMu_, engine_), scope, wait);
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats

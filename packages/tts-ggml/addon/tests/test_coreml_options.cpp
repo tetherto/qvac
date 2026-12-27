@@ -1,10 +1,14 @@
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
 #include <tts-cpp/coreml_options.h>
@@ -156,6 +160,7 @@ struct EngineWithCoreml {
     lastWait = wait;
     return R"({"group":"prewarm"})";
   }
+  void cancel() {}
   Prewarm lastScope = Prewarm::unset;
   bool lastWait = false;
 };
@@ -166,16 +171,94 @@ TEST(CoremlSupport, StatusAndPrewarmNeedALoadedEngine) {
       coremlStatusOf(std::make_shared<EngineWithCoreml>()),
       std::optional<std::string>(R"({"schema":1})"));
 
+  CoremlPrewarmGate gate;
   auto engine = std::make_shared<EngineWithCoreml>();
   EXPECT_EQ(
-      coremlPrewarmOf(engine, Prewarm::all, true),
+      coremlPrewarmOf(gate, engine, Prewarm::all, true),
       std::optional<std::string>(R"({"group":"prewarm"})"));
   EXPECT_EQ(engine->lastScope, Prewarm::all);
   EXPECT_TRUE(engine->lastWait);
   EXPECT_EQ(
       coremlPrewarmOf(
-          std::shared_ptr<EngineWithCoreml>{}, Prewarm::none, false),
+          gate, std::shared_ptr<EngineWithCoreml>{}, Prewarm::none, false),
       std::nullopt);
+}
+
+// Like tts-cpp's engines: a waited prewarm polls a flag that cancel() sets.
+struct WaitingEngine {
+  // NOLINTNEXTLINE(readability-identifier-naming)
+  std::string coreml_prewarm(Prewarm /*scope*/, bool /*wait*/) {
+    if (fail) {
+      throw std::runtime_error("prewarm failed");
+    }
+    calls.fetch_add(1);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!cancelled.load() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return cancelled.load() ? R"({"success":false})" : R"({"success":true})";
+  }
+  void cancel() {
+    cancels.fetch_add(1);
+    cancelled.store(true);
+  }
+  std::atomic<int> calls{0};
+  std::atomic<int> cancels{0};
+  std::atomic<bool> cancelled{false};
+  bool fail = false;
+};
+
+struct ModelWithWaitingEngine : ICoremlModel {
+  std::optional<std::string> coremlStatusJson() const override {
+    return std::nullopt;
+  }
+  std::optional<std::string>
+  coremlPrewarmJson(Prewarm scope, bool wait) override {
+    return coremlPrewarmOf(prewarmGate(), engine, scope, wait);
+  }
+  std::shared_ptr<WaitingEngine> engine = std::make_shared<WaitingEngine>();
+};
+
+std::string prewarmError(ModelWithWaitingEngine& model) {
+  try {
+    model.coremlPrewarmJson(Prewarm::all, true);
+  } catch (const StatusError& error) {
+    return error.what();
+  }
+  return "no error";
+}
+
+TEST(CoremlSupport, StopEndsAWaitingPrewarmAndRefusesLaterOnes) {
+  ModelWithWaitingEngine model;
+  std::string error;
+  std::thread worker([&] { error = prewarmError(model); });
+  while (model.engine->calls.load() == 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const auto stoppedAt = std::chrono::steady_clock::now();
+  model.stopCoremlPrewarms();
+  worker.join();
+  EXPECT_LT(
+      std::chrono::steady_clock::now() - stoppedAt, std::chrono::seconds(5))
+      << "the waiting prewarm returned on the engine's cancel";
+  EXPECT_EQ(model.engine->cancels.load(), 1);
+  EXPECT_NE(
+      error.find("stopped because the model was unloaded"), std::string::npos)
+      << error;
+
+  EXPECT_NE(
+      prewarmError(model).find("stopped because the model was unloaded"),
+      std::string::npos);
+  EXPECT_EQ(model.engine->calls.load(), 1) << "a later call never starts";
+}
+
+TEST(CoremlSupport, AFailedPrewarmLeavesTheGateAndIsNotCancelled) {
+  ModelWithWaitingEngine model;
+  model.engine->fail = true;
+  EXPECT_THROW(model.coremlPrewarmJson(Prewarm::all, true), std::runtime_error);
+  model.stopCoremlPrewarms();
+  EXPECT_EQ(model.engine->cancels.load(), 0);
 }
 
 } // namespace

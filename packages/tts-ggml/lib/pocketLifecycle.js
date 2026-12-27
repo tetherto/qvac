@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PocketLifecycle = void 0;
+const coreml_1 = require("./coreml");
 const pocketConfig_1 = require("./pocketConfig");
 const sentenceStream_1 = require("./sentenceStream");
 class PocketLifecycle {
@@ -128,6 +129,9 @@ class PocketLifecycle {
      * last good configuration.
      */
     async reload(newConfig) {
+        // Pocket takes no Core ML key, but a misspelled one is still an error,
+        // as on the other engines' reload.
+        (0, coreml_1.rejectUnknownCoremlKeys)(newConfig, "reload");
         await this.waitCancel();
         this.checkReload();
         const { setup, state } = this.host;

@@ -301,16 +301,21 @@ hint, timings and error. The states are `idle` (nothing requested yet);
 `queued`, `deferred(memory)`, `digesting`, `generating`, `compiling`,
 `loading` and `warming` on the way; then `ready`, `failed` or `retired`.
 Chatterbox adds its construction group as `construction`. It returns `null`
-before `load()`, in builds without Core ML, and for Pocket, MOSS and
+before `load()` finishes, in builds without Core ML, and for Pocket, MOSS and
 Qwen3-TTS.
 
 `await model.coremlPrewarm(scope = 'minimal', wait = false)` requests more
 sidecars (`minimal`, `predicted`, `all` or `none`) and, with `wait`, resolves
 once each one is ready or failed, with `{ group, success,
-nothing_to_prepare, slots, skipped_route_none }`. It rejects while a
-synthesis is running, and returns `null` for Parler, which has no prewarm
-entry point (its `coremlPrewarm` and `coremlWait` construction options still
-apply), and for Pocket, MOSS and Qwen3-TTS.
+nothing_to_prepare, slots, skipped_route_none }`. It rejects while no
+model is loaded and while a synthesis is running, and with
+`FAILED_TO_GET_STATUS` while `load()` is still running and when the request
+fails. `unload()`, `reload()` and `destroy()` stop a prewarm that is still
+waiting: it rejects with `FAILED_TO_GET_STATUS`, and the teardown resolves
+once it has, so the model it held is released before a reload loads the
+next one. It returns `null` for Parler, which has no prewarm entry point
+(its `coremlPrewarm` and `coremlWait` construction options still apply), and
+for Pocket, MOSS and Qwen3-TTS.
 
 `response.stats` reports where each Core ML-capable stage ran, as `ggml`, a
 Core ML label (`coreml-all`, `coreml-ane`, `coreml-gpu`, `coreml-cpu`) or

@@ -139,7 +139,10 @@ declare class TTSGgml {
      * `wait`, resolves once every one of them is ready or failed. Null for
      * Parler, which has no prewarm entry point (its `coremlPrewarm` /
      * `coremlWait` construction options still apply), and for Pocket, MOSS and
-     * Qwen3-TTS. Rejects while no model is loaded or a synthesis is running.
+     * Qwen3-TTS. Rejects while no model is loaded, while it loads, and while a
+     * synthesis is running. unload(), reload() and destroy() stop a prewarm
+     * that is still waiting: it rejects with FAILED_TO_GET_STATUS, and the
+     * teardown resolves once it has, so its model is released first.
      */
     coremlPrewarm(scope?: CoremlPrewarmScope, wait?: boolean): Promise<CoremlPrewarmResult | null>;
     static getModelKey(_params?: unknown): string;

@@ -22,13 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses only a prebuilt sidecar and generates nothing. Pocket, MOSS and
   Qwen3-TTS reject the keys.
 - `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
+  `unload()`, `reload()` and `destroy()` stop a prewarm that is still
+  waiting and resolve once it has stopped, so its model is released first.
 - Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
   `s3genBackend`, `vocoderBackend`, `codecBackend`, `frontendBackend`,
   `f0Backend`, `hiftBackend`, `tokenizerBackend`, `ditBackend`, `vaeBackend`,
   `flowLmBackend`, `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and
   `coremlPending`. Sentence streams merge differing labels into `mixed`.
-- `assessFit()` takes the Core ML options and returns `coreml` (route,
-  envelope, verdicts, and the memory reason for dropping Core ML).
+- `assessFit()` takes the Core ML options and returns `coreml`: the route,
+  and for a load it sized, the envelope, the verdicts and the memory reason
+  for dropping Core ML. A prebuilt sidecar leaves the fit `unknown` with the
+  route alone.
 
 ### Changed
 

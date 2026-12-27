@@ -166,6 +166,8 @@ function takesCoremlOptions(engine) {
  */
 function resolveNativeCoreml(engine, source, where) {
     const values = source;
+    // A misspelled key is an error on every engine, before any shortcut.
+    rejectUnknownCoremlKeys(values, where);
     if (!takesCoremlOptions(engine)) {
         const keys = setKeys(values);
         if (keys.length > 0) {
@@ -175,7 +177,6 @@ function resolveNativeCoreml(engine, source, where) {
         }
         return undefined;
     }
-    rejectUnknownCoremlKeys(values, where);
     if (source.coreml !== undefined && typeof source.coreml !== "boolean") {
         const hint = source.coreml !== null && typeof source.coreml === "object"
             ? "; the advanced options are flat keys (coremlUse, coremlWait, ...)"

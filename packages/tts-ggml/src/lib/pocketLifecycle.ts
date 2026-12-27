@@ -8,6 +8,7 @@
 import type { QvacResponse } from "@qvac/infer-base";
 import type QvacLoggerType from "@qvac/logging";
 import type { TTSConfigurationParams, TTSInterface, TTSJobData } from "../tts";
+import { rejectUnknownCoremlKeys } from "./coreml";
 import type { EngineSetup } from "./engineSetup";
 import { buildPocketParams } from "./pocketConfig";
 import { isStatsEvent } from "./sentenceStream";
@@ -158,6 +159,9 @@ export class PocketLifecycle {
    * last good configuration.
    */
   async reload(newConfig: Record<string, unknown>): Promise<void> {
+    // Pocket takes no Core ML key, but a misspelled one is still an error,
+    // as on the other engines' reload.
+    rejectUnknownCoremlKeys(newConfig, "reload");
     await this.waitCancel();
     this.checkReload();
     const { setup, state } = this.host;

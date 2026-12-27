@@ -191,17 +191,19 @@ export interface TtsFitCoreml {
   /**
    * `generate`: built on the device, its envelope priced below. `prebuilt`: a
    * sidecar next to the GGUF, whose memory is not projected, so the fit is
-   * `unknown` with `coreml-memory-estimate-unavailable`.
+   * `unknown` with `coreml-memory-estimate-unavailable`. An `unknown` fit
+   * carries the route alone: the fields below are set only when the fitter
+   * sized the load.
    */
   route: 'prebuilt' | 'generate'
   /** Whether the ggml projection plus the stage's Core ML envelope fits. */
-  fits: boolean
+  fits?: boolean
   /** The Core ML envelope: resident memory plus one transient, with its margin. */
-  bytes: number
+  bytes?: number
   /** The envelope was measured for the resolved compute units. */
-  validated: boolean
+  validated?: boolean
   /** The ggml-only verdict, i.e. `status === 'fits'` without Core ML. */
-  ggmlOnlyFits: boolean
+  ggmlOnlyFits?: boolean
   /**
    * `memory`: `coremlMemoryBudgetBytes` fits only the ggml projection, so
    * the load would turn Core ML off.

@@ -275,6 +275,8 @@ export function resolveNativeCoreml(
   where: string,
 ): NativeCoremlOptions | undefined {
   const values = source as Record<string, unknown>;
+  // A misspelled key is an error on every engine, before any shortcut.
+  rejectUnknownCoremlKeys(values, where);
   if (!takesCoremlOptions(engine)) {
     const keys = setKeys(values);
     if (keys.length > 0) {
@@ -286,7 +288,6 @@ export function resolveNativeCoreml(
     }
     return undefined;
   }
-  rejectUnknownCoremlKeys(values, where);
   if (source.coreml !== undefined && typeof source.coreml !== "boolean") {
     const hint =
       source.coreml !== null && typeof source.coreml === "object"
