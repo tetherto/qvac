@@ -32,9 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The audio generation engines are built from `qvac-fabric` `500f177d` (was
-  `ae1496bb`). The ACE-Step VAE decoder now loads its Core ML sidecar through
-  the shared Core ML runtime, in the background. With `coreml` unset nothing is
+- The ACE-Step VAE decoder now loads its Core ML sidecar in the background, on
+  the engine's managed Core ML runtime. With `coreml` unset nothing is
   generated, and a prebuilt `vae-decoder.mlmodelc` next to the VAE GGUF is
   still used: each decode waits for it (`coremlWait: 'call'`), as before.
 - `coremlComputeUnits` is no longer MiniMax-only: ACE-Step reads it as the VAE
