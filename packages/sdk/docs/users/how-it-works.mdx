@@ -28,6 +28,8 @@ sequenceDiagram
 
 The first time you call `loadModel()` (or any function other than `close()`), the SDK performs a complete initialization sequence. It initializes a runtime-specific RPC client and sends configuration to the worker via the internal `__init_config` message. The worker process is spawned once and reused for subsequent calls until you explicitly close it.
 
+If a native addon fails to load while the Node.js client starts an unbundled worker, check the `WORKER_STARTUP_FAILED` error's cause. When the macOS or Linux loader names a missing shared library, the worker includes its filename in the error message.
+
 ## Phase 2: model loading
 
 ```mermaid
