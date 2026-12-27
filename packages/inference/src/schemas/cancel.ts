@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
 
 const cancelBaseSchema = z
-  .object({
+  .strictObject({
     type: z.literal('cancel')
   })
   .extend(sessionScopedRequestSchema.shape)
@@ -12,7 +12,7 @@ const cancelBaseSchema = z
  * the bare-side `cancel({ modelId, kind? })` helper can parse the
  * `modelId` field consistently with the request envelope.
  */
-export const cancelInferenceBaseSchema = z.object({
+export const cancelInferenceBaseSchema = z.strictObject({
   modelId: z.string().describe('The model ID to cancel inference for')
 })
 
@@ -31,6 +31,8 @@ const cancelKindSchema = z
     'embeddings',
     'imageEmbedding',
     'stereoDepth',
+    'objectPose',
+    'instanceSegmentation',
     'decision',
     'rerank',
     'transcribe',
@@ -68,7 +70,7 @@ const cancelKindSchema = z
  * transfer so the partial file is deleted when the last subscriber
  * leaves. Ignored for other kinds.
  */
-const cancelByRequestIdParamsSchema = z.object({
+const cancelByRequestIdParamsSchema = z.strictObject({
   operation: z.literal('request').describe('Operation type'),
   requestId: z
     .string()
@@ -96,7 +98,7 @@ const cancelByRequestIdParamsSchema = z.object({
  * / `{ operation: "embeddings", modelId }` sugar forms and normalises
  * them into this shape.
  */
-const cancelBroadParamsSchema = z.object({
+const cancelBroadParamsSchema = z.strictObject({
   operation: z.literal('broad').describe('Operation type'),
   modelId: z.string().describe('Cancel every in-flight request on this model'),
   kind: cancelKindSchema.optional()
@@ -107,7 +109,10 @@ const cancelParamsSchema = z.discriminatedUnion('operation', [
   cancelBroadParamsSchema
 ])
 
-export const cancelRequestSchema = z.intersection(cancelBaseSchema, cancelParamsSchema)
+export const cancelRequestSchema = z.discriminatedUnion('operation', [
+  cancelBaseSchema.extend(cancelByRequestIdParamsSchema.shape),
+  cancelBaseSchema.extend(cancelBroadParamsSchema.shape)
+])
 
 export const cancelResponseSchema = z.object({
   type: z.literal('cancel'),

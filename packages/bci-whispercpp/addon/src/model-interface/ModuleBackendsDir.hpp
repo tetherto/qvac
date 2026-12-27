@@ -7,9 +7,8 @@
 
 namespace qvac_lib_inference_addon_bci {
 
-inline std::filesystem::path resolveBackendsDir(const std::string& configured) {
-  if (!configured.empty())
-    return std::filesystem::path(configured);
+inline std::filesystem::path
+resolveBackendsDir(const std::string& /*configured*/) {
   return std::filesystem::path(qvac_fabric_backends_dir());
 }
 

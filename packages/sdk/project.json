@@ -49,7 +49,11 @@
       "options": {
         "cwd": "packages/sdk",
         "parallel": false,
-        "commands": ["pnpm run test:unit", "node ci/consumer-install.mjs"]
+        "commands": [
+          "pnpm run test:unit",
+          "node ci/consumer-install.mjs",
+          "node ci/browser-smoke.mjs"
+        ]
       },
       "dependsOn": ["build"],
       "metadata": {

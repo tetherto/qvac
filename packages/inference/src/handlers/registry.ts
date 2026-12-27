@@ -15,7 +15,7 @@ import {
   resolveCanonicalEngine,
   resolveRegistryEngine
 } from '@/schemas/engine-addon-map'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient, type RegistryClientLease } from '@/runtime/registry-client'
 import { getRequestRegistry } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
@@ -42,7 +42,7 @@ function toHexString(value: Buffer | string | { data: number[] } | undefined): s
   return ''
 }
 
-type RegistryClient = Awaited<ReturnType<typeof getRegistryClient>>
+type RegistryClient = RegistryClientLease['client']
 
 // One query, registered so `cancel({ requestId })` reaches it while the store opens.
 async function withRegistryClient<T>(
@@ -55,11 +55,11 @@ async function withRegistryClient<T>(
     sessionId: resolveSessionId(request),
     kind: 'modelRegistry'
   })
-  const client = await getRegistryClient({
+  await using lease = await acquireRegistryClient({
     signal: ctx.signal,
     cancelled: () => new InferenceCancelledError(id)
   })
-  return await query(client)
+  return await query(lease.client)
 }
 
 // Errors a caller can act on pass through unwrapped.

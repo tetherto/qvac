@@ -11,6 +11,7 @@ import {
   InvalidImageSizeError,
   InvalidImageBatchCountError,
   InvalidImageStrengthError,
+  InvalidImageInitModeError,
   UnsupportedImageOutputError
 } from '@/serve/extensions/openai/schemas/images'
 import type { Logger } from '@/logger'
@@ -339,6 +340,30 @@ describe('extractImageEditParams', () => {
     assert.throws(
       () => extractImageEditParams({ prompt: '' } as Record<string, unknown>, [buf], 'm'),
       InvalidImagePromptError
+    )
+  })
+
+  it('maps init_image_mode for a single image', () => {
+    for (const mode of ['initial', 'reference'] as const) {
+      const p = extractImageEditParams({ prompt: 'p', init_image_mode: mode }, [buf], 'm')
+      assert.equal(p.initImageMode, mode)
+    }
+    assert.equal(extractImageEditParams({ prompt: 'p' }, [buf], 'm').initImageMode, undefined)
+  })
+
+  it('throws InvalidImageInitModeError for an unknown mode or several images', () => {
+    assert.throws(
+      () => extractImageEditParams({ prompt: 'p', init_image_mode: 'sdedit' }, [buf], 'm'),
+      InvalidImageInitModeError
+    )
+    assert.throws(
+      () =>
+        extractImageEditParams(
+          { prompt: 'p', init_image_mode: 'reference' },
+          [buf, new Uint8Array([4])],
+          'm'
+        ),
+      /single input image/
     )
   })
 

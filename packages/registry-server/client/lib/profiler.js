@@ -2,6 +2,7 @@
 
 const Corestore = require('corestore')
 const Hyperswarm = require('hyperswarm')
+const { resolveSwarmOpts, createSwarm } = require('./swarm')
 const Hyperblobs = require('hyperblobs')
 const HypercoreStats = require('hypercore-stats')
 const HyperswarmStats = require('hyperswarm-stats')
@@ -138,6 +139,7 @@ function formatSummary(opts) {
  * @param {number} [opts.timeout=120000] - Stream read timeout in ms
  * @param {function} [opts.onStats] - Called with (formattedString, rawStats) on each interval
  * @param {function} [opts.onLog] - Called with (message) for log output; defaults to console.log
+ * @param {object} [opts.swarm] - Swarm limits, as for the client's `swarm` option (unset fields take the client's defaults); Hyperswarm's defaults when omitted
  * @returns {Promise<object>} Summary with timing and stats
  */
 async function profileDownload(opts) {
@@ -156,11 +158,16 @@ async function profileDownload(opts) {
     intervalSec = 5,
     timeout = 120000,
     onStats,
-    onLog = console.log
+    onLog = console.log,
+    swarm: swarmOpts
   } = opts
 
   if (!registryCoreKey) throw new Error('registryCoreKey is required')
   if (!modelPath) throw new Error('modelPath is required')
+  // A profile has no retry to lift the client's peer cap, so it keeps
+  // Hyperswarm's defaults unless limits are passed.
+  const resolvedSwarmOpts =
+    swarmOpts === undefined || swarmOpts === null ? null : resolveSwarmOpts(swarmOpts)
 
   const tStart = performance.now()
   const tmpdir = path.join(os.tmpdir(), 'qvac-profile-' + Date.now())
@@ -169,8 +176,7 @@ async function profileDownload(opts) {
   const store = new Corestore(tmpdir)
   await store.ready()
 
-  const swarm = new Hyperswarm()
-  const hcStats = await HypercoreStats.fromCorestore(store, { cacheExpiryMs: 1000 })
+  const swarm = resolvedSwarmOpts ? createSwarm(resolvedSwarmOpts) : new Hyperswarm()
   const swStats = new HyperswarmStats(swarm)
 
   swarm.on('connection', (conn, peerInfo) => {
@@ -190,6 +196,7 @@ async function profileDownload(opts) {
   }
 
   try {
+    const hcStats = await HypercoreStats.fromCorestore(store, { cacheExpiryMs: 1000 })
     const viewKey = IdEnc.decode(registryCoreKey)
     const viewCore = store.get({ key: viewKey })
     await viewCore.ready()

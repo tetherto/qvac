@@ -18,6 +18,7 @@ run them.
 - [`examples/parakeet-transcribe.js`](../examples/parakeet-transcribe.js) — CTC, TDT, Unified, EOU, or Sortformer transcription
 - [`examples/parakeet-unified-transcribe.js`](../examples/parakeet-unified-transcribe.js) — batch transcription with `parakeet-unified-en-0.6b`
 - [`examples/parakeet-transcribepsy-transcribe.js`](../examples/parakeet-transcribepsy-transcribe.js) — TranscribePsy transcription with the model-recommended or explicit `--window-sec` / `--overlap` long-form windows and, for the full EU model, `--language auto|en|other`, reporting whether the encoder and the decoder ran on Core ML
+- [`examples/parakeet-clean-mode.js`](../examples/parakeet-clean-mode.js) — TranscribePsy 2 verbatim and with `cleanMode`, side by side
 - [`examples/parakeet-indic-conformer-transcribe.js`](../examples/parakeet-indic-conformer-transcribe.js) — Indic Conformer transcription with the required `--language <id>` option
 - [`examples/parakeet-diarized-transcribe.js`](../examples/parakeet-diarized-transcribe.js) — Sortformer + ASR, "who said what"
 - [`examples/parakeet-streaming-metadata.js`](../examples/parakeet-streaming-metadata.js) — native streaming tokens, finality, chunk indices and end-of-turn events as JSON
@@ -52,6 +53,7 @@ npm run example:whisper:decoder
 npm run example:parakeet
 npm run example:parakeet:unified
 npm run example:parakeet:transcribepsy -- --model <gguf> --audio <file>
+npm run example:parakeet:clean-mode -- --model <gguf> --audio <file>
 npm run example:parakeet:indic-conformer
 npm run example:parakeet:diarize
 npm run example:parakeet:nemotron-diarize

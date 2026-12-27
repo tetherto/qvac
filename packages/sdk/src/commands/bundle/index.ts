@@ -13,8 +13,14 @@ import {
   BareImportsMapNotFoundError,
   BundleFailedError,
   BundleVerificationFailedError,
-  HostPrebuildsMissingError
+  HostPrebuildsMissingError,
+  NativeDependencyConflictError
 } from '@/utils/errors-client'
+import {
+  collectLinkedPackages,
+  findNativeConflicts,
+  type WorkerBundle
+} from '@/commands/native/packages'
 import { resolvePluginSpecifiers, parseBuiltinSpecifier } from '@/commands/bundle/plugins'
 import { generateWorkerEntry } from '@/commands/bundle/entry-gen'
 import { createSdkImportResolver, sdkImportsMap } from '@/commands/bundle/resolve-sdk-import'
@@ -55,16 +61,17 @@ import { findInAncestorNodeModules } from '@/expo/plugins/find-in-ancestor-node-
 import type { NativeAddon } from '@/commands/verify/addon-source'
 import { isMobileHost } from '@/commands/verify/prebuilds'
 import {
-  DESKTOP_RUNTIMES,
+  desktopRuntimeFor,
   formatVerifyBundleResult,
   hasErrors,
-  verifyBundle,
+  verifyBundleWrittenBy,
   type VerifyBundleResult
 } from '@/commands/verify/index'
 import { formatRuntimeSource } from '@/commands/verify/abi'
 import { formatEnginesAdvice } from '@/commands/verify/engines-advice'
 import {
   BUNDLE_RECORD_FILE,
+  BUNDLED_LANGUAGE_FIELD,
   BUNDLED_SDK_VERSION_FIELD,
   BUNDLED_TARGET_FIELD
 } from '@/client/rpc/bundle-stamp'
@@ -74,13 +81,19 @@ export interface BundleSdkOptions {
   projectRoot?: string | undefined
   configPath?: string | undefined
   sdkPath?: string | undefined
+  /**
+   * The plugins to bundle, named as in `plugins` of `qvac.config.*`, whose
+   * list this replaces. For an app that derives the selection at build time
+   * and keeps no config file for it.
+   */
+  plugins?: string[] | undefined
   /** Where the worker runs. Defaults to `bare-sidecar`. */
   target?: BundleTarget | undefined
   /**
    * The language of the app that starts the worker, which bare-stow writes
-   * the harness package in: `javascript`, `kotlin` for `bare-kit`, or `python`
-   * for `bare-sidecar`. Defaults to `kotlin` for `bare-kit` and `javascript`
-   * otherwise.
+   * the harness package in: `javascript`, `kotlin` or `swift` for `bare-kit`,
+   * or `python` for `bare-sidecar`. Defaults to `kotlin` for `bare-kit` and
+   * `javascript` otherwise.
    */
   language?: BundleLanguage | undefined
   /** bare-stow's options for the language, such as `{ package }` for `kotlin`. */
@@ -93,8 +106,10 @@ export interface BundleSdkOptions {
   outputDir?: string | undefined
   /**
    * Hosts to bundle for. Defaults to this machine for `bare-sidecar` and
-   * `pear-runtime`, to every phone host for `react-native`, and to the
-   * Android hosts for `bare-kit`.
+   * `pear-runtime`, to every phone host for `react-native`, and for
+   * `bare-kit` to the Android hosts, or the iOS hosts for `swift`. macOS hosts
+   * need a bundle of their own: an addon split into per-platform packages
+   * resolves for every host in a bundle.
    */
   hosts?: string[] | undefined
   defer?: string[] | undefined
@@ -133,6 +148,13 @@ export interface BundleSdkOptions {
    * entitlement, which free accounts cannot sign with.
    */
   iosEngine?: IosEngine | undefined
+  /**
+   * The bundles of the app's other workers. Bundling fails with
+   * `NativeDependencyConflictError`, before the previous bundle is replaced,
+   * when one of them and the SDK worker ship a native library under one name
+   * with different contents.
+   */
+  otherWorkers?: WorkerBundle[] | undefined
 }
 
 export interface BundleSdkResult {
@@ -207,6 +229,7 @@ interface VerifyOutputOptions {
   bundlePath: string
   hosts: string[]
   target: BundleTarget
+  language: BundleLanguage
   network: boolean | undefined
   iosEngine: IosEngine | undefined
   bareStowDir: string
@@ -237,20 +260,32 @@ function bundlerBareStowDir(): string {
 }
 
 async function verifyOutput(options: VerifyOutputOptions): Promise<VerifyBundleResult> {
-  const { projectRoot, bundlePath, hosts, target, network, iosEngine, bareStowDir, logger } =
-    options
+  const {
+    projectRoot,
+    bundlePath,
+    hosts,
+    target,
+    language,
+    network,
+    iosEngine,
+    bareStowDir,
+    logger
+  } = options
 
   logger.info('\n🔎 Verifying the bundle...')
-  const result = await verifyBundle({
-    projectRoot,
-    addonsSource: bundlePath,
-    hosts,
-    bareStowDir,
-    desktopRuntime: DESKTOP_RUNTIMES[target],
-    ...(network !== undefined ? { network } : {}),
-    ...(iosEngine !== undefined ? { iosEngine } : {}),
-    onProgress: (message) => logger.info(`   ${message}`)
-  })
+  const result = await verifyBundleWrittenBy(
+    {
+      projectRoot,
+      addonsSource: bundlePath,
+      hosts,
+      bareStowDir,
+      desktopRuntime: desktopRuntimeFor(target, language),
+      ...(network !== undefined ? { network } : {}),
+      ...(iosEngine !== undefined ? { iosEngine } : {}),
+      onProgress: (message) => logger.info(`   ${message}`)
+    },
+    bundlerBareStowDir()
+  )
 
   if (hasErrors(result)) {
     throw new BundleVerificationFailedError(bundlePath, new Error(formatVerifyBundleResult(result)))
@@ -285,24 +320,31 @@ async function verifyOutput(options: VerifyOutputOptions): Promise<VerifyBundleR
 }
 
 /**
- * The React Native target's options for a bundle that iOS runs on
+ * bare-stow's target options for a bundle that Bare Kit runs on
  * JavaScriptCore, which has no ES modules: bare-stow then converts every module
- * to CommonJS. The phones share one bundle, so Android loads the converted
- * modules as well. Undefined for every other bundle, which keeps its ES modules.
+ * to CommonJS. A React Native bundle is converted when iOS runs on
+ * JavaScriptCore; the phones share one bundle, so Android loads the converted
+ * modules as well. A Swift `bare-kit` bundle always runs on JavaScriptCore.
+ * Undefined for every other bundle, which keeps its ES modules.
  */
-export function reactNativeTargetOptions(
+export function stowTargetOptions(
   target: BundleTarget,
+  language: BundleLanguage,
   iosEngine: IosEngine | undefined,
   hosts: string[]
 ): stow.TargetOptions | undefined {
+  if (target === 'bare-kit' && language === 'swift') return { engine: 'javascriptcore' }
   if (target !== 'react-native') return undefined
   if ((iosEngine ?? DEFAULT_IOS_ENGINE) !== 'javascriptcore') return undefined
   if (!hosts.some((host) => host.startsWith('ios-'))) return undefined
   return { ios: { engine: 'javascriptcore' } }
 }
 
-function defaultHosts(target: BundleTarget): string[] {
+function defaultHosts(target: BundleTarget, language: BundleLanguage): string[] {
   if (target === 'react-native') return DEFAULT_HOSTS.filter(isMobileHost)
+  if (target === 'bare-kit' && language === 'swift') {
+    return DEFAULT_HOSTS.filter((host) => host.startsWith('ios-'))
+  }
   if (target === 'bare-kit') return DEFAULT_HOSTS.filter((host) => host.startsWith('android-'))
   return [`${process.platform}-${process.arch}`]
 }
@@ -437,8 +479,9 @@ const STALE_QVAC_FILES = ['worker.bundle.js', 'addons.manifest.json']
 
 /**
  * Records the SDK version and the target in the harness package.json, for the
- * client and `verifyBundle` to check. A Kotlin or Python harness has no
- * package.json, so they go in a record file at its root.
+ * client and `verifyBundle` to check, and for `bare-kit` the language, which
+ * picks the Bare Kit that desktop hosts run. A Kotlin, Python or Swift harness
+ * has no package.json, so they go in a record file at its root.
  */
 async function stampBundle(
   harnessDir: string,
@@ -459,6 +502,7 @@ async function stampBundle(
       : {}
   if (typeof sdk.version === 'string') stamp[BUNDLED_SDK_VERSION_FIELD] = sdk.version
   stamp[BUNDLED_TARGET_FIELD] = target
+  if (target === 'bare-kit') stamp[BUNDLED_LANGUAGE_FIELD] = language
   await fsp.writeFile(stampPath, `${JSON.stringify(stamp, null, 2)}\n`)
 }
 
@@ -565,14 +609,32 @@ export async function bundleSdkWithBareStow(
 
   const { imports, resolveImport } = resolveWorkerImports(projectRoot, sdkPath, sdkName)
 
-  const pluginSpecifiers = resolvePluginSpecifiers(config, sdkName, logger)
+  const pluginSpecifiers = resolvePluginSpecifiers(
+    options.plugins === undefined ? config : { ...config, plugins: options.plugins },
+    sdkName,
+    logger
+  )
   logger.info(`\n📦 Plugins to include (${pluginSpecifiers.length}):`)
   for (const spec of pluginSpecifiers) {
     const label = parseBuiltinSpecifier(spec, sdkName) ? '✓ built-in' : '⊕ custom'
     logger.info(`   ${label}: ${spec}`)
   }
 
-  const hosts = options.hosts && options.hosts.length > 0 ? options.hosts : defaultHosts(target)
+  const hosts =
+    options.hosts && options.hosts.length > 0 ? options.hosts : defaultHosts(target, language)
+  if (
+    language === 'swift' &&
+    hosts.some((host) => host.startsWith('ios-')) &&
+    hosts.some((host) => host.startsWith('darwin-'))
+  ) {
+    throw new BundleFailedError(
+      entryPath,
+      new Error(
+        `hosts ${hosts.join(', ')} mix iOS and macOS: a bundle holds one platform family, ` +
+          'so bundle the macOS hosts on their own'
+      )
+    )
+  }
 
   const explicitDefer = options.defer ?? []
   const includeAudioDecoder =
@@ -597,7 +659,7 @@ export async function bundleSdkWithBareStow(
   await removeStaleScratch(outputDir)
   await removeStaleScratch(scanOutputDir)
 
-  const targetOptions = reactNativeTargetOptions(target, options.iosEngine, hosts)
+  const targetOptions = stowTargetOptions(target, language, options.iosEngine, hosts)
 
   const stowOptions = {
     projectRoot,
@@ -704,11 +766,28 @@ export async function bundleSdkWithBareStow(
         bundlePath: scratchBundlePath,
         hosts,
         target,
+        language,
         network: options.network,
         iosEngine: options.iosEngine,
         bareStowDir,
         logger
       })
+    }
+
+    const otherWorkers = options.otherWorkers ?? []
+    if (otherWorkers.length > 0) {
+      const packages = await collectLinkedPackages(
+        projectRoot,
+        [
+          { name: sdkName, bundlePath: scratchBundlePath, bareStowDir: bundlerBareStowDir() },
+          ...otherWorkers
+        ],
+        hosts
+      )
+      const conflicts = await findNativeConflicts(packages, hosts)
+      if (conflicts.length > 0) {
+        throw new NativeDependencyConflictError(conflicts.map((conflict) => conflict.message))
+      }
     }
 
     if (target === 'react-native' && options.link !== false) {

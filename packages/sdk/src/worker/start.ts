@@ -1,10 +1,13 @@
 import type { Duplex } from 'bare-stream'
-import { close as closeEngine } from '@qvac/inference/engine'
+import {
+  close as closeEngine,
+  createWorkerRpc,
+  followHostSuspension,
+  handleRequest
+} from '@qvac/inference/engine'
 import { registerPlugins } from '@qvac/inference/plugins'
 import { registerRpcServerProvider } from '@qvac/inference/rpc-server-provider'
 import type { QvacPlugin, RpcServerProvider } from '@qvac/inference/surface'
-import { handleRequest } from '@/worker/handle-request'
-import { createWorkerRpc } from '@/server/rpc/rpc-utils'
 import { getServerLogger } from '@/logging'
 
 const logger = getServerLogger()
@@ -21,8 +24,14 @@ export function startWorker(ipc: Duplex, ready: () => void, options: WorkerOptio
   if (options.rpcServerProvider) registerRpcServerProvider(options.rpcServerProvider)
 
   createWorkerRpc(ipc, handleRequest)
+  // iOS and Android suspend a worklet's thread with the app. A worker in a
+  // process of its own never receives these events.
+  const stopFollowingHost = followHostSuspension(Bare)
   logger.info(`Worker ready with ${options.plugins.length} plugins`)
   ready()
 
-  return closeEngine
+  return async () => {
+    await stopFollowingHost()
+    await closeEngine()
+  }
 }

@@ -352,6 +352,7 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
   eopts.long_form_window_frames = cfg.longFormWindowFrames;
   eopts.long_form_context_frames = cfg.longFormContextFrames;
   eopts.coreml = buildCoremlOptions(cfg);
+  eopts.clean_mode = cfg.cleanMode;
   return eopts;
 }
 
@@ -990,10 +991,18 @@ ParakeetModel::buildAttributionOptions(const ParakeetConfig& config) {
   return options;
 }
 
+pkt::EngineOptions ParakeetModel::buildAttributionEngineOptions(
+    const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath) {
+  pkt::EngineOptions options = buildEngineOptions(cfg, diarizerPath);
+  options.clean_mode = false;
+  return options;
+}
+
 std::unique_ptr<pkt::Engine> ParakeetModel::createAttributionEngine() const {
   if (!cfg_.speakerAttribution)
     return nullptr;
-  auto options = buildEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
+  const auto options =
+      buildAttributionEngineOptions(cfg_, cfg_.speakerAttribution->modelPath);
   auto engine = std::make_unique<pkt::Engine>(options);
   if (!engine->is_diarization_model()) {
     throwInvalidConfig(
@@ -1228,6 +1237,7 @@ void ParakeetModel::openStreamingSession() {
   {
     std::lock_guard<std::mutex> lk(streaming_mutex_);
     pending_streaming_segments_.clear();
+    nextStreamingSegmentId_ = 0;
     lastVadSpeaking_.reset();
   }
 
@@ -1281,6 +1291,7 @@ void ParakeetModel::openAsrStreamingSession(pkt::Engine& engine) {
 
 void ParakeetModel::pushPendingSegment(Transcript segment) {
   std::lock_guard<std::mutex> lk(streaming_mutex_);
+  segment.id = nextStreamingSegmentId_++;
   pending_streaming_segments_.push_back(std::move(segment));
 }
 

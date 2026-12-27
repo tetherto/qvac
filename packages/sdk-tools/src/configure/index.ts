@@ -19,6 +19,7 @@ import {
   mergeServeModels,
   writeConfigAtomically
 } from '@/configure/write-config'
+import { sdkCommand } from '@/cli/command-name'
 
 export interface ConfigureOptions {
   projectRoot?: string
@@ -150,6 +151,6 @@ export async function runConfigure(options: ConfigureOptions): Promise<void> {
       )
     }
   }
-  print('\n   Run:  qvac-sdk serve --openai')
+  print(`\n   Run:  ${sdkCommand('serve --openai')}`)
   print(`   Docs: ${CONFIG_DOCS_URL}`)
 }

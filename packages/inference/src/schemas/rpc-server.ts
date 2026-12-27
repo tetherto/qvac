@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { sessionScopedRequestSchema, trackedRequestSchema } from '@/schemas/request-base'
 
 const topicSchema = z.string().trim().min(1).max(256)
-export const startRpcServerOptionsSchema = z.object({
+export const startRpcServerOptionsSchema = z.strictObject({
   host: z.string().min(1).optional().describe('IPv4 bind address. Defaults to 127.0.0.1.'),
   port: z
     .number()
@@ -52,14 +52,14 @@ export const startRpcServerRequestSchema = startRpcServerOptionsSchema
 export const startRpcServerResponseSchema = rpcServerInfoSchema.extend({
   type: z.literal('startRpcServer')
 })
-export const stopRpcServerOptionsSchema = z.object({ serverId: z.string().min(1) })
+export const stopRpcServerOptionsSchema = z.strictObject({ serverId: z.string().min(1) })
 export const stopRpcServerRequestSchema = stopRpcServerOptionsSchema
   .extend({
     type: z.literal('stopRpcServer')
   })
   .extend(sessionScopedRequestSchema.shape)
 export const stopRpcServerResponseSchema = z.object({ type: z.literal('stopRpcServer') })
-export const discoverRpcServersOptionsSchema = z.object({
+export const discoverRpcServersOptionsSchema = z.strictObject({
   topic: topicSchema.describe(
     'Shared discovery topic. Only use with trusted private-network participants.'
   ),

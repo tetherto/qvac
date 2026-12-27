@@ -6,7 +6,7 @@ run-name: ${{ inputs.dry_run && format('Publish to npm (dry run) on {0}', github
 on:
   push:
     branches: [release-*, "!release-train-*"]
-    paths: ["packages/**", "plugins/**"]
+    paths: ["packages/**", "plugins/**", "!packages/*/docs/users/**"]
   workflow_dispatch:
     inputs:
       packages:
@@ -427,6 +427,20 @@ jobs:
     uses: ./.github/workflows/publish-kotlin.yml
     with:
       destination: release-assets
+      version: ${{ needs.publish.outputs.published_version }}
+
+  # The Swift SDK's worker profile zips and attested package on the sdk-v<version> release, on the same condition.
+  swift-package:
+    needs: [select, publish, github-release]
+    if: >-
+      always() && !cancelled() && needs.github-release.result == 'success' && needs.publish.outputs.published_version != '' &&
+      contains(fromJSON(needs.select.outputs.matrices).publish.*.project, '@qvac/sdk')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish-swift.yml
+    with:
       version: ${{ needs.publish.outputs.published_version }}
 
   post:

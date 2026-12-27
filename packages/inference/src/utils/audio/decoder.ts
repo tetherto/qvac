@@ -26,7 +26,15 @@ export interface DecodeAudioOptions {
   sampleRate?: number
   /** Inactivity timeout between decoded chunks (default `DECODER_INACTIVITY_TIMEOUT_MS`). */
   inactivityTimeoutMs?: number
+  /**
+   * Most PCM bytes one decode may emit; past it the stream fails with the
+   * decoder's `DECODED_AUDIO_LIMIT_EXCEEDED`. The decoder's default is 64 MiB.
+   */
+  maxDecodedBytes?: number
 }
+
+/** `ERR_CODES.DECODED_AUDIO_LIMIT_EXCEEDED` of @qvac/decoder-audio, which does not export its codes. */
+export const DECODED_AUDIO_LIMIT_EXCEEDED = 11013
 
 /** The subset of the decoder's `QvacResponse` that the stream bridge consumes. */
 export interface DecoderResponseLike {
@@ -52,9 +60,17 @@ export async function decodeAudioToStream(
   audioFormat: AudioFormat = 's16le',
   options: DecodeAudioOptions = {}
 ): Promise<Readable> {
-  const { sampleRate, inactivityTimeoutMs = DECODER_INACTIVITY_TIMEOUT_MS } = options
+  const {
+    sampleRate,
+    maxDecodedBytes,
+    inactivityTimeoutMs = DECODER_INACTIVITY_TIMEOUT_MS
+  } = options
   const decoder = new FFmpegDecoder({
-    config: { audioFormat, ...(sampleRate !== undefined && { sampleRate }) },
+    config: {
+      audioFormat,
+      ...(sampleRate !== undefined && { sampleRate }),
+      ...(maxDecodedBytes !== undefined && { maxDecodedBytes })
+    },
     logger
   })
 

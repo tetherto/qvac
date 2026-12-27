@@ -28,6 +28,7 @@ language coverage, translation, and diarization.
 | Default multilingual / English ASR (batch or duplex stream) | `parakeet-tdt-0.6b-v3` (q8_0 GGUF) | Recommended Parakeet default: ~25 languages, punctuation/capitalization, language auto-detect and [30-second streaming windows](parakeet.md#tdt-streaming). |
 | TranscribePsy across 25 European languages | `transcribepsy-250m-eu` | Full model with embedded CAFE adapters and gate. Use `parakeetConfig.language: 'en'`, `'other'`, or `'auto'`; convert the checkpoint, adapters and gate into one GGUF. On Apple, its exported Core ML sidecars run both routes and the gate. |
 | Smallest multilingual model for phones (Dutch, English, French, German, Italian, Polish, Portuguese, Spanish) | `transcribepsy-250m-eu-sub` | 254M TDT distilled from `parakeet-tdt-0.6b-v3`: ~291 MiB q8_0, PnC, no language to set. Long recordings use the 60 s / 25 % windows the model recommends. On Apple, the Core ML distribution runs encoder and decoder on the Neural Engine. |
+| Edited transcripts without fillers, repeats and false starts | `transcribepsy2-0.6b` with the Clean Mode adapter | TDT v3 architecture and languages. `parakeetConfig.cleanMode: true` on a GGUF that carries the adapter; verbatim otherwise. See [TranscribePsy 2](parakeet.md#transcribepsy-2). |
 | English batch and low-latency streaming with one checkpoint | `parakeet-unified-en-0.6b` | Standard RNN-T with punctuation and capitalization; use when multilingual TDT or native EOU tokens are not required. Streaming uses the native cache-aware encoder: `streamingChunkMs` accepts 80, 160, 560, or 1040 and `streamingRightLookaheadMs` 0, 80, 160, 240, 320, 560, or 1040, both snapped down to the nearest trained value. Defaults to 560 ms. |
 | Native end-of-turn for conversational / duplex English | `parakeet-eou-120m-v1` | Emits `<EOU>`; smallest Parakeet (~132 MiB). Pair with TDT when you need broader language coverage *and* EOU. |
 | Fast English-only, no punctuation | `parakeet-ctc-0.6b` | Lowest decode cost in the Parakeet family; no PnC. |
@@ -79,6 +80,16 @@ python -m pip install huggingface_hub
 hf download qvac/TranscribePsy-250M-EU-sub-gguf transcribepsy-250m-eu-sub.gguf --local-dir models
 hf download qvac/TranscribePsy-250M-EU-sub-coreml --local-dir models/transcribepsy-coreml
 ```
+
+**TranscribePsy 2**, published ready to run on Hugging Face:
+
+```bash
+hf download qvac/TranscribePsy2-0.6B-ggufs transcribepsy2-0.6b-q8_0.gguf --local-dir models
+```
+
+The published GGUFs transcribe verbatim. For Clean Mode, embed the adapter of
+the 0.6B NeMo checkpoint into a GGUF following the
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/parakeet/docs/models.md#transcribepsy2).
 
 **Full TranscribePsy EU** requires conversion of the checkpoint, adapters and
 gate from `qvac/TranscribePsy-250M-EU` following the

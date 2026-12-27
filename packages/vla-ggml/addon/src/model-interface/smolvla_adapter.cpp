@@ -13,6 +13,7 @@ namespace {
 // state vector projected by `state_proj` — see plan §3.
 VlaHparamsGeneric projectHparams(const SmolvlaHparams& hp) {
   VlaHparamsGeneric out{};
+  out.architecture = "smolvla";
   out.chunk_size = hp.chunk_size;
   out.action_dim = hp.action_dim;
   out.max_action_dim = hp.max_action_dim;

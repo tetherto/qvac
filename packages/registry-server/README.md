@@ -185,7 +185,7 @@ The registry can optionally use [blind peers](https://github.com/holepunchto/bli
 #### Utility Scripts
 
 - **`cleanup`**: Removes temporary files and resets environment
-- **`run-blind-peer`**: Starts a local blind peer and prints its public key for testing
+- **`run-blind-peer`**: Starts a blind peer that mirrors cores only for its `--trusted` registry keys, and prints its public key
 
 ### Development
 

@@ -24,7 +24,8 @@ test('a worklet that reports its exit before ready lets the next call start a ne
   harness.failNextStart = workerFailure('WORKER_EXITED', 1)
   await assert.rejects(
     client.getRPC(),
-    (error: { name?: string }) => error.name === 'WORKER_STARTUP_FAILED'
+    (error: { name?: string; recoverable?: boolean }) =>
+      error.name === 'WORKER_STARTUP_FAILED' && error.recoverable === true
   )
 
   await client.getRPC()
@@ -36,8 +37,10 @@ test('a worklet that times out before ready refuses the next start', async () =>
   harness.failNextStart = workerFailure('WORKER_TIMEOUT')
   await assert.rejects(
     client.getRPC(),
-    (error: { name?: string; timedOut?: boolean }) =>
-      error.name === 'WORKER_STARTUP_FAILED' && error.timedOut === true
+    (error: { name?: string; timedOut?: boolean; recoverable?: boolean }) =>
+      error.name === 'WORKER_STARTUP_FAILED' &&
+      error.timedOut === true &&
+      error.recoverable === false
   )
   const count = started.length
 

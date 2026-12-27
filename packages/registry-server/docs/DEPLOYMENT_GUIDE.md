@@ -129,12 +129,17 @@ On separate machine(s), start blind peer mirrors:
 ```bash
 npm run run-blind-peer -- \
   --storage ./blind-peer-data \
+  --max-storage <MB> \
   --trusted <RPC_SERVER_PUBLIC_KEY_FROM_STEP_1>
 ```
 
 The blind peer prints its public key (z-base-32). Copy this key.
 
-**Trust configuration**: The `--trusted` flag allows the registry to request `announce: true` for the database. Without trust, the blind peer rejects announcement requests.
+**Trust configuration**: `--trusted` is required and repeatable. The blind peer stores, announces and deletes cores only for trusted keys, and refuses `add-core` from every other peer with the log line `add-core rejected (untrusted peer)`. Pass the RPC server public key of every registry node that runs with `--blind-peers`.
+
+**Storage**: `--max-storage` (MB, default 500000) caps what the blind peer keeps. Past the cap it garbage collects stored cores and never fetches them again. Set it to at least twice the registry blob set (`qvac_registry_total_blob_bytes`) and below the free disk space.
+
+**Metrics**: the blind peer serves Prometheus metrics on `127.0.0.1:9211` (`--metrics-port`, `0` to disable; `--metrics-host` to expose). See [Blind peer alerts](#layer-3-grafana-dashboard).
 
 ### Step 3: Authorize Writer RPC Clients
 
@@ -187,8 +192,10 @@ During startup with blind peers, the registry will:
 
 1. Initialize blind peer replication
 2. Mirror existing blob cores to blind peers
-3. Wait for initial sync (if cores pending)
+3. Wait for initial sync (if cores pending). If replication stalls, it logs `blind peers did not finish initial sync, starting without it` and carries on
 4. Log: `Registry service ready`
+
+After each `add-model`, the registry waits for every blind peer to hold the blob core. If one stalls, the model is still added, the registry logs `Blind peers did not confirm the blob core, keeping the local copy`, and `--clear-after-reseed` leaves the local blocks in place.
 
 **Database announcement**: The registry automatically adds the database to blind peers. Clients discover blind peers via the database discovery key, then download all data (including blobs) over the same connection.
 
@@ -553,9 +560,20 @@ node scripts/bin.js run --storage ./new-writer --bootstrap <key> --skip-storage-
 
 **Check:**
 
-- Trust is configured: Blind peer must trust the registry's **RPC server public key**
+- Trust is configured: Blind peer must trust the registry's **RPC server public key**. An untrusted registry shows up in the blind peer log as `add-core rejected (untrusted peer) - peer: <first 8 characters of its key>...`
 - Network connectivity between registry and blind peer
 - Registry logs show `addCore` calls for blob cores
+
+### Blind peer evicted registry data
+
+**Signs:** the blind peer logs `GC evicted stored cores` and `qvac_blind_peer_gc_runs_total` rises; the registry logs `blind peers did not finish initial sync` or `Blind peers did not confirm the blob core` on every start and ingest.
+
+A blind peer never fetches garbage collected blocks again, so raising `--max-storage` alone does not repair it. Add a replacement, and keep the old blind peer and its storage until nothing depends on them:
+
+1. Start a replacement blind peer on new storage with a larger `--max-storage` (and a free `--metrics-port` if it shares a host with the old one). Add its key to `--blind-peers` / `QVAC_BLIND_PEER_KEYS` next to the old key and restart the registry. Startup waits while the replacement downloads the blob blocks the registry holds, so expect it to take as long as that copy
+2. The replacement can only download blocks the registry still holds. With `--clear-after-reseed`, blocks the registry has cleared may exist only on the old blind peer, so deleting its storage can lose models it never evicted
+3. Stop the old blind peer, but keep its storage. Download every model and check it (`client/examples/download-all-models.js`, then `client/examples/verify-checksums.js`). If anything fails, restart the old blind peer
+4. Once every model verifies, remove the old key from `--blind-peers`, restart the registry, and only then delete the old storage
 
 ### First-Time Setup vs Subsequent Restarts
 
@@ -567,7 +585,7 @@ node scripts/bin.js run --storage ./new-writer --bootstrap <key> --skip-storage-
 
 ## Monitoring
 
-Four layers of operational visibility, each independently deployable.
+Three layers of operational visibility, each independently deployable.
 
 ### Layer 1: In-Process Prometheus /metrics Endpoint
 
@@ -649,27 +667,9 @@ scrape_configs:
 
 **Security:** Port 9210 is chosen to avoid confusion with Prometheus's own port 9090 and to sit next to pm2-prometheus-exporter on 9209. The endpoint binds to `127.0.0.1` by default. When exposing on a private network via `--metrics-host`, restrict access with firewall rules, VPN/overlay network ACLs (WireGuard, Tailscale, Nebula), or a VPC security group. Do not expose to the public internet.
 
-### Layer 2: hyper-health-check Sidecar
+Swarm-level health is reported by the server itself, on the same port: `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` and `qvac_registry_blob_core_peers` give the peers holding a full copy of each core and the peers mid-download.
 
-Run [hyper-health-check](https://github.com/holepunchto/hyper-health-check) as a separate PM2 process to independently verify that cores are discoverable and downloadable from the swarm. The server might report healthy internals while peers cannot actually reach it.
-
-```bash
-pm2 start node_modules/.bin/hyper-health-check -- run \
-  --core <VIEW_CORE_KEY>:registry-view \
-  --core <BLOB_CORE_KEY>:blob-models \
-  --port 9091 \
-  --grace-period 600000
-```
-
-The 10-minute grace period accommodates replication lag after model additions — blind peers need time to download multi-GB blobs before being flagged as unhealthy.
-
-**Exposed metrics (on port 9091):**
-
-- `hyper_health_peers_total` — peers swarming each core
-- `hyper_health_peers_with_all_data_total` — peers with full replication
-- `hyper_health_ips_with_all_data_total` — unique IPs with full data (geographic diversity)
-
-### Layer 3: PM2 Ecosystem Config
+### Layer 2: PM2 Ecosystem Config
 
 The repository includes `ecosystem.config.js` for standardized PM2 process management:
 
@@ -677,9 +677,16 @@ The repository includes `ecosystem.config.js` for standardized PM2 process manag
 pm2 start ecosystem.config.js
 ```
 
-This starts both the registry server (with metrics on port 9210, loopback by default) and the health-check sidecar (on port 9091). For remote Prometheus scraping, edit the `args` field to add `--metrics-host <private-ip|0.0.0.0>` and ensure the port is firewalled to trusted scrapers only.
+This starts the registry server, with metrics on port 9210, loopback by default. For remote Prometheus scraping, edit the `args` field to add `--metrics-host <private-ip|0.0.0.0>` and ensure the port is firewalled to trusted scrapers only.
 
-**Per-deployment customization:** Override `--core` flags for the health-check app via PM2 environment variables or by editing the `args` field.
+**Retiring the health-check sidecar:** a node provisioned before the sidecar was removed still runs it, because deployment only reloads the registry process and never reads `ecosystem.config.js`. Removing the app from that file does not stop a process pm2 is already managing. On each such node, once:
+
+```bash
+pm2 delete health-check
+pm2 save
+```
+
+`pm2 save` is what keeps it from returning on the next boot, where the saved process list is used to resurrect apps.
 
 **Process-level metrics:** Install `pm2-prometheus-exporter` for CPU, memory, heap, event loop latency, restarts, and uptime metrics:
 
@@ -687,26 +694,33 @@ This starts both the registry server (with metrics on port 9210, loopback by def
 pm2 install pm2-prometheus-exporter
 ```
 
-This exposes process metrics on `localhost:9209` alongside the application-level metrics from Layers 1 and 2.
+This exposes process metrics on `localhost:9209` alongside the application-level metrics from Layer 1.
 
-### Layer 4: Grafana Dashboard
+### Layer 3: Grafana Dashboard
 
 Use Holepunch's pre-built [Grafana dashboard](https://grafana.com/grafana/dashboards/22313-hypercore-hyperswarm/) (ID: 22313) as a baseline. It includes panels for Hypercore, Hyperswarm, HyperDHT, UDX, and Node.js process stats.
 
 **Add QVAC-specific panels for:**
 
-- **Model availability:** `qvac_registry_model_count`, `hyper_health_peers_with_all_data_total`
+- **Model availability:** `qvac_registry_model_count`, `qvac_registry_blob_core_seeders`
 - **Storage:** `qvac_registry_total_blob_bytes` (view-derived logical size), `sum(qvac_registry_blob_core_byte_length)` (on-disk per node)
 - **Replication durability:** `qvac_registry_view_core_seeders`, `qvac_registry_blob_core_seeders` — alert when either drops below a redundancy floor (e.g. `< 2`). Gap between `blob_core_peers` and `blob_core_seeders` surfaces peers mid-download.
 - **RPC activity:** `rate(qvac_registry_rpc_requests_total[5m])`, error ratio
 - **Cluster health:** `qvac_registry_is_indexer` across nodes, `qvac_registry_view_core_length` vs `qvac_registry_view_core_contiguous_length`
 - **Metric freshness:** `qvac_registry_totals_refreshed_age_seconds` — alert if it exceeds 15 minutes (background refresh runs every 5)
+- **Blind peers** (scrape each blind peer's `--metrics-port`): alert on `increase(qvac_blind_peer_gc_runs_total[1h]) > 0`, which means it is evicting registry data, and on `blind_peer_bytes_allocated / qvac_blind_peer_max_bytes > 0.8`. `qvac_blind_peer_add_core_rejected_total` counts refused requests from untrusted peers
 
 **Import the baseline dashboard:**
 
 1. Add Prometheus as a data source in Grafana (URL of the Prometheus server itself, e.g. `http://prometheus-vm:9090`)
 2. Import dashboard ID `22313`
 3. Add custom panels for QVAC metrics
+
+For the staging cluster this already exists as `QVAC Registry Overview`, provisioned by Ansible
+from [`qvac-registry-overview.json`](https://github.com/tetherto/qvac-devops/blob/main/ansible/roles/grafana_dashboards/files/qvac-registry-overview.json)
+in qvac-devops. Edit it there rather than in Grafana: the provisioning run overwrites changes made
+in the UI, and importing an exported copy replaces the dashboard rather than adding one, because
+Grafana matches on the uid.
 
 ## Reference
 
@@ -738,7 +752,7 @@ Use Holepunch's pre-built [Grafana dashboard](https://grafana.com/grafana/dashbo
 | `node scripts/bin.js init-writer --storage <path>`           | Initialize/authorize a writer client                                                            |
 | `node scripts/bin.js sync-models --file <path>`              | Sync models from JSON config                                                                    |
 | `npm run add-model -- <url> --storage <path>`                | Add a single model                                                                              |
-| `npm run run-blind-peer -- --storage <path> --trusted <key>` | Start a blind peer                                                                              |
+| `npm run run-blind-peer -- --storage <path> --trusted <key>` | Start a blind peer that stores cores only for the trusted registry keys                         |
 
 ### Reproducible Keys (Testing Only)
 

@@ -96,11 +96,7 @@ export interface BCIWhispercppConfig {
   miscConfig?: {
     caption_enabled?: boolean;
   };
-  /**
-   * Directory scanned, as given, for the dynamically-loaded ggml backend
-   * modules. When omitted the `@qvac/fabric` runtime loads the backends it
-   * ships.
-   */
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
 }
 
@@ -327,7 +323,7 @@ export class BCIWhispercpp {
 
     // Optional override. When provided, the native side loads the embedder
     // weights from this exact path instead of resolving `bci-embedder.bin`
-    // next to the GGML model file. Mirrors the `backendsDir` override.
+    // next to the GGML model file.
     if (this._files.embedder) {
       configurationParams.embedderPath = this._files.embedder;
     }

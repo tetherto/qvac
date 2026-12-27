@@ -234,7 +234,7 @@ Most users interact with the package through `index.js`. From that entrypoint we
 | | `streamingChunkLeftContextMs` | AOSC: encoder left-context window (ms; ~1 encoder frame). Default: 80. |
 | | `streamingChunkRightContextMs` | AOSC: encoder right-context window (ms; ~7 encoder frames). Default: 560. |
 | | `streamingSpkCacheUpdatePeriod` | AOSC: FIFO-overflow pop-out count. Default: 144. |
-| | `backendsDir` | Root directory for dynamically-loaded ggml backend `.so` files (Vulkan, OpenCL, per-arch CPU variants on Android). Defaults to the package's `prebuilds/` folder; the native addon appends `<bare-target>/<module-name>` before scanning. Pass an explicit path when prebuilds live elsewhere — e.g. Android `ApplicationInfo.nativeLibraryDir` when backend libs ship inside the APK. No-op on Apple (statically linked). |
+| | `backendsDir` | Deprecated and ignored. `@qvac/fabric` discovers its backend modules automatically. |
 | | `openclCacheDir` | Persistent directory for ggml-opencl's compiled program-binary cache (`$GGML_OPENCL_CACHE_DIR`). Android-only; pass the host app's cache directory (e.g. `Context.getCacheDir()`) to skip cold `clBuildProgram` on every process start. Ignored on other platforms. |
 | | `coreml` | Apple only: `true` uses Core ML and lets the engine generate missing sidecars in the background into `coremlCache`; `false` keeps every call on ggml and ignores shipped sidecars. Unset, nothing is generated, but a sidecar next to the GGUF or already cached is still used. See [Core ML options](parakeet.md#core-ml-options-status-and-prewarm). |
 | | `coremlCache` | Directory for generated and cached Core ML sidecars. Unset falls back to `$QVAC_COREML_CACHE_DIR`. |

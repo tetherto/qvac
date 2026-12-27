@@ -19,6 +19,7 @@ import {
   InvalidImageSizeError,
   InvalidImageBatchCountError,
   InvalidImageStrengthError,
+  InvalidImageInitModeError,
   UnsupportedImageOutputError
 } from '@/serve/extensions/openai/schemas/images'
 import type { QvacContext } from '@/serve/core/context'
@@ -61,6 +62,9 @@ function mapImageParamError(err: unknown): never {
   if (err instanceof InvalidImageBatchCountError) throw new HttpError(400, 'invalid_n', err.message)
   if (err instanceof InvalidImageStrengthError) {
     throw new HttpError(400, 'invalid_strength', err.message)
+  }
+  if (err instanceof InvalidImageInitModeError) {
+    throw new HttpError(400, 'invalid_init_image_mode', err.message)
   }
   throw err
 }
@@ -180,7 +184,14 @@ streams step ticks, not image bytes).
 Edit an input image conditioned on a text prompt (img2img) via Stable Diffusion-cpp.
 
 **Multipart body**. Required fields: \`model\`, \`image\` (or \`image[]\`).
-Optional: \`prompt\`, \`size\`, \`response_format\`, \`n\`, \`strength\`, \`stream\`.
+Optional: \`prompt\`, \`size\`, \`response_format\`, \`n\`, \`strength\`,
+\`init_image_mode\`, \`stream\`.
+
+**\`init_image_mode\`** (\`initial\` or \`reference\`, single image only) maps to
+SDK \`initImageMode\`. \`initial\` noises the image by \`strength\` and denoises it
+(SDEdit), which also opts FLUX.2 in; use it with a FLUX.2 Core ML text-to-image
+denoiser. \`reference\` selects reference conditioning. Omitted, the model's own
+default applies.
 
 **Mask inpainting is not supported.** Sending a \`mask\` or \`mask[]\` field
 returns 400 \`mask_not_supported\` — the underlying diffusion engine has no mask

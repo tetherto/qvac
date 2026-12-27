@@ -18,8 +18,8 @@ export class FitSettingError extends Error {
 
 /**
  * Reads `--set` values of the form `[target:]key=value`, where the target is
- * a model or a model type. A dotted key nests, so `contextParams.n_ctx=4096`
- * sets `{ contextParams: { n_ctx: 4096 } }`. A value that parses as JSON is
+ * a model or a model type. A dotted key nests, so `contextParams.useGpu=false`
+ * sets `{ contextParams: { useGpu: false } }`. A value that parses as JSON is
  * taken as JSON, any other as a string.
  *
  * @throws {FitSettingError} When a value has no `=`, or names an empty target or key.

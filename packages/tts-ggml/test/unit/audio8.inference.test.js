@@ -244,7 +244,7 @@ test('Audio8: audio8-only options on other engines throw', (t) => {
         files: { supertonicModel: './models/supertonic.gguf' },
         referenceText: 'Says this.'
       }),
-    /audio8-only/,
+    /referenceText is an audio8\/qwen3-tts-only option/,
     'referenceText on supertonic throws'
   )
   t.exception(
@@ -367,7 +367,7 @@ test('Audio8: per-call voice fields on other engines throw', async (t) => {
   await model.load()
   await t.exception(
     model.run({ type: 'text', input: 'x', referenceText: 'Says this.' }),
-    /audio8-only/,
+    /audio8\/qwen3-tts-only/,
     'per-call referenceText on supertonic rejects'
   )
   await model.unload()

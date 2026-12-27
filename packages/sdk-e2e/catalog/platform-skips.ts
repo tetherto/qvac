@@ -10,9 +10,29 @@ type Rule = {
   /** Test ids this applies to: a prefix pattern or an explicit list. */
   match: RegExp | string[]
   skip: SkipInfo
+  /**
+   * The skip belongs to the client its labels name, not to the device, so the legs that share
+   * that device (`SAME_DEVICE`) do not inherit it.
+   */
+  client?: true
 }
 
 const RULES: Rule[] = [
+  {
+    match: /^instance-segmentation-/,
+    skip: {
+      reason: 'The JS executor checks the typed boxes and packed masks returned by segmentImage.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'kotlin-android', 'swift-macos', 'swift-ios']
+    },
+    client: true
+  },
+  {
+    match: ['instance-segmentation-default-backend'],
+    skip: {
+      reason: 'The desktop GPU runners check automatic selection with a second RTMDet load.',
+      platforms: ['mobile', 'electron', 'snap']
+    }
+  },
   {
     match: /^image-embedding-/,
     skip: {
@@ -35,6 +55,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'MOSS-SoundEffect and MOSS-Speech require desktop GPU memory, and their 13.5 GiB model set is checked on the JS desktop legs; the Python client has no MOSS step bindings.',
+      platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
+    }
+  },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'Qwen3-TTS loads on a desktop GPU, and its 1.5 GiB talker and projector pair is checked on the JS desktop legs: the SDK wiring is the same for every client.',
       platforms: ['mobile', 'desktop-python', 'desktop-kotlin']
     }
   },
@@ -106,7 +134,8 @@ const RULES: Rule[] = [
     skip: {
       reason: 'Step-based with no hand-written body: the React Native runner has no step bindings',
       platforms: ['mobile-ios', 'mobile-android']
-    }
+    },
+    client: true
   },
   {
     match: /^vla-/,
@@ -121,6 +150,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         'The packaged Electron pass, Snap included, skips MOSS: its 13.5 GiB model set is desktop-only',
+      platforms: ['electron', 'snap']
+    }
+  },
+  {
+    match: /^tts-qwen3-tts-/,
+    skip: {
+      reason:
+        'The packaged Electron pass, Snap included, skips Qwen3-TTS: it loads on a desktop GPU only',
       platforms: ['electron', 'snap']
     }
   },
@@ -174,16 +211,34 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^checksum-/,
+    skip: {
+      reason:
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
+  },
+  {
     match: ['kv-cache-shared-prefix-default-isolated', 'kv-cache-shared-prefix-opt-in'],
     skip: {
       reason:
-        'Defined only as steps, which the JS mobile consumer does not run; Kotlin inherits the skip because it shares the Android device. Covered by desktop and Python e2e',
-      platforms: ['mobile']
-    }
+        'Defined only as steps, which the JS mobile consumer does not run. The desktop and the other clients cover them',
+      platforms: ['mobile-ios', 'mobile-android']
+    },
+    client: true
   },
   {
     match: /^tools-(?!simple-function$|no-function-match$)/,
     skip: { reason: 'Tools test disabled on mobile', platforms: ['mobile'] }
+  },
+  {
+    match: /^shared-runtime-/,
+    skip: {
+      reason:
+        'A runtime on iOS or Android refuses session tokens: only the app that owns it can reach it',
+      platforms: ['mobile', 'kotlin-android']
+    }
   },
   {
     match: /^(diffusion-|session-diffusion-|addon-logging-diffusion$)/,
@@ -340,6 +395,39 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: ['model-fit-diffusion-flux2-coreml'],
+    skip: {
+      reason:
+        'The FLUX.2 Core ML sidecars load only on macOS and iOS, where the fitter sizes them from their registry listings',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
+    match: /^parakeet-transcribepsy2-coreml-/,
+    skip: {
+      reason:
+        'TranscribePsy 2 runs on Core ML only where its Neural Engine bundles can be staged: macOS and iOS',
+      platforms: [
+        'desktop-linux',
+        'desktop-windows',
+        'desktop-python',
+        'desktop-kotlin',
+        'electron-linux',
+        'electron-windows',
+        'snap',
+        'mobile-android'
+      ]
+    }
+  },
+  {
     match: /^parakeet-transcribepsy-eu-coreml-/,
     skip: {
       reason:
@@ -398,6 +486,14 @@ const RULES: Rule[] = [
     skip: {
       reason:
         "Asserts on the Bare worker processes the JS client spawns, by reading this process's own child table. The Python client spawns its own worker with its own lifecycle, so a body here would be testing a different thing under the same name; the JS leg is where this claim lives",
+      platforms: ['desktop-python']
+    }
+  },
+  {
+    match: /^worker-crash-/,
+    skip: {
+      reason:
+        "Ends the worker process the JS client spawned and asserts that the JS client's next call starts another. After a crash the Python client keeps raising WorkerCrashedError until the app connects again, which its own unit tests cover, so a body here would be testing a different thing under the same name",
       platforms: ['desktop-python']
     }
   },
@@ -483,6 +579,22 @@ const RULES: Rule[] = [
     }
   },
   {
+    match: /^worker-crash-/,
+    skip: {
+      reason:
+        'The Kotlin desktop and Swift macOS clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer',
+      platforms: ['desktop-kotlin', 'swift-macos']
+    }
+  },
+  {
+    match: ['worker-crash-native-fault'],
+    skip: {
+      reason:
+        'Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a worker that ends without warning there',
+      platforms: ['desktop-windows', 'electron-windows']
+    }
+  },
+  {
     match: /^qvac-rag-.*-bare$/,
     skip: {
       reason:
@@ -496,6 +608,49 @@ const RULES: Rule[] = [
       reason:
         'Runs @qvac/rag in the JS consumer process through the ragLocal binding, which only the desktop and Electron consumers have',
       platforms: ['desktop-python', 'kotlin-android', 'desktop-kotlin', 'mobile']
+    }
+  },
+
+  // ── the Swift client ─────────────────────────────────────────────────────
+  // As for Python and Kotlin: skip only claims that belong to the JS client.
+  {
+    match: ['model-load-llm-legacy-no-mmap-rejected'],
+    skip: {
+      reason:
+        "Asserts 50010, the code the JS client's strict load schema gives a modelConfig with the removed no_mmap key before sending. The Swift client sends the config as is and the worker drops the unknown key, so the claim belongs to the JS client",
+      platforms: ['swift-macos', 'swift-ios']
+    }
+  },
+  {
+    match: [
+      'tts-parler-invalid-emotion',
+      'tts-cosyvoice3-invalid-emotion',
+      'system-resources-invalid-input',
+      'transcribe-stream-events-invalid'
+    ],
+    skip: {
+      reason:
+        "Asserts the message the JS client's request schema gives before sending. The Swift client sends an unknown emotion, a non-boolean sample or a negative endOfTurnSilenceMs as is, and the worker rejects it later or with a message that names no field",
+      platforms: ['swift-macos', 'swift-ios']
+    }
+  },
+
+  // ── every leg but the JS desktop ─────────────────────────────────────────
+  {
+    match: /^native-packaging-/,
+    skip: {
+      reason:
+        'Runs the build-time commands of @qvac/sdk/commands on the worker bundle the JS desktop consumer builds in its checkout, and bundles a second worker beside it. The packaged Electron app and the Snap hold no bundler, a phone app cannot run the Node commands, and the Python, Kotlin and Swift clients start the worker their own package ships',
+      platforms: [
+        'electron',
+        'snap',
+        'mobile',
+        'desktop-python',
+        'desktop-kotlin',
+        'kotlin-android',
+        'swift-macos',
+        'swift-ios'
+      ]
     }
   },
 
@@ -571,9 +726,15 @@ const RULES: Rule[] = [
 /**
  * Legs that run on another leg's devices (same phones, memory and Device Farm budget) and inherit
  * its device skips. A skip that belongs to one client, not the device, goes under that client's
- * label.
+ * label, and a rule on the device leg's own label marks it `client`.
  */
-const SAME_DEVICE: Record<string, string> = { 'kotlin-android': 'mobile-android' }
+const SAME_DEVICE: Record<string, string> = {
+  'kotlin-android': 'mobile-android',
+  'swift-macos': 'desktop-macos',
+  'swift-ios': 'mobile-ios'
+}
+
+const CLIENT_REASONS = new Set(RULES.filter((rule) => rule.client).map((rule) => rule.skip.reason))
 
 const OPERATING_SYSTEMS = new Set(['macos', 'linux', 'windows', 'ios', 'android'])
 
@@ -597,15 +758,19 @@ function applySameDevice(test: TestDefinition): void {
     ...group,
     platforms: [...group.platforms]
   }))
+  const deviceGroups = groups.filter((group) => !CLIENT_REASONS.has(group.reason))
+  const deviceEntries = skip.reasons
+    ? deviceGroups.flatMap((group) => group.platforms)
+    : skip.platforms
   // A leg may already be listed by its own rule while a device reason group still lacks it.
   let changed = false
   for (const [leg, device] of Object.entries(SAME_DEVICE)) {
-    if (!skip.platforms.some((entry) => applies(entry, device))) continue
+    if (!deviceEntries.some((entry) => applies(entry, device))) continue
     if (!platforms.has(leg)) {
       platforms.add(leg)
       changed = true
     }
-    for (const group of groups) {
+    for (const group of deviceGroups) {
       if (
         group.platforms.some((entry) => applies(entry, device)) &&
         !group.platforms.includes(leg)

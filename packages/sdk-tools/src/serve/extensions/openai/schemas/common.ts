@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TOOL_SEARCH_NAME, type Tool } from '@qvac/sdk'
+import { reasoningEffortSchema, type ReasoningEffort } from '@qvac/sdk/schemas'
 
 // ─── Wire-shape zod building blocks ────────────────────────────────────
 
@@ -17,6 +18,10 @@ export const modelObject = z.object({
   created: z.number(),
   owned_by: z.string()
 })
+
+// OpenAI accepts `none`, but the SDK has no such level. The server turns
+// `none` into `reasoningBudget: 0`, which switches reasoning off.
+export const requestReasoningEffort = z.enum(['none', ...reasoningEffortSchema.options])
 
 export const responseFormat = z.union([
   z.object({ type: z.literal('text') }),
@@ -79,7 +84,8 @@ export const chatMessage = z
         })
       )
       .optional(),
-    tool_call_id: z.string().optional()
+    tool_call_id: z.string().optional(),
+    reasoning_content: z.string().nullish()
   })
   .passthrough()
 
@@ -165,9 +171,11 @@ export interface GenerationParams {
   presencePenalty?: number
   repeatPenalty?: number
   reasoningBudget?: -1 | 0
+  reasoningEffort?: ReasoningEffort
   /** `auto` | `none` | `required` | a declared tool's name. */
   toolChoice?: string
   parallelToolCalls?: boolean
+  topLogprobs?: number
 }
 
 export type ResponseFormat =
@@ -270,6 +278,13 @@ export class InvalidToolChoiceError extends Error {
   }
 }
 
+export class InvalidReasoningEffortError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidReasoningEffortError'
+  }
+}
+
 const TOOL_CHOICE_MODES = new Set(['auto', 'none', 'required'])
 
 /**
@@ -341,6 +356,15 @@ export function withToolChoice(
 ): GenerationParams | undefined {
   if (choice === undefined) return params
   return { ...(params ?? {}), toolChoice: choice }
+}
+
+// OpenAI can ask for the sampled token alone; the SDK always reports at least one alternative.
+export function withTopLogprobs(
+  params: GenerationParams | undefined,
+  top: number | undefined
+): GenerationParams | undefined {
+  if (top === undefined) return params
+  return { ...(params ?? {}), topLogprobs: Math.max(top, 1) }
 }
 
 /**
@@ -480,7 +504,8 @@ export function extractStopSequences(
 
 export function extractGenerationParams(
   body: Record<string, unknown>,
-  altTokenField?: string
+  altTokenField?: string,
+  effort?: z.infer<typeof requestReasoningEffort> | null
 ): GenerationParams | undefined {
   const params: GenerationParams = {}
 
@@ -503,6 +528,24 @@ export function extractGenerationParams(
     params.reasoningBudget = body['reasoning_budget'] ? -1 : 0
   } else if (body['reasoning_budget'] === -1 || body['reasoning_budget'] === 0) {
     params.reasoningBudget = body['reasoning_budget']
+  }
+
+  // Reject a request that turns reasoning off and also sets a level. Checking
+  // here lets a batch error name the prompt that caused it.
+  if (effort === 'none') {
+    if (params.reasoningBudget === -1) {
+      throw new InvalidReasoningEffortError(
+        '"reasoning_effort" "none" turns reasoning off, but "reasoning_budget" turns it on.'
+      )
+    }
+    params.reasoningBudget = 0
+  } else if (typeof effort === 'string') {
+    if (params.reasoningBudget === 0) {
+      throw new InvalidReasoningEffortError(
+        `"reasoning_effort" ${JSON.stringify(effort)} needs reasoning, but "reasoning_budget" turns it off.`
+      )
+    }
+    params.reasoningEffort = effort
   }
 
   return Object.keys(params).length > 0 ? params : undefined

@@ -270,7 +270,7 @@ export interface QvacPlugin<
 
 // Non-streaming plugin invoke
 export const pluginInvokeRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('pluginInvoke'),
     modelId: z.string(),
     handler: z.string(),
@@ -286,7 +286,7 @@ export const pluginInvokeResponseSchema = z.object({
 
 // Streaming plugin invoke
 export const pluginInvokeStreamRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('pluginInvokeStream'),
     modelId: z.string(),
     handler: z.string(),
@@ -468,6 +468,11 @@ export const PLUGIN_IMAGE_EMBEDDING = '@qvac/inference/ggml-image-embedding/plug
 
 /** Stereo disparity from a rectified left/right image pair with BridgeDepth. */
 export const PLUGIN_STEREO_DEPTH = '@qvac/inference/ggml-stereo-depth/plugin' as const
+export const PLUGIN_INSTANCE_SEGMENTATION =
+  '@qvac/inference/ggml-instance-segmentation/plugin' as const
+
+/** 3D object pose and size from prepared RGB-D input with CleanPose. */
+export const PLUGIN_OBJECT_POSE = '@qvac/inference/ggml-object-pose/plugin' as const
 
 /**
  * Speech-to-text transcription plugin (whisper.cpp).
@@ -544,6 +549,8 @@ export const BUILTIN_PLUGINS = [
   PLUGIN_EMBEDDING,
   PLUGIN_IMAGE_EMBEDDING,
   PLUGIN_STEREO_DEPTH,
+  PLUGIN_OBJECT_POSE,
+  PLUGIN_INSTANCE_SEGMENTATION,
   PLUGIN_DECISION,
   PLUGIN_RERANK,
   PLUGIN_WHISPER,
@@ -569,6 +576,9 @@ export const ADDON_LLM = '@qvac/llm-llamacpp' as const
 
 /** Native addon package for text embeddings (llama.cpp) */
 export const ADDON_EMBEDDING = '@qvac/embed-llamacpp' as const
+
+/** Native addon package for upstream llama.cpp decision models */
+export const ADDON_DECISION = '@qvac/decision-ggml' as const
 
 /** Unified native addon package for Whisper and Parakeet transcription */
 export const ADDON_ASR = '@qvac/asr-ggml' as const
@@ -597,7 +607,7 @@ export const ADDON_DIFFUSION = '@qvac/diffusion-cpp' as const
 /** Native addon package for music and audio generation (GGML / ACE-Step) */
 export const ADDON_AUDIOGEN = '@qvac/audiogen-ggml' as const
 
-/** Native addon package for vision-language-action inference (SmolVLA / π₀.₅ / GR00T on ggml) */
+/** Native addon package for vision-language-action inference (SmolVLA / π₀.₅ / GR00T / Diffusion Policy on ggml) */
 export const ADDON_VLA = '@qvac/vla-ggml' as const
 
 /** Native addon package for image classification (GGML / MobileNetV3) */

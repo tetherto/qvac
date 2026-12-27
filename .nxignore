@@ -1,0 +1,4 @@
+# A package's documentation root is read only by the docs website, which builds
+# it in its own workflow. No nx target reads it, so a change there selects no
+# project and runs none of their checks.
+packages/*/docs/users/

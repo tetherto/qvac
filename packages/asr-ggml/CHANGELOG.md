@@ -18,12 +18,14 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 - Parakeet Core ML options in `parakeetConfig`, as flat `coreml*` keys:
   `coreml: true` lets the engine generate missing sidecars in the background
-  into `coremlCache` (or `QVAC_COREML_CACHE_DIR`), `coreml: false` keeps
-  every call on ggml and ignores shipped sidecars, and `coremlUse`,
-  `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`,
-  `coremlStrictWaitMs` and `coremlMemoryBudgetBytes` pass the engine's
-  options. Unknown keys and values, and contradictions such as
-  `coreml: false` with `coremlUse: 'require'`, throw `INVALID_CONFIG`.
+  into `coremlCache` (or `QVAC_COREML_CACHE_DIR`) on macOS: the TDT 0.6B v3,
+  CTC 0.6B, Unified 0.6B and EOU encoders, and the Nemotron 3 Diarization and
+  Sortformer v2.1 diarizers. `coreml: false` keeps every call on ggml and
+  ignores shipped sidecars. `coremlUse`, `coremlGenerate`, `coremlWait`,
+  `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs` and
+  `coremlMemoryBudgetBytes` pass the engine's options. Unknown keys and
+  values, and contradictions such as `coreml: false` with
+  `coremlUse: 'require'`, throw `INVALID_CONFIG`.
 - `getCoremlStatus()` returns the live Core ML status of a loaded Parakeet
   model and of its speaker-attribution diarizer, and `coremlPrewarm({ scope,
   wait })` requests sidecars after `load()` on a worker thread. Both are
@@ -35,8 +37,6 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 
 ### Changed
 
-- ASR source installs omit the decoder package from npm. The decoding examples
-  use the decoder built from the same checkout.
 - Parakeet `load()` builds the engine on a worker thread, so the event loop
   keeps running while the model loads. `run()` and `runStreaming()` reject
   while the load is in flight. Whisper and MOSS Transcribe still load on the
@@ -45,12 +45,153 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   alone: generation needs `coreml: true`. The variable still sets the cache
   directory, and sidecars already there are still used unless `coreml` is
   `false`.
+- Clean Mode with Core ML runs a stage on Core ML only from a dual-mode
+  sidecar next to the GGUF. The engine never generates a Clean Mode encoder,
+  so with `coreml: true` a Clean Mode transcription stays on ggml unless one
+  is staged; `coremlUse: 'require'` without one fails `load()`. The
+  speaker-attribution diarizer still takes the Core ML options.
 - The addon arms the speech library's Core ML exit guard when an instance is
   created on the main thread, so a process that exits while a sidecar loads
   waits for that load instead of crashing.
+
+### Fixed
+
 - The docs no longer say `getBackendInfo()` reports `encoderBackend:
   'coreml'`: it reports the sidecar's label, and only when the sidecar was
   ready when `load()` returned.
+
+## [0.20.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.19.0] - 2026-12-17
+
+### Added
+
+- The opt-in conversation build takes host tools: a live session publishes
+  `tool_call` events and `respondLiveConversationTool()` returns each result
+  to the model. It also takes AmphionLive barge-in models, interruption
+  thresholds, a system prompt, recognition and synthesis languages, a voice,
+  and language-model sampling and limits. The binding applies Fabric's limits
+  to all of them before any model loads: at most 16 tools with 32 KiB of
+  definitions, `llmTopP` above 0, `llmTopK` from 1, `llmRepeatPenalty` from 1
+  to 2, `llmMaxTokens` below `llmContextTokens`, `playbackBargeInMs` up to
+  5000, `interruptionSpeechMs` from 1, and thresholds strictly between 0 and 1.
+  A tool call that an interruption or stop ends before the host polls it is
+  not delivered, and a reply to it is refused.
+- Desktop prebuilds include the conversation binding (`ASR_BUILD_CONVERSATION`
+  now defaults to ON outside Android and iOS), so `openLiveConversation()` and
+  `runConversationTurn()` work from the npm package. The conversation engine
+  needs an `@qvac/fabric` whose `common/chat.h` matches its own, which 0.40.0
+  does.
+
+- TranscribePsy 2 through the Parakeet engine: `transcribepsy2-0.6b` and
+  `transcribepsy2-250m-eu-sub` load as TDT models, use the 60 s / 25 %
+  long-form windows and stream from 2,000 ms chunks. On macOS and iOS they
+  take Neural Engine encoder and decoder sidecars.
+- `parakeetConfig.cleanMode` (and `cleanMode` in a Parakeet `assessFit`
+  request) selects TranscribePsy 2 Clean Mode on a GGUF that carries the
+  adapter: transcripts without fillers, repeated words and false starts. It is
+  off by default and the load fails on a GGUF without the adapter. With
+  `speakerAttribution` it applies to the transcription model only.
+  `examples/parakeet-clean-mode.js` shows both modes side by side.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)), whose `common/chat.h`
+  matches the conversation engine. Native code built against its headers needs
+  the 0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
+- The Whisper and Parakeet engines are built from `qvac-fabric` `ae1496bb`
+  (was `cbba0e2e`).
+- The optional conversation build uses the updated Fabric conversation engine,
+  is built from the same source revision as the rest of the addon, and
+  requires a Fabric runtime built from that revision.
+
+### Fixed
+
+- The live demo displays actionable playback and capture warnings.
+- Live sessions reject capture and reply paths that refer to the same file.
+- Whisper with `no_timestamps` no longer drops the rest of a 30 s window when
+  the decoder ends early; segment times are reported as 0, in batch and
+  streaming output ([#6295](https://github.com/tetherto/qvac/pull/6295)).
+
+## [0.18.0] - 2026-12-11
+
+### Added
+
+- The optional conversation build supports GPU inference for speech recognition,
+  language generation, and speech synthesis.
+- The conversation binding accepts a speaking pace for Supertonic replies.
+- Live conversation hosts can list devices, request input levels, and record
+  accepted microphone turns and synthesized replies as WAV files.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
+- ASR source installs omit the decoder package from npm. The decoding examples
+  use the decoder built from the same checkout.
+
+### Fixed
+
+- Whisper `no_timestamps` no longer drops text from audio longer than 30 s.
+  It now only omits the times from the output (segment `start` and `end` are
+  `0`, and caption mode adds no `<|start|>`/`<|end|>` tags); before, it
+  switched whisper.cpp into its no-timestamp decoding mode, which skips the
+  rest of a 30 s window whenever the decoder ends early, and reported negative
+  segment start times.
+- Parakeet streaming segments now carry an `id` that numbers them from 0 in
+  emission order within each streaming session, partials included, on both
+  the duplex (`createStreamingSession`) and `streaming: true` paths;
+  previously every segment arrived as `id: 0`
+  ([#6173](https://github.com/tetherto/qvac/pull/6173)).
 
 ## [0.17.0] - 2026-12-08
 

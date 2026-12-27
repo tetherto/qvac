@@ -7,7 +7,7 @@ Use [`README.md`](README.md) and the current package scripts as the source of tr
 - Keep `catalog/` client-neutral: a client's own behavior belongs in its runner under
   `runners/`, and the catalog imports from neither a runner nor a client. A wire shape
   it needs goes in `catalog/wire-types.ts`.
-- The Python and Kotlin runners mirror the JS step bindings
+- The Python, Kotlin and Swift runners mirror the JS step bindings
   (`runners/js/shared/step-bindings.ts`): a method or named assertion added there is
   `incomplete` on the other clients until their runners gain it.
 - Runners have no unit tests; do not add any. Verify a runner change by running the

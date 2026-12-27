@@ -16,7 +16,7 @@ function loadDiffusion() {
   if (typeof diffusion.getExpectedEsrganBackendDevice !== 'function') {
     throw new Error('Rebuild diffusion: backend-selection diagnostic is missing')
   }
-  // Loads the real diffusion backend set, but requires no downloaded model.
+  // Selects CPU through the shared registry without a downloaded model.
   const device = diffusion.getExpectedEsrganBackendDevice('cpu', diffusionBackends)
   if (typeof device !== 'string' || device.toLowerCase() !== 'cpu') {
     throw new Error('Diffusion CPU selection returned ' + device)

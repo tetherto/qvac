@@ -14,6 +14,8 @@ interface FitParams {
   measured: boolean
   /** Host OSes where the fitter may answer `unknown` (see the catalog). */
   unsizedOn?: string[]
+  /** Per host OS, the major version below which the fitter may answer `unknown` (see the catalog). */
+  unsizedBelow?: Record<string, number>
 }
 
 interface TogetherParams {
@@ -149,18 +151,24 @@ export class ModelFitExecutor extends AbstractModelExecutor<typeof modelFitTests
    * @param hostLlamaOnCpu Whether the host's device defaults place llm and embedding loads on the
    * CPU, as the SDK does on Pixel phones.
    * @param hostOs The host OS (`process.platform` or `Platform.OS`), matched against a case's
-   * `unsizedOn`.
+   * `unsizedOn` and `unsizedBelow`.
+   * @param hostOsMajor The host OS's major version, such as 15 on macOS 15, compared with a
+   * case's `unsizedBelow`. `undefined` when the runner cannot read it.
    */
   constructor(
     resources: ResourceManager,
     private readonly hostLlamaOnCpu = false,
-    private readonly hostOs?: string
+    private readonly hostOs?: string,
+    private readonly hostOsMajor?: number
   ) {
     super(resources)
   }
 
   private unsizedHere(p: FitParams): boolean {
-    return this.hostOs !== undefined && (p.unsizedOn?.includes(this.hostOs) ?? false)
+    if (this.hostOs === undefined) return false
+    if (p.unsizedOn?.includes(this.hostOs)) return true
+    const floor = p.unsizedBelow?.[this.hostOs]
+    return floor !== undefined && this.hostOsMajor !== undefined && this.hostOsMajor < floor
   }
 
   override async setup(testId: string, context: unknown) {

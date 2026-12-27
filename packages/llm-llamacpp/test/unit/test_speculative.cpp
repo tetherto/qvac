@@ -347,6 +347,114 @@ TEST(SpeculativeConfigTest, DraftOptionsNeedAType) {
   EXPECT_THROW(
       parse({{"spec-type", "none"}, {"spec-draft-p-min", "0.5"}}),
       std::invalid_argument);
+  EXPECT_THROW(parse({{"spec-draft-n-short", "2"}}), std::invalid_argument);
+  EXPECT_THROW(parse({{"spec-draft-long-cost", "1.5"}}), std::invalid_argument);
+}
+
+TEST(SpeculativeConfigTest, ParsesTheLatticeOptions) {
+  for (const char* type : {"draft-dflash", "auto"}) {
+    ConfigMap config{
+        {"spec-type", type},
+        {"spec-draft-model", absoluteModelPath("dflash2.gguf")},
+        {"spec_draft_n_short", "3"},
+        {"spec-draft-long-cost", "1.25"}};
+    const SpeculativeConfig parsed = parseSpeculativeConfig(config);
+    EXPECT_EQ(parsed.draftNShort, 3) << type;
+    ASSERT_TRUE(parsed.draftLongCost.has_value()) << type;
+    EXPECT_FLOAT_EQ(*parsed.draftLongCost, 1.25F) << type;
+    EXPECT_TRUE(config.empty()) << type;
+  }
+}
+
+TEST(SpeculativeConfigTest, RejectsOutOfRangeLatticeOptions) {
+  const auto withDflash = [](const char* key, const char* value) {
+    return ConfigMap{
+        {"spec-type", "draft-dflash"},
+        {"spec-draft-model", absoluteModelPath("dflash2.gguf")},
+        {key, value}};
+  };
+  const auto aboveMax = std::to_string(MAX_SPEC_DRAFT_N_MAX + 1);
+  for (const char* value : {"-1", aboveMax.c_str(), "2x", ""}) {
+    EXPECT_THROW(
+        parse(withDflash("spec-draft-n-short", value)), std::invalid_argument)
+        << value;
+  }
+  for (const char* value : {"0", "-1", "inf", "abc", ""}) {
+    EXPECT_THROW(
+        parse(withDflash("spec-draft-long-cost", value)), std::invalid_argument)
+        << value;
+  }
+}
+
+TEST(SpeculativeConfigTest, NShortNeedsALatticeType) {
+  EXPECT_THROW(
+      parse({{"spec-type", "draft-mtp"}, {"spec-draft-n-short", "2"}}),
+      std::invalid_argument);
+  EXPECT_THROW(
+      parse(
+          {{"spec-type", "draft-dspark"},
+           {"spec-draft-model", absoluteModelPath("dspark.gguf")},
+           {"spec-draft-n-short", "2"}}),
+      std::invalid_argument);
+  // 0 is off, so any type takes it.
+  EXPECT_EQ(
+      parse({{"spec-type", "draft-mtp"}, {"spec-draft-n-short", "0"}})
+          .draftNShort,
+      0);
+}
+
+TEST(SpeculativeConfigTest, NShortMustReachNMin) {
+  const std::string draftPath = absoluteModelPath("dflash2.gguf");
+  EXPECT_THROW(
+      parse(
+          {{"spec-type", "draft-dflash"},
+           {"spec-draft-model", draftPath},
+           {"spec-draft-n-min", "3"},
+           {"spec-draft-n-short", "2"}}),
+      std::invalid_argument);
+  EXPECT_EQ(
+      parse({{"spec-type", "draft-dflash"},
+             {"spec-draft-model", draftPath},
+             {"spec-draft-n-min", "3"},
+             {"spec-draft-n-short", "3"}})
+          .draftNShort,
+      3);
+
+  common_params params;
+  EXPECT_THROW(
+      applySpeculativeConfig(
+          SpeculativeConfig{
+              .type = COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH,
+              .draftNMin = 3,
+              .draftNShort = 2,
+              .draftModelPath = draftPath},
+          params),
+      std::invalid_argument);
+}
+
+TEST(SpeculativeConfigTest, ApplyCopiesTheLatticeOptions) {
+  common_params params;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .type = COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH,
+          .draftNShort = 2,
+          .draftLongCost = 1.5F,
+          .draftModelPath = "/models/dflash2.gguf"},
+      params);
+  EXPECT_EQ(params.speculative.draft.n_short, 2);
+  EXPECT_FLOAT_EQ(params.speculative.draft.long_cost, 1.5F);
+
+  // Unset, fabric's defaults stay.
+  common_params defaults;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .type = COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH,
+          .draftModelPath = "/models/dflash2.gguf"},
+      defaults);
+  const common_params_speculative_draft fabricDefaults;
+  EXPECT_EQ(defaults.speculative.draft.n_short, fabricDefaults.n_short);
+  EXPECT_FLOAT_EQ(
+      defaults.speculative.draft.long_cost, fabricDefaults.long_cost);
 }
 
 TEST(SpeculativeConfigTest, ApplySizesOutputsLikeLlamaServer) {
@@ -664,6 +772,43 @@ TEST(SpeculativeAutoTest, DetectedDsparkKeepsTheGenericDefault) {
   ASSERT_EQ(params.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
   EXPECT_EQ(
       params.speculative.draft.n_max, common_params_speculative_draft{}.n_max);
+}
+
+TEST(SpeculativeAutoTest, NShortNeedsADetectedLatticeType) {
+  const std::string mtpPath = writeGguf(
+      "auto-mtp-n-short.gguf", [](gguf_context* ctx, ggml_context* m) {
+        gguf_set_val_str(ctx, "general.architecture", "qwen35");
+        gguf_set_val_u32(ctx, "qwen35.block_count", 3);
+        addTensor(ctx, m, "blk.2.nextn.eh_proj.weight");
+      });
+  const std::string dflashPath = writeGguf(
+      "auto-dflash-n-short.gguf", [](gguf_context* ctx, ggml_context*) {
+        gguf_set_val_str(ctx, "general.architecture", "dflash");
+      });
+  common_params mtp;
+  EXPECT_THROW(
+      applySpeculativeConfig(
+          SpeculativeConfig{
+              .autoDetect = true, .draftNShort = 2, .draftModelPath = mtpPath},
+          mtp),
+      std::invalid_argument);
+  EXPECT_EQ(mtp.speculative.types[0], COMMON_SPECULATIVE_TYPE_NONE);
+  // 0 is off, so any detected type takes it.
+  common_params mtpOff;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .autoDetect = true, .draftNShort = 0, .draftModelPath = mtpPath},
+      mtpOff);
+  EXPECT_EQ(mtpOff.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_MTP);
+  common_params dflash;
+  applySpeculativeConfig(
+      SpeculativeConfig{
+          .autoDetect = true, .draftNShort = 2, .draftModelPath = dflashPath},
+      dflash);
+  std::filesystem::remove(mtpPath);
+  std::filesystem::remove(dflashPath);
+  EXPECT_EQ(dflash.speculative.types[0], COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH);
+  EXPECT_EQ(dflash.speculative.draft.n_short, 2);
 }
 
 TEST(SpeculativeAutoTest, NoTypeFailsTheLoadInsteadOfAborting) {

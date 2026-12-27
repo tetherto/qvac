@@ -63,3 +63,26 @@ test('getLoadedModelInfo: omits the fit outcome when no probe ran', function (t)
 
   t.is(info.fitProbe, undefined)
 })
+
+test('getLoadedModelInfo: omits decision info when the addon info() throws', function (t) {
+  const modelId = makeId('loaded-info-decision')
+  registerModel(modelId, {
+    model: {
+      info() {
+        throw new Error('Addon not initialized')
+      }
+    } as unknown as AnyModel,
+    path: '/models/decision.gguf',
+    config: {},
+    modelType: ModelType.llamacppDecision
+  })
+  t.teardown(() => {
+    unregisterModel(modelId)
+  })
+
+  const { info } = handleGetLoadedModelInfo({ type: 'getLoadedModelInfo', modelId })
+
+  t.is(info.modelType, ModelType.llamacppDecision)
+  t.is(info.path, '/models/decision.gguf')
+  t.is(info.decision, undefined)
+})

@@ -71,6 +71,8 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
       specDraftNMax: 4,
       specDraftNMin: 1,
       specDraftPMin: 0.5,
+      specDraftTypeK: 'q8_0',
+      specDraftTypeV: 'q4_0',
       imageTileMode: 'batched',
       imageNoUpscale: 'on',
       mmprojUseGpu: false
@@ -134,6 +136,8 @@ test('transformLlmConfig: every key reaches the addon under its native name', (t
     spec_draft_n_max: '4',
     spec_draft_n_min: '1',
     spec_draft_p_min: '0.5',
+    'spec-draft-type-k': 'q8_0',
+    'spec-draft-type-v': 'q4_0',
     image_tile_mode: 'batched',
     image_no_upscale: 'on',
     'mmproj-use-gpu': 'false',
@@ -219,7 +223,8 @@ test('toNativeGenerationParams: every key reaches the addon under its native nam
       frequencyPenalty: 0.1,
       presencePenalty: 0.3,
       repeatPenalty: 1.2,
-      reasoningBudget: 0,
+      reasoningBudget: 128,
+      reasoningEffort: 'low',
       toolChoice: 'required',
       parallelToolCalls: false
     }),
@@ -232,7 +237,8 @@ test('toNativeGenerationParams: every key reaches the addon under its native nam
       frequency_penalty: 0.1,
       presence_penalty: 0.3,
       repeat_penalty: 1.2,
-      reasoning_budget: 0,
+      reasoning_budget: 128,
+      reasoning_effort: 'low',
       tool_choice: 'required',
       parallel_tool_calls: false
     }

@@ -186,6 +186,18 @@ test('coreml with an explicit generate policy is accepted', (t) => {
   t.execution(() => buildParams({ coreml: false, coremlGenerate: 'never' }))
 })
 
+test('Clean Mode with Core ML is forwarded for the engine to decide', (t) => {
+  // The engine serves Clean Mode only from a dual-mode sidecar and never
+  // generates one; with coremlUse 'require' and none staged, the native load
+  // fails. The JS side accepts the combination and forwards both.
+  for (const coremlUse of [undefined, 'auto', 'require']) {
+    const keys = { coreml: true, ...(coremlUse ? { coremlUse } : {}) }
+    const params = buildParams({ cleanMode: true, ...keys })
+    t.is(params.cleanMode, true, `cleanMode with ${JSON.stringify(keys)}`)
+    t.alike(coremlParams(params), keys)
+  }
+})
+
 test('reload validates Core ML options too', async (t) => {
   const { model } = createParakeetModel()
   await model.load()

@@ -335,6 +335,10 @@ public:
       const ParakeetConfig& cfg, const std::filesystem::path& ggufPath);
   [[nodiscard]] static pkt::CoremlOptions
   buildCoremlOptions(const ParakeetConfig& cfg);
+  // The speakerAttribution diarizer: the primary model's options without
+  // Clean Mode, which only a transcription GGUF can carry.
+  [[nodiscard]] static pkt::EngineOptions buildAttributionEngineOptions(
+      const ParakeetConfig& cfg, const std::filesystem::path& diarizerPath);
   [[nodiscard]] static pkt::StreamingOptions
   buildAsrStreamingOptions(const ParakeetConfig& cfg, int sampleRate);
   [[nodiscard]] static pkt::SortformerStreamingOptions
@@ -494,6 +498,8 @@ private:
   // flushed into output_ at the end of each process() call.
   std::mutex streaming_mutex_;
   std::vector<Transcript> pending_streaming_segments_;
+  // Guarded by streaming_mutex_.
+  size_t nextStreamingSegmentId_ = 0;
 
   VadEventCallback onVadEvent_;
   EndOfTurnCallback onEndOfTurn_;

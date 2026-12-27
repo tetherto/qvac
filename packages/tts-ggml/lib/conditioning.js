@@ -44,6 +44,8 @@ const ENGINE_EMOTIONS = {
     [engineIds_1.ENGINE_MOSS]: [],
     [engineIds_1.ENGINE_MOSS_SFX]: [],
     [engineIds_1.ENGINE_MOSS_SPEECH]: [],
+    // Speaking style goes through the free-text `instruct` instead.
+    [engineIds_1.ENGINE_QWEN3_TTS]: [],
 };
 const ENGINE_PACES = {
     [engineIds_1.ENGINE_PARLER]: exports.PACES, // rendered into the training caption
@@ -55,6 +57,7 @@ const ENGINE_PACES = {
     [engineIds_1.ENGINE_MOSS]: [],
     [engineIds_1.ENGINE_MOSS_SFX]: [],
     [engineIds_1.ENGINE_MOSS_SPEECH]: [],
+    [engineIds_1.ENGINE_QWEN3_TTS]: [],
 };
 // Which channels an engine can change per call. Supertonic takes its pace
 // through EngineOptions when the engine is built, and tts-cpp exposes no
@@ -70,6 +73,7 @@ const ENGINE_PER_CALL_CONDITIONING = {
     [engineIds_1.ENGINE_MOSS]: [],
     [engineIds_1.ENGINE_MOSS_SFX]: [],
     [engineIds_1.ENGINE_MOSS_SPEECH]: [],
+    [engineIds_1.ENGINE_QWEN3_TTS]: [],
 };
 /** Collect the cross-engine conditioning properties present on `source`. */
 function pickConditioningFields(source) {

@@ -5,10 +5,96 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.23.0] - 2026-12-22
 
 ### Changed
 
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
+## [0.22.0] - 2026-12-17
+
+### Added
+
+- The `qwen3-tts` engine (`TTSGgml.ENGINE_QWEN3_TTS`) runs the Qwen3-TTS
+  Base, CustomVoice and VoiceDesign checkpoints from a talker GGUF and its
+  projector GGUF (`files.qwen3TtsModel`, `files.qwen3TtsCodec`, or a
+  `modelDir`). It clones from `referenceAudio` (with an optional
+  `referenceText`), speaks a CustomVoice preset `voice`, or follows an
+  `instruct` description, at construction, on `reload()` and per call; streams
+  native 24 kHz PCM through `runStream()`, `runStreaming()` and
+  `streamOutput: true`; reads `interleaveText`, `maxReferenceSeconds`,
+  `repeatPenalty` and the shared sampling options; and runs its code predictor
+  on Core ML from `files.qwen3TtsCoreml`, with `coremlStrict`, on an
+  `@qvac/fabric` built with `MTMD_QWEN3TTS_COREML=ON` (the published 0.40.0
+  is not, so there the predictor runs on ggml). See
+  [Qwen3-TTS](docs/qwen3-tts.md).
+- The addon now links `@qvac/fabric`'s libllama and libmtmd for Qwen3-TTS and
+  needs one whose libmtmd has the Qwen3-TTS generation API (qvac-fabric
+  12429.4.0 or later); configuring against an older one fails with a message
+  naming the missing API.
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)) and the Qwen3-TTS
+  generation API in libmtmd. Native code built against its headers needs the
+  0.40 runtime, so every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor. The desktop platform packages and the mobile dev and
+  peer dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.40.0` with it.
+- The speech engines are built from `qvac-fabric` `ae1496bb` (was `cbba0e2e`).
+- `referenceText`, `instruct`, per-call `voice`, `repeatPenalty`,
+  `coremlStrict` and the sampling options are shared with `qwen3-tts`, so their
+  errors on other engines name both owners (for example
+  `referenceText is an audio8/qwen3-tts-only option`).
+
+## [0.21.0] - 2026-12-11
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.38.0` -> `^0.39.0`, which carries
+  `qvac-fabric` `12429.2.0` -> `12429.3.0`
+  ([#6286](https://github.com/tetherto/qvac/pull/6286)): the Linux arm64 CUDA
+  module adds the DGX Spark MiniMax-H3 flash attention and BF16 projections,
+  both off unless enabled, and ships their license notices; Core ML FFN can run
+  part of the Qwen3.5-2B/4B vision encoder (`--coreml-ffn-vision`, off by
+  default), gains `--no-coreml-ffn` and stays off when Metal compute buffers
+  are private; `LLAMA_ARG_NO_<X> = true` in a preset disables `<X>`; and an
+  Inkling response format accepts at most one thinking block before the JSON.
+  The mobile dev and peer dependencies `@qvac/fabric-android-arm64` /
+  `@qvac/fabric-ios` move to `^0.39.0` with it.
+- `@qvac/fabric` 0.39 raises `GGML_MAX_NAME` 128 -> 160, which changes
+  `struct ggml_tensor`, moves the RPC protocol 122 -> 123, and adds
+  `coreml_ffn_cache` to `mtmd_context_params` and `coreml_ffn_vision` to
+  `common_params`, so native code built against its headers needs the 0.39
+  runtime. Every addon loaded in one process must resolve the same
+  `@qvac/fabric` minor, and RPC peers must run the same release. Mobile apps
+  must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.39.0` together.
+- `backendsDir` is deprecated and ignored; `@qvac/fabric` discovers the
+  backend modules ([#6142](https://github.com/tetherto/qvac/pull/6142)).
+- This package needed no code change for the new fabric.
 - TTS source installs no longer download the ASR addon. Desktop WER tests and
   benchmark quality checks use ASR built from the same checkout.
 

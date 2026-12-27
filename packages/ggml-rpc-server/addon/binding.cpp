@@ -402,6 +402,8 @@ ServerHandleRef createServerOnWorker(StartTask& task) {
   // GGML's backend registry is process-global. Preserve the old serialized
   // startup behavior when multiple callers start servers concurrently.
   std::scoped_lock lock(startMutex());
+  // This native-only startup override is trusted host configuration, not
+  // per-model input. The public startRpcServer API never forwards backendsDir.
   if (task.backendsDir.empty()) {
     qvac_fabric_load_backends();
   } else {

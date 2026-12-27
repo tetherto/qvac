@@ -10,6 +10,7 @@ import { getEngineLogger } from '@/logging/index'
 import { getRequestRegistry } from '@/runtime/index'
 import type { DisposableScope } from '@/runtime/disposable-scope'
 import type { DownloadHooks } from '@/handlers/load-model/types'
+import { coremlBundleNameOf } from '@/utils/cache/layout'
 
 const logger = getEngineLogger()
 
@@ -272,25 +273,24 @@ export function startOrJoinDownload(
   })
   runningDownloads.add(downloadPromise)
 
+  // A finished transfer leaves the table before its subscribers hear the result, so a
+  // caller that starts again on that result never joins a transfer that is over.
+  const finish = (result: string | Error) => {
+    if (activeTransfers.get(downloadKey) === transfer) {
+      activeTransfers.delete(downloadKey)
+    }
+    for (const sub of transfer.subscribers.values()) {
+      settleSubscriber(sub, result)
+    }
+  }
+
   downloadPromise
     .then(
-      (path) => {
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, path)
-        }
-      },
-      (error) => {
-        const rejection = error instanceof Error ? error : new Error(String(error))
-        for (const sub of transfer.subscribers.values()) {
-          settleSubscriber(sub, rejection)
-        }
-      }
+      (path) => finish(path),
+      (error) => finish(error instanceof Error ? error : new Error(String(error)))
     )
     .finally(() => {
       runningDownloads.delete(downloadPromise)
-      if (activeTransfers.get(downloadKey) === transfer) {
-        activeTransfers.delete(downloadKey)
-      }
     })
 
   return {
@@ -373,13 +373,18 @@ export function hasActiveTransfer(resourceKey: string): boolean {
 // The registry cache is laid out by path alone, so every source of a path
 // writes the same files.
 export function createRegistryCacheKey(registryPath: string): string {
-  return `registry-cache:${withoutTrailingSlash(registryPath)}`
+  return `registry-cache:${keyedRegistryPath(registryPath)}`
 }
 
-// A Core ML bundle directory stages to the same files with or without a
-// trailing slash, so both spellings share one download, lock and deletion.
-function withoutTrailingSlash(registryPath: string): string {
-  return registryPath.replace(/\/+$/, '')
+// A `.mlmodelc` bundle stages to the same files with or without a trailing
+// slash, so both spellings share one download, lock and deletion. On any other
+// path the slash is meaningful: `…/klein4b_512/` is a folder of Core ML chunk
+// bundles and `…/klein4b_512` a file of that name (see `coremlDirectoryOf`), so
+// the key keeps it, collapsed to one slash.
+function keyedRegistryPath(registryPath: string): string {
+  return coremlBundleNameOf(registryPath) !== undefined
+    ? registryPath.replace(/\/+$/, '')
+    : registryPath.replace(/\/+$/, '/')
 }
 
 function getCacheResourceKey(downloadKey: string): string {
@@ -422,6 +427,23 @@ export function cancelTransfer(downloadKey: string, clearCache = false): void {
   }
 }
 
+/**
+ * Detaches one request from the transfer of `downloadKey`. Other callers keep
+ * their share of it; the transfer stops once no subscriber is left.
+ */
+export function leaveTransfer(
+  downloadKey: string,
+  request: Pick<SubscriberRequestBinding, 'requestId' | 'sessionId'>
+): void {
+  const transfer = activeTransfers.get(downloadKey)
+  if (!transfer) return
+  for (const sub of Array.from(transfer.subscribers.values())) {
+    if (sub.requestId !== request.requestId || sub.sessionId !== request.sessionId) continue
+    settleSubscriber(sub, new InferenceCancelledError(request.requestId))
+    removeSubscriber(transfer, sub.id)
+  }
+}
+
 export function createHyperdriveDownloadKey(hyperdriveKey: string, modelFileName: string): string {
   return `${hyperdriveKey}:${modelFileName}`
 }
@@ -431,7 +453,7 @@ export function createHttpDownloadKey(url: string): string {
 }
 
 export function createRegistryDownloadKey(registrySource: string, registryPath: string): string {
-  return `registry:${registrySource}:${withoutTrailingSlash(registryPath)}`
+  return `registry:${registrySource}:${keyedRegistryPath(registryPath)}`
 }
 
 export function applyJoinedDownloadStats(
@@ -439,6 +461,7 @@ export function applyJoinedDownloadStats(
   hooks?: DownloadHooks
 ): Promise<string> {
   if (!result.joined) return result.promise
+  hooks?.onJoinedDownload?.()
 
   return result.promise.then((path) => {
     const cacheHit = result.getCacheHit()

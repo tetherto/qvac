@@ -18,7 +18,7 @@ import {
   unlockAndClose
 } from '@/runtime/app-storage'
 import { sleep, startChild, stubRegistryOpen, useTempHome, waitUntil } from './fixtures/app-home'
-import { getRegistryClient, hasActiveRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient, hasActiveRegistryClient } from '@/runtime/registry-client'
 import { close as closeEngine } from '@/runtime/lifecycle'
 import { getKVCacheDir } from '@/utils/cache/paths'
 import { DEFAULT_REGISTRY_CORE_KEY } from '@/constants/index'
@@ -106,7 +106,7 @@ test('registry store: processes of one app each open their own store without wai
   stubRegistryOpen(t)
   const app = getAppName()
 
-  await getRegistryClient()
+  await acquireRegistryClient()
   const ownRunDir = getRunDir()
   t.ok(
     fs.existsSync(path.join(ownRunDir, 'registry-corestore', DEFAULT_REGISTRY_CORE_KEY)),
@@ -147,8 +147,8 @@ test('registry store: a cancelled caller stops waiting for the store to open', a
   })
 
   const controller = new AbortController()
-  const cancelled = getRegistryClient({ signal: controller.signal })
-  const other = getRegistryClient()
+  const cancelled = acquireRegistryClient({ signal: controller.signal })
+  const other = acquireRegistryClient()
   controller.abort(undefined)
   await t.exception(cancelled, 'rejects while the store is still opening')
 
@@ -159,23 +159,23 @@ test('registry store: a cancelled caller stops waiting for the store to open', a
 test('registry store: a call that arrives while the engine closes opens no store', async (t) => {
   useTempHome(t)
   stubRegistryOpen(t)
-  await getRegistryClient()
+  await acquireRegistryClient()
 
   const closed = closeEngine()
-  const late = getRegistryClient().then(
+  const late = acquireRegistryClient().then(
     () => 'opened',
     () => 'rejected'
   )
   await closed
   t.is(await late, 'rejected')
   t.absent(hasActiveRegistryClient(), 'no store outlives the run folder')
-  t.ok(await getRegistryClient(), 'a later start opens it again')
+  t.ok(await acquireRegistryClient(), 'a later start opens it again')
 })
 
 test('registry store: another app opens its own store beside this one', async (t) => {
   const home = useTempHome(t)
   stubRegistryOpen(t)
-  await getRegistryClient()
+  await acquireRegistryClient()
 
   const other = startChild(t, 'registry', home, 'other-app', 20_000)
   await waitUntil(() => fs.existsSync(other.resultFile))

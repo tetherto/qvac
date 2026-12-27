@@ -35,6 +35,8 @@ GGUF metadata** — there is no `modelType` to pass.
 | **Unified** (`parakeet-unified-en-0.6b`) | English | RNN-T | ~715 MiB | One checkpoint for batch and cache-aware streaming at 80/160/560/1040 ms; PnC |
 | **TranscribePsy EU** (`transcribepsy-250m-eu`) | 25 European | RNN-T greedy + duration | — | Full model with six CAFE adapters and a language gate embedded in one GGUF; `parakeetConfig.language` selects `en`, `other`, or `auto`; on Apple, optional Core ML sidecars run both routes and the gate |
 | **TranscribePsy EU-sub** (`transcribepsy-250m-eu-sub`) | 8 European | RNN-T greedy + duration | ~291 MiB | 254M distilled from TDT v3 for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish; PnC; long recordings use the 60 s / 25 % windows it recommends; Core ML distribution runs encoder and decoder on the Neural Engine |
+| **TranscribePsy 2** (`transcribepsy2-0.6b`) | ~25 | RNN-T greedy + duration | ~715 MiB | TDT v3 architecture; 60 s / 25 % long-form windows; streams from 2 s chunks; optional [Clean Mode](#transcribepsy-2) adapter (+53 MiB) |
+| **TranscribePsy 2 EU-sub** (`transcribepsy2-250m-eu-sub`) | 8 European | RNN-T greedy + duration | ~291 MiB | EU-sub architecture and languages; 60 s / 25 % long-form windows; streams from 2 s chunks |
 | **EOU** (`parakeet-eou-120m-v1`) | English | RNN-T greedy + `<EOU>` | ~132 MiB | Streaming-trained; native end-of-turn token |
 | **Indic Conformer CTC** (`indic-conformer-ctc`) | Indic aggregate | argmax CTC + language mask | ~701 MiB | Multilingual Indic; set `parakeetConfig.language` (e.g. `"hi"`) |
 | **Sortformer v1** (`sortformer-4spk-v1`) | n/a | Diarization head (sliding history) | ~141 MiB | 4-speaker. Default for **offline** diarization |
@@ -71,6 +73,37 @@ contain its adapters and are rejected. See the
 [native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/models.md#transcribepsy)
 for checkpoint acquisition and conversion, and
 [Core ML encoder sidecars](#core-ml-encoder-sidecars-apple) for the bundles.
+
+### TranscribePsy 2
+
+**TranscribePsy2-0.6B** and **TranscribePsy2-250M-EU-sub** are published as
+ready-made GGUFs by QVAC on Hugging Face
+([0.6B](https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs),
+[250M-EU-sub](https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs)).
+They load as TDT models with no language to set, use the 60 s / 25 % long-form
+windows, and stream from 2,000 ms chunks (see [TDT streaming](#tdt-streaming)).
+
+The 0.6B model also has **Clean Mode**: an adapter that writes edited text
+without fillers, repeated words and false starts. The published GGUFs
+transcribe verbatim; Clean Mode needs a GGUF that carries the adapter, made
+with the engine's converter as the
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/parakeet/docs/models.md#transcribepsy2) describes (53 MiB on top of
+any quantization). Such a GGUF still transcribes verbatim by default, and
+`parakeetConfig.cleanMode: true` selects Clean Mode when the model loads:
+
+```js
+const model = new ASRGgml({
+  files: { model: 'models/transcribepsy2-0.6b-cleanmode.q8_0.gguf' },
+  config: { engine: 'parakeet', parakeetConfig: { cleanMode: true } }
+})
+```
+
+The load fails on a GGUF without the adapter, and switching the mode reloads
+the model. Leave it off where an exact transcript matters. On macOS and iOS
+both models take Neural Engine encoder and decoder sidecars exported from
+their GGUF; a sidecar serves Clean Mode only when it was exported as a
+dual-mode bundle (macOS 15 / iOS 18 or later), otherwise that stage runs on
+ggml. See [Clean Mode on Core ML](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/parakeet/docs/models.md#clean-mode-on-core-ml).
 
 ## Batch transcription
 
@@ -221,9 +254,11 @@ await response
   .await()
 ```
 
-ASR streaming segments also carry `tokenIds`, `isFinal`, `chunkIndex` and
-`eotConfidence`; diarization streaming segments carry `isFinal` and
-`chunkIndex`. Empty final markers are delivered, so use `isFinal` rather
+ASR streaming segments also carry `id`, `tokenIds`, `isFinal`, `chunkIndex`
+and `eotConfidence`; diarization streaming segments carry `id`, `isFinal` and
+`chunkIndex`. `id` numbers the segments of one streaming session from 0, one
+per emitted segment, partials included; a new session starts again at 0.
+Empty final markers are delivered, so use `isFinal` rather
 than non-empty text to detect native finality. VAD events include the native
 `chunkIndex` (`-1` when unavailable). Confidence is the native model value;
 it may be `0` when there is no EOU confidence for a segment. Plain batch ASR
@@ -275,7 +310,8 @@ Explicit decode windows below 30,000 ms are rejected for offline TDT models
 because they can drop phrases. Keep the default 10,000 ms left context and
 2,000 ms right lookahead. First output typically needs one decode window plus
 lookahead. You can still write small PCM chunks, and closing the stream flushes
-the remaining audio. Full TranscribePsy EU uses its own streaming defaults.
+the remaining audio. Full TranscribePsy EU uses its own streaming defaults,
+and TranscribePsy 2 defaults to 2,000 ms decode windows, its minimum.
 
 The standard TDT ggml encoder masks right-padding in attention and convolution
 so padded tails cannot alter valid encoder frames. Offline TDT push streaming
@@ -300,8 +336,8 @@ name with its quantization suffix stripped, so one sidecar serves every tier
 `parakeet-tdt-0.6b-v3-encoder.mlmodelc`). Sidecars load in the background:
 on macOS a call runs on ggml until its sidecar is ready, on iOS it waits for
 it. The NVIDIA models ship without sidecars, so a model directory behaves as
-before until you stage one, or until `coreml: true` lets the engine build the
-diarizer sidecars it can generate (see
+before until you stage one, or until `coreml: true` lets the engine generate
+the sidecars it has templates for (see
 [Core ML options](#core-ml-options-status-and-prewarm)); TranscribePsy
 publishes its Core ML distribution ready-made (see the table). A missing
 sidecar, an input shape it does not take, or a failed prediction falls back to
@@ -317,7 +353,7 @@ ggml, and `PARAKEET_COREML_DISABLE=1` in the process environment forces ggml.
 | Sortformer v2.1 + AOSC, whole network | `<stem>-diarizer-<frames>.mlmodelc`, one fixed capacity per bundle (410 frames covers the default AOSC slab and batch inputs up to 32.8 s) | batch inputs and AOSC steps of up to its capacity: the conformer encoder, speaker transformer and head run on Core ML, the smallest capacity that fits is used and padded rows are masked | longer batch inputs, and every call if the bundle fails |
 | Sortformer v2.1 + AOSC, encoder only | `<stem>-encoder.mlmodelc` (batch), `<stem>-encoder-bypass-pre-encode.mlmodelc` (AOSC) | used when no diarizer bundle covers the call. Batch: exactly the compiled length; AOSC: slabs up to the masked capacity (410 encoder frames for the default geometry) | other batch lengths, larger AOSC slabs; the speaker head always |
 | Nemotron 3 Diarization (`Nemotron-3-Diarization`) | `<stem>-diarizer-<frames>.mlmodelc`, one fixed capacity per bundle (358 frames covers offline inputs up to 28.6 s and the default live chunk, 745 the 30 s long-form blocks and offline inputs up to 59.6 s) | offline, long-form and live calls of up to a capacity: the whole network runs on Core ML, with the smallest capacity that fits | calls above every capacity, and every call if the bundle fails |
-| CTC (`parakeet-ctc-0.6b`), Indic Conformer CTC | none in the pinned `speech-cpp` | — | always (the engine adds CTC sidecars from `speech-cpp` `2026-09-24`) |
+| CTC (`parakeet-ctc-0.6b`), Indic Conformer CTC | `<stem>-encoder.mlmodelc` | `run()`, padded to capacity or split into overlapping windows | a call the sidecar cannot take |
 | Sortformer v1 | none | — | always |
 
 On macOS 15 and iOS 18 or later, the full TranscribePsy EU model also accepts
@@ -410,10 +446,17 @@ const model = new ASRGgml({
 
 - `coreml` switches Core ML:
   - `true`: use Core ML. A sidecar next to the GGUF or already in the cache is
-    used, and the engine generates the sidecars it can build from the GGUF
-    (Nemotron 3 Diarization and Sortformer v2.1 diarizers) in the
-    background, into `coremlCache`. The first `load()` then runs on ggml
-    while generation runs, and later loads use the cached sidecars.
+    used, and on macOS the engine generates the missing ones it has a
+    template for in the background, into `coremlCache`: the TDT 0.6B v3, CTC
+    0.6B, Unified 0.6B and EOU encoders, and the Nemotron 3 Diarization and
+    Sortformer v2.1 diarizers. Other models (TDT 1.1B, Indic Conformer) and
+    iOS builds generate nothing and need a staged sidecar. Calls run on ggml
+    while a sidecar is generated, and later loads use the cached one. A 0.6B
+    encoder takes several minutes to generate and about 440 MB in the cache,
+    and a generation stops when its model is unloaded, so keep the model
+    loaded until `getCoremlStatus()` reports the stage `ready`. A generated
+    CTC or Unified encoder takes no padding mask, so an input shorter than its
+    15 s capacity runs on ggml unless `coremlUse` is `'require'`.
   - unset (default): a sidecar next to the GGUF or already in the cache is
     used, but nothing is generated.
   - `false`: ggml only. Shipped and cached sidecars are ignored, and nothing
@@ -431,7 +474,7 @@ const model = new ASRGgml({
 | `coremlGenerate` | `'never'`, `'background'`. `'background'` needs `coreml: true` | `'background'` with `coreml: true`, else `'never'` |
 | `coremlWait` | `'none'` never blocks; `'construct'` makes `load()` wait until the sidecars requested at load are ready or have failed; `'call'` makes each call wait for its sidecar | `'none'` on macOS, `'call'` on iOS |
 | `coremlPrewarm` | `'none'`, `'minimal'` (the encoder and the smallest diarizer capacity), `'predicted'` (the minimal set; each call requests what it needs), `'all'` (every diarizer capacity) | `'predicted'` |
-| `coremlComputeUnits` | `'all'`, `'cpu_and_ane'`, `'cpu_and_gpu'`, `'cpu_only'` | each sidecar's own; `PARAKEET_COREML_COMPUTE_UNITS` |
+| `coremlComputeUnits` | `'all'`, `'cpu_and_ane'`, `'cpu_and_gpu'`, `'cpu_only'`. A generated sidecar whose memory was not measured for those units stays on ggml (`unsupported(unvalidated_units)` in its status) | each sidecar's own; `PARAKEET_COREML_COMPUTE_UNITS` |
 | `coremlStrictWaitMs` | non-negative integer: how long `'require'` waits for a sidecar | unbounded |
 | `coremlMemoryBudgetBytes` | non-negative integer: the bytes a fit was assessed against | no memory-based degrade |
 
@@ -442,6 +485,16 @@ const model = new ASRGgml({
 `PARAKEET_COREML_DISABLE=1` still overrides every option. The `prewarm` and
 `prewarmAudioSeconds` keys are a separate ggml warm-up pass at `load()`; they
 do not request Core ML sidecars.
+
+With `cleanMode: true`, a stage runs on Core ML only from a dual-mode sidecar
+next to the GGUF (exported with `--clean-mode`). A verbatim-only sidecar
+counts as absent, and the engine never generates a Clean Mode encoder, so
+with `coreml: true` and no dual-mode sidecar the transcription runs on ggml
+with the adapter: `getCoremlStatus()` lists the encoder stage as `absent`
+and `encoderBackend` is `'ggml'`. With `coremlUse: 'require'` and no
+dual-mode encoder sidecar, `load()` fails. The `speakerAttribution` diarizer
+never runs Clean Mode and takes the Core ML options as usual, generation
+included.
 
 `getCoremlStatus()` returns the engine's live Core ML status, or `null`
 before `load()`, while it runs, and after `unload()`. `model` is the loaded
