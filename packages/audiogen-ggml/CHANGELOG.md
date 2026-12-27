@@ -23,9 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `coreml-gpu`, `coreml-cpu`, or `mixed` across the decodes of an edit chain)
   and `coremlPending`, true when a decode ran on ggml only because the sidecar
   was not ready yet.
-- `getCoremlStatus()` and `getCoremlConstruction()` return the VAE decoder's
-  Core ML status and the result of what `load()` prepared, in the engine's
-  status JSON (schema 1). Both return `null` for MiniMax.
+- `getCoremlStatus()` returns the VAE decoder's Core ML status (the engine's
+  status JSON, schema 1), and `getCoremlConstruction()` the result of what
+  `load()` prepared. Both return `null` for MiniMax.
 - `assessFit()` takes the same `coreml*` keys for ACE-Step, charges a generated
   decoder's Core ML envelope, and returns its verdict in `coreml` (`route`,
   `fits`, `bytes`, `validated`, `disabledReason`, `ggmlOnlyFits`).
