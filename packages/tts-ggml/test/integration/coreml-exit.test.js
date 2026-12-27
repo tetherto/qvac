@@ -12,12 +12,14 @@
 // fresh identifier: Core ML keeps compiled models per program identity, so
 // every run compiles cold. Every child must exit 0, in time, with no crash
 // report, and at least one exit must have waited for the running job: an
-// unarmed process exits at once. The last runs await
-// TTSGgml.coremlShutdownForExit() before exiting, and it must report that no
-// Core ML job is left.
+// unarmed process exits at once. The last runs (two, or one in a sweep of two)
+// await TTSGgml.coremlShutdownForExit() before exiting, and it must report that
+// no Core ML job is left. Only the other runs exit on the guard, so only they
+// count as exits that waited.
 //
 // TTS_COREML_EXIT_RUNS (default 12) and TTS_COREML_EXIT_MAX_DELAY_MS (default
-// 10000) size the sweep.
+// 10000) size the sweep. A sweep needs both kinds of run, so a count below 2 is
+// raised to 2.
 
 const fs = require('bare-fs')
 const os = require('bare-os')
@@ -29,9 +31,13 @@ const test = require('brittle')
 const { ensureParlerModel } = require('../utils/downloadModel')
 
 const isDarwin = os.platform() === 'darwin'
-const RUNS = positiveInt(process.env.TTS_COREML_EXIT_RUNS, 12)
+const REQUESTED_RUNS = positiveInt(process.env.TTS_COREML_EXIT_RUNS, 12)
+const MIN_RUNS = 2
+const RUNS = Math.max(REQUESTED_RUNS, MIN_RUNS)
 const MAX_DELAY_MS = positiveInt(process.env.TTS_COREML_EXIT_MAX_DELAY_MS, 10000)
-const SHUTDOWN_RUNS = 2
+// At least one run always exits on the guard.
+const SHUTDOWN_RUNS = Math.min(2, RUNS - 1)
+const EXIT_RUNS = RUNS - SHUTDOWN_RUNS
 const CHILD_TIMEOUT_MS = 180000
 // An exit that took longer than this after the child said `exiting` waited
 // for a Core ML job.
@@ -117,10 +123,15 @@ test(
       return
     }
 
+    if (RUNS !== REQUESTED_RUNS) {
+      t.comment(
+        `TTS_COREML_EXIT_RUNS=${REQUESTED_RUNS} raised to ${RUNS}: one exit and one shutdown run`
+      )
+    }
     const startMs = Date.now()
     let waited = 0
     for (let i = 0; i < RUNS; i++) {
-      const delayMs = RUNS === 1 ? 0 : Math.round((i * MAX_DELAY_MS) / (RUNS - 1))
+      const delayMs = Math.round((i * MAX_DELAY_MS) / (RUNS - 1))
       const mode = i >= RUNS - SHUTDOWN_RUNS ? 'shutdown' : 'exit'
       // A run copies the 50 MB runtime: remove each run's files as it ends.
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-coreml-exit-'))
@@ -132,7 +143,8 @@ test(
         const env = { ...process.env, QVAC_COREML_CACHE_DIR: cacheDir }
         const r = await runChild(program, env, [download.path, String(delayMs), mode])
         const label = `run ${i + 1}/${RUNS} (${mode} after ${delayMs} ms)`
-        if (r.exitWaitMs !== null && r.exitWaitMs >= WAITED_MS) waited++
+        // A shutdown run drains before it says `exiting`, so its exit is quick.
+        if (mode === 'exit' && r.exitWaitMs !== null && r.exitWaitMs >= WAITED_MS) waited++
         t.comment(`${label}: code=${r.code} signal=${r.signal} exit took ${r.exitWaitMs} ms`)
         t.absent(r.hung, `${label}: exits within ${CHILD_TIMEOUT_MS} ms`)
         t.is(r.signal, null, `${label}: no signal`)
@@ -149,7 +161,9 @@ test(
         fs.rmSync(path.join(CACHES_DIR, identifier), { recursive: true, force: true })
       }
     }
-    t.comment(`${waited}/${RUNS} exits waited for a Core ML job (>= ${WAITED_MS} ms)`)
+    t.comment(
+      `${waited}/${EXIT_RUNS} exits on the guard waited for a Core ML job (>= ${WAITED_MS} ms)`
+    )
     // The first runs exit while the DAC job runs, so the guard holds an exit.
     t.ok(waited > 0, 'an exit waited for the running Core ML job')
 
