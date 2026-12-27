@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The speech engines are built from `qvac-fabric` `500f177d` (was `ae1496bb`).
+- MOSS SoundEffect and MOSS Speech load a `-vae.mlmodelc` or
+  `-tokenizer.mlmodelc` sidecar beside the GGUF in the background after
+  construction, with a warm-up prediction, instead of during construction. On
+  macOS that stage runs on ggml until the sidecar is ready; on iOS a request
+  waits for it. With `QVAC_COREML_CACHE_DIR` set, a macOS request also waits
+  when the sidecar has loaded on this machine before and the load should end
+  within the request's ggml time.
+- CosyVoice3 loads its front-end, F0 and HiFT sidecars in the background. On
+  macOS each stage runs on ggml until its sidecar is ready; on iOS it waits
+  for it. The LM and DiT sidecars still open during construction. A failed
+  front-end, F0 or HiFT prediction now retires that sidecar and redoes the
+  stage on ggml; it failed the synthesis before.
+- With `QVAC_COREML_CACHE_DIR` set, a stage with no sidecar beside its GGUF
+  gets one built from the GGUF, kept in that directory and loaded in the
+  background. The stage runs on ggml until it is ready, and later loads reuse
+  it. `assessFit` counts the Core ML memory of those sidecars in its verdict,
+  but not in the reported device and host bytes.
+  - MOSS Speech tokenizer and MOSS SoundEffect VAE, on macOS 15 or later, on
+    the GPU.
+  - CosyVoice3 front-end, F0 predictor and HiFT decoder, on macOS 15 or
+    later, on the Neural Engine.
+  - Chatterbox Turbo and Multilingual S3Gen encoder, CFM estimator and HiFT
+    decoder, on macOS 15.7 or later, on the Neural Engine. All of them took
+    about 4 to 9 minutes to become ready on the test Macs.
+- With `QVAC_COREML_CACHE_DIR` set, releasing the last model that waits for a
+  Core ML sidecar being built stops the build and discards it, so the next
+  load starts over. The generated Parler DAC's resident charge rises from 424
+  to 440 MiB, and a cold Neural Engine load of the generated Pocket Mimi
+  decoder waits until 2,144 MiB of memory is free (was 1,536 MiB). Both follow
+  the largest values measured on the fabric macOS CI runners.
+
 ## [0.23.0] - 2026-12-22
 
 ### Changed

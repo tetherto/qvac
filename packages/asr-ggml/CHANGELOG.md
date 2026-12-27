@@ -12,6 +12,54 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Changed
+
+- The Whisper and Parakeet engines are built from `qvac-fabric` `500f177d`
+  (was `ae1496bb`).
+- MOSS Transcribe loads a `<model>-encoder.mlmodelc` sidecar beside the GGUF
+  in the background: the load returns once the ggml model is ready. On macOS
+  each 30 s window runs on ggml until the sidecar is ready, so the first
+  windows of the first transcription can run on ggml; on iOS a window waits
+  for it. `encoderOnCoreml`, read at load, is now `false` while the sidecar is
+  still loading. A cold Neural Engine load of the sidecar waits until 1,776
+  MiB of memory is free, the compiler memory measured for this encoder.
+- With `QVAC_COREML_CACHE_DIR` set, on macOS 15 or later, these encoders are
+  built from the GGUF when no `<model>-encoder.mlmodelc` sits beside it, kept
+  in that directory and loaded in the background. Calls run on ggml until the
+  encoder is ready, and later loads reuse it.
+  - Parakeet TDT 0.6B v3, CTC 0.6B (English) and Unified RNN-T 0.6B, with
+    6-bit palettized weights so that they run on the Neural Engine, for 15 s
+    of audio. A longer TDT input stays on ggml. A CTC or Unified input shorter
+    than 15 s, and their streaming windows, stay on ggml, because these
+    encoders take no padding mask; longer inputs run in overlapping 15 s
+    windows. Building one takes minutes (TDT about 7 minutes on an M2, before
+    the compile).
+  - Parakeet EOU, for a 1301-frame window: a stream with 10 s of left
+    context, a 1 s chunk and 2 s of lookahead, whose steady-state windows then
+    run on it. This package's default EOU chunk is 2000 ms (a 1401-frame
+    window), so set `streamingChunkMs: 1000` to use it. A bundle beside the
+    GGUF exported for another window, such as the published 1101-frame one,
+    stops the encoder from being built.
+  - The MOSS Transcribe encoder and adaptor (about 600 MB in the cache), which
+    `assessFit` then charges.
+- With `QVAC_COREML_CACHE_DIR` set, releasing the last model that waits for a
+  Core ML sidecar being built stops the build and discards it, so the next
+  load starts over. A cold Neural Engine load of a generated Nemotron 3
+  Diarization diarizer waits until 1,056 MiB of memory is free (was 928 MiB),
+  following the largest values measured on the fabric macOS CI runners.
+
+### Fixed
+
+- Whisper: when ggml cannot allocate a scheduler's host arrays, loading a
+  model now fails with an error instead of crashing the process. The ggml of
+  `@qvac/fabric` 0.41 returns no scheduler in that case, which the previous
+  engine did not check.
+- Parakeet EOU: a stream's steady-state windows run on a
+  `<model>-encoder.mlmodelc` exported for exactly that window. Every window
+  ran on ggml before.
+
 ## [0.20.0] - 2026-12-22
 
 ### Changed

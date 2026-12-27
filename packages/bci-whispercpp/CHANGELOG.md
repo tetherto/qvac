@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The Whisper engine is built from `qvac-fabric` `500f177d` (was `ae1496bb`).
+
+### Fixed
+
+- When ggml cannot allocate a scheduler's host arrays, loading a model now
+  fails with an error instead of crashing the process. The ggml of
+  `@qvac/fabric` 0.41 returns no scheduler in that case, which the previous
+  Whisper engine did not check.
+
 ## [0.23.0] - 2026-12-22
 
 ### Changed
