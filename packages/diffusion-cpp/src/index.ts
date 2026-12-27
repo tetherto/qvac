@@ -125,6 +125,7 @@ export interface SdConfig {
   diffusion_conv_direct?: boolean
   vae_conv_direct?: boolean
   force_sdxl_vae_conv_scale?: boolean
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   tensor_type_rules?: string
   lora_apply_mode?: LoraApplyMode
@@ -168,6 +169,7 @@ export interface EsrganFiles {
 }
 
 export interface EsrganUpscalerConfig {
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string
   threads?: NumericLike
   upscaler_tile_size?: NumericLike

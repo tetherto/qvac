@@ -31,6 +31,9 @@ const GZIP_MAGIC_0 = 0x1f
 const GZIP_MAGIC_1 = 0x8b
 const GZIP_MAGIC_2 = 0x08
 
+/** Archives are extracted on this runtime; the browser build refuses them before any download. */
+export function assertArchiveSupported(_source: string): void {}
+
 export function isArchiveUrl(url: string) {
   const filename = url.split('/').pop()?.split('?')[0]?.toLowerCase() || ''
   return SUPPORTED_ARCHIVE_EXTENSIONS.some((ext) => filename.endsWith(ext))

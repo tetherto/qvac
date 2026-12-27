@@ -1,5 +1,232 @@
 # Changelog
 
+## [0.24.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk-tools/v/0.24.0
+
+This release moves `@qvac/sdk-tools` to `@qvac/sdk` 0.28. The HTTP server now refuses cross-site browser writes, drops the deprecated snake_case config keys, and adds token log-probabilities, Hugging Face tokens for gated downloads, MolmoAct2 and Diffusion Policy on the VLA route, Qwen3-TTS, and WebM/MP4/Opus uploads for transcription. The bundler gains `--plugin` and the native-library check across workers, and the tools can now run as `qvac sdk <command>` from `@qvac/cli`.
+
+## Breaking Changes
+
+### Cross-site browser requests are refused
+
+`POST` and `DELETE` requests, admin routes, WebSocket upgrades, and the `GET` routes that start work (VLA model lookup, video and audio job content) return `403 origin_not_allowed` when a browser sends them from an origin that is not in `--cors-origin` or `serve.cors.origins`. A browser request that leaves out `Origin` is refused when `Sec-Fetch-Site` is `cross-site` or `same-site`. Requests from curl, SDKs and agents, which send neither header, are not affected.
+
+If a web page or app calls the server, list its origin:
+
+```bash
+qvac-sdk serve --openai --cors-origin http://localhost:5173
+```
+
+The allowlist now also accepts app origins such as `chrome-extension://<id>` and `tauri://localhost`. `file:`, `data:`, `blob:`, `javascript:` and `about:` origins are rejected. Files served from `/v1/files/{id}/content` carry `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`, so an uploaded HTML or SVG file does not run scripts as the server's origin.
+
+### Deprecated config and music keys are removed
+
+Model config in `serve.models.<alias>.config`, `qvac-sdk fit --set`, and `POST /qvac/v1/models/fit` accepts camelCase keys only; snake_case and kebab-case keys such as `ctx_size` and `main-gpu` are rejected instead of renamed with a warning. The music generation and edit routes no longer accept `keyscale` and `timesignature`, and audio understanding responses no longer return them.
+
+**Before:**
+
+```json
+{ "config": { "ctx_size": 4096 }, "keyscale": "C major", "timesignature": "4" }
+```
+
+**After:**
+
+```json
+{ "config": { "ctxSize": 4096 }, "keyScale": "C major", "timeSignature": "4" }
+```
+
+### `@qvac/cli` no longer runs the tools at the top level
+
+`qvac serve` and the other top-level commands in `@qvac/cli` now exit with an error that names the replacement, such as `` `qvac serve` is now `qvac sdk serve` ``. Run the tools as `qvac-sdk <command>`, or as `qvac sdk <command>` from `@qvac/cli`.
+
+### AI SDK provider and plugins depend on this package
+
+`@qvac/ai-sdk-provider` and the OpenCode and OpenClaw plugins now run the server from `@qvac/sdk-tools` instead of `@qvac/cli`. Install this package next to them:
+
+```bash
+npm install @qvac/ai-sdk-provider ai @ai-sdk/openai-compatible @qvac/sdk-tools
+```
+
+## New APIs
+
+### Running the tools from another command
+
+The package exports `runSdkTools` from `@qvac/sdk-tools/cli`. `name` sets the command shown in help text and hints. `@qvac/cli` uses it to run the tools as `qvac sdk`.
+
+```typescript
+import { runSdkTools } from '@qvac/sdk-tools/cli'
+
+runSdkTools({ name: 'qvac sdk', args: ['serve', '--openai'] })
+```
+
+### Token log-probabilities and assistant message continuation
+
+`/v1/chat/completions` accepts OpenAI's `logprobs` and `top_logprobs`, and `/v1/completions` accepts `logprobs` (0 to 5). Both return log-probabilities per generated token, in streaming and non-streaming responses. An invalid value returns `400 invalid_logprobs`.
+
+```bash
+curl -sS http://127.0.0.1:11435/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"my-llm","messages":[{"role":"user","content":"Hi"}],"logprobs":true,"top_logprobs":3}'
+```
+
+### Hugging Face token for gated and private repositories
+
+`qvac-sdk serve` reads a Hugging Face access token from the file named by `--hf-token-file`, or from the `HF_TOKEN` environment variable when the flag is not set, and uses it for model downloads. The file must be a regular file; a file readable beyond its owner prints a warning. There is no flag that takes the token itself, so it stays out of the process list.
+
+```bash
+qvac-sdk serve --openai --hf-token-file ~/.config/qvac/hf-token
+```
+
+### VLA: MolmoAct2 and Diffusion Policy
+
+`POST /qvac/v1/vla/actions` runs MolmoAct2 and MolmoAct2-Think. A request can carry `depthImage`, and pass back the previous response's `depth_bins` in `depthCache` so the model skips recomputing depth. The response adds `depth_bins`, `depth_cache_ready`, and `stats.depthMs`.
+
+```json
+{
+  "model": "molmoact2-think",
+  "images": [{ "pixels": "<base64 RGB>", "width": 640, "height": 480 }],
+  "tokens": [151644, 8948],
+  "noise": [],
+  "depthImage": { "pixels": "<same frame>", "width": 640, "height": 480 }
+}
+```
+
+Diffusion Policy models also load as `ggml-vla`. Their `config` takes `centerCrop` (default `true`), and they take no tokens.
+
+### Bundler: plugin list and other workers
+
+`qvac-sdk bundle` with no subcommand now runs `bundle sdk`. `--plugin <specifier>` (repeatable) sets the plugins to bundle and replaces the list from `qvac.config.*`. `--other-worker <name>=<bundle>` names the bundle of another Bare worker in the same app, and `--other-worker-root <name>=<folder>` names the folder it was bundled from when that is not the project root. The bundle fails when the workers ship conflicting native libraries.
+
+```bash
+qvac-sdk bundle sdk --other-worker sync=workers/sync/index.bundle \
+  --other-worker-root sync=workers/sync
+```
+
+## Features
+
+- Qwen3-TTS loads as a `tts` model with `ttsEngine: "qwen3-tts"`, and `qvac-sdk configure` offers a Qwen3-TTS preset (1.7B Base talker with its projector, voice cloning from `referenceAudioSrc`).
+- Transcription and translation uploads accept WebM, MP4, Opus and the other formats `@qvac/sdk` 0.28 decodes, so a browser `MediaRecorder` recording transcribes instead of returning empty text.
+- `/v1/chat/completions` forwards `reasoning_content` on assistant messages in history to the model, for models whose chat template uses past reasoning.
+- Instance segmentation and object pose models are classified under their own endpoint categories in the model catalog.
+
+## Bug Fixes
+
+- In `verbose_json` transcription responses, `text` now puts a space between trimmed segments instead of joining their words.
+- The registry store and its Hyperswarm close 30 seconds after the last registry call and reopen on the next one, so an idle server keeps no DHT node or peer connections.
+
+## Other Changes
+
+- Requires `@qvac/sdk` `^0.28.0`.
+- `@qvac/rag` 0.15 is accepted alongside 0.11 to 0.14.
+
+## [0.23.0]
+
+📦 **NPM:** https://www.npmjs.com/package/@qvac/sdk-tools/v/0.23.0
+
+This is the first release of `@qvac/sdk-tools`, the new home of the QVAC SDK commands that used to ship in `@qvac/cli`: the OpenAI-compatible HTTP server, the worker bundler, and the `doctor`, `fit`, `storage`, `configure` and `verify` commands. It installs the `qvac-sdk` command and runs on `@qvac/sdk` 0.27. Compared with `@qvac/cli` 0.22.0, the server adds reasoning effort, stop strings, vector store file routes, image input for decisions and FLUX.2 Core ML edits, and decisions now run on `@qvac/decision-ggml`.
+
+## Breaking Changes
+
+### Decision requests a model cannot take now fail instead of being trimmed
+
+`POST /v1/decisions` now runs on `@qvac/decision-ggml` through `@qvac/sdk` 0.27. The request and response shapes are the same, but some requests that used to succeed now return HTTP 400 with a code that says why:
+
+- An input too long for the model returns `400 invalid_question`. The old server cut the input to fit and answered anyway.
+- A request the model cannot take, such as more score levels than it supports, also returns `400 invalid_question` with the model's reason.
+- A predicate question sent to a model that answers with a rating rather than a probability, such as a LEV model, returns `400 unsupported_question` before inference.
+
+If you relied on truncation, shorten the input or give the decision model a larger `ctxSize` in its serve config entry.
+
+## New Package and Command
+
+The SDK commands now live in `@qvac/sdk-tools` and run as `qvac-sdk`. The commands and their options are the same as in `@qvac/cli` 0.22.
+
+```bash
+npm i -g @qvac/sdk-tools
+qvac-sdk serve --openai
+
+# or without a global install
+npx @qvac/sdk-tools bundle sdk
+```
+
+The SDK commands in `@qvac/cli` are deprecated. Its `qvac` command still runs every SDK command by forwarding it to this package, with a warning on stderr, and a future release removes them.
+
+`qvac-sdk` runs as the app `@qvac/sdk-tools`, while `qvac` ran as `@qvac/cli`, so the model links and KV caches saved by `qvac` are not used by default. Set `QVAC_APP_NAME=@qvac/cli` to keep using them:
+
+```bash
+QVAC_APP_NAME=@qvac/cli qvac-sdk serve --openai
+```
+
+## New APIs
+
+### Reasoning effort on chat completions
+
+`POST /v1/chat/completions` and the batch chat route accept OpenAI's `reasoning_effort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Each model supports only the levels its chat template defines. `none` turns reasoning off, like `reasoning_budget: false`, and leaving the field out or sending `null` keeps the model's default.
+
+```bash
+curl -s localhost:11435/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"my-llm","messages":[{"role":"user","content":"Explain the tradeoffs."}],"reasoning_effort":"low"}'
+```
+
+A level the model cannot use returns `400 invalid_reasoning_effort`, as does a level that contradicts `reasoning_budget`. With `stream: true`, the model can reject a level only after the stream has started, so the response is `200` and the stream carries an error event with that code before `[DONE]`. In a batch, the error lists the level each prompt asked for, so you can find the one to change. `/v1/completions` and `/v1/responses` do not apply the field.
+
+### Stop strings on chat and text completions
+
+`/v1/chat/completions` and `/v1/completions` now honor `stop`. Generation ends at the first exact, case-sensitive match, the stop string itself is not returned, and `finish_reason` is `stop`. When streaming, text that might be the start of a stop string is held back until it is known not to be one, so a stream never shows part of a stop string.
+
+```bash
+curl -s localhost:11435/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"my-llm","messages":[{"role":"user","content":"Count to 10"}],"stop":["5"]}'
+# choices[0].message.content ends before "5"
+```
+
+### Vector store files and chunking
+
+The OpenAI vector store API gains its file routes: list the files in a store, read one, and remove one. `chunking_strategy` is now honored when you create a store or add a file. `auto` keeps the default chunking, and `static` sets the chunk size (100 to 4096 tokens) and an overlap of at most half of it.
+
+```bash
+curl -X POST localhost:11435/v1/vector_stores \
+  -H 'Content-Type: application/json' \
+  -d '{"chunking_strategy":{"type":"static","static":{"max_chunk_size_tokens":400,"chunk_overlap_tokens":100}}}'
+curl "localhost:11435/v1/vector_stores/vs_123/files?limit=10&order=asc"
+curl localhost:11435/v1/vector_stores/vs_123/files/file-abc
+curl -X DELETE localhost:11435/v1/vector_stores/vs_123/files/file-abc
+```
+
+### Images in decision requests
+
+User messages sent to `POST /v1/decisions` can carry `input_image` parts as base64 data URLs. The model needs a projector that reads images: set `projectionModelSrc` in the decision model's `config`. A model loaded without one rejects image input with `400 unsupported_input`, and remote image URLs and file IDs are rejected before model loading.
+
+```json
+{
+  "model": "my-decision-model",
+  "input": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "input_text", "text": "What does the picture show?" },
+        { "type": "input_image", "image_url": "data:image/png;base64,..." }
+      ]
+    }
+  ],
+  "questions": [
+    { "type": "predicate", "name": "colorful", "instructions": "Is the image colorful?" }
+  ]
+}
+```
+
+### FLUX.2 image edits on Core ML
+
+`POST /v1/images/edits` takes `init_image_mode` (`initial` or `reference`) for a single input image. `initial` noises the image by `strength` and denoises it, which is how a FLUX.2 Klein model loaded with its Core ML text-to-image sidecars edits an image. `reference` selects reference conditioning. Any other value returns `400 invalid_init_image_mode`.
+
+## Other Changes
+
+- `qvac-sdk configure` recognizes decision models by the registry's `decision` addon and links to the SDK's decision documentation for their load options.
+- Fine-tuning through the server now uses the addon's default minimum learning rate instead of forcing `1e-8`.
+- The HTTP server documentation now lives with this package's source, and the documentation site publishes it from there.
+- `@qvac/rag` 0.14 is accepted alongside 0.11 to 0.13.
+
 ## [0.22.0]
 
 📦 **NPM:** https://www.npmjs.com/package/@qvac/cli/v/0.22.0

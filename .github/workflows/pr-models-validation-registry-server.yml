@@ -106,7 +106,7 @@ jobs:
           echo "$CHANGED_FILES"
 
           # models_changed?
-          if echo "$CHANGED_FILES" | grep -qxF "$MODELS_FILE"; then
+          if grep -qxF "$MODELS_FILE" <<<"$CHANGED_FILES"; then
             echo "models=true" >> "$GITHUB_OUTPUT"
           else
             echo "models=false" >> "$GITHUB_OUTPUT"

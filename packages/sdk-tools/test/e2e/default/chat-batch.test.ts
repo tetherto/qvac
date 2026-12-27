@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { useServer } from '../helpers/server.js'
+import { createServer, useServer } from '../helpers/server.js'
 import { JSON_HEADERS, assertStatusAndError } from '../helpers/http.js'
 
 const URL = '/qvac/v1/chat/batch'
@@ -55,6 +55,17 @@ describe('qvac chat batch: validation', () => {
     assertStatusAndError(res, 400, 'invalid_prompts')
   })
 
+  it('rejects an invalid reasoning effort on any prompt', async () => {
+    const res = await post({
+      model: 'chat-model',
+      prompts: [
+        { ...prompt, reasoning_effort: 'low' },
+        { ...prompt, reasoning_effort: 3 }
+      ]
+    })
+    assertStatusAndError(res, 400, 'invalid_prompts')
+  })
+
   it('an unknown field on a prompt returns invalid_prompts', async () => {
     const res = await post({ model: 'chat-model', prompts: [{ ...prompt, n: 2 }] })
     assertStatusAndError(res, 400, 'invalid_prompts')
@@ -100,6 +111,35 @@ describe('qvac chat batch: validation', () => {
   it('a translation model returns invalid_model_type', async () => {
     const res = await post({ model: 'ta-en', prompts: [prompt] })
     assertStatusAndError(res, 400, 'invalid_model_type')
+  })
+})
+
+describe('qvac chat batch: per-prompt checks', () => {
+  it('names the prompt that sets a level with reasoning off', async (t) => {
+    const app = await createServer(t, {
+      config: {
+        serve: {
+          models: {
+            'chat-model': {
+              type: 'llamacpp-completion',
+              src: '/models/chat.gguf',
+              config: { parallel: 2 }
+            }
+          }
+        }
+      },
+      loadModelOverride: () => Promise.resolve('sdk-chat-id')
+    })
+    const res = await app.inject({
+      method: 'POST',
+      url: URL,
+      payload: {
+        model: 'chat-model',
+        prompts: [prompt, { ...prompt, reasoning_effort: 'low', reasoning_budget: false }]
+      }
+    })
+    assertStatusAndError(res, 400, 'invalid_reasoning_effort')
+    assert.match((res.json() as { error: { message: string } }).error.message, /^prompts\[1\]: /)
   })
 })
 

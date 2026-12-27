@@ -141,23 +141,14 @@ test('calcTokens contract requires text or a non-empty history', (t) => {
 })
 
 test('calcTokens accepts completion-compatible text histories', (t) => {
-  const request = calcTokensRequestSchema.parse({
-    type: 'calcTokens',
-    modelId: 'llm',
-    history: [
-      {
-        role: 'user',
-        content: 'Hello',
-        name: 'ignored-by-completion'
-      }
-    ]
-  })
-
-  t.alike(request, {
-    type: 'calcTokens',
-    modelId: 'llm',
-    history: [{ role: 'user', content: 'Hello' }]
-  })
+  t.absent(
+    calcTokensRequestSchema.safeParse({
+      type: 'calcTokens',
+      modelId: 'llm',
+      history: [{ role: 'user', content: 'Hello', name: 'unknown-to-completion' }]
+    }).success,
+    'a history key completion rejects is rejected here too'
+  )
   t.ok(
     calcTokensRequestSchema.safeParse({
       type: 'calcTokens',

@@ -2,7 +2,7 @@
  * TranscribePsy transcription from an audio file.
  *
  * Usage:
- *   npx tsx examples/asr/parakeet-transcribepsy-filesystem.ts <audio-file> [--eu [--language en|other|auto]] [--coreml] [--window-sec <seconds>]
+ *   npx tsx examples/asr/parakeet-transcribepsy-filesystem.ts <audio-file> [--eu [--language en|other|auto] | --psy2 | --psy2-0.6b] [--coreml] [--window-sec <seconds>]
  *
  * TranscribePsy-250M-EU-sub is a 254M Parakeet-TDT distilled for Dutch,
  * English, French, German, Italian, Polish, Portuguese and Spanish; the engine
@@ -23,6 +23,15 @@
  * non-English adapters, or `auto` (the default) to let the gate decide from
  * the first seconds of the recording.
  *
+ * `--psy2` loads TranscribePsy2-250M-EU-sub (`PARAKEET_TRANSCRIBEPSY2_250M_Q8_0`),
+ * the second generation of EU-sub: the same eight languages and size, with a
+ * lower word error rate. `--psy2-0.6b` loads TranscribePsy2-0.6B at Q5_0
+ * (`PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0`), which covers the 25 languages of
+ * Parakeet TDT 0.6B v3. Neither has a language to set. Both run on ggml
+ * everywhere, and on macOS and iOS the SDK also stages their encoder and
+ * decoder Core ML bundles from the registry, so the script reports which
+ * stages ran on the Neural Engine.
+ *
  * Long recordings are encoded in overlapping windows, so memory stays flat
  * however long the file is. Without `--window-sec` the engine uses the 60 s
  * windows with 25 % overlap the model recommends; an explicit window is sent
@@ -35,7 +44,9 @@ import {
   transcribe,
   PARAKEET_TRANSCRIBEPSY_250M_Q8_0,
   PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0,
-  PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0
+  PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0,
+  PARAKEET_TRANSCRIBEPSY2_250M_Q8_0,
+  PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0
 } from '@qvac/sdk'
 
 const ENCODER_FRAMES_PER_SECOND = 12.5
@@ -45,7 +56,7 @@ type EuLanguage = (typeof EU_LANGUAGES)[number]
 
 const USAGE =
   'Usage: npx tsx examples/asr/parakeet-transcribepsy-filesystem.ts <audio-file> ' +
-  '[--eu [--language en|other|auto]] [--coreml] [--window-sec <seconds>]'
+  '[--eu [--language en|other|auto] | --psy2 | --psy2-0.6b] [--coreml] [--window-sec <seconds>]'
 
 const args = process.argv.slice(2)
 const valueFlags = new Set(['--window-sec', '--language'])
@@ -54,6 +65,8 @@ const audioFilePath = args.find(
 )
 const useCoreml = args.includes('--coreml')
 const useEu = args.includes('--eu')
+const usePsy2 = args.includes('--psy2')
+const usePsy2Large = args.includes('--psy2-0.6b')
 const windowIndex = args.indexOf('--window-sec')
 const windowSeconds = windowIndex === -1 ? undefined : Number(args[windowIndex + 1])
 const languageIndex = args.indexOf('--language')
@@ -66,7 +79,9 @@ function isEuLanguage(value: string | undefined): value is EuLanguage {
 if (
   !audioFilePath ||
   (windowSeconds !== undefined && !(windowSeconds > 0)) ||
-  (useEu && useCoreml) ||
+  // One model at a time, and `--coreml` names the first EU-sub's distribution.
+  [useEu, usePsy2, usePsy2Large].filter(Boolean).length > 1 ||
+  ((useEu || usePsy2 || usePsy2Large) && useCoreml) ||
   // `--language` needs a value, and only the full EU model has a route to pick.
   (languageIndex !== -1 && (!useEu || !isEuLanguage(language)))
 ) {
@@ -91,15 +106,23 @@ const route = useEu && language !== undefined ? { language } : {}
 
 const modelSrc = useEu
   ? PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0
-  : useCoreml
-    ? PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0
-    : PARAKEET_TRANSCRIBEPSY_250M_Q8_0
+  : usePsy2
+    ? PARAKEET_TRANSCRIBEPSY2_250M_Q8_0
+    : usePsy2Large
+      ? PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0
+      : useCoreml
+        ? PARAKEET_TRANSCRIBEPSY_250M_COREML_Q8_0
+        : PARAKEET_TRANSCRIBEPSY_250M_Q8_0
 
 const variant = useEu
   ? `EU, 25 languages, route ${language ?? 'auto'}`
-  : useCoreml
-    ? 'EU-sub, Core ML distribution'
-    : 'EU-sub, ggml'
+  : usePsy2
+    ? 'TranscribePsy 2, EU-sub'
+    : usePsy2Large
+      ? 'TranscribePsy 2, 0.6B, 25 languages'
+      : useCoreml
+        ? 'EU-sub, Core ML distribution'
+        : 'EU-sub, ggml'
 
 try {
   console.log(`▸ Loading TranscribePsy (${variant})...`)
@@ -126,7 +149,8 @@ try {
 
   console.log(text)
   if (stats) {
-    const reportCoreml = useCoreml || (useEu && process.platform === 'darwin')
+    const reportCoreml =
+      useCoreml || ((useEu || usePsy2 || usePsy2Large) && process.platform === 'darwin')
     const coreml = (value: number | undefined) => (value === 1 ? 'yes' : 'no')
     console.log(
       `▸ ${stats.audioDuration?.toFixed(1) ?? '?'} s of audio, real-time factor ${stats.realTimeFactor?.toFixed(3) ?? '?'}` +

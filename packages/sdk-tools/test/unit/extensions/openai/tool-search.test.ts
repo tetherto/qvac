@@ -201,7 +201,8 @@ describe('accumulateUsage', () => {
       stopStringMatched: false,
       completionTokens,
       finishReason: 'stop',
-      rawFullText: undefined
+      rawFullText: undefined,
+      logprobs: []
     }
   }
 

@@ -69,6 +69,17 @@ test('completion: forwards the whole resolved load to its own engine', (t) => {
   t.is(config['cpu-mask'], 'ff')
 })
 
+test('completion: the draft context cache types reach the fit, which sizes the draft with them', (t) => {
+  const config =
+    llmRequest(
+      completion({ specType: 'draft-mtp', specDraftTypeK: 'q8_0', specDraftTypeV: 'q8_0' })
+    )?.config ?? {}
+
+  t.is(config['spec_type'], 'draft-mtp')
+  t.is(config['spec-draft-type-k'], 'q8_0')
+  t.is(config['spec-draft-type-v'], 'q8_0')
+})
+
 test('completion: the checkpoint and prompt-cache keys stay out of the fit request', (t) => {
   const config =
     llmRequest(

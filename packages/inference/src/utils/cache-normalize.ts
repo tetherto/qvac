@@ -36,3 +36,53 @@ export function normalizeAssistantCacheContent(content: string): string {
   if (content.trimStart().startsWith(INKLING_MESSAGE)) content = inklingAnswer(content)
   return content.replace(THINK_BLOCK_RE, '').replace(UNCLOSED_TRAILING_THINK_RE, '').trim()
 }
+
+const THINK_BODY_RE = /<think>([\s\S]*?)(?:<\/think>|$)/gi
+const CLOSED_THINK_BODY_RE = /<think>([\s\S]*?)<\/think>/gi
+// The run of think blocks a turn opens with: as the stream parser does, a
+// `<think>` later in the answer is text, not reasoning.
+const LEADING_THINK_RE = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/i
+
+// The bodies of a raw turn's `<think>` (or Inkling thinking) blocks, in order.
+// `closedOnly` leaves out an unclosed trailing block, which can hold tool calls
+// or the promoted answer.
+export function extractAssistantReasoning(content: string, closedOnly = false): string {
+  const parts: string[] = []
+  if (content.trimStart().startsWith(INKLING_MESSAGE)) {
+    for (const match of content.matchAll(INKLING_MARKUP_RE)) {
+      if (match[1] === 'thinking' && match[2]) parts.push(match[2].trim())
+    }
+  } else {
+    const head = LEADING_THINK_RE.exec(content)?.[0] ?? ''
+    for (const match of head.matchAll(closedOnly ? CLOSED_THINK_BODY_RE : THINK_BODY_RE)) {
+      if (match[1]) parts.push(match[1].trim())
+    }
+  }
+  return parts.filter(Boolean).join('\n\n')
+}
+
+// Gemma 4 and Harmony thinking frames.
+const CHANNEL_THINKING_OPENERS = ['<|channel>thought', '<|channel|>analysis<|message|>']
+
+// Whether the turn ends inside a `<think>` it never closed. Gemma 4 and Harmony
+// frame reasoning in channels, so a `<think>` in their turns is text; a turn
+// that opens with `<think>` is think-framed even if it quotes a channel opener.
+export function hasOpenThinkTail(content: string): boolean {
+  const channelFramed =
+    !/^\s*<think>/i.test(content) &&
+    CHANNEL_THINKING_OPENERS.some((opener) => content.includes(opener))
+  if (channelFramed) return false
+  return UNCLOSED_TRAILING_THINK_RE.test(content.replace(THINK_BLOCK_RE, ''))
+}
+
+// Whether the turn opens with its reasoning inline (think block, Inkling,
+// Gemma 4 or Harmony frame, closed or cut off), so sending `reasoning` as well
+// would render it twice. A frame quoted later in the answer is text.
+export function hasInlineReasoning(content: string): boolean {
+  const head = content.trimStart()
+  return (
+    head.startsWith(INKLING_MESSAGE) ||
+    /^<think>/i.test(head) ||
+    CHANNEL_THINKING_OPENERS.some((opener) => head.startsWith(opener))
+  )
+}

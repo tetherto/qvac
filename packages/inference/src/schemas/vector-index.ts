@@ -71,18 +71,18 @@ const lengthSchema = z.number().int().min(0)
 
 // ============== Operation params ==============
 
-export const createVectorIndexParamsSchema = z.object({
+export const createVectorIndexParamsSchema = z.strictObject({
   dim: z.number().int().positive(),
   storage: vectorIndexStorageSchema.default(DEFAULT_VECTOR_INDEX_STORAGE),
   threads: threadsSchema.optional()
 })
 
-export const loadVectorIndexParamsSchema = z.object({
+export const loadVectorIndexParamsSchema = z.strictObject({
   path: snapshotPathSchema,
   threads: threadsSchema.optional()
 })
 
-export const vectorIndexAddParamsSchema = z.object({
+export const vectorIndexAddParamsSchema = z.strictObject({
   ids: vectorIdsSchema,
   vectors: vectorRowsSchema
 })
@@ -91,7 +91,7 @@ const INT32_MAX = 2147483647
 const ivfCountSchema = z.number().int().positive().max(INT32_MAX)
 
 export const vectorIndexIvfSettingsSchema = z
-  .object({
+  .strictObject({
     nLists: ivfCountSchema,
     nProbe: ivfCountSchema,
     nIter: z.number().int().min(0).max(INT32_MAX).optional()
@@ -102,7 +102,7 @@ const vectorIndexIvfStateSchema = vectorIndexIvfSettingsSchema
   .extend({ built: z.boolean() })
   .meta({ title: 'VectorIndexIvfState' })
 
-export const vectorIndexSearchParamsSchema = z.object({
+export const vectorIndexSearchParamsSchema = z.strictObject({
   queries: vectorRowsSchema,
   k: z.number().int().positive(),
   nProbe: ivfCountSchema.optional(),
@@ -110,7 +110,7 @@ export const vectorIndexSearchParamsSchema = z.object({
   allowedIds: z.array(vectorIdWireSchema).optional()
 })
 
-export const vectorIndexIdsParamsSchema = z.object({
+export const vectorIndexIdsParamsSchema = z.strictObject({
   ids: vectorIdsSchema
 })
 
@@ -118,20 +118,20 @@ export const vectorIndexWriteDurabilitySchema = z
   .enum(['durable', 'fast'])
   .meta({ title: 'VectorIndexWriteDurability' })
 
-export const vectorIndexWriteParamsSchema = z.object({
+export const vectorIndexWriteParamsSchema = z.strictObject({
   path: snapshotPathSchema,
   durability: vectorIndexWriteDurabilitySchema.optional()
 })
 
-export const vectorIndexSyncParamsSchema = z.object({
+export const vectorIndexSyncParamsSchema = z.strictObject({
   path: snapshotPathSchema
 })
 
-export const vectorIndexSetStagedSearchParamsSchema = z.object({
+export const vectorIndexSetStagedSearchParamsSchema = z.strictObject({
   enabled: z.boolean()
 })
 
-export const vectorIndexSetIvfParamsSchema = z.object({
+export const vectorIndexSetIvfParamsSchema = z.strictObject({
   ivf: vectorIndexIvfSettingsSchema.nullable()
 })
 
@@ -187,7 +187,7 @@ const vectorIndexSyncRequestSchema = vectorIndexSyncParamsSchema.extend({
   operation: z.literal('sync')
 })
 
-const vectorIndexDisposeRequestSchema = z.object({
+const vectorIndexDisposeRequestSchema = z.strictObject({
   ...vectorIndexRequestFields,
   ...handleField,
   operation: z.literal('dispose')

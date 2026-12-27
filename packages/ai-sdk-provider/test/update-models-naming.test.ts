@@ -9,7 +9,11 @@ import {
   generateModelsFileContent,
   MODEL_EXPORT_COMPATIBILITY_ALIASES
 } from '../models/update-models/codegen.ts'
-import { assertNamesKeepTheirFiles, loadPublishedNames } from '../models/update-models/history.ts'
+import {
+  assertNamesKeepTheirFiles,
+  loadPublishedExports,
+  loadPublishedNames
+} from '../models/update-models/history.ts'
 import { synthesizeServeConfig } from '../src/managed/config-synthesizer.ts'
 
 const { allModels } = modelConstants
@@ -88,6 +92,23 @@ const cases = [
     quantization: 'q8_0',
     expected: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0'
   },
+  // TranscribePsy2 keeps its generation, so its EU-sub build does not take
+  // the first generation's name.
+  ...[
+    ['transcribepsy2-250m-eu-sub-q8_0.gguf', 'q8_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q8_0'],
+    ['transcribepsy2-250m-eu-sub-q4_0-imat.gguf', 'q4_0', 'PARAKEET_TRANSCRIBEPSY2_250M_Q4_0'],
+    ['transcribepsy2-0.6b-f16.gguf', 'f16', 'PARAKEET_TRANSCRIBEPSY2_0_6B_F16'],
+    ['transcribepsy2-0.6b-q5_0-imat.gguf', 'q5_0', 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0'],
+    [
+      'transcribepsy2-0.6b-cleanmode-q5_0-imat.gguf',
+      'q5_0',
+      'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0'
+    ]
+  ].map(([file, quantization, expected]) => ({
+    path: `ggml/transcribepsy2/${file}`,
+    quantization: quantization!,
+    expected: expected!
+  })),
   {
     path: 'ggml/parakeet/parakeet-unified-en-0.6b.q8_0.gguf',
     quantization: 'q8_0',
@@ -184,10 +205,18 @@ test('generated Parakeet names match the SDK and work in managed config', () => 
   const sdkModels = Object.entries(inferenceModels)
     .filter(([, value]) => typeof (value as { src?: unknown } | null)?.src === 'string')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, value]) => value as { registryPath: string; name: string })
+    .map(([, value]) => value as { registryPath: string; name: string; addon: string })
   const namesByPath = new Map(sdkModels.map((model) => [model.registryPath, model.name]))
   const parakeetModels = allModels.filter((model) => model.addon === 'parakeet')
   assert.ok(parakeetModels.length > 0)
+
+  // A catalog sync that adds SDK Parakeet models without the provider's copy
+  // leaves managed mode unable to load them.
+  const providerPaths = new Set<string>(parakeetModels.map((model) => model.registryPath))
+  for (const model of sdkModels) {
+    if (model.addon !== 'parakeet' || /(?:^|\/)[^/]+\.mlmodelc\//.test(model.registryPath)) continue
+    assert.ok(providerPaths.has(model.registryPath), `${model.name} is in the provider catalog`)
+  }
 
   for (const model of parakeetModels) {
     const sdkName = namesByPath.get(model.registryPath)
@@ -204,6 +233,23 @@ test('generated Parakeet names match the SDK and work in managed config', () => 
     assert.equal(model.name, sdkName, model.registryPath)
     const config = synthesizeServeConfig([model.name])
     assert.equal(config.serve.models[model.name]?.model, sdkName)
+  }
+})
+
+test('MOSS transcribe constants are transcription models with SDK names that managed mode accepts', () => {
+  for (const name of [
+    'MOSS_TRANSCRIBE_DIARIZE_F16',
+    'MOSS_TRANSCRIBE_DIARIZE_Q5_0',
+    'MOSS_TRANSCRIBE_DIARIZE_Q8_0'
+  ]) {
+    const model = (modelConstants as Record<string, unknown>)[name] as
+      (typeof allModels)[number] | undefined
+    assert.ok(model, `${name} is exported`)
+    assert.equal(model.endpointCategory, 'transcription')
+    assert.equal(model.engine, 'moss-transcribe')
+    const sdkModel = inferenceModels[name] as { registryPath: string } | undefined
+    assert.equal(model.registryPath, sdkModel?.registryPath, `${name} loads the SDK's file`)
+    assert.equal(synthesizeServeConfig([name]).serve.models[name]?.model, name)
   }
 })
 
@@ -340,6 +386,16 @@ test('the published provider catalog lists its constants, not its aliases', () =
   )
   assert.ok(published.has('OCR_DOCTR_RECOGNIZER'))
   assert.ok(!published.has('OCR_DOCTR'))
+})
+
+test('the published provider exports carry their source and leave companion files out', () => {
+  const catalog = new URL('../src/models/constants.ts', import.meta.url).pathname
+  const exports = loadPublishedExports(catalog)
+  const names = exports.map((m) => m.name)
+
+  assert.equal(exports.length, loadPublishedNames(catalog).size)
+  assert.ok(exports.every((m) => m.registrySource.length > 0))
+  assert.ok(!names.includes('BERGAMOT_AR_EN_VOCAB'))
 })
 
 test('TranslatePsy Nano packs take the SDK names, with vocab and lex in each set', () => {

@@ -176,6 +176,22 @@ test('withExpoBareKit: passes the iosEngine option to expo-bare-kit', (t) => {
   t.alike((config._internal!['expoBareKit'] as { ios: unknown }[])[0]!.ios, { engine: 'v8' })
 })
 
+test('withExpoBareKit: refuses otherWorkers, whose bundles expo-bare-kit packs after prebuild', (t) => {
+  const project = createSplitAddonProject(path.join('node_modules', '@qvac', 'sdk'))
+  t.teardown(project.cleanup)
+  const expoBareKitDir = useExpoBareKit(project.projectRoot, '0.4.1')
+
+  t.exception(
+    () =>
+      withExpoBareKit(appConfig(project.projectRoot), {
+        projectRoot: project.projectRoot,
+        expoBareKitDir,
+        otherWorkers: [{ name: 'p2p', bundlePath: '.expo/bare-kit/p2p/index.bundle' }]
+      }),
+    /otherWorkers is not supported when expo-bare-kit adds Bare Kit/
+  )
+})
+
 test('withExpoBareKit: refuses an expo-bare-kit older than 0.4.1', (t) => {
   const project = createSplitAddonProject(path.join('node_modules', '@qvac', 'sdk'))
   t.teardown(project.cleanup)

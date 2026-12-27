@@ -23,7 +23,7 @@ import {
   unitOf
 } from '@/utils/cache/model-links'
 import { resolveModelPath } from '@/handlers/load-model/resolve'
-import { getRegistryClient } from '@/runtime/registry-client'
+import { acquireRegistryClient } from '@/runtime/registry-client'
 import {
   registerCorestore,
   resetLifecycleState,
@@ -195,7 +195,7 @@ test('registry store: opened while active, it is left running', async (t) => {
   stubRegistryOpen(t)
   t.teardown(() => resetLifecycleState())
   const ops = recordClientOps(t)
-  await getRegistryClient()
+  await acquireRegistryClient()
   t.alike([...ops], [])
 })
 
@@ -205,7 +205,7 @@ test('registry store: opened while suspended, it waits for the resume', async (t
   t.teardown(() => resetLifecycleState())
   const ops = recordClientOps(t)
   await suspendRuntime()
-  await getRegistryClient()
+  await acquireRegistryClient()
   t.alike([...ops], ['suspend'], 'it does not sync in the background')
   await resumeRuntime()
   t.is(ops.at(-1), 'resume', 'and runs again once the app is back')
@@ -217,7 +217,7 @@ test('registry store: a resume during its suspend still leaves it running', asyn
   t.teardown(() => resetLifecycleState())
   const ops = recordClientOps(t, 200)
   await suspendRuntime()
-  const opened = getRegistryClient()
+  const opened = acquireRegistryClient()
   await waitUntil(() => ops.suspending === true, 5_000)
   await resumeRuntime()
   await opened
@@ -235,7 +235,7 @@ test('registry store: opened while a suspend is in progress, it suspends too', a
   t.teardown(() => unregisterCorestore(slow))
 
   const suspending = suspendRuntime()
-  await getRegistryClient()
+  await acquireRegistryClient()
   await suspending
   t.is(ops.at(-1), 'suspend', 'the store that missed the snapshot is suspended')
 })

@@ -301,6 +301,7 @@ test('audioEdit plugin operation forwards the edit-run controls and the decoded 
     seed: 99,
     codeFrames: 0
   }
+  const { keyscale, ...rest } = metadata
   const model = createEditModel(
     createResponse(
       [{ outputArray: new Int16Array([0, 0]), sampleRate: 48000, channels: 2, metadata }],
@@ -358,7 +359,7 @@ test('audioEdit plugin operation forwards the edit-run controls and the decoded 
   })
   t.alike(
     frames.at(-1)?.stats,
-    { totalTimeMs: 5, metadata: { ...metadata, keyScale: metadata.keyscale } },
+    { totalTimeMs: 5, metadata: { ...rest, keyScale: keyscale } },
     'the edit reports what it rendered'
   )
   t.is(getRequestRegistry().get(requestId), null)

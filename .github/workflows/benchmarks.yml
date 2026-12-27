@@ -186,6 +186,7 @@ jobs:
       packages: read
       id-token: write
       pull-requests: write
+      statuses: read
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:
@@ -207,6 +208,7 @@ jobs:
       packages: read
       id-token: write
       pull-requests: write
+      statuses: read
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:

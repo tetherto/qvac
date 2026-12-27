@@ -7,7 +7,11 @@ import type {
   ToolCall,
   ToolCallError
 } from '@/schemas/index'
-import { normalizeAssistantCacheContent } from '@/utils/cache-normalize'
+import {
+  extractAssistantReasoning,
+  hasOpenThinkTail,
+  normalizeAssistantCacheContent
+} from '@/utils/cache-normalize'
 import { attachHandlersToToolCalls, type ToolHandlerMap } from '@/utils/tool-helpers'
 
 export type AggregatedEvents = {
@@ -109,6 +113,22 @@ export function buildFinalFromEvents(
   const fullText = rawFullText ?? contentText
   const cacheableAssistantContent =
     attachedToolCalls.length === 0 ? normalizeAssistantCacheContent(fullText) : undefined
+  // The captured thinking is the parser's own split: every reasoning block,
+  // made calls left out. A turn that ends inside an open `<think>` has its
+  // calls or its promoted answer in that block, and the captured thinking
+  // holds them too, so only closed raw blocks count then. Without
+  // captureThinking the raw blocks are read; the content keeps their tags.
+  const madeCalls = attachedToolCalls.length > 0
+  const promotedAnswer =
+    cacheableAssistantContent === '' &&
+    contentText.trim() !== '' &&
+    !/^\s*<think>/i.test(contentText)
+  const closedOnly = madeCalls || promotedAnswer
+  const captured = thinkingText.trim()
+  const assistantReasoning =
+    captured && !(closedOnly && hasOpenThinkTail(fullText))
+      ? captured
+      : extractAssistantReasoning(fullText, closedOnly) || undefined
 
   const final: CompletionFinal = {
     contentText,
@@ -120,6 +140,7 @@ export function buildFinalFromEvents(
     ...(cacheableAssistantContent !== undefined && {
       cacheableAssistantContent
     }),
+    ...(assistantReasoning && { assistantReasoning }),
     ...(stopReason !== undefined && { stopReason })
   }
 

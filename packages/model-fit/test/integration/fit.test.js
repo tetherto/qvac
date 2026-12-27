@@ -533,27 +533,18 @@ test('a non-default nGpuLayers is what actually pins the offload', async functio
   t.is(res.nGpuLayers, 0, 'a non-default pin is preserved')
 })
 
-test('memory pressure moves the plan off the GPU rather than reporting FAILURE', async function (t) {
+test('memory pressure uses host fallback only when a separate memory pool exists', async function (t) {
   const modelPath = process.env.FIT_MODEL_PATH || (await ensureModelPath())
 
-  // `common_fit_params` fits to free *device* memory and, per common/fit.h,
-  // "assumes system memory is unlimited". So an unmeetable device margin is satisfied by
-  // moving every layer to the host and shrinking the context — not by returning
-  // FAILURE. Driving this with the margin rather than with a large model keeps
-  // it deterministic: a model sized to overflow one CI runner's VRAM fits the
-  // next one, whereas no device can honour a multi-TiB margin.
-  //
-  // This is the load-bearing behaviour for anything gating admission: `fits`
-  // stays true under extreme pressure, so the plan is the signal, not the flag.
+  // A multi-TiB margin cannot fit on any CI runner. A discrete GPU can
+  // release device memory by moving layers to the host. Apple silicon's
+  // Metal GPU and host share one pool, so that move releases no memory and
+  // Fabric returns does-not-fit, just as it does on a host-only machine.
   const res = fitParams({ modelPath, nCtx: 0, marginMiB: 10000000 })
+  const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64'
 
-  // The fallback is "off the GPU and onto the host", so it only exists where
-  // there is a GPU. On a host-only machine the host *is* the only device, the
-  // margin applies to it, and nothing can be moved anywhere — so FAILURE is the
-  // correct verdict rather than a fit nobody could honour. qvac-fabric 9840
-  // reports it that way; 8828 returned SUCCESS here.
-  if (!hasSupportedGpu(modelPath)) {
-    t.is(res.status, FIT_STATUS.FAILURE, 'host-only: an unmeetable margin has no fallback')
+  if (appleSilicon || !hasSupportedGpu(modelPath)) {
+    t.is(res.status, FIT_STATUS.FAILURE, 'an unmeetable shared/host margin has no fallback')
     t.is(res.fits, false)
     t.is(res.reason, 'does-not-fit', 'and it is a fit verdict, not an error')
     return
@@ -566,13 +557,12 @@ test('memory pressure moves the plan off the GPU rather than reporting FAILURE',
   t.is(res.nGpuLayers, 0, 'an unsatisfiable device margin offloads nothing to GPU')
 })
 
-test('pinned offload under pressure is the only way to get FAILURE', async function (t) {
+test('pinned offload under pressure returns FAILURE on a GPU host', async function (t) {
   const modelPath = process.env.FIT_MODEL_PATH || (await ensureModelPath())
 
-  // Unpinned, the fitter always has the host to fall back on, so it answers an
-  // unmeetable margin with SUCCESS and zero offload (see the test above).
-  // Pinning nGpuLayers makes offload a hard constraint it cannot relax, so the
-  // margin can no longer be escaped and the verdict is a real FAILURE.
+  // Pinning nGpuLayers makes offload a hard constraint the fitter cannot
+  // relax, so even a discrete GPU cannot escape the unmeetable device margin
+  // by moving every layer to the host. Unified memory cannot escape it either.
   //
   // This is the shape of a meaningful admission question: not "can this run at
   // all" — on CPU it essentially always can — but "can this run with at least N
@@ -682,17 +672,11 @@ test('fitParams rejects a non-string backendsDir', async function (t) {
   )
 })
 
-// Everything found in backendsDir is dlopen'd into this process, so the path is
-// checked before it gets there rather than being handed over as given.
-test('fitParams rejects a backendsDir it will not dlopen from', async function (t) {
-  await t.exception.all(
-    () => fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir: 'relative/backends' }),
-    /backendsDir must be an absolute path/
-  )
-  await t.exception.all(
-    () => fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir: UNREACHABLE_BACKENDS_DIR }),
-    /backendsDir is not an existing directory/
-  )
+test('fitParams ignores legacy backend directories', function (t) {
+  for (const backendsDir of ['relative/backends', UNREACHABLE_BACKENDS_DIR]) {
+    const result = fitParams({ modelPath: UNREACHABLE_MODEL, backendsDir })
+    t.is(result.reason, 'model-unreadable')
+  }
 })
 
 // The fitter ignores main_gpu entirely, so a bad placement used to surface only
@@ -796,14 +780,10 @@ test('fitParamsAsync rejects invalid config before any native work', async funct
     fitParamsAsync({ modelPath: UNREACHABLE_MODEL, nCtx: 'big' }),
     /nCtx must be a safe integer/
   )
-  await t.exception.all(
-    fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir: 'relative/backends' }),
-    /backendsDir must be an absolute path/
-  )
-  await t.exception.all(
-    fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir: UNREACHABLE_BACKENDS_DIR }),
-    /backendsDir is not an existing directory/
-  )
+  for (const backendsDir of ['relative/backends', UNREACHABLE_BACKENDS_DIR]) {
+    const result = await fitParamsAsync({ modelPath: UNREACHABLE_MODEL, backendsDir })
+    t.is(result.reason, 'model-unreadable')
+  }
 })
 
 test('fitParamsAsync resolves the verdict fitParams returns', async function (t) {

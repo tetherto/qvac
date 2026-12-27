@@ -7,7 +7,8 @@ import {
   vlaRunRequestSchema,
   imageEmbeddingInputSchema,
   upscaleRequestSchema,
-  estimateDisparityRequestSchema
+  estimateDisparityRequestSchema,
+  segmentImageRequestSchema
 } from '@/schemas'
 import { encodeBase64 } from '@/utils/encoding'
 
@@ -112,6 +113,16 @@ test('binary request fields accept payloads past the previous pattern limit', (t
     true,
     'stereo depth'
   )
+})
+
+test('segmentImageRequestSchema: rejects malformed base64 image bytes', (t) => {
+  const result = segmentImageRequestSchema.safeParse({
+    type: 'segmentImage',
+    modelId: 'm',
+    image: 'AAA*'
+  })
+  t.alike(result.error?.issues[0]?.path, ['image'])
+  t.is(result.error?.issues[0]?.message, 'Invalid base64-encoded string')
 })
 
 test('schemas do not use the per-quad base64 pattern or Zod .base64()', (t) => {

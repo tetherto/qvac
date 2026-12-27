@@ -9,7 +9,7 @@ import {
   type LlmModelTypeInput
 } from '@/schemas/model-types'
 
-const translateParamsNmtSchema = z.object({
+const translateParamsNmtSchema = z.strictObject({
   modelId: z.string().describe('The identifier of the NMT translation model to use.'),
   text: z
     .union([
@@ -27,7 +27,7 @@ const translateParamsNmtSchema = z.object({
   modelType: nmtModelTypeSchema.describe('NMT model-type variant identifier.')
 })
 
-const translateParamsLlmSchema = z.object({
+const translateParamsLlmSchema = z.strictObject({
   modelId: z.string().describe('The identifier of the LLM model used for translation.'),
   text: z.string().min(1, 'Text cannot be empty').describe('The input text to translate.'),
   stream: z

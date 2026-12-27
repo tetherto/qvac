@@ -720,8 +720,35 @@ export class DownloadCancelledError extends QvacErrorBase {
 }
 
 export class ChecksumValidationFailedError extends QvacErrorBase {
-  constructor(fileName: string, cause?: unknown) {
-    super(createErrorOptions(ERROR_CODES.CHECKSUM_VALIDATION_FAILED, [fileName], cause))
+  readonly expected: string | undefined
+
+  constructor(source: string, mismatch?: { expected: string; actual: string }, cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.CHECKSUM_VALIDATION_FAILED,
+        mismatch ? [source, mismatch.expected, mismatch.actual] : [source],
+        cause
+      )
+    )
+    this.expected = mismatch?.expected
+  }
+}
+
+export class ChecksumInvalidError extends QvacErrorBase {
+  constructor(source: string, value: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_INVALID, [source, value], cause))
+  }
+}
+
+export class ChecksumConflictError extends QvacErrorBase {
+  constructor(source: string, given: string, catalog: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_CONFLICT, [source, given, catalog], cause))
+  }
+}
+
+export class ChecksumUnsupportedSourceError extends QvacErrorBase {
+  constructor(source: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.CHECKSUM_UNSUPPORTED_SOURCE, [source], cause))
   }
 }
 
@@ -744,6 +771,38 @@ export class HTTPError extends QvacErrorBase {
   constructor(status: number, statusText: string, cause?: unknown) {
     super(createErrorOptions(ERROR_CODES.HTTP_ERROR, [status, statusText], cause))
     this.httpStatus = status
+  }
+}
+
+/** Hugging Face answered 401 or 403 and the runtime has no access token to send. */
+export class HuggingFaceTokenRequiredError extends QvacErrorBase {
+  readonly url: string
+  readonly httpStatus: number
+
+  constructor(url: string, status: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.HF_TOKEN_REQUIRED, [url, status], cause))
+    this.url = url
+    this.httpStatus = status
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { url: this.url, httpStatus: this.httpStatus }
+  }
+}
+
+/** Hugging Face answered 401 or 403 to a request that carried the access token. */
+export class HuggingFaceTokenRejectedError extends QvacErrorBase {
+  readonly url: string
+  readonly httpStatus: number
+
+  constructor(url: string, status: number, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.HF_TOKEN_REJECTED, [url, status], cause))
+    this.url = url
+    this.httpStatus = status
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { url: this.url, httpStatus: this.httpStatus }
   }
 }
 
@@ -1094,6 +1153,28 @@ export class SessionNotOpenError extends QvacErrorBase {
   }
 }
 
+export type SessionEndReason = 'closed' | 'shutdown' | 'crashed' | 'disconnected'
+
+/**
+ * A call on a session handle after the session ended: it was closed
+ * (`closed`), the runtime shut down (`shutdown`), the worker running it
+ * crashed (`crashed`), or the connection to a runtime in another process
+ * ended (`disconnected`). Raised locally, before any request is sent.
+ */
+export class SessionInvalidatedError extends QvacErrorBase {
+  // A subclass sets its own code; `@qvac/sdk` keeps the code it shipped with.
+  protected static readonly errorCode: number = ERROR_CODES.SESSION_ENDED
+
+  readonly sessionId: string
+  readonly reason: SessionEndReason
+
+  constructor(sessionId: string, reason: SessionEndReason, cause?: unknown) {
+    super(createErrorOptions(new.target.errorCode, [sessionId, reason], cause))
+    this.sessionId = sessionId
+    this.reason = reason
+  }
+}
+
 /** A `reloadConfig` on a model another session holds a lease on. */
 export class ModelLeasedError extends QvacErrorBase {
   readonly modelId: string
@@ -1179,6 +1260,54 @@ export class SessionGrantInvalidError extends QvacErrorBase {
   }
 }
 
+/**
+ * A session's request would have to wait, and the session may not queue
+ * another request: it already has `maxQueuedRequests` waiting. A request waits
+ * when the session has `maxActiveRequests` active, or when the model it needs
+ * is busy with other requests, so a session with `maxQueuedRequests: 0` is
+ * refused also when it is under both limits and the model is busy. The request
+ * was refused before it started, so it holds nothing. Trying again can succeed
+ * once one of the session's requests has ended or the model has a free slot.
+ */
+export class SessionLimitExceededError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly limit: 'maxActiveRequests' | 'maxQueuedRequests'
+  readonly value: number
+  readonly recoverable = true
+
+  constructor(
+    sessionId: string,
+    limit: 'maxActiveRequests' | 'maxQueuedRequests',
+    value: number,
+    cause?: unknown
+  ) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.SESSION_LIMIT_EXCEEDED,
+        [
+          sessionId,
+          limit === 'maxActiveRequests'
+            ? `it has ${value} active request(s), its maxActiveRequests, and may queue none`
+            : `the request would have to wait and the session may queue at most ${value} request(s) (maxQueuedRequests)`
+        ],
+        cause
+      )
+    )
+    this.sessionId = sessionId
+    this.limit = limit
+    this.value = value
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return {
+      sessionId: this.sessionId,
+      limit: this.limit,
+      value: this.value,
+      recoverable: this.recoverable
+    }
+  }
+}
+
 export class OwnerOnlyError extends QvacErrorBase {
   readonly operation: string
   readonly sessionId: string
@@ -1191,6 +1320,115 @@ export class OwnerOnlyError extends QvacErrorBase {
 
   toErrorResponseFields(): Record<string, unknown> {
     return { operation: this.operation, sessionId: this.sessionId }
+  }
+}
+
+// ============== Runtime endpoint ==============
+//
+// `recoverable` tells a caller whether trying again can succeed without a new
+// session token. It says nothing about whether an interrupted request is safe
+// to send again.
+
+/**
+ * A descriptor or a `hello` that names a protocol or a protocol version this
+ * side does not speak. `offered` is what the other side named.
+ */
+export class EndpointProtocolIncompatibleError extends QvacErrorBase {
+  readonly offered: string
+  readonly supported: readonly number[]
+  readonly recoverable = false
+
+  constructor(offered: string | number, supported: readonly number[], cause?: unknown) {
+    super(
+      createErrorOptions(
+        ERROR_CODES.ENDPOINT_PROTOCOL_INCOMPATIBLE,
+        [String(offered), supported.join(', ')],
+        cause
+      )
+    )
+    this.offered = String(offered)
+    this.supported = supported
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { offered: this.offered, supported: this.supported, recoverable: this.recoverable }
+  }
+}
+
+/**
+ * A connection whose token the runtime does not accept. Unknown, expired and
+ * already used tokens and a wrong proof give the same error, so a peer learns
+ * nothing about a token it does not hold.
+ */
+export class SessionTokenRejectedError extends QvacErrorBase {
+  readonly recoverable = false
+
+  constructor(cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_TOKEN_REJECTED, undefined, cause))
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { recoverable: this.recoverable }
+  }
+}
+
+/** The runtime could not open the listener that accepts session connections. */
+export class SessionEndpointUnavailableError extends QvacErrorBase {
+  readonly details: string
+
+  constructor(details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.SESSION_ENDPOINT_UNAVAILABLE, [details], cause))
+    this.details = details
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { details: this.details }
+  }
+}
+
+/**
+ * The connection of a session in another process ended: the runtime stopped,
+ * its owner closed it, or the connection broke. The runtime has dropped the
+ * session, so no call on it can succeed again.
+ */
+export class EndpointConnectionLostError extends QvacErrorBase {
+  readonly sessionId: string
+  readonly recoverable = false
+
+  constructor(sessionId: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECTION_LOST, [sessionId], cause))
+    this.sessionId = sessionId
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { sessionId: this.sessionId, recoverable: this.recoverable }
+  }
+}
+
+/**
+ * Why connecting failed. `timeout`: the runtime did not finish the handshake in
+ * time, and the token is still unused if the runtime never saw the proof.
+ * `unreachable`: nothing accepts connections at the descriptor's address, or
+ * the connection closed before the handshake finished.
+ * `capacity`: the runtime already holds its maximum number of caller
+ * connections; the token is still unused.
+ * `wrong-runtime`: the process at the address could not prove that it holds
+ * the token, so it is not the runtime that minted it.
+ */
+export type EndpointConnectFailure = 'timeout' | 'unreachable' | 'capacity' | 'wrong-runtime'
+
+export class EndpointConnectFailedError extends QvacErrorBase {
+  readonly reason: EndpointConnectFailure
+  readonly recoverable: boolean
+
+  constructor(reason: EndpointConnectFailure, details: string, cause?: unknown) {
+    super(createErrorOptions(ERROR_CODES.ENDPOINT_CONNECT_FAILED, [reason, details], cause))
+    this.reason = reason
+    this.recoverable = reason === 'timeout' || reason === 'capacity'
+  }
+
+  toErrorResponseFields(): Record<string, unknown> {
+    return { reason: this.reason, recoverable: this.recoverable }
   }
 }
 

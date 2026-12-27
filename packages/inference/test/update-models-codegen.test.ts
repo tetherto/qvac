@@ -56,6 +56,16 @@ test('codegen emits registry strings as data', (t) => {
   t.is(entry.engine, 'llamacpp-completion')
 })
 
+// Past about 1000 entries, a `find` over the const tuple combined with another
+// type, as in `find(...) ?? fallback`, stops compiling (TS2590).
+test('codegen looks models up through a RegistryItem[] view of the catalog', (t) => {
+  const output = generateModelsFileContent([model()])
+
+  t.ok(output.includes('export const catalog: readonly RegistryItem[] = models;'))
+  t.absent(/\bmodels\.find\(/.test(output), 'no lookup searches the const tuple')
+  t.is(output.match(/\bcatalog\.find\(/g)?.length, 3, 'name, path and src lookups')
+})
+
 test('codegen keeps all TranscribePsy EU Core ML components distinct and private', (t) => {
   const root = 'qvac_models_compiled/ggml/transcribe-psy/2026-11-25/'
   const bundles = [

@@ -70,6 +70,7 @@ function fitLlama (...args: Parameters<FitProcessLlamaFit>): ReturnType<FitProce
       loadKind: Parameters<FitProcessLlamaFit>[0]
       modelPath: string
       params: Record<string, string>
+      /** @deprecated Ignored. Native backend discovery is automatic. */
       backendsDir?: string
       marginMiB?: number
       nCtxMin?: number

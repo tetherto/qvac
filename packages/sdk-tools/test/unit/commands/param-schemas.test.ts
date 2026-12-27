@@ -44,8 +44,9 @@ describe('configure: param-schemas', () => {
   })
 
   it('exposes the decision device and accepts the generated starter', () => {
-    const schema = configSchemaForAddon('llamacpp-decision')
+    const schema = configSchemaForAddon(buildEntry('decision').addon)
     assert.ok(schema)
+    assert.equal(schema, configSchemaForAddon('llamacpp-decision'))
     assert.ok(schema.safeParse(buildEntry('decision').entry.config ?? {}).success)
     const device = paramFields(schema).find((field) => field.name === 'device')
     assert.ok(device)

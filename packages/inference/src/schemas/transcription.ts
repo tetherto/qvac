@@ -8,17 +8,17 @@ import {
 import { trackedRequestSchema } from '@/schemas/request-base'
 
 export const audioInputSchema = z.discriminatedUnion('type', [
-  z.object({
+  z.strictObject({
     type: z.literal('base64'),
     value: z.string()
   }),
-  z.object({
+  z.strictObject({
     type: z.literal('filePath'),
     value: z.string()
   })
 ])
 
-const transcribeBaseSchema = z.object({
+const transcribeBaseSchema = z.strictObject({
   modelId: z.string(),
   /**
    * Initial Whisper context or replacement MOSS transcription instruction.
@@ -233,19 +233,19 @@ export const transcribeSegmentSchema = z.object({
     .max(1)
     .optional()
     .describe(
-      "Probability (0–1) that the segment's window holds no speech, the value `no_speech_thold` is compared against. Whisper engine only."
+      "Probability (0–1) that the segment's window holds no speech, the value `noSpeechThold` is compared against. Whisper engine only."
     ),
   speakerTurnNext: z
     .boolean()
     .optional()
     .describe(
-      'A speaker turn follows this segment. Whisper engine only, with `tdrz_enable` on a tinydiarize model.'
+      'A speaker turn follows this segment. Whisper engine only, with `tdrzEnable` on a tinydiarize model.'
     ),
   tokens: z
     .array(transcribeTokenSchema)
     .optional()
     .describe(
-      'Decoded text tokens with millisecond timing and probability; special tokens are left out. Whisper engine only, with `token_timestamps`.'
+      'Decoded text tokens with millisecond timing and probability; special tokens are left out. Whisper engine only, with `tokenTimestamps`.'
     ),
   tokenIds: z
     .array(z.number().int())
@@ -395,7 +395,7 @@ export type TranscribeResponse = z.infer<typeof transcribeResponseSchema>
  * field of `transcribeStream({ ... })`. Any field omitted falls back
  * to the load-time value.
  */
-export const parakeetStreamingRunConfigSchema = z.object({
+export const parakeetStreamingRunConfigSchema = z.strictObject({
   chunkMs: z
     .number()
     .int()

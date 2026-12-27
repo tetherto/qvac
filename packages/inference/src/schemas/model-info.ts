@@ -2,10 +2,11 @@ import { z } from 'zod'
 import { toolDialectSchema } from '@/schemas/completion-stream'
 import { modelFitProbeSchema } from '@/schemas/assess-model-fit'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
+import { decisionInfoSchema } from '@/schemas/decision'
 
 // ============== Model info (catalog) ==============
 
-export const getModelInfoParamsSchema = z.object({
+export const getModelInfoParamsSchema = z.strictObject({
   name: z.string().describe("The model's registry name (as found in QVAC's built-in catalog).")
 })
 
@@ -72,6 +73,7 @@ export const modelInfoSchema = z.object({
       'parakeet',
       'moss-transcribe',
       'embeddings',
+      'decision',
       'nmt',
       'vad',
       'tts',
@@ -116,7 +118,7 @@ export type GetModelInfoResponse = z.infer<typeof getModelInfoResponseSchema>
 
 // ============== Loaded model info ==============
 
-export const getLoadedModelInfoParamsSchema = z.object({
+export const getLoadedModelInfoParamsSchema = z.strictObject({
   modelId: z.string()
 })
 
@@ -149,6 +151,11 @@ export const loadedModelInfoSchema = z
       .nonnegative()
       .optional()
       .describe('Number of caller sessions, the owner included, that hold the model loaded.'),
+    decision: decisionInfoSchema
+      .optional()
+      .describe(
+        'What a loaded decision model accepts and what its answers mean. Present for `llamacpp-decision` models unless the addon fails to report it.'
+      ),
     fitProbe: modelFitProbeSchema
       .optional()
       .describe(

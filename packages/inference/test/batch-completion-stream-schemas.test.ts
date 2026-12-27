@@ -233,3 +233,23 @@ test('batch schemas: a prompt carries its own toolSearch limits and rejects inva
     t.is(parse({ defaultLimit: 5, maxLimit: 4 }).success, false)
   }
 })
+
+test('batch schemas: topLogprobs is refused and continueFinalMessage needs an assistant turn', (t) => {
+  const schemas = [
+    [batchCompletionClientParamsSchema, {}],
+    [batchCompletionStreamRequestSchema, { type: 'batchCompletionStream' }]
+  ] as const
+  for (const [schema, extra] of schemas) {
+    const parse = (overrides: Record<string, unknown>) =>
+      schema.safeParse({ modelId: 'model', ...extra, prompts: [{ ...prompt, ...overrides }] })
+    t.is(parse({ generationParams: { topLogprobs: 1 } }).success, false)
+    t.is(parse({ generationParams: { continueFinalMessage: true } }).success, false)
+    t.is(
+      parse({
+        history: [...prompt.history, { role: 'assistant', content: 'APP' }],
+        generationParams: { continueFinalMessage: true }
+      }).success,
+      true
+    )
+  }
+})

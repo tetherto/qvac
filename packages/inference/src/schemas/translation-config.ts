@@ -138,7 +138,7 @@ export type NmtEngine = (typeof NMT_ENGINES)[number]
 
 // Common generation parameters (without language fields). Full effect on
 // IndicTrans2; Bergamot has limited generation-parameter support.
-const nmtGenerationParamsSchema = z.object({
+const nmtGenerationParamsSchema = z.strictObject({
   mode: z
     .enum(['full'])
     .optional()

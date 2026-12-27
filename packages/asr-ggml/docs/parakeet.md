@@ -34,6 +34,8 @@ GGUF metadata** — there is no `modelType` to pass.
 | **Unified** (`parakeet-unified-en-0.6b`) | English | RNN-T | ~715 MiB | One checkpoint for batch and cache-aware streaming at 80/160/560/1040 ms; PnC |
 | **TranscribePsy EU** (`transcribepsy-250m-eu`) | 25 European | RNN-T greedy + duration | — | Full model with six CAFE adapters and a language gate embedded in one GGUF; `parakeetConfig.language` selects `en`, `other`, or `auto`; on Apple, optional Core ML sidecars run both routes and the gate |
 | **TranscribePsy EU-sub** (`transcribepsy-250m-eu-sub`) | 8 European | RNN-T greedy + duration | ~291 MiB | 254M distilled from TDT v3 for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish; PnC; long recordings use the 60 s / 25 % windows it recommends; Core ML distribution runs encoder and decoder on the Neural Engine |
+| **TranscribePsy 2** (`transcribepsy2-0.6b`) | ~25 | RNN-T greedy + duration | ~715 MiB | TDT v3 architecture; 60 s / 25 % long-form windows; streams from 2 s chunks; optional [Clean Mode](#transcribepsy-2) adapter (+53 MiB) |
+| **TranscribePsy 2 EU-sub** (`transcribepsy2-250m-eu-sub`) | 8 European | RNN-T greedy + duration | ~291 MiB | EU-sub architecture and languages; 60 s / 25 % long-form windows; streams from 2 s chunks |
 | **EOU** (`parakeet-eou-120m-v1`) | English | RNN-T greedy + `<EOU>` | ~132 MiB | Streaming-trained; native end-of-turn token |
 | **Indic Conformer CTC** (`indic-conformer-ctc`) | Indic aggregate | argmax CTC + language mask | ~701 MiB | Multilingual Indic; set `parakeetConfig.language` (e.g. `"hi"`) |
 | **Sortformer v1** (`sortformer-4spk-v1`) | n/a | Diarization head (sliding history) | ~141 MiB | 4-speaker. Default for **offline** diarization |
@@ -70,6 +72,37 @@ contain its adapters and are rejected. See the
 [native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/177be0ff60f20d5a0062a3363097192c41bddb42/engines/speech/parakeet/docs/models.md#transcribepsy)
 for checkpoint acquisition and conversion, and
 [Core ML encoder sidecars](#core-ml-encoder-sidecars-apple) for the bundles.
+
+### TranscribePsy 2
+
+**TranscribePsy2-0.6B** and **TranscribePsy2-250M-EU-sub** are published as
+ready-made GGUFs by QVAC on Hugging Face
+([0.6B](https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs),
+[250M-EU-sub](https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs)).
+They load as TDT models with no language to set, use the 60 s / 25 % long-form
+windows, and stream from 2,000 ms chunks (see [TDT streaming](#tdt-streaming)).
+
+The 0.6B model also has **Clean Mode**: an adapter that writes edited text
+without fillers, repeated words and false starts. The published GGUFs
+transcribe verbatim; Clean Mode needs a GGUF that carries the adapter, made
+with the engine's converter as the
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/parakeet/docs/models.md#transcribepsy2) describes (53 MiB on top of
+any quantization). Such a GGUF still transcribes verbatim by default, and
+`parakeetConfig.cleanMode: true` selects Clean Mode when the model loads:
+
+```js
+const model = new ASRGgml({
+  files: { model: 'models/transcribepsy2-0.6b-cleanmode.q8_0.gguf' },
+  config: { engine: 'parakeet', parakeetConfig: { cleanMode: true } }
+})
+```
+
+The load fails on a GGUF without the adapter, and switching the mode reloads
+the model. Leave it off where an exact transcript matters. On macOS and iOS
+both models take Neural Engine encoder and decoder sidecars exported from
+their GGUF; a sidecar serves Clean Mode only when it was exported as a
+dual-mode bundle (macOS 15 / iOS 18 or later), otherwise that stage runs on
+ggml. See [Clean Mode on Core ML](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/parakeet/docs/models.md#clean-mode-on-core-ml).
 
 ## Batch transcription
 
@@ -220,9 +253,11 @@ await response
   .await()
 ```
 
-ASR streaming segments also carry `tokenIds`, `isFinal`, `chunkIndex` and
-`eotConfidence`; diarization streaming segments carry `isFinal` and
-`chunkIndex`. Empty final markers are delivered, so use `isFinal` rather
+ASR streaming segments also carry `id`, `tokenIds`, `isFinal`, `chunkIndex`
+and `eotConfidence`; diarization streaming segments carry `id`, `isFinal` and
+`chunkIndex`. `id` numbers the segments of one streaming session from 0, one
+per emitted segment, partials included; a new session starts again at 0.
+Empty final markers are delivered, so use `isFinal` rather
 than non-empty text to detect native finality. VAD events include the native
 `chunkIndex` (`-1` when unavailable). Confidence is the native model value;
 it may be `0` when there is no EOU confidence for a segment. Plain batch ASR
@@ -274,7 +309,8 @@ Explicit decode windows below 30,000 ms are rejected for offline TDT models
 because they can drop phrases. Keep the default 10,000 ms left context and
 2,000 ms right lookahead. First output typically needs one decode window plus
 lookahead. You can still write small PCM chunks, and closing the stream flushes
-the remaining audio. Full TranscribePsy EU uses its own streaming defaults.
+the remaining audio. Full TranscribePsy EU uses its own streaming defaults,
+and TranscribePsy 2 defaults to 2,000 ms decode windows, its minimum.
 
 The standard TDT ggml encoder masks right-padding in attention and convolution
 so padded tails cannot alter valid encoder frames. Offline TDT push streaming

@@ -176,8 +176,6 @@ test('translate (NMT): does no native work for a model under the unload barrier'
         modelId,
         modelType: ModelType.nmtcppTranslation,
         text,
-        from: 'English',
-        to: 'Spanish',
         stream: true
       } as never,
       makeId('nmt')

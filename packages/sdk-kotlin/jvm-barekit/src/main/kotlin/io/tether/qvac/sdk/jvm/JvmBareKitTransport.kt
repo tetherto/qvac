@@ -3,6 +3,7 @@ package io.tether.qvac.sdk.jvm
 import io.tether.qvac.sdk.QvacRuntimeProfile
 import io.tether.qvac.sdk.QvacTransport
 import io.tether.qvac.sdk.QvacWorkerStartException
+import io.tether.qvac.sdk.startFailureAfterClose
 import io.tether.qvac.sdk.RpcLimits
 import io.tether.qvac.sdk.WorkerRpc
 import io.tether.qvac.sdk.jvm.worker.start
@@ -98,12 +99,23 @@ class JvmBareKitTransport private constructor(
                 start()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                if (error is WorkerError && error.code in UNREPORTED_EXIT_CODES) onUncleanStop()
-                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error)
+                val unclean = error is WorkerError && error.code in UNREPORTED_EXIT_CODES
+                if (unclean) onUncleanStop()
+                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error, recoverable = !unclean)
             }
 
         /** bare-stow-host codes for a worker that ended before ready without reporting its exit. */
         private val UNREPORTED_EXIT_CODES = setOf("WORKER_TIMEOUT", "WORKER_CLOSED", "WORKER_KILLED", "TRANSPORT_ERROR")
+
+        /** Refuses a start once a worker in this process stopped before its cleanup finished. */
+        internal fun refuseAfterUncleanStop(stopped: Boolean = uncleanStop) {
+            if (!stopped) return
+            throw QvacWorkerStartException(
+                "A QVAC worker in this process stopped before its cleanup finished; " +
+                    "restart the process to start a new one",
+                recoverable = false,
+            )
+        }
 
         /**
          * Starts the worker in this JVM. Refused once a worker in this process was
@@ -117,12 +129,7 @@ class JvmBareKitTransport private constructor(
             memoryLimitBytes: Int = DEFAULT_MEMORY_LIMIT_BYTES,
             rpcLimits: RpcLimits = RpcLimits(),
         ): JvmBareKitTransport {
-            if (uncleanStop) {
-                throw QvacWorkerStartException(
-                    "A QVAC worker in this process stopped before its cleanup finished; " +
-                        "restart the process to start a new one",
-                )
-            }
+            refuseAfterUncleanStop()
             val profile = loadProfile()
             val launched = TimeSource.Monotonic.markNow()
             val started = startWorker {
@@ -153,8 +160,7 @@ class JvmBareKitTransport private constructor(
                 return transport
             } catch (error: Throwable) {
                 transport.close()
-                if (error is CancellationException || error is QvacWorkerStartException) throw error
-                throw QvacWorkerStartException("Failed to start QVAC BareKit worker", error)
+                throw startFailureAfterClose(error, uncleanStop)
             }
         }
 

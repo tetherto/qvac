@@ -7,7 +7,9 @@ import type { Logger } from '@/logger'
 import { findConfigFile, loadConfig } from '@/config'
 import { workerAppName } from '@/serve/lib/worker-app-name'
 import { parseServeConfig, unknownServeKeys } from '@/serve/core/config'
+import { setHuggingFaceToken } from '@qvac/sdk'
 import { resolveServeApiKey } from '@/serve/core/api-key'
+import { hfTokenBeforeLoad, resolveServeHfToken } from '@/serve/core/hf-token'
 import {
   checkAdminExposure,
   checkNetworkExposure,
@@ -44,6 +46,8 @@ export interface StartServerOptions {
   apiKey?: string | undefined
   /** Path to a file holding the bearer key, so it stays out of the process argv. */
   apiKeyFile?: string | undefined
+  /** Path to a file holding the Hugging Face access token; `HF_TOKEN` is read when unset. */
+  hfTokenFile?: string | undefined
   allowUnauthenticated?: boolean | undefined
   cors?: boolean | undefined
   corsOrigins?: string[] | undefined
@@ -97,6 +101,8 @@ async function buildServerParts(
   validateServeStartup(serveConfig.cors.origins, options)
   const { apiKey, warning: apiKeyWarning } = resolveServeApiKey(options)
   if (apiKeyWarning !== undefined) logger.warn(apiKeyWarning)
+  const { token: hfToken, warning: hfTokenWarning } = resolveServeHfToken(options)
+  if (hfTokenWarning !== undefined) logger.warn(hfTokenWarning)
   // Emitted here, while options resolve, so an operator sees it before the
   // socket opens rather than after a preload that can run for minutes.
   const exposureWarning = checkNetworkExposure({ ...options, apiKey })
@@ -115,13 +121,15 @@ async function buildServerParts(
     sdkWarnings.ensure()
     return defaultLoadFn(opts)
   }
+  const beforeLoad = hfTokenBeforeLoad(hfToken, setHuggingFaceToken)
   const loadManager = createLoadManager(
     registry,
     logger,
     {
       concurrency: serveConfig.load.concurrency,
       timeoutMs: serveConfig.load.timeoutMs,
-      shareKvCacheAcrossKeys: shareKvCacheByDefault(options.host, apiKey)
+      shareKvCacheAcrossKeys: shareKvCacheByDefault(options.host, apiKey),
+      ...(beforeLoad !== undefined && { beforeLoad })
     },
     () => overrideRef.current ?? loadWithSdkWarnings
   )

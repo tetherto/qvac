@@ -26,10 +26,6 @@ const FORBIDDEN_NEEDED = [
   'libcublasLt.'
 ]
 
-// The prebuild must also stay self-contained w.r.t. the C++ runtime: neither
-// libc++ nor libstdc++ is guaranteed on a minimal Linux install, so a NEEDED
-// on either breaks dlopen the same way (both the addon and the backend
-// modules link the C++ runtime statically).
 const FORBIDDEN_RUNTIME = ['libc++.', 'libc++abi.', 'libstdc++.']
 
 // 32-bit-pair read of a little-endian u64: ELF file offsets/sizes here are
@@ -202,68 +198,13 @@ test('linux prebuild has no hard GPU-loader deps and ships DL backend modules', 
 
   // 1. The addon itself must load on a host that has never had a graphics
   //    stack: no GPU userspace loader and no external C++ runtime in NEEDED.
-  const { needed: addonNeeded, unresolvedCxx: addonUnresolvedCxx } = elfInfo(
-    fs.readFileSync(addonPath)
-  )
-  t.alike(addonUnresolvedCxx, [], 'addon has no unresolved C++ runtime symbols')
+  const { needed: addonNeeded } = elfInfo(fs.readFileSync(addonPath))
+  t.ok(addonNeeded.includes('libqvac-ggml-base-1.so'), 'addon uses the shared Fabric core')
   t.comment(`${moduleName}.bare NEEDED: ${addonNeeded.join(', ')}`)
   for (const lib of [...FORBIDDEN_NEEDED, ...FORBIDDEN_RUNTIME]) {
     t.absent(
       addonNeeded.find((n) => n.startsWith(lib)),
       `addon must not hard-link ${lib}* (breaks CPU-only hosts)`
-    )
-  }
-
-  // 2. GPU support must not silently disappear: the Vulkan backend has to
-  //    ship as a dlopen'd module next to the addon...
-  const vulkanModulePath = path.join(
-    PREBUILDS_DIR,
-    target,
-    moduleName,
-    'libqvac-diffusion-ggml-vulkan.so'
-  )
-  t.ok(fs.existsSync(vulkanModulePath), `Vulkan DL backend module present: ${vulkanModulePath}`)
-
-  // 3. ...and that module is where the libvulkan dependency belongs. It must
-  //    itself be self-contained w.r.t. the C++ runtime, or its dlopen fails
-  //    silently on hosts without libc++ and the GPU never registers.
-  const { needed: moduleNeeded, unresolvedCxx: moduleUnresolvedCxx } = elfInfo(
-    fs.readFileSync(vulkanModulePath)
-  )
-  t.alike(moduleUnresolvedCxx, [], 'Vulkan module has no unresolved C++ runtime symbols')
-  t.comment(`libqvac-diffusion-ggml-vulkan.so NEEDED: ${moduleNeeded.join(', ')}`)
-  t.ok(
-    moduleNeeded.find((n) => n.startsWith('libvulkan.')),
-    'Vulkan module links libvulkan (loaded only when present at runtime)'
-  )
-  for (const lib of FORBIDDEN_RUNTIME) {
-    t.absent(
-      moduleNeeded.find((n) => n.startsWith(lib)),
-      `Vulkan module must not depend on ${lib}* (dlopen must work on stock distros)`
-    )
-  }
-
-  const cudaPath = path.join(PREBUILDS_DIR, target, moduleName, 'libqvac-diffusion-ggml-cuda.so')
-  const requireCuda = proc.env.CI === 'true' || proc.env.QVAC_REQUIRE_CUDA_MODULE === 'true'
-  if (!fs.existsSync(cudaPath)) {
-    if (requireCuda) t.fail(`CUDA DL backend module missing: ${cudaPath}`)
-    else t.comment('CUDA module not built (SD_CUDA=OFF); skipping CUDA checks')
-    return
-  }
-  t.pass(`CUDA DL backend module present: ${cudaPath}`)
-  const { needed: cudaNeeded, unresolvedCxx: cudaUnresolvedCxx } = elfInfo(
-    fs.readFileSync(cudaPath)
-  )
-  t.alike(cudaUnresolvedCxx, [], 'CUDA module has no unresolved C++ runtime symbols')
-  t.comment(`libqvac-diffusion-ggml-cuda.so NEEDED: ${cudaNeeded.join(', ')}`)
-  t.ok(
-    cudaNeeded.find((n) => n.startsWith('libcudart.')),
-    'CUDA module links libcudart'
-  )
-  for (const lib of FORBIDDEN_RUNTIME) {
-    t.absent(
-      cudaNeeded.find((n) => n.startsWith(lib)),
-      `CUDA module must not depend on ${lib}*`
     )
   }
 })
@@ -298,68 +239,15 @@ test('win32 prebuild has no hard GPU-loader imports and ships the Vulkan and CUD
     )
   }
 
-  // 2. GPU support must not silently disappear: the Vulkan backend has to
-  //    ship as a runtime-loaded DLL next to the addon...
   t.alike(
     windowsRuntimeViolations(addonImports, packagedFiles),
     [],
     'addon runtime DLLs are packaged Release runtimes'
   )
 
-  const vulkanModulePath = path.join(
-    PREBUILDS_DIR,
-    target,
-    moduleName,
-    'qvac-diffusion-ggml-vulkan.dll'
-  )
-  t.ok(fs.existsSync(vulkanModulePath), `Vulkan DL backend module present: ${vulkanModulePath}`)
-
-  // 3. ...and that DLL is where the vulkan-1.dll import belongs. It must be
-  //    self-contained w.r.t. the CRT, or LoadLibrary fails on a stock host
-  //    and the GPU never registers.
-  const moduleImports = peImports(fs.readFileSync(vulkanModulePath))
-  t.comment(`qvac-diffusion-ggml-vulkan.dll imports: ${moduleImports.join(', ')}`)
-  t.ok(
-    moduleImports.find((n) => n === 'vulkan-1.dll'),
-    'Vulkan module imports vulkan-1.dll (loaded only when present at runtime)'
-  )
-  t.alike(
-    windowsRuntimeViolations(moduleImports, packagedFiles),
-    [],
-    'Vulkan module runtime DLLs are packaged Release runtimes'
-  )
-
-  const cudaPath = path.join(PREBUILDS_DIR, target, moduleName, 'qvac-diffusion-ggml-cuda.dll')
-  const requireCuda = proc.env.CI === 'true' || proc.env.QVAC_REQUIRE_CUDA_MODULE === 'true'
-  if (!fs.existsSync(cudaPath)) {
-    if (requireCuda) t.fail(`CUDA DL backend module missing: ${cudaPath}`)
-    else t.comment('CUDA module not built (SD_CUDA=OFF); skipping CUDA checks')
-    return
-  }
-  const cudaImports = peImports(fs.readFileSync(cudaPath))
-  t.comment(`qvac-diffusion-ggml-cuda.dll imports: ${cudaImports.join(', ')}`)
-  // Windows GGML_STATIC links cudart_static; only cuBLAS must be imported.
-  t.ok(
-    cudaImports.some((name) => name.startsWith('cublas64')),
-    'CUDA module imports cublas64*'
-  )
-  t.alike(
-    windowsRuntimeViolations(cudaImports, packagedFiles),
-    [],
-    'CUDA module runtime DLLs are packaged Release runtimes'
-  )
+  t.ok(addonImports.includes('qvac-ggml-base-1.dll'), 'addon uses the shared Fabric core')
 })
 
-// File-level layout checks above prove the module EXISTS; this proves Linux
-// and Windows can actually load and register it. A packaging mistake in the
-// backends subdir, the module search path, or registration would pass the
-// layout checks while GPU selection silently fell back to CPU. Backend
-// registration is PROCESS-GLOBAL and happens on the first model load in the
-// suite, so this test cannot rely on catching the one-time
-// `load_backend: loaded Vulkan backend from ...` line — instead it requests
-// `backend: 'vulkan0'`, which requires that named backend to be registered.
-// Device index zero may be CUDA on a Linux release, so it is not a stable
-// way to select Vulkan. An unavailable explicit backend fails model load.
 for (const backend of ['Vulkan', 'CUDA']) {
   const assignment = backend.toLowerCase() + '0'
   test(

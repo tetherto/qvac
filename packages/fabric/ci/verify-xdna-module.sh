@@ -13,10 +13,11 @@ dir="$(dirname "$module")"
 ls -l "$module"
 dyn="$(readelf -d "$module")"
 echo "$dyn" | grep -E 'NEEDED|RUNPATH|RPATH'
+# Here-strings, not pipes: under pipefail, grep -q exiting early fails the echo with SIGPIPE.
 for lib in libstdc++.so.6 libxrt_coreutil.so.2; do
-  echo "$dyn" | grep -q "Shared library: \[$lib\]" || { echo "::error::$module does not need $lib"; exit 1; }
+  grep -q "Shared library: \[$lib\]" <<<"$dyn" || { echo "::error::$module does not need $lib"; exit 1; }
 done
-if echo "$dyn" | grep -q -E 'Shared library: \[libc\+\+(abi)?\.so'; then
+if grep -q -E 'Shared library: \[libc\+\+(abi)?\.so' <<<"$dyn"; then
   echo "::error::$module needs libc++; it must use libstdc++ only"
   exit 1
 fi

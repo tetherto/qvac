@@ -23,9 +23,8 @@ class AssistantModelConfigTest {
     fun parakeetUsesItsStrictCpuConfiguration() {
         val config = AssistantModelConfig.parakeet()
 
-        assertEquals(4, config["maxThreads"]?.jsonPrimitive?.int)
+        assertEquals(4, config["threads"]?.jsonPrimitive?.int)
         assertFalse(config["useGpu"]?.jsonPrimitive?.boolean ?: true)
-        assertFalse("threads" in config)
     }
 
     @Test

@@ -116,9 +116,14 @@ const std::unordered_map<std::string, HandlerFunction<whisper_full_params>>
            params.no_context = std::get<bool>(value);
          }},
 
+        // Output-only: the segment times are zeroed in onNewSegment. Leaving
+        // whisper.cpp's no_timestamps off keeps the decoder emitting the
+        // timestamp tokens it uses to resume within a 30 s window; with it on,
+        // an early end-of-text skips the rest of the window.
         {"no_timestamps",
          [](whisper_full_params& params, const JSValueVariant& value) {
-           params.no_timestamps = std::get<bool>(value);
+           (void)std::get<bool>(value);
+           params.no_timestamps = false;
          }},
 
         {"single_segment",

@@ -40,6 +40,7 @@ export interface WorldConfig {
     streamLayers?: boolean;
     /** Shared native log level while this session is alive: 0=error, 1=warn, 2=info, 3=debug. Restored on unload. */
     verbosity?: NumericLike;
+    /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
     /**
      * Frame encoding: 0 = lossless PNG; 1..100 = JPEG at that quality on the

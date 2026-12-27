@@ -5,6 +5,7 @@ fake transport."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from tetherto.qvac_sdk import (
     completion,
     normalize_assistant_cache_content,
 )
+from tetherto.qvac_sdk._completion import _fold_events, extract_assistant_reasoning
 from tetherto.qvac_sdk.errors import CompletionFailedError, InferenceCancelledError
 
 
@@ -60,6 +62,80 @@ def test_normalize_strips_think_blocks_and_unclosed_tail():
     assert normalize_assistant_cache_content("  plain  ") == "plain"
 
 
+def test_extract_reasoning_reads_think_and_inkling_blocks():
+    assert extract_assistant_reasoning("<think>\nplan\n</think>\n\nParis.") == "plan"
+    assert (
+        extract_assistant_reasoning("<think>a</think>\n<THINK> b </THINK>y") == "a\n\nb"
+    )
+    assert (
+        extract_assistant_reasoning("<think>a</think>Wrap it in <think>b</think>.")
+        == "a"
+    )
+    assert extract_assistant_reasoning("<think>cut off") == "cut off"
+    assert extract_assistant_reasoning("Paris.") == ""
+    assert (
+        extract_assistant_reasoning(
+            "<|message_model|><|content_thinking|>Recall.<|end_message|>"
+            "<|message_model|><|content_text|>Paris<|end_message|>"
+        )
+        == "Recall."
+    )
+    assert (
+        extract_assistant_reasoning("<think>a</think><think>open", closed_only=True)
+        == "a"
+    )
+
+
+def test_cut_off_turn_keeps_its_open_reasoning():
+    raw = "<think>\nStill weighing it"
+    events = [
+        SimpleNamespace(type="contentDelta", text=raw),
+        SimpleNamespace(
+            type="completionDone",
+            raw=SimpleNamespace(full_text=raw),
+            stop_reason="length",
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning == "Still weighing it"
+
+
+def test_open_block_call_turn_sends_no_captured_thinking_back():
+    markup = "<tool_call>\n<function=get_weather>\n</function>\n</tool_call>"
+    raw = f"<think>\nNeed weather.\n{markup}\nSunny."
+    call = SimpleNamespace(
+        id="c1", name="get_weather", arguments=SimpleNamespace(root={}), raw=markup
+    )
+    events = [
+        SimpleNamespace(type="thinkingDelta", text=f"Need weather.\n{markup}\nSunny."),
+        SimpleNamespace(type="toolCall", call=call),
+        SimpleNamespace(type="contentDelta", text="Sunny."),
+        SimpleNamespace(
+            type="completionDone", raw=SimpleNamespace(full_text=raw), stop_reason="eos"
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning is None
+
+
+def test_calls_made_from_a_closed_block_stay_out_of_the_reasoning():
+    markup = "<tool_call>\n<function=get_weather>\n</function>\n</tool_call>"
+    raw = f"<think>\nTwo cities.\n{markup}\n</think>\n\nChecking."
+    call = SimpleNamespace(
+        id="c1", name="get_weather", arguments=SimpleNamespace(root={}), raw=markup
+    )
+    events = [
+        SimpleNamespace(type="thinkingDelta", text="Two cities."),
+        SimpleNamespace(type="toolCall", call=call),
+        SimpleNamespace(type="contentDelta", text="Checking."),
+        SimpleNamespace(
+            type="completionDone", raw=SimpleNamespace(full_text=raw), stop_reason="eos"
+        ),
+    ]
+    final, _, _ = _fold_events(events, {})
+    assert final.assistant_reasoning == "Two cities."
+
+
 # ---- run handles ----------------------------------------------------------------
 
 
@@ -95,19 +171,6 @@ async def test_prefill_forwarding_and_empty_completion(prefill):
     assert transport.sent.get("prefill") is prefill
     if prefill is None:
         assert "prefill" not in transport.sent
-
-
-async def test_completion_renames_legacy_generation_params_with_a_warning():
-    transport = FakeTransport([_chunk([_done(0)], done=True)])
-    with pytest.warns(FutureWarning, match='"temp".*Use "temperature" instead'):
-        run = completion(
-            transport,
-            model_id="m",
-            history=[{"role": "user", "content": "Hi"}],
-            generation_params={"temp": 0, "top_k": 1},
-        )
-    await run.final
-    assert transport.sent["generationParams"] == {"temperature": 0, "topK": 1}
 
 
 async def test_completion_aggregates_content_thinking_and_stats():
@@ -151,6 +214,7 @@ async def test_completion_aggregates_content_thinking_and_stats():
     assert final.raw_full_text == "<think> world</think>Hello"
     # Cache string strips the think block out of the raw text.
     assert final.cacheable_assistant_content == "Hello"
+    assert final.assistant_reasoning == "world"
     assert final.stop_reason == "eos"
     assert await run.text() == "Hello"
     assert transport.sent["requestId"] == run.request_id

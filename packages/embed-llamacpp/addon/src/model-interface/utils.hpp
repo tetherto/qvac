@@ -65,7 +65,7 @@ void checkLoadOptions(
 int32_t unifiedSequenceLimit(const common_params& params);
 
 /// @brief A context that reads RANK pooling in one pass per batch, as
-/// llama-laya and llama-server's --reranking set it up: no KV cache is kept
+/// llama-server's --reranking sets it up: no KV cache is kept
 /// between passes, so the context only has to hold one batch, every sequence
 /// must fit in one ubatch for RANK pooling, and a batch holds at most one
 /// sequence per token.

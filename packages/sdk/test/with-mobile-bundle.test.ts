@@ -1,5 +1,5 @@
 import test from 'brittle'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   resolveAddonPlatformPackage,
@@ -21,6 +21,7 @@ import {
   SPLIT_ADDON_ANDROID_PACKAGE,
   SPLIT_ADDON_IOS_PACKAGE,
   SPLIT_ADDON_VERSION,
+  bundledModules,
   createSplitAddonProject
 } from './fixtures/split-addon-project'
 
@@ -211,6 +212,36 @@ for (const layout of ['pnpm', 'hoisted'] as const) {
     }
   )
 }
+
+test(
+  'buildMobileBundle: the plugins option replaces the plugins of qvac.config',
+  posixOnly,
+  async (t) => {
+    const project = createSplitAddonProject(join('node_modules', '@qvac', 'sdk'))
+    t.teardown(project.cleanup)
+    const pm = installFakePackageManager(project.projectRoot, 'pnpm')
+    writeFileSync(
+      project.configPath,
+      JSON.stringify({ plugins: ['@qvac/sdk/whispercpp-transcription/plugin'] })
+    )
+    const prebuild = (options: Parameters<typeof buildMobileBundle>[1]) =>
+      withPath(pm.binDir, () =>
+        buildMobileBundle(androidPrebuildMod(project.projectRoot), {
+          installMissingPrebuilds: true,
+          ...options
+        })
+      )
+
+    await t.exception(prebuild({}), 'the SDK of the project has no transcription plugin to bundle')
+
+    await prebuild({ plugins: ['@qvac/sdk/llamacpp-completion/plugin'] })
+    const modules = await bundledModules(project.projectRoot)
+    t.ok(
+      modules.some((module) => module.includes('llm-plugin.js')),
+      'the bundle holds the plugin the option names'
+    )
+  }
+)
 
 function hostAddonMap(metaName: string) {
   return {

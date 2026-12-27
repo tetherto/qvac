@@ -1,6 +1,7 @@
 import EmbedLlamacpp, { assessFit as embedAssessFit } from '@qvac/embed-llamacpp'
 import type { TurboVecIndexProvider } from '@/plugins/turbovec-index'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { requestParams } from '@/schemas/request-base'
 import {
   definePlugin,
   defineHandler,
@@ -118,7 +119,12 @@ export const embeddingsPlugin = definePlugin({
       streaming: false,
       cancel: { scope: 'model', hard: true },
       handler: async (request, _inputStream, context) => {
-        const result = await embed(request, request.requestId, request.sessionId, context)
+        const result = await embed(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
         return forwardModelExecution(
           {
             type: 'embedBatch' as const,
@@ -139,7 +145,12 @@ export const embeddingsPlugin = definePlugin({
       cancel: { scope: 'model', hard: true },
 
       handler: async function (request, _inputStream, context) {
-        const embedResult = await embed(request, request.requestId, request.sessionId, context)
+        const embedResult = await embed(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
 
         return forwardModelExecution(
           {

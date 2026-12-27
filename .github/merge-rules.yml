@@ -40,10 +40,12 @@
     - "packages/inference/**"
     - "packages/logging/**"
     - "packages/rag/**"
+    - "packages/registry-server/**"
     - "packages/sdk/**"
     - "packages/sdk-e2e/**"
     - "packages/sdk-kotlin/**"
     - "packages/sdk-python/**"
+    - "packages/sdk-swift/**"
     - "packages/sdk-tools/**"
     - "packages/test-suite/**"
   checks:

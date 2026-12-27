@@ -325,6 +325,17 @@ test('assess: a files-only engine names the download as what is missing', (t) =>
   )
 })
 
+test('assess: a Core ML model missing its bundles names them, not the registry', (t) => {
+  t.is(
+    noStubDetail('coreml-bundles-not-cached', 'only model.gguf is downloaded'),
+    'only model.gguf is downloaded'
+  )
+  t.is(
+    noStubDetail('coreml-bundles-not-cached'),
+    'the Core ML bundles of this model are not downloaded'
+  )
+})
+
 test('assess: a missing description names its reason and detail', (t) => {
   t.is(noStubDetail('timed-out'), 'no registry description (timed-out)')
   t.is(

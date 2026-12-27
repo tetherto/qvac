@@ -509,13 +509,12 @@ test('transcribeStreamRequestSchema does not include audioChunk (duplex overload
   })
   t.ok(valid.success, 'duplex request without audioChunk is valid')
 
-  const withExtra = transcribeStreamRequestSchema.safeParse({
+  const withAudioChunk = transcribeStreamRequestSchema.safeParse({
     type: 'transcribeStream',
     modelId: 'test-model',
     audioChunk: { type: 'filePath', value: '/tmp/audio.wav' }
   })
-  t.ok(withExtra.success, 'extra fields are stripped by zod')
-  t.ok(!('audioChunk' in (withExtra.data ?? {})), 'audioChunk absent from parsed output')
+  t.absent(withAudioChunk.success, 'audioChunk is rejected; audio travels on the duplex stream')
 })
 
 test('textToSpeechStreamRequestSchema accepts duplex TTS params', (t) => {

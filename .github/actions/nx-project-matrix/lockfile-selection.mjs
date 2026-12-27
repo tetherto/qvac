@@ -75,6 +75,19 @@ function workspaceDirs() {
 
 const unquote = (s) => s.replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1')
 
+// Lockfile overrides as selector → value.
+function overrideMap(lines) {
+  const out = new Map()
+  for (const line of lines) {
+    const m = line.match(/^ {2}('[^']*'|"[^"]*"|[^\s:]+):\s*(.*?)\s*$/)
+    if (m) out.set(unquote(m[1]), unquote(m[2]))
+  }
+  return out
+}
+
+// A selector on one version of a package (`@qvac/x@1.2.0>dep`) only changes what that version installs.
+const VERSION_SCOPED = /^((?:@[^/@>]+\/)?[^/@>]+)@[^>]+>/
+
 // Indentation reader for pnpm-lock.yaml v9.
 function parseLock(text) {
   const lines = text.split('\n')
@@ -142,7 +155,8 @@ function parseLock(text) {
     importerText,
     snapshots,
     packages,
-    header: ['settings', 'overrides'].map((s) => (section[s] ?? []).join('\n')).join('\n--\n'),
+    settings: (section.settings ?? []).join('\n'),
+    overrides: overrideMap(section.overrides ?? []),
   }
 }
 
@@ -173,17 +187,25 @@ try {
   print('all')
 }
 
-if (base.header !== head.header) print('all')
+if (base.settings !== head.settings) print('all')
+
+const overridden = [...new Set([...base.overrides.keys(), ...head.overrides.keys()])].filter(
+  (key) => base.overrides.get(key) !== head.overrides.get(key)
+)
 
 const changed = [...new Set([...base.importers.keys(), ...head.importers.keys()])].filter(
   (dir) =>
     base.importerText.get(dir) !== head.importerText.get(dir) || tree(base, dir) !== tree(head, dir)
 )
-if (changed.includes('.') || changed.length === 0) print('all')
+if (changed.includes('.') || (changed.length === 0 && overridden.length === 0)) print('all')
 
 const dirs = workspaceDirs()
 const pkg = new Map(dirs.map((dir) => [dir, JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'))]))
 const dirOf = new Map([...pkg].map(([dir, json]) => [json.name, dir]))
+
+// An override change belongs to the workspace package its selector is scoped to; any other selects everything.
+const owners = overridden.map((key) => dirOf.get(key.match(VERSION_SCOPED)?.[1]))
+if (owners.some((dir) => dir === undefined)) print('all')
 
 const dependents = new Map()
 for (const [dir, json] of pkg) {
@@ -196,7 +218,7 @@ for (const [dir, json] of pkg) {
   }
 }
 
-const selected = new Set(changed.filter((dir) => pkg.has(dir)))
+const selected = new Set([...changed.filter((dir) => pkg.has(dir)), ...owners])
 const queue = [...selected]
 while (queue.length) {
   for (const dir of dependents.get(pkg.get(queue.shift()).name) ?? []) {

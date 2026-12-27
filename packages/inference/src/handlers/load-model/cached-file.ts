@@ -1,5 +1,6 @@
 import { promises as fsPromises } from 'bare-fs'
-import { measureChecksum } from '@/utils/index'
+import { verifyFile } from '@/utils/index'
+import { ChecksumValidationFailedError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
 import type { DownloadHooks } from '@/handlers/load-model/types'
 
@@ -34,20 +35,15 @@ export async function validateCachedFile(
     return null
   }
 
-  if (expectedChecksum && expectedChecksum.length === 64) {
-    let checksum: string
+  if (expectedChecksum) {
     try {
-      checksum = await measureChecksum(modelPath, hooks)
+      await verifyFile(modelPath, expectedChecksum, modelFileName, hooks)
     } catch (error) {
-      logger.warn(
-        `Ignoring cached ${modelFileName} at ${modelPath}: checksum failed: ${describeError(error)}`
-      )
-      return null
-    }
-    if (checksum !== expectedChecksum) {
-      logger.warn(
-        `Ignoring cached ${modelFileName} at ${modelPath}: checksum ${checksum}, expected ${expectedChecksum}`
-      )
+      const reason =
+        error instanceof ChecksumValidationFailedError
+          ? error.message
+          : `checksum failed: ${describeError(error)}`
+      logger.warn(`Ignoring cached ${modelFileName} at ${modelPath}: ${reason}`)
       return null
     }
   }
