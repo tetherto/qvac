@@ -52,7 +52,7 @@ The configured `model_parity.sha256` must match this digest. `preflight`,
 | Listen URL                                                       | `http://127.0.0.1:11435/v1`                |
 | Serve alias / model id                                           |                                            |
 | Context size                                                     | 8192                                       |
-| Reasoning disabled via                                           | _(e.g. load config `reasoning_budget: 0`)_ |
+| Reasoning disabled via                                           | _(e.g. load config `reasoningBudget: 0`)_  |
 | Launch command                                                   |                                            |
 
 Example shape (adjust paths/aliases):
@@ -75,8 +75,8 @@ Suggested serve config sketch:
         "type": "llamacpp-completion",
         "preload": true,
         "config": {
-          "ctx_size": 8192,
-          "reasoning_budget": 0
+          "ctxSize": 8192,
+          "reasoningBudget": 0
         }
       }
     }

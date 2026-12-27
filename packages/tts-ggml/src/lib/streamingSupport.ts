@@ -3,6 +3,7 @@ import {
   ENGINE_MOSS,
   ENGINE_MOSS_SFX,
   ENGINE_MOSS_SPEECH,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
 } from "./engineIds";
 import type { EngineSetup, SynthesisSettings } from "./engineSetup";
@@ -35,14 +36,14 @@ export function assertChunkStreamingSupport(setup: EngineSetup): void {
     );
   }
   if (
-    engineType === ENGINE_AUDIO8 &&
+    (engineType === ENGINE_AUDIO8 || engineType === ENGINE_QWEN3_TTS) &&
     (settings.streamChunkTokens != null ||
       settings.streamFirstChunkTokens != null)
   ) {
     throw new Error(
       "tts-ggml: streamChunkTokens / streamFirstChunkTokens are not " +
-        "supported by the audio8 engine, which uses fixed codec windows. " +
-        "Use incremental PCM streaming via " +
+        `supported by the ${engineType} engine, which sizes its own codec ` +
+        "windows. Use incremental PCM streaming via " +
         "runStream() / runStreaming() / run({ streamOutput: true }).",
     );
   }

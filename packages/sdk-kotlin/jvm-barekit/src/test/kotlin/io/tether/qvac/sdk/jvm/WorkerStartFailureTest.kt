@@ -1,10 +1,13 @@
 package io.tether.qvac.sdk.jvm
 
 import io.tether.qvac.sdk.QvacWorkerStartException
+import io.tether.qvac.sdk.startFailureAfterClose
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import to.holepunch.bare.stow.host.WorkerError
@@ -38,6 +41,38 @@ class WorkerStartFailureTest {
         }
         assertSame(cancelled, thrown)
         assertEquals(0, uncleanStops)
+    }
+
+    @Test
+    fun aStartRefusedAfterAnUncleanStopCannotSucceedWhenMadeAgain() {
+        val refused = assertFailsWith<QvacWorkerStartException> {
+            JvmBareKitTransport.refuseAfterUncleanStop(stopped = true)
+        }
+        assertFalse(refused.recoverable)
+        JvmBareKitTransport.refuseAfterUncleanStop(stopped = false)
+    }
+
+    @Test
+    fun aStartThatFailsWithoutAnUncleanStopCanBeMadeAgain() = runBlocking {
+        val failed = assertFailsWith<QvacWorkerStartException> {
+            JvmBareKitTransport.startWorker(onUncleanStop = {}) { throw WorkerError("failed", code = "WORKER_EXITED") }
+        }
+        assertTrue(failed.recoverable)
+    }
+
+    @Test
+    fun theStartThatEndsWithoutAReportedExitSaysItCannotSucceedAgain() = runBlocking {
+        val failed = assertFailsWith<QvacWorkerStartException> {
+            JvmBareKitTransport.startWorker(onUncleanStop = {}) { throw WorkerError("failed", code = "WORKER_TIMEOUT") }
+        }
+        assertFalse(failed.recoverable)
+    }
+
+    @Test
+    fun aStartWhoseWorkerStoppedUncleanlyWhileClosedSaysItCannotSucceedAgain() {
+        val timedOut = QvacWorkerStartException("QVAC worker did not start")
+        assertFalse((startFailureAfterClose(timedOut, uncleanStop = true) as QvacWorkerStartException).recoverable)
+        assertSame(timedOut, startFailureAfterClose(timedOut, uncleanStop = false))
     }
 
     private suspend fun uncleanStopsAfterAStartFailingWith(error: Throwable): Int {

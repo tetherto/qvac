@@ -9,7 +9,8 @@
 - deletes the branch when the run ends.
 
 That run has no mobile tests, chat-format check or size check. Its desktop and C++ results are the
-same jobs as Phase 1 Step 6, built from the same kind of overlay. Step 0 therefore checks the nightly
+same jobs as Phase 1 Step 6, built from the same kind of overlay, except the boundary tests (see
+"What starting from it changes"). Step 0 therefore checks the nightly
 first and asks whether to start from the commit it built instead of validating a different one.
 
 ## Find the newest nightly that built
@@ -29,7 +30,7 @@ nothing, because its gate found no new commits. Save the `gate` and `prepare` lo
 from them:
 
 - **gate:** `<branch> <sha9> (latest tag <tag>): run=true, <reason>`, plus one
-  `… is tetherto/qvac-fabric-llm.cpp#<n> … approved by <login>` line per PR in the chain. A
+  `… is tetherto/qvac-fabric#<n> … approved by <login>` line per PR in the chain. A
   `forced (…)` reason means someone dispatched the nightly with `force: true`.
 - **prepare:**
   - `qvac-fabric port <label> from tetherto/qvac-registry-vcpkg@<reg9>`: the registry commit whose
@@ -111,6 +112,9 @@ names the sha, so Phase 2 tags it.
 1. **Provenance**, as Step 6 says, from the child run's logs. The provider log shows
    `@<registry label>`, not `@<VERSION>`. Check instead that it installs from the overlay
    (`installing overlay port from here`) and downloads `…/archive/<sha>.tar.gz` for the pinned sha.
+   The nightly adds the overlay to `packages/fabric/vcpkg-configuration.json` only
+   (`fabric-nightly.yml`), so every other vcpkg roster manifest, the boundary tests' included, built the
+   registry's `qvac-fabric` in the child run. Those packages are re-tested (below).
 2. **Consumer drift.** Fetch first (the shared `.git` is shallow), then list what changed on `main`
    since the nightly base:
 
@@ -130,14 +134,16 @@ names the sha, so Phase 2 tags it.
    validation branch.
 4. **Size check** on the child run's `prebuild-fabric-<config>` artifacts.
 
-Put every package that needs a re-test (drift, a retry, a roster consumer the nightly did not test)
-in **one** dispatch:
+Put every package that needs a re-test (drift, a retry, a roster consumer the nightly did not test, and
+`fabric` plus each package owning a vcpkg roster manifest the nightly did not overlay) in **one**
+dispatch:
 
 ```bash
 gh workflow run pr-build-test.yml --repo tetherto/qvac --ref <validation-branch> -f packages=fabric,<pkg>,...
 ```
 
-Monitor it per Step 6. If nothing needs a re-test, there is no dispatch.
+Monitor it per Step 6, including its `cpp-tests / fabric <config>` provenance. The dispatch always
+runs, because the boundary tests never ran on the overlay in the child run.
 
 **Step 6b:** unchanged; the nightly does not run it.
 
@@ -146,7 +152,7 @@ kept for 90 days (check `expired` in the artifacts listing). Dispatch on the val
 the nightly's head commit as the checkout ref, so the test app matches the bundles:
 
 ```bash
-gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> -f ref=<child-head-sha> -f packages=<dir> -f platform=<Android|iOS> -f devices_custom="<device>" -f prebuild_run_id=<child-run> -f dependency_prebuild_run_id=<child-run>
+gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> -f ref=<child-head-sha> -f packages=<dir> -f platform=<Android|iOS> -f device="<device>" -f prebuild_run_id=<child-run> -f dependency_prebuild_run_id=<child-run>
 ```
 
 - **If the checkout of that sha fails**, use the validation branch head as `ref`, but only for
@@ -157,11 +163,10 @@ gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> 
 
 **Step 9:**
 
-- **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run
-  if there was one.
-- **Desktop line:** links the nightly run, the child run, and any re-test run.
+- **Provenance line:** desktop ran in the nightly's child run at fabric `<sha>`, plus the re-test run,
+  which holds the boundary tests on the overlay.
+- **Desktop line:** links the nightly run, the child run, and the re-test run.
 - **Tested line:** the child run, `` [CI run](<url>) at `<child-head-sha9>` `` with the child run's URL. The run
-  already exists, so Step 5's first body carries this line and the **Desktop** line. The 2b bump PR's
-  Tested line can cite it as the Phase 1 desktop run for the same source.
+  already exists, so Step 5's first body carries this line and the **Desktop** line.
 
 A re-pin voids the nightly's results like any other: run Steps 6, 6b and 7 on the new pin.

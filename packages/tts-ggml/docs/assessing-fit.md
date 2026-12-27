@@ -34,7 +34,7 @@ fit.coreml // set when a stage would run on the shared Core ML runtime
 
 On an iOS device every unified row shares the app's own memory limit, `os_proc_available_memory()`. Each such row's free memory is capped at that limit, and a load whose unified rows together take more than the limit less the margin does not fit. A limit of 0 means the app has none left.
 
-`unknown` is a load the fitter cannot size, and it carries no rows. `reason` names why: `compute-path-not-supported` for supertonic outside the fused graph path it models, which is a validated GPU, or a CPU without the Accelerate pointwise kernels; `coreml-memory-estimate-unavailable` for a CosyVoice3 or Parler load with Core ML sidecars; or `measurement-failed` for a load whose memory the engine fails to measure.
+`unknown` is a load the fitter cannot size, and it carries no rows. `reason` names why: `compute-path-not-supported` for a supertonic load on a GPU that cannot run every operation the model uses; `coreml-memory-estimate-unavailable` for a CosyVoice3 or Parler load with Core ML sidecars; or `measurement-failed` for a load whose memory the engine fails to measure.
 
 A request takes the load's Core ML options too: `coreml`, `coremlCache` and the `coreml*` keys (Pocket takes none), resolved as a load resolves them. `fit.coreml` is set for an engine whose stages run on the shared Core ML runtime (Parler's DAC at the pinned tts-cpp version): `route` is `prebuilt` or `generate`; `fits` is the verdict with the stage's Core ML envelope of `bytes` added to the ggml projection; `validated` says whether that envelope was measured for the resolved compute units; and `ggmlOnlyFits` is the verdict without Core ML. With `coremlMemoryBudgetBytes` set and only the ggml projection fitting it, `disabledReason` is `memory` and a load with the same options turns Core ML off. The route depends on the options, OS, build and prebuilt sidecars, never the cache, so the answer is the same before and after the first generation.
 
@@ -53,11 +53,11 @@ A request takes the load's Core ML options too: `coreml`, `coremlCache` and the 
 | `moss` | `mossBackbonePath`, `mossCodecDecoderPath`, optional `mossCodecEncoderPath` | Required `promptRows`, `referenceSamples`, `streaming`; load controls `durationTokens`, `streamChunkTokens`, `threads` |
 | `moss-sfx` | Required `mossSoundEffectPath` | Required `prompt`, `seconds`; optional `negativePrompt`, `steps`, `guidance`, `shift`, `threads` |
 
-Everything else comes from the load config: `nGpuLayers` and `useGPU` carry the offload intent, `nCtx` and `kvCacheType` size the chatterbox cache, `steps` takes the GGUF's own default at 0, and `vulkanDevice` and `backendsDir` place the backend. Supplying `audio8CodecEncoderPath` projects voice cloning, which the decoder alone cannot do. `marginBytes` sets the free memory that must remain for the projection to count as fitting.
+Everything else comes from the load config: `nGpuLayers` and `useGPU` carry the offload intent, `nCtx` and `kvCacheType` size the chatterbox cache, `steps` takes the GGUF's own default at 0, and `vulkanDevice` selects the backend device. `backendsDir` is ignored. Supplying `audio8CodecEncoderPath` projects voice cloning, which the decoder alone cannot do. `marginBytes` sets the free memory that must remain for the projection to count as fitting.
 
 The LavaSR enhancer and denoiser have no fitter, and the request takes no LavaSR paths. The estimate for a load with LavaSR stages leaves those stages out.
 
-A model the engine cannot read, a workload it cannot project, a voice with no fitter, or a broken request rejects with an `InvalidArgument` error, and a host with no native binding rejects as well. MOSS-TTS, MOSS-TTSD and MOSS-SoundEffect are supported. MOSS-Speech has no fitter.
+A model the engine cannot read, a workload it cannot project, a voice with no fitter, or a broken request rejects with an `InvalidArgument` error, and a host with no native binding rejects as well. MOSS-TTS, MOSS-TTSD and MOSS-SoundEffect are supported. MOSS-Speech and Qwen3-TTS have no fitter.
 
 Engine-specific requests are covered in [MOSS](moss.md#assessing-fit),
 [MOSS-SoundEffect](moss-soundeffect.md#assessing-fit) and

@@ -162,9 +162,16 @@ test('parler Core ML: other engines reject the Parler-only options including fal
     'moss-speech',
     'pocket'
   ]) {
-    // coremlComputeUnits is shared by every engine but Pocket (coreml-options.test.js).
-    for (const fields of [{ coremlDecoder: false }, { coremlStrict: false }]) {
-      t.exception(() => resolveEngineSetup({ engine, ...fields }), /parler-only|does not support/)
+    // coremlStrict is Qwen3-TTS's too, for its Core ML code predictor;
+    // coremlComputeUnits is a shared Core ML option (coreml-options.test.js).
+    for (const [fields, owners] of [
+      [{ coremlDecoder: false }, /parler-only/],
+      [{ coremlStrict: false }, /parler\/qwen3-tts-only/]
+    ]) {
+      t.exception(
+        () => resolveEngineSetup({ engine, ...fields }),
+        new RegExp(`${owners.source}|does not support`)
+      )
       const setup = resolveEngineSetup({
         engine,
         files: {
@@ -178,7 +185,7 @@ test('parler Core ML: other engines reject the Parler-only options including fal
         }
       })
       const before = { ...setup.settings }
-      t.exception(() => applyReloadableConfig(setup, { language: 'fr', ...fields }), /parler-only/)
+      t.exception(() => applyReloadableConfig(setup, { language: 'fr', ...fields }), owners)
       t.alike(setup.settings, before)
       t.is(setup.config.language, undefined)
     }

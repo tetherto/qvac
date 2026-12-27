@@ -2,6 +2,7 @@ import { AbortController } from 'bare-abort-controller'
 import { getAppLogger, ALL_LOG_ID } from '@/logging/index'
 import { loggingStream } from '@/api/logging-stream'
 import type { LoggingStreamResponse } from '@/schemas/logging-stream'
+import type { RPCOptions } from '@/schemas/common'
 
 const logger = getAppLogger()
 
@@ -29,9 +30,12 @@ export type ServerLogHandler = (log: LoggingStreamResponse) => void
  * unsubscribe();
  * ```
  */
-export function subscribeServerLogs(handler: ServerLogHandler) {
+export function subscribeServerLogs(handler: ServerLogHandler, options?: RPCOptions) {
   const controller = new AbortController()
-  const streamIterator = loggingStream({ id: ALL_LOG_ID }, { signal: controller.signal })
+  const streamIterator = loggingStream(
+    { id: ALL_LOG_ID },
+    { ...options, signal: controller.signal }
+  )
 
   void (async () => {
     try {

@@ -36,7 +36,7 @@ Electron Forge, asar, our own Forge plugin, strict Snap confinement, the
 graphics content interface. No generated client has such a distribution, so
 there is nothing there for it to test.
 
-Currently tagged: `snap-storage-common-root`.
+Currently tagged: `snap-storage-common-root` and the `native-packaging-*` tests.
 
 ## `imperative`
 
@@ -48,7 +48,8 @@ body per client is the right answer rather than a failure of the design — but
 until a client writes one, the test reads `incomplete` for that client, with
 an owner.
 
-Currently tagged: the cancellation tests and the `no-lingering-bare-*` tests.
+Currently tagged: the cancellation tests, the `no-lingering-bare-*` tests and
+the `native-packaging-*` tests.
 
 ## `host-idiomatic`
 

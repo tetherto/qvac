@@ -24,6 +24,7 @@ import {
   type TtsMossSoundEffectRuntimeConfig,
   type TtsMossSpeechRuntimeConfig,
   type TtsParlerLoadConfig,
+  type TtsQwen3TtsLoadConfig,
   type TtsSupertonicLoadConfig,
   type TtsRuntimeConfig,
   type TtsAudio8RuntimeConfig,
@@ -31,6 +32,7 @@ import {
   type TtsCosyvoice3RuntimeConfig,
   type TtsMossRuntimeConfig,
   type TtsParlerRuntimeConfig,
+  type TtsQwen3TtsRuntimeConfig,
   type TtsSupertonicRuntimeConfig
 } from '@/schemas/index'
 import { createStreamLogger, registerAddonLogger } from '@/logging/index'
@@ -324,6 +326,30 @@ async function resolveAudio8Config(
   }
 }
 
+async function resolveQwen3TtsConfig(
+  config: TtsQwen3TtsLoadConfig,
+  ctx: ResolveContext
+): Promise<ResolveResult<TtsRuntimeConfig>> {
+  const { qwen3TtsCodecModelSrc, referenceAudioSrc, ...runtime } = config
+  if (!qwen3TtsCodecModelSrc) {
+    throw new TtsArtifactsRequiredError()
+  }
+
+  const resolve = ctx.resolveModelPath
+  const [qwen3TtsCodecPath, referenceAudioPath] = await Promise.all([
+    resolve(qwen3TtsCodecModelSrc),
+    referenceAudioSrc ? resolve(referenceAudioSrc) : Promise.resolve(undefined)
+  ])
+
+  return {
+    config: runtime,
+    artifacts: {
+      qwen3TtsCodecPath,
+      ...(referenceAudioPath ? { referenceAudioPath } : {})
+    }
+  }
+}
+
 // Artifacts are a flat string map, so the per-speaker dialogue references ride
 // under indexed keys; createModel reads them back in order.
 const MOSS_DIALOGUE_REFERENCE_KEY = 'mossDialogueReferencePath'
@@ -385,6 +411,15 @@ function ggmlBackendConfig(config: {
     ...(config.backend !== undefined ? { backend: config.backend } : {}),
     ...(config.openclCacheDir !== undefined ? { openclCacheDir: config.openclCacheDir } : {})
   }
+}
+
+// Qwen3-TTS resolves `backend` as `cpu` or an exact device name: Fabric looks
+// for a device literally named `auto` and fails the load. `auto` therefore
+// becomes an omitted selector, so `useGpu` and `nGpuLayers` pick the device.
+function qwen3TtsBackendConfig(config: { backend?: string | undefined }) {
+  return config.backend !== undefined && config.backend.toLowerCase() !== 'auto'
+    ? { backend: config.backend }
+    : {}
 }
 
 // Build the optional LavaSR `files` entries from resolved artifacts. Supplying
@@ -772,6 +807,59 @@ function createAudio8Model(
   return { model }
 }
 
+// The talker is the primary `modelPath` and the projector rides as an artifact.
+// `language` goes in `config` like every engine's; the voice fields and the
+// sampling knobs are constructor options, as @qvac/tts-ggml reads them.
+function createQwen3TtsModel(
+  modelId: string,
+  config: TtsQwen3TtsRuntimeConfig,
+  params: CreateModelParams,
+  artifacts: Record<string, string | undefined>
+): PluginModelResult {
+  const qwen3TtsModel = params.modelPath
+  const qwen3TtsCodec = artifacts['qwen3TtsCodecPath']
+  const referenceAudioPath = artifacts['referenceAudioPath']
+
+  if (!qwen3TtsModel || !qwen3TtsCodec) {
+    throw new TtsArtifactsRequiredError()
+  }
+
+  const logger = createStreamLogger(modelId, ModelType.ttsGgml)
+
+  const model = new TTSGgml({
+    engine: TTSGgml.ENGINE_QWEN3_TTS,
+    files: { qwen3TtsModel, qwen3TtsCodec },
+    ...(referenceAudioPath ? { referenceAudio: referenceAudioPath } : {}),
+    ...(config.referenceText !== undefined ? { referenceText: config.referenceText } : {}),
+    ...(config.voice !== undefined ? { voice: config.voice } : {}),
+    ...(config.instruct !== undefined ? { instruct: config.instruct } : {}),
+    ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
+    ...(config.topK !== undefined ? { topK: config.topK } : {}),
+    ...(config.topP !== undefined ? { topP: config.topP } : {}),
+    ...(config.repeatPenalty !== undefined ? { repeatPenalty: config.repeatPenalty } : {}),
+    ...(config.maxFrames !== undefined ? { maxFrames: config.maxFrames } : {}),
+    ...(config.maxReferenceSeconds !== undefined
+      ? { maxReferenceSeconds: config.maxReferenceSeconds }
+      : {}),
+    ...(config.nCtx !== undefined ? { nCtx: config.nCtx } : {}),
+    ...(config.interleaveText !== undefined ? { interleaveText: config.interleaveText } : {}),
+    ...(config.threads !== undefined ? { threads: config.threads } : {}),
+    ...(config.nGpuLayers !== undefined ? { nGpuLayers: config.nGpuLayers } : {}),
+    ...(config.seed !== undefined ? { seed: config.seed } : {}),
+    config: {
+      ...(config.language !== undefined ? { language: config.language } : {}),
+      ...(config.useGpu !== undefined ? { useGPU: config.useGpu } : {}),
+      ...qwen3TtsBackendConfig(config)
+    },
+    logger,
+    opts: { stats: true },
+    exclusiveRun: true
+  })
+
+  registerAddonLogger(modelId, ModelType.ttsGgml, logger)
+  return { model }
+}
+
 function createMossModel(
   modelId: string,
   config: TtsMossRuntimeConfig,
@@ -891,6 +979,9 @@ export const ttsPlugin = definePlugin({
     if (ttsEngine === 'moss') {
       return resolveMossConfig(cfg as TtsMossLoadConfig, ctx)
     }
+    if (ttsEngine === 'qwen3-tts') {
+      return resolveQwen3TtsConfig(cfg as TtsQwen3TtsLoadConfig, ctx)
+    }
     if (ttsEngine === 'supertonic') {
       return resolveSupertonicConfig(cfg as TtsSupertonicLoadConfig, ctx)
     }
@@ -915,6 +1006,9 @@ export const ttsPlugin = definePlugin({
     }
     if (config.ttsEngine === 'moss') {
       return createMossModel(params.modelId, config, params, artifacts)
+    }
+    if (config.ttsEngine === 'qwen3-tts') {
+      return createQwen3TtsModel(params.modelId, config, params, artifacts)
     }
     if (config.ttsEngine === 'supertonic') {
       return createSupertonicModel(params.modelId, config, params, artifacts)

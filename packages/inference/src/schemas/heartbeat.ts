@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { sessionScopedRequestSchema } from '@/schemas/request-base'
 
 export const heartbeatRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('heartbeat')
   })
   .extend(sessionScopedRequestSchema.shape)

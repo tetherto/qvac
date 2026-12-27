@@ -28,6 +28,8 @@ export interface ResolveResult {
   downloadStats?: DownloadStats
   /** A path the caller gave: loaded where it is, as its companion files sit beside it. */
   inPlace?: boolean
+  /** The app's sha256Checksum, checked on the path the loader receives once it is linked. */
+  pin?: { checksum: string; source: string }
 }
 
 export interface DownloadResult {
@@ -58,6 +60,8 @@ export interface DownloadHooks {
   markCacheHit?: () => void
   markCacheMiss?: () => void
   markSharedTransfer?: () => void
+  /** Called when the caller joins a download another caller started. */
+  onJoinedDownload?: () => void
   addChecksumValidationTimeMs?: (durationMs: number) => void
   /**
    * When set, `startOrJoinDownload` attaches a per-subscriber cancel

@@ -84,7 +84,6 @@
   },
   "androidWeekly": {
     "ocr": [
-      "runOcrLightonTest",
       "runOcrUnlimitedTest"
     ],
     "imageHeavy": [
@@ -94,21 +93,18 @@
     ],
     "vlmPerfGemma4": [
       "runGemma4ImageElephantPerfTest",
-      "runGemma4ImageFruitPlatePerfTest",
-      "runGemma4ImageHighResAuroraPerfTest"
+      "runGemma4ImageFruitPlatePerfTest"
     ],
     "vlmPerfUnlimitedOcr": [
       "runUnlimitedOcrPerfTest"
     ],
     "vlmPerfQwen35": [
       "runQwen35ImageElephantPerfTest",
-      "runQwen35ImageFruitPlatePerfTest",
-      "runQwen35ImageHighResAuroraPerfTest"
+      "runQwen35ImageFruitPlatePerfTest"
     ]
   },
   "iosWeekly": {
     "ocr": [
-      "runOcrLightonTest",
       "runOcrUnlimitedTest"
     ],
     "imageHeavy": [

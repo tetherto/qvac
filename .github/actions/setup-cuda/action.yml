@@ -76,9 +76,9 @@ runs:
         CUDA_VERSION: ${{ inputs.cuda-version }}
       run: |
         if [ "$RUNNER_OS" = "Windows" ]; then
-          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r2"
+          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-Windows-$RUNNER_ARCH-r3"
         else
-          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-$RUNNER_ARCH-r5"
+          key="cuda-redist-$CUDA_VERSION-$CUDA_TARGET-$RUNNER_ARCH-r6"
         fi
         echo "key=$key" >> "$GITHUB_OUTPUT"
 
@@ -157,6 +157,7 @@ runs:
         cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.0.88-archive.tar.xz 5a3279a049ffc1cdb951c44cb95206acfdde9e9ae5e87825fc18d7e4a6878bb0
         cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.0.96-archive.tar.xz 25b8071951baba827be1580b841d363464f6ee6c39f48d33a81646f90cc95ed1
         cuda_cccl/linux-x86_64/cuda_cccl-linux-x86_64-13.0.85-archive.tar.xz ed845eae8c1767706b6ee91e40c608a03f6f633551a849b63f7346d32d73ee60
+        cuda_nvml_dev/linux-x86_64/cuda_nvml_dev-linux-x86_64-13.0.87-archive.tar.xz 92d441fa7ae41bba92e06c928cacdb32f4703763512f68d10c9c230f09ffe6d8
         cuda_culibos/linux-x86_64/cuda_culibos-linux-x86_64-13.0.85-archive.tar.xz 98fca11f9ab89be61385a67eee686c1ebf76fad9c7269d0cf9090edfcdb8a8ac
         cuda_nvrtc/linux-x86_64/cuda_nvrtc-linux-x86_64-13.0.88-archive.tar.xz 00038aac08e1dba6f1933237dbfb217ac6452ae24fab970edcac808f103ca64b
         libcublas/linux-x86_64/libcublas-linux-x86_64-13.1.1.3-archive.tar.xz 980cbd746a63566602d1699e2ade005c49408bd95618a57d0888f475e5c721a4"
@@ -167,17 +168,19 @@ runs:
         cuda_crt/linux-sbsa/cuda_crt-linux-sbsa-13.0.88-archive.tar.xz c03b92941ba7bf58a4992231ceb572477784ef450ce678f6545bed02392cae50
         cuda_cudart/linux-sbsa/cuda_cudart-linux-sbsa-13.0.96-archive.tar.xz e2c78564330a09d890f98a066a2082a32c78256ffcc6bccca1696bd2abbaf445
         cuda_cccl/linux-sbsa/cuda_cccl-linux-sbsa-13.0.85-archive.tar.xz eca22ded176804a78afcba3fe1909e7d473366ee1cb9f3784080df23bc8e74d5
+        cuda_nvml_dev/linux-sbsa/cuda_nvml_dev-linux-sbsa-13.0.87-archive.tar.xz 71740823e837c2a1a6e314f0fe801f8fa6aef1055220e9a504f6f4c67e21d72b
         cuda_culibos/linux-sbsa/cuda_culibos-linux-sbsa-13.0.85-archive.tar.xz ab5ecee37c8adc7efbc2a88ab091de9d978924c4d7f66c3e0c42f23983a1beb3
         cuda_nvrtc/linux-sbsa/cuda_nvrtc-linux-sbsa-13.0.88-archive.tar.xz decf9977ab114ff195c8cdfce6fbc94aea4a62efdae628092cbb9fd1c31cda1a
         libcublas/linux-sbsa/libcublas-linux-sbsa-13.1.1.3-archive.tar.xz 88b4d3d94d536d9a122eb149af01dc524699336ba3c0b33d019e175d177235fb"
 
-        # CUDA 12.6.3 for Jetson. The 12.x linux-aarch64 split has four
+        # CUDA 12.6.3 for Jetson. The 12.x linux-aarch64 split has fewer
         # components because libnvvm, cuda_crt and cuda_culibos are included in
         # cuda_nvcc. These pins come from redistrib_12.6.3.json.
         COMPONENTS_linux_aarch64="\
         cuda_nvcc/linux-aarch64/cuda_nvcc-linux-aarch64-12.6.85-archive.tar.xz ef9dfb2c7327e196f8601ed216908de56911578f26e6ab9ac13c3e7dfff784f9
         cuda_cudart/linux-aarch64/cuda_cudart-linux-aarch64-12.6.77-archive.tar.xz d5b8f6f5a2ab34066c267daf5f73f25d2f24ea25d8fa3dce427c196ff07504e7
         cuda_cccl/linux-aarch64/cuda_cccl-linux-aarch64-12.6.77-archive.tar.xz ab8bd5c346ca69c96ac9afb9d317e8cbc0ec8fc32629ca17b38c14b3dede2fb7
+        cuda_nvml_dev/linux-aarch64/cuda_nvml_dev-linux-aarch64-12.6.77-archive.tar.xz 56abe6ff8e45f1d07433963093557a82ed92689a4ce9bc6f9a5e1c076141c5bb
         libcublas/linux-aarch64/libcublas-linux-aarch64-12.6.4.1-archive.tar.xz 3324e0a995794704874c71397964c4739667c279d3e3cb183e482476df9b57ed"
 
         COMPONENTS_windows_x86_64="\
@@ -186,6 +189,7 @@ runs:
         cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.0.88-archive.zip ff413c89dbd96ed3b3dcfac923437de78acea32fb90309277197c8a127588112
         cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.0.96-archive.zip a2ed875f9997aa24904fb70cc9db3acd9308433cde99bc8e63ec1271c9da31b4
         cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-13.0.85-archive.zip f4f5187f7976d8057d76e1e04e72c8b7d0a2a22793107a671ad709b1d8d3408d
+        cuda_nvml_dev/windows-x86_64/cuda_nvml_dev-windows-x86_64-13.0.87-archive.zip b19b2b5fd534f37c3f0aab49d25ebb28496963aef3e819466bcf0fa20607b0cd
         cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-13.0.88-archive.zip 8c50a52467826167e0dbe99936140c52d62272bfc5849fe2d6587d050c8c5d29
         libcublas/windows-x86_64/libcublas-windows-x86_64-13.1.1.3-archive.zip d6dfb0f7ad09730bafa1fd948bc65472e28c8a6dc30b4a2b32191f2380f9282b"
 

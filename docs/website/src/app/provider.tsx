@@ -5,7 +5,7 @@ import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-const SearchDialog = dynamic(() => import("@/components/inkeep-search")); // lazy load
+const SearchDialog = dynamic(() => import("@/components/search-dialog")); // lazy load
 
 type DocsLinkProps = React.ComponentProps<"a"> & { prefetch?: boolean };
 

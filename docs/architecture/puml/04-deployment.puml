@@ -16,7 +16,7 @@ Deployment_Node(host_worker, "Separate worker process") {
 
 Deployment_Node(embedded, "Embedded BareKit worker") {
     Deployment_Node(embedded_app, "Host process") {
-        Container(embedded_client, "Host Client", "TypeScript / Kotlin")
+        Container(embedded_client, "Host Client", "TypeScript / Kotlin / Swift")
         Container(worklet, "Worker + @qvac/inference", "BareKit worklet")
     }
     ContainerDb(store_bk, "Local Storage", "Model cache and registry store")

@@ -418,6 +418,17 @@ function findCosyvoiceCompanions(
   return found
 }
 
+const BERGAMOT_VOCAB_ROLE = 'vocab'
+const COMPANION_ROLES: Readonly<Record<string, string>> = {
+  sharedVocabPath: BERGAMOT_VOCAB_ROLE,
+  srcVocabPath: BERGAMOT_VOCAB_ROLE,
+  dstVocabPath: BERGAMOT_VOCAB_ROLE
+}
+
+export function companionRoleOf(key: string): string {
+  return COMPANION_ROLES[key] ?? key
+}
+
 function findBergamotCompanions(
   source: string,
   dirPrefix: string,

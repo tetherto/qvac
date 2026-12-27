@@ -115,12 +115,13 @@ export async function downloadModelFromHttpWithStats(
   url: string,
   progressCallback?: (progress: ModelProgressUpdate) => void,
   downloadHooks?: DownloadHooks,
-  security?: DownloadSecurityOptions
+  security?: DownloadSecurityOptions,
+  appChecksum?: string
 ): Promise<DownloadResult> {
   const collector = createStatsCollector()
   const hooks: DownloadHooks = { ...downloadHooks, ...createStatsHooks(collector) }
   const wrappedCallback = wrapProgressCallback(collector, progressCallback)
-  const path = await downloadModelFromHttp(url, wrappedCallback, hooks, security)
+  const path = await downloadModelFromHttp(url, wrappedCallback, hooks, security, appChecksum)
   const stats = computeStats(collector)
   return stats ? { path, stats } : { path }
 }

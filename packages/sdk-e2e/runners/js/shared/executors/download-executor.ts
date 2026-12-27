@@ -2,6 +2,7 @@ import {
   downloadAsset,
   cancel,
   deleteCache,
+  setHuggingFaceToken,
   WHISPER_TINY_Q8_0,
   BERGAMOT_KO_EN,
   WHISPER_FRENCH_TINY_Q8_0,
@@ -11,6 +12,9 @@ import { BaseExecutor, type TestResult } from '@qvac/test-suite'
 import {
   downloadCancelIsolation,
   downloadHuggingFaceVerify,
+  downloadHubTokenPublicFile,
+  downloadHubTokenRejected,
+  downloadHubTokenCleared,
   downloadPauseResume,
   downloadCancelClearCache,
   downloadDeleteCacheReclaim,
@@ -21,6 +25,9 @@ import {
 const downloadTests = [
   downloadCancelIsolation,
   downloadHuggingFaceVerify,
+  downloadHubTokenPublicFile,
+  downloadHubTokenRejected,
+  downloadHubTokenCleared,
   downloadPauseResume,
   downloadCancelClearCache,
   downloadDeleteCacheReclaim,
@@ -97,6 +104,9 @@ export class DownloadExecutor extends BaseExecutor<typeof downloadTests> {
   protected handlers = {
     [downloadCancelIsolation.testId]: this.cancelIsolation.bind(this),
     [downloadHuggingFaceVerify.testId]: this.huggingFaceVerify.bind(this),
+    [downloadHubTokenPublicFile.testId]: this.hubTokenPublicFile.bind(this),
+    [downloadHubTokenRejected.testId]: this.hubTokenRejected.bind(this),
+    [downloadHubTokenCleared.testId]: this.hubTokenCleared.bind(this),
     [downloadPauseResume.testId]: this.pauseResume.bind(this),
     [downloadCancelClearCache.testId]: this.cancelClearCache.bind(this),
     [downloadDeleteCacheReclaim.testId]: this.deleteCacheReclaim.bind(this),
@@ -241,6 +251,53 @@ export class DownloadExecutor extends BaseExecutor<typeof downloadTests> {
         passed: false,
         output: `Hugging Face download/verify failed: ${err instanceof Error ? err.message : String(err)}`
       }
+    }
+  }
+
+  // The three Hub token tests are defined as steps. These bodies serve the mobile consumer,
+  // which runs no steps.
+  async hubTokenPublicFile(
+    params: typeof downloadHubTokenPublicFile.params,
+    _expectation: typeof downloadHubTokenPublicFile.expectation
+  ): Promise<TestResult> {
+    await setHuggingFaceToken(params.token)
+    try {
+      const id = await downloadAsset({ assetSrc: params.assetUrl })
+      const ok = typeof id === 'string' && id.length > 0
+      return { passed: ok, output: ok ? `downloaded: ${id}` : `unexpected result: ${String(id)}` }
+    } catch (err) {
+      return { passed: false, output: `Public file refused with a token set: ${message(err)}` }
+    } finally {
+      await setHuggingFaceToken(null)
+    }
+  }
+
+  async hubTokenRejected(
+    params: typeof downloadHubTokenRejected.params,
+    _expectation: typeof downloadHubTokenRejected.expectation
+  ): Promise<TestResult> {
+    await setHuggingFaceToken(params.token)
+    return await this.gatedRefusal(params.gatedUrl, params.errorContains)
+  }
+
+  async hubTokenCleared(
+    params: typeof downloadHubTokenCleared.params,
+    _expectation: typeof downloadHubTokenCleared.expectation
+  ): Promise<TestResult> {
+    await setHuggingFaceToken(params.token)
+    await setHuggingFaceToken(null)
+    return await this.gatedRefusal(params.gatedUrl, params.errorContains)
+  }
+
+  private async gatedRefusal(gatedUrl: string, errorContains: string): Promise<TestResult> {
+    try {
+      const id = await downloadAsset({ assetSrc: gatedUrl })
+      return { passed: false, output: `The gated file downloaded: ${id}` }
+    } catch (err) {
+      const text = message(err)
+      return { passed: text.includes(errorContains), output: `Refused: ${text}` }
+    } finally {
+      await setHuggingFaceToken(null)
     }
   }
 

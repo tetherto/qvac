@@ -12,7 +12,7 @@ export interface SupportedAudioFormats {
     f32le: AudioFormatConfig;
 }
 export interface FFmpegDecoderConfig {
-    /** Index of the stream to decode (default: 0) */
+    /** Index of the stream to decode (default: the input's best audio stream) */
     streamIndex?: number;
     /** Input audio bitrate (default: 192000) */
     inputBitrate?: number;
@@ -49,7 +49,8 @@ export interface RuntimeStats {
 }
 /** Constructor arguments after defaults have been applied. */
 interface ResolvedConfig {
-    streamIndex: number;
+    /** Unset means the input's best audio stream, chosen when a run opens it. */
+    streamIndex: number | undefined;
     inputBitrate: number;
     audioFormat: AudioFormatName;
     sampleRate: number;
@@ -64,7 +65,15 @@ declare class FFmpegDecoder {
     config: ResolvedConfig;
     logger: QvacLogger;
     isLoaded: boolean;
+    /**
+     * @deprecated Always 0. FFmpeg removes each codec's encoder delay (the Opus
+     * pre-skip, the MP3 and AAC priming samples) itself, so the decoder trims
+     * nothing else.
+     */
     samplesSkipped: number;
+    /**
+     * @deprecated Always 0. See `samplesSkipped`.
+     */
     totalSkipSamples: number;
     private readonly _job;
     private _runtimeStats;

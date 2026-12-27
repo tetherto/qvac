@@ -9,6 +9,7 @@ const moss_1 = require("./engines/moss");
 const mossSoundEffect_1 = require("./engines/mossSoundEffect");
 const mossSpeech_1 = require("./engines/mossSpeech");
 const parler_1 = require("./engines/parler");
+const qwen3tts_1 = require("./engines/qwen3tts");
 const supertonic_1 = require("./engines/supertonic");
 const coreml_1 = require("./coreml");
 const fabricOptions_1 = require("./fabricOptions");
@@ -46,6 +47,8 @@ function buildEngineParams(setup) {
             return (0, mossSoundEffect_1.buildMossSoundEffectParams)(setup);
         case engineIds_1.ENGINE_MOSS_SPEECH:
             return (0, mossSpeech_1.buildMossSpeechParams)(setup);
+        case engineIds_1.ENGINE_QWEN3_TTS:
+            return (0, qwen3tts_1.buildQwen3TtsParams)(setup);
         default:
             return (0, chatterbox_1.buildChatterboxParams)(setup);
     }

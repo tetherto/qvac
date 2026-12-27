@@ -123,8 +123,14 @@
     "type": "llamacpp-decision",
     "config": {
       "device": "cpu",
-      "flashAttention": "off",
-      "batchSize": 64
+      "parallel": 1
+    }
+  },
+  "decision-image": {
+    "modelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/tinyopenjev-for-testing-Q8_0.gguf",
+    "type": "llamacpp-decision",
+    "config": {
+      "projectionModelSrc": "https://huggingface.co/ggml-org/tinyopenjev-for-testing-gguf/resolve/953e44649ca8a71e5a8eee4676edebff2a45b2a2/mmproj-tinyopenjev-for-testing-Q8_0.gguf"
     }
   },
   "embeddings": {
@@ -150,6 +156,35 @@
         "flashAttention": "off"
       }
     }
+  },
+  "instance-segmentation": {
+    "on": [
+      "desktop-macos",
+      "desktop-linux",
+      "desktop-windows",
+      "mobile",
+      "electron",
+      "snap"
+    ],
+    "constant": {
+      "$const": "RTMDET_INS_M_COCO_F16"
+    },
+    "type": "ggml-instance-segmentation",
+    "config": {
+      "backend": "CPU",
+      "threads": 4
+    }
+  },
+  "instance-segmentation-auto": {
+    "on": [
+      "desktop-macos",
+      "desktop-linux",
+      "desktop-windows"
+    ],
+    "constant": {
+      "$const": "RTMDET_INS_M_COCO_F16"
+    },
+    "type": "ggml-instance-segmentation"
   },
   "image-embedding": {
     "on": [
@@ -617,6 +652,29 @@
       }
     }
   },
+  "tts-qwen3-tts": {
+    "on": [
+      "desktop"
+    ],
+    "constant": {
+      "$const": "TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M"
+    },
+    "type": "tts-ggml",
+    "config": {
+      "ttsEngine": "qwen3-tts",
+      "language": "en",
+      "useGpu": true,
+      "qwen3TtsCodecModelSrc": {
+        "$const": "TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0"
+      },
+      "referenceAudioSrc": {
+        "$asset": {
+          "kind": "audio",
+          "file": "transcription-short-wav.wav"
+        }
+      }
+    }
+  },
   "tts-audio8": {
     "constant": {
       "$const": "TTS_LM_MULTILINGUAL_AUDIO8_Q8_0"
@@ -801,6 +859,20 @@
       "language": "en"
     }
   },
+  "parakeet-transcribepsy2": {
+    "constant": {
+      "$const": "PARAKEET_TRANSCRIBEPSY2_250M_Q8_0"
+    },
+    "type": "parakeet-transcription",
+    "config": {}
+  },
+  "parakeet-transcribepsy2-0-6b": {
+    "constant": {
+      "$const": "PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0"
+    },
+    "type": "parakeet-transcription",
+    "config": {}
+  },
   "bci": {
     "skipPreDownloadOn": [
       "mobile"
@@ -881,6 +953,33 @@
       "vaeModelSrc": {
         "$const": "FLUX_2_KLEIN_4B_VAE"
       }
+    }
+  },
+  "diffusion-flux2-coreml": {
+    "on": [
+      "desktop-macos",
+      "mobile-ios"
+    ],
+    "skipPreDownloadOn": [
+      "desktop",
+      "mobile"
+    ],
+    "constant": {
+      "$const": "FLUX_2_KLEIN_4B_Q4_0"
+    },
+    "type": "sdcpp-generation",
+    "config": {
+      "device": "gpu",
+      "threads": 4,
+      "prediction": "flux2_flow",
+      "llmModelSrc": {
+        "$const": "QWEN3_4B_Q4_K_M"
+      },
+      "vaeModelSrc": {
+        "$const": "FLUX_2_KLEIN_4B_VAE"
+      },
+      "coremlDiffusionModelSrc": "registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/klein4b_512",
+      "coremlTextEncoderModelSrc": "registry://s3/qvac_models_compiled/coreml/flux2-klein-4b/2026-12-03/qwen3_te_512"
     }
   },
   "diffusion-moss": {

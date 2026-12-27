@@ -1,5 +1,6 @@
 import { requestParent } from '@/schemas/plugin'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
+import { requestParams } from '@/schemas/request-base'
 import LlmLlamacpp from '@qvac/llm-llamacpp'
 import {
   definePlugin,
@@ -443,7 +444,13 @@ export const llmPlugin = definePlugin({
           let result = await stream.next()
 
           while (!result.done) {
-            const events = normalizer.push(result.value.token)
+            const chunk = result.value
+            if ('logprobs' in chunk) {
+              normalizer.logprobs(chunk.logprobs)
+              result = await stream.next()
+              continue
+            }
+            const events = normalizer.push(chunk.token)
 
             if (request.stream) {
               yield {
@@ -557,7 +564,12 @@ export const llmPlugin = definePlugin({
       cancel: { scope: 'request', hard: true },
 
       handler: async function* (request, _inputStream, context) {
-        const stream = translate(request, request.requestId, request.sessionId, context)
+        const stream = translate(
+          requestParams(request),
+          request.requestId,
+          request.sessionId,
+          context
+        )
         try {
           let result = await stream.next()
 

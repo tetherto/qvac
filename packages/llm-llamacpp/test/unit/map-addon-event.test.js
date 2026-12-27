@@ -88,3 +88,17 @@ test('unknown event with non-TPS object falls through to default mapping', funct
   t.is(result.type, 'Unknown', 'falls through preserving original event name')
   t.alike(result.data, { foo: 'bar' })
 })
+
+test('token_logprobs data maps to Logprobs with the payload intact', function (t) {
+  const data = {
+    type: 'token_logprobs',
+    id: 1,
+    text: 'a',
+    logprob: -0.5,
+    topLogprobs: [{ id: 1, text: 'a', logprob: -0.5 }]
+  }
+  const result = mapAddonEvent('Output', data, null)
+  t.is(result.type, 'Logprobs')
+  t.is(result.data, data)
+  t.is(result.error, null)
+})

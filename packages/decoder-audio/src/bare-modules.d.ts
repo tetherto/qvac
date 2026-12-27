@@ -49,6 +49,8 @@ declare module "bare-ffmpeg" {
 
   export class Packet {
     constructor(buffer?: Uint8Array);
+    /** Index of the stream this packet belongs to. */
+    readonly streamIndex: number;
     unref(): void;
     destroy(): void;
   }
@@ -119,6 +121,8 @@ declare module "bare-ffmpeg" {
     readonly streams: Stream[];
     /** Reads the next packet; returns false at end of stream. */
     readFrame(packet: Packet): boolean;
+    /** `av_find_best_stream` for `type`; negative when the input has no such stream. */
+    getBestStreamIndex(type: number): number;
     destroy(): void;
   }
 
@@ -144,6 +148,9 @@ declare module "bare-ffmpeg" {
       STEREO: number;
       QUAD: number;
       SURROUND: number;
+    };
+    mediaTypes: {
+      AUDIO: number;
     };
   };
 }

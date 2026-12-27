@@ -144,6 +144,9 @@ struct ParakeetConfig {
   // < 0 = always single pass. Context: 0 = auto, < 0 = no shared context.
   int longFormWindowFrames = 0;
   int longFormContextFrames = 0;
+  // Clean Mode: transcribe with the cleanup adapter a GGUF carries
+  // (TranscribePsy 2). The load fails on a GGUF without one.
+  bool cleanMode = false;
 
   std::string backendsDir;
   std::string openclCacheDir;
@@ -183,6 +186,7 @@ struct ParakeetConfig {
            prewarm == other.prewarm &&
            prewarmAudioSeconds == other.prewarmAudioSeconds &&
            longFormWindowFrames == other.longFormWindowFrames &&
+           cleanMode == other.cleanMode &&
            longFormContextFrames == other.longFormContextFrames &&
            backendsDir == other.backendsDir &&
            openclCacheDir == other.openclCacheDir;

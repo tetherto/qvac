@@ -11,16 +11,26 @@ export function toDecideParams(
   body: DecisionsBody,
   modelId: string
 ): Extract<DecideParams, { state: unknown }> {
+  // The SDK sends `files` with the whole state, so each image leaves its message.
+  const files: string[] = []
   const state =
     typeof body.input === 'string'
       ? body.input
       : body.input.map((item) => {
           if (item.type !== undefined && item.type !== 'message') return item
-          return { ...item, role: item.role === 'system' ? 'developer' : item.role }
+          const role = item.role === 'system' ? 'developer' : item.role
+          if (typeof item.content === 'string') return { ...item, role }
+          const content = item.content.filter((part) => {
+            if (part.type !== 'input_image') return true
+            files.push(part.image_url)
+            return false
+          })
+          return { ...item, role, content }
         })
   return {
     modelId,
     state,
+    ...(files.length > 0 ? { files } : {}),
     // Names are metadata, not IDs. Index IDs preserve unnamed and repeated names.
     questions: Object.fromEntries(
       body.questions.map((question, index): [string, DecisionQuestion] => {

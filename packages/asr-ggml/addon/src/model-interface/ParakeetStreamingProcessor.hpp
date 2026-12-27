@@ -145,6 +145,8 @@ private:
   // update so the JS onUpdate handler keeps getting one notification per
   // chunk (rather than N micro-notifications).
   std::vector<Transcript> seg_buffer_;
+  // Per-session id of the next emitted segment.
+  size_t nextSegmentId_ = 0;
 
   std::atomic_bool worker_done_{false};
   std::thread thread_;

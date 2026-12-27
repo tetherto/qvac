@@ -98,6 +98,8 @@ public:
     GenerationParams generationParams;
     std::vector<std::vector<uint8_t>> media;
     std::function<void(const std::string&)> outputCallback;
+    /// Receives each token's log-probabilities when `top_logprobs` is set.
+    TokenLogprobsCallback logprobsCallback;
     LlmContext::CancelRequested cancelRequested;
     LlamaFinetuner::ProgressCallback progressCallback;
     LlamaFinetuner::ControlCallback controlCallback;
@@ -497,6 +499,17 @@ private:
   };
 
   ResolvedPrompt resolveChatAndTools(const Prompt& prompt);
+  static void
+  rejectUnsupportedLogprobs(const Prompt& prompt, const LlmContext& context);
+  // Run on the parsed messages before the cache session or the KV state is
+  // touched: the same refusals inside `tokenizeChat` would go through the
+  // catch-all that resets the KV state. @p params are the params the request
+  // starts from: the single context's, whose grammar every request restores,
+  // or the scheduler's base copy.
+  static void rejectUnsupportedContinuation(
+      const Prompt& prompt, const LlmContext& context,
+      const common_params& params,
+      const std::vector<common_chat_msg>& messages);
 
   /**
    * The Format prompt method. It formats the prompt json to chat messages.

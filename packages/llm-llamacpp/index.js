@@ -74,6 +74,23 @@ function promptToAddonMessages(prompt, runOptions) {
         throw new TypeError("Prompt input must be Message[]");
     }
     const { prefill, generationParams, cacheKey, ephemeral, baseCacheKey } = normalizeRunOptions(runOptions);
+    if (generationParams?.continue_final_message === true) {
+        const turns = prompt.filter((message) => message?.type !== "function");
+        const last = turns.at(-1);
+        if (last?.role !== "assistant") {
+            throw new TypeError("generationParams.continue_final_message requires the last message to be an assistant message");
+        }
+        // A native refusal would reset the resident KV state of a request without a cacheKey.
+        if (Array.isArray(last.tool_calls) && last.tool_calls.length > 0) {
+            throw new TypeError("generationParams.continue_final_message cannot continue a message with tool_calls");
+        }
+        const hasText = Array.isArray(last.content)
+            ? last.content.some((part) => part?.type === "text" && typeof part.text === "string" && part.text !== "")
+            : typeof last.content === "string" && last.content.length > 0;
+        if (!hasText) {
+            throw new TypeError("generationParams.continue_final_message cannot continue a message with empty content");
+        }
+    }
     // Only ever JSON-serialized into the addon's text message: a byte-buffer
     // media part reaches the native side path-less, bound to the hoisted buffer
     // by position, so the wire shape is wider than the public `Message` type.
@@ -139,8 +156,12 @@ const GENERATION_PARAM_KEYS = new Set([
     "parallel_tool_calls",
     "reasoning_budget",
     "reasoning_effort",
+    "continue_final_message",
+    "top_logprobs",
 ]);
 const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
+// Mirrors K_MAX_TOP_LOGPROBS in `addon/src/model-interface/TokenLogprobs.hpp`.
+const MAX_TOP_LOGPROBS = 50;
 // Normalizes the per-request `generationParams.json_schema` field. The
 // addon binding expects a string; callers commonly pass a plain object
 // (a JSON Schema literal) for ergonomics, so we stringify it here. Also
@@ -190,6 +211,16 @@ function normalizeGenerationParams(generationParams) {
         !REASONING_EFFORT_LEVELS.includes(sanitized.reasoning_effort)) {
         throw new TypeError(`generationParams.reasoning_effort must be one of: ${REASONING_EFFORT_LEVELS.join(", ")}`);
     }
+    if (sanitized.continue_final_message !== undefined &&
+        typeof sanitized.continue_final_message !== "boolean") {
+        throw new TypeError("generationParams.continue_final_message must be a boolean when provided");
+    }
+    if (sanitized.top_logprobs !== undefined &&
+        (!Number.isInteger(sanitized.top_logprobs) ||
+            sanitized.top_logprobs < 1 ||
+            sanitized.top_logprobs > MAX_TOP_LOGPROBS)) {
+        throw new TypeError(`generationParams.top_logprobs must be an integer from 1 to ${MAX_TOP_LOGPROBS}`);
+    }
     const hasGrammar = typeof sanitized.grammar === "string" && sanitized.grammar.length > 0;
     const hasJsonSchema = sanitized.json_schema !== undefined &&
         sanitized.json_schema !== null &&
@@ -208,6 +239,11 @@ function normalizeGenerationParams(generationParams) {
     if (demandsToolCall && (hasGrammar || hasJsonSchema)) {
         throw new TypeError('generationParams.tool_choice "required" or a function name cannot be combined with ' +
             "generationParams.grammar or generationParams.json_schema");
+    }
+    // The grammar would constrain the continuation from its start, not from after the kept text.
+    if (sanitized.continue_final_message === true && (hasGrammar || hasJsonSchema || demandsToolCall)) {
+        throw new TypeError("generationParams.continue_final_message cannot be combined with generationParams.grammar, " +
+            'generationParams.json_schema or a tool_choice of "required" or a function name');
     }
     if (!hasJsonSchema)
         return sanitized;
@@ -396,7 +432,13 @@ const LlmLlamacpp = class LlmLlamacpp {
         /// Maps the native-assigned jobId → response for active concurrent requests.
         this._jobSinks = new Map();
         this._batchHandler = new BatchHandler({
-            parsePrompt: promptToAddonMessages,
+            parsePrompt: (prompt, runOptions) => {
+                // Own keys only, as a single run reads them.
+                if (normalizeGenerationParams(runOptions?.generationParams)?.top_logprobs !== undefined) {
+                    throw new TypeError("generationParams.top_logprobs is not supported in a batch run()");
+                }
+                return promptToAddonMessages(prompt, runOptions);
+            },
             cancelHandler: (jobId) => this.addon?.cancelJob(jobId),
             runJob: (items) => this.addon.runJob(items),
         });
@@ -523,9 +565,10 @@ const LlmLlamacpp = class LlmLlamacpp {
         this.logger.info("Starting inference with prompt:", sanitizePromptForLog(prompt));
         const promptMessages = promptToAddonMessages(prompt, runOptions);
         let jobId = null;
-        const response = new infer_base_1.QvacResponse({
+        // Cast like BatchResponse: the emitter types every event's payload as unknown.
+        const response = Object.assign(new infer_base_1.QvacResponse({
             cancelHandler: () => this.addon?.cancelJob(jobId),
-        });
+        }), { logprobs: [] });
         /// The native addon mints the jobId and hands it back here. Single-threaded
         /// JS guarantees this resolves before any tagged output callback runs, so
         /// registering the sink afterwards never races the first chunk.
@@ -678,6 +721,15 @@ const LlmLlamacpp = class LlmLlamacpp {
             }
             else {
                 this.logger?.warn?.("Dropped Output event with no registered job:", jobId);
+            }
+        }
+        else if (eventType === "Logprobs") {
+            if (sink?.logprobs) {
+                sink.logprobs.push(data);
+                sink.emit?.("logprobs", data);
+            }
+            else {
+                this.logger?.warn?.("Dropped Logprobs event with no registered job:", jobId);
             }
         }
         else if (eventType === "FinetuneProgress") {

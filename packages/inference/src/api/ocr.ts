@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   ocrStreamResponseSchema,
   type OCRStreamRequest,
@@ -31,7 +32,10 @@ import { stream as streamRpc } from '@/dispatch'
  * }
  * ```
  */
-export function ocr(params: OCRClientParams): {
+export function ocr(
+  params: OCRClientParams,
+  options?: RPCOptions
+): {
   blockStream: AsyncGenerator<OCRTextBlock[]>
   blocks: Promise<OCRTextBlock[]>
   stats: Promise<OCRStats | undefined>
@@ -48,23 +52,34 @@ export function ocr(params: OCRClientParams): {
 
   let ocrStats: OCRStats | undefined
   let statsResolver: (value: OCRStats | undefined) => void = () => {}
-  const statsPromise = new Promise<OCRStats | undefined>((resolve) => {
+  let statsRejecter: (error: unknown) => void = () => {}
+  const statsPromise = new Promise<OCRStats | undefined>((resolve, reject) => {
     statsResolver = resolve
+    statsRejecter = reject
   })
+  statsPromise.catch(() => {})
 
   if (params.stream) {
     const blockStream = (async function* () {
-      for await (const response of streamRpc(request)) {
-        if (response.type === 'ocrStream') {
-          const streamResponse = ocrStreamResponseSchema.parse(response)
-          if (streamResponse.blocks && streamResponse.blocks.length > 0) {
-            yield streamResponse.blocks
-          }
-          if (streamResponse.done) {
-            ocrStats = streamResponse.stats
-            statsResolver(ocrStats)
+      try {
+        for await (const response of streamRpc(request, options)) {
+          if (response.type === 'ocrStream') {
+            const streamResponse = ocrStreamResponseSchema.parse(response)
+            if (streamResponse.blocks && streamResponse.blocks.length > 0) {
+              yield streamResponse.blocks
+            }
+            if (streamResponse.done) {
+              ocrStats = streamResponse.stats
+              statsResolver(ocrStats)
+            }
           }
         }
+      } catch (error) {
+        statsRejecter(error)
+        throw error
+      } finally {
+        // A caller that stops reading early ends the run without `done`.
+        statsResolver(undefined)
       }
     })()
 
@@ -80,18 +95,24 @@ export function ocr(params: OCRClientParams): {
 
     const blocksPromise = (async () => {
       let allBlocks: OCRTextBlock[] = []
-      for await (const response of streamRpc(request)) {
-        if (response.type === 'ocrStream') {
-          const streamResponse = ocrStreamResponseSchema.parse(response)
-          if (streamResponse.blocks) {
-            allBlocks = allBlocks.concat(streamResponse.blocks)
-          }
-          if (streamResponse.done) {
-            ocrStats = streamResponse.stats
-            statsResolver(ocrStats)
+      try {
+        for await (const response of streamRpc(request, options)) {
+          if (response.type === 'ocrStream') {
+            const streamResponse = ocrStreamResponseSchema.parse(response)
+            if (streamResponse.blocks) {
+              allBlocks = allBlocks.concat(streamResponse.blocks)
+            }
+            if (streamResponse.done) {
+              ocrStats = streamResponse.stats
+              statsResolver(ocrStats)
+            }
           }
         }
+      } catch (error) {
+        statsRejecter(error)
+        throw error
       }
+      statsResolver(undefined)
       return allBlocks
     })()
 

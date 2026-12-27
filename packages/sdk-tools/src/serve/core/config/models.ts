@@ -1,10 +1,4 @@
-import {
-  createLegacyKeyWarner,
-  getModelByPath,
-  renameLegacyModelConfigKeys,
-  type LegacyKeyWarn,
-  type ModelConstant
-} from '@qvac/sdk'
+import { getModelByPath, type ModelConstant } from '@qvac/sdk'
 import { modelFitPolicySchema, type ModelFitPolicy } from '@qvac/sdk/schemas'
 import type { ResolvedModelEntry, ServeConfig } from '@/serve/core/config/types'
 import { SDCPP_VIDEO_TYPE, resolveSdcppVideoAlias } from '@/serve/core/config/aliases/sdcpp-video'
@@ -34,20 +28,11 @@ export interface ExplicitModelEntry {
 
 export type RawModelEntry = string | ConstantModelEntry | ExplicitModelEntry
 
-export const warnLegacyKey: LegacyKeyWarn = createLegacyKeyWarner((message) => {
-  console.warn(message)
-})
-
 function resolveModelConfig(
   alias: string,
-  sdkType: string,
   config: Record<string, unknown>
 ): Record<string, unknown> {
-  const path = `serve.models.${alias}.config`
-  return resolveNestedModelSrcConstants(
-    renameLegacyModelConfigKeys(sdkType, config, warnLegacyKey, path),
-    path
-  )
+  return resolveNestedModelSrcConstants(config, `serve.models.${alias}.config`)
 }
 
 export function resolveServeModels(
@@ -163,7 +148,7 @@ export function resolveModelConstant(alias: string, entry: ConstantModelEntry): 
     preload: entry.preload !== false,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
     ...fallbackSrcOf(alias, entry.fallbackSrc, model),
-    config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
+    config: resolveModelConfig(alias, resolved.config)
   }
 }
 
@@ -196,7 +181,7 @@ function parseExplicitEntry(alias: string, entry: ExplicitModelEntry): ResolvedM
     preload: entry.preload === true,
     ...modelFitPolicyOf(alias, entry.modelFitPolicy),
     ...fallbackSrcOf(alias, entry.fallbackSrc, modelSrc),
-    config: resolveModelConfig(alias, resolved.sdkType, resolved.config)
+    config: resolveModelConfig(alias, resolved.config)
   }
 }
 

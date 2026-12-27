@@ -29,8 +29,7 @@ inline constexpr uint32_t DEFAULT_N_CTX_MIN = 4096;
 struct FitRequest {
   std::string modelPath;
 
-  /// Directory holding the ggml backend modules to load. Empty means "the
-  /// ones @qvac/fabric ships", which it locates next to its runtime.
+  /// Legacy per-request directory, ignored. Fabric discovers its modules.
   std::string backendsDir;
 
   /// Desired context size. 0 => let the fitter pick (down to `nCtxMin`).
@@ -239,7 +238,6 @@ void normalizePlanPlacement(
 ///
 /// Throws `std::invalid_argument` for arguments that cannot be acted on:
 ///  - a `modelPath` that is empty or relative;
-///  - a `backendsDir` that is relative or does not resolve to a directory;
 ///  - a `mainGpu` at or past `nDevices` when `splitMode` is pinned to NONE; an
 ///    in-range but unsupported index projects CPU-only instead;
 ///  - a pinned `splitMode` of ROW — see `applyFitRequest`;
@@ -252,9 +250,8 @@ FitResult runLlamaFit(const LlamaLoadFitRequest& req);
 
 /// Registers the ggml backends a fit measures against. Idempotent, and
 /// serialised within this addon. `runFit`/`runLlamaFit` call it themselves;
-/// the async entry points also call it up front, on the JS thread. Throws
-/// `std::invalid_argument` for a `backendsDir` that is relative or not a
-/// directory.
+/// the async entry points also call it up front, on the JS thread.
+/// The legacy backendsDir argument is ignored; Fabric discovers its modules.
 void registerBackends(const std::string& backendsDir);
 
 } // namespace model_fit

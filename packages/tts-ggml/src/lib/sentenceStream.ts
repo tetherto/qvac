@@ -41,6 +41,7 @@ export const LAST_REPORTED_STREAM_STATS = [
   "codecOnCoreml",
   "decoderSidecarLoaded",
   "dacSidecarLoaded",
+  "coremlStatus",
 ] as const;
 
 export type LastReportedStreamStat =

@@ -73,7 +73,7 @@ const wireFields = {
 // The byte length is checked on the encoded strings so the worker rejects bad
 // RGB input before queueing or decoding it.
 export const estimateDisparityRequestSchema = z
-  .object({
+  .strictObject({
     ...wireFields,
     type: z.literal('estimateDisparity')
   })

@@ -86,8 +86,8 @@ test('package entrypoint exports the plugin and serve config helpers', () => {
     preload: true,
     default: true,
     config: {
-      ctx_size: 32768,
-      reasoning_budget: -1,
+      ctxSize: 32768,
+      reasoningBudget: -1,
       tools: true
     }
   })
