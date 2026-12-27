@@ -364,16 +364,24 @@ async function performHttpDownload(
       // Only the server's size tells the two apart. Hugging Face and Apache leave it out of a 416.
       if (serverSize === undefined) {
         delete headers['Range']
-        const head = await safeFetch(url, {
-          method: 'HEAD',
-          headers,
-          timeoutMs: connectionTimeout,
-          enforceSecureTransport,
-          ...(signal && { signal })
-        })
-        head.body.resume()
-        const length = parseInt(String(head.headers['content-length']))
-        if (head.status >= 200 && head.status <= 299 && length > 0) serverSize = length
+        try {
+          const head = await safeFetch(url, {
+            method: 'HEAD',
+            headers,
+            timeoutMs: connectionTimeout,
+            enforceSecureTransport,
+            ...(signal && { signal })
+          })
+          head.body.resume()
+          const length = parseInt(String(head.headers['content-length']))
+          if (head.status >= 200 && head.status <= 299 && length > 0) serverSize = length
+        } catch (error) {
+          // The size stays unknown, as when HEAD is refused. A cancel or an insecure hop is terminal.
+          if (signal?.aborted || error instanceof InsecureModelSourceError) throw error
+          logger.warn(
+            `⚠️ HEAD request failed: ${error instanceof Error ? error.message : String(error)}`
+          )
+        }
       }
       if (serverSize !== undefined && serverSize !== startOffset) {
         logger.warn(`⚠️ Partial does not match the file size, starting fresh download`)

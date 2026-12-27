@@ -50,23 +50,44 @@ interface Server {
   served416: () => boolean
   // Requests answered with the whole file by the default route.
   fullRequests: () => number
+  rangeRequests: () => number
+  headRequests: () => number
   close: () => Promise<void>
 }
 
-async function startServer(): Promise<Server> {
+async function startServer(onUnansweredHead?: () => void): Promise<Server> {
   let sent206 = false
   let sawRange = false
   let shortRangeRequests = 0
   let sent416 = false
   let fullRequests = 0
+  let rangeRequests = 0
+  let headRequests = 0
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/'
+    if (req.method === 'HEAD') headRequests++
     if (url === '/redirect') {
       res.writeHead(302, { location: '/model.gguf' })
       res.end()
       return
     }
-    if (req.method === 'HEAD' && url === '/head-unsized.bin') {
+    if (req.method === 'HEAD' && url === '/unstated-416-refused.bin') {
+      res.writeHead(405)
+      res.end()
+      return
+    }
+    if (req.method === 'HEAD' && url === '/unstated-416-dropped.bin') {
+      req.socket?.destroy()
+      return
+    }
+    if (req.method === 'HEAD' && url === '/unstated-416-unanswered.bin') {
+      onUnansweredHead?.()
+      return
+    }
+    if (
+      req.method === 'HEAD' &&
+      (url === '/head-unsized.bin' || url === '/unstated-416-unsized.bin')
+    ) {
       // A HEAD with no size never matches the cache, so the client re-requests with a Range.
       res.writeHead(200)
       res.end()
@@ -85,7 +106,10 @@ async function startServer(): Promise<Server> {
       return
     }
     const range = req.headers['range']
-    if (range !== undefined) sawRange = true
+    if (range !== undefined) {
+      sawRange = true
+      rangeRequests++
+    }
     if (url === '/ignore-range') {
       res.writeHead(200, { 'content-length': String(CONTENT.length) })
       res.end(CONTENT)
@@ -161,7 +185,7 @@ async function startServer(): Promise<Server> {
       if (start >= CONTENT.length) {
         sent416 = true
         // Hugging Face's CDN and Apache send no Content-Range with a 416.
-        if (url === '/unstated-416.bin') res.writeHead(416)
+        if (url.startsWith('/unstated-416')) res.writeHead(416)
         else res.writeHead(416, { 'content-range': `bytes */${CONTENT.length}` })
         res.end()
         return
@@ -188,6 +212,8 @@ async function startServer(): Promise<Server> {
     shortRangeRequests: () => shortRangeRequests,
     served416: () => sent416,
     fullRequests: () => fullRequests,
+    rangeRequests: () => rangeRequests,
+    headRequests: () => headRequests,
     close: () => new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }
@@ -690,6 +716,81 @@ test('downloadModelFromHttp: a 416 with no size keeps a whole partial', async (t
   t.ok(server.served416(), 'the server answered 416')
   t.is(server.fullRequests(), 1, 'the whole file was fetched only the first time')
   t.ok(fs.existsSync(completeMarkerPath(modelPath)), 'the size from HEAD wrote the marker')
+})
+
+for (const reply of ['refused', 'unsized']) {
+  test(`downloadModelFromHttp: a 416 with no size and an ${reply} HEAD publishes a whole partial unmarked`, async (t) => {
+    const cacheDir = useTestCacheDir()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+    const server = await startServer()
+    t.teardown(async () => {
+      await server.close()
+      fs.rmSync(cacheDir, { recursive: true, force: true })
+    })
+
+    const url = `${server.base}/unstated-416-${reply}.bin`
+    const modelPath = await downloadModelFromHttp(url)
+    fs.renameSync(modelPath, partialDownloadPath(modelPath))
+    fs.rmSync(completeMarkerPath(modelPath))
+
+    await downloadModelFromHttp(url)
+    t.ok(server.served416(), 'the server answered 416')
+    t.is(server.fullRequests(), 1, 'the whole file was fetched only the first time')
+    t.ok(bytesEqual(fs.readFileSync(modelPath) as Buffer, CONTENT), 'the partial was published')
+    t.absent(fs.existsSync(completeMarkerPath(modelPath)), 'no marker for an unconfirmed size')
+  })
+}
+
+test('downloadHttpFileToPath: a 416 with no size publishes a whole partial when HEAD fails', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const server = await startServer()
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const finalPath = path.join(cacheDir, 'dropped-head.gguf')
+  fs.writeFileSync(partialDownloadPath(finalPath), CONTENT)
+  await downloadHttpFileToPath({
+    url: `${server.base}/unstated-416-dropped.bin`,
+    finalPath,
+    downloadKey: 'dropped-head',
+    expectedSize: CONTENT.length,
+    expectedChecksum: sha256(CONTENT)
+  })
+
+  t.is(server.rangeRequests(), 1, 'the download was not retried')
+  t.is(server.headRequests(), 1, 'the size was asked for once')
+  t.ok(bytesEqual(fs.readFileSync(finalPath) as Buffer, CONTENT), 'the partial was published')
+})
+
+test('downloadHttpFileToPath: a cancel during the HEAD after a 416 publishes nothing', async (t) => {
+  const cacheDir = useTestCacheDir()
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  const controller = new AbortController()
+  const server = await startServer(() => controller.abort(undefined))
+  t.teardown(async () => {
+    await server.close()
+    fs.rmSync(cacheDir, { recursive: true, force: true })
+  })
+
+  const finalPath = path.join(cacheDir, 'cancelled-head.gguf')
+  fs.writeFileSync(partialDownloadPath(finalPath), CONTENT)
+  await t.exception(
+    downloadHttpFileToPath({
+      url: `${server.base}/unstated-416-unanswered.bin`,
+      finalPath,
+      downloadKey: 'cancelled-head',
+      expectedSize: CONTENT.length,
+      expectedChecksum: sha256(CONTENT),
+      signal: controller.signal
+    }),
+    DownloadCancelledError
+  )
+  t.absent(fs.existsSync(finalPath), 'a cancelled partial is not published')
 })
 
 test('unloadModel: clearStorage removes the complete marker with the model', async (t) => {
