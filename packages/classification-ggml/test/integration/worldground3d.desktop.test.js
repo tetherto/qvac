@@ -185,17 +185,23 @@ test(
   }
 )
 
-test('WorldGround3D load and fit reject a head passed as the text model', async function (t) {
-  const head = path.join(__dirname, '../fixtures/worldground3d-head-tiny.gguf')
-  const paths = { modelPath: head, textModelPath: head, mmprojPath: head }
-  const model = new WorldGround3D(paths)
-  try {
-    await t.exception(model.load(), /text GGUF: expected architecture qwen35/)
-    await t.exception(assessFit(paths), /text GGUF: expected architecture qwen35/)
-  } finally {
-    await model.destroy()
+// Published packages exclude GGUF fixtures. Use a supplied head there.
+const tinyHead = path.join(__dirname, '../fixtures/worldground3d-head-tiny.gguf')
+const head = fs.existsSync(tinyHead) ? tinyHead : bundle.modelPath
+test(
+  'WorldGround3D load and fit reject a head passed as the text model',
+  { skip: !head },
+  async function (t) {
+    const paths = { modelPath: head, textModelPath: head, mmprojPath: head }
+    const model = new WorldGround3D(paths)
+    try {
+      await t.exception(model.load(), /text GGUF: expected architecture qwen35/)
+      await t.exception(assessFit(paths), /text GGUF: expected architecture qwen35/)
+    } finally {
+      await model.destroy()
+    }
   }
-})
+)
 
 test('assessFit checks the WorldGround3D companion paths', async function (t) {
   const modelPath = path.resolve('head.gguf')
