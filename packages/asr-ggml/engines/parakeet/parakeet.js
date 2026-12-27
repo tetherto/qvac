@@ -61,6 +61,8 @@ class ParakeetInterface {
     _config;
     /** The native handle whose activate() is still running, if any. */
     _activatingHandle;
+    /** coremlPrewarm() calls still running; teardown waits for them. */
+    _pendingPrewarms;
     constructor(binding, configurationParams, outputCallback, stateCallback = null) {
         this._binding = binding;
         this._outputCallback = outputCallback;
@@ -75,6 +77,7 @@ class ParakeetInterface {
         this._bufferedAudio = [];
         this._bufferedBytes = 0;
         this._activatingHandle = null;
+        this._pendingPrewarms = new Set();
         this._config = { ...configurationParams };
         this._createNativeInstance(this._config);
     }
@@ -219,6 +222,15 @@ class ParakeetInterface {
         }
         this._setState(state.LISTENING);
     }
+    /**
+     * Throws while `activate()` runs, so a batch `run()` is refused before it
+     * starts a response or reads any audio.
+     */
+    assertNotLoading() {
+        if (this._activatingHandle !== null) {
+            throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_APPEND, STILL_LOADING);
+        }
+    }
     getBackendInfo() {
         if (this._handle === null)
             return null;
@@ -238,7 +250,8 @@ class ParakeetInterface {
      * Requests Core ML sidecars as a prewarm group on a worker thread and
      * resolves with each engine's group result. Rejects with `INVALID_CONFIG`
      * for unknown options, and with `FAILED_TO_GET_STATUS` when the model is
-     * not loaded or the native request fails.
+     * not loaded, `destroyInstance()` or `reload()` stopped it, or the native
+     * request fails.
      */
     async coremlPrewarm(options = {}) {
         (0, options_1.validateCoremlPrewarmOptions)(options);
@@ -246,12 +259,19 @@ class ParakeetInterface {
             throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_GET_STATUS, this._handle === null ? "the model is not loaded" : STILL_LOADING);
         }
         let native;
+        let pending = null;
         try {
-            native = await this._binding.coremlPrewarm(this._handle, options);
+            pending = this._binding.coremlPrewarm(this._handle, options);
+            this._pendingPrewarms.add(pending);
+            native = await pending;
         }
         catch (error) {
             const normalized = normalizeError(error);
             throw createParakeetError(error_1.ERR_CODES_PARAKEET.FAILED_TO_GET_STATUS, normalized.message, error);
+        }
+        finally {
+            if (pending !== null)
+                this._pendingPrewarms.delete(pending);
         }
         return parseCoremlReport(native);
     }
@@ -436,6 +456,9 @@ class ParakeetInterface {
             this._bufferedAudio = [];
             this._bufferedBytes = 0;
             this._setState(state.IDLE);
+            // The native destroy stops a waiting prewarm, but its worker owns the
+            // model until it returns: teardown ends once the model is released.
+            await Promise.allSettled(this._pendingPrewarms);
         }
         catch (error) {
             const normalized = normalizeError(error);

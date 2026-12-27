@@ -18,7 +18,8 @@ const {
   MODEL_PATH,
   createParakeetModel,
   createWhisperModel,
-  getDriver
+  getDriver,
+  pushable
 } = require('../mocks/createModel.js')
 
 global.process = process
@@ -252,6 +253,49 @@ test('jobs and streaming are refused while the model is loading', async (t) => {
   await addon.destroyInstance()
 })
 
+test('a batch run() started while the model is loading is refused before it reads audio', async (t) => {
+  const binding = new DeferredActivateBinding()
+  const { model } = createParakeetModel({ binding })
+  const loading = model.load()
+
+  // A source that is still open while the model loads and ends after it.
+  const source = pushable()
+  source.push(new Float32Array(1600).fill(0.25))
+  let reads = 0
+  const counted = {
+    async *[Symbol.asyncIterator]() {
+      for await (const chunk of source) {
+        reads++
+        yield chunk
+      }
+    }
+  }
+
+  let refused = null
+  let response = null
+  try {
+    response = await model.run(counted)
+  } catch (err) {
+    refused = err
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const readsWhileLoading = reads
+
+  binding.load.resolve()
+  await loading
+  source.end()
+  const outcome = response
+    ? await response.await().then(
+        () => 'the run was accepted after the load finished',
+        (err) => `the run failed later: ${err.message}`
+      )
+    : 'refused'
+
+  t.ok(refused && /still loading/.test(refused.message), `run() is refused (${outcome})`)
+  t.is(readsWhileLoading, 0, 'the source is not read while the model loads')
+  await model.destroy()
+})
+
 test('a failed native load rejects load() with FAILED_TO_ACTIVATE', async (t) => {
   const binding = new DeferredActivateBinding()
   const { model } = createParakeetModel({ binding })
@@ -333,6 +377,56 @@ test('coremlPrewarm() forwards its options and parses the group result', async (
     model.coremlPrewarm({ group: 'x' }),
     /group is not a valid coremlPrewarm option/
   )
+  await model.destroy()
+})
+
+// Like the native binding: destroyInstance() stops a waiting prewarm, and the
+// prewarm's worker, which owns the model until it returns, settles it later.
+class WaitingPrewarmBinding extends CoremlBinding {
+  constructor() {
+    super()
+    this.pendingPrewarm = null
+  }
+
+  coremlPrewarm(handle, options) {
+    if (handle !== this._handle) throw new Error('Invalid handle')
+    this.prewarmCalls.push(options)
+    this.pendingPrewarm = deferred()
+    return this.pendingPrewarm.promise
+  }
+
+  destroyInstance(handle) {
+    super.destroyInstance(handle)
+    const pending = this.pendingPrewarm
+    if (!pending) return
+    setTimeout(
+      () => pending.reject(new Error('coremlPrewarm: stopped because the model was unloaded')),
+      20
+    )
+  }
+}
+
+test('unload() and reload() return once a waiting coremlPrewarm() has stopped', async (t) => {
+  const binding = new WaitingPrewarmBinding()
+  const { model } = createParakeetModel({ binding })
+
+  for (const teardown of ['unload', 'reload']) {
+    await model.load()
+    let settled = false
+    const prewarm = model.coremlPrewarm({ wait: true }).then(
+      () => null,
+      (err) => err
+    )
+    void prewarm.then(() => {
+      settled = true
+    })
+    await (teardown === 'unload' ? model.unload() : model.reload({ parakeetConfig: {} }))
+    t.ok(settled, `the prewarm settled before ${teardown}() resolved`)
+    const err = await prewarm
+    t.is(err && err.code, ERR_CODES_PARAKEET.FAILED_TO_GET_STATUS)
+    t.ok(err && /model was unloaded/.test(err.message), 'it reports the teardown')
+    binding.pendingPrewarm = null
+  }
   await model.destroy()
 })
 

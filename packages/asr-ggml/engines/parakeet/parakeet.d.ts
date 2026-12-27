@@ -152,6 +152,8 @@ export declare class ParakeetInterface {
     private _config;
     /** The native handle whose activate() is still running, if any. */
     private _activatingHandle;
+    /** coremlPrewarm() calls still running; teardown waits for them. */
+    private _pendingPrewarms;
     constructor(binding: ParakeetBinding, configurationParams: ParakeetConfigurationParams, outputCallback: ParakeetOutputCallback, stateCallback?: ParakeetStateCallback | null);
     private _setState;
     private _createNativeInstance;
@@ -171,6 +173,11 @@ export declare class ParakeetInterface {
      * or `reload()` replaced the instance before the load finished.
      */
     activate(): Promise<void>;
+    /**
+     * Throws while `activate()` runs, so a batch `run()` is refused before it
+     * starts a response or reads any audio.
+     */
+    assertNotLoading(): void;
     getBackendInfo(): BackendInfo | null;
     /**
      * The engines' Core ML status, or `null` before the model has loaded
@@ -181,7 +188,8 @@ export declare class ParakeetInterface {
      * Requests Core ML sidecars as a prewarm group on a worker thread and
      * resolves with each engine's group result. Rejects with `INVALID_CONFIG`
      * for unknown options, and with `FAILED_TO_GET_STATUS` when the model is
-     * not loaded or the native request fails.
+     * not loaded, `destroyInstance()` or `reload()` stopped it, or the native
+     * request fails.
      */
     coremlPrewarm(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
     /**

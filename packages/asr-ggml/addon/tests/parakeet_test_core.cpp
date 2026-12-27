@@ -797,6 +797,43 @@ TEST_F(ParakeetModelTest, GgufCancelRacesStreamingSessionLifecycleIfAvailable) {
   EXPECT_GT(cancels.load(), 0);
 }
 
+// getBackendInfo() runs on the JS thread while activate() runs load() on a
+// worker, and load() writes the backend fields it reports. The reads must
+// not race those writes; a ThreadSanitizer build reports any that do.
+TEST_F(ParakeetModelTest, GgufBackendReadsDuringLoadIfAvailable) {
+  const auto path = ggufTestPath();
+  if (path.empty() || !std::filesystem::exists(path)) {
+    GTEST_SKIP() << "Set QVAC_TEST_GGUF to a parakeet GGUF to enable.";
+  }
+  cfg.modelPath = path;
+
+  constexpr int kLoads = 3;
+  int64_t reads = 0;
+  size_t sink = 0;
+  for (int i = 0; i < kLoads; ++i) {
+    ParakeetModel m(cfg);
+    std::atomic<bool> loaded{false};
+    std::thread loader([&] {
+      EXPECT_NO_THROW(m.load());
+      loaded.store(true, std::memory_order_release);
+    });
+    // Reads sizes rather than copies, which ThreadSanitizer does not reliably
+    // flag.
+    while (!loaded.load(std::memory_order_acquire)) {
+      sink += m.getBackendName().size() + m.getBackendDescription().size() +
+              m.getEncoderBackend().size() + m.getModelTypeName().size();
+      sink += static_cast<size_t>(
+          m.getBackendDeviceClass() + m.getBackendId() +
+          m.getEncoderOnCoreml() + (m.supportsCacheAwareStreaming() ? 1 : 0));
+      ++reads;
+    }
+    loader.join();
+    EXPECT_FALSE(m.getModelTypeName().empty());
+  }
+  EXPECT_GT(reads, 0);
+  EXPECT_GT(sink, 0U);
+}
+
 // An engine failure leaves process() as InferenceFailed, which the
 // scheduler reports on the job's error channel, and the model stays usable.
 TEST_F(ParakeetModelTest, GgufEngineFailureThrowsInferenceFailedIfAvailable) {

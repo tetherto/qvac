@@ -28,8 +28,9 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
   `coremlUse: 'require'`, throw `INVALID_CONFIG`.
 - `getCoremlStatus()` returns the live Core ML status of a loaded Parakeet
   model and of its speaker-attribution diarizer, and `coremlPrewarm({ scope,
-  wait })` requests sidecars after `load()` on a worker thread. Both are
-  Parakeet only.
+  wait })` requests sidecars after `load()` on a worker thread. `unload()`,
+  `destroy()` and `reload()` stop a waiting prewarm and resolve once it has
+  stopped. Both are Parakeet only.
 - Parakeet `RuntimeStats` report `encoderBackend` (offline ASR) and
   `diarizerBackend` (batch diarization and speaker-attributed jobs): `'ggml'`,
   a Core ML label such as `'coreml-ane'`, or `'mixed'`. `coremlPending` is `1`

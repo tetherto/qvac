@@ -1734,6 +1734,14 @@ destroyInstanceWithStreaming(js_env_t* env, js_callback_info_t* info) try {
           takeStreamingSession(&instance)) {
     session->cancel();
   }
+  // A coremlPrewarm() worker owns the model until it returns, and with
+  // `wait` it would wait for the Core ML work; stop it so the model goes
+  // with it. The JS interface waits for its Promise before its
+  // destroyInstance() resolves.
+  if (auto* parakeetModel = dynamic_cast<parakeet::ParakeetModel*>(
+          &instance.addonCpp->model.get())) {
+    parakeetModel->stopCoremlPrewarms();
+  }
 
   return JsInterface::destroyInstance(env, info);
 }

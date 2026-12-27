@@ -95,8 +95,10 @@ declare class ASRGgml {
      * Parakeet: requests Core ML sidecars as a prewarm group (`scope`, default
      * `"all"`) and, with `wait`, settles once each is ready or has failed.
      * Resolves with each engine's group result; `success` is true when every
-     * sidecar reached ready, or when there was nothing to prepare. Rejects with
-     * `NOT_SUPPORTED` on the Whisper and MOSS-Transcribe engines.
+     * sidecar reached ready, or when there was nothing to prepare. `unload()`,
+     * `destroy()` and `reload()` stop a waiting prewarm, which then rejects with
+     * `FAILED_TO_GET_STATUS`. Rejects with `NOT_SUPPORTED` on the Whisper and
+     * MOSS-Transcribe engines.
      */
     coremlPrewarm(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
     /**

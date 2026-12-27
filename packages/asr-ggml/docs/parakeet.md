@@ -515,8 +515,10 @@ thread. `scope` is `'minimal'`, `'predicted'` or `'all'` (default `'all'`;
 `'none'` requests nothing), and with `wait: true` it resolves only once every
 requested sidecar is ready or has failed. It resolves with each engine's group
 result (`success`, `nothing_to_prepare`, and the final state of each sidecar),
-in the same `{ model, speakerAttribution? }` shape. Other engines reject it
-with `NOT_SUPPORTED`, and their `getCoremlStatus()` returns `null`.
+in the same `{ model, speakerAttribution? }` shape. `unload()`, `destroy()` and
+`reload()` stop a prewarm that is still waiting: it rejects with
+`FAILED_TO_GET_STATUS`, and the teardown resolves once it has. Other engines
+reject it with `NOT_SUPPORTED`, and their `getCoremlStatus()` returns `null`.
 
 ```javascript
 const { model: result } = await model.coremlPrewarm({ scope: 'all', wait: true })

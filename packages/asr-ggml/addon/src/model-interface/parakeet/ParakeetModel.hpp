@@ -134,10 +134,22 @@ public:
   // Active backend identity captured at load(); surfaced to JS via the addon's
   // getBackendInfo(). getBackendId() codes: 0=CPU 1=Metal 2=CUDA 3=Vulkan
   // 4=OpenCL 99=other. getBackendDeviceClass(): 0=CPU 1=GPU 2=NPU.
-  int getBackendId() const { return backend_id_; }
-  int getBackendDeviceClass() const { return backend_device_; }
-  const std::string& getBackendName() const { return backend_name_; }
-  const std::string& getBackendDescription() const {
+  // These getters return copies under backend_mutex_: getBackendInfo() calls
+  // them on the JS thread while activate() runs load() on a worker.
+  int getBackendId() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return backend_id_;
+  }
+  int getBackendDeviceClass() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return backend_device_;
+  }
+  std::string getBackendName() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return backend_name_;
+  }
+  std::string getBackendDescription() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
     return backend_description_;
   }
   // Encoder compute backend captured at load(): the Core ML label (for
@@ -148,8 +160,14 @@ public:
   // the per-job labels in runtimeStats() and coremlStatus()).
   // getEncoderOnCoreml() is the 0/1 mirror surfaced in runtimeStats() and
   // getBackendInfo().
-  const std::string& getEncoderBackend() const { return encoder_backend_; }
-  int getEncoderOnCoreml() const { return encoder_on_coreml_; }
+  std::string getEncoderBackend() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return encoder_backend_;
+  }
+  int getEncoderOnCoreml() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return encoder_on_coreml_;
+  }
 
   // Core ML status of the loaded engines as the engine's JSON: `model` for
   // this model, `speakerAttribution` for the speaker-attribution diarizer
@@ -158,17 +176,25 @@ public:
   // blocks the caller. coremlPrewarm() requests a prewarm group on each
   // engine and, with `wait`, blocks until every sidecar in it is ready or
   // has failed; it throws when no engine is loaded.
+  //
+  // stopCoremlPrewarms() is for teardown and does not block: a waiting
+  // coremlPrewarm() returns at the engines' next cancellation check (every
+  // 50 ms) and throws, and later calls throw at once. A prewarm's worker
+  // keeps the model alive, so without it the model would stay loaded until
+  // the Core ML work finished.
   struct CoremlReport {
     std::string model;
     std::optional<std::string> speakerAttribution;
   };
   std::optional<CoremlReport> coremlStatus() const;
   CoremlReport coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait);
+  void stopCoremlPrewarms();
 
   // Folds one call's backend label into the job's: the first call sets it,
   // a call with a different label makes it "mixed".
   static void foldBackendLabel(std::string& job, const std::string& call);
   bool supportsCacheAwareStreaming() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
     return supports_cache_aware_streaming_;
   }
   void recordTranscriptionResult(const pkt::EngineResult& result);
@@ -235,7 +261,10 @@ public:
   }
   // speech-cpp's `parakeet.model.type` string ("ctc", "tdt", "rnnt", "eou",
   // "nemotron", "sortformer"); empty before load().
-  const std::string& getModelTypeName() const { return modelTypeName_; }
+  std::string getModelTypeName() const {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    return modelTypeName_;
+  }
 
   // ── Configuration ──────────────────────────────────────────────────────
   void setConfig(const ParakeetConfig& config) {
@@ -367,6 +396,8 @@ private:
   std::filesystem::path resolveGgufPath();
   void detectModelType();
   void captureBackend();
+  // Leaves the in-flight prewarm count; true when stopCoremlPrewarms() ran.
+  bool finishCoremlPrewarm();
   void warnOnGpuFallback() const;
   void warnOnSampleRateMismatch() const;
   void openStreamingSessionOrThrow();
@@ -401,6 +432,15 @@ private:
   Output runAttributedProcess(const Input& input, float offset);
   mutable std::mutex engine_mutex_;
 
+  // coremlPrewarm() calls in flight and the engines they wait on, so
+  // stopCoremlPrewarms() can cancel those waits without engine_mutex_,
+  // which load() holds for the whole engine construction.
+  std::mutex prewarm_mutex_;
+  int prewarms_in_flight_ = 0;
+  bool prewarms_stopped_ = false;
+  pkt::Engine* prewarm_engine_ = nullptr;
+  pkt::Engine* prewarm_diarizer_ = nullptr;
+
   // Only one session is open at a time (model_type decides which).
   // session_mutex_ guards the unique_ptrs against the race between cancel()
   // (callable from any thread) and the open/close/unload lifecycle.
@@ -420,6 +460,9 @@ private:
   // other than 16 000 throws on load.
   int sample_rate_ = 16000;
 
+  // Guards the backend fields below, and modelTypeName_: captureBackend()
+  // writes them on the load thread while getBackendInfo() reads them.
+  mutable std::mutex backend_mutex_;
   // Active backend, captured once at load(). backend_device_ is the
   // post-fallback truth (0 = CPU, 1 = GPU): a GPU init failure leaves it at
   // CPU even when cfg_.useGPU was true. backend_id_ codes are mirrored on

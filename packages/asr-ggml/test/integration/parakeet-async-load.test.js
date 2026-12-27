@@ -226,3 +226,81 @@ test(
     }
   }
 )
+
+test(
+  'unload() stops a waiting coremlPrewarm({ wait: true }) before it returns',
+  { timeout: 900000 },
+  async (t) => {
+    if (platform !== 'darwin' && platform !== 'ios') {
+      t.pass(`Core ML runs on Apple only (platform ${platform}) - skipping`)
+      return
+    }
+    const sourceModel = process.env.QVAC_TEST_NEMOTRON_DIARIZATION_GGUF
+    if (!sourceModel || !fs.existsSync(sourceModel)) {
+      t.pass('Set QVAC_TEST_NEMOTRON_DIARIZATION_GGUF to run this model test')
+      return
+    }
+
+    // No staged sidecars, an empty cache directory and no construction
+    // prewarm: the explicit prewarm has to generate and compile the
+    // diarizer, which takes seconds.
+    const modelDir = tempDir('asr-ggml-nemotron-prewarm')
+    const cacheDir = tempDir('asr-ggml-coreml-prewarm-cache')
+    const modelPath = path.join(modelDir, path.basename(sourceModel))
+    linkOrCopySync({ src: sourceModel, dest: modelPath })
+
+    const loggerBinding = setupJsLogger(binding)
+    const model = new ASRGgml({
+      files: { model: modelPath },
+      config: {
+        engine: 'parakeet',
+        parakeetConfig: {
+          maxThreads: 4,
+          coreml: true,
+          coremlCache: cacheDir,
+          coremlPrewarm: 'none'
+        }
+      }
+    })
+    let prewarm = null
+    try {
+      await model.load()
+      let settledAt = 0
+      prewarm = model
+        .coremlPrewarm({ scope: 'all', wait: true })
+        .then(
+          (report) => ({ report }),
+          (error) => ({ error })
+        )
+        .finally(() => {
+          settledAt = Date.now()
+        })
+      // Let the prewarm's worker reach its wait.
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      t.is(settledAt, 0, 'the prewarm is still waiting when unload() starts')
+
+      const unloadStarted = Date.now()
+      await model.unload()
+      const unloadedAt = Date.now()
+      const prewarmSettled = settledAt !== 0 && settledAt <= unloadedAt
+      t.comment(`unload() took ${unloadedAt - unloadStarted} ms`)
+      t.ok(prewarmSettled, 'the prewarm settled before unload() resolved')
+
+      const outcome = await prewarm
+      t.comment(
+        `the prewarm settled ${settledAt - unloadStarted} ms after unload() started: ` +
+          (outcome.error ? outcome.error.message : `success=${outcome.report.model.success}`)
+      )
+      t.ok(
+        outcome.error && /model was unloaded/.test(outcome.error.message),
+        'the prewarm reports the teardown'
+      )
+    } finally {
+      if (prewarm) await prewarm
+      await model.unload().catch(() => {})
+      loggerBinding.releaseLogger()
+      removeDir(modelDir)
+      removeDir(cacheDir)
+    }
+  }
+)

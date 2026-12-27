@@ -207,6 +207,9 @@ class ParakeetDriver {
                 adds: "includeSpeakerProbabilities must be a boolean",
             });
         }
+        // Refused before the response starts or the source is read: a slow or
+        // open-ended source must not be consumed while the model loads.
+        this.addon?.assertNotLoading();
         // A replaced request (`exclusiveRun: false`) may have buffered audio
         // that never reached native; it must not ride along with this one.
         if (this.ctx.job.active)

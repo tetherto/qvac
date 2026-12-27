@@ -615,28 +615,31 @@ int ParakeetModel::resolveStreamingChunkMs(
 void ParakeetModel::captureBackend() {
   if (!engine_)
     return;
-  backend_device_ = static_cast<int>(engine_->backend_device());
-  backend_name_ = engine_->backend_name();
-  backend_id_ = backendIdFromName(backend_name_);
-  if (backend_id_ == BackendHexagon)
-    backend_device_ = DeviceNpu;
-  backend_gpu_unsupported_ = engine_->gpu_unsupported() ? 1 : 0;
-  backend_description_ =
-      captureBackendDescription(backend_name_, backend_id_, backend_device_);
-  encoder_backend_ = engine_->encoder_backend();
-  encoder_on_coreml_ = engine_->encoder_on_coreml() ? 1 : 0;
-  modelTypeName_ = engine_->model_type();
-  supports_cache_aware_streaming_ = engine_->supports_cache_aware_streaming();
+  std::string message;
+  {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    backend_device_ = static_cast<int>(engine_->backend_device());
+    backend_name_ = engine_->backend_name();
+    backend_id_ = backendIdFromName(backend_name_);
+    if (backend_id_ == BackendHexagon)
+      backend_device_ = DeviceNpu;
+    backend_gpu_unsupported_ = engine_->gpu_unsupported() ? 1 : 0;
+    backend_description_ =
+        captureBackendDescription(backend_name_, backend_id_, backend_device_);
+    encoder_backend_ = engine_->encoder_backend();
+    encoder_on_coreml_ = engine_->encoder_on_coreml() ? 1 : 0;
+    modelTypeName_ = engine_->model_type();
+    supports_cache_aware_streaming_ = engine_->supports_cache_aware_streaming();
 
-  QLOG(
-      logger::Priority::INFO,
-      std::string("Parakeet engine loaded; model_type=") +
-          engine_->model_type() + " backend=" + backend_name_ + " (device=" +
-          (backend_device_ == DeviceNpu   ? "NPU"
-           : backend_device_ == DeviceGpu ? "GPU"
-                                          : "CPU") +
-          ", id=" + std::to_string(backend_id_) + ", gpu='" +
-          backend_description_ + "', encoder=" + encoder_backend_ + ")");
+    message = std::string("Parakeet engine loaded; model_type=") +
+              modelTypeName_ + " backend=" + backend_name_ + " (device=" +
+              (backend_device_ == DeviceNpu   ? "NPU"
+               : backend_device_ == DeviceGpu ? "GPU"
+                                              : "CPU") +
+              ", id=" + std::to_string(backend_id_) + ", gpu='" +
+              backend_description_ + "', encoder=" + encoder_backend_ + ")";
+  }
+  QLOG(logger::Priority::INFO, message);
 }
 
 void ParakeetModel::warnOnGpuFallback() const {
@@ -1123,6 +1126,14 @@ std::optional<ParakeetModel::CoremlReport> ParakeetModel::coremlStatus() const {
   return report;
 }
 
+namespace {
+[[noreturn]] void throwCoremlPrewarmStopped() {
+  throw qvac_errors::StatusError(
+      qvac_errors::general_error::InternalError,
+      "coremlPrewarm: stopped because the model was unloaded");
+}
+} // namespace
+
 ParakeetModel::CoremlReport
 ParakeetModel::coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait) {
   pkt::Engine* engine = nullptr;
@@ -1137,14 +1148,47 @@ ParakeetModel::coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait) {
         qvac_errors::general_error::InternalError,
         "coremlPrewarm: the Parakeet engine is not loaded");
   }
-  // Called outside the mutex, so cancel() can still reach the engines and
-  // interrupt a waiting prewarm. The caller keeps this model (and so the
-  // engines) alive until the call returns.
+  {
+    std::lock_guard<std::mutex> lock(prewarm_mutex_);
+    if (prewarms_stopped_)
+      throwCoremlPrewarmStopped();
+    prewarm_engine_ = engine;
+    prewarm_diarizer_ = diarizer;
+    ++prewarms_in_flight_;
+  }
+  // Called outside the mutex, so cancel() and stopCoremlPrewarms() can still
+  // reach the engines and interrupt a waiting prewarm. The caller keeps this
+  // model (and so the engines) alive until the call returns.
   CoremlReport report;
-  report.model = engine->coreml_prewarm(scope, wait);
-  if (diarizer != nullptr)
-    report.speakerAttribution = diarizer->coreml_prewarm(scope, wait);
+  try {
+    report.model = engine->coreml_prewarm(scope, wait);
+    if (diarizer != nullptr)
+      report.speakerAttribution = diarizer->coreml_prewarm(scope, wait);
+  } catch (...) {
+    finishCoremlPrewarm();
+    throw;
+  }
+  if (finishCoremlPrewarm())
+    throwCoremlPrewarmStopped();
   return report;
+}
+
+bool ParakeetModel::finishCoremlPrewarm() {
+  std::lock_guard<std::mutex> lock(prewarm_mutex_);
+  --prewarms_in_flight_;
+  return prewarms_stopped_;
+}
+
+void ParakeetModel::stopCoremlPrewarms() {
+  std::lock_guard<std::mutex> lock(prewarm_mutex_);
+  prewarms_stopped_ = true;
+  // The engines stay alive while a prewarm is in flight, and their cancel()
+  // only sets a flag that the prewarm's wait polls.
+  if (prewarms_in_flight_ == 0)
+    return;
+  prewarm_engine_->cancel();
+  if (prewarm_diarizer_ != nullptr)
+    prewarm_diarizer_->cancel();
 }
 
 std::string ParakeetModel::runSortformerProcess(
@@ -1625,12 +1669,15 @@ RuntimeStats ParakeetModel::runtimeStats() const {
 
   // Active backend captured at load(): backendDevice is the device class
   // (0 = CPU, 1 = GPU); backendId identifies the GPU backend family.
-  stats.emplace_back("backendDevice", static_cast<int64_t>(backend_device_));
-  stats.emplace_back("backendId", static_cast<int64_t>(backend_id_));
-  stats.emplace_back(
-      "gpuUnsupported", static_cast<int64_t>(backend_gpu_unsupported_));
-  stats.emplace_back(
-      "encoderOnCoreml", static_cast<int64_t>(encoder_on_coreml_));
+  {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    stats.emplace_back("backendDevice", static_cast<int64_t>(backend_device_));
+    stats.emplace_back("backendId", static_cast<int64_t>(backend_id_));
+    stats.emplace_back(
+        "gpuUnsupported", static_cast<int64_t>(backend_gpu_unsupported_));
+    stats.emplace_back(
+        "encoderOnCoreml", static_cast<int64_t>(encoder_on_coreml_));
+  }
   if (jobEncoderCalls_ > 0) {
     stats.emplace_back(
         "encoderUsedCoreml",
